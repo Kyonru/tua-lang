@@ -36,6 +36,8 @@ thread_local! {
     // walk, without retaining unvalidated inputs across requests.
     static MODULE_EXPORT_WALK_CACHE: RefCell<BTreeMap<PathBuf, CachedRequiredModuleExports>> =
         const { RefCell::new(BTreeMap::new()) };
+    static BATCH_EXPORTS: RefCell<Option<BTreeMap<PathBuf, Option<ModuleExports>>>> =
+        const { RefCell::new(None) };
     static MODULE_EXPORT_CYCLE_REVISION: Cell<u64> = const { Cell::new(0) };
     #[cfg(test)]
     static MODULE_EXPORT_INFERENCE_COUNT: Cell<usize> = const { Cell::new(0) };
@@ -351,7 +353,42 @@ fn parse_module_source(
     }
 }
 
+/// Share completed top-level fallback queries during one read-only CLI analysis pass.
+pub fn with_build_module_exports<T>(analyze: impl FnOnce() -> T) -> T {
+    struct Restore(Option<BTreeMap<PathBuf, Option<ModuleExports>>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            BATCH_EXPORTS.with(|cache| cache.replace(self.0.take()));
+        }
+    }
+    let _restore = Restore(BATCH_EXPORTS.with(|cache| cache.replace(Some(BTreeMap::new()))));
+    analyze()
+}
+
 pub(crate) fn required_module_exports_for_path(path: &Path) -> Option<ModuleExports> {
+    if !BATCH_EXPORTS.with(|cache| cache.borrow().is_some())
+        || !RESOLVING_MODULE_EXPORTS.with(|paths| paths.borrow().is_empty())
+    {
+        return resolve_required_module_exports(path);
+    }
+    if let Some(exports) = BATCH_EXPORTS.with(|cache| cache.borrow().as_ref()?.get(path).cloned()) {
+        return exports;
+    }
+    let revision = MODULE_EXPORT_CYCLE_REVISION.with(Cell::get);
+    let exports = resolve_required_module_exports(path);
+    if revision == MODULE_EXPORT_CYCLE_REVISION.with(Cell::get) {
+        BATCH_EXPORTS.with(|cache| {
+            if let Some(cache) = cache.borrow_mut().as_mut() {
+                if cache.len() < MAX_TRACKED_MODULE_DEPENDENCIES {
+                    cache.insert(path.to_owned(), exports.clone());
+                }
+            }
+        });
+    }
+    exports
+}
+
+fn resolve_required_module_exports(path: &Path) -> Option<ModuleExports> {
     let path = crate::vfs::normalize_path(path);
     let source = crate::input_limits::read_source(&path).ok()?;
     // Snapshots own project queries; this fallback validates all filesystem

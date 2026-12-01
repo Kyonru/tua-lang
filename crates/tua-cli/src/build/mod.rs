@@ -143,14 +143,17 @@ pub(crate) fn run_build_with_cache(
     }
     trace.phase("cache probe", phase);
     let phase = std::time::Instant::now();
-    let outcome = build_project_after_pipelines(
-        cwd,
-        loaded,
-        emit_on_error,
-        &[],
-        false,
-        pipeline.diagnostics,
-    )?;
+    let build = || {
+        build_project_after_pipelines(cwd, loaded, emit_on_error, &[], false, pipeline.diagnostics)
+    };
+    let (outcome, reads, writes) = if cache.is_some() {
+        let ((result, reads), writes) = crate::atomic_fs::with_write_digests(|| {
+            tua_core::input_limits::with_input_reads(build)
+        });
+        (result?, reads, writes)
+    } else {
+        (build()?, Default::default(), Default::default())
+    };
     trace.phase("discovery, analysis and emission", phase);
     if has_errors(&outcome.diagnostics) {
         Err(CliError::from_diagnostics(
@@ -169,7 +172,7 @@ pub(crate) fn run_build_with_cache(
             let phase = std::time::Instant::now();
             trace.note(&format!(
                 "cache {}",
-                cache.save(outcome.emitted, diagnostics)
+                cache.save(outcome.emitted, diagnostics, reads, writes)
             ));
             trace.phase("cache publication", phase);
         }
@@ -379,31 +382,34 @@ fn build_project_files(
         }
     }
 
-    let snapshot = host.snapshot();
+    let snapshot = tua_core::module_index::with_build_module_exports(|| {
+        let snapshot = host.snapshot();
+        for unit in &mut units {
+            let SourceUnit::Tua {
+                source_path,
+                emit_candidate,
+                ..
+            } = unit
+            else {
+                continue;
+            };
 
-    for unit in &mut units {
-        let SourceUnit::Tua {
-            source_path,
-            emit_candidate,
-            ..
-        } = unit
-        else {
-            continue;
-        };
+            let mut source_diagnostics = snapshot.pipeline_diagnostics(source_path);
+            if !source_diagnostics.is_empty() {
+                let has_non_emittable_error = source_diagnostics
+                    .iter()
+                    .any(|diagnostic| !can_emit_after_diagnostic(diagnostic));
 
-        let mut source_diagnostics = snapshot.pipeline_diagnostics(source_path);
-        if !source_diagnostics.is_empty() {
-            let has_non_emittable_error = source_diagnostics
-                .iter()
-                .any(|diagnostic| !can_emit_after_diagnostic(diagnostic));
+                if has_non_emittable_error {
+                    *emit_candidate = false;
+                }
 
-            if has_non_emittable_error {
-                *emit_candidate = false;
+                diagnostics.append(&mut source_diagnostics);
             }
-
-            diagnostics.append(&mut source_diagnostics);
         }
-    }
+
+        snapshot
+    });
 
     remove_colliding_outputs(&output_guard, &tua_output_collisions, &mut diagnostics);
 

@@ -463,10 +463,13 @@ impl AssetIndex {
             let shader = shader_root
                 .and_then(|root| {
                     let relative = entry.absolute_path.strip_prefix(root).ok()?;
-                    let source = fs::read_to_string(&entry.absolute_path).ok()?;
+                    let source =
+                        fs::read_to_string(crate::input_limits::observe_read(&entry.absolute_path))
+                            .ok()?;
                     let expanded =
                         shader_includes::expand_shader_includes(root, relative, &source, |path| {
-                            fs::read_to_string(path).map_err(|error| error.to_string())
+                            fs::read_to_string(crate::input_limits::observe_read(path))
+                                .map_err(|error| error.to_string())
                         });
                     ShaderSource::from_include_result(source, expanded, previous)
                 })
@@ -509,11 +512,11 @@ impl AssetIndex {
                 continue;
             };
             let raw = if entry.absolute_path == changed_path {
-                source
-                    .clone()
-                    .or_else(|| fs::read_to_string(&entry.absolute_path).ok())
+                source.clone().or_else(|| {
+                    fs::read_to_string(crate::input_limits::observe_read(&entry.absolute_path)).ok()
+                })
             } else {
-                fs::read_to_string(&entry.absolute_path).ok()
+                fs::read_to_string(crate::input_limits::observe_read(&entry.absolute_path)).ok()
             };
             let Some(raw) = raw else {
                 entry.shader = None;
@@ -524,10 +527,13 @@ impl AssetIndex {
                     if normalize_path_components(include) == changed_path {
                         source
                             .clone()
-                            .or_else(|| fs::read_to_string(include).ok())
+                            .or_else(|| {
+                                fs::read_to_string(crate::input_limits::observe_read(include)).ok()
+                            })
                             .ok_or_else(|| "overlay unavailable".to_owned())
                     } else {
-                        fs::read_to_string(include).map_err(|error| error.to_string())
+                        fs::read_to_string(crate::input_limits::observe_read(include))
+                            .map_err(|error| error.to_string())
                     }
                 });
             entry.shader = ShaderSource::from_include_result(raw, expanded, entry.shader.as_ref());
@@ -1359,7 +1365,7 @@ fn resolve_asset_path(relative_path: &str, asset_roots: &[PathBuf]) -> Option<Pa
 }
 
 fn read_png_dimensions(path: &Path) -> Option<(u32, u32)> {
-    let bytes = fs::read(path).ok()?;
+    let bytes = fs::read(crate::input_limits::observe_read(path)).ok()?;
 
     if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" {
         return None;

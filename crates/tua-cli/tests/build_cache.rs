@@ -97,6 +97,30 @@ fn unchanged_process_reuses_outputs_and_replays_warnings() {
 }
 
 #[test]
+fn edited_source_publishes_rebuilt_outputs_immediately() {
+    let p = Project::new("edit-repeat");
+    p.warm();
+    p.write("src/main.tua", "print(43)\n");
+    assert!(p.success(&[]).contains("built "));
+    assert!(fs::read_to_string(p.0.join("build/main.lua"))
+        .unwrap()
+        .contains("43"));
+    assert!(p.success(&[]).contains("up to date"));
+}
+
+#[test]
+fn rebuilt_output_read_as_a_declaration_library_needs_revalidation() {
+    let p = Project::new("read-before-overwrite");
+    p.write("tua.toml", "source = \"src\"\nout = \"build\"\n[[type_libraries]]\npath = \"build\"\ndeclaration_prefix = \"generated\"\nruntime_prefix = \"generated\"\n");
+    p.write("build/main.lua", "print(42)\n");
+    p.warm();
+    p.write("src/main.tua", "print(43)\n");
+    assert!(p.success(&[]).contains("built "));
+    assert!(p.success(&[]).contains("built "));
+    assert!(p.success(&[]).contains("up to date"));
+}
+
+#[test]
 fn dependency_content_change_with_preserved_size_and_mtime_is_rechecked() {
     let p = Project::new("dependency");
     p.write("src/value.tua", "return { count = 123 }\n");

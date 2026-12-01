@@ -158,7 +158,9 @@ incremental edits within a running session. The project-tree snapshot deliberate
 includes files outside the immediate import graph, excluding version-control
 metadata and Tua's own build-cache record and live editor completion statistics. Because output files can be
 fallback module/asset inputs, a newly populated output tree is checked on a second
-build before subsequent unchanged builds become hits.
+build before subsequent unchanged builds become hits. Editing an existing source
+can publish a new cache record immediately when the only other changes are verified
+compiler writes to existing outputs that analysis did not read.
 
 ```bash
 tua build --no-cache

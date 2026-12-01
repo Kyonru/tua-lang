@@ -297,31 +297,33 @@ impl WatchBuildSession {
         push_tua_output_collision_diagnostics(&mut diagnostics, &relevant_tua_output_collisions);
         remove_colliding_outputs(&self.output_guard, &tua_output_collisions, &mut diagnostics);
 
-        for path in &tua_paths {
-            if invalid_catalogs && path.extension().is_some_and(|ext| ext == "tdialogue") {
-                blocked.insert(path.clone());
-            }
-            if snapshot.source(path).is_none() {
-                continue;
-            }
+        tua_core::module_index::with_build_module_exports(|| {
+            for path in &tua_paths {
+                if invalid_catalogs && path.extension().is_some_and(|ext| ext == "tdialogue") {
+                    blocked.insert(path.clone());
+                }
+                if snapshot.source(path).is_none() {
+                    continue;
+                }
 
-            let mut source_diagnostics = snapshot.pipeline_diagnostics(path);
-            if !self.in_place
-                && path.extension().is_some_and(|ext| ext == "tdialogue")
-                && path.with_extension("lua").is_file()
-            {
-                source_diagnostics.push(output_collision_diagnostic(
-                    &path.with_extension("lua"),
-                    path,
-                    false,
-                ));
-            }
+                let mut source_diagnostics = snapshot.pipeline_diagnostics(path);
+                if !self.in_place
+                    && path.extension().is_some_and(|ext| ext == "tdialogue")
+                    && path.with_extension("lua").is_file()
+                {
+                    source_diagnostics.push(output_collision_diagnostic(
+                        &path.with_extension("lua"),
+                        path,
+                        false,
+                    ));
+                }
 
-            if has_errors(&source_diagnostics) {
-                blocked.insert(path.clone());
+                if has_errors(&source_diagnostics) {
+                    blocked.insert(path.clone());
+                }
+                diagnostics.append(&mut source_diagnostics);
             }
-            diagnostics.append(&mut source_diagnostics);
-        }
+        });
 
         if stop_on_any_error && has_errors(&diagnostics) {
             return BuildOutcome {

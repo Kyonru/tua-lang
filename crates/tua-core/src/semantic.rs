@@ -2567,11 +2567,15 @@ impl<'a> SemanticModel<'a> {
 
             match stmt {
                 ast::Stmt::GenericFor(for_stmt) => {
-                    if let Some(block_span) = node_span(for_stmt.block()) {
-                        if contains_position(stmt_span, position) {
+                    if for_stmt
+                        .names()
+                        .iter()
+                        .any(|binding| token_text(binding) == name)
+                    {
+                        if let Some(block_span) = node_span(for_stmt.block()) {
                             let types = self.generic_for_variable_types(for_stmt, position, depth);
-                            for (loop_name, ty) in for_stmt.names().into_iter().zip(types) {
-                                if token_text(loop_name) == name {
+                            for (binding, ty) in for_stmt.names().iter().zip(types) {
+                                if token_text(binding) == name {
                                     candidates.push((block_span, ty));
                                 }
                             }

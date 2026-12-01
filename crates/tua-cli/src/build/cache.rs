@@ -1,10 +1,9 @@
 //! A conservative persistent fast path for successful, unchanged builds.
 //!
 //! Snapshot content, not mtimes: output files can also participate in module and
-//! asset resolution. Publish only when pre/post-build snapshots agree, so freshly
-//! generated outputs are checked once and repaired output corruption cannot be
-//! mistaken for the output of a successful build.
-use std::collections::BTreeMap;
+//! asset resolution. An existing output may change during a build if no semantic
+//! query read it and its final contents match the compiler's recorded write.
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -153,21 +152,64 @@ impl BuildCache {
         ))
     }
 
-    pub(super) fn save(mut self, emitted: usize, diagnostics: String) -> String {
-        match self.try_save(emitted, diagnostics) {
+    pub(super) fn save(
+        mut self,
+        emitted: usize,
+        diagnostics: String,
+        reads: BTreeSet<PathBuf>,
+        writes: BTreeMap<PathBuf, String>,
+    ) -> String {
+        match self.try_save(emitted, diagnostics, reads, writes) {
             Ok(true) => "saved".into(),
             Ok(false) => "not saved: inputs/outputs changed during build".into(),
             Err(error) => format!("not saved: {error}"),
         }
     }
 
-    fn try_save(&mut self, emitted: usize, diagnostics: String) -> io::Result<bool> {
+    fn try_save(
+        &mut self,
+        emitted: usize,
+        diagnostics: String,
+        reads: BTreeSet<PathBuf>,
+        writes: BTreeMap<PathBuf, String>,
+    ) -> io::Result<bool> {
         let after = snapshot(&self.workspace)?;
         // The saved snapshot must describe both the inputs checked and the
         // successful outputs. Saving pre-build corruption would accept that
         // same corruption as a hit if a user later reintroduced it.
         if after != self.record.files {
-            return Ok(false);
+            if !self.record.files.keys().eq(after.keys()) {
+                return Ok(false);
+            }
+            // Canonicalize aliases (including parent components) before deciding
+            // that an overwritten module or shader include was never consulted.
+            let mut inputs = BTreeSet::new();
+            for path in reads {
+                match fs::canonicalize(path) {
+                    Ok(path) => {
+                        inputs.insert(path);
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            for (path, current) in &after {
+                let previous = &self.record.files[path];
+                if current == previous {
+                    continue;
+                }
+                let Some((digest, permissions)) = current.split_once(':') else {
+                    return Ok(false);
+                };
+                if !path.starts_with(self.workspace.primary_output_root())
+                    || writes.get(path).map(String::as_str) != Some(digest)
+                    || previous.split_once(':').map(|(_, p)| p) != Some(permissions)
+                    || inputs.contains(&fs::canonicalize(path)?)
+                {
+                    return Ok(false);
+                }
+            }
+            self.record.files = after;
         }
         self.record.emitted = emitted;
         self.record.diagnostics = diagnostics;
