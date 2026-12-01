@@ -63,6 +63,15 @@ pub(crate) const CAMERA: BuiltinModule = BuiltinModule {
         smoothing, bounds, zoom, shake, viewports, and screen/world conversion.",
 };
 
+pub(crate) const SCENE3D: BuiltinModule = BuiltinModule {
+    name: "Scene3D",
+    runtime: "tuascene3d",
+    source: include_str!("../../../vendor/runtime/tuascene3d.lua"),
+    summary: "experimental static 3D box world",
+    documentation:
+        "Place boxes with Scene3D.world(), then draw and pick them with an orthographic camera.",
+};
+
 pub(crate) const SHADER_SCAN: BuiltinModule = BuiltinModule {
     name: "ShaderScan",
     runtime: "tuashaderscan",
@@ -122,13 +131,14 @@ pub(crate) const BOUNDED_QUEUE: BuiltinModule = BuiltinModule {
 // These modules are inferred together and shared by the common type environment.
 // Opt-in APIs below are inferred only for files that mention them.
 pub(crate) const EAGER_MODULES: &[BuiltinModule] =
-    &[TWEEN, CAMERA, SHADER_SCAN, ROT, BEHAVIOR_TREE];
+    &[TWEEN, CAMERA, SHADER_SCAN, ROT, BEHAVIOR_TREE, SCENE3D];
 pub(crate) const MODULES: &[BuiltinModule] = &[
     TWEEN,
     CAMERA,
     SHADER_SCAN,
     ROT,
     BEHAVIOR_TREE,
+    SCENE3D,
     TWEEN_PREFERRED,
     LOG,
     AUDIO_DESIGN,

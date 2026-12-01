@@ -1,0 +1,17 @@
+local world = Scene3D.world()
+local camera = Scene3D.camera({ projection = "orthographic", span = 9 })
+camera:lookAt({ x = 5, y = 4, z = -6 }, { x = 0, y = 0.5, z = 0 })
+world:addBox({ center = { x = 0, y = 0.5, z = 0 }, size = { x = 2, y = 1, z = 1 } })
+
+function love.draw()
+  local w, h = love.graphics.getDimensions()
+  camera:setViewport(0, 0, w, h)
+  local x, y = love.mouse.getPosition()
+  local hit = world:raycast(camera:screenRay(x, y), 100)
+  if hit then
+    love.graphics.setColor(1, 0.7, 0.2)
+  else
+    love.graphics.setColor(1, 1, 1)
+  end
+  world:draw(camera)
+end

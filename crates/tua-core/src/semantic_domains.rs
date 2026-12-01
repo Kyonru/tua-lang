@@ -197,6 +197,9 @@ impl BuiltinDomainRegistry {
             runtime if runtime == crate::builtin_module::TWEEN.runtime => Some(
                 crate::builtin_module::module_type(&crate::builtin_module::TWEEN),
             ),
+            runtime if runtime == crate::builtin_module::SCENE3D.runtime => Some(
+                crate::builtin_module::module_type(&crate::builtin_module::SCENE3D),
+            ),
             runtime if runtime == crate::builtin_module::CAMERA.runtime => Some(
                 crate::builtin_module::module_type(&crate::builtin_module::CAMERA),
             ),

@@ -8655,6 +8655,20 @@ end
 }
 
 #[test]
+fn scene_world_completes_a_partially_typed_method_on_cold_open() {
+    let fixture = Fixture::parse("local world = Scene3D.world()\nworld:add<|cursor|>\n");
+    let path = PathBuf::from("src/main.tua");
+    let mut host = AnalysisHost::new();
+    host.open_document(&path, fixture.source("src/main.tua"));
+    let items = host
+        .snapshot()
+        .completion(&path, fixture.position("cursor"));
+    assert!(completion_labels(&items)
+        .iter()
+        .any(|label| label == "addBox"));
+}
+
+#[test]
 fn snapshot_completion_uses_recovered_semantics_after_incomplete_colon() {
     let valid = r#"type Account = {
   balance: number,

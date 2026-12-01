@@ -484,6 +484,53 @@ end
 }
 
 #[test]
+fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
+    let temp = TempDir::new("scene3d-box");
+    fs::create_dir_all(temp.path().join("src")).unwrap();
+    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    let main = temp.path().join("src/main.tua");
+    let build = || {
+        tua()
+            .arg("build")
+            .current_dir(temp.path())
+            .output()
+            .unwrap()
+    };
+    fs::write(&main, "print(42)\n").unwrap();
+    assert!(build().status.success());
+    assert!(!temp.path().join("build/tuascene3d.lua").exists());
+
+    fs::write(
+        &main,
+        include_str!("../../../examples/scene3d/src/main.tua"),
+    )
+    .unwrap();
+    let output = build();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(temp.path().join("build/tuascene3d.lua").is_file());
+    if let Some(lua) = working_lua_runtime() {
+        let output = Command::new(lua)
+            .args(["-e", include_str!("fixtures/scene3d_runtime.lua")])
+            .current_dir(temp.path().join("build"))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    fs::write(&main, "local w = Scene3D.world()\nw:addBox(42)\n").unwrap();
+    let invalid = build();
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("main.tua:2:"));
+}
+
+#[test]
 fn builtin_camera_checks_and_bundles() {
     let temp = TempDir::new("builtin-camera");
 

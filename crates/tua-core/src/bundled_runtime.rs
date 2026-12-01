@@ -287,6 +287,13 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: true,
     },
     BundledRuntime {
+        module: "tuascene3d",
+        file_name: "tuascene3d.lua",
+        source: || crate::builtin_module::SCENE3D.source,
+        dependencies: &[],
+        explicit_import: true,
+    },
+    BundledRuntime {
         module: "tuacamera",
         file_name: "tuacamera.lua",
         source: crate::tuacamera_runtime_source,

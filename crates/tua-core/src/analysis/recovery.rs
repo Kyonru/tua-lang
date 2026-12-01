@@ -379,7 +379,21 @@ fn source_without_recoverable_incomplete_lines_preserving_headers(
                     .chars()
                     .take_while(|character| character.is_whitespace())
                     .count();
-        if !protected_header
+        // At the end of an edit, a partially typed method statement has
+        // enough structure to preserve the receiver's scope and type.
+        let unfinished_method = content
+            .trim()
+            .split_once(':')
+            .is_some_and(|(receiver, member)| {
+                (is_bare_identifier_expression(receiver) || is_bare_dotted_field_chain(receiver))
+                    && is_bare_identifier_expression(member)
+            })
+            && source[line_start + line.len()..].trim().is_empty();
+        if !protected_header && unfinished_method {
+            recovered.push_str(content);
+            recovered.push_str("()");
+            recovered.push_str(&line[content.len()..]);
+        } else if !protected_header
             && !function_header_with_body
             && (line_is_recoverable_incomplete_edit(trimmed) || unfinished_argument)
         {
