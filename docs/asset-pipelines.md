@@ -82,6 +82,32 @@ For user-supplied maps, call `local map = PGM.decode(bytes)` once after reading 
 
 Both paths expose `width`, `height`, `maxValue` and `map:get(column, row)`. Coordinates are zero-based, starting at the top left. Samples retain their integer value through 65535, including big-endian 16-bit P5. Invalid headers, out-of-range values, truncated images, trailing raster data and invalid coordinates raise errors. World scaling and orientation belong to the consumer.
 
+## Static Scene3D models
+
+Select the `scene3d-model` importer for embedded GLB, external-resource glTF 2.0, or OBJ with a diffuse MTL texture. The build host needs Python 3.9 or newer. Players need the packaged game and LÖVE. The CLI embeds the importer and includes its source in the cache key.
+
+```toml
+[[asset_pipelines]]
+name = "crate"
+builtin = "scene3d-model"
+inputs = ["models/crate.gltf", "models/crate.bin", "models/latch.png"]
+output = "src/generated/crate"
+options = { source = "models/crate.gltf" }
+```
+
+Declare each external buffer, texture and MTL file in `inputs`, individually or with a glob. Changes to these files invalidate the conversion. For an embedded GLB, the model file alone suffices. The OBJ profile accepts planar convex faces with position, UV and normal indices, including relative indices. Triangulate concave faces before export. Specify `unit_scale` in world units per source unit and `up_axis = "Z"` for Z-up OBJ. The defaults are one and Y.
+
+```lua
+local crate = require("generated.crate.model").load()
+world:draw(camera, "solid", function(frame)
+  crate:draw(frame, { position = { x = 2, y = 0, z = 4 }, yaw = math.pi / 2 })
+end)
+-- After the final draw of every instance:
+crate:release()
+```
+
+The importer bakes the selected scene's node transforms into local vertices, preserving the scene origin as its pivot. The preview supports unlit base-color PNG/JPEG textures, UV set zero, float positions, normals and UVs, and opaque or fixed 0.5 alpha-cutout materials. Author separate colliders for walkable props. The standalone `examples/scene3d-model` project places two copies of one feet-pivot crate. [Scene3D drawing](scene3d.md)
+
 ## Importer Environment
 
 Tua starts the command with these environment variables:

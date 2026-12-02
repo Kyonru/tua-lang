@@ -998,6 +998,12 @@ fn pipeline_cache_key(
     if let Some(builtin) = &pipeline.builtin {
         hash.add(b"\0builtin\0");
         hash.add(builtin.as_bytes());
+        if builtin == "scene3d-model" {
+            for (name, contents) in MODEL_IMPORTER {
+                hash.add(name.as_bytes());
+                hash.add(contents.as_bytes());
+            }
+        }
         if builtin == "pgm" {
             // Bump when the PGM parser or generated map format changes.
             hash.add(b"pgm-1");
@@ -1040,6 +1046,21 @@ fn pipeline_cache_key(
 
     Ok(hash.finish())
 }
+
+const MODEL_IMPORTER: &[(&str, &str)] = &[
+    (
+        "import_model.py",
+        include_str!("../../../scripts/scene3d_import/import_model.py"),
+    ),
+    (
+        "gltf.py",
+        include_str!("../../../scripts/scene3d_import/gltf.py"),
+    ),
+    (
+        "obj.py",
+        include_str!("../../../scripts/scene3d_import/obj.py"),
+    ),
+];
 
 fn execute_importer(
     cwd: &Path,
@@ -1088,7 +1109,11 @@ fn execute_importer(
         }
     }
 
-    if let Some(builtin) = pipeline.builtin.as_deref() {
+    if let Some(builtin) = pipeline
+        .builtin
+        .as_deref()
+        .filter(|name| *name != "scene3d-model")
+    {
         let result = match builtin {
             "pgm" => pgm::execute(cwd, pipeline, inputs, &files_dir),
             "audio-analysis" => execute_audio_analysis(cwd, pipeline, inputs, &files_dir),
@@ -1133,7 +1158,60 @@ fn execute_importer(
         return Ok(manifest);
     }
 
-    let configured_program = &pipeline.command[0];
+    let model_pipeline = pipeline.builtin.as_deref() == Some("scene3d-model");
+    let configured_program = if model_pipeline {
+        let model = pipeline
+            .options
+            .get("source")
+            .and_then(|value| value.as_str());
+        let Some(model) = model else {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(vec![pipeline_error(
+                cwd,
+                pipeline,
+                "scene3d-model needs options.source".to_owned(),
+            )]);
+        };
+        for (name, contents) in MODEL_IMPORTER {
+            let path = staging.join(name);
+            if let Err(error) = fs::write(&path, contents) {
+                let _ = fs::remove_dir_all(&staging);
+                return Err(vec![io_diagnostic(&path, error)]);
+            }
+        }
+        arguments.extend([
+            "-E".to_owned(),
+            "-s".to_owned(),
+            "-B".to_owned(),
+            staging
+                .join("import_model.py")
+                .to_string_lossy()
+                .into_owned(),
+            model.to_owned(),
+        ]);
+        for (key, value) in &pipeline.options {
+            if key == "source" {
+                continue;
+            }
+            if !matches!(key.as_str(), "up_axis" | "unit_scale") {
+                let _ = fs::remove_dir_all(&staging);
+                return Err(vec![pipeline_error(
+                    cwd,
+                    pipeline,
+                    format!("unsupported scene3d-model option {key}"),
+                )]);
+            }
+            arguments.push(format!("--{}", key.replace('_', "-")));
+            arguments.push(
+                value
+                    .as_str()
+                    .map_or_else(|| value.to_string(), str::to_owned),
+            );
+        }
+        "python3"
+    } else {
+        pipeline.command[0].as_str()
+    };
     let local_program = cwd.join(configured_program);
     let program = if configured_program.contains('/') || configured_program.contains('\\') {
         local_program
@@ -1177,6 +1255,11 @@ fn execute_importer(
         }
     };
 
+    if model_pipeline {
+        for (name, _) in MODEL_IMPORTER {
+            let _ = fs::remove_file(staging.join(name));
+        }
+    }
     let mut diagnostics = match read_manifest(&manifest_path, pipeline.max_manifest_bytes) {
         Ok(manifest) => manifest_diagnostics(cwd, pipeline, &manifest),
         Err(_) => Vec::new(),
