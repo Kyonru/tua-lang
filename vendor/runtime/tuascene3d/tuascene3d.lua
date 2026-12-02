@@ -863,6 +863,9 @@ function World:supportCapsule(shape, maxDrop, maxSlopeAngle, filter)
     return nil
   end
   local gap, n = hit.fraction * distance, hit.normal
+  if maxDrop == 0 and gap <= radius * 1e-12 then
+    gap = 0
+  end
   if gap > maxDrop or n.y <= 0 or n.y + 1e-12 < math.cos(angle) then
     return nil
   end

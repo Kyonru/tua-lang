@@ -683,7 +683,14 @@ do
   assert(math.abs(hit.gap - (1.5 - 0.5 * math.sqrt(1.25))) < 1e-8)
   assert(not space:supportCapsule(body, 3, 0.1))
   assert(space:supportCapsule(body, 2, 0, { ignore = ramp }).instance == ground)
-  body.feet.x = 4
+  for i = -12, 12 do
+    body.feet.x, body.feet.y = i / 10, 3
+    body.feet.y = body.feet.y - assert(space:supportCapsule(body, 3)).gap
+    assert(space:supportCapsule(body, 0).gap == 0)
+    body.feet.y = body.feet.y + 1e-8
+    assert(not space:supportCapsule(body, 0))
+  end
+  body.feet.x, body.feet.y = 4, 2
   assert(not space:supportCapsule(body, 1.99))
   assert(space:supportCapsule(body, 2).gap == 2)
   body.feet.y = 0
