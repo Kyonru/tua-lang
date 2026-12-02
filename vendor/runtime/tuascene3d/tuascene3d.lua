@@ -188,7 +188,12 @@
 ---@field point ScenePoint world-space surface contact
 ---@field normal ScenePoint outward unit normal
 
+---@class SceneGroundFollow
+---@field maxDrop number maximum downward correction after movement
+---@field maxSlopeAngle? number maximum walkable slope in radians, defaults to pi/4
+
 ---@class SceneCapsuleMotion
+---@field support? SceneCapsuleSupport support selected by ground following
 ---@field feet ScenePoint final feet in world coordinates
 ---@field displacement ScenePoint actual travel including initial separation
 ---@field contacts SceneCapsuleContact[] contacts in resolution order
@@ -212,7 +217,7 @@
 ---@field release fun(self: SceneWorld)
 ---@field supportCapsule fun(self: SceneWorld, shape: SceneCapsule, maxDrop: number, maxSlopeAngle?: number, filter?: SceneQueryFilter): SceneCapsuleSupport?
 ---@field canResizeCapsule fun(self: SceneWorld, shape: SceneCapsule, height: number, filter?: SceneQueryFilter): boolean
----@field moveCapsule fun(self: SceneWorld, shape: SceneCapsule, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleMotion
+---@field moveCapsule fun(self: SceneWorld, shape: SceneCapsule, delta: ScenePoint, filter?: SceneQueryFilter, groundFollow?: SceneGroundFollow): SceneCapsuleMotion
 ---@field overlapCapsule fun(self: SceneWorld, shape: SceneCapsule, filter?: SceneQueryFilter): SceneCapsuleContact?
 ---@field sweepSphere fun(self: SceneWorld, center: ScenePoint, radius: number, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleContact?
 ---@field overlapSphere fun(self: SceneWorld, center: ScenePoint, radius: number, filter?: SceneQueryFilter): SceneCapsuleContact[]
@@ -844,8 +849,7 @@ function World:sweepCapsule(shape, delta, filter)
   return queryVolume(self, feet, delta, r, h, filter, false)
 end
 
-function World:supportCapsule(shape, maxDrop, maxSlopeAngle, filter)
-  local feet, radius, height = capsuleDimensions(shape)
+local function supportAngle(maxDrop, maxSlopeAngle)
   assert(finite(maxDrop) and maxDrop >= 0, "support drop must be finite and nonnegative")
   local angle = maxSlopeAngle
   if angle == nil then
@@ -855,10 +859,15 @@ function World:supportCapsule(shape, maxDrop, maxSlopeAngle, filter)
     finite(angle) and angle >= 0 and angle <= math.pi / 2,
     "support slope must be in [0, pi/2]"
   )
+  return angle
+end
+
+local function supportBelow(world, shape, maxDrop, angle, filter)
+  local feet, radius, height = capsuleDimensions(shape)
   -- A stationary overlap omits touching surfaces. Sweep down even for an exact-contact query.
   local distance = maxDrop == 0 and 1 or maxDrop
   local hit =
-    queryVolume(self, feet, point(0, -distance, 0), radius, height, filter, false, nil, true)
+    queryVolume(world, feet, point(0, -distance, 0), radius, height, filter, false, nil, true)
   if not hit or hit.penetration > 0 then
     return nil
   end
@@ -880,6 +889,10 @@ function World:supportCapsule(shape, maxDrop, maxSlopeAngle, filter)
   }
 end
 
+function World:supportCapsule(shape, maxDrop, maxSlopeAngle, filter)
+  return supportBelow(self, shape, maxDrop, supportAngle(maxDrop, maxSlopeAngle), filter)
+end
+
 function World:canResizeCapsule(shape, height, filter)
   local feet, radius, current = capsuleDimensions(shape)
   assert(finite(height) and height >= 2 * radius, "capsule height must span its positive diameter")
@@ -898,7 +911,12 @@ function World:overlapCapsule(shape, filter)
   return self:sweepCapsule(shape, stationary, filter)
 end
 
-function World:moveCapsule(shape, delta, filter)
+function World:moveCapsule(shape, delta, filter, groundFollow)
+  local angle
+  if groundFollow ~= nil then
+    assert(isRecord(groundFollow), "expected ground follow settings")
+    angle = supportAngle(groundFollow.maxDrop, groundFollow.maxSlopeAngle)
+  end
   assert(isRecord(shape), "expected an upright capsule")
   local start = checkPoint(shape.feet)
   checkPoint(delta)
@@ -940,8 +958,17 @@ function World:moveCapsule(shape, delta, filter)
     travel.y = (1 - t) * (travel.y - inward * n.y)
     travel.z = (1 - t) * (travel.z - inward * n.z)
   end
+  local support
+  if angle and not exhausted and delta.y <= 0 then
+    capsule.feet = feet
+    support = supportBelow(self, capsule, groundFollow.maxDrop, angle, filter)
+    if support then
+      feet.y = feet.y - support.gap
+    end
+  end
   return {
     feet = feet,
+    support = support,
     displacement = offset(feet, start, -1),
     contacts = contacts,
     exhausted = exhausted,

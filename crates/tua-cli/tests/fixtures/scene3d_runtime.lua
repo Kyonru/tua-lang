@@ -701,6 +701,24 @@ do
   assert(not pcall(space.supportCapsule, space, body, 0, math.huge))
 end
 
+do
+  local space = scene.world()
+  local deck = space:addBox({ center = { x = 0, y = -1, z = 0 }, size = { x = 4, y = 2, z = 4 } })
+  local body = { feet = { x = 1.9, y = 0, z = 0 }, radius = 0.5, height = 2 }
+  local follow = { maxDrop = 0.25 }
+  local delta = { x = 0.3, y = 0, z = 0 }
+  local move = space:moveCapsule(body, delta, nil, follow)
+  assert(move.support.instance == deck and move.feet.y < 0 and move.feet.y > -0.25)
+  assert(move.displacement.y == -move.support.gap and body.feet.y == 0)
+  assert(not space:moveCapsule(body, delta, { ignore = deck }, follow).support)
+  assert(space:moveCapsule(body, delta).feet.y == 0)
+  delta.y = 0.1
+  assert(not space:moveCapsule(body, delta, nil, follow).support)
+  delta.x, delta.y = 1, 0
+  assert(not space:moveCapsule(body, delta, nil, follow).support)
+  assert(not pcall(space.moveCapsule, space, body, delta, nil, { maxDrop = -1 }))
+end
+
 local planes = scene.world()
 local panel = planes:addPlane({
   center = { x = 0, y = 1, z = 5 },
