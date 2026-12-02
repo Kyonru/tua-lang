@@ -666,13 +666,25 @@ extern vec2 targetSize, pixelScale;
 extern float perspective, nearPlane, orthoFar;
 extern bool stackEnabled, paintEnabled;
 extern vec3 paintOrigin, paintRight, paintDown;
+extern bool paintInstanced;
+attribute vec4 PaintOriginOpacity;
+attribute vec3 PaintHorizontal, PaintVertical;
+varying float paintAlpha;
 extern vec4 stackOriginHeight, stackBasis;
 vec4 position(mat4 transformProjection, vec4 vertex) {
   spriteLocalUV = stackEnabled ? vec2(vertex.x + 0.5, 0.5 - vertex.z) : VertexTexCoord.xy;
   edgeDistances = FaceEdges;
   style = MaterialStyle;
   vec3 position3d = vertex.xyz;
-  if (paintEnabled) position3d = paintOrigin + vertex.x * paintRight + vertex.y * paintDown;
+  paintAlpha = 1.0;
+  if (paintEnabled) {
+    if (paintInstanced) {
+      position3d = PaintOriginOpacity.xyz + vertex.x * PaintHorizontal + vertex.y * PaintVertical;
+      paintAlpha = PaintOriginOpacity.w;
+    } else {
+      position3d = paintOrigin + vertex.x * paintRight + vertex.y * paintDown;
+    }
+  }
   if (stackEnabled) {
     position3d = stackOriginHeight.xyz + vec3(
       vertex.x * stackBasis.x + vertex.z * stackBasis.z,
@@ -795,6 +807,7 @@ varying vec4 edgeDistances;
 varying vec2 style;
 varying vec2 spriteLocalUV;
 extern bool solidGeometry, paintEnabled;
+varying float paintAlpha;
 extern vec2 spriteStyle;
 extern vec4 outlineUV; // local offset per axis, then atlas UV span per local unit
 float neighborAlpha(Image texture, vec2 uv, vec2 delta) {
@@ -804,7 +817,7 @@ float neighborAlpha(Image texture, vec2 uv, vec2 delta) {
 }
 vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
   vec4 sampleColor = Texel(texture, uv) * color;
-  if (paintEnabled) return sampleColor;
+  if (paintEnabled) return vec4(sampleColor.rgb, sampleColor.a * paintAlpha);
   if (sampleColor.a < 0.5) discard;
   vec3 rgb = sampleColor.rgb;
   vec2 material = solidGeometry ? style : spriteStyle;
@@ -1164,16 +1177,34 @@ local function renderSolid(world, camera, target, items, paint)
     shader:send("paintEnabled", true)
     g.setDepthMode("lequal", false)
     g.setBlendMode("alpha", "alphamultiply")
-    for _, item in ipairs(paint) do
-      sendPoint(shader, "paintOrigin", item.position)
-      sendPoint(shader, "paintRight", item.right)
-      sendPoint(shader, "paintDown", item.down)
-      g.setColor(1, 1, 1, item.opacity)
-      if item.transient then
-        painter.drawTransient(world, item.art)
-      else
-        item.art:draw()
+    if world.canInstance == nil then
+      world.canInstance = g.getSupported().instancing
+    end
+    local first = 1
+    while first <= #paint do
+      local item = paint[first]
+      local last = first
+      if world.canInstance and not item.transient then
+        while last < #paint and paint[last + 1].art == item.art do
+          last = last + 1
+        end
       end
+      shader:send("paintInstanced", last > first)
+      if last > first then
+        g.setColor(1, 1, 1, 1)
+        painter.drawInstances(world, paint, first, last)
+      else
+        sendPoint(shader, "paintOrigin", item.position)
+        sendPoint(shader, "paintRight", item.right)
+        sendPoint(shader, "paintDown", item.down)
+        g.setColor(1, 1, 1, item.opacity)
+        if item.transient then
+          painter.drawTransient(world, item.art)
+        else
+          item.art:draw()
+        end
+      end
+      first = last + 1
     end
   end
 end

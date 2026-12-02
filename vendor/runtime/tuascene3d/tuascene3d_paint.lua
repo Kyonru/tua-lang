@@ -131,12 +131,67 @@ end
 
 local format = { { "VertexPosition", "float", 2 }, { "VertexColor", "float", 4 } }
 
-function Art:draw()
+function Art:getMesh()
   if #self.vertices == 0 then
     return
   end
   self.mesh = self.mesh or love.graphics.newMesh(format, self.vertices, "triangles", "static")
-  love.graphics.draw(self.mesh)
+  return self.mesh
+end
+
+function Art:draw()
+  local mesh = self:getMesh()
+  if mesh then
+    love.graphics.draw(mesh)
+  end
+end
+
+local instanceFormat = {
+  { "PaintOriginOpacity", "float", 4 },
+  { "PaintHorizontal", "float", 3 },
+  { "PaintVertical", "float", 3 },
+}
+
+local function drawInstances(world, items, first, last)
+  local mesh = items[first].art:getMesh()
+  if not mesh then
+    return
+  end
+  local count = last - first + 1
+  if not world.paintInstances or world.paintInstances:getVertexCount() < count then
+    local capacity = 1
+    while capacity < count do
+      capacity = capacity * 2
+    end
+    local stream = love.graphics.newMesh(instanceFormat, capacity, "points", "stream")
+    if world.paintInstances then
+      world.paintInstances:release()
+    end
+    world.paintInstances = stream
+    world.paintRows = {}
+  end
+  local rows = world.paintRows
+  for i = 1, count do
+    local item = items[first + i - 1]
+    local p, r, d = item.position, item.right, item.down
+    local row = rows[i] or {}
+    row[1], row[2], row[3], row[4] = p.x, p.y, p.z, item.opacity
+    row[5], row[6], row[7] = r.x, r.y, r.z
+    row[8], row[9], row[10] = d.x, d.y, d.z
+    rows[i] = row
+  end
+  local stream = world.paintInstances
+  stream:setVertices(rows, 1, count)
+  for _, field in ipairs(instanceFormat) do
+    mesh:attachAttribute(field[1], stream, "perinstance")
+  end
+  local ok, message = pcall(love.graphics.drawInstanced, mesh, count)
+  for _, field in ipairs(instanceFormat) do
+    mesh:detachAttribute(field[1])
+  end
+  if not ok then
+    error(message, 0)
+  end
 end
 
 local function drawTransient(world, art)
@@ -182,6 +237,7 @@ end
 
 return {
   create = create,
+  drawInstances = drawInstances,
   drawTransient = drawTransient,
   isArt = function(v)
     return getmetatable(v) == Art

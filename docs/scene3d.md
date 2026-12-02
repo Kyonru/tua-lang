@@ -158,7 +158,7 @@ end)
 
 Use `rectangle("fill", x, y, width, height)`, `circle("fill", x, y, radius)`, their `"line"` variants or `line(x1, y1, x2, y2)`. Rotation is in radians. Scope translate, rotate, scale, color and stroke width with `push()` and `pop()`. The default stroke width is 0.05 and the initial color is opaque white. A ground-facing mark maps local X/Y onto world +X/+Z. Upright and camera facing follow the image billboard conventions.
 
-A callback as the third argument to `billboardAt` creates geometry for this submission. Failed callbacks discard their triangles. A saved painter expires when the callback returns. Cached art uploads once on its first draw. For custom projection or HUD rendering, `ring:draw()` uses the active LÖVE transform, shader and tint. Painted submissions blend after opaque geometry and cutout sprites, depth-test against them, and sort by anchor depth, preserving submission order for ties. Intersecting translucent surfaces can require more than an anchor-depth sort.
+A callback as the third argument to `billboardAt` creates geometry for this submission. Failed callbacks discard their triangles. A saved painter expires when the callback returns. Cached art uploads once on its first draw. On hardware supporting instancing, adjacent placements of the same cached art in depth order share a draw call; other hardware draws each placement in that order. For custom projection or HUD rendering, `ring:draw()` uses the active LÖVE transform, shader and tint. Painted submissions blend after opaque geometry and cutout sprites, depth-test against them, and sort by anchor depth, preserving submission order for ties. Intersecting translucent surfaces can require more than an anchor-depth sort.
 
 ### Place a sprite stack
 
