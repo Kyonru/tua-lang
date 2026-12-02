@@ -512,9 +512,41 @@ local function verifyPaint()
   out:release()
 end
 
+local function verifyLiveGeometry()
+  local world = scene.world()
+  local camera = scene.camera({ projection = "orthographic", span = 4 })
+  camera:setViewport(0, 0, 64, 64)
+  local spec =
+    { center = { x = 0, y = 0, z = 3 }, size = { x = 1, y = 1, z = 1 }, color = { 1, 0, 0 } }
+  local red = world:addBox(spec)
+  local out = g.newCanvas(64, 64)
+  local function middle()
+    g.setCanvas(out)
+    g.clear(0, 0, 0, 1)
+    world:draw(camera, "solid")
+    g.setCanvas()
+    local data = out:newImageData()
+    local r, green = data:getPixel(32, 32)
+    data:release()
+    return r, green
+  end
+  assert(middle() > 0.4)
+  red:setTransform({ center = { x = 1.4, y = 0, z = 3 } })
+  assert(middle() < 0.05)
+  world:remove(red)
+  spec.color = { 0, 1, 0 }
+  world:addBox(spec)
+  local r, green = middle()
+  assert(r < 0.05 and green > 0.4)
+  world:release()
+  assert(not pcall(world.draw, world, camera, "solid"))
+  out:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
     verifyEffects()
+    verifyLiveGeometry()
     verifyPaint()
     verifyPlane()
     verifyTerrain()

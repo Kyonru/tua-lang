@@ -50,6 +50,18 @@ The limit is 30 world units. A miss returns nil. The handle identifies the crate
 | Trace a projectile against moving actors | `targets:castSegment(start, finish)` | Upright cylinders registered by ID in that collider space |
 | Draw a duck, impact sprite or layered prop | `frame:billboard(...)` or `frame:stack(...)` | Visuals submitted for this draw. Add pickable geometry for interactions. |
 
+## Move or remove a placed object
+
+Keep the handle returned by `addBox`, `addRamp` or `addPlane`. Update any of its placement fields in world units and radians. Omitted fields retain their current values. Scale is absolute relative to the authored dimensions.
+
+```tua
+crate:setTransform({ center = { x = 2, y = 3.5, z = 0 }, yaw = math.rad(90) })
+-- The next raycast sees the updated crate and returns the same handle.
+world:remove(crate)
+```
+
+A failed transform leaves the previous placement intact. Removal invalidates the handle, and another world rejects it. Terrain can be removed; its sampled grid defines its spatial coordinates. When unloading a scene, call `world:release()` to invalidate its remaining instances and free its meshes, shader and render target. Images, stacks and cached art supplied by the caller can be reused in another world. Transform updates teleport static geometry. Games own rider motion for moving platforms.
+
 ## Frame, draw and pick a world
 
 For camera controls, run `tua dev` from `examples/scene3d`. Right-drag to orbit, scroll to zoom and use WASD to pan. Click an upward-facing surface to drop a beacon. Hold Tab for the overhead view or V for wireframe.

@@ -422,12 +422,14 @@ fn scene3d_placement_exposes_world_methods_and_guarded_hit_fields() {
     let uri = "file:///tmp/scene3d-placement.tua";
     let source = "local world = Scene3D.world()
 local camera = Scene3D.camera({ projection = 'orthographic', span = 8 })
-world:addBox({ center = { x = 0, y = 1, z = 0 }, size = { x = 2, y = 2, z = 2 } })
+local crate = world:addBox({ center = { x = 0, y = 1, z = 0 }, size = { x = 2, y = 2, z = 2 } })
+crate:setTransform({ yaw = 1 })
 local hit = world:raycast(camera:screenRay(0, 0), 20)
 if hit then print(hit.normal.y) end
 ";
     let output = run_messages(vec![
         did_open(uri, source),
+        completion_request(7, uri, source, "crate:"),
         signature_help_request(6, uri, source, "world:addBox("),
         hover_request(5, uri, source, "Scene3D.world"),
         completion_request(2, uri, source, "world:"),
@@ -442,6 +444,7 @@ if hit then print(hit.normal.y) end
             .is_some_and(|doc| doc.contains("bounding-box center") && doc.contains("full width")),
         "{placement}"
     );
+    assert!(completion_labels(&output, 7).contains(&"setTransform"));
     let methods = completion_labels(&output, 2);
     assert!(
         methods.contains(&"addBox") && methods.contains(&"addRamp") && methods.contains(&"raycast"),

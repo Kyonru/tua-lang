@@ -335,3 +335,39 @@ assert(after.x < before.x and after.x > 50)
 local sight = lens:screenRay(after.x, after.y).direction
 assert(math.abs(sight.x / sight.z - 0.5) < 1e-8)
 assert(not pcall(lens.setFovY, lens, math.pi))
+
+local lifetime = scene.world()
+local authored = { center = { x = 0, y = 0, z = 0 }, size = { x = 4, y = 2, z = 1 } }
+local moving = lifetime:addBox(authored)
+local second = lifetime:addBox(authored)
+local function downAt(x, z)
+  return lifetime:raycast({
+    origin = { x = x, y = 10, z = z },
+    direction = { x = 0, y = -1, z = 0 },
+  }, 30)
+end
+assert(downAt(1, 0).instance == moving)
+authored.size.x = 100
+local destination = { x = 5, y = 2, z = 0 }
+moving:setTransform({ center = destination, yaw = math.pi / 2, scale = { x = 2, y = 1, z = 1 } })
+destination.x = 100
+assert(downAt(5, 3).instance == moving and downAt(5, 3).point.y == 3)
+assert(downAt(1, 0).instance == second)
+assert(not pcall(moving.setTransform, moving, { scale = { x = 0, y = 1, z = 1 } }))
+assert(downAt(5, 3).instance == moving)
+moving:setTransform({ scale = { x = 1, y = 1, z = 1 } })
+assert(not downAt(5, 3))
+assert(not pcall(scene.world().remove, scene.world(), moving))
+lifetime:remove(moving)
+local replacement = lifetime:addPlane({ center = { x = 5, y = 1, z = 0 }, width = 1, depth = 1 })
+assert(not pcall(moving.setTransform, moving, { center = { x = 0, y = 0, z = 0 } }))
+replacement:setTransform({ center = { x = 4, y = 3, z = 0 } })
+assert(downAt(4, 0).instance == replacement)
+local wedge =
+  lifetime:addRamp({ center = { x = 10, y = 1, z = 0 }, size = { x = 4, y = 2, z = 1 } })
+wedge:setTransform({ yaw = math.pi })
+assert(downAt(9, 0).point.y > downAt(11, 0).point.y)
+lifetime:release()
+lifetime:release()
+assert(not pcall(downAt, 0, 0))
+assert(not pcall(wedge.setTransform, wedge, { yaw = 0 }))

@@ -37,6 +37,16 @@
 
 ---@class SceneInstance
 
+---@class ScenePlacementTransform
+---@field center? ScenePoint new world-space bounds center
+---@field scale? ScenePoint absolute positive scale on authored dimensions
+---@field pitch? number radians
+---@field yaw? number radians
+---@field roll? number radians
+
+---@class ScenePrimitiveInstance
+---@field setTransform fun(self: ScenePrimitiveInstance, pose: ScenePlacementTransform)
+
 ---@class SceneHit
 ---@field instance SceneInstance
 ---@field distance number
@@ -140,11 +150,13 @@
 ---@field penetration number minimum separation distance for an embedded start
 
 ---@class SceneWorld
+---@field remove fun(self: SceneWorld, instance: SceneInstance)
+---@field release fun(self: SceneWorld)
 ---@field sweepCapsule fun(self: SceneWorld, shape: SceneCapsule, delta: ScenePoint): SceneCapsuleContact?
 ---@field addTerrain fun(self: SceneWorld, field: SceneHeightfield, material?: SceneMaterial): SceneInstance
----@field addBox fun(self: SceneWorld, spec: SceneSolidPlacement): SceneInstance
----@field addPlane fun(self: SceneWorld, spec: ScenePlanePlacement): SceneInstance
----@field addRamp fun(self: SceneWorld, spec: SceneSolidPlacement): SceneInstance
+---@field addBox fun(self: SceneWorld, spec: SceneSolidPlacement): ScenePrimitiveInstance
+---@field addPlane fun(self: SceneWorld, spec: ScenePlanePlacement): ScenePrimitiveInstance
+---@field addRamp fun(self: SceneWorld, spec: SceneSolidPlacement): ScenePrimitiveInstance
 ---@field raycast fun(self: SceneWorld, ray: SceneRay, maxDistance: SceneRayDistance): SceneHit?
 ---@field draw fun(self: SceneWorld, camera: SceneCamera, mode?: "wireframe"|"solid", submit?: fun(frame: SceneFrame))
 
@@ -375,7 +387,7 @@ local function scaledSize(spec, size, name)
   return size
 end
 
-local function addSolid(world, spec, ramp)
+local function buildSolid(spec, ramp)
   local name = ramp and "addRamp" or "addBox"
   assert(isRecord(spec), name .. " expects a record with center and size")
   local c = checkPoint(spec.center, name .. ".center needs finite x, y, z at the bounds center")
@@ -383,7 +395,7 @@ local function addSolid(world, spec, ramp)
     checkPoint(spec.size, name .. ".size needs finite x, y, z giving the full dimensions")
   size = scaledSize(spec, size, name)
   assert(size.x > 0 and size.y > 0 and size.z > 0, name .. ".size must be positive on every axis")
-  local box = { lo = offset(c, size, -0.5), hi = offset(c, size, 0.5), handle = {} }
+  local box = { lo = offset(c, size, -0.5), hi = offset(c, size, 0.5) }
   box.center = point(c.x, c.y, c.z)
   box.basis = placementBasis(spec, name)
   if ramp then
@@ -410,22 +422,13 @@ local function addSolid(world, spec, ramp)
   if ramp then
     box.lo.x, box.hi.y = -math.huge, math.huge
   end
-  world.solids[#world.solids + 1] = box
-  return box.handle
-end
-
-function World:addBox(spec)
-  return addSolid(self, spec, false)
-end
-
-function World:addRamp(spec)
-  return addSolid(self, spec, true)
+  return box
 end
 
 local planeFaces = { { 1, 2, 3, 4, 1 } }
 local planeEdges = { { 1, 2 }, { 2, 3 }, { 3, 4 }, { 4, 1 } }
 
-function World:addPlane(spec)
+local function buildPlane(spec)
   assert(isRecord(spec), "addPlane expects a placement")
   local c = checkPoint(spec.center, "addPlane.center needs finite x, y, z")
   assert(finite(spec.width) and spec.width > 0, "addPlane.width must be finite and positive")
@@ -436,7 +439,6 @@ function World:addPlane(spec)
     plane = true,
     center = point(c.x, c.y, c.z),
     basis = placementBasis(spec, "addPlane"),
-    handle = {},
     lo = lo,
     hi = hi,
     corners = { lo, point(lo.x, c.y, hi.z), hi, point(hi.x, c.y, lo.z) },
@@ -449,20 +451,135 @@ function World:addPlane(spec)
     end
   end
   applyMaterial(item, spec.material, "addPlane")
-  self.solids[#self.solids + 1] = item
-  return item.handle
+  return item
+end
+
+local Primitive = {}
+Primitive.__index = Primitive
+
+local function copyPoint(v)
+  return v and point(v.x, v.y, v.z)
+end
+
+local function geometry(kind, spec)
+  if kind == "plane" then
+    return buildPlane(spec)
+  end
+  return buildSolid(spec, kind == "ramp")
+end
+
+local function insert(world, item, handle)
+  assert(world.solids, "Scene3D world was released")
+  local index = #world.solids + 1
+  handle.world, handle.index = world, index
+  item.handle = handle
+  world.solids[index] = item
+  world.meshCount = nil
+  return handle
+end
+
+local function addPrimitive(world, spec, kind)
+  local item = geometry(kind, spec)
+  -- Snapshot author input. Scale changes always start from the original size.
+  local handle = setmetatable({
+    kind = kind,
+    spec = {
+      size = copyPoint(spec.size),
+      width = spec.width,
+      depth = spec.depth,
+      center = item.center,
+      scale = copyPoint(spec.scale),
+      yaw = spec.yaw,
+      pitch = spec.pitch,
+      roll = spec.roll,
+      material = {
+        color = item.color,
+        outlineWidth = item.outlineWidth,
+        ditherLevels = item.ditherLevels ~= 0 and item.ditherLevels or nil,
+      },
+    },
+  }, Primitive)
+  return insert(world, item, handle)
+end
+
+function World:addBox(spec)
+  return addPrimitive(self, spec, "box")
+end
+function World:addRamp(spec)
+  return addPrimitive(self, spec, "ramp")
+end
+function World:addPlane(spec)
+  return addPrimitive(self, spec, "plane")
+end
+
+function Primitive:setTransform(pose)
+  local world = assert(self.world, "cannot transform a removed Scene3D instance")
+  assert(isRecord(pose), "setTransform expects a placement transform")
+  local spec = {}
+  for key, value in pairs(self.spec) do
+    spec[key] = value
+  end
+  for _, key in ipairs({ "center", "scale", "yaw", "pitch", "roll" }) do
+    if pose[key] ~= nil then
+      spec[key] = pose[key]
+    end
+  end
+  local item = geometry(self.kind, spec)
+  spec.center, spec.scale = item.center, copyPoint(spec.scale)
+  item.handle = self
+  world.solids[self.index], self.spec = item, spec
+  world.meshCount = nil
+end
+
+function World:remove(handle)
+  assert(self.solids, "Scene3D world was released")
+  assert(
+    type(handle) == "table"
+      and handle.world == self
+      and self.solids[handle.index]
+      and self.solids[handle.index].handle == handle,
+    "expected a live instance from this world"
+  )
+  local index = handle.index
+  table.remove(self.solids, index)
+  for i = index, #self.solids do
+    self.solids[i].handle.index = i
+  end
+  handle.world, handle.index, handle.spec = nil, nil, nil
+  self.meshCount = nil
+end
+
+function World:release()
+  if not self.solids then
+    return
+  end
+  assert(not self.drawing, "cannot release a world during its draw")
+  for _, item in ipairs(self.solids) do
+    item.handle.world, item.handle.index, item.handle.spec = nil, nil, nil
+  end
+  if self.billboardBuffer then
+    self.billboardBuffer.mesh:release()
+  end
+  self.billboardBuffer, self.paintRows = nil, nil
+  for _, key in ipairs({ "mesh", "shader", "target", "paintMesh", "paintInstances" }) do
+    if self[key] then
+      self[key]:release()
+      self[key] = nil
+    end
+  end
+  self.solids = nil
 end
 
 function World:addTerrain(field, material)
   local item = { field = field, handle = {} }
   applyMaterial(item, material, "addTerrain")
   item.corners, item.faces, item.edges, item.bounds = terrain.geometry(field)
-  self.solids[#self.solids + 1] = item
-  return item.handle
+  return insert(self, item, item.handle)
 end
 
 -- Box-only movement spaces support yaw and nonuniform box scale.
 function World:sweepCapsule(shape, delta)
+  assert(self.solids, "Scene3D world was released")
   assert(isRecord(shape), "expected an upright capsule")
   local feet = checkPoint(shape.feet)
   checkPoint(delta)
@@ -563,6 +680,7 @@ local function hitBox(box, origin, direction, limit)
 end
 
 function World:raycast(ray, maxDistance)
+  assert(self.solids, "Scene3D world was released")
   assert(isRecord(ray), "raycast expects a ray with origin and direction")
   assert(
     finite(maxDistance) and maxDistance >= 0,
@@ -1250,13 +1368,17 @@ local function drawSolid(world, camera, submit)
 end
 
 function World:draw(camera, mode, submit)
+  assert(self.solids, "Scene3D world was released")
   assert(mode == nil or mode == "wireframe" or mode == "solid", "expected wireframe or solid")
   assert(
     submit == nil or (mode == "solid" and type(submit) == "function"),
     "sprite submission requires solid mode"
   )
+  assert(not self.drawing, "cannot nest draws of the same world")
   love.graphics.push("all")
+  self.drawing = true
   local ok, message = pcall(mode == "solid" and drawSolid or drawBoxes, self, camera, submit)
+  self.drawing = false
   love.graphics.pop()
   if not ok then
     error(message, 0)
