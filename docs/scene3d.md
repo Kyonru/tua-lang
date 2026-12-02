@@ -140,6 +140,26 @@ The defaults put the bottom center at the given position and face the camera, in
 
 Consecutive billboards with the same image, tint, dithering and outline sampling share one draw call. A sprite stack or a change in those settings starts a new run. Submission order is preserved, including where cutouts overlap at equal depth.
 
+### Paint an impact in world space
+
+Create reusable local geometry once. X points right and Y points down. Stroke width and shape coordinates use world units. Draw each copy at a world anchor with its own size and opacity.
+
+```tua
+local ring = Scene3D.billboardArt(function(p)
+  p:setColor(0.3, 0.85, 1)
+  p:setLineWidth(0.06)
+  p:circle("line", 0, 0, 1)
+end)
+
+world:draw(camera, "solid", function(frame)
+  frame:billboardAt(impact, { facing = "camera", scale = 1.5, opacity = 0.7 }, ring)
+end)
+```
+
+Use `rectangle("fill", x, y, width, height)`, `circle("fill", x, y, radius)`, their `"line"` variants or `line(x1, y1, x2, y2)`. Rotation is in radians. Scope translate, rotate, scale, color and stroke width with `push()` and `pop()`. The default stroke width is 0.05 and the initial color is opaque white. A ground-facing mark maps local X/Y onto world +X/+Z. Upright and camera facing follow the image billboard conventions.
+
+A callback as the third argument to `billboardAt` creates geometry for this submission. Failed callbacks discard their triangles. A saved painter expires when the callback returns. Cached art uploads once on its first draw. For custom projection or HUD rendering, `ring:draw()` uses the active LÖVE transform, shader and tint. Painted submissions blend after opaque geometry and cutout sprites, depth-test against them, and sort by anchor depth, preserving submission order for ties. Intersecting translucent surfaces can require more than an anchor-depth sort.
+
 ### Place a sprite stack
 
 The example’s green battery uses a 12-slice atlas. Load it once, then submit the same asset wherever you want a copy.

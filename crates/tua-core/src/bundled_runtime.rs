@@ -294,6 +294,13 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: true,
     },
     BundledRuntime {
+        module: "tuascene3d_paint",
+        file_name: "tuascene3d_paint.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_paint.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
         module: "tuascene3d_capsule",
         file_name: "tuascene3d_capsule.lua",
         source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_capsule.lua"),
@@ -311,7 +318,11 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         module: "tuascene3d",
         file_name: "tuascene3d.lua",
         source: || crate::builtin_module::SCENE3D.source,
-        dependencies: &["tuascene3d_heightfield", "tuascene3d_capsule"],
+        dependencies: &[
+            "tuascene3d_heightfield",
+            "tuascene3d_capsule",
+            "tuascene3d_paint",
+        ],
         explicit_import: true,
     },
     BundledRuntime {

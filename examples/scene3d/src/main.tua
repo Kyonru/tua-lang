@@ -15,6 +15,12 @@ end
 local beacon = love.graphics.newImage(pixels)
 beacon:setFilter("nearest", "nearest")
 
+local halo = Scene3D.billboardArt(function(p)
+  p:setColor(0.4, 0.85, 1, 0.8)
+  p:setLineWidth(0.03)
+  p:circle("line", 0, 0, 0.45)
+end)
+
 local layers = image "assets/battery.png"
 layers:setFilter("nearest", "nearest")
 local battery = Scene3D.spriteStack(layers, { columns = 4, rows = 3, slices = 12 })
@@ -117,6 +123,9 @@ function love.draw()
         height = 1.2,
         material = moss,
       })
+      frame:billboardAt({ x = marker.feet.x, y = marker.feet.y + 0.01, z = marker.feet.z }, {
+        facing = "ground",
+      }, halo)
       frame:billboard(beacon, marker.feet, { height = 2, material = moss })
     end)
   end

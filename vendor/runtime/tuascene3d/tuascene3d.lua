@@ -89,7 +89,28 @@
 
 ---@class SceneStackAsset
 
+---@class ScenePainter
+---@field push fun(self: ScenePainter)
+---@field pop fun(self: ScenePainter)
+---@field setColor fun(self: ScenePainter, r: number, g: number, b: number, a?: number)
+---@field setLineWidth fun(self: ScenePainter, width: number)
+---@field circle fun(self: ScenePainter, mode: "line"|"fill", x: number, y: number, radius: number)
+---@field rectangle fun(self: ScenePainter, mode: "line"|"fill", x: number, y: number, width: number, height: number)
+---@field line fun(self: ScenePainter, x: number, y: number, endX: number, endY: number)
+---@field rotate fun(self: ScenePainter, radians: number)
+---@field translate fun(self: ScenePainter, x: number, y: number)
+---@field scale fun(self: ScenePainter, x: number, y?: number)
+
+---@class ScenePaintArt
+---@field draw fun(self: ScenePaintArt) draw through the current LÖVE transform and shader
+
+---@class ScenePaintStyle
+---@field facing? "camera"|"upright"|"ground"
+---@field scale? number positive uniform scale
+---@field opacity? number from zero to one
+
 ---@class SceneFrame
+---@field billboardAt fun(self: SceneFrame, position: ScenePoint, style: ScenePaintStyle, art: ScenePaintArt|fun(p: ScenePainter))
 ---@field stack fun(self: SceneFrame, asset: SceneStackAsset, pose: SceneStackPose, size: SceneStackSize)
 ---@field billboard fun(self: SceneFrame, image: Image, position: ScenePoint, style: SceneBillboardStyle)
 
@@ -126,6 +147,14 @@
 ---@field addRamp fun(self: SceneWorld, spec: SceneSolidPlacement): SceneInstance
 ---@field raycast fun(self: SceneWorld, ray: SceneRay, maxDistance: SceneRayDistance): SceneHit?
 ---@field draw fun(self: SceneWorld, camera: SceneCamera, mode?: "wireframe"|"solid", submit?: fun(frame: SceneFrame))
+
+local painter = require("tuascene3d_paint")
+
+---@param paint fun(p: ScenePainter)
+---@return ScenePaintArt
+local function billboardArt(paint)
+  return painter.create(paint)
+end
 
 local sweepBox = require("tuascene3d_capsule")
 local terrain = require("tuascene3d_heightfield")
@@ -635,13 +664,15 @@ varying vec2 spriteLocalUV;
 extern vec3 eye, rightAxis, upAxis, forwardAxis;
 extern vec2 targetSize, pixelScale;
 extern float perspective, nearPlane, orthoFar;
-extern bool stackEnabled;
+extern bool stackEnabled, paintEnabled;
+extern vec3 paintOrigin, paintRight, paintDown;
 extern vec4 stackOriginHeight, stackBasis;
 vec4 position(mat4 transformProjection, vec4 vertex) {
   spriteLocalUV = stackEnabled ? vec2(vertex.x + 0.5, 0.5 - vertex.z) : VertexTexCoord.xy;
   edgeDistances = FaceEdges;
   style = MaterialStyle;
   vec3 position3d = vertex.xyz;
+  if (paintEnabled) position3d = paintOrigin + vertex.x * paintRight + vertex.y * paintDown;
   if (stackEnabled) {
     position3d = stackOriginHeight.xyz + vec3(
       vertex.x * stackBasis.x + vertex.z * stackBasis.z,
@@ -763,7 +794,7 @@ local cutoutShader = [[
 varying vec4 edgeDistances;
 varying vec2 style;
 varying vec2 spriteLocalUV;
-extern bool solidGeometry;
+extern bool solidGeometry, paintEnabled;
 extern vec2 spriteStyle;
 extern vec4 outlineUV; // local offset per axis, then atlas UV span per local unit
 float neighborAlpha(Image texture, vec2 uv, vec2 delta) {
@@ -773,6 +804,7 @@ float neighborAlpha(Image texture, vec2 uv, vec2 delta) {
 }
 vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
   vec4 sampleColor = Texel(texture, uv) * color;
+  if (paintEnabled) return sampleColor;
   if (sampleColor.a < 0.5) discard;
   vec3 rgb = sampleColor.rgb;
   vec2 material = solidGeometry ? style : spriteStyle;
@@ -798,6 +830,43 @@ vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
 
 local Frame = {}
 Frame.__index = Frame
+
+function Frame:billboardAt(position, style, art)
+  assert(self.items, "billboardAt belongs to the current draw callback")
+  local p = checkPoint(position)
+  local scale, opacity = style.scale or 1, style.opacity or 1
+  assert(finite(scale) and scale > 0, "paint scale must be positive")
+  assert(finite(opacity) and opacity >= 0 and opacity <= 1, "paint opacity must be in [0,1]")
+  local camera = self.camera
+  local facing = style.facing or "camera"
+  local right, down = camera.right, camera.up
+  if facing == "ground" then
+    right, down = point(1, 0, 0), point(0, 0, 1)
+  elseif facing == "upright" then
+    down = point(0, 1, 0)
+    local axis = cross(down, camera.forward)
+    right = dot(axis, axis) > 1e-10 and unit(axis) or camera.right
+  else
+    assert(facing == "camera", "expected camera, upright or ground facing")
+  end
+  local transient = type(art) == "function"
+  if transient then
+    art = billboardArt(art)
+  end
+  assert(painter.isArt(art), "expected painted art or a painter callback")
+  local items = self.paint
+  items[#items + 1] = {
+    art = art,
+    transient = transient,
+    position = point(p.x, p.y, p.z),
+    right = point(right.x * scale, right.y * scale, right.z * scale),
+    down = offset(point(0, 0, 0), down, facing == "ground" and scale or -scale),
+    opacity = opacity,
+    depth = dot(offset(p, camera.eye, -1), camera.forward),
+    radius = art.radius * scale,
+    order = #items + 1,
+  }
+end
 
 function Frame:billboard(image, position, style)
   assert(self.items, "billboard submissions belong to the current draw callback")
@@ -1019,7 +1088,7 @@ local function drawSprites(world, items, shader)
   end
 end
 
-local function renderSolid(world, camera, target, items)
+local function renderSolid(world, camera, target, items, paint)
   local g = love.graphics
   g.setCanvas({ target, depth = true })
   g.origin()
@@ -1040,6 +1109,7 @@ local function renderSolid(world, camera, target, items)
   sendPoint(shader, "rightAxis", camera.right)
   sendPoint(shader, "upAxis", camera.up)
   sendPoint(shader, "forwardAxis", camera.forward)
+  shader:send("paintEnabled", false)
   shader:send("targetSize", { target:getWidth(), target:getHeight() })
   local verticalScale = target:getHeight() / (2 * camera.halfHeight)
   local horizontalScale = camera.height * target:getWidth() / (2 * camera.halfHeight * camera.width)
@@ -1074,6 +1144,9 @@ local function renderSolid(world, camera, target, items)
       end
     end
   end
+  for _, item in ipairs(paint or {}) do
+    far = math.max(far, item.depth + item.radius + 1)
+  end
   shader:send("orthoFar", far)
   if #world.solids > 0 then
     shader:send("solidGeometry", true)
@@ -1081,20 +1154,42 @@ local function renderSolid(world, camera, target, items)
   end
   shader:send("solidGeometry", false)
   drawSprites(world, items, shader)
+  if paint and #paint > 0 then
+    table.sort(paint, function(a, b)
+      if a.depth == b.depth then
+        return a.order < b.order
+      end
+      return a.depth > b.depth
+    end)
+    shader:send("paintEnabled", true)
+    g.setDepthMode("lequal", false)
+    g.setBlendMode("alpha", "alphamultiply")
+    for _, item in ipairs(paint) do
+      sendPoint(shader, "paintOrigin", item.position)
+      sendPoint(shader, "paintRight", item.right)
+      sendPoint(shader, "paintDown", item.down)
+      g.setColor(1, 1, 1, item.opacity)
+      if item.transient then
+        painter.drawTransient(world, item.art)
+      else
+        item.art:draw()
+      end
+    end
+  end
 end
 
 local function drawSolid(world, camera, submit)
-  local items
+  local items, paint
   if submit then
-    items = {}
-    local frame = setmetatable({ camera = camera, items = items }, Frame)
+    items, paint = {}, {}
+    local frame = setmetatable({ camera = camera, items = items, paint = paint }, Frame)
     local ok, message = pcall(submit, frame)
-    frame.items, frame.camera = nil, nil
+    frame.items, frame.camera, frame.paint = nil, nil, nil
     if not ok then
       error(message, 0)
     end
   end
-  if #world.solids == 0 and (not items or #items == 0) then
+  if #world.solids == 0 and (not items or #items + #paint == 0) then
     return
   end
   local g = love.graphics
@@ -1109,7 +1204,7 @@ local function drawSolid(world, camera, submit)
     target = replacement
   end
   g.push("all")
-  local ok, message = pcall(renderSolid, world, camera, target, items)
+  local ok, message = pcall(renderSolid, world, camera, target, items, paint)
   g.pop()
   if not ok then
     error(message, 0)
@@ -1475,6 +1570,7 @@ return {
   world = world,
   camera = camera,
   spriteStack = spriteStack,
+  billboardArt = billboardArt,
   depthPass = depthPass,
   effectStack = effectStack,
   colliders = colliders,
