@@ -33,7 +33,16 @@ world:addRamp({
 })
 ```
 
-Reuse the material record on other solids. Placement copies its values. An explicit placement `color` overrides the material color. In the solid pass, `outlineWidth` adds a black band inside each visible face edge, measured in world units. Triangle diagonals stay hidden. `ditherLevels` selects 2–256 levels per RGB channel with an ordered 2×2 screen-space pattern. Omit either setting to disable that effect.
+Reuse the same material on boxes, ramps, image billboards and sprite stacks. Each placement or frame submission copies its values. An explicit placement `color` overrides the material color. In the solid pass, `outlineWidth` adds a black band inside each visible face edge, measured in world units. Triangle diagonals stay hidden. `ditherLevels` selects 2–256 levels per RGB channel with an ordered 2×2 screen-space pattern. Omit either setting to disable that effect.
+
+For a billboard, pass the material with its height. For a stack, pass it with the dimensions of that instance. The material color multiplies the artwork. The black outline follows opaque texels along the cutout and the outer boundary of each sprite or slice. Transparent pixels stay clear, and the outline width uses the same world units as on solids.
+
+```tua
+world:draw(camera, "solid", function(frame)
+  frame:billboard(beacon, feet, { height = 2, material = moss })
+  frame:stack(battery, { position = feet }, { width = 1.5, depth = 1, height = 1, material = moss })
+end)
+```
 
 ### Find support while falling
 

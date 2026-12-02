@@ -55,6 +55,7 @@
 ---@field screenRay fun(self: SceneCamera, x: number, y: number): SceneRay
 
 ---@class SceneBillboardStyle
+---@field material? SceneMaterial
 ---@field height number positive height in world units
 ---@field anchor? "feet"|"center"
 ---@field facing? "camera"|"upright"
@@ -70,6 +71,7 @@
 ---@field yaw? number radians around world Y
 
 ---@class SceneStackSize
+---@field material? SceneMaterial
 ---@field width number
 ---@field depth number
 ---@field height number
@@ -243,6 +245,36 @@ local function unrotate(basis, v)
   return point(dot(basis.x, v), dot(basis.y, v), dot(basis.z, v))
 end
 
+local white = { 1, 1, 1 }
+local defaultMaterial = {}
+local function applyMaterial(item, material, name, colorOverride)
+  if material == nil then
+    material = defaultMaterial
+  end
+  assert(isRecord(material), name .. ".material needs a material record")
+  local width, levels = material.outlineWidth, material.ditherLevels
+  if width == nil then
+    width = 0
+  end
+  assert(finite(width) and width >= 0, "material.outlineWidth must be finite and nonnegative")
+  if levels ~= nil then
+    assert(
+      finite(levels) and levels >= 2 and levels <= 256 and levels % 1 == 0,
+      "material.ditherLevels must be an integer from 2 to 256"
+    )
+  end
+  item.outlineWidth, item.ditherLevels = width, levels or 0
+  local color = colorOverride or material.color or white
+  assert(isRecord(color), name .. ".color needs three RGB channels in [0, 1]")
+  for i = 1, 3 do
+    assert(
+      finite(color[i]) and color[i] >= 0 and color[i] <= 1,
+      name .. ".color needs RGB in [0, 1]"
+    )
+  end
+  item.color = { color[1], color[2], color[3] }
+end
+
 local function addSolid(world, spec, ramp)
   local name = ramp and "addRamp" or "addBox"
   assert(isRecord(spec), name .. " expects a record with center and size")
@@ -261,32 +293,7 @@ local function addSolid(world, spec, ramp)
   if ramp then
     box.slopeNormal = unit(point(-size.y, size.x, 0))
   end
-  local material = spec.material
-  if material == nil then
-    material = {}
-  end
-  assert(isRecord(material), name .. ".material needs a material record")
-  local width, levels = material.outlineWidth, material.ditherLevels
-  if width == nil then
-    width = 0
-  end
-  assert(finite(width) and width >= 0, "material.outlineWidth must be finite and nonnegative")
-  if levels ~= nil then
-    assert(
-      finite(levels) and levels >= 2 and levels <= 256 and levels % 1 == 0,
-      "material.ditherLevels must be an integer from 2 to 256"
-    )
-  end
-  box.outlineWidth, box.ditherLevels = width, levels or 0
-  local color = spec.color or material.color or { 1, 1, 1 }
-  assert(isRecord(color), name .. ".color needs three RGB channels in [0, 1]")
-  for i = 1, 3 do
-    assert(
-      finite(color[i]) and color[i] >= 0 and color[i] <= 1,
-      name .. ".color needs RGB in [0, 1]"
-    )
-  end
-  box.color = { color[1], color[2], color[3] }
+  applyMaterial(box, spec.material, name, spec.color)
   checkPoint(box.lo)
   checkPoint(box.hi)
   -- Binary corner index: bit 0 selects high X, bit 1 high Y, bit 2 high Z.
@@ -468,12 +475,14 @@ attribute vec4 FaceEdges;
 attribute vec2 MaterialStyle;
 varying vec4 edgeDistances;
 varying vec2 style;
+varying vec2 spriteLocalUV;
 extern vec3 eye, rightAxis, upAxis, forwardAxis;
 extern vec2 targetSize, pixelScale;
 extern float perspective, nearPlane, orthoFar;
 extern bool stackEnabled;
 extern vec4 stackOriginHeight, stackBasis;
 vec4 position(mat4 transformProjection, vec4 vertex) {
+  spriteLocalUV = stackEnabled ? vec2(vertex.x + 0.5, 0.5 - vertex.z) : VertexTexCoord.xy;
   edgeDistances = FaceEdges;
   style = MaterialStyle;
   vec3 position3d = vertex.xyz;
@@ -579,19 +588,35 @@ end
 local cutoutShader = [[
 varying vec4 edgeDistances;
 varying vec2 style;
+varying vec2 spriteLocalUV;
 extern bool solidGeometry;
+extern vec2 spriteStyle;
+extern vec4 outlineUV; // local offset per axis, then atlas UV span per local unit
+float neighborAlpha(Image texture, vec2 uv, vec2 delta) {
+  vec2 p = spriteLocalUV + delta;
+  if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, vec2(1.0)))) return 0.0;
+  return Texel(texture, uv + delta * outlineUV.zw).a;
+}
 vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
   vec4 sampleColor = Texel(texture, uv) * color;
   if (sampleColor.a < 0.5) discard;
   vec3 rgb = sampleColor.rgb;
-  if (solidGeometry) {
-    if (style.y >= 2.0) {
-      vec2 cell = mod(floor(screen), 2.0);
-      float threshold = (2.0 * cell.x + 3.0 * cell.y - 4.0 * cell.x * cell.y + 0.5) / 4.0;
-      rgb = floor(rgb * (style.y - 1.0) + threshold) / (style.y - 1.0);
+  vec2 material = solidGeometry ? style : spriteStyle;
+  if (material.y >= 2.0) {
+    vec2 cell = mod(floor(screen), 2.0);
+    float threshold = (2.0 * cell.x + 3.0 * cell.y - 4.0 * cell.x * cell.y + 0.5) / 4.0;
+    rgb = floor(rgb * (material.y - 1.0) + threshold) / (material.y - 1.0);
+  }
+  if (material.x > 0.0) {
+    if (solidGeometry) {
+      if (min(min(edgeDistances.x, edgeDistances.y), min(edgeDistances.z, edgeDistances.w)) < material.x)
+        rgb = vec3(0.0);
+    } else {
+      vec2 dx = vec2(outlineUV.x, 0.0), dy = vec2(0.0, outlineUV.y);
+      float a = min(neighborAlpha(texture, uv, dx), neighborAlpha(texture, uv, -dx));
+      a = min(a, min(neighborAlpha(texture, uv, dy), neighborAlpha(texture, uv, -dy)));
+      if (a < 0.5) rgb = vec3(0.0);
     }
-    if (min(min(edgeDistances.x, edgeDistances.y), min(edgeDistances.z, edgeDistances.w)) < style.x)
-      rgb = vec3(0.0);
   }
   return vec4(rgb, 1.0);
 }
@@ -625,7 +650,12 @@ function Frame:billboard(image, position, style)
     offset(bottom, right, -halfWidth),
     offset(bottom, right, halfWidth),
   }
-  self.items[#self.items + 1] = { image = image, corners = corners }
+  local item = { image = image, corners = corners }
+  if style.material ~= nil then
+    applyMaterial(item, style.material, "billboard")
+    item.outlineUV = { item.outlineWidth / (2 * halfWidth), item.outlineWidth / style.height, 1, 1 }
+  end
+  self.items[#self.items + 1] = item
 end
 
 local spriteFormat = { { "VertexPosition", "float", 3 }, { "VertexTexCoord", "float", 2 } }
@@ -651,10 +681,14 @@ local function spriteStack(image, layout)
   assert(layout.order == nil or layout.order == "bottomToTop", "expected bottomToTop slice order")
   local width, height = image:getPixelDimensions()
   assert(width % columns == 0 and height % rows == 0, "stack grid must divide the image dimensions")
-  return setmetatable(
-    { image = image, columns = columns, rows = rows, slices = slices },
-    StackAsset
-  )
+  return setmetatable({
+    image = image,
+    columns = columns,
+    rows = rows,
+    slices = slices,
+    spanU = 1 / columns - 1 / width,
+    spanV = 1 / rows - 1 / height,
+  }, StackAsset)
 end
 
 -- Bake unit-sized quads once. Each placement supplies its dimensions and yaw to the shader.
@@ -701,15 +735,27 @@ function Frame:stack(asset, pose, size)
     "stack dimensions must be positive"
   )
   local c, s = math.cos(yaw), math.sin(yaw)
-  self.items[#self.items + 1] = {
+  local item = {
     stack = asset,
     origin = { p.x, p.y, p.z, size.height },
     basis = { size.width * c, -size.width * s, size.depth * s, size.depth * c },
   }
+  if size.material ~= nil then
+    applyMaterial(item, size.material, "stack")
+    item.outlineUV =
+      { item.outlineWidth / size.width, item.outlineWidth / size.depth, asset.spanU, asset.spanV }
+  end
+  self.items[#self.items + 1] = item
 end
 
 local function drawSprites(world, items, shader)
   for _, item in ipairs(items or {}) do
+    local color = item.color or white
+    love.graphics.setColor(color[1], color[2], color[3], 1)
+    shader:send("spriteStyle", { item.outlineWidth or 0, item.ditherLevels or 0 })
+    if item.outlineWidth and item.outlineWidth > 0 then
+      shader:send("outlineUV", item.outlineUV)
+    end
     if item.stack then
       shader:send("stackEnabled", true)
       shader:send("stackOriginHeight", item.origin)

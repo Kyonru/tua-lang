@@ -211,8 +211,64 @@ local function verifyTilt()
   target:release()
 end
 
+local function verifyTexturedMaterial(stackMode)
+  local view = scene.camera({ projection = "orthographic", span = 5 })
+  view:setViewport(0, 0, 100, 100)
+  local at = { x = 0, y = 0, z = 5 }
+  if stackMode then
+    view:lookAt({ x = 0, y = 5, z = 5 }, at)
+  end
+  local data = love.image.newImageData(stackMode and 32 or 16, 16)
+  data:mapPixel(function(x)
+    return 1, 1, 1, x < 8 and 0 or 1
+  end)
+  local image = g.newImage(data)
+  image:setFilter("nearest", "nearest")
+  local material = { color = { 0, 0.75, 0 }, outlineWidth = 0.4, ditherLevels = 3 }
+  local world = scene.world()
+  local target = g.newCanvas(100, 100)
+  g.setCanvas(target)
+  g.clear(0, 0, 1, 1)
+  world:draw(view, "solid", function(frame)
+    if stackMode then
+      local asset = scene.spriteStack(image, { columns = 2, rows = 1, slices = 1 })
+      frame:stack(asset, { position = at }, {
+        width = 4,
+        height = 1,
+        depth = 4,
+        material = material,
+      })
+    else
+      frame:billboard(image, at, { height = 4, anchor = "center", material = material })
+    end
+    frame:billboard(image, { x = -2, y = 0, z = 5 }, { height = 0.5, anchor = "center" })
+  end)
+  g.setCanvas()
+  local pixels = target:newImageData()
+  local wr, wg, wb = pixels:getPixel(12, 50)
+  assert(wr > 0.95 and wg > 0.95 and wb > 0.95, "material must stay on its own object")
+  assert(select(3, pixels:getPixel(35, 60)) > 0.9, "transparent hole must preserve background")
+  for _, x in ipairs({ 53, 87 }) do
+    local r, green, b = pixels:getPixel(x, 60)
+    assert(r < 0.01 and green < 0.01 and b < 0.01, "inner and outer silhouette edges")
+  end
+  local low, high = 1, 0
+  for x = 66, 69 do
+    local r, green, b = pixels:getPixel(x, 60)
+    assert(r < 0.01 and b < 0.01, "texture tint")
+    low, high = math.min(low, green), math.max(high, green)
+  end
+  assert(low > 0.45 and low < 0.55 and high > 0.95, "dithered green tones")
+  pixels:release()
+  target:release()
+  image:release()
+  data:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
+    verifyTexturedMaterial(false)
+    verifyTexturedMaterial(true)
     verifyTilt()
     verifyRampMaterial(0)
     verifyRampMaterial(math.pi)
