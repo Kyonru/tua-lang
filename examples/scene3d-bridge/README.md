@@ -4,4 +4,4 @@ Open this folder in the Tua editor. From this directory run `../../target/releas
 
 Put a crate in the middle of the bridge deck. Make it one world unit tall, one unit wide along the bridge span and two units long across it. Its base should rest on the deck.
 
-Show that you can pick both the top and a vertical side of your crate, and that the passage directly underneath is still clear. In views **1** (bridge) and **3** (overhead), point at a surface to see the hit and its normal. View **2** (underpass) aims a fixed ray through the middle of the opening.
+Show that you can pick both the top and a vertical side of your crate, and that the passage directly underneath is still clear. In views **1** (bridge) and **3** (overhead), point at a surface to see the object, face name, hit position and outward normal. View **2** (underpass) aims a fixed ray through the middle of the opening.

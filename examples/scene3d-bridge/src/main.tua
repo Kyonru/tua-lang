@@ -50,9 +50,18 @@ function love.draw()
         label = "Support"
       end
     end
+    local face = "Side face"
+    if hit.inside then
+      face = "Inside"
+    elseif hit.normal.y > 0 then
+      face = "Top face"
+    elseif hit.normal.y < 0 then
+      face = "Bottom face"
+    end
     label = string.format(
-      "%s   Hit (%.2f, %.2f, %.2f)   Normal (%.0f, %.0f, %.0f)",
+      "%s   %s   Hit (%.2f, %.2f, %.2f)   Normal (%.0f, %.0f, %.0f)",
       label,
+      face,
       hit.point.x,
       hit.point.y,
       hit.point.z,
