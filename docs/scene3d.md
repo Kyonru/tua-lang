@@ -60,6 +60,8 @@ end)
 
 The defaults put the bottom center at the given position and face the camera, including in the overhead view. Use `anchor = "center"` for impacts or `facing = "upright"` to keep the vertical axis aligned with world Y. An upright sprite appears edge-on from directly overhead. Texels with alpha below 0.5 leave color and depth untouched. Other texels render opaque and can hide a farther sprite. Billboard submissions last for one draw and ray picking continues to query the world’s boxes.
 
+Consecutive billboards with the same image, tint, dithering and outline sampling share one draw call. A sprite stack or a change in those settings starts a new run. Submission order is preserved, including where cutouts overlap at equal depth.
+
 ### Place a sprite stack
 
 The example’s green battery uses a 12-slice atlas. Load it once, then submit the same asset wherever you want a copy.

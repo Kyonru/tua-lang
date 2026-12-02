@@ -265,8 +265,82 @@ local function verifyTexturedMaterial(stackMode)
   data:release()
 end
 
+local function verifyBillboardBatches()
+  local world = scene.world()
+  local view = scene.camera({ projection = "orthographic", span = 4 })
+  view:setViewport(0, 0, 80, 80)
+  local target = g.newCanvas(80, 80)
+  local data = love.image.newImageData(2, 2)
+  data:mapPixel(function()
+    return 1, 1, 1, 1
+  end)
+  local whiteImage = g.newImage(data)
+  data:mapPixel(function()
+    return 0, 1, 0, 1
+  end)
+  local greenImage = g.newImage(data)
+  local stack = scene.spriteStack(greenImage, { columns = 1, rows = 1, slices = 1 })
+  local red = { height = 0.5, anchor = "center", material = { color = { 1, 0, 0 } } }
+  local plain = { height = 0.5, anchor = "center" }
+  local center = { x = 0, y = 0, z = 4 }
+  local side = { x = -1, y = 0, z = 4 }
+  local function render(expectedCalls, submit)
+    g.setCanvas(target)
+    g.clear(0, 0, 1, 1)
+    g.flushBatch()
+    local before = g.getStats().drawcalls
+    world:draw(view, "solid", submit)
+    g.flushBatch()
+    local calls = g.getStats().drawcalls - before
+    assert(calls == expectedCalls, ("expected %d draws, got %d"):format(expectedCalls, calls))
+    g.setCanvas()
+  end
+  for _, count in ipairs({ 1, 5, 64, 3 }) do
+    render(2, function(frame)
+      for i = 1, count do
+        frame:billboard(whiteImage, i == count and center or side, red)
+      end
+    end)
+  end
+  render(3, function(frame)
+    local outline = { outlineWidth = 0.1 }
+    frame:billboard(whiteImage, side, { height = 1, material = outline })
+    frame:billboard(whiteImage, center, { height = 1, material = { outlineWidth = 0.1 } })
+    frame:billboard(whiteImage, side, { height = 2, material = outline })
+  end)
+  -- White-green-white at equal depth: merging nonconsecutive white runs
+  -- would draw white first at the center and hide the green sprite.
+  render(4, function(frame)
+    frame:billboard(whiteImage, side, plain)
+    frame:billboard(greenImage, center, plain)
+    frame:billboard(whiteImage, center, plain)
+  end)
+  local pixels = target:newImageData()
+  local r, green = pixels:getPixel(40, 40)
+  assert(r < 0.01 and green > 0.99, "batching changed coplanar submission order")
+  pixels:release()
+  render(5, function(frame)
+    frame:billboard(whiteImage, center, red)
+    frame:billboard(whiteImage, side, plain)
+    frame:stack(stack, { position = center }, { width = 1, depth = 1, height = 1 })
+    frame:billboard(whiteImage, side, plain)
+  end)
+  -- A short run following a long one must draw only its live indices.
+  render(2, function(frame)
+    frame:billboard(whiteImage, side, plain)
+  end)
+  pixels = target:newImageData()
+  assert(select(3, pixels:getPixel(40, 40)) == 1 and pixels:getPixel(40, 40) == 0)
+  pixels:release()
+  target:release()
+  greenImage:release()
+  whiteImage:release()
+  data:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
+    verifyBillboardBatches()
     verifyTexturedMaterial(false)
     verifyTexturedMaterial(true)
     verifyTilt()

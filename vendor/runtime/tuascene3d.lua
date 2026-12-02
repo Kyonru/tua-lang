@@ -748,8 +748,79 @@ function Frame:stack(asset, pose, size)
   self.items[#self.items + 1] = item
 end
 
+-- Only join consecutive submissions with identical draw state. Reordering runs
+-- would change which cutout wins at equal depth.
+local function sameBillboardState(a, b)
+  if a.image ~= b.image then
+    return false
+  end
+  if
+    (a.outlineWidth or 0) ~= (b.outlineWidth or 0)
+    or (a.ditherLevels or 0) ~= (b.ditherLevels or 0)
+  then
+    return false
+  end
+  local ca, cb = a.color or white, b.color or white
+  if ca[1] ~= cb[1] or ca[2] ~= cb[2] or ca[3] ~= cb[3] then
+    return false
+  end
+  if a.outlineWidth and a.outlineWidth > 0 then
+    return a.outlineUV[1] == b.outlineUV[1] and a.outlineUV[2] == b.outlineUV[2]
+  end
+  return true
+end
+
+local function billboardBuffer(world, count)
+  local buffer = world.billboardBuffer
+  if buffer and buffer.capacity >= count then
+    return buffer
+  end
+  local capacity = 1
+  while capacity < count do
+    capacity = capacity * 2
+  end
+  local mesh = love.graphics.newMesh(spriteFormat, capacity * 4, "triangles", "stream")
+  local indices, vertices = {}, {}
+  for i = 0, capacity - 1 do
+    local base = i * 4
+    for j, uv in ipairs(spriteUV) do
+      vertices[base + j] = { 0, 0, 0, uv[1], uv[2] }
+    end
+    local k = i * 6
+    indices[k + 1], indices[k + 2], indices[k + 3] = base + 1, base + 2, base + 3
+    indices[k + 4], indices[k + 5], indices[k + 6] = base + 3, base + 2, base + 4
+  end
+  mesh:setVertexMap(indices)
+  if buffer then
+    buffer.mesh:release()
+  end
+  world.billboardBuffer = { capacity = capacity, mesh = mesh, vertices = vertices }
+  return world.billboardBuffer
+end
+
+local function drawBillboards(world, items, first, last)
+  local count = last - first + 1
+  local buffer = billboardBuffer(world, count)
+  local index = 0
+  for i = first, last do
+    for _, corner in ipairs(items[i].corners) do
+      index = index + 1
+      local v = buffer.vertices[index]
+      v[1], v[2], v[3] = corner.x, corner.y, corner.z
+    end
+  end
+  local mesh = buffer.mesh
+  mesh:setVertices(buffer.vertices, 1, index)
+  mesh:setDrawRange(1, count * 6)
+  mesh:setTexture(items[first].image)
+  love.graphics.draw(mesh)
+  mesh:setTexture()
+end
+
 local function drawSprites(world, items, shader)
-  for _, item in ipairs(items or {}) do
+  local first = 1
+  while items and first <= #items do
+    local item = items[first]
     local color = item.color or white
     love.graphics.setColor(color[1], color[2], color[3], 1)
     shader:send("spriteStyle", { item.outlineWidth or 0, item.ditherLevels or 0 })
@@ -762,18 +833,14 @@ local function drawSprites(world, items, shader)
       shader:send("stackBasis", item.basis)
       love.graphics.draw(item.stack:getMesh())
       shader:send("stackEnabled", false)
+      first = first + 1
     else
-      local mesh = world.spriteMesh
-      if not mesh then
-        mesh = love.graphics.newMesh(spriteFormat, 4, "strip", "stream")
-        world.spriteMesh = mesh
+      local last = first
+      while last < #items and sameBillboardState(item, items[last + 1]) do
+        last = last + 1
       end
-      for i, corner in ipairs(item.corners) do
-        mesh:setVertex(i, corner.x, corner.y, corner.z, spriteUV[i][1], spriteUV[i][2])
-      end
-      mesh:setTexture(item.image)
-      love.graphics.draw(mesh)
-      mesh:setTexture()
+      drawBillboards(world, items, first, last)
+      first = last + 1
     end
   end
 end
