@@ -389,6 +389,51 @@ do
   assert(not pcall(place, 9, ""))
 end
 
+do
+  local space = scene.world()
+  local center = { x = 0, y = 1, z = 0 }
+  space:addTerrain(field, nil, { collision = false })
+  space:addPlane({ center = center, width = 2, depth = 2, collision = false })
+  local hidden = space:addBox({ center = center, size = { x = 2, y = 2, z = 2 }, visible = false })
+  assert(space:overlapSphere(center, 0.5)[1].instance == hidden)
+  assert(space:overlapCapsule({ feet = center, radius = 0.5, height = 2 }).instance == hidden)
+  space:remove(hidden)
+  assert(#space:overlapSphere(center, 0.5) == 0)
+  assert(not pcall(space.addTerrain, space, field, nil, { visible = 1 }))
+  assert(not pcall(space.addTerrain, space, field, nil, { collision = "false" }))
+end
+
+do
+  local space = scene.world()
+  local center = { x = 0, y = 1, z = 0 }
+  local size = { x = 2, y = 2, z = 2 }
+  local pickup = space:addBox({
+    center = center,
+    size = size,
+    sensor = true,
+    visible = false,
+    layer = "pickup",
+    owner = 7,
+  })
+  local only = { sensors = "only", mask = { pickup = true } }
+  pickup:setTransform({ yaw = math.pi / 2 })
+  assert(not space:sweepCapsule(path, across))
+  assert(not space:overlapCapsule({ feet = center, height = 2, radius = 0.5 }))
+  assert(not space:raycast(sight, 16))
+  assert(space:sweepSphere(center, 0.5, across, only).sensor)
+  local hit = space:raycast(sight, 16, only)
+  assert(hit.instance == pickup and hit.sensor and hit.owner == 7)
+  space:addBox({ center = center, size = size, sensor = true, collision = false })
+  space:addBox({ center = center, size = size })
+  assert(#space:overlapSphere(center, 1, only) == 1)
+  local both = space:overlapSphere(center, 1, { sensors = "include" })
+  assert(#both == 2 and both[1].sensor and not both[2].sensor)
+  assert(#space:overlapSphere(center, 1, { sensors = "exclude" }) == 1)
+  only.ignoreOwner = 7
+  assert(#space:overlapSphere(center, 1, only) == 0)
+  assert(not pcall(space.overlapSphere, space, center, 1, { sensors = true }))
+end
+
 local planes = scene.world()
 local panel = planes:addPlane({
   center = { x = 0, y = 1, z = 5 },

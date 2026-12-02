@@ -52,6 +52,19 @@ world:addBox({
 })
 
 local moss = { color = { 0.38, 0.74, 0.46 }, outlineWidth = 0.025, ditherLevels = 5 }
+local batteryPose = { position = { x = 1.3, y = 0, z = 0.7 }, yaw = 0.4 }
+local batterySize = { width = 1.5, depth = 1.1, height = 1.2, material = moss }
+world:addBox({
+  visible = false,
+  center = {
+    x = batteryPose.position.x,
+    y = batteryPose.position.y + batterySize.height / 2,
+    z = batteryPose.position.z,
+  },
+  size = { x = batterySize.width, y = batterySize.height, z = batterySize.depth },
+  yaw = batteryPose.yaw,
+})
+
 world:addRamp({
   center = { x = -2.3, y = 0.5, z = -1.4 },
   size = { x = 2, y = 1, z = 1 },
@@ -117,12 +130,7 @@ function love.draw()
     world:draw(camera)
   else
     world:draw(camera, "solid", function(frame)
-      frame:stack(battery, { position = { x = 1.3, y = 0, z = 0.7 }, yaw = 0.4 }, {
-        width = 1.5,
-        depth = 1.1,
-        height = 1.2,
-        material = moss,
-      })
+      frame:stack(battery, batteryPose, batterySize)
       frame:billboardAt({ x = marker.feet.x, y = marker.feet.y + 0.01, z = marker.feet.z }, {
         facing = "ground",
       }, halo)

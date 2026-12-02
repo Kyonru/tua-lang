@@ -10,6 +10,9 @@
 ---@field ditherLevels? number ordered color levels per channel, integer from 2 to 256
 
 ---@class SceneSolidPlacement Place the bounding-box center in world units. Size gives the full width, height and depth. Positive Y points up.
+---@field sensor? boolean query as a nonblocking sensor, defaults to false
+---@field visible? boolean draw this placement, defaults to true
+---@field collision? boolean include this placement in spatial queries, defaults to true
 ---@field layer? string collision layer name, defaults to "default"
 ---@field owner? any opaque game identity shared by related placements
 ---@field center ScenePoint bounding-box center in world units; Y is up
@@ -22,6 +25,9 @@
 ---@field color? number[] opaque RGB channels from zero to one
 
 ---@class ScenePlanePlacement Finite rectangle in the local X/Z plane.
+---@field sensor? boolean query as a nonblocking sensor, defaults to false
+---@field visible? boolean draw this placement, defaults to true
+---@field collision? boolean include this placement in spatial queries, defaults to true
 ---@field layer? string collision layer name, defaults to "default"
 ---@field owner? any opaque game identity shared by related placements
 ---@field center ScenePoint
@@ -53,6 +59,7 @@
 
 ---@class SceneHit
 ---@field instance SceneInstance
+---@field sensor boolean true for a sensor contact
 ---@field owner? any game identity supplied at placement
 ---@field layer string collision layer name
 ---@field distance number
@@ -151,6 +158,7 @@
 
 ---@class SceneCapsuleContact
 ---@field instance SceneInstance
+---@field sensor boolean true for a sensor contact
 ---@field owner? any game identity supplied at placement
 ---@field layer string collision layer name
 ---@field fraction number time of first blocking contact in [0,1]
@@ -158,10 +166,14 @@
 ---@field penetration number minimum separation distance for an embedded start
 
 ---@class SceneCollisionPlacement
+---@field sensor? boolean query as a nonblocking sensor, defaults to false
+---@field visible? boolean draw this placement, defaults to true
+---@field collision? boolean include this placement in spatial queries, defaults to true
 ---@field layer? string collision layer name, defaults to "default"
 ---@field owner? any opaque game identity shared by related placements
 
 ---@class SceneQueryFilter Optional restrictions for a spatial query.
+---@field sensors? "include"|"only"|"exclude" defaults to exclude for all spatial queries
 ---@field mask? table<string, boolean> include layers mapped to true
 ---@field ignoreOwner? any skip every placement with this owner
 ---@field ignore? SceneInstance live instance in this world to skip
@@ -497,14 +509,32 @@ local function insert(world, item, handle, collision)
       layer == nil or (type(layer) == "string" and layer ~= ""),
       "expected a nonempty collision layer name"
     )
+    assert(
+      collision.visible == nil or type(collision.visible) == "boolean",
+      "visible must be a boolean"
+    )
+    assert(
+      collision.collision == nil or type(collision.collision) == "boolean",
+      "collision must be a boolean"
+    )
+    assert(
+      collision.sensor == nil or type(collision.sensor) == "boolean",
+      "sensor must be a boolean"
+    )
+    item.sensor = collision.sensor
     item.layer, item.owner = layer, collision.owner
+    item.collidable = collision.collision ~= false
   end
   item.layer = item.layer or "default"
   local index = #world.solids + 1
   handle.world, handle.index = world, index
   item.handle = handle
   world.solids[index] = item
-  world.meshCount = nil
+  if not collision or collision.visible ~= false then
+    world.visible[#world.visible + 1] = handle
+    handle.drawIndex = #world.visible
+    world.meshCount = nil
+  end
   return handle
 end
 
@@ -558,8 +588,11 @@ function Primitive:setTransform(pose)
   spec.center, spec.scale = item.center, copyPoint(spec.scale)
   local previous = world.solids[self.index]
   item.handle, item.layer, item.owner = self, previous.layer, previous.owner
+  item.collidable, item.sensor = previous.collidable, previous.sensor
   world.solids[self.index], self.spec = item, spec
-  world.meshCount = nil
+  if self.drawIndex then
+    world.meshCount = nil
+  end
 end
 
 local function checkHandle(world, handle)
@@ -578,6 +611,11 @@ local function checkFilter(world, filter)
     return
   end
   assert(isRecord(filter), "expected a Scene3D query filter")
+  local sensors = filter.sensors
+  assert(
+    sensors == nil or sensors == "only" or sensors == "include" or sensors == "exclude",
+    "expected sensors to be exclude, include or only"
+  )
   if filter.ignore ~= nil then
     checkHandle(world, filter.ignore)
   end
@@ -593,6 +631,20 @@ local function checkFilter(world, filter)
 end
 
 local function accepts(filter, item)
+  if item.collidable == false then
+    return false
+  end
+  if filter == nil then
+    return not item.sensor
+  end
+  local mode = filter.sensors
+  if item.sensor then
+    if mode ~= "include" and mode ~= "only" then
+      return false
+    end
+  elseif mode == "only" then
+    return false
+  end
   return item.handle ~= filter.ignore
     and (filter.ignoreOwner == nil or not rawequal(filter.ignoreOwner, item.owner))
     and (filter.mask == nil or filter.mask[item.layer] == true)
@@ -606,8 +658,19 @@ function World:remove(handle)
   for i = index, #self.solids do
     self.solids[i].handle.index = i
   end
+  if handle.drawIndex then
+    table.remove(self.visible, handle.drawIndex)
+    for i = handle.drawIndex, #self.visible do
+      self.visible[i].drawIndex = i
+    end
+    handle.drawIndex = nil
+    self.meshCount = nil
+    if #self.visible == 0 and self.mesh then
+      self.mesh:release()
+      self.mesh = nil
+    end
+  end
   handle.world, handle.index, handle.spec = nil, nil, nil
-  self.meshCount = nil
 end
 
 function World:release()
@@ -628,7 +691,7 @@ function World:release()
       self[key] = nil
     end
   end
-  self.solids = nil
+  self.solids, self.visible = nil, nil
 end
 
 function World:addTerrain(field, material, collision)
@@ -646,7 +709,7 @@ local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
   checkFilter(world, filter)
   local best
   for _, box in ipairs(world.solids) do
-    if filter == nil or accepts(filter, box) then
+    if accepts(filter, box) then
       local basis = box.basis
       assert(
         not box.field
@@ -675,6 +738,7 @@ local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
       then
         local hit = {
           instance = box.handle,
+          sensor = box.sensor == true,
           owner = box.owner,
           layer = box.layer,
           fraction = t,
@@ -796,7 +860,7 @@ function World:raycast(ray, maxDistance, filter)
   checkFilter(self, filter)
   local best
   for _, box in ipairs(self.solids) do
-    if filter == nil or accepts(filter, box) then
+    if accepts(filter, box) then
       local o, d = origin, direction
       if box.basis then
         o = offset(box.center, unrotate(box.basis, offset(origin, box.center, -1)), 1)
@@ -818,6 +882,7 @@ function World:raycast(ray, maxDistance, filter)
         end
         best = {
           instance = box.handle,
+          sensor = box.sensor == true,
           owner = box.owner,
           layer = box.layer,
           distance = distance,
@@ -871,7 +936,8 @@ local rampEdges =
 
 local function drawBoxes(world, camera)
   love.graphics.intersectScissor(camera.x, camera.y, camera.width, camera.height)
-  for _, box in ipairs(world.solids) do
+  for _, handle in ipairs(world.visible) do
+    local box = world.solids[handle.index]
     for _, edge in ipairs(box.edges or (box.slopeNormal and rampEdges or edges)) do
       drawEdge(camera, box.corners[edge[1]], box.corners[edge[2]])
     end
@@ -1006,19 +1072,19 @@ local function appendSolid(vertices, indices, box)
 end
 
 local function solidMesh(world)
-  if world.meshCount == #world.solids then
+  if world.meshCount == #world.visible then
     return world.mesh
   end
   local vertices, indices = {}, {}
-  for _, solid in ipairs(world.solids) do
-    appendSolid(vertices, indices, solid)
+  for _, handle in ipairs(world.visible) do
+    appendSolid(vertices, indices, world.solids[handle.index])
   end
   local mesh = love.graphics.newMesh(format, vertices, "triangles", "static")
   mesh:setVertexMap(indices)
   if world.mesh then
     world.mesh:release()
   end
-  world.mesh, world.meshCount = mesh, #world.solids
+  world.mesh, world.meshCount = mesh, #world.visible
   return mesh
 end
 
@@ -1356,7 +1422,8 @@ local function renderSolid(world, camera, target, items, paint)
   shader:send("perspective", camera.perspective and 1 or 0)
   local far = 1
   if not camera.perspective then
-    for _, box in ipairs(world.solids) do
+    for _, handle in ipairs(world.visible) do
+      local box = world.solids[handle.index]
       local f = camera.forward
       for _, p in ipairs(box.bounds or box.corners) do
         far = math.max(
@@ -1386,7 +1453,7 @@ local function renderSolid(world, camera, target, items, paint)
     far = math.max(far, item.depth + item.radius + 1)
   end
   shader:send("orthoFar", far)
-  if #world.solids > 0 then
+  if #world.visible > 0 then
     shader:send("solidGeometry", true)
     g.draw(solidMesh(world))
   end
@@ -1445,7 +1512,7 @@ local function drawSolid(world, camera, submit)
       error(message, 0)
     end
   end
-  if #world.solids == 0 and (not items or #items + #paint == 0) then
+  if #world.visible == 0 and (not items or #items + #paint == 0) then
     return
   end
   local g = love.graphics
@@ -1822,7 +1889,7 @@ end
 
 ---@return SceneWorld
 local function world()
-  return setmetatable({ solids = {} }, World)
+  return setmetatable({ solids = {}, visible = {} }, World)
 end
 
 return {

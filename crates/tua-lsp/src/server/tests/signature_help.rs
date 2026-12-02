@@ -452,7 +452,7 @@ if hit then print(hit.normal.y) end
     );
     let fields = completion_labels(&output, 3);
     for field in [
-        "point", "normal", "inside", "instance", "distance", "layer", "owner",
+        "point", "normal", "inside", "instance", "distance", "layer", "owner", "sensor",
     ] {
         assert!(fields.contains(&field), "{fields:?}");
     }

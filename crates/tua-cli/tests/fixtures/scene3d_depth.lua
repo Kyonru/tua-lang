@@ -518,6 +518,8 @@ local function verifyLiveGeometry()
   camera:setViewport(0, 0, 64, 64)
   local spec =
     { center = { x = 0, y = 0, z = 3 }, size = { x = 1, y = 1, z = 1 }, color = { 1, 0, 0 } }
+  local hidden = world:addBox({ center = spec.center, size = spec.size, visible = false })
+  spec.collision = false
   local red = world:addBox(spec)
   local out = g.newCanvas(64, 64)
   local function middle()
@@ -530,14 +532,33 @@ local function verifyLiveGeometry()
     data:release()
     return r, green
   end
+  local ray = { origin = { x = 0, y = 0, z = 0 }, direction = { x = 0, y = 0, z = 1 } }
+  assert(world:raycast(ray, 5).instance == hidden)
   assert(middle() > 0.4)
   red:setTransform({ center = { x = 1.4, y = 0, z = 3 } })
   assert(middle() < 0.05)
   world:remove(red)
+  assert(middle() < 0.05)
+  g.setCanvas(out)
+  g.clear(0, 0, 0, 1)
+  g.setColor(1, 1, 1, 1)
+  world:draw(camera, "wireframe")
+  g.setCanvas()
+  local wire = out:newImageData()
+  for y = 0, 63 do
+    for x = 0, 63 do
+      assert(wire:getPixel(x, y) < 0.05, "hidden collider drew a wireframe edge")
+    end
+  end
+  wire:release()
   spec.color = { 0, 1, 0 }
   world:addBox(spec)
   local r, green = middle()
   assert(r < 0.05 and green > 0.4)
+  hidden:setTransform({ center = { x = -1, y = 0, z = 3 } })
+  assert(not world:raycast(ray, 5))
+  world:remove(hidden)
+  assert(select(2, middle()) > 0.4)
   world:release()
   assert(not pcall(world.draw, world, camera, "solid"))
   out:release()

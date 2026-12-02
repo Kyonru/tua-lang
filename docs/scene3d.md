@@ -218,7 +218,34 @@ end
 
 The default placement layer is `"default"`. Omitting `mask` includes every layer. An empty mask accepts none. Keys are case-sensitive layer names with boolean values. Reuse the same filter across queries. A mask, an ignored instance and an ignored owner can all apply together. Tables used as owners compare by identity. Overlaps return one contact per matching instance, so two colliders can report the same owner.
 
-Boxes, ramps and planes accept these fields in their placement record. Use `world:addTerrain(field, material, { layer = "ground" })` for terrain. Filters apply before shape checks, so a capsule query can select upright boxes in a world that also contains terrain. Rendering continues to draw geometry on all layers.
+Boxes, ramps and planes accept these fields in their placement record. Use `world:addTerrain(field, material, { layer = "ground" })` for terrain. Filters apply before shape checks, so a capsule query can select upright boxes in a world that also contains terrain. Rendering draws visible geometry across all layers.
+
+### Collision-only and decorative placements
+
+Set `visible = false` on a box to use it as a collider for a sprite stack. Both solid and wireframe views hide the box, while picking, sweeps and overlaps can still hit it. The runnable Scene3D example uses the battery stack’s position, yaw and dimensions for its hidden box. Click the top of the battery to drop the beacon onto it.
+
+Use `collision = false` to draw decorative geometry that spatial queries pass through. Both flags default to true and are independent of layer masks. Boxes, ramps and planes accept them in the placement record. Terrain accepts them in its third argument alongside the layer and owner. Changing a primitive’s transform preserves its flags.
+
+### Nonblocking sensor queries
+
+Set `sensor = true` on a placement to make it a pickup or trigger volume. All ray, sweep and overlap queries skip sensors by default, including standing clearance. Pass `sensors = "only"` for sensors alone or `"include"` for sensors and solids. Query results expose a boolean `sensor` field. Layer masks and exclusions still apply. A placement with `collision = false` participates in neither kind of query.
+
+```tua
+world:addBox({
+  center = pickupCenter,
+  size = pickupSize,
+  visible = false,
+  sensor = true,
+  layer = "pickups",
+  owner = pickupId,
+})
+local nearby = world:overlapSphere(playerCenter, radius, {
+  sensors = "only",
+  mask = { pickups = true },
+})
+```
+
+Each overlap call samples the current world. The game can compare owners between simulation ticks when it needs enter and leave events.
 
 
 ### Finite planes
