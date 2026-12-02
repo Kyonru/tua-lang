@@ -146,7 +146,24 @@
 
 ---@class SceneDirectionalAsset
 
+---@class SceneMeshVertex
+---@field position ScenePoint local coordinates relative to the authored pivot
+---@field normal ScenePoint local surface normal
+---@field u number
+---@field v number
+
+---@class SceneMeshAsset
+---@field release fun(self: SceneMeshAsset) release the mesh after its final draw
+
+---@class SceneMeshPose
+---@field position ScenePoint world position of the authored pivot
+---@field pitch? number
+---@field yaw? number
+---@field roll? number
+---@field scale? ScenePoint positive scale on the local axes
+
 ---@class SceneFrame
+---@field mesh fun(self: SceneFrame, asset: SceneMeshAsset, pose: SceneMeshPose)
 ---@field directional fun(self: SceneFrame, asset: SceneDirectionalAsset, pose: SceneStackPose, style: SceneBillboardStyle)
 ---@field billboardAt fun(self: SceneFrame, position: ScenePoint, style: ScenePaintStyle, art: ScenePaintArt|fun(p: ScenePainter))
 ---@field stack fun(self: SceneFrame, asset: SceneStackAsset, pose: SceneStackPose, size: SceneStackSize)
@@ -1365,7 +1382,8 @@ varying vec2 spriteLocalUV;
 extern vec3 eye, rightAxis, upAxis, forwardAxis;
 extern vec2 targetCenter, pixelScale;
 extern float perspective, nearPlane, orthoFar;
-extern bool stackEnabled, paintEnabled;
+extern bool stackEnabled, paintEnabled, meshEnabled;
+extern vec4 meshRowX, meshRowY, meshRowZ;
 extern vec3 paintOrigin, paintRight, paintDown;
 extern bool paintInstanced;
 attribute vec4 PaintOriginOpacity;
@@ -1392,6 +1410,10 @@ vec4 position(mat4 transformProjection, vec4 vertex) {
       vertex.x * stackBasis.x + vertex.z * stackBasis.z,
       vertex.y * stackOriginHeight.w,
       vertex.x * stackBasis.y + vertex.z * stackBasis.w);
+  }
+  if (meshEnabled) {
+    vec4 localPoint = vec4(vertex.xyz, 1.0);
+    position3d = vec3(dot(localPoint, meshRowX), dot(localPoint, meshRowY), dot(localPoint, meshRowZ));
   }
   vec3 delta = position3d - eye;
   float z = dot(delta, forwardAxis);
@@ -1508,7 +1530,7 @@ local cutoutShader = [[
 varying vec4 edgeDistances;
 varying vec2 style;
 varying vec2 spriteLocalUV;
-extern bool solidGeometry, paintEnabled;
+extern bool solidGeometry, paintEnabled, meshEnabled, meshOpaque;
 varying float paintAlpha;
 extern vec2 spriteStyle;
 extern vec4 outlineUV; // local offset per axis, then atlas UV span per local unit
@@ -1520,7 +1542,7 @@ float neighborAlpha(Image texture, vec2 uv, vec2 delta) {
 vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
   vec4 sampleColor = Texel(texture, uv) * color;
   if (paintEnabled) return vec4(sampleColor.rgb, sampleColor.a * paintAlpha);
-  if (sampleColor.a < 0.5) discard;
+  if (sampleColor.a < 0.5 && !(meshEnabled && meshOpaque)) discard;
   vec3 rgb = sampleColor.rgb;
   vec2 material = solidGeometry ? style : spriteStyle;
   if (material.y >= 2.0) {
@@ -1817,6 +1839,84 @@ function Frame:stack(asset, pose, size)
   self.items[#self.items + 1] = item
 end
 
+local MeshAsset = {}
+MeshAsset.__index = MeshAsset
+local meshFormat = {
+  { "VertexPosition", "float", 3 },
+  { "VertexTexCoord", "float", 2 },
+  { "VertexNormal", "float", 3 },
+}
+local unitScale = point(1, 1, 1)
+local identityBasis = { x = point(1, 0, 0), y = point(0, 1, 0), z = point(0, 0, 1) }
+
+---@param image Image base-color texture
+---@param vertices SceneMeshVertex[]
+---@param indices number[] one-based triangle indices
+---@return SceneMeshAsset
+---@param opaque? boolean ignore texture alpha for an opaque material
+local function indexedMesh(image, vertices, indices, opaque)
+  assert(image and image:typeOf("Image"), "indexedMesh expects a LÖVE image")
+  assert(type(vertices) == "table" and #vertices >= 3, "indexedMesh needs at least three vertices")
+  assert(
+    type(indices) == "table" and #indices >= 3 and #indices % 3 == 0,
+    "expected triangle indices"
+  )
+  local rows, extent = {}, point(0, 0, 0)
+  for i = 1, #vertices do
+    local v = vertices[i]
+    local p = checkPoint(v.position)
+    local n = unit(checkPoint(v.normal))
+    assert(finite(v.u) and finite(v.v), "mesh UVs must be finite")
+    rows[i] = { p.x, p.y, p.z, v.u, v.v, n.x, n.y, n.z }
+    for _, axis in ipairs(axes) do
+      extent[axis] = math.max(extent[axis], math.abs(p[axis]))
+    end
+  end
+  for i = 1, #indices do
+    assert(positiveInteger(indices[i]) and indices[i] <= #rows, "mesh index outside vertex array")
+  end
+  local buffer = love.graphics.newMesh(meshFormat, rows, "triangles", "static")
+  local ok, message = pcall(function()
+    buffer:setVertexMap(indices)
+    buffer:setTexture(image)
+  end)
+  if not ok then
+    buffer:release()
+    error(message, 0)
+  end
+  return setmetatable({ buffer = buffer, extent = extent, opaque = opaque == true }, MeshAsset)
+end
+
+function MeshAsset:release()
+  if self.buffer then
+    self.buffer:release()
+    self.buffer = nil
+  end
+end
+
+function Frame:mesh(asset, pose)
+  assert(self.items, "mesh submissions belong to the current draw callback")
+  assert(getmetatable(asset) == MeshAsset and asset.buffer, "expected a live Scene3D mesh asset")
+  local origin = checkPoint(pose.position)
+  local scale = scaledSize(pose, unitScale, "mesh")
+  local basis = placementBasis(pose, "mesh") or identityBasis
+  local item = { mesh = asset }
+  for i, axis in ipairs(axes) do
+    item[i] =
+      { basis.x[axis] * scale.x, basis.y[axis] * scale.y, basis.z[axis] * scale.z, origin[axis] }
+  end
+  if not self.camera.perspective then
+    local forward = self.camera.forward
+    local e = asset.extent
+    item.far = dot(offset(origin, self.camera.eye, -1), forward)
+      + math.abs(dot(basis.x, forward)) * scale.x * e.x
+      + math.abs(dot(basis.y, forward)) * scale.y * e.y
+      + math.abs(dot(basis.z, forward)) * scale.z * e.z
+      + 1
+  end
+  self.items[#self.items + 1] = item
+end
+
 -- Only join consecutive submissions with identical draw state. Reordering runs
 -- would change which cutout wins at equal depth.
 local function sameBillboardState(a, b)
@@ -1904,7 +2004,17 @@ local function drawSprites(world, items, shader)
     if item.outlineWidth and item.outlineWidth > 0 then
       shader:send("outlineUV", item.outlineUV)
     end
-    if item.stack then
+    if item.mesh then
+      assert(item.mesh.buffer, "submitted mesh was released before drawing")
+      shader:send("meshEnabled", true)
+      shader:send("meshOpaque", item.mesh.opaque)
+      shader:send("meshRowX", item[1])
+      shader:send("meshRowY", item[2])
+      shader:send("meshRowZ", item[3])
+      love.graphics.draw(item.mesh.buffer)
+      shader:send("meshEnabled", false)
+      first = first + 1
+    elseif item.stack then
       shader:send("stackEnabled", true)
       shader:send("stackOriginHeight", item.origin)
       shader:send("stackBasis", item.basis)
@@ -1939,6 +2049,7 @@ local function renderSolid(world, camera, target, items, paint)
   local shader = world.shader
   g.setShader(shader)
   shader:send("stackEnabled", false)
+  shader:send("meshEnabled", false)
   sendPoint(shader, "eye", camera.eye)
   sendPoint(shader, "rightAxis", camera.right)
   sendPoint(shader, "upAxis", camera.up)
@@ -1966,7 +2077,9 @@ local function renderSolid(world, camera, target, items, paint)
       end
     end
     for _, item in ipairs(items or {}) do
-      if item.stack then
+      if item.mesh then
+        far = math.max(far, item.far)
+      elseif item.stack then
         local p, basis, f = item.origin, item.basis, camera.forward
         local depth = (p[1] - camera.eye.x) * f.x
           + (p[2] - camera.eye.y) * f.y
@@ -2564,6 +2677,7 @@ return {
   heightfield = heightfield,
   world = world,
   camera = camera,
+  indexedMesh = indexedMesh,
   spriteStack = spriteStack,
   directionalSprite = directionalSprite,
   billboardArt = billboardArt,

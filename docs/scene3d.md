@@ -362,3 +362,23 @@ The stack follows the active target’s size and pixel density. It allocates at 
 ### An existing Play build reports a missing Scene3D method
 
 Build a fresh copy of the same project with the same compiler and compare its emitted Scene3D runtime with the failing build. Tua preserves files it treats as project overrides. A runtime file from an older build can therefore survive a compiler upgrade if its ownership entry in the output manifest was cleared. Back up the affected output and inspect local runtime customizations first. For a confirmed stock file, move that file aside and rebuild with `tua build --no-cache`. Run the original Play configuration and check that the rebuilt runtime exposes the method. Keep intentional overrides and update their API compatibility explicitly.
+
+## Indexed textured triangles
+
+Create an indexed mesh once during loading. Each vertex supplies a position relative to the artist's pivot, a normal, and texture coordinates. Indexing starts at one. The current pass samples the base-color texture without lighting and uses the same alpha cutout and depth buffer as sprites.
+
+```lua
+local normal = { x = 0, y = 0, z = -1 }
+local sign = Scene3D.indexedMesh(image, {
+  { position = { x = -1, y = 0, z = 0 }, normal = normal, u = 0, v = 1 },
+  { position = { x = 1, y = 0, z = 0 }, normal = normal, u = 1, v = 1 },
+  { position = { x = 0, y = 2, z = 0 }, normal = normal, u = 0.5, v = 0 },
+}, { 1, 2, 3 })
+
+world:draw(camera, "solid", function(frame)
+  frame:mesh(sign, { position = { x = -2, y = 0, z = 5 } })
+  frame:mesh(sign, { position = { x = 2, y = 0, z = 5 }, yaw = 0.4 })
+end)
+```
+
+Both submissions use one GPU mesh. Each pose can supply positive local-axis scale and pitch, yaw and roll in radians, following the same rotation order as box placement. Author a separate collider if the mesh should block movement or shots. Call `sign:release()` after its final draw. The caller retains the texture.

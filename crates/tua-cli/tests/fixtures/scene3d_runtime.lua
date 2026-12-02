@@ -1037,3 +1037,93 @@ local function verifyPassLifetime()
   love = previousLove
 end
 verifyPassLifetime()
+
+local function verifyIndexedSubmission()
+  local previous = love
+  local geometry, uploads, draws = {}, 0, 0
+  local saved = {}
+  local texture = {
+    typeOf = function(_, kind)
+      return kind == "Image"
+    end,
+  }
+  local noop = function() end
+  local gfx = setmetatable({
+    newMesh = function(format, rows, mode, usage)
+      uploads = uploads + 1
+      assert(format[3][1] == "VertexNormal" and mode == "triangles" and usage == "static")
+      assert(rows[1][4] == 0.25 and rows[1][8] == -1)
+      return geometry
+    end,
+    newCanvas = function(w, h)
+      return {
+        getWidth = function()
+          return w
+        end,
+        getHeight = function()
+          return h
+        end,
+        release = noop,
+      }
+    end,
+    newShader = function()
+      return {
+        send = function(_, key, value)
+          saved[key] = value
+        end,
+        release = noop,
+      }
+    end,
+    draw = function(resource)
+      if resource == geometry then
+        draws = draws + 1
+        assert(saved.meshEnabled and saved.meshRowX[4] == draws)
+        assert(saved.meshRowX[3] == 3 and saved.meshRowZ[1] == -2)
+        assert(saved.meshRowY[2] == 1 and saved.orthoFar >= 8)
+      end
+    end,
+  }, {
+    __index = function()
+      return noop
+    end,
+  })
+  love = { graphics = gfx }
+  function geometry:setVertexMap(indices)
+    assert(#indices == 3 and indices[3] == 3)
+  end
+  function geometry:setTexture(image)
+    assert(image == texture)
+  end
+  function geometry:release()
+    assert(not self.released)
+    self.released = true
+  end
+  local vertices = {}
+  for i = 1, 3 do
+    vertices[i] = {
+      position = { x = i == 2 and 1 or 0, y = i == 3 and 1 or 0, z = 0 },
+      normal = { x = 0, y = 0, z = -2 },
+      u = 0.25,
+      v = 0,
+    }
+  end
+  assert(not pcall(scene.indexedMesh, texture, vertices, { 1, 2, 4 }))
+  local asset = scene.indexedMesh(texture, vertices, { 1, 2, 3 })
+  local world = scene.world()
+  local view = scene.camera({ projection = "orthographic", span = 4 })
+  local pose =
+    { position = { x = 1, y = 0, z = 5 }, yaw = math.pi / 2, scale = { x = 2, y = 1, z = 3 } }
+  world:draw(view, "solid", function(frame)
+    frame:mesh(asset, pose)
+    pose.position.x = 2
+    frame:mesh(asset, pose)
+  end)
+  assert(draws == 2 and uploads == 1)
+  world:release()
+  assert(not geometry.released)
+  asset:release()
+  asset:release()
+  assert(geometry.released)
+  love = previous
+end
+verifyIndexedSubmission()

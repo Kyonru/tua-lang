@@ -663,8 +663,68 @@ local function verifyDirectional()
   world:release()
 end
 
+local function verifyIndexedMesh()
+  local data = love.image.newImageData(2, 1)
+  data:setPixel(0, 0, 1, 0, 0, 1)
+  data:setPixel(1, 0, 0, 1, 0, 1)
+  local image = g.newImage(data)
+  image:setFilter("nearest", "nearest")
+  data:setPixel(0, 0, 0, 0, 1, 1)
+  data:setPixel(1, 0, 0, 0, 1, 1)
+  local behind = g.newImage(data)
+  local normal = { x = 0, y = 0, z = -1 }
+  local function vertex(x, y, u, v)
+    return { position = { x = x, y = y, z = 0 }, normal = normal, u = u, v = v }
+  end
+  local asset = scene.indexedMesh(image, {
+    vertex(-1, -1, 0, 1),
+    vertex(1, -1, 1, 1),
+    vertex(1, 1, 1, 0),
+    vertex(-1, 1, 0, 0),
+  }, { 1, 2, 3, 1, 3, 4 })
+  local world = scene.world()
+  local out = g.newCanvas(80, 80)
+  local pose = { position = { x = 0, y = 0, z = 2 } }
+  for _, projection in ipairs({
+    { projection = "orthographic", span = 4 },
+    { projection = "perspective", fovY = math.pi / 2 },
+  }) do
+    local view = scene.camera(projection)
+    view:setViewport(0, 0, 80, 80)
+    for _, meshFirst in ipairs({ true, false }) do
+      g.setCanvas(out)
+      g.clear(0, 0, 0, 1)
+      world:draw(view, "solid", function(frame)
+        if meshFirst then
+          frame:mesh(asset, pose)
+        end
+        frame:billboard(behind, { x = 0, y = 0, z = 4 }, { height = 4, anchor = "center" })
+        if not meshFirst then
+          frame:mesh(asset, pose)
+        end
+      end)
+      g.setCanvas()
+      local pixels = out:newImageData()
+      local left = view:project({ x = -0.5, y = 0, z = 2 })
+      local right = view:project({ x = 0.5, y = 0, z = 2 })
+      assert(pixels:getPixel(math.floor(left.x), math.floor(left.y)) > 0.9)
+      assert(select(2, pixels:getPixel(math.floor(right.x), math.floor(right.y))) > 0.9)
+      assert(select(3, pixels:getPixel(68, 40)) > 0.9)
+      pixels:release()
+    end
+  end
+  asset:release()
+  asset:release()
+  world:release()
+  out:release()
+  behind:release()
+  image:release()
+  data:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
+    verifyIndexedMesh()
     verifyDirectional()
     verifyEffects()
     verifyLiveGeometry()
