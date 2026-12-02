@@ -648,6 +648,29 @@ do
   end
 end
 
+do
+  local space = scene.world()
+  local body = { feet = { x = 0, y = 0, z = 0 }, radius = 0.5, height = 1 }
+  space:addBox({ center = { x = 0, y = -1, z = 0 }, size = { x = 4, y = 2, z = 4 } })
+  local deck = space:addBox({ center = { x = 0, y = 2, z = 0 }, size = { x = 2, y = 1, z = 2 } })
+  assert(space:canResizeCapsule(body, 1.5))
+  assert(not space:canResizeCapsule(body, 1.51))
+  assert(space:canResizeCapsule(body, 3, { ignore = deck }))
+  assert(body.height == 1 and body.feet.y == 0)
+  body.height = 2
+  assert(space:canResizeCapsule(body, 1))
+  assert(not pcall(space.canResizeCapsule, space, body, 0.9))
+  assert(not pcall(space.canResizeCapsule, space, body, math.huge))
+  space:remove(deck)
+  local platform = { center = { x = 0, y = 2.5, z = 0 }, width = 4, depth = 4 }
+  platform.collisionSide = "front"
+  space:addPlane(platform)
+  assert(space:canResizeCapsule(body, 3))
+  platform.collisionSide = "back"
+  space:addPlane(platform)
+  assert(not space:canResizeCapsule(body, 3))
+end
+
 local planes = scene.world()
 local panel = planes:addPlane({
   center = { x = 0, y = 1, z = 5 },

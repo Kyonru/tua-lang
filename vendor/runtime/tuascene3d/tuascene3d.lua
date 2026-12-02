@@ -201,6 +201,7 @@
 ---@class SceneWorld
 ---@field remove fun(self: SceneWorld, instance: SceneInstance)
 ---@field release fun(self: SceneWorld)
+---@field canResizeCapsule fun(self: SceneWorld, shape: SceneCapsule, height: number, filter?: SceneQueryFilter): boolean
 ---@field moveCapsule fun(self: SceneWorld, shape: SceneCapsule, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleMotion
 ---@field overlapCapsule fun(self: SceneWorld, shape: SceneCapsule, filter?: SceneQueryFilter): SceneCapsuleContact?
 ---@field sweepSphere fun(self: SceneWorld, center: ScenePoint, radius: number, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleContact?
@@ -811,7 +812,7 @@ local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
   return contacts or best
 end
 
-function World:sweepCapsule(shape, delta, filter)
+local function capsuleDimensions(shape)
   assert(isRecord(shape), "expected an upright capsule")
   local feet = checkPoint(shape.feet)
   local r, h = shape.radius, shape.height
@@ -819,7 +820,26 @@ function World:sweepCapsule(shape, delta, filter)
     finite(r) and r > 0 and finite(h) and h >= 2 * r,
     "capsule height must span its positive diameter"
   )
+  return feet, r, h
+end
+
+function World:sweepCapsule(shape, delta, filter)
+  local feet, r, h = capsuleDimensions(shape)
   return queryVolume(self, feet, delta, r, h, filter, false)
+end
+
+function World:canResizeCapsule(shape, height, filter)
+  local feet, radius, current = capsuleDimensions(shape)
+  assert(finite(height) and height >= 2 * radius, "capsule height must span its positive diameter")
+  if height <= current then
+    assert(self.solids, "Scene3D world was released")
+    checkFilter(self, filter)
+    return true
+  end
+  -- Only the upper hemisphere adds volume as a feet-anchored capsule grows.
+  local head = point(feet.x, feet.y + current - radius, feet.z)
+  local hit = self:sweepSphere(head, radius, point(0, height - current, 0), filter)
+  return not hit or hit.fraction == 1
 end
 
 function World:overlapCapsule(shape, filter)
