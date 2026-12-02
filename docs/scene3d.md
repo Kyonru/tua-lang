@@ -358,3 +358,7 @@ end
 ```
 
 The stack follows the active target’s size and pixel density. It allocates at first use and reuses up to two color canvases. Shaders should preserve premultiplied alpha when transforming transparent pixels. The callback and passes finish before the HUD draws. Skip the stack for a direct world draw when all effects are idle.
+
+### An existing Play build reports a missing Scene3D method
+
+Build a fresh copy of the same project with the same compiler and compare its emitted Scene3D runtime with the failing build. Tua preserves files it treats as project overrides. A runtime file from an older build can therefore survive a compiler upgrade if its ownership entry in the output manifest was cleared. Back up the affected output and inspect local runtime customizations first. For a confirmed stock file, move that file aside and rebuild with `tua build --no-cache`. Run the original Play configuration and check that the rebuilt runtime exposes the method. Keep intentional overrides and update their API compatibility explicitly.
