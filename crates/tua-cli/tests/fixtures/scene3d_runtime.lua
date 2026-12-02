@@ -671,6 +671,29 @@ do
   assert(not space:canResizeCapsule(body, 3))
 end
 
+do
+  local space = scene.world()
+  local ground =
+    space:addBox({ center = { x = 0, y = -1, z = 0 }, size = { x = 20, y = 2, z = 8 } })
+  local ramp = space:addRamp({ center = { x = 0, y = 1, z = 0 }, size = { x = 4, y = 2, z = 3 } })
+  local body = { feet = { x = 0, y = 2, z = 0 }, height = 1, radius = 0.5 }
+  local hit = assert(space:supportCapsule(body, 3))
+  assert(hit.instance == ramp and hit.normal.y > 0)
+  assert(math.abs(hit.point.y - (1 + hit.point.x / 2)) < 1e-8)
+  assert(math.abs(hit.gap - (1.5 - 0.5 * math.sqrt(1.25))) < 1e-8)
+  assert(not space:supportCapsule(body, 3, 0.1))
+  assert(space:supportCapsule(body, 2, 0, { ignore = ramp }).instance == ground)
+  body.feet.x = 4
+  assert(not space:supportCapsule(body, 1.99))
+  assert(space:supportCapsule(body, 2).gap == 2)
+  body.feet.y = 0
+  assert(space:supportCapsule(body, 0).gap == 0)
+  body.feet.y = -0.1
+  assert(not space:supportCapsule(body, 2))
+  assert(not pcall(space.supportCapsule, space, body, -1))
+  assert(not pcall(space.supportCapsule, space, body, 0, math.huge))
+end
+
 local planes = scene.world()
 local panel = planes:addPlane({
   center = { x = 0, y = 1, z = 5 },

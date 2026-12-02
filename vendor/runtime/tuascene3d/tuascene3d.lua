@@ -179,6 +179,15 @@
 ---@field normal ScenePoint outward unit normal
 ---@field penetration number minimum separation distance for an embedded start
 
+---@class SceneCapsuleSupport
+---@field instance SceneInstance
+---@field sensor boolean
+---@field owner? any
+---@field layer string
+---@field gap number downward travel of the feet to first support
+---@field point ScenePoint world-space surface contact
+---@field normal ScenePoint outward unit normal
+
 ---@class SceneCapsuleMotion
 ---@field feet ScenePoint final feet in world coordinates
 ---@field displacement ScenePoint actual travel including initial separation
@@ -201,6 +210,7 @@
 ---@class SceneWorld
 ---@field remove fun(self: SceneWorld, instance: SceneInstance)
 ---@field release fun(self: SceneWorld)
+---@field supportCapsule fun(self: SceneWorld, shape: SceneCapsule, maxDrop: number, maxSlopeAngle?: number, filter?: SceneQueryFilter): SceneCapsuleSupport?
 ---@field canResizeCapsule fun(self: SceneWorld, shape: SceneCapsule, height: number, filter?: SceneQueryFilter): boolean
 ---@field moveCapsule fun(self: SceneWorld, shape: SceneCapsule, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleMotion
 ---@field overlapCapsule fun(self: SceneWorld, shape: SceneCapsule, filter?: SceneQueryFilter): SceneCapsuleContact?
@@ -758,7 +768,7 @@ local function planeVolume(plane, feet, delta, radius, height)
   return t, normal, depth
 end
 
-local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
+local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts, preferFloor)
   assert(world.solids, "Scene3D world was released")
   checkPoint(delta)
   checkFilter(world, filter)
@@ -790,6 +800,12 @@ local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
           or not best
           or t < best.fraction
           or (t == best.fraction and penetration > best.penetration)
+          or (
+            preferFloor
+            and t == best.fraction
+            and penetration == best.penetration
+            and normal.y > best.normal.y
+          )
         )
       then
         local hit = {
@@ -826,6 +842,39 @@ end
 function World:sweepCapsule(shape, delta, filter)
   local feet, r, h = capsuleDimensions(shape)
   return queryVolume(self, feet, delta, r, h, filter, false)
+end
+
+function World:supportCapsule(shape, maxDrop, maxSlopeAngle, filter)
+  local feet, radius, height = capsuleDimensions(shape)
+  assert(finite(maxDrop) and maxDrop >= 0, "support drop must be finite and nonnegative")
+  local angle = maxSlopeAngle
+  if angle == nil then
+    angle = math.pi / 4
+  end
+  assert(
+    finite(angle) and angle >= 0 and angle <= math.pi / 2,
+    "support slope must be in [0, pi/2]"
+  )
+  -- A stationary overlap omits touching surfaces. Sweep down even for an exact-contact query.
+  local distance = maxDrop == 0 and 1 or maxDrop
+  local hit =
+    queryVolume(self, feet, point(0, -distance, 0), radius, height, filter, false, nil, true)
+  if not hit or hit.penetration > 0 then
+    return nil
+  end
+  local gap, n = hit.fraction * distance, hit.normal
+  if gap > maxDrop or n.y <= 0 or n.y + 1e-12 < math.cos(angle) then
+    return nil
+  end
+  return {
+    instance = hit.instance,
+    owner = hit.owner,
+    layer = hit.layer,
+    sensor = hit.sensor,
+    gap = gap,
+    normal = n,
+    point = point(feet.x - radius * n.x, feet.y - gap + radius * (1 - n.y), feet.z - radius * n.z),
+  }
 end
 
 function World:canResizeCapsule(shape, height, filter)
