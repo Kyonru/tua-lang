@@ -296,14 +296,14 @@ pub const RUNTIMES: &[BundledRuntime] = &[
     BundledRuntime {
         module: "tuascene3d_capsule",
         file_name: "tuascene3d_capsule.lua",
-        source: || include_str!("../../../vendor/runtime/tuascene3d_capsule.lua"),
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_capsule.lua"),
         dependencies: &[],
         explicit_import: false,
     },
     BundledRuntime {
         module: "tuascene3d_heightfield",
         file_name: "tuascene3d_heightfield.lua",
-        source: || include_str!("../../../vendor/runtime/tuascene3d_heightfield.lua"),
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_heightfield.lua"),
         dependencies: &[],
         explicit_import: false,
     },

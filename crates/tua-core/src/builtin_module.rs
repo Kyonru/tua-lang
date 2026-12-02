@@ -74,7 +74,7 @@ pub(crate) const PGM: BuiltinModule = BuiltinModule {
 pub(crate) const SCENE3D: BuiltinModule = BuiltinModule {
     name: "Scene3D",
     runtime: "tuascene3d",
-    source: include_str!("../../../vendor/runtime/tuascene3d.lua"),
+    source: include_str!("../../../vendor/runtime/tuascene3d/tuascene3d.lua"),
     summary: "experimental static 3D box world",
     documentation:
         "Create a world with `Scene3D.world()`. Place a box with `world:addBox({ center = ..., size = ... })`. Y points up, and size gives the full dimensions in world units. Pick a surface with `world:raycast(camera:screenRay(x, y), maxDistance)`. Enable `[scene3d]` in tua.toml to bundle the helper when used.",
