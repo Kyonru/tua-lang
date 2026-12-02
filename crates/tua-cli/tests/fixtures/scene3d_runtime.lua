@@ -952,3 +952,88 @@ lifetime:release()
 lifetime:release()
 assert(not pcall(downAt, 0, 0))
 assert(not pcall(wedge.setTransform, wedge, { yaw = 0 }))
+
+-- Track GPU ownership independently of the native pixel fixture.
+local function verifyPassLifetime()
+  local previousLove = love
+  local width, failAt = 32, nil
+  local canvases = {}
+  local noop = function() end
+  local graphics = {
+    getDimensions = function()
+      return width, 32
+    end,
+    getDPIScale = function()
+      return 1
+    end,
+    getCanvas = function()
+      return nil
+    end,
+    getCanvasFormats = function()
+      return { r32f = true }
+    end,
+    push = noop,
+    pop = noop,
+    origin = noop,
+    clear = noop,
+    draw = noop,
+    setCanvas = noop,
+    setScissor = noop,
+    setStencilTest = noop,
+    setDepthMode = noop,
+    setColorMask = noop,
+    setWireframe = noop,
+    setMeshCullMode = noop,
+    setShader = noop,
+    setBlendMode = noop,
+    setColor = noop,
+  }
+  function graphics.newCanvas()
+    if #canvases + 1 == failAt then
+      error("injected allocation failure")
+    end
+    local canvas = { setFilter = noop }
+    function canvas:release()
+      assert(not self.released, "canvas released twice")
+      self.released = true
+    end
+    table.insert(canvases, canvas)
+    return canvas
+  end
+  love = { graphics = graphics }
+  local shader = {
+    typeOf = function(_, name)
+      return name == "Shader"
+    end,
+  }
+  local stack = scene.effectStack({ shader, shader })
+  stack:draw(function()
+    assert(not pcall(stack.release, stack))
+  end)
+  width, failAt = 64, 4
+  assert(not pcall(stack.draw, stack, noop))
+  assert(canvases[3].released and not canvases[1].released and not canvases[2].released)
+  width, failAt = 32, nil
+  stack:draw(noop)
+  assert(#canvases == 3, "previous buffers must remain reusable after failed resize")
+  width = 64
+  stack:draw(noop)
+  assert(#canvases == 5 and canvases[1].released and canvases[2].released)
+  stack:release()
+  stack:release()
+  assert(canvases[4].released and canvases[5].released and not pcall(stack.draw, stack, noop))
+
+  local pass = scene.depthPass()
+  local first = pass:render(function()
+    assert(not pcall(pass.release, pass))
+  end)
+  width = 128
+  local second = pass:render(noop)
+  assert(first ~= second and not first.released)
+  pass:release()
+  pass:release()
+  assert(second.released and not first.released and not pcall(pass.render, pass, noop))
+  first:release()
+  love = previousLove
+end
+verifyPassLifetime()

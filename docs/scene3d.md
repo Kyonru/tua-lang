@@ -77,7 +77,7 @@ For camera controls, run `tua dev` from `examples/scene3d`. Right-drag to orbit,
 
 ### Provide depth from a custom renderer
 
-Create one `Scene3D.depthPass()` per independent view. Call `pass:render(drawDepth)` once before drawing sprites, and bind the returned canvas to the sprite shader. The callback receives the active target’s logical width and height. Write scene depth in the red channel using the same units as sprite depth. The pass supplies a reusable, nearest-filtered float canvas, follows target size and DPI, clears uncovered pixels to far depth, and restores graphics state after drawing. It returns nil without calling the callback on hardware without renderable R32F. The standard Scene3D solid pass already handles depth internally.
+Create one `Scene3D.depthPass()` per independent view. Call `pass:render(drawDepth)` once before drawing sprites, and bind the returned canvas to the sprite shader. The callback receives the active target’s logical width and height. Write scene depth in the red channel using the same units as sprite depth. The pass supplies a reusable, nearest-filtered float canvas, follows target size and DPI, clears uncovered pixels to far depth, and restores graphics state after drawing. It returns nil without calling the callback on hardware without renderable R32F. After the last consumer has finished sampling the map, call `pass:release()` to free its current canvas. Previously returned maps that you retained across a resize remain usable. The standard Scene3D solid pass already handles depth internally.
 
 ### Test projectile travel against moving actors
 
@@ -335,7 +335,7 @@ Each overlap call samples the current world. The game can compare owners between
 
 Perspective cameras accept a vertical `fovY` in radians. Change it in place with `camera:setFovY(radians)` before drawing or picking. Projection and screen rays immediately use the new lens. Orthographic cameras use span.
 
-Create a shader stack once per view. Each pass samples the previous pass as its input texture, in list order. Send ordinary LÖVE shader uniforms to animate each effect independently.
+Create a shader stack once per view. When removing the view, call `stack:release()` to free its intermediate canvases. The supplied shaders remain yours to reuse. A successful resize frees the old intermediate buffers. If allocation fails, the stack keeps its previous buffers and you can retry. Both stack and depth-pass release calls are idempotent and terminal. Call them outside the draw callback. Each pass samples the previous pass as its input texture, in list order. Send ordinary LÖVE shader uniforms to animate each effect independently.
 
 ```lua
 local speedFX = Scene3D.effectStack({ motionBlur, vignette })

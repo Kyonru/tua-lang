@@ -372,6 +372,10 @@ local function verifyCustomDepth()
   g.setCanvas()
   local replacement = pass:render(function() end)
   assert(replacement ~= map and replacement:newImageData():getPixel(0, 0) > 100000)
+  pass:release()
+  assert(not pcall(pass.render, pass, fill))
+  map:release()
+  target:release()
 end
 
 local function verifyTerrain()
@@ -469,6 +473,10 @@ local function verifyEffects()
     pixels:release()
     out:release()
   end
+  stack:release()
+  assert(not pcall(stack.draw, stack, function() end))
+  addRed:release()
+  flip:release()
 end
 
 local function verifyPaint()

@@ -2116,6 +2116,7 @@ local function camera(options)
 end
 
 ---@class SceneDepthPass
+---@field release fun(self: SceneDepthPass) release the current depth canvas after its last use
 ---@field render fun(self: SceneDepthPass, drawDepth: fun(width: number, height: number)): Canvas?
 
 local DepthPass = {}
@@ -2138,7 +2139,17 @@ local function renderDepth(pass, drawDepth, width, height)
   drawDepth(width, height)
 end
 
+function DepthPass:release()
+  assert(not self.drawing, "cannot release a depth pass during its draw")
+  if self.canvas then
+    self.canvas:release()
+    self.canvas = nil
+  end
+  self.released = true
+end
+
 function DepthPass:render(drawDepth)
+  assert(not self.released, "Scene3D depth pass was released")
   assert(type(drawDepth) == "function", "expected a room depth drawing callback")
   assert(not self.drawing, "depth pass is already drawing")
   local g = love.graphics
@@ -2178,6 +2189,7 @@ local function depthPass()
 end
 
 ---@class SceneEffectStack
+---@field release fun(self: SceneEffectStack) release owned buffers after the last draw
 ---@field draw fun(self: SceneEffectStack, drawWorld: fun())
 
 local Effects = {}
@@ -2189,6 +2201,21 @@ local function composite(g, source, shader)
   g.setBlendMode("alpha", "premultiplied")
   g.setShader(shader)
   g.draw(source)
+end
+
+local function releaseBuffers(buffers)
+  for _, buffer in ipairs(buffers) do
+    buffer:release()
+  end
+end
+
+function Effects:release()
+  assert(not self.drawing, "cannot release an effect stack during its draw")
+  if self.buffers then
+    releaseBuffers(self.buffers)
+    self.buffers = nil
+  end
+  self.shaders = nil
 end
 
 local function captureEffects(stack, drawWorld)
@@ -2203,7 +2230,15 @@ local function captureEffects(stack, drawWorld)
   if stack.width ~= w or stack.height ~= h or stack.dpi ~= dpi then
     local buffers = {}
     for i = 1, math.min(2, #stack.shaders) do
-      buffers[i] = g.newCanvas(w, h, { dpiscale = dpi })
+      local ok, canvas = pcall(g.newCanvas, w, h, { dpiscale = dpi })
+      if not ok then
+        releaseBuffers(buffers)
+        error(canvas, 0)
+      end
+      buffers[i] = canvas
+    end
+    if stack.buffers then
+      releaseBuffers(stack.buffers)
     end
     stack.buffers = buffers
     stack.width, stack.height, stack.dpi = w, h, dpi
@@ -2226,6 +2261,7 @@ local function captureEffects(stack, drawWorld)
 end
 
 function Effects:draw(drawWorld)
+  assert(self.shaders, "Scene3D effect stack was released")
   assert(not self.drawing, "cannot nest the same effect stack")
   local g = love.graphics
   g.push("all")
