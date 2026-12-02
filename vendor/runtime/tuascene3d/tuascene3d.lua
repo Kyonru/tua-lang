@@ -10,6 +10,8 @@
 ---@field ditherLevels? number ordered color levels per channel, integer from 2 to 256
 
 ---@class SceneSolidPlacement Place the bounding-box center in world units. Size gives the full width, height and depth. Positive Y points up.
+---@field layer? string collision layer name, defaults to "default"
+---@field owner? any opaque game identity shared by related placements
 ---@field center ScenePoint bounding-box center in world units; Y is up
 ---@field size ScenePoint full extents in world units
 ---@field material? SceneMaterial shared appearance copied at placement
@@ -20,6 +22,8 @@
 ---@field color? number[] opaque RGB channels from zero to one
 
 ---@class ScenePlanePlacement Finite rectangle in the local X/Z plane.
+---@field layer? string collision layer name, defaults to "default"
+---@field owner? any opaque game identity shared by related placements
 ---@field center ScenePoint
 ---@field width number full local X extent
 ---@field depth number full local Z extent
@@ -49,6 +53,8 @@
 
 ---@class SceneHit
 ---@field instance SceneInstance
+---@field owner? any game identity supplied at placement
+---@field layer string collision layer name
 ---@field distance number
 ---@field point ScenePoint
 ---@field normal ScenePoint
@@ -145,11 +151,19 @@
 
 ---@class SceneCapsuleContact
 ---@field instance SceneInstance
+---@field owner? any game identity supplied at placement
+---@field layer string collision layer name
 ---@field fraction number time of first blocking contact in [0,1]
 ---@field normal ScenePoint outward unit normal
 ---@field penetration number minimum separation distance for an embedded start
 
----@class SceneQueryFilter Optional exclusions for a spatial query.
+---@class SceneCollisionPlacement
+---@field layer? string collision layer name, defaults to "default"
+---@field owner? any opaque game identity shared by related placements
+
+---@class SceneQueryFilter Optional restrictions for a spatial query.
+---@field mask? table<string, boolean> include layers mapped to true
+---@field ignoreOwner? any skip every placement with this owner
 ---@field ignore? SceneInstance live instance in this world to skip
 
 ---@class SceneWorld
@@ -159,7 +173,7 @@
 ---@field sweepSphere fun(self: SceneWorld, center: ScenePoint, radius: number, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleContact?
 ---@field overlapSphere fun(self: SceneWorld, center: ScenePoint, radius: number, filter?: SceneQueryFilter): SceneCapsuleContact[]
 ---@field sweepCapsule fun(self: SceneWorld, shape: SceneCapsule, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleContact?
----@field addTerrain fun(self: SceneWorld, field: SceneHeightfield, material?: SceneMaterial): SceneInstance
+---@field addTerrain fun(self: SceneWorld, field: SceneHeightfield, material?: SceneMaterial, collision?: SceneCollisionPlacement): SceneInstance
 ---@field addBox fun(self: SceneWorld, spec: SceneSolidPlacement): ScenePrimitiveInstance
 ---@field addPlane fun(self: SceneWorld, spec: ScenePlanePlacement): ScenePrimitiveInstance
 ---@field addRamp fun(self: SceneWorld, spec: SceneSolidPlacement): ScenePrimitiveInstance
@@ -474,8 +488,18 @@ local function geometry(kind, spec)
   return buildSolid(spec, kind == "ramp")
 end
 
-local function insert(world, item, handle)
+local function insert(world, item, handle, collision)
   assert(world.solids, "Scene3D world was released")
+  if collision ~= nil then
+    assert(isRecord(collision), "expected Scene3D collision placement options")
+    local layer = collision.layer
+    assert(
+      layer == nil or (type(layer) == "string" and layer ~= ""),
+      "expected a nonempty collision layer name"
+    )
+    item.layer, item.owner = layer, collision.owner
+  end
+  item.layer = item.layer or "default"
   local index = #world.solids + 1
   handle.world, handle.index = world, index
   item.handle = handle
@@ -505,7 +529,7 @@ local function addPrimitive(world, spec, kind)
       },
     },
   }, Primitive)
-  return insert(world, item, handle)
+  return insert(world, item, handle, spec)
 end
 
 function World:addBox(spec)
@@ -532,7 +556,8 @@ function Primitive:setTransform(pose)
   end
   local item = geometry(self.kind, spec)
   spec.center, spec.scale = item.center, copyPoint(spec.scale)
-  item.handle = self
+  local previous = world.solids[self.index]
+  item.handle, item.layer, item.owner = self, previous.layer, previous.owner
   world.solids[self.index], self.spec = item, spec
   world.meshCount = nil
 end
@@ -548,14 +573,29 @@ local function checkHandle(world, handle)
   return handle
 end
 
-local function ignoredInstance(world, filter)
+local function checkFilter(world, filter)
   if filter == nil then
-    return nil
+    return
   end
   assert(isRecord(filter), "expected a Scene3D query filter")
   if filter.ignore ~= nil then
-    return checkHandle(world, filter.ignore)
+    checkHandle(world, filter.ignore)
   end
+  if filter.mask ~= nil then
+    assert(isRecord(filter.mask), "expected a layer mask mapping names to booleans")
+    for layer, enabled in pairs(filter.mask) do
+      assert(
+        type(layer) == "string" and layer ~= "" and type(enabled) == "boolean",
+        "expected a layer mask mapping names to booleans"
+      )
+    end
+  end
+end
+
+local function accepts(filter, item)
+  return item.handle ~= filter.ignore
+    and (filter.ignoreOwner == nil or not rawequal(filter.ignoreOwner, item.owner))
+    and (filter.mask == nil or filter.mask[item.layer] == true)
 end
 
 function World:remove(handle)
@@ -591,11 +631,11 @@ function World:release()
   self.solids = nil
 end
 
-function World:addTerrain(field, material)
+function World:addTerrain(field, material, collision)
   local item = { field = field, handle = {} }
   applyMaterial(item, material, "addTerrain")
   item.corners, item.faces, item.edges, item.bounds = terrain.geometry(field)
-  return insert(self, item, item.handle)
+  return insert(self, item, item.handle, collision)
 end
 
 local stationary = { x = 0, y = 0, z = 0 }
@@ -603,10 +643,10 @@ local stationary = { x = 0, y = 0, z = 0 }
 local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
   assert(world.solids, "Scene3D world was released")
   checkPoint(delta)
-  local ignored = ignoredInstance(world, filter)
+  checkFilter(world, filter)
   local best
   for _, box in ipairs(world.solids) do
-    if box.handle ~= ignored then
+    if filter == nil or accepts(filter, box) then
       local basis = box.basis
       assert(
         not box.field
@@ -635,6 +675,8 @@ local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
       then
         local hit = {
           instance = box.handle,
+          owner = box.owner,
+          layer = box.layer,
           fraction = t,
           normal = basis and rotate(basis, normal) or normal,
           penetration = penetration,
@@ -751,10 +793,10 @@ function World:raycast(ray, maxDistance, filter)
     checkPoint(ray.direction, "raycast.direction needs finite x, y, z"),
     "raycast.direction must be nonzero"
   )
-  local ignored = ignoredInstance(self, filter)
+  checkFilter(self, filter)
   local best
   for _, box in ipairs(self.solids) do
-    if box.handle ~= ignored then
+    if filter == nil or accepts(filter, box) then
       local o, d = origin, direction
       if box.basis then
         o = offset(box.center, unrotate(box.basis, offset(origin, box.center, -1)), 1)
@@ -776,6 +818,8 @@ function World:raycast(ray, maxDistance, filter)
         end
         best = {
           instance = box.handle,
+          owner = box.owner,
+          layer = box.layer,
           distance = distance,
           normal = normal,
           inside = inside,

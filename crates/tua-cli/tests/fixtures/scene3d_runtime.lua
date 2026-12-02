@@ -347,6 +347,48 @@ local onlyTilted = blockers:overlapSphere(center, 0.5, { ignore = blocker })
 assert(#onlyTilted == 1 and onlyTilted[1].instance == tilted)
 assert(not pcall(blockers.sweepSphere, blockers, center, -1, across))
 
+do
+  local space = scene.world()
+  local owner = {}
+  local direction = { x = 10, y = 0, z = 0 }
+  local start = { x = 0, y = 1, z = 0 }
+  local aim = { origin = start, direction = direction }
+  local function place(x, layer, identity)
+    return space:addBox({
+      center = { x = x, y = 1, z = 0 },
+      size = { x = 1, y = 2, z = 1 },
+      layer = layer,
+      owner = identity,
+    })
+  end
+  local first = place(2, "actors", owner)
+  place(4, "actors", owner)
+  local other = place(6, "actors", {})
+  local wall = place(8)
+  local floor = space:addTerrain(field, nil, { layer = "ground", owner = 42 })
+  local actorMask = { mask = { actors = true, ground = false } }
+  first:setTransform({ yaw = math.pi / 4 })
+  local hit = space:raycast(aim, 10, actorMask)
+  assert(hit.instance == first and hit.layer == "actors" and hit.owner == owner)
+  local filtered = { mask = actorMask.mask, ignoreOwner = owner }
+  assert(space:sweepSphere(start, 0.25, direction, filtered).instance == other)
+  assert(space:sweepCapsule(path, across, filtered).instance == other)
+  filtered.ignore = other
+  assert(not space:raycast(aim, 10, filtered))
+  assert(#space:overlapSphere(start, 10, filtered) == 0)
+  local overlaps = space:overlapSphere(start, 10, actorMask)
+  assert(#overlaps == 3 and overlaps[2].owner == owner)
+  assert(overlaps[3].instance == other and overlaps[3].layer == "actors")
+  local wallHit = space:raycast(aim, 10, { mask = { default = true } })
+  assert(wallHit.instance == wall and wallHit.layer == "default" and wallHit.owner == nil)
+  local downRay = { origin = { x = 0, y = 8, z = 0 }, direction = { x = 0, y = -1, z = 0 } }
+  local groundHit = space:raycast(downRay, 20, { mask = { ground = true } })
+  assert(groundHit and groundHit.instance == floor and groundHit.owner == 42)
+  assert(not space:raycast(aim, 10, { mask = {} }))
+  assert(not pcall(space.raycast, space, aim, 10, { mask = { "actors" } }))
+  assert(not pcall(place, 9, ""))
+end
+
 local planes = scene.world()
 local panel = planes:addPlane({
   center = { x = 0, y = 1, z = 5 },

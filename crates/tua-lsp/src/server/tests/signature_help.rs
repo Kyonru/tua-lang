@@ -451,7 +451,9 @@ if hit then print(hit.normal.y) end
         "{methods:?}"
     );
     let fields = completion_labels(&output, 3);
-    for field in ["point", "normal", "inside", "instance", "distance"] {
+    for field in [
+        "point", "normal", "inside", "instance", "distance", "layer", "owner",
+    ] {
         assert!(fields.contains(&field), "{fields:?}");
     }
     let help = &response_with_id(&output, 4)["result"];

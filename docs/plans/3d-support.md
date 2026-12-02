@@ -301,7 +301,7 @@ These questions apply to 3D and to future helpers such as audio, dialogue or ani
 
 ### Arena integration progress
 
-Spatial queries now accept a single live instance exclusion. Capsule sweeps and standing clearance cover upright boxes, including yaw. Sphere sweeps and multi-hit sphere overlaps cover boxes at any rotation. Volume contacts identify the placed instance. Owner grouping, layer masks, and ramp and terrain volume tests remain open. [Query API](../scene3d.md)
+Spatial queries now accept named collision layer masks, a single live instance exclusion, and an ignored game owner. Capsule sweeps and standing clearance cover upright boxes, including yaw. Sphere sweeps and multi-hit sphere overlaps cover boxes at any rotation. Ray and volume contacts report the instance, layer and owner. Ramp and terrain volume tests, sensor semantics and independent visibility controls remain open. [Query API](../scene3d.md)
 
 Placed boxes, planes and ramps now return handles with `setTransform`. A successful update changes picking, collision geometry and subsequent draws together. World removal invalidates the handle, and releasing a world invalidates its remaining handles. The CPU fixture exercises invalid transforms and stale handles, the editor fixture checks completion, and the native depth fixture checks pixels after replacement and removal. [Placement and lifetime guide](../scene3d.md)
 

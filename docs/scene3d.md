@@ -202,6 +202,25 @@ Use `world:overlapCapsule(shape, filter?)` for standing clearance. It returns th
 
 All four volume queries and raycasting accept an optional final filter. For example, `world:sweepCapsule(player, delta, { ignore = deck })` skips the deck during a ramp crossing while still stopping at crates. Use `world:raycast(ray, distance, { ignore = picked })` to pick the next surface behind an object. The handle must be live and belong to the queried world. The filter applies only to that call.
 
+### Collision layers and owners
+
+Give each placement a named `layer` and optionally an `owner`. A layer describes which queries should see it. An owner identifies the game object behind one or more colliders.
+
+```lua
+world:addBox({ center = feetCenter, size = bodySize, layer = "actors", owner = player })
+world:addBox({ center = shieldCenter, size = shieldSize, layer = "actors", owner = player })
+local shot = { mask = { cover = true, actors = true }, ignoreOwner = player }
+local hit = world:raycast(ray, 80, shot)
+if hit then
+  print(hit.layer, hit.owner, hit.distance)
+end
+```
+
+The default placement layer is `"default"`. Omitting `mask` includes every layer. An empty mask accepts none. Keys are case-sensitive layer names with boolean values. Reuse the same filter across queries. A mask, an ignored instance and an ignored owner can all apply together. Tables used as owners compare by identity. Overlaps return one contact per matching instance, so two colliders can report the same owner.
+
+Boxes, ramps and planes accept these fields in their placement record. Use `world:addTerrain(field, material, { layer = "ground" })` for terrain. Filters apply before shape checks, so a capsule query can select upright boxes in a world that also contains terrain. Rendering continues to draw geometry on all layers.
+
+
 ### Finite planes
 
 `world:addPlane({ center = { x = 0, y = 0, z = 0 }, width = 10, depth = 6 })` places a zero-thickness rectangle centered on the local X/Z plane. It accepts the same material, Euler rotations and positive scale as a box. Both sides render and accept ray hits. The contact normal faces the incoming ray, with local +Y used for coplanar rays. A plane has no interior. Use a box for a deck with thickness and player capsule collisions.
