@@ -20,6 +20,8 @@ The first release targets textured and colored geometry, terrain, sprites, kinem
 
 **One source of geometry.** Adding a walkable ramp creates an instance referencing one geometry descriptor. The renderer derives its triangles and the world derives its collider from that descriptor and transform. Updating an instance invalidates both caches before the next query or draw. Multiple cameras read the same world. Temporary visual submissions have frame lifetime. Neither drawing a duck nor switching cameras advances simulation.
 
+A separate [prefab and programmable object exploration](programmable-objects.md) uses placement handles and collision owners to prototype reusable game objects and their lifetimes.
+
 ## Proposed authoring API
 
 Use one opt-in built-in module value, `Scene3D`, with ordinary constructors and methods. Plain Lua loads `require("tuascene3d")`. Keep the existing `Camera` module's established 2D behavior. A structural point with numeric `x, y, z` accepts the game's existing position components. Vector operators and FFI are optional future optimizations. Scalar hot paths, reusable buffers and typed output parameters can be benchmarked independently. [Vectors](../vectors.md)
