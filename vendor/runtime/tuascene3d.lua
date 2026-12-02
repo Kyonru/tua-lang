@@ -4,9 +4,19 @@
 ---@field y number
 ---@field z number
 
----@class SceneBox Place the geometric center in world units. Size gives the full width, height and depth. Positive Y points up.
----@field center ScenePoint geometric center in world units; Y is up
+---@class SceneMaterial
+---@field color? number[] opaque RGB channels in [0, 1]
+---@field outlineWidth? number dark face-edge width in world units
+---@field ditherLevels? number ordered color levels per channel, integer from 2 to 256
+
+---@class SceneSolidPlacement Place the bounding-box center in world units. Size gives the full width, height and depth. Positive Y points up.
+---@field center ScenePoint bounding-box center in world units; Y is up
 ---@field size ScenePoint full extents in world units
+---@field material? SceneMaterial shared appearance copied at placement
+---@field pitch? number X rotation in radians
+---@field yaw? number Y rotation in radians
+---@field roll? number Z rotation in radians
+---@field scale? ScenePoint positive local-axis size multipliers
 ---@field color? number[] opaque RGB channels from zero to one
 
 ---@alias SceneRayDistance number Inclusive maximum distance in world units. Zero tests the ray origin.
@@ -22,7 +32,7 @@
 ---@field distance number
 ---@field point ScenePoint
 ---@field normal ScenePoint
----@field inside boolean true only when the ray origin is strictly inside the box
+---@field inside boolean true only when the ray origin is strictly inside the solid
 
 ---@class SceneOrthoOptions
 ---@field projection "orthographic"
@@ -71,7 +81,8 @@
 ---@field billboard fun(self: SceneFrame, image: Image, position: ScenePoint, style: SceneBillboardStyle)
 
 ---@class SceneWorld
----@field addBox fun(self: SceneWorld, spec: SceneBox): SceneInstance
+---@field addBox fun(self: SceneWorld, spec: SceneSolidPlacement): SceneInstance
+---@field addRamp fun(self: SceneWorld, spec: SceneSolidPlacement): SceneInstance
 ---@field raycast fun(self: SceneWorld, ray: SceneRay, maxDistance: SceneRayDistance): SceneHit?
 ---@field draw fun(self: SceneWorld, camera: SceneCamera, mode?: "wireframe"|"solid", submit?: fun(frame: SceneFrame))
 
@@ -183,16 +194,97 @@ end
 local World = {}
 World.__index = World
 
-function World:addBox(spec)
-  assert(isRecord(spec), "addBox expects a record with center and size")
-  local c = checkPoint(spec.center, "addBox.center needs finite x, y, z at the box center")
-  local size = checkPoint(spec.size, "addBox.size needs finite x, y, z giving the full dimensions")
-  assert(size.x > 0 and size.y > 0 and size.z > 0, "addBox.size must be positive on every axis")
+local function angleComponents(angle, field)
+  if angle == nil then
+    return 1, 0
+  end
+  assert(finite(angle), field .. " must be finite radians")
+  -- Preserve shared seams at cardinal rotations.
+  local turn = angle % (2 * math.pi)
+  if turn == 0 then
+    return 1, 0
+  end
+  if turn == math.pi / 2 then
+    return 0, 1
+  end
+  if turn == math.pi then
+    return -1, 0
+  end
+  if turn == 3 * math.pi / 2 then
+    return 0, -1
+  end
+  return math.cos(angle), math.sin(angle)
+end
+
+local function placementBasis(spec, name)
+  local cr, sr = angleComponents(spec.roll, name .. ".roll")
+  local cp, sp = angleComponents(spec.pitch, name .. ".pitch")
+  local cy, sy = angleComponents(spec.yaw, name .. ".yaw")
+  if cr == 1 and cp == 1 and cy == 1 and sr == 0 and sp == 0 and sy == 0 then
+    return
+  end
+  -- Columns of Ry * Rx * Rz: the local axes in world space.
+  return {
+    x = point(cy * cr + sy * sp * sr, cp * sr, -sy * cr + cy * sp * sr),
+    y = point(-cy * sr + sy * sp * cr, cp * cr, sy * sr + cy * sp * cr),
+    z = point(sy * cp, -sp, cy * cp),
+  }
+end
+
+local function rotate(basis, v)
+  return point(
+    basis.x.x * v.x + basis.y.x * v.y + basis.z.x * v.z,
+    basis.x.y * v.x + basis.y.y * v.y + basis.z.y * v.z,
+    basis.x.z * v.x + basis.y.z * v.y + basis.z.z * v.z
+  )
+end
+
+local function unrotate(basis, v)
+  return point(dot(basis.x, v), dot(basis.y, v), dot(basis.z, v))
+end
+
+local function addSolid(world, spec, ramp)
+  local name = ramp and "addRamp" or "addBox"
+  assert(isRecord(spec), name .. " expects a record with center and size")
+  local c = checkPoint(spec.center, name .. ".center needs finite x, y, z at the bounds center")
+  local size =
+    checkPoint(spec.size, name .. ".size needs finite x, y, z giving the full dimensions")
+  if spec.scale ~= nil then
+    local k = checkPoint(spec.scale, name .. ".scale needs finite x, y, z")
+    assert(k.x > 0 and k.y > 0 and k.z > 0, name .. ".scale must be positive on every axis")
+    size = point(size.x * k.x, size.y * k.y, size.z * k.z)
+  end
+  assert(size.x > 0 and size.y > 0 and size.z > 0, name .. ".size must be positive on every axis")
   local box = { lo = offset(c, size, -0.5), hi = offset(c, size, 0.5), handle = {} }
-  local color = spec.color or { 1, 1, 1 }
-  assert(isRecord(color), "addBox.color needs three RGB channels in [0, 1]")
+  box.center = point(c.x, c.y, c.z)
+  box.basis = placementBasis(spec, name)
+  if ramp then
+    box.slopeNormal = unit(point(-size.y, size.x, 0))
+  end
+  local material = spec.material
+  if material == nil then
+    material = {}
+  end
+  assert(isRecord(material), name .. ".material needs a material record")
+  local width, levels = material.outlineWidth, material.ditherLevels
+  if width == nil then
+    width = 0
+  end
+  assert(finite(width) and width >= 0, "material.outlineWidth must be finite and nonnegative")
+  if levels ~= nil then
+    assert(
+      finite(levels) and levels >= 2 and levels <= 256 and levels % 1 == 0,
+      "material.ditherLevels must be an integer from 2 to 256"
+    )
+  end
+  box.outlineWidth, box.ditherLevels = width, levels or 0
+  local color = spec.color or material.color or { 1, 1, 1 }
+  assert(isRecord(color), name .. ".color needs three RGB channels in [0, 1]")
   for i = 1, 3 do
-    assert(finite(color[i]) and color[i] >= 0 and color[i] <= 1, "addBox.color needs RGB in [0, 1]")
+    assert(
+      finite(color[i]) and color[i] >= 0 and color[i] <= 1,
+      name .. ".color needs RGB in [0, 1]"
+    )
   end
   box.color = { color[1], color[2], color[3] }
   checkPoint(box.lo)
@@ -200,19 +292,49 @@ function World:addBox(spec)
   -- Binary corner index: bit 0 selects high X, bit 1 high Y, bit 2 high Z.
   box.corners = {}
   for i = 0, 7 do
-    box.corners[i + 1] = point(
+    local corner = point(
       i % 2 == 1 and box.hi.x or box.lo.x,
       math.floor(i / 2) % 2 == 1 and box.hi.y or box.lo.y,
       i >= 4 and box.hi.z or box.lo.z
     )
+    if box.basis then
+      corner = offset(c, rotate(box.basis, offset(corner, c, -1)), 1)
+    end
+    box.corners[i + 1] = checkPoint(corner)
   end
-  self.boxes[#self.boxes + 1] = box
+  -- The slope and bottom meet at the low end. Clipping against a bounding
+  -- box lid as well would give vertical downcasts a false horizontal face.
+  if ramp then
+    box.lo.x, box.hi.y = -math.huge, math.huge
+  end
+  world.boxes[#world.boxes + 1] = box
   return box.handle
+end
+
+function World:addBox(spec)
+  return addSolid(self, spec, false)
+end
+
+function World:addRamp(spec)
+  return addSolid(self, spec, true)
 end
 
 local function hitBox(box, origin, direction, limit)
   local enter, leave = -math.huge, limit
   local face, sign
+  local slope = box.slopeNormal
+  local slopeOffset
+  if slope then
+    slopeOffset = dot(slope, offset(origin, box.center, -1))
+    local rate = dot(slope, direction)
+    if rate < 0 then
+      enter = -slopeOffset / rate
+    elseif rate > 0 then
+      leave = math.min(leave, -slopeOffset / rate)
+    elseif slopeOffset > 0 then
+      return
+    end
+  end
   for _, axis in ipairs(axes) do
     local o, d = origin[axis], direction[axis]
     if d == 0 then
@@ -233,8 +355,14 @@ local function hitBox(box, origin, direction, limit)
       end
     end
   end
+  if leave < math.max(enter, 0) then
+    return
+  end
   local normal = point(0, 0, 0)
   if enter > 0 then
+    if not face then
+      return enter, point(slope.x, slope.y, 0), false
+    end
     normal[face] = sign
     return enter, normal, false
   end
@@ -244,6 +372,9 @@ local function hitBox(box, origin, direction, limit)
       normal[axis] = origin[axis] == box.lo[axis] and -1 or 1
       return 0, normal, false
     end
+  end
+  if slope and slopeOffset == 0 then
+    return 0, point(slope.x, slope.y, 0), false
   end
   return 0, normal, true
 end
@@ -261,9 +392,16 @@ function World:raycast(ray, maxDistance)
   )
   local best
   for _, box in ipairs(self.boxes) do
-    local distance, normal, inside =
-      hitBox(box, origin, direction, best and best.distance or maxDistance)
+    local o, d = origin, direction
+    if box.basis then
+      o = offset(box.center, unrotate(box.basis, offset(origin, box.center, -1)), 1)
+      d = unrotate(box.basis, direction)
+    end
+    local distance, normal, inside = hitBox(box, o, d, best and best.distance or maxDistance)
     if distance and (not best or distance < best.distance) then
+      if box.basis then
+        normal = rotate(box.basis, normal)
+      end
       best = {
         instance = box.handle,
         distance = distance,
@@ -311,10 +449,13 @@ local edges = {
   { 4, 8 },
 }
 
+local rampEdges =
+  { { 1, 2 }, { 2, 4 }, { 4, 1 }, { 5, 6 }, { 6, 8 }, { 8, 5 }, { 1, 5 }, { 2, 6 }, { 4, 8 } }
+
 local function drawBoxes(world, camera)
   love.graphics.intersectScissor(camera.x, camera.y, camera.width, camera.height)
   for _, box in ipairs(world.boxes) do
-    for _, edge in ipairs(edges) do
+    for _, edge in ipairs(box.slopeNormal and rampEdges or edges) do
       drawEdge(camera, box.corners[edge[1]], box.corners[edge[2]])
     end
   end
@@ -323,12 +464,18 @@ end
 -- Keep homogeneous W until rasterization so intersecting triangles have
 -- consistent depth under perspective. LÖVE's projection supplies target Y orientation.
 local vertexShader = [[
+attribute vec4 FaceEdges;
+attribute vec2 MaterialStyle;
+varying vec4 edgeDistances;
+varying vec2 style;
 extern vec3 eye, rightAxis, upAxis, forwardAxis;
 extern vec2 targetSize, pixelScale;
 extern float perspective, nearPlane, orthoFar;
 extern bool stackEnabled;
 extern vec4 stackOriginHeight, stackBasis;
 vec4 position(mat4 transformProjection, vec4 vertex) {
+  edgeDistances = FaceEdges;
+  style = MaterialStyle;
   vec3 position3d = vertex.xyz;
   if (stackEnabled) {
     position3d = stackOriginHeight.xyz + vec3(
@@ -356,7 +503,29 @@ local faces = {
   { 1, 5, 6, 2, 0.55 },
   { 3, 4, 8, 7, 1.00 },
 }
-local format = { { "VertexPosition", "float", 3 }, { "VertexColor", "byte", 4 } }
+local rampFaces = {
+  { 1, 2, 4, 0.70 },
+  { 5, 8, 6, 0.70 },
+  { 2, 6, 8, 4, 0.85 },
+  { 1, 5, 6, 2, 0.55 },
+  { 1, 4, 8, 5, 1.00 },
+}
+local format = {
+  { "VertexPosition", "float", 3 },
+  { "VertexColor", "byte", 4 },
+  { "FaceEdges", "float", 4 },
+  { "MaterialStyle", "float", 2 },
+}
+
+local function faceDistances(p, corners, face, count)
+  local distances = {}
+  for i = 1, count do
+    local a, b = corners[face[i]], corners[face[i % count + 1]]
+    local perpendicular = cross(offset(p, a, -1), unit(offset(b, a, -1)))
+    distances[i] = math.sqrt(dot(perpendicular, perpendicular))
+  end
+  return distances
+end
 
 local function solidMesh(world)
   if world.meshCount == #world.boxes then
@@ -364,22 +533,31 @@ local function solidMesh(world)
   end
   local vertices, indices = {}, {}
   for _, box in ipairs(world.boxes) do
-    for _, face in ipairs(faces) do
+    for _, face in ipairs(box.slopeNormal and rampFaces or faces) do
       local base = #vertices
-      for i = 1, 4 do
+      local count = #face - 1
+      local shade = face[#face]
+      for i = 1, count do
         local p = box.corners[face[i]]
         local color = box.color
+        local edges = box.outlineWidth > 0 and faceDistances(p, box.corners, face, count) or {}
         vertices[#vertices + 1] = {
           p.x,
           p.y,
           p.z,
-          color[1] * face[5],
-          color[2] * face[5],
-          color[3] * face[5],
+          color[1] * shade,
+          color[2] * shade,
+          color[3] * shade,
           1,
+          edges[1] or 0,
+          edges[2] or 0,
+          edges[3] or 0,
+          edges[4] or edges[1] or 0,
+          box.outlineWidth,
+          box.ditherLevels,
         }
       end
-      for _, i in ipairs({ 1, 2, 3, 1, 3, 4 }) do
+      for _, i in ipairs(count == 3 and { 1, 2, 3 } or { 1, 2, 3, 1, 3, 4 }) do
         indices[#indices + 1] = base + i
       end
     end
@@ -399,10 +577,23 @@ end
 
 -- Alpha-cutout art writes depth only for surviving texels.
 local cutoutShader = [[
+varying vec4 edgeDistances;
+varying vec2 style;
+extern bool solidGeometry;
 vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
   vec4 sampleColor = Texel(texture, uv) * color;
   if (sampleColor.a < 0.5) discard;
-  return vec4(sampleColor.rgb, 1.0);
+  vec3 rgb = sampleColor.rgb;
+  if (solidGeometry) {
+    if (style.y >= 2.0) {
+      vec2 cell = mod(floor(screen), 2.0);
+      float threshold = (2.0 * cell.x + 3.0 * cell.y - 4.0 * cell.x * cell.y + 0.5) / 4.0;
+      rgb = floor(rgb * (style.y - 1.0) + threshold) / (style.y - 1.0);
+    }
+    if (min(min(edgeDistances.x, edgeDistances.y), min(edgeDistances.z, edgeDistances.w)) < style.x)
+      rgb = vec3(0.0);
+  }
+  return vec4(rgb, 1.0);
 }
 ]]
 
@@ -572,13 +763,12 @@ local function renderSolid(world, camera, target, items)
   if not camera.perspective then
     for _, box in ipairs(world.boxes) do
       local f = camera.forward
-      local x = f.x >= 0 and box.hi.x or box.lo.x
-      local y = f.y >= 0 and box.hi.y or box.lo.y
-      local z = f.z >= 0 and box.hi.z or box.lo.z
-      far = math.max(
-        far,
-        (x - camera.eye.x) * f.x + (y - camera.eye.y) * f.y + (z - camera.eye.z) * f.z + 1
-      )
+      for _, p in ipairs(box.corners) do
+        far = math.max(
+          far,
+          (p.x - camera.eye.x) * f.x + (p.y - camera.eye.y) * f.y + (p.z - camera.eye.z) * f.z + 1
+        )
+      end
     end
     for _, item in ipairs(items or {}) do
       if item.stack then
@@ -599,8 +789,10 @@ local function renderSolid(world, camera, target, items)
   end
   shader:send("orthoFar", far)
   if #world.boxes > 0 then
+    shader:send("solidGeometry", true)
     g.draw(solidMesh(world))
   end
+  shader:send("solidGeometry", false)
   drawSprites(world, items, shader)
 end
 

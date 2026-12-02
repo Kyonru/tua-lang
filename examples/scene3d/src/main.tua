@@ -44,6 +44,15 @@ world:addBox({
   color = { 0.2, 0.65, 0.9 },
 })
 
+local rampMaterial = { color = { 0.38, 0.74, 0.46 }, outlineWidth = 0.025, ditherLevels = 5 }
+world:addRamp({
+  center = { x = -2.3, y = 0.5, z = -1.4 },
+  size = { x = 2, y = 1, z = 1 },
+  yaw = math.rad(25),
+  scale = { x = 1.2, y = 1, z = 1 },
+  material = rampMaterial,
+})
+
 function love.mousemoved(_x, _y, dx, dy)
   if love.mouse.isDown(2) and not love.keyboard.isDown("tab") then
     yaw = yaw + dx * 0.008

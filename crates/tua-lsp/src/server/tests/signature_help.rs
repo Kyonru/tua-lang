@@ -439,12 +439,12 @@ if hit then print(hit.normal.y) end
     assert!(
         placement["documentation"]["value"]
             .as_str()
-            .is_some_and(|doc| doc.contains("geometric center") && doc.contains("full width")),
+            .is_some_and(|doc| doc.contains("bounding-box center") && doc.contains("full width")),
         "{placement}"
     );
     let methods = completion_labels(&output, 2);
     assert!(
-        methods.contains(&"addBox") && methods.contains(&"raycast"),
+        methods.contains(&"addBox") && methods.contains(&"addRamp") && methods.contains(&"raycast"),
         "{methods:?}"
     );
     let fields = completion_labels(&output, 3);

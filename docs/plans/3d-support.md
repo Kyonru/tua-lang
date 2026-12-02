@@ -50,12 +50,12 @@ end
 
 | Authoring task | Available in the experiment | Planned support and first check |
 | --- | --- | --- |
-| Place solid level geometry | Axis-aligned boxes with solid and wireframe rendering and ray picking | Closed wedge ramps for the bridge approaches, finite rectangular planes for flat surfaces, and sampled heightfields for uneven ground. On each shape, compare a rendered point with the point and normal returned by a ray. |
+| Place solid level geometry | Boxes and closed wedge ramps with pitch, yaw, roll, positive local-axis scale, face outlines, ordered dithering and ray picking | Finite rectangular planes for flat surfaces, and sampled heightfields for uneven ground. On each shape, compare a rendered point with the point and normal returned by a ray. |
 | Draw procedural artwork in 3D | Image billboards and sprite stacks | A billboard painter for circles, rectangles and lines. Draw a ring crossing a crate edge and verify that the crate hides only the covered pixels. |
 | Place other solid shapes | | An indexed triangle mesh is the extension point. Dedicated sphere, cylinder and cone mesh constructors have no scheduled milestone. |
 | Query a moving volume | Rays against retained boxes | Sphere and upright capsule overlaps and sweeps. Exercise a thin blocker, grazing a corner and standing up under a deck. |
 
-The next proposed solid is a wedge ramp because both bridge approaches already supply playable reference slopes. Qualify uphill and downhill normals on the two mirrored ramps, the vertical end face, and the transition onto the deck before migrating the arena's ramp queries.
+Placement feedback supports keeping `center` and full `size`. The experimental box and ramp share roll, pitch and yaw rotations and positive, per-axis scale. Both rendering and picking apply local scale, pivot rotation, then placement. Materials currently supply a copied base color, black face-edge outlines in world units and optional ordered color dithering. Future transform work should exercise a mutable instance pose and imported pivots using the same asymmetric prop. Before extending materials, test colored silhouette-only outlines and palette-based dithering against actual artwork. The existing black face edges and RGB quantization are the reference for comparison.
 
 | Proposed call | Contract |
 | --- | --- |

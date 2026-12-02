@@ -78,6 +78,74 @@ local corner = assert(contactWorld:raycast({
 assert(not corner.inside and corner.normal.x == -1 and corner.normal.y == 0)
 assert(inside.normal.x == 0 and inside.normal.y == 0 and inside.normal.z == 0)
 
+local wedges = scene.world()
+local placement = {
+  center = { x = 1, y = 2, z = 4 },
+  size = { x = 2, y = 2, z = 1 },
+  scale = { x = 2, y = 0.5, z = 1 },
+  yaw = math.pi / 2,
+}
+local wedge = wedges:addRamp(placement)
+local function downward(world, z, x)
+  return world:raycast({
+    origin = { x = x or 1, y = 8, z = z },
+    direction = { x = 0, y = -1, z = 0 },
+  }, 10)
+end
+for _, z in ipairs({ 2, 3, 4, 5 }) do
+  local hit = assert(downward(wedges, z))
+  assert(hit.instance == wedge and math.abs(hit.point.y - (2 + (4 - z) / 4)) < 1e-9)
+  assert(math.abs(hit.normal.z - 1 / math.sqrt(17)) < 1e-9)
+  assert(math.abs(hit.normal.y - 4 / math.sqrt(17)) < 1e-9)
+end
+assert(not downward(wedges, 4, 1.6))
+local cap = assert(wedges:raycast({
+  origin = { x = 1, y = 2, z = 0 },
+  direction = { x = 0, y = 0, z = 1 },
+}, 2))
+assert(cap.distance == 2 and cap.normal.z == -1)
+local rotatedBox = scene.world()
+rotatedBox:addBox(placement)
+assert(downward(rotatedBox, 2.5).point.y == 2.5 and not downward(rotatedBox, 4, 1.6))
+
+-- Roll sends local X to +Y, pitch sends it to +Z, then yaw sends it to +X.
+local compound = scene.world()
+compound:addBox({
+  center = placement.center,
+  size = { x = 4, y = 2, z = 1 },
+  roll = math.pi / 2,
+  pitch = math.pi / 2,
+  yaw = math.pi / 2,
+})
+assert(downward(compound, 4.8, 2.8).point.y == 2.5)
+assert(not downward(compound, 5.1))
+local tilted = scene.world()
+tilted:addBox({ center = placement.center, size = { x = 4, y = 1, z = 2 }, roll = math.pi / 4 })
+local tiltHit = assert(downward(tilted, 4))
+assert(math.abs(tiltHit.point.y - 2 - math.sqrt(0.5)) < 1e-9)
+assert(math.abs(tiltHit.normal.x + math.sqrt(0.5)) < 1e-9)
+assert(math.abs(tiltHit.normal.y - math.sqrt(0.5)) < 1e-9)
+
+local oblique = scene.world()
+placement.yaw = math.rad(37)
+local ramp = oblique:addRamp(placement)
+local c, s = math.cos(placement.yaw), math.sin(placement.yaw)
+local sloped = assert(downward(oblique, 4 - s, 1 + c))
+assert(sloped.instance == ramp and math.abs(sloped.point.y - 2.25) < 1e-9)
+assert(math.abs(sloped.normal.x + c / math.sqrt(17)) < 1e-9)
+assert(math.abs(sloped.normal.z - s / math.sqrt(17)) < 1e-9)
+for _, invalid in ipairs({
+  { field = "yaw", value = math.huge, message = ".yaw" },
+  { field = "scale", value = { x = 1, y = 0, z = 1 }, message = ".scale" },
+  { field = "material", value = { outlineWidth = -1 }, message = "outlineWidth" },
+  { field = "material", value = { ditherLevels = 2.5 }, message = "ditherLevels" },
+}) do
+  local spec = { center = placement.center, size = placement.size }
+  spec[invalid.field] = invalid.value
+  local ok, message = pcall(oblique.addRamp, oblique, spec)
+  assert(not ok and message:find(invalid.message, 1, true))
+end
+
 local perspective = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
 perspective:setViewport(20, 40, 200, 100)
 local projected = perspective:project({ x = 4, y = 2, z = 10 })

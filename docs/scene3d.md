@@ -1,6 +1,6 @@
-# Experimental 3D boxes
+# Experimental 3D geometry
 
-Run `tua dev` from `examples/scene3d`. Click the floor or a box top to drop the red beacon there. Orbit the boxes to see them hide parts of it. Move the pointer over either box to see the picking indicator. Drag with the right mouse button to orbit, use the wheel to zoom, and use WASD to move the target across the ground. Hold Tab for the overhead view or V for wireframe. Its ray queries also work in plain Lua without a window.
+Run `tua dev` from `examples/scene3d`. Click the floor or an upward-facing surface to drop the red beacon there. Orbit the boxes to see them hide parts of it. Move the pointer over either box to see the picking indicator. Drag with the right mouse button to orbit, use the wheel to zoom, and use WASD to move the target across the ground. Hold Tab for the overhead view or V for wireframe. Its ray queries also work in plain Lua without a window.
 
 Enable the bundled helper in the project’s `tua.toml`.
 
@@ -17,6 +17,23 @@ In typed source, start with `local world = Scene3D.world()`. In Lua use `require
 - **Position a screen label.** `camera:project(point)` returns logical screen coordinates, signed forward depth and a viewport visibility flag. In perspective, points at or behind the eye omit x and y. Drawing clips edges at 0.01 world units in perspective and at the eye plane in orthographic mode.
 - **Pick a surface.** Pass `camera:screenRay(x, y)` and a maximum world distance to `world:raycast`. Perspective rays start at the eye and diverge. Orthographic rays are parallel. A hit gives the instance handle, point, distance, normal, and an inside flag. A miss returns nil. Rays starting strictly inside hit at zero distance with a zero normal. Starting on a face returns distance zero and its outward normal for inward, outward and tangent rays. At an edge or corner the first touching axis in X, Y, Z order supplies the normal. Equal-distance hits select the first box added.
 - **Draw the preview.** Call `world:draw(camera)` in `love.draw`. The default draws wireframe edges in the current color. Pass `"solid"` as the second argument for opaque depth-tested faces. Set the optional box `color` to three RGB values between zero and one. The solid pass uses its own depth buffer and composites its viewport onto the current window or canvas. Both modes restore the caller’s graphics state. Picking uses solid box geometry, including face interiors.
+
+### Place and style a ramp
+
+The ramp rises along local +X. Its base spans the full X/Z footprint, and its high end is vertical. Both boxes and ramps use the center of their bounds as the pivot. Tua multiplies each size dimension by its positive local scale, applies `roll` (Z), `pitch` (X), and `yaw` (Y) in that order in radians, then places the pivot at `center`. Positive yaw turns local +X toward world −Z. Picking returns world-space normals after scaling and rotation.
+
+```tua
+local moss = { color = { 0.38, 0.74, 0.46 }, outlineWidth = 0.025, ditherLevels = 5 }
+world:addRamp({
+  center = { x = 2, y = 0.5, z = 0 },
+  size = { x = 2, y = 1, z = 1 },
+  yaw = math.rad(90),
+  scale = { x = 1.5, y = 1, z = 1 },
+  material = moss,
+})
+```
+
+Reuse the material record on other solids. Placement copies its values. An explicit placement `color` overrides the material color. In the solid pass, `outlineWidth` adds a black band inside each visible face edge, measured in world units. Triangle diagonals stay hidden. `ditherLevels` selects 2–256 levels per RGB channel with an ordered 2×2 screen-space pattern. Omit either setting to disable that effect.
 
 ### Find support while falling
 

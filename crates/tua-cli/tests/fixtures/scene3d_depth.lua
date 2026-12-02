@@ -139,8 +139,83 @@ local function verifyStack(options)
   data:release()
 end
 
+local function verifyRampMaterial(yaw)
+  local view = scene.camera({ projection = "orthographic", span = 5 })
+  view:setViewport(0, 0, 100, 100)
+  local world = scene.world()
+  world:addRamp({
+    center = { x = 0, y = 0, z = 5 },
+    size = { x = 2, y = 2, z = 2 },
+    scale = { x = 2, y = 1, z = 1 },
+    yaw = yaw,
+    material = { color = { 0.7, 0, 0 }, outlineWidth = 0.16, ditherLevels = 2 },
+  })
+  local target = g.newCanvas(100, 100)
+  g.setCanvas(target)
+  g.clear(0, 0, 1, 1)
+  world:draw(view, "solid")
+  g.setCanvas()
+  local pixels = target:newImageData()
+  local function pixel(x, y)
+    if yaw == math.pi then
+      x = 99 - x
+    end
+    local r, _, b = pixels:getPixel(x, y)
+    return r, b
+  end
+  assert(select(2, pixel(25, 40)) > 0.9, "empty half above wedge")
+  assert(select(2, pixel(70, 56)) < 0.01, "wedge face covers background")
+  local bright, dark = 0, 0
+  for x = 68, 71 do
+    for y = 54, 57 do
+      if pixel(x, y) > 0.9 then
+        bright = bright + 1
+      else
+        dark = dark + 1
+      end
+    end
+  end
+  assert(bright > 0 and dark > 0, "ordered material tones")
+  for y = 49, 53 do
+    local red, blue = pixel(89, y)
+    assert(red < 0.01 and blue < 0.01, "visible black end edge")
+  end
+  pixels:release()
+  target:release()
+end
+
+local function verifyTilt()
+  local world = scene.world()
+  local handle = world:addBox({
+    center = { x = 0, y = 0, z = 5 },
+    size = { x = 4, y = 0.5, z = 1 },
+    roll = math.pi / 4,
+    color = { 1, 0, 0 },
+  })
+  local view = scene.camera({ projection = "orthographic", span = 5 })
+  view:setViewport(0, 0, 100, 100)
+  local target = g.newCanvas(100, 100)
+  g.setCanvas(target)
+  g.clear(0, 0, 1, 1)
+  world:draw(view, "solid")
+  g.setCanvas()
+  local pixels = target:newImageData()
+  for _, sample in ipairs({ { 70, 30, true }, { 70, 70, false } }) do
+    local x, y, expected = sample[1], sample[2], sample[3]
+    local hit = world:raycast(view:screenRay(x + 0.5, y + 0.5), 10)
+    local red = pixels:getPixel(x, y)
+    assert((hit ~= nil and hit.instance == handle) == expected)
+    assert((red > 0.4) == expected)
+  end
+  pixels:release()
+  target:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
+    verifyTilt()
+    verifyRampMaterial(0)
+    verifyRampMaterial(math.pi)
     for _, options in ipairs({
       { projection = "perspective", fovY = math.pi / 2 },
       { projection = "orthographic", span = 5 },
