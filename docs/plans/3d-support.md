@@ -356,6 +356,17 @@ The shoulder camera keeps its full 0.12-unit radius against the room walls and c
 
 Open the standalone `arena-route.love` with LÖVE in a macOS graphics session. The replay writes `arena-route.txt` under the LÖVE save identity `tua-arena-route`. All seven camera/settings runs reached their ten checkpoints using the packaged callbacks with graphics calls stubbed. In the development session the native process exited with code 134 before writing the report. Run the benchmark archive twice with the same LÖVE executable, once with `--arena` and once with `--arena-solid`. The two reports have distinct filenames. Keep the physical framebuffer at 1280×720 and record the machine and power mode for comparison. The game survey README includes both packaging commands.
 
+### Remaining release work
+
+| Work | Who or what it needs | Completion evidence |
+| --- | --- | --- |
+| Audit the current CLI and editor fixtures against milestone 3 | Engineering, headless | Record the fixture and result for local module replacement, unused-runtime omission, transitive asset packaging and shader diagnostics. Link missing cases to regressions. |
+| Qualify upgrade and recovery behavior | Engineering, headless first | Build the previous supported example against the candidate. Verify camera projections and collision contacts on recorded inputs. Exercise failed reload and document which resources survive. |
+| Run the native replay and compare rendering costs | A working macOS graphics session | Collect pixel readback and both renderer reports from the same candidate, hardware, framebuffer and power mode. |
+| Promote the default renderer | Game author, after native results | Review visual parity, movement feel and frame budget, then decide whether to change the default. |
+
+The first two rows can proceed while the native run and play feedback are outstanding. Static model import and animation have their own acceptance fixtures and can progress independently of renderer promotion.
+
 ## Input to collect from the game author
 
 Keep this list for asynchronous review. Continue implementation and headless qualification while device access or play feedback is pending.
