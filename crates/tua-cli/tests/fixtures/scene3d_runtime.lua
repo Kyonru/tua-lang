@@ -590,6 +590,64 @@ do
   assert(space:sweepSphere(below, 0.5, up).normal.y == -1)
 end
 
+do
+  local space = scene.world()
+  local wall = space:addBox({ center = { x = 2, y = 1, z = 0 }, size = { x = 1, y = 4, z = 20 } })
+  local body = { feet = { x = 0, y = 0, z = 0 }, height = 2, radius = 0.5 }
+  local delta = { x = 2, y = 0, z = 3 }
+  local result = space:moveCapsule(body, delta)
+  assert(not result.exhausted and #result.contacts == 1 and result.contacts[1].instance == wall)
+  assert(result.feet.x == 1 and result.feet.z == 3 and result.displacement.x == 1)
+  assert(body.feet.x == 0 and body.feet.z == 0 and delta.x == 2 and delta.z == 3)
+  assert(space:moveCapsule(body, delta, { ignore = wall }).feet.x == 2)
+  space:addBox({ center = { x = 0, y = 1, z = 3 }, size = { x = 20, y = 4, z = 1 } })
+  local corner = space:moveCapsule(body, delta)
+  assert(not corner.exhausted and #corner.contacts == 2)
+  assert(corner.feet.x == 1 and corner.feet.z == 2)
+  body.feet.x = 1.25
+  local still = { x = 0, y = 0, z = 0 }
+  assert(space:moveCapsule(body, still).displacement.x == -0.25)
+  space:addBox({ center = { x = 0.1, y = 1, z = 0 }, size = { x = 1, y = 4, z = 20 } })
+  local trapped = space:moveCapsule(body, still)
+  assert(trapped.exhausted and #trapped.contacts == 6)
+end
+
+do
+  local space = scene.world()
+  local field = scene.heightfield({
+    originX = -8,
+    originZ = -4,
+    spacingX = 4,
+    spacingZ = 4,
+    cellsX = 4,
+    cellsZ = 2,
+  }, function()
+    return 0
+  end)
+  local ground = space:addTerrain(field)
+  local ramp = space:addRamp({ center = { x = 0, y = 1, z = 0 }, size = { x = 4, y = 2, z = 3 } })
+  local deck =
+    space:addBox({ center = { x = 3, y = 1.8, z = 0 }, size = { x = 2, y = 0.4, z = 3 } })
+  for _, hz in ipairs({ 30, 60, 120 }) do
+    local body = { feet = { x = -3, y = 0, z = 0 }, radius = 0.35, height = 1.5 }
+    local delta = { x = 2.5 / hz, y = -0.6 / hz, z = 0 }
+    local visited = {}
+    for tick = 1, 4 * hz do
+      local result = space:moveCapsule(body, delta)
+      assert(not result.exhausted)
+      body.feet = result.feet
+      for _, contact in ipairs(result.contacts) do
+        visited[contact.instance] = true
+      end
+      if body.feet.x >= 3.3 then
+        break
+      end
+    end
+    assert(visited[ground] and visited[ramp] and visited[deck])
+    assert(body.feet.x >= 3.3 and math.abs(body.feet.y - 2) < 1e-8)
+  end
+end
+
 local planes = scene.world()
 local panel = planes:addPlane({
   center = { x = 0, y = 1, z = 5 },

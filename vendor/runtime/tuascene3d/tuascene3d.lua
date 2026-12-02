@@ -179,6 +179,12 @@
 ---@field normal ScenePoint outward unit normal
 ---@field penetration number minimum separation distance for an embedded start
 
+---@class SceneCapsuleMotion
+---@field feet ScenePoint final feet in world coordinates
+---@field displacement ScenePoint actual travel including initial separation
+---@field contacts SceneCapsuleContact[] contacts in resolution order
+---@field exhausted boolean contact budget ended with unresolved motion or penetration
+
 ---@class SceneCollisionPlacement
 ---@field sensor? boolean query as a nonblocking sensor, defaults to false
 ---@field visible? boolean draw this placement, defaults to true
@@ -195,6 +201,7 @@
 ---@class SceneWorld
 ---@field remove fun(self: SceneWorld, instance: SceneInstance)
 ---@field release fun(self: SceneWorld)
+---@field moveCapsule fun(self: SceneWorld, shape: SceneCapsule, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleMotion
 ---@field overlapCapsule fun(self: SceneWorld, shape: SceneCapsule, filter?: SceneQueryFilter): SceneCapsuleContact?
 ---@field sweepSphere fun(self: SceneWorld, center: ScenePoint, radius: number, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleContact?
 ---@field overlapSphere fun(self: SceneWorld, center: ScenePoint, radius: number, filter?: SceneQueryFilter): SceneCapsuleContact[]
@@ -817,6 +824,56 @@ end
 
 function World:overlapCapsule(shape, filter)
   return self:sweepCapsule(shape, stationary, filter)
+end
+
+function World:moveCapsule(shape, delta, filter)
+  assert(isRecord(shape), "expected an upright capsule")
+  local start = checkPoint(shape.feet)
+  checkPoint(delta)
+  local feet = point(start.x, start.y, start.z)
+  local travel = point(delta.x, delta.y, delta.z)
+  local capsule = { feet = feet, radius = shape.radius, height = shape.height }
+  local contacts = {}
+  local exhausted = false
+  for iteration = 1, 7 do
+    local hit = self:sweepCapsule(capsule, travel, filter)
+    if not hit then
+      feet = checkPoint(offset(feet, travel, 1))
+      break
+    end
+    -- Probe once after the sixth response. A clear tangent may still finish.
+    if iteration == 7 then
+      exhausted = true
+      break
+    end
+    local previous = contacts[#contacts]
+    contacts[#contacts + 1] = hit
+    local n, t = hit.normal, hit.fraction
+    local separation = hit.penetration
+    if
+      previous
+      and t == 0
+      and separation == 0
+      and previous.instance == hit.instance
+      and dot(previous.normal, n) > 1 - 1e-10
+    then
+      -- Roundoff can send nominally tangent travel back into the same face.
+      separation = math.min(1e-8, capsule.radius * 1e-8)
+    end
+    feet.x = feet.x + travel.x * t + n.x * separation
+    feet.y = feet.y + travel.y * t + n.y * separation
+    feet.z = feet.z + travel.z * t + n.z * separation
+    local inward = math.min(0, dot(travel, n))
+    travel.x = (1 - t) * (travel.x - inward * n.x)
+    travel.y = (1 - t) * (travel.y - inward * n.y)
+    travel.z = (1 - t) * (travel.z - inward * n.z)
+  end
+  return {
+    feet = feet,
+    displacement = offset(feet, start, -1),
+    contacts = contacts,
+    exhausted = exhausted,
+  }
 end
 
 local function querySphere(world, center, radius, delta, filter, contacts)

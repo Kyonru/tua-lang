@@ -229,6 +229,17 @@ Use sampled terrain, upright boxes and closed upright ramps for `world:sweepCaps
 
 The first blocking contact gives the instance, travel fraction from 0 to 1, outward unit normal and initial penetration depth in world units. An embedded start returns fraction zero. A zero displacement tests overlap. Tangent and separating motion at a touching surface can continue. A clear sweep returns nil. The arena uses the result to keep tangential velocity while sliding along a crate. All included shapes must support capsule sweeping.
 
+Use `world:moveCapsule(shape, delta, filter?)` when game code owns the character’s pose. It sweeps the requested displacement, separates initial penetrations and projects the remaining travel along each blocking surface. Read `result.feet` for the final pose, `result.displacement` for the actual change and `result.contacts` for velocity or grounding decisions. The input shape and displacement are reusable. Each contact fraction refers to that sweep’s remaining travel. The filter selects blockers with the same rules as `sweepCapsule`; the default skips sensors. The solver resolves up to six contacts. A repeated zero-time tangent contact on the same face receives a separation of `min(1e-8, radius × 1e-8)` world units to clear floating-point roundoff. If the next sweep still blocks, `result.exhausted` is true and the unresolved travel is discarded. Gravity, step-up policy and support snapping belong to the caller.
+
+```tua
+local shape = { feet = player.feet, radius = 0.4, height = player.height }
+local motion = world:moveCapsule(shape, { x = vx * dt, y = vy * dt, z = vz * dt })
+player.feet = motion.feet
+for _, contact in ipairs(motion.contacts) do
+  if vy < 0 and contact.normal.y > 0.7 then vy = 0 end
+end
+```
+
 Use `world:overlapCapsule(shape, filter?)` for standing clearance. It returns the deepest initial penetration or nil. For a round volume use `world:sweepSphere(center, radius, delta, filter?)` against sampled terrain or arbitrarily rotated boxes and closed ramps. A sphere uses its world-space center and a positive radius. Sweeps return the earliest blocking contact. `world:overlapSphere(center, radius, filter?)` returns an array of all penetrating contacts in placement order, one per instance. A sphere just touching a surface has zero penetration and is absent from the array.
 
 A heightfield uses its rendered triangles and the outer vertical sides of its footprint. A sphere can graze a ridge or the footprint boundary even when a center ray misses. An upright capsule contacts this downward-filled solid with its lower rounded end. For an embedded start the reported correction clears the field. In a concave valley where resolving one face would leave another penetration, the query supplies an upward escape distance.

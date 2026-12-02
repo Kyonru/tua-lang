@@ -447,7 +447,9 @@ if hit then print(hit.normal.y) end
     assert!(completion_labels(&output, 7).contains(&"setTransform"));
     let methods = completion_labels(&output, 2);
     assert!(
-        methods.contains(&"addBox") && methods.contains(&"addRamp") && methods.contains(&"raycast"),
+        ["addBox", "addRamp", "raycast", "moveCapsule"]
+            .iter()
+            .all(|method| methods.contains(method)),
         "{methods:?}"
     );
     let fields = completion_labels(&output, 3);
