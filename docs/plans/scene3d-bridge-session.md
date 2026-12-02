@@ -1,13 +1,11 @@
 # Observe the unaided bridge exercise
 
-Prepare a clean participant project from the root of the Tua checkout. Use the Scene3D release binary built from the revision under test. These commands copy the authored starter and preserve the relative links in its brief. Each run gets a new directory.
+Prepare a clean participant project from the root of the Tua checkout. Use the Scene3D release binary built from the revision under test. These commands extract the committed starter, including when a previous participant’s crate is staged in the working tree, and preserve the relative links in its brief. Each run gets a new directory.
 
 ```sh
 repo="$PWD"
 session=$(mktemp -d)
-mkdir -p "$session/examples/scene3d-bridge"
-cp -R examples/scene3d-bridge/src examples/scene3d-bridge/tua.toml \
-  examples/scene3d-bridge/README.md "$session/examples/scene3d-bridge/"
+git archive HEAD examples/scene3d-bridge | tar -x -C "$session"
 ln -s "$repo/docs" "$session/docs"
 ln -s "$repo/target" "$session/target"
 git rev-parse HEAD
