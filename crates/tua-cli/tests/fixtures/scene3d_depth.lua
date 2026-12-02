@@ -430,8 +430,43 @@ local function verifyPlane()
   output:release()
 end
 
+local function verifyEffects()
+  local addRed = g.newShader([[
+    vec4 effect(vec4 c, Image image, vec2 uv, vec2 p) {
+      return Texel(image, uv) + vec4(0.3, 0.0, 0.0, 0.0);
+    }
+  ]])
+  local flip = g.newShader([[
+    vec4 effect(vec4 c, Image image, vec2 uv, vec2 p) {
+      return Texel(image, uv).bgra;
+    }
+  ]])
+  local stack = scene.effectStack({ addRed, flip, addRed })
+  for _, size in ipairs({ 8, 16 }) do
+    local out = g.newCanvas(size, size, { dpiscale = 2 })
+    g.setCanvas(out)
+    assert(not pcall(stack.draw, stack, function()
+      error("draw failed")
+    end))
+    assert(g.getCanvas() == out)
+    stack:draw(function()
+      local w, h = g.getCanvas():getDimensions()
+      assert(w == size and h == size and g.getCanvas():getDPIScale() == 2)
+      g.clear(0, 0, 0.2, 1)
+    end)
+    assert(g.getCanvas() == out)
+    g.setCanvas()
+    local pixels = out:newImageData()
+    local r, _, b = pixels:getPixel(size, size)
+    assert(math.abs(r - 0.5) < 0.02 and math.abs(b - 0.3) < 0.02)
+    pixels:release()
+    out:release()
+  end
+end
+
 function love.load()
   local ok, message = pcall(function()
+    verifyEffects()
     verifyPlane()
     verifyTerrain()
     verifyCustomDepth()

@@ -124,3 +124,31 @@ The first blocking contact gives the instance, travel fraction from 0 to 1, outw
 ### Finite planes
 
 `world:addPlane({ center = { x = 0, y = 0, z = 0 }, width = 10, depth = 6 })` places a zero-thickness rectangle centered on the local X/Z plane. It accepts the same material, Euler rotations and positive scale as a box. Both sides render and accept ray hits. The contact normal faces the incoming ray, with local +Y used for coplanar rays. A plane has no interior. Use a box for a deck with thickness and player capsule collisions.
+
+### Animate the lens and stack screen effects
+
+Perspective cameras accept a vertical `fovY` in radians. Change it in place with `camera:setFovY(radians)` before drawing or picking. Projection and screen rays immediately use the new lens. Orthographic cameras use span.
+
+Create a shader stack once per view. Each pass samples the previous pass as its input texture, in list order. Send ordinary LÖVE shader uniforms to animate each effect independently.
+
+```lua
+local speedFX = Scene3D.effectStack({ motionBlur, vignette })
+
+local function drawWorld()
+  world:draw(camera, "solid")
+end
+
+function love.draw()
+  camera:setFovY(math.rad(55 + 10 * boost))
+  if boost > 0 then
+    motionBlur:send("strength", boost)
+    vignette:send("strength", boost)
+    speedFX:draw(drawWorld)
+  else
+    drawWorld()
+  end
+  drawHUD()
+end
+```
+
+The stack follows the active target’s size and pixel density. It allocates at first use and reuses up to two color canvases. Shaders should preserve premultiplied alpha when transforming transparent pixels. The callback and passes finish before the HUD draws. Skip the stack for a direct world draw when all effects are idle.

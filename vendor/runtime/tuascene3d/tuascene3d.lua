@@ -60,6 +60,7 @@
 
 ---@class SceneCamera
 ---@field project fun(self: SceneCamera, position: ScenePoint): SceneProjection
+---@field setFovY fun(self: SceneCamera, radians: number)
 ---@field lookAt fun(self: SceneCamera, eye: ScenePoint, target: ScenePoint)
 ---@field setViewport fun(self: SceneCamera, x: number, y: number, width: number, height: number)
 ---@field screenRay fun(self: SceneCamera, x: number, y: number): SceneRay
@@ -182,6 +183,19 @@ end
 
 local Camera = {}
 Camera.__index = Camera
+
+local function perspectiveHalfHeight(radians)
+  assert(
+    finite(radians) and radians > 0 and radians < math.pi,
+    "vertical field of view must be between zero and pi radians"
+  )
+  return math.tan(radians / 2)
+end
+
+function Camera:setFovY(radians)
+  assert(self.perspective, "setFovY needs a perspective camera")
+  self.halfHeight = perspectiveHalfHeight(radians)
+end
 
 function Camera:lookAt(eye, target)
   local forward = unit(offset(checkPoint(target), checkPoint(eye), -1))
@@ -1129,11 +1143,7 @@ local function camera(options)
   local perspective = options.projection == "perspective"
   local halfHeight
   if perspective then
-    assert(
-      finite(options.fovY) and options.fovY > 0 and options.fovY < math.pi,
-      "vertical field of view must be between zero and pi radians"
-    )
-    halfHeight = math.tan(options.fovY / 2)
+    halfHeight = perspectiveHalfHeight(options.fovY)
   else
     assert(options.projection == "orthographic", "expected perspective or orthographic projection")
     assert(finite(options.span) and options.span > 0, "camera span must be positive")
@@ -1209,6 +1219,85 @@ end
 ---@return SceneDepthPass
 local function depthPass()
   return setmetatable({}, DepthPass)
+end
+
+---@class SceneEffectStack
+---@field draw fun(self: SceneEffectStack, drawWorld: fun())
+
+local Effects = {}
+Effects.__index = Effects
+
+local function composite(g, source, shader)
+  g.origin()
+  g.setColor(1, 1, 1, 1)
+  g.setBlendMode("alpha", "premultiplied")
+  g.setShader(shader)
+  g.draw(source)
+end
+
+local function captureEffects(stack, drawWorld)
+  local g = love.graphics
+  local target = g.getCanvas()
+  local w, h = g.getDimensions()
+  local dpi = g.getDPIScale()
+  if target then
+    w, h = target:getDimensions()
+    dpi = target:getDPIScale()
+  end
+  if stack.width ~= w or stack.height ~= h or stack.dpi ~= dpi then
+    local buffers = {}
+    for i = 1, math.min(2, #stack.shaders) do
+      buffers[i] = g.newCanvas(w, h, { dpiscale = dpi })
+    end
+    stack.buffers = buffers
+    stack.width, stack.height, stack.dpi = w, h, dpi
+  end
+  local buffers = stack.buffers
+  g.setCanvas(buffers[1])
+  g.clear(0, 0, 0, 0)
+  drawWorld()
+  g.setScissor()
+  g.setStencilTest()
+  g.setDepthMode()
+  g.setColorMask(true, true, true, true)
+  g.setWireframe(false)
+  for i = 1, #stack.shaders - 1 do
+    g.setCanvas(buffers[i % 2 + 1])
+    g.clear(0, 0, 0, 0)
+    composite(g, buffers[(i - 1) % 2 + 1], stack.shaders[i])
+  end
+  return buffers[(#stack.shaders - 1) % 2 + 1]
+end
+
+function Effects:draw(drawWorld)
+  assert(not self.drawing, "cannot nest the same effect stack")
+  local g = love.graphics
+  g.push("all")
+  self.drawing = true
+  local ok, result = pcall(captureEffects, self, drawWorld)
+  self.drawing = false
+  g.pop()
+  if not ok then
+    error(result, 0)
+  end
+  g.push("all")
+  local drawn, message = pcall(composite, g, result, self.shaders[#self.shaders])
+  g.pop()
+  if not drawn then
+    error(message, 0)
+  end
+end
+
+---@param shaders Shader[] shaders in application order
+---@return SceneEffectStack
+local function effectStack(shaders)
+  assert(type(shaders) == "table" and #shaders > 0, "effectStack needs an ordered list of shaders")
+  local passes = {}
+  for i, shader in ipairs(shaders) do
+    assert(shader:typeOf("Shader"), "effectStack expects LÖVE shaders")
+    passes[i] = shader
+  end
+  return setmetatable({ shaders = passes }, Effects)
 end
 
 ---@class SceneSegmentHit
@@ -1387,5 +1476,6 @@ return {
   camera = camera,
   spriteStack = spriteStack,
   depthPass = depthPass,
+  effectStack = effectStack,
   colliders = colliders,
 }

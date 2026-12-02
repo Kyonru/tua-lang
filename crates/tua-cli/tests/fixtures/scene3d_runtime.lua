@@ -324,3 +324,14 @@ assert(panelHit(0, 1, 9, 0, -1).normal.z == 1)
 assert(not panelHit(2.001, 3, 1, 0, 1))
 assert(panelHit(-4, 1, 5, 1, 0).distance == 2)
 assert(not panelHit(0, 1, 5, 1, 0).inside)
+
+local lens = scene.camera({ projection = "perspective", fovY = math.rad(55) })
+lens:setViewport(0, 0, 100, 100)
+local target = { x = 1, y = 0, z = 2 }
+local before = lens:project(target)
+lens:setFovY(math.rad(75))
+local after = lens:project(target)
+assert(after.x < before.x and after.x > 50)
+local sight = lens:screenRay(after.x, after.y).direction
+assert(math.abs(sight.x / sight.z - 0.5) < 1e-8)
+assert(not pcall(lens.setFovY, lens, math.pi))
