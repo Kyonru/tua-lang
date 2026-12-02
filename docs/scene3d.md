@@ -1,15 +1,58 @@
 # Experimental 3D geometry
 
-Run `tua dev` from `examples/scene3d`. Click the floor or an upward-facing surface to drop the red beacon there. Orbit the boxes to see them hide parts of it. Move the pointer over either box to see the picking indicator. Drag with the right mouse button to orbit, use the wheel to zoom, and use WASD to move the target across the ground. Hold Tab for the overhead view or V for wireframe. Its ray queries also work in plain Lua without a window.
+Scene3D lets a LÖVE game place solids in world space, draw them through a camera, and pick the surface under the cursor. Create the world once. Set the camera pose and viewport for the current view, then draw or query that same world. Your game owns input, movement and the meaning of a hit.
 
-Enable the bundled helper in the project’s `tua.toml`.
+## Place and pick your first crate
+
+Open `examples/scene3d-bridge` and run `tua dev` with a Scene3D-capable compiler. The starter supplies a deck, supports, three camera views and a picking HUD. For a new project, enable the helper in `tua.toml`:
 
 ```toml
 [scene3d]
 enabled = true
 ```
 
-In typed source, start with `local world = Scene3D.world()`. In Lua use `require("tuascene3d")`. A build includes the bundled runtime only when the project enables it and compiled code references it. An enabled project with no references ships without the helper.
+In typed source, use `Scene3D.world()` directly. In plain Lua, import the module with `require("tuascene3d")`. The compiler bundles it when the project enables Scene3D and compiled code references it.
+
+**Place the crate.** In the starter’s `src/scene.tua`, insert this before the final `return`. Save to reload.
+
+```tua
+local crateHeight = 1
+local deckTop = 3
+local crate = world:addBox({
+  center = { x = 0, y = deckTop + crateHeight / 2, z = 0 },
+  size = { x = 1, y = crateHeight, z = 2 },
+})
+```
+
+Y points up. The deck is centered at Y = 2.75 and is 0.5 units thick, so its top is at 3. The crate’s center is at 3.5, its base at 3 and its lid at 4. Size gives full dimensions along X, Y and Z. Putting the center at 3 would sink half the crate into the deck.
+
+**Check it from three views.** Press **3** and point at the middle of the lid. The HUD should say **Added object · Top face**, with hit Y = 4 and normal (0, 1, 0). Press **1** and point at a vertical crate face. The hit normal’s Y component is zero. Press **2** to look through the opening beneath the crate. The fixed center ray should read **Clear**. All three views inspect the same world.
+
+**Use the pick in game code.** This is the query behind the HUD. In a draw or input callback with access to the camera, world and crate handle, use the mouse position in logical window pixels:
+
+```tua
+local x, y = love.mouse.getPosition()
+local hit = world:raycast(camera:screenRay(x, y), 30)
+if hit and hit.instance == crate then
+  print(hit.point.y, hit.normal.x, hit.normal.y, hit.normal.z)
+end
+```
+
+The limit is 30 world units. A miss returns nil. The handle identifies the crate even if another object shares its dimensions or color. The bridge starter performs its equivalent pick in `src/main.tua`, where its camera lives.
+
+## Choose the geometry for a query
+
+| Authoring task | API | What participates |
+| --- | --- | --- |
+| Pick a surface with the mouse or a world-space ray | `world:raycast(ray, maxDistance)` | Retained boxes, closed ramps, finite planes and terrain in that world |
+| Find floor height and grade at X/Z | `field:surface(x, z)` | One sampled heightfield. A deck above it needs a world ray to select that layer. |
+| Check clearance for a moving player | `world:sweepCapsule(shape, delta)` | A query world containing upright boxes. The capsule starts at its feet. |
+| Trace a projectile against moving actors | `targets:castSegment(start, finish)` | Upright cylinders registered by ID in that collider space |
+| Draw a duck, impact sprite or layered prop | `frame:billboard(...)` or `frame:stack(...)` | Visuals submitted for this draw. Add pickable geometry for interactions. |
+
+## Frame, draw and pick a world
+
+For camera controls, run `tua dev` from `examples/scene3d`. Right-drag to orbit, scroll to zoom and use WASD to pan. Click an upward-facing surface to drop a beacon. Hold Tab for the overhead view or V for wireframe.
 
 - **Place a box.** Call `world:addBox({ center = point, size = dimensions })`. All three axes use world units. Y points up, and size gives the full width, height and depth. The world copies the geometry and returns an identity handle.
 - **Frame the scene.** Create `Scene3D.camera({ projection = "orthographic", span = 9 })`. The span is the visible vertical distance in world units. For perspective, pass `{ projection = "perspective", fovY = math.rad(55) }`. The vertical FOV stays fixed on resize. Call `camera:lookAt(eye, target)` and set the viewport in logical window pixels. At the default pose the camera looks along +Z with +X to its right.
@@ -93,7 +136,7 @@ world:draw(camera, "solid", function(frame)
 end)
 ```
 
-The defaults put the bottom center at the given position and face the camera, including in the overhead view. Use `anchor = "center"` for impacts or `facing = "upright"` to keep the vertical axis aligned with world Y. An upright sprite appears edge-on from directly overhead. Texels with alpha below 0.5 leave color and depth untouched. Other texels render opaque and can hide a farther sprite. Billboard submissions last for one draw and ray picking continues to query the world’s boxes.
+The defaults put the bottom center at the given position and face the camera, including in the overhead view. Use `anchor = "center"` for impacts or `facing = "upright"` to keep the vertical axis aligned with world Y. An upright sprite appears edge-on from directly overhead. Texels with alpha below 0.5 leave color and depth untouched. Other texels render opaque and can hide a farther sprite. Billboard submissions last for one draw and ray picking queries the retained world geometry.
 
 Consecutive billboards with the same image, tint, dithering and outline sampling share one draw call. A sprite stack or a change in those settings starts a new run. Submission order is preserved, including where cutouts overlap at equal depth.
 
@@ -113,7 +156,7 @@ frame:stack(battery, { position = feet, yaw = math.rad(90) }, {
 
 Use equal-sized cells with no gutters. The first cell is the bottom slice. Cells proceed left to right, then down the next row. Unused trailing cells are allowed. Position is the center of the bottom slice, and the last slice sits at the specified height. A one-slice asset stays at its base. At zero yaw the top of the artwork points along +Z. The stack shares the box and billboard depth buffer. Add a box separately if the stack needs to participate in ray queries.
 
-This first preview supports static, axis-aligned boxes. Character movement, placement validation and textured model rendering are later milestones in the [3D plan](plans/3d-support.md).
+For planned model imports, animation and character-controller work, see the [3D plan](plans/3d-support.md).
 
 ### Sweeping player cover
 

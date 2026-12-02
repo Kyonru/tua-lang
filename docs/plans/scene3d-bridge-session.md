@@ -1,5 +1,7 @@
 # Observe the unaided bridge exercise
 
+**Status:** Deferred. The game author approved the placement API and requested clearer documentation. Resume this protocol when independent first-use feedback becomes a priority. The [worked guide](../scene3d.md) includes the solution for readers learning the API.
+
 Prepare a clean participant project from the root of the Tua checkout. Use the Scene3D release binary built from the revision under test. These commands extract the committed starter, including when a previous participant’s crate is staged in the working tree, and preserve the relative links in its brief. Each run gets a new directory.
 
 ```sh
