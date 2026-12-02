@@ -539,6 +539,10 @@ fn build_project_files(
         required_bundled_runtimes.retain(|module| !module.starts_with("smiti18n"));
     }
 
+    if !workspace.config().scene3d.enabled {
+        required_bundled_runtimes.remove("tuascene3d_heightfield");
+    }
+
     let existing_runtimes = write_required_bundled_runtimes(
         &output_guard,
         &workspace,
