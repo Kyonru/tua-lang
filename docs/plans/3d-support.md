@@ -38,13 +38,24 @@ camera:lookAt({ x = 0, y = 2, z = -5 }, feet)
 
 function love.draw()
   camera:setViewport(0, 0, love.graphics.getWidth(), love.graphics.getHeight())
-  world:draw(camera, function(frame)
+  world:draw(camera, "solid", function(frame)
     frame:billboard(duck, feet, { height = 2, anchor = "feet", facing = "upright" })
   end)
 end
 ```
 
 `world:draw` submits retained geometry automatically. It supplies a frame object for dynamic draws and restores the caller's LÖVE graphics state even on callback failure. A game can draw its existing HUD immediately afterward. GPU resources are initialized on the graphics thread. World creation, geometry queries and camera math can run headless.
+
+### Primitive coverage
+
+| Authoring task | Available in the experiment | Planned support and first check |
+| --- | --- | --- |
+| Place solid level geometry | Axis-aligned boxes with solid and wireframe rendering and ray picking | Closed wedge ramps for the bridge approaches, finite rectangular planes for flat surfaces, and sampled heightfields for uneven ground. On each shape, compare a rendered point with the point and normal returned by a ray. |
+| Draw procedural artwork in 3D | Image billboards and sprite stacks | A billboard painter for circles, rectangles and lines. Draw a ring crossing a crate edge and verify that the crate hides only the covered pixels. |
+| Place other solid shapes | | An indexed triangle mesh is the extension point. Dedicated sphere, cylinder and cone mesh constructors have no scheduled milestone. |
+| Query a moving volume | Rays against retained boxes | Sphere and upright capsule overlaps and sweeps. Exercise a thin blocker, grazing a corner and standing up under a deck. |
+
+The next proposed solid is a wedge ramp because both bridge approaches already supply playable reference slopes. Qualify uphill and downhill normals on the two mirrored ramps, the vertical end face, and the transition onto the deck before migrating the arena's ramp queries.
 
 | Proposed call | Contract |
 | --- | --- |
@@ -76,7 +87,7 @@ The heightfield generator is replaceable. Zombie Arena can supply its determinis
 
 ## Static model import
 
-The current preview draws and picks wireframe boxes. The prerequisite for imported props is a depth-tested renderer for indexed triangles with positions, normals, UVs and a base-color texture. Prove this with a textured mesh and a billboard that crosses behind it before introducing file parsing. [Current Scene3D preview](../scene3d.md)
+The current preview draws depth-tested solid boxes and wireframe outlines, picks boxes, and renders image billboards and sprite stacks. The prerequisite for imported props is a depth-tested renderer for indexed triangles with positions, normals, UVs and a base-color texture. Prove this with a textured mesh and a billboard that crosses behind it before introducing file parsing. [Current Scene3D preview](../scene3d.md)
 
 Load a model asset once and share its mesh buffers, textures, material bindings and authored node transforms across instances. Each placement owns a world pose, identity and optional collider. Preserve the artist’s pivot and compose the placement with the asset’s node transforms. For a walkable crate, author a simple box collider relative to the same placement. Keep a feet pivot, a box center and the visual bounds distinguishable in the placement preview. This lets a prop change artwork while retaining its gameplay footprint.
 
@@ -298,7 +309,7 @@ The next API milestone is the [unaided crate-placement session](scene3d-bridge-s
 
 The opt-in controller now samples crate and deck tops with downward Scene3D rays and the deck underside with an upward ray. The same retained boxes supply projectile cover. This integration assumes the arena’s single deck, flat underpass floor and floor-mounted crates. Boundary checks cover step height, standing and crouched head clearance, and ramp/deck seams. The native replay passed ten checkpoints and all three weapons in each camera view. Qualify capsule corner clearance and swept movement separately, recording intentional differences from the baseline. Frame-time and allocation measurements, the fresh-author crate-placement session, and packaged cross-platform checks remain open.
 
-The arena's headless route includes a capsule clearance probe. At the trial radius of 0.4 world units (the current room-wall inset), the capsule overlaps a retained box on 65 of 1,419 sampled ticks at 120 Hz. Sixteen occur on approach to the first crate, four on approach to the deck, 39 while landing beside the deck, and six in the approach to the downhill slide checkpoint. Use the deck exit and first crate jump to compare candidate movement responses. The probe measures poses along the original route. Continuous sweeps, contact response and ramp or terrain capsule clearance still need separate qualification.
+The arena's headless route includes a capsule clearance probe. At the trial radius of 0.4 world units (the current room-wall inset), the capsule overlaps a retained box on 65 of 1,419 sampled ticks at 120 Hz. Sixteen occur on approach to the first crate, four on approach to the deck, 39 while landing beside the deck, and six in the approach to the downhill slide checkpoint. Use the deck exit and first crate jump to compare candidate movement responses. Game commit `28f4aae` also checks straight segments between consecutive recorded feet positions at the tick’s chosen stance. Both endpoints clear all boxes on two segments that still penetrate: the crate at tick 554 and the deck at tick 865. These are regression cases for the future solver. The probe supplies no collision response. Actual swept movement and ramp or terrain capsule clearance still need separate qualification.
 
 Packaging check for Tua `2a4a24c3`: on macOS 26.6.1 with LÖVE 11.5, a disposable copy of the Scene3D example completed its solid draw callback from a standalone `.love` archive. The callback wrapper exited after drawing the battery stack and beacon. The archive contained the sample atlas, falling helper and Scene3D runtime. Repackaging with a plain entry point and the feature still enabled omitted the Scene3D runtime. Game commit `b4ad453` also packages the arena and replay harness together. On the same host, that archive passed ten rendered route checkpoints and fired all three weapons in each of the three camera views. Windows and Linux remain to be qualified.
 
