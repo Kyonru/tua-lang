@@ -346,6 +346,14 @@ After milestone 2, qualify static model imports in order: embedded GLB, external
 
 **Game cutover map.** First replace projection and drawing in `src/game/sprite_arena.tua` and `src/world/billboards.tua`. Next convert the samples in `arena_terrain.tua` and placements in `arena_bridge.tua` into retained geometry, then replace duplicate ray tests in `arena_weapons.tua`. Move `arena_motion.tua` onto capsule contacts after parity tests for the current point-foot controller. An actual capsule changes corner clearance; tune against recorded routes. Introduce a stack asset and draw the same encounter in first-person, shoulder and top-down views. Finally route a catalogue weapon through the existing pooled projectile and attack snapshot so damage, statuses and visual effects share the game's authoritative combat data. Separate this gameplay change from renderer parity commits.
 
+### Current macOS candidate
+
+Game `540fa39` uses the Tua runtime at `d568bd4c`. The standard Zombie Arena configuration exposes first person, shoulder (V) and overhead (hold Tab). Pause and press G to compare the room shader with Scene3D solid drawing. Both consume the same simulation. The solid pass submits the retained room, the battery stack on the first crate, live actors and projectile effects.
+
+Slot 4 runs the catalogue Firebolt through the projectile pool, indexed swept-sphere actor queries, retained world collision, ECS damage and burning. The regression checks four direct damage, four half-damage ticks, attack attribution, cover, target removal by another weapon, restart, and one impact submitted to each rendering path without another damage event. The packaged regressions passed in LÖVE's LuaJIT. The game passed 205 typed tests and the continuous movement route at 30, 60 and 120 Hz. The candidate's solid-renderer pixels and frame times are still unverified. Earlier Mac timing in this plan belongs to a different build.
+
+From the game checkout, use `python3 scripts/arena_survey/run.py --check-views --tua /path/to/tua` in a macOS graphics session. Run the benchmark archive twice with the same LÖVE executable, once with `--arena` and once with `--arena-solid`. The two reports have distinct filenames. Keep the physical framebuffer at 1280×720 and record the machine and power mode for comparison. The game survey README includes both packaging commands.
+
 ## Input to collect from the game author
 
 Keep this list for asynchronous review. Continue implementation and headless qualification while device access or play feedback is pending.
@@ -356,6 +364,7 @@ Keep this list for asynchronous review. Continue implementation and headless qua
 | Next Mac play session | Pause and press G, then inspect the battery behind cover in all three views. Report any missing slices, aim drift or unexpected clipping, including after resize. | Keep the room shader as the initial renderer until native readback and playthrough pass on the candidate. |
 | Next Mac play session | Compare grazing head and foot shots with both pause-menu hitboxes and flag any surprising hits. | Both shapes are selectable. Cylinder remains the initial selection. |
 | When the RG35XX Plus is ready | Supply the firmware and transfer or launch method, then run the packaged probe if LÖVE is available. | Supplementary low-end CPU evidence. macOS is the active release target. |
+| When a macOS graphics session is available | Collect the native camera replay and both gameplay benchmark reports for this candidate. | Headless gameplay, scene submission and archive checks passed. The native benchmark aborted before its first report in the development session. |
 | Before promotion | Review the packaged native replay and performance results, and approve changing the default arena backend or publishing a release. | Keep the candidate opt-in and commits local. |
 
 Independent first-use observation and the Windows hardware gate are explicitly deferred. Revisit them when the author reopens those targets.
