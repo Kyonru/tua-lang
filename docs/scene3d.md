@@ -81,7 +81,7 @@ Create one `Scene3D.depthPass()` per independent view. Call `pass:render(drawDep
 
 ### Test projectile travel against moving actors
 
-Create a collision space once. Register an upright cylinder by a positive integer ID and its bottom center in world units. Call `setCylinder` with the same ID after movement or a size change. Use `setCapsule(id, feet, radius, height)` for rounded ends. Height includes both caps and must span the diameter. Both setters update the same spatial index and replace the previous shape at that ID. The space copies the coordinates. Call `remove(id)` when the actor despawns.
+Create a collision space once. Register an upright cylinder by a positive integer ID and its bottom center in world units. Call `setCylinder` with the same ID after movement or a size change. Use `setCapsule(id, feet, radius, height)` for rounded ends. Height includes both caps and must span the diameter. Both setters update the same spatial index and replace the previous shape at that ID. For a projectile with a positive collision radius, use `targets:castSphere(start, finish, radius)`. It sweeps the projectile center against the rounded capsule or the sides, caps and circular rims of a cylinder. The hit point is the projectile center at entry. A sphere already touching or overlapping a target reports fraction zero. The space copies the coordinates. Call `remove(id)` when the actor despawns.
 
 ```tua
 local targets = Scene3D.colliders()

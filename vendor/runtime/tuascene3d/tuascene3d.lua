@@ -2265,6 +2265,7 @@ end
 ---@field setCapsule fun(self: SceneColliders, id: number, feet: ScenePoint, radius: number, height: number)
 ---@field setCylinder fun(self: SceneColliders, id: number, base: ScenePoint, radius: number, height: number)
 ---@field remove fun(self: SceneColliders, id: number)
+---@field castSphere fun(self: SceneColliders, start: ScenePoint, finish: ScenePoint, radius: number): SceneSegmentHit?
 ---@field castSegment fun(self: SceneColliders, start: ScenePoint, finish: ScenePoint): SceneSegmentHit?
 
 local Colliders = {}
@@ -2338,14 +2339,15 @@ function Colliders:remove(id)
   end
 end
 
-local function cylinderFraction(body, start, dx, dy, dz, limit)
+local function cylinderFraction(body, start, dx, dy, dz, limit, padding)
   local enter, leave = 0, limit
+  local bottom, top = body.y - padding, body.top + padding
   if dy == 0 then
-    if start.y < body.y or start.y > body.top then
+    if start.y < bottom or start.y > top then
       return nil
     end
   else
-    local low, high = (body.y - start.y) / dy, (body.top - start.y) / dy
+    local low, high = (bottom - start.y) / dy, (top - start.y) / dy
     enter = math.max(enter, math.min(low, high))
     leave = math.min(leave, math.max(low, high))
     if enter > leave then
@@ -2354,10 +2356,10 @@ local function cylinderFraction(body, start, dx, dy, dz, limit)
   end
   local x, z = start.x - body.x, start.z - body.z
   local a = dx * dx + dz * dz
-  local r2 = body.radius * body.radius
+  local r2 = (body.radius + padding) ^ 2
   if a == 0 then
     if x * x + z * z <= r2 then
-      return enter
+      return enter, leave
     end
     return nil
   end
@@ -2371,11 +2373,69 @@ local function cylinderFraction(body, start, dx, dy, dz, limit)
   enter = math.max(enter, (mid - root) / a)
   leave = math.min(leave, (mid + root) / a)
   if enter <= leave then
-    return enter
+    return enter, leave
   end
 end
 
-function Colliders:castSegment(start, finish)
+-- Squared distance to the finite cylinder is convex along the segment. Its
+-- derivative brackets the minimum even when first contact is on the circular rim.
+local function cylinderDistance(body, start, dx, dy, dz, t)
+  local x, z = start.x - body.x + dx * t, start.z - body.z + dz * t
+  local radial = math.sqrt(x * x + z * z)
+  local gap = math.max(0, radial - body.radius)
+  local y = start.y + dy * t
+  local vertical = y - math.max(body.y, math.min(body.top, y))
+  local rate = vertical * dy
+  if gap > 0 then
+    rate = rate + (gap / radial) * (x * dx + z * dz)
+  end
+  return gap * gap + vertical * vertical, rate
+end
+
+local function sphereCylinderFraction(body, start, dx, dy, dz, limit, radius)
+  local enter, leave = cylinderFraction(body, start, dx, dy, dz, limit, radius)
+  if not enter then
+    return
+  end
+  local r2 = radius * radius
+  local tolerance = r2 * 1e-12
+  local distance, rate = cylinderDistance(body, start, dx, dy, dz, enter)
+  if distance <= r2 + tolerance then
+    return enter
+  end
+  if rate >= 0 then
+    return
+  end
+  local lo, hi = enter, leave
+  for _ = 1, 52 do
+    local mid = (lo + hi) / 2
+    distance, rate = cylinderDistance(body, start, dx, dy, dz, mid)
+    if rate < 0 then
+      lo = mid
+    else
+      hi = mid
+    end
+  end
+  distance = cylinderDistance(body, start, dx, dy, dz, hi)
+  if distance > r2 + tolerance then
+    return
+  end
+  if distance >= r2 then
+    return hi
+  end
+  lo = enter
+  for _ = 1, 52 do
+    local mid = (lo + hi) / 2
+    if cylinderDistance(body, start, dx, dy, dz, mid) <= r2 then
+      hi = mid
+    else
+      lo = mid
+    end
+  end
+  return hi
+end
+
+local function castIndexed(self, start, finish, radius)
   checkPoint(start)
   checkPoint(finish)
   local dx, dy, dz = finish.x - start.x, finish.y - start.y, finish.z - start.z
@@ -2390,14 +2450,16 @@ function Colliders:castSegment(start, finish)
           start.z - body.z,
           body.y + body.radius,
           body.top - body.radius,
-          body.radius,
+          body.radius + radius,
           dx,
           dy,
           dz,
           fraction
         )
+      elseif radius > 0 then
+        t = sphereCylinderFraction(body, start, dx, dy, dz, fraction, radius)
       else
-        t = cylinderFraction(body, start, dx, dy, dz, fraction)
+        t = cylinderFraction(body, start, dx, dy, dz, fraction, 0)
       end
       if t and (not id or t < fraction or key < id) then
         fraction, id = t, key
@@ -2411,7 +2473,7 @@ function Colliders:castSegment(start, finish)
     end
     self.radiusDirty = false
   end
-  local r = self.maxRadius
+  local r = self.maxRadius + radius
   local x0 = math.floor((math.min(start.x, finish.x) - r) / cellSize)
   local x1 = math.floor((math.max(start.x, finish.x) + r) / cellSize)
   local z0 = math.floor((math.min(start.z, finish.z) - r) / cellSize)
@@ -2441,6 +2503,15 @@ function Colliders:castSegment(start, finish)
       point = point(start.x + fraction * dx, start.y + fraction * dy, start.z + fraction * dz),
     }
   end
+end
+
+function Colliders:castSegment(start, finish)
+  return castIndexed(self, start, finish, 0)
+end
+
+function Colliders:castSphere(start, finish, radius)
+  assert(finite(radius) and radius > 0, "swept sphere radius must be finite and positive")
+  return castIndexed(self, start, finish, radius)
 end
 
 ---@return SceneColliders

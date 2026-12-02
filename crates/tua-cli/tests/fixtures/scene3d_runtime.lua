@@ -866,6 +866,24 @@ for _, options in ipairs({
   assert(not pcall(view.setProjectionOffset, view, 0, math.huge))
 end
 
+do
+  local index = scene.colliders()
+  local start = { x = -5, y = 2.3, z = 0 }
+  local finish = { x = 5, y = 2.3, z = 0 }
+  index:setCylinder(1, { x = 0, y = 0, z = 0 }, 1, 2)
+  local rim = assert(index:castSphere(start, finish, 0.5))
+  assert(math.abs(rim.point.x + 1.4) < 1e-8 and rim.id == 1)
+  start.z, finish.z = 1.45, 1.45
+  assert(not index:castSphere(start, finish, 0.5))
+  start.x, start.z = 0, 0
+  assert(index:castSphere(start, start, 0.5).fraction == 0)
+  index:setCapsule(1, { x = 0, y = 0, z = 0 }, 1, 2)
+  start.x, finish.x, finish.z = -5, 5, 0
+  local cap = assert(index:castSphere(start, finish, 0.5))
+  assert(math.abs(cap.point.x + math.sqrt(1.5 ^ 2 - 1.3 ^ 2)) < 1e-8)
+  assert(not pcall(index.castSphere, index, start, finish, 0))
+end
+
 local planes = scene.world()
 local panel = planes:addPlane({
   center = { x = 0, y = 1, z = 5 },
