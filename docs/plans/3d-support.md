@@ -348,11 +348,13 @@ After milestone 2, qualify static model imports in order: embedded GLB, external
 
 ### Current macOS candidate
 
-Game `540fa39` uses the Tua runtime at `d568bd4c`. The standard Zombie Arena configuration exposes first person, shoulder (V) and overhead (hold Tab). Pause and press G to compare the room shader with Scene3D solid drawing. Both consume the same simulation. The solid pass submits the retained room, the battery stack on the first crate, live actors and projectile effects.
+Game `ba840d7` uses the Tua runtime at `fd5cf330`. The standard Zombie Arena configuration exposes first person, shoulder (V) and overhead (hold Tab). Pause and press G to compare the room shader with Scene3D solid drawing. Both consume the same simulation. The solid pass submits the retained room, the battery stack on the first crate, live actors and projectile effects.
 
 Slot 4 runs the catalogue Firebolt through the projectile pool, indexed swept-sphere actor queries, retained world collision, ECS damage and burning. The regression checks four direct damage, four half-damage ticks, attack attribution, cover, target removal by another weapon, restart, and one impact submitted to each rendering path without another damage event. The packaged regressions passed in LÖVE's LuaJIT. The game passed 205 typed tests and the continuous movement route at 30, 60 and 120 Hz. The candidate's solid-renderer pixels and frame times are still unverified. Earlier Mac timing in this plan belongs to a different build.
 
-From the game checkout, use `python3 scripts/arena_survey/run.py --check-views --tua /path/to/tua` in a macOS graphics session. Run the benchmark archive twice with the same LÖVE executable, once with `--arena` and once with `--arena-solid`. The two reports have distinct filenames. Keep the physical framebuffer at 1280×720 and record the machine and power mode for comparison. The game survey README includes both packaging commands.
+The shoulder camera keeps its full 0.12-unit radius against the room walls and ceiling at grazing angles. Focus loss pauses the session until explicit resume. Reload and quit release the solid world, effect stack and depth pass. Lua and LuaJIT regressions verify teardown, repeated release and rebuilding a view. A LuaJIT allocation-failure fixture checks that a failed effect-stack resize frees its partial allocation and preserves the working buffers.
+
+Open the standalone `arena-route.love` with LÖVE in a macOS graphics session. The replay writes `arena-route.txt` under the LÖVE save identity `tua-arena-route`. All seven camera/settings runs reached their ten checkpoints using the packaged callbacks with graphics calls stubbed. In the development session the native process exited with code 134 before writing the report. Run the benchmark archive twice with the same LÖVE executable, once with `--arena` and once with `--arena-solid`. The two reports have distinct filenames. Keep the physical framebuffer at 1280×720 and record the machine and power mode for comparison. The game survey README includes both packaging commands.
 
 ## Input to collect from the game author
 
@@ -364,7 +366,7 @@ Keep this list for asynchronous review. Continue implementation and headless qua
 | Next Mac play session | Pause and press G, then inspect the battery behind cover in all three views. Report any missing slices, aim drift or unexpected clipping, including after resize. | Keep the room shader as the initial renderer until native readback and playthrough pass on the candidate. |
 | Next Mac play session | Compare grazing head and foot shots with both pause-menu hitboxes and flag any surprising hits. | Both shapes are selectable. Cylinder remains the initial selection. |
 | When the RG35XX Plus is ready | Supply the firmware and transfer or launch method, then run the packaged probe if LÖVE is available. | Supplementary low-end CPU evidence. macOS is the active release target. |
-| When a macOS graphics session is available | Collect the native camera replay and both gameplay benchmark reports for this candidate. | Headless gameplay, scene submission and archive checks passed. The native benchmark aborted before its first report in the development session. |
+| When a macOS graphics session is available | Open the packaged replay and collect its result, then collect the room-shader and solid gameplay benchmark reports. | Headless gameplay, scene submission and archive checks passed. The native benchmark aborted before its first report in the development session. |
 | Before promotion | Review the packaged native replay and performance results, and approve changing the default arena backend or publishing a release. | Keep the candidate opt-in and commits local. |
 
 Independent first-use observation and the Windows hardware gate are explicitly deferred. Revisit them when the author reopens those targets.
