@@ -19,6 +19,16 @@
 ---@field scale? ScenePoint positive local-axis size multipliers
 ---@field color? number[] opaque RGB channels from zero to one
 
+---@class ScenePlanePlacement Finite rectangle in the local X/Z plane.
+---@field center ScenePoint
+---@field width number full local X extent
+---@field depth number full local Z extent
+---@field material? SceneMaterial
+---@field pitch? number
+---@field yaw? number
+---@field roll? number
+---@field scale? ScenePoint
+
 ---@alias SceneRayDistance number Inclusive maximum distance in world units. Zero tests the ray origin.
 
 ---@class SceneRay Supply a world-space origin and a nonzero direction. The world normalizes the direction before measuring distance.
@@ -111,6 +121,7 @@
 ---@field sweepCapsule fun(self: SceneWorld, shape: SceneCapsule, delta: ScenePoint): SceneCapsuleContact?
 ---@field addTerrain fun(self: SceneWorld, field: SceneHeightfield, material?: SceneMaterial): SceneInstance
 ---@field addBox fun(self: SceneWorld, spec: SceneSolidPlacement): SceneInstance
+---@field addPlane fun(self: SceneWorld, spec: ScenePlanePlacement): SceneInstance
 ---@field addRamp fun(self: SceneWorld, spec: SceneSolidPlacement): SceneInstance
 ---@field raycast fun(self: SceneWorld, ray: SceneRay, maxDistance: SceneRayDistance): SceneHit?
 ---@field draw fun(self: SceneWorld, camera: SceneCamera, mode?: "wireframe"|"solid", submit?: fun(frame: SceneFrame))
@@ -312,17 +323,22 @@ local function applyMaterial(item, material, name, colorOverride)
   item.color = { color[1], color[2], color[3] }
 end
 
+local function scaledSize(spec, size, name)
+  if spec.scale ~= nil then
+    local k = checkPoint(spec.scale, name .. ".scale needs finite x, y, z")
+    assert(k.x > 0 and k.y > 0 and k.z > 0, name .. ".scale must be positive on every axis")
+    size = point(size.x * k.x, size.y * k.y, size.z * k.z)
+  end
+  return size
+end
+
 local function addSolid(world, spec, ramp)
   local name = ramp and "addRamp" or "addBox"
   assert(isRecord(spec), name .. " expects a record with center and size")
   local c = checkPoint(spec.center, name .. ".center needs finite x, y, z at the bounds center")
   local size =
     checkPoint(spec.size, name .. ".size needs finite x, y, z giving the full dimensions")
-  if spec.scale ~= nil then
-    local k = checkPoint(spec.scale, name .. ".scale needs finite x, y, z")
-    assert(k.x > 0 and k.y > 0 and k.z > 0, name .. ".scale must be positive on every axis")
-    size = point(size.x * k.x, size.y * k.y, size.z * k.z)
-  end
+  size = scaledSize(spec, size, name)
   assert(size.x > 0 and size.y > 0 and size.z > 0, name .. ".size must be positive on every axis")
   local box = { lo = offset(c, size, -0.5), hi = offset(c, size, 0.5), handle = {} }
   box.center = point(c.x, c.y, c.z)
@@ -361,6 +377,37 @@ end
 
 function World:addRamp(spec)
   return addSolid(self, spec, true)
+end
+
+local planeFaces = { { 1, 2, 3, 4, 1 } }
+local planeEdges = { { 1, 2 }, { 2, 3 }, { 3, 4 }, { 4, 1 } }
+
+function World:addPlane(spec)
+  assert(isRecord(spec), "addPlane expects a placement")
+  local c = checkPoint(spec.center, "addPlane.center needs finite x, y, z")
+  assert(finite(spec.width) and spec.width > 0, "addPlane.width must be finite and positive")
+  assert(finite(spec.depth) and spec.depth > 0, "addPlane.depth must be finite and positive")
+  local size = scaledSize(spec, point(spec.width, 0, spec.depth), "addPlane")
+  local lo, hi = checkPoint(offset(c, size, -0.5)), checkPoint(offset(c, size, 0.5))
+  local item = {
+    plane = true,
+    center = point(c.x, c.y, c.z),
+    basis = placementBasis(spec, "addPlane"),
+    handle = {},
+    lo = lo,
+    hi = hi,
+    corners = { lo, point(lo.x, c.y, hi.z), hi, point(hi.x, c.y, lo.z) },
+    faces = planeFaces,
+    edges = planeEdges,
+  }
+  if item.basis then
+    for i, corner in ipairs(item.corners) do
+      item.corners[i] = checkPoint(offset(c, rotate(item.basis, offset(corner, c, -1)), 1))
+    end
+  end
+  applyMaterial(item, spec.material, "addPlane")
+  self.solids[#self.solids + 1] = item
+  return item.handle
 end
 
 function World:addTerrain(field, material)
@@ -496,6 +543,9 @@ function World:raycast(ray, maxDistance)
       distance, normal, inside = terrain.hit(box.field, o, d, limit)
     else
       distance, normal, inside = hitBox(box, o, d, limit)
+      if distance and box.plane then
+        normal, inside = point(0, d.y > 0 and -1 or 1, 0), false
+      end
     end
     if distance and (not best or distance < best.distance) then
       if box.basis then

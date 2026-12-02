@@ -120,3 +120,7 @@ This first preview supports static, axis-aligned boxes. Character movement, plac
 Use a world containing upright boxes for `world:sweepCapsule(shape, delta)`. The feet anchor, total height and radius describe an upright capsule. The height must be at least twice the positive radius. Delta is a displacement in world units. Yaw and positive nonuniform box scale are supported.
 
 The first blocking contact gives the instance, travel fraction from 0 to 1, outward unit normal and initial penetration depth in world units. An embedded start returns fraction zero. A zero displacement tests overlap. Tangent and separating motion at a touching surface can continue. A clear sweep returns nil. The arena uses the result to keep tangential velocity while sliding along a crate. Keep ramps and terrain in the surface-query world until those shapes support capsule sweeping.
+
+### Finite planes
+
+`world:addPlane({ center = { x = 0, y = 0, z = 0 }, width = 10, depth = 6 })` places a zero-thickness rectangle centered on the local X/Z plane. It accepts the same material, Euler rotations and positive scale as a box. Both sides render and accept ray hits. The contact normal faces the incoming ray, with local +Y used for coplanar rays. A plane has no interior. Use a box for a deck with thickness and player capsule collisions.

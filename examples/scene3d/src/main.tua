@@ -20,10 +20,11 @@ layers:setFilter("nearest", "nearest")
 local battery = Scene3D.spriteStack(layers, { columns = 4, rows = 3, slices = 12 })
 local world = Scene3D.world()
 local marker = falling.create(0.4, 3, 0.8)
-world:addBox({
-  center = { x = 0, y = -0.125, z = 0 },
-  size = { x = 10, y = 0.25, z = 10 },
-  color = { 0.15, 0.19, 0.22 },
+world:addPlane({
+  center = { x = 0, y = 0, z = 0 },
+  width = 10,
+  depth = 10,
+  material = { color = { 0.15, 0.19, 0.22 } },
 })
 local target = { x = 0, y = 0.5, z = 0 }
 local yaw = 0.7

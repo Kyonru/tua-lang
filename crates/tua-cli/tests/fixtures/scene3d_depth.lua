@@ -404,8 +404,35 @@ local function verifyTerrain()
   output:release()
 end
 
+local function verifyPlane()
+  local world = scene.world()
+  world:addPlane({
+    center = { x = 0, y = 0, z = 0 },
+    width = 2,
+    depth = 2,
+    material = { color = { 1, 0, 0 }, outlineWidth = 0.1 },
+  })
+  local view = scene.camera({ projection = "orthographic", span = 4 })
+  view:setViewport(0, 0, 64, 64)
+  local output = g.newCanvas(64, 64)
+  for _, sign in ipairs({ -1, 1 }) do
+    view:lookAt({ x = 0, y = sign * 4, z = 0 }, { x = 0, y = 0, z = 0 })
+    g.setCanvas(output)
+    g.clear(0, 0, 0, 1)
+    world:draw(view, "wireframe")
+    world:draw(view, "solid")
+    g.setCanvas()
+    local pixels = output:newImageData()
+    assert(pixels:getPixel(32, 32) > 0.9)
+    assert(pixels:getPixel(8, 8) < 0.1)
+    pixels:release()
+  end
+  output:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
+    verifyPlane()
     verifyTerrain()
     verifyCustomDepth()
     verifyBillboardBatches()

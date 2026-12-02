@@ -302,3 +302,25 @@ assert(not sweep(0.625, 0, 0, 1, 0, 0))
 assert(sweep(0.625, 0, 0, -1, 0, 0).fraction == 0)
 assert(sweep(0, 0, 0, 0, 0, 0).penetration == 0.625)
 assert(not sweep(0, 2, 0, 0, 0, 0))
+
+local planes = scene.world()
+local panel = planes:addPlane({
+  center = { x = 0, y = 1, z = 5 },
+  width = 2,
+  depth = 4,
+  scale = { x = 2, y = 1, z = 1 },
+  pitch = math.pi / 2,
+  material = { outlineWidth = 0.02, ditherLevels = 4 },
+})
+local function panelHit(x, y, z, dx, dz)
+  return planes:raycast(
+    { origin = { x = x, y = y, z = z }, direction = { x = dx, y = 0, z = dz } },
+    4
+  )
+end
+assert(panelHit(2, 3, 1, 0, 1).instance == panel)
+assert(panelHit(2, 3, 1, 0, 1).normal.z == -1)
+assert(panelHit(0, 1, 9, 0, -1).normal.z == 1)
+assert(not panelHit(2.001, 3, 1, 0, 1))
+assert(panelHit(-4, 1, 5, 1, 0).distance == 2)
+assert(not panelHit(0, 1, 5, 1, 0).inside)
