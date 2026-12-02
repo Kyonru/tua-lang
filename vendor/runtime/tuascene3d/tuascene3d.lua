@@ -217,8 +217,10 @@ local sweepRamp = require("tuascene3d_ramp_sweep")
 local sweepBox = require("tuascene3d_capsule")
 local terrain = require("tuascene3d_heightfield")
 
+---@alias SceneHeightSampler fun(worldX: number, worldZ: number): number
+
 ---@param grid SceneHeightGrid
----@param heights number[]
+---@param heights number[]|SceneHeightSampler
 ---@return SceneHeightfield
 local function heightfield(grid, heights)
   return terrain.create(grid, heights)

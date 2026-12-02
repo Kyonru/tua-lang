@@ -6,9 +6,10 @@ end
 local fields = setmetatable({}, { __mode = "k" })
 
 local function create(spec, samples)
+  local generated = type(samples) == "function"
   assert(
-    type(spec) == "table" and type(samples) == "table",
-    "heightfield expects a grid and samples"
+    type(spec) == "table" and (generated or type(samples) == "table"),
+    "heightfield expects a grid and a sample array or function"
   )
   local cellsX, cellsZ = spec.cellsX, spec.cellsZ
   assert(finite(cellsX) and cellsX > 0 and cellsX % 1 == 0, "cellsX must be a positive integer")
@@ -22,13 +23,23 @@ local function create(spec, samples)
   )
   assert(finite(ox + cellsX * sx) and finite(oz + cellsZ * sz), "heightfield bounds must be finite")
   local count = (cellsX + 1) * (cellsZ + 1)
-  assert(#samples == count, "heightfield sample count mismatch")
+  if not generated then
+    assert(#samples == count, "heightfield sample count mismatch")
+  end
   local heights = {}
   for i = 1, count do
-    if not finite(samples[i]) then
+    local value
+    if generated then
+      local column = (i - 1) % (cellsX + 1)
+      local row = math.floor((i - 1) / (cellsX + 1))
+      value = samples(ox + column * sx, oz + row * sz)
+    else
+      value = samples[i]
+    end
+    if not finite(value) then
       error("expected a finite height at sample " .. i)
     end
-    heights[i] = samples[i]
+    heights[i] = value
   end
 
   local function corners(i, j)

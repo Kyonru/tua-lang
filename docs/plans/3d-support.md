@@ -204,17 +204,17 @@ Treat `position` as the bottom-center anchor. Read sheet cells left to right, th
 
 ```tua
 local field = Scene3D.heightfield({
-  origin = { x = -24, y = 0, z = -24 },
+  originX = -24,
+  originZ = -24,
   cellsX = 16,
   cellsZ = 16,
   spacingX = 3,
   spacingZ = 3,
-  sample = arenaGroundHeight,
-})
-world:addTerrain(field, { tag = "ground" })
+}, arenaGroundHeight)
+world:addTerrain(field, nil, { layer = "ground" })
 ```
 
-Call `sample(worldX, worldZ)` once per vertex at construction; it returns height above origin Y. Alternatively accept exactly `(cellsX + 1) * (cellsZ + 1)` finite samples, X varying fastest. For the current 48-unit arena that is 289 values. Preserve the arena's cell split along `u + v = 1`, and bake the same samples into render vertices and query data. The showcase uses a broad Perlin layer, a weaker offset/rotated detail layer and a smooth transition into the bridge foundation. Sampled relief in the prototype is roughly 0–1.3 units. Store the baked fixture for cross-platform parity; regeneration from the game's sine-based gradient hash may vary between math libraries. The generation technique follows [Red Blob Games' terrain-from-noise article](https://www.redblobgames.com/maps/terrain-from-noise/).
+Call `sample(worldX, worldZ)` once per vertex at construction; it returns world-space Y. Alternatively accept exactly `(cellsX + 1) * (cellsZ + 1)` finite samples, X varying fastest. For the current 48-unit arena that is 289 values. Preserve the arena's cell split along `u + v = 1`, and bake the same samples into render vertices and query data. The showcase uses a broad Perlin layer, a weaker offset/rotated detail layer and a smooth transition into the bridge foundation. Sampled relief in the prototype is roughly 0–1.3 units. Store the baked fixture for cross-platform parity; regeneration from the game's sine-based gradient hash may vary between math libraries. The generation technique follows [Red Blob Games' terrain-from-noise article](https://www.redblobgames.com/maps/terrain-from-noise/).
 
 ## Decisions to settle before freezing the API
 

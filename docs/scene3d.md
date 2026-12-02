@@ -96,6 +96,8 @@ The nearest hit includes both endpoints. Starting inside or on a cylinder return
 
 ### Place sampled terrain
 
+Supply either the baked height array or a sampler as the second argument to `Scene3D.heightfield(grid, heights)`. A sampler receives world X and Z, returns a finite world-space Y and runs exactly once per vertex at construction in X-first row order. For example, `Scene3D.heightfield(grid, function(x, z) return 0.2 * math.sin(x + z) end)` produces a static field. Subsequent rendering and collision queries use the stored heights.
+
 ```tua
 local field = Scene3D.heightfield({
   originX = -2, originZ = -1,

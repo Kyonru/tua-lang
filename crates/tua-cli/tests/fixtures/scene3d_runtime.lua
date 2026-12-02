@@ -262,6 +262,38 @@ assert(cast(10000, 6, 6, -10000, 6, 6).id == 8)
 
 local grid = { originX = 0, originZ = 0, cellsX = 1, cellsZ = 1, spacingX = 4, spacingZ = 2 }
 local field = scene.heightfield(grid, { 0, 0, 0, 4 })
+do
+  local samples = {}
+  local generated = scene.heightfield({
+    originX = -2,
+    originZ = 7,
+    spacingX = 3,
+    spacingZ = 2,
+    cellsX = 2,
+    cellsZ = 1,
+  }, function(x, z)
+    samples[#samples + 1] = { x, z }
+    return x + 2 * z
+  end)
+  assert(#samples == 6)
+  for i, coordinates in ipairs(samples) do
+    assert(coordinates[1] == -2 + 3 * ((i - 1) % 3))
+    assert(coordinates[2] == 7 + 2 * math.floor((i - 1) / 3))
+  end
+  local generatedWorld = scene.world()
+  generatedWorld:addTerrain(generated)
+  assert(generated:surface(1, 8) == 17)
+  assert(
+    generatedWorld:raycast({
+      origin = { x = 1, y = 20, z = 8 },
+      direction = { x = 0, y = -1, z = 0 },
+    }, 10).distance == 3
+  )
+  assert(#samples == 6)
+  assert(not pcall(scene.heightfield, grid, function()
+    return math.huge
+  end))
+end
 local ground = scene.world()
 local handle = ground:addTerrain(field)
 local function terrainHit(x, y, z, dx, dy, dz, limit)
