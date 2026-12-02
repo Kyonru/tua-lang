@@ -190,10 +190,12 @@
 
 ---@class SceneGroundFollow
 ---@field maxDrop number maximum downward correction after movement
+---@field stepHeight? number maximum rise for a grounded horizontal move, defaults to zero
 ---@field maxSlopeAngle? number maximum walkable slope in radians, defaults to pi/4
 
 ---@class SceneCapsuleMotion
 ---@field support? SceneCapsuleSupport support selected by ground following
+---@field stepped boolean traversed a raised step
 ---@field feet ScenePoint final feet in world coordinates
 ---@field displacement ScenePoint actual travel including initial separation
 ---@field contacts SceneCapsuleContact[] contacts in resolution order
@@ -911,11 +913,59 @@ function World:overlapCapsule(shape, filter)
   return self:sweepCapsule(shape, stationary, filter)
 end
 
+-- A capsule touching the upper edge of a flat tread has a rounded separation
+-- normal. Classify the tread by its top face during the stair maneuver.
+local function stepSupport(world, shape, drop, angle, filter, highest)
+  local hit = supportBelow(world, shape, drop, math.pi / 2, filter)
+  if not hit or hit.normal.y + 1e-12 >= math.cos(angle) then
+    return hit
+  end
+  local solid = world.solids[hit.instance.index]
+  if solid.field or solid.slopeNormal or solid.plane then
+    return
+  end
+  local top = solid.hi.y
+  local tolerance = shape.radius * 1e-10
+  if top <= highest + tolerance and math.abs(hit.point.y - top) <= tolerance then
+    return hit
+  end
+end
+
+-- Retry a blocked horizontal move along a clear up/across/down path.
+-- Only commit the alternate pose when all three legs reach a walkable higher surface.
+local function tryStep(world, shape, delta, rise, angle, filter)
+  if not stepSupport(world, shape, 0, angle, filter, shape.feet.y + rise) then
+    return
+  end
+  local up = world:sweepCapsule(shape, point(0, rise, 0), filter)
+  if up and up.fraction < 1 then
+    return
+  end
+  local start = shape.feet
+  local feet = point(start.x, start.y + rise, start.z)
+  local raised = { feet = feet, radius = shape.radius, height = shape.height }
+  local across = world:sweepCapsule(raised, delta, filter)
+  if across and across.fraction < 1 then
+    return
+  end
+  feet.x, feet.z = feet.x + delta.x, feet.z + delta.z
+  local support = stepSupport(world, raised, rise, angle, filter, feet.y)
+  if support and support.gap < rise then
+    feet.y = feet.y - support.gap
+    return feet, support
+  end
+end
+
 function World:moveCapsule(shape, delta, filter, groundFollow)
   local angle
   if groundFollow ~= nil then
     assert(isRecord(groundFollow), "expected ground follow settings")
     angle = supportAngle(groundFollow.maxDrop, groundFollow.maxSlopeAngle)
+    local rise = groundFollow.stepHeight
+    assert(
+      rise == nil or (finite(rise) and rise >= 0),
+      "step height must be finite and nonnegative"
+    )
   end
   assert(isRecord(shape), "expected an upright capsule")
   local start = checkPoint(shape.feet)
@@ -959,9 +1009,41 @@ function World:moveCapsule(shape, delta, filter, groundFollow)
     travel.z = (1 - t) * (travel.z - inward * n.z)
   end
   local support
-  if angle and not exhausted and delta.y <= 0 then
+  local stepped = false
+  if
+    not exhausted
+    and groundFollow
+    and groundFollow.stepHeight
+    and groundFollow.stepHeight > 0
+    and delta.y == 0
+    and #contacts > 0
+    and (feet.x ~= start.x + delta.x or feet.z ~= start.z + delta.z)
+  then
+    local stepFeet, landing = tryStep(self, shape, delta, groundFollow.stepHeight, angle, filter)
+    if landing then
+      feet, support, contacts, stepped = stepFeet, landing, {}, true
+    end
+  end
+  if angle and not stepped and not exhausted and delta.y <= 0 then
     capsule.feet = feet
-    support = supportBelow(self, capsule, groundFollow.maxDrop, angle, filter)
+    if
+      groundFollow.stepHeight
+      and groundFollow.stepHeight > 0
+      and delta.x == 0
+      and delta.y == 0
+      and delta.z == 0
+    then
+      support = stepSupport(
+        self,
+        capsule,
+        groundFollow.maxDrop,
+        angle,
+        filter,
+        feet.y + groundFollow.stepHeight
+      )
+    else
+      support = supportBelow(self, capsule, groundFollow.maxDrop, angle, filter)
+    end
     if support then
       feet.y = feet.y - support.gap
     end
@@ -969,6 +1051,7 @@ function World:moveCapsule(shape, delta, filter, groundFollow)
   return {
     feet = feet,
     support = support,
+    stepped = stepped,
     displacement = offset(feet, start, -1),
     contacts = contacts,
     exhausted = exhausted,

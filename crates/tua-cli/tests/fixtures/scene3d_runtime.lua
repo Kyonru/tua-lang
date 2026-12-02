@@ -719,6 +719,59 @@ do
   assert(not pcall(space.moveCapsule, space, body, delta, nil, { maxDrop = -1 }))
 end
 
+do
+  local space = scene.world()
+  space:addBox({ center = { x = 0, y = -1, z = 0 }, size = { x = 10, y = 2, z = 4 } })
+  local tread =
+    space:addBox({ center = { x = 1, y = 0.15, z = 0 }, size = { x = 2, y = 0.3, z = 3 } })
+  local body = { feet = { x = -0.5, y = 0, z = 0 }, height = 1, radius = 0.2 }
+  local delta = { x = 1, y = 0, z = 0 }
+  local settings = { maxDrop = 0.1, stepHeight = 0.35 }
+  local step = space:moveCapsule(body, delta, nil, settings)
+  assert(step.stepped and step.support.instance == tread and #step.contacts == 0)
+  assert(step.feet.x == 0.5 and math.abs(step.displacement.y - 0.3) < 1e-8)
+  assert(not space:moveCapsule(body, delta).stepped)
+  settings.stepHeight = 0.25
+  assert(not space:moveCapsule(body, delta, nil, settings).stepped)
+  settings.stepHeight = 0.35
+  body.feet.y = 0.01
+  assert(not space:moveCapsule(body, delta, nil, settings).stepped)
+  body.feet.y = 0
+  local ceiling =
+    space:addBox({ center = { x = 0, y = 1.4, z = 0 }, size = { x = 4, y = 0.4, z = 2 } })
+  local blocked = space:moveCapsule(body, delta, nil, settings)
+  assert(not blocked.stepped and blocked.feet.x < 0 and #blocked.contacts > 0)
+  assert(space:moveCapsule(body, delta, { ignore = ceiling }, settings).stepped)
+  settings.stepHeight = -0.1
+  assert(not pcall(space.moveCapsule, space, body, delta, nil, settings))
+end
+
+do
+  local stairs = scene.world()
+  stairs:addBox({ center = { x = 0, y = -1, z = 0 }, size = { x = 10, y = 2, z = 4 } })
+  for i = 1, 3 do
+    stairs:addBox({
+      center = { x = i - 0.5, y = i * 0.15, z = 0 },
+      size = { x = 1, y = i * 0.3, z = 3 },
+    })
+  end
+  local settings = { stepHeight = 0.35, maxDrop = 0.1 }
+  for _, hz in ipairs({ 30, 60, 120 }) do
+    local body = { feet = { x = -0.5, y = 0, z = 0 }, radius = 0.2, height = 1 }
+    local delta = { x = 2 / hz, y = 0, z = 0 }
+    for tick = 1, 1.5 * hz do
+      local move = stairs:moveCapsule(body, delta, nil, settings)
+      assert(move.support and not move.exhausted)
+      body.feet = move.feet
+      if move.stepped then
+        local paused = stairs:moveCapsule(body, { x = 0, y = 0, z = 0 }, nil, settings)
+        assert(paused.support and math.abs(paused.displacement.y) < 1e-8)
+      end
+    end
+    assert(math.abs(body.feet.x - 2.5) < 1e-8 and math.abs(body.feet.y - 0.9) < 1e-8)
+  end
+end
+
 local planes = scene.world()
 local panel = planes:addPlane({
   center = { x = 0, y = 1, z = 5 },
