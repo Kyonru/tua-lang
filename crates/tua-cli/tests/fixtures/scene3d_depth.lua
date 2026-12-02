@@ -302,6 +302,12 @@ local function verifyBillboardBatches()
       end
     end)
   end
+  local views = scene.directionalSprite(whiteImage, { directions = 2 })
+  render(2, function(frame)
+    frame:directional(views, { position = side, yaw = 0 }, plain)
+    frame:directional(views, { position = center, yaw = math.pi }, plain)
+    frame:billboard(whiteImage, side, plain)
+  end)
   render(3, function(frame)
     local outline = { outlineWidth = 0.1 }
     frame:billboard(whiteImage, side, { height = 1, material = outline })
@@ -564,8 +570,93 @@ local function verifyLiveGeometry()
   out:release()
 end
 
+local function verifyDirectional()
+  local pixels = love.image.newImageData(16, 12)
+  -- Four colored columns, a middle row with two views, and a single asymmetric top.
+  pixels:mapPixel(function(x, y)
+    local column = math.floor(x / 4)
+    if y >= 8 then
+      return 1, x < 2 and 1 or 0, 1, 1
+    end
+    if y >= 4 then
+      return 0, 1, column == 0 and 1 or 0, 1
+    end
+    return column == 0 and 1 or 0, column == 1 and 1 or 0, column == 2 and 1 or 0, 1
+  end)
+  local sheet = g.newImage(pixels)
+  local sprite = scene.directionalSprite(sheet, {
+    rows = {
+      { elevation = -0.5, directions = 4 },
+      { elevation = 0.5, directions = 2 },
+      { elevation = math.pi / 2, directions = 1 },
+    },
+  })
+  assert(not pcall(scene.directionalSprite, sheet, { directions = 3 }))
+  assert(not pcall(scene.directionalSprite, sheet, {
+    rows = {
+      { elevation = 0, directions = 1 },
+      { elevation = -1, directions = 2 },
+    },
+  }))
+  local world = scene.world()
+  local view = scene.camera({ projection = "orthographic", span = 4 })
+  local perspective = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
+  local target = g.newCanvas(80, 80)
+  local origin = { x = 0, y = 0, z = 0 }
+  local function sample(camera, eye, yaw, sx, sy)
+    camera:lookAt(eye, origin)
+    camera:setViewport(0, 0, 80, 80)
+    g.setCanvas(target)
+    g.clear(0, 0, 0, 1)
+    world:draw(camera, "solid", function(frame)
+      frame:directional(sprite, { position = origin, yaw = yaw }, { height = 2, anchor = "center" })
+    end)
+    g.setCanvas()
+    local data = target:newImageData()
+    local r, green, b = data:getPixel(sx or 40, sy or 40)
+    data:release()
+    return r > 0.9, green > 0.9, b > 0.9
+  end
+  -- This placement is to the side of the optical axis. Its side view wins in
+  -- perspective even though the camera looks straight down the Z axis.
+  perspective:lookAt({ x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 1 })
+  perspective:setViewport(0, 0, 80, 80)
+  local placement = { x = 2.4, y = 0.4, z = 3 }
+  g.setCanvas(target)
+  g.clear(0, 0, 0, 1)
+  world:draw(perspective, "solid", function(frame)
+    -- Optical-axis selection would choose column one (red). The true
+    -- sprite-to-eye azimuth selects column two (green).
+    frame:directional(
+      sprite,
+      { position = placement, yaw = 2.6 },
+      { height = 1, anchor = "center" }
+    )
+  end)
+  g.setCanvas()
+  local offAxis = target:newImageData()
+  local spot = perspective:project(placement)
+  assert(select(2, offAxis:getPixel(math.floor(spot.x), math.floor(spot.y))) > 0.9)
+  offAxis:release()
+  local front = { x = 0, y = -1, z = 4 }
+  assert(sample(view, front, 0))
+  assert(select(2, sample(view, front, -math.pi / 2)))
+  assert(select(3, sample(perspective, front, math.pi)))
+  local r, green, b = sample(view, { x = 0, y = 2, z = 4 }, 0)
+  assert(not r and green and b)
+  local top = { x = 0, y = 4, z = 0 }
+  local _, before = sample(view, top, 0, 30, 40)
+  local _, after = sample(view, top, math.pi, 30, 40)
+  assert(before ~= after, "single overhead view turns with heading")
+  target:release()
+  sheet:release()
+  pixels:release()
+  world:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
+    verifyDirectional()
     verifyEffects()
     verifyLiveGeometry()
     verifyPaint()

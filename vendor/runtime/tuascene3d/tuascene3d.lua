@@ -132,7 +132,20 @@
 ---@field scale? number positive uniform scale
 ---@field opacity? number from zero to one
 
+---@class SceneDirectionalRow
+---@field elevation number viewing elevation in radians from -pi/2 to pi/2
+---@field directions number horizontal frames starting in column one
+---@field rotate? boolean rotate a single camera-facing view with projected heading
+
+---@class SceneDirectionalLayout
+---@field directions? number equally spaced directions in a single-row atlas
+---@field rows? SceneDirectionalRow[] atlas rows in increasing order of elevation
+---@field columns? number atlas columns, defaults to the largest direction count
+
+---@class SceneDirectionalAsset
+
 ---@class SceneFrame
+---@field directional fun(self: SceneFrame, asset: SceneDirectionalAsset, pose: SceneStackPose, style: SceneBillboardStyle)
 ---@field billboardAt fun(self: SceneFrame, position: ScenePoint, style: ScenePaintStyle, art: ScenePaintArt|fun(p: ScenePainter))
 ---@field stack fun(self: SceneFrame, asset: SceneStackAsset, pose: SceneStackPose, size: SceneStackSize)
 ---@field billboard fun(self: SceneFrame, image: Image, position: ScenePoint, style: SceneBillboardStyle)
@@ -271,11 +284,15 @@ function Camera:setFovY(radians)
   self.halfHeight = perspectiveHalfHeight(radians)
 end
 
+local atan2 = math.atan2 or math.atan
+
 function Camera:lookAt(eye, target)
   local forward = unit(offset(checkPoint(target), checkPoint(eye), -1))
   local up = math.abs(forward.y) > 0.9999 and point(0, 0, 1) or point(0, 1, 0)
   self.eye = point(eye.x, eye.y, eye.z)
   self.forward = forward
+  self.viewElevation = math.asin(math.max(-1, math.min(1, -forward.y)))
+  self.viewAzimuth = (forward.x == 0 and forward.z == 0) and 0 or atan2(-forward.x, -forward.z)
   self.right = unit(cross(up, forward))
   self.up = cross(forward, self.right)
 end
@@ -964,9 +981,10 @@ extern bool paintInstanced;
 attribute vec4 PaintOriginOpacity;
 attribute vec3 PaintHorizontal, PaintVertical;
 varying float paintAlpha;
+attribute vec2 BillboardLocalUV;
 extern vec4 stackOriginHeight, stackBasis;
 vec4 position(mat4 transformProjection, vec4 vertex) {
-  spriteLocalUV = stackEnabled ? vec2(vertex.x + 0.5, 0.5 - vertex.z) : VertexTexCoord.xy;
+  spriteLocalUV = stackEnabled ? vec2(vertex.x + 0.5, 0.5 - vertex.z) : BillboardLocalUV;
   edgeDistances = FaceEdges;
   style = MaterialStyle;
   vec3 position3d = vertex.xyz;
@@ -1175,7 +1193,7 @@ function Frame:billboardAt(position, style, art)
   }
 end
 
-function Frame:billboard(image, position, style)
+local function submitBillboard(self, image, position, style, cell, turn)
   assert(self.items, "billboard submissions belong to the current draw callback")
   checkPoint(position)
   assert(finite(style.height) and style.height > 0, "billboard height must be positive")
@@ -1191,8 +1209,16 @@ function Frame:billboard(image, position, style)
     local horizontal = cross(up, camera.forward)
     right = dot(horizontal, horizontal) > 1e-10 and unit(horizontal) or camera.right
   end
-  local halfWidth = style.height * width / height / 2
+  local halfWidth = style.height * (cell and cell.aspect or width / height) / 2
   local bottom = offset(position, up, anchor == "center" and -style.height / 2 or 0)
+  if turn then
+    local center = offset(bottom, up, style.height / 2)
+    local c, s = math.cos(turn), math.sin(turn)
+    right, up =
+      point(right.x * c - up.x * s, right.y * c - up.y * s, right.z * c - up.z * s),
+      point(right.x * s + up.x * c, right.y * s + up.y * c, right.z * s + up.z * c)
+    bottom = offset(center, up, -style.height / 2)
+  end
   local top = offset(bottom, up, style.height)
   local corners = {
     offset(top, right, -halfWidth),
@@ -1200,12 +1226,21 @@ function Frame:billboard(image, position, style)
     offset(bottom, right, -halfWidth),
     offset(bottom, right, halfWidth),
   }
-  local item = { image = image, corners = corners }
+  local item = { image = image, corners = corners, cell = cell }
   if style.material ~= nil then
     applyMaterial(item, style.material, "billboard")
-    item.outlineUV = { item.outlineWidth / (2 * halfWidth), item.outlineWidth / style.height, 1, 1 }
+    item.outlineUV = {
+      item.outlineWidth / (2 * halfWidth),
+      item.outlineWidth / style.height,
+      cell and cell.spanU or 1,
+      cell and cell.spanV or 1,
+    }
   end
   self.items[#self.items + 1] = item
+end
+
+function Frame:billboard(image, position, style)
+  submitBillboard(self, image, position, style)
 end
 
 local spriteFormat = { { "VertexPosition", "float", 3 }, { "VertexTexCoord", "float", 2 } }
@@ -1216,6 +1251,100 @@ StackAsset.__index = StackAsset
 
 local function positiveInteger(value)
   return finite(value) and value >= 1 and value == math.floor(value)
+end
+
+local Directional = {}
+
+---@param image Image
+---@param layout SceneDirectionalLayout
+---@return SceneDirectionalAsset
+local function directionalSprite(image, layout)
+  assert(isRecord(layout), "directionalSprite expects a layout")
+  local rows = layout.rows
+  if rows == nil then
+    rows = { { elevation = 0, directions = layout.directions } }
+  else
+    assert(layout.directions == nil, "choose directions or rows")
+  end
+  assert(type(rows) == "table" and #rows > 0, "expected directional sprite rows")
+  local columns = 0
+  local bands = {}
+  for i, row in ipairs(rows) do
+    local angle = row.elevation
+    assert(finite(angle) and math.abs(angle) <= math.pi / 2, "invalid viewing elevation")
+    assert(i == 1 or angle > rows[i - 1].elevation, "elevations must increase down the sheet")
+    assert(positiveInteger(row.directions), "expected a positive direction count")
+    assert(row.rotate == nil or type(row.rotate) == "boolean", "rotate must be boolean")
+    assert(not row.rotate or row.directions == 1, "heading rotation requires a single view")
+    local rotate = row.rotate
+    if rotate == nil then
+      rotate = row.directions == 1 and math.abs(angle) == math.pi / 2
+    end
+    bands[i] = { elevation = angle, count = row.directions, rotate = rotate, cells = {} }
+    columns = math.max(columns, row.directions)
+  end
+  if layout.columns ~= nil then
+    assert(
+      positiveInteger(layout.columns) and layout.columns >= columns,
+      "insufficient atlas columns"
+    )
+    columns = layout.columns
+  end
+  local w, h = image:getPixelDimensions()
+  assert(w % columns == 0 and h % #bands == 0, "directional grid must divide image dimensions")
+  for i, band in ipairs(bands) do
+    for j = 1, band.count do
+      band.cells[j] = {
+        u = (j - 1) / columns + 0.5 / w,
+        v = (i - 1) / #bands + 0.5 / h,
+        spanU = 1 / columns - 1 / w,
+        spanV = 1 / #bands - 1 / h,
+        aspect = (w / columns) / (h / #bands),
+      }
+    end
+  end
+  return setmetatable({ image = image, bands = bands }, Directional)
+end
+
+function Frame:directional(asset, pose, style)
+  assert(
+    self.items and getmetatable(asset) == Directional,
+    "expected active frame and directional sprite"
+  )
+  local p = checkPoint(pose.position)
+  local yaw = pose.yaw or 0
+  assert(finite(yaw), "expected finite directional sprite yaw")
+  local camera = self.camera
+  local azimuth, elevation = camera.viewAzimuth, camera.viewElevation
+  if camera.perspective then
+    local x, y, z = camera.eye.x - p.x, camera.eye.y - p.y, camera.eye.z - p.z
+    local horizontal = math.sqrt(x * x + z * z)
+    if horizontal > 0 then
+      azimuth = atan2(x, z)
+    end
+    if horizontal > 0 or y ~= 0 then
+      elevation = atan2(y, horizontal)
+    end
+  end
+  local band = asset.bands[1]
+  for i = 2, #asset.bands do
+    local nextBand = asset.bands[i]
+    if elevation <= (band.elevation + nextBand.elevation) / 2 then
+      break
+    end
+    band = nextBand
+  end
+  local column = math.floor((azimuth - yaw) * band.count / (2 * math.pi) + 0.5) % band.count + 1
+  local turn
+  if band.rotate then
+    local x, z = math.sin(yaw), math.cos(yaw)
+    local up = style.facing == "upright" and 0 or x * camera.up.x + z * camera.up.z
+    local right = x * camera.right.x + z * camera.right.z
+    if math.abs(right) + math.abs(up) > 1e-10 then
+      turn = atan2(right, up)
+    end
+  end
+  submitBillboard(self, asset.image, p, style, band.cells[column], turn)
 end
 
 ---@param image Image
@@ -1315,10 +1444,15 @@ local function sameBillboardState(a, b)
     return false
   end
   if a.outlineWidth and a.outlineWidth > 0 then
-    return a.outlineUV[1] == b.outlineUV[1] and a.outlineUV[2] == b.outlineUV[2]
+    return a.outlineUV[1] == b.outlineUV[1]
+      and a.outlineUV[2] == b.outlineUV[2]
+      and a.outlineUV[3] == b.outlineUV[3]
+      and a.outlineUV[4] == b.outlineUV[4]
   end
   return true
 end
+
+local billboardFormat = { spriteFormat[1], spriteFormat[2], { "BillboardLocalUV", "float", 2 } }
 
 local function billboardBuffer(world, count)
   local buffer = world.billboardBuffer
@@ -1329,12 +1463,12 @@ local function billboardBuffer(world, count)
   while capacity < count do
     capacity = capacity * 2
   end
-  local mesh = love.graphics.newMesh(spriteFormat, capacity * 4, "triangles", "stream")
+  local mesh = love.graphics.newMesh(billboardFormat, capacity * 4, "triangles", "stream")
   local indices, vertices = {}, {}
   for i = 0, capacity - 1 do
     local base = i * 4
     for j, uv in ipairs(spriteUV) do
-      vertices[base + j] = { 0, 0, 0, uv[1], uv[2] }
+      vertices[base + j] = { 0, 0, 0, uv[1], uv[2], uv[1], uv[2] }
     end
     local k = i * 6
     indices[k + 1], indices[k + 2], indices[k + 3] = base + 1, base + 2, base + 3
@@ -1353,10 +1487,13 @@ local function drawBillboards(world, items, first, last)
   local buffer = billboardBuffer(world, count)
   local index = 0
   for i = first, last do
+    local cell = items[i].cell
     for _, corner in ipairs(items[i].corners) do
       index = index + 1
       local v = buffer.vertices[index]
       v[1], v[2], v[3] = corner.x, corner.y, corner.z
+      v[4] = cell and cell.u + v[6] * cell.spanU or v[6]
+      v[5] = cell and cell.v + v[7] * cell.spanV or v[7]
     end
   end
   local mesh = buffer.mesh
@@ -1900,6 +2037,7 @@ return {
   world = world,
   camera = camera,
   spriteStack = spriteStack,
+  directionalSprite = directionalSprite,
   billboardArt = billboardArt,
   depthPass = depthPass,
   effectStack = effectStack,

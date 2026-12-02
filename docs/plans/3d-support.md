@@ -53,7 +53,7 @@ end
 | Authoring task | Available in the experiment | Planned support and first check |
 | --- | --- | --- |
 | Place solid level geometry | Boxes, closed wedge ramps, finite planes and sampled heightfields share render and picking geometry. Placed primitives support transforms and materials. | On each shape, compare a rendered point with the point and normal returned by a ray. |
-| Draw procedural artwork in 3D | Image billboards, sprite stacks, cached and transient painters for circles, rectangles and lines | Draw a ring crossing a crate edge and verify that the crate hides only the covered pixels. |
+| Draw procedural artwork in 3D | Image billboards, horizontal and elevation-based directional sprites, sprite stacks, cached and transient painters for circles, rectangles and lines | Draw a ring crossing a crate edge and verify that the crate hides only the covered pixels. |
 | Place other solid shapes | | An indexed triangle mesh is the extension point. Dedicated sphere, cylinder and cone mesh constructors have no scheduled milestone. |
 | Query a moving volume | Upright capsule sweeps and overlaps against upright boxes and closed ramps. Sphere sweeps and overlaps against both shapes at any rotation. | Extend volume queries to sampled terrain and qualify terrain-to-ramp seams. |
 

@@ -154,6 +154,29 @@ The defaults put the bottom center at the given position and face the camera, in
 
 Consecutive billboards with the same image, tint, dithering and outline sampling share one draw call. A sprite stack or a change in those settings starts a new run. Submission order is preserved, including where cutouts overlap at equal depth.
 
+### Draw a directional sprite
+
+Use `Scene3D.directionalSprite(sheet, { directions = 8 })` for one strip of eight views. Any positive count that fits the sheet works, including one. Use rows for art drawn from different heights:
+
+```tua
+local scout = Scene3D.directionalSprite(sheet, {
+  columns = 8,
+  rows = {
+    { elevation = 0, directions = 8 },
+    { elevation = math.rad(45), directions = 4 },
+    { elevation = math.pi / 2, directions = 1 },
+  },
+})
+-- Inside world:draw(...)
+frame:directional(scout, { position = feet, yaw = heading }, { height = 1.4 })
+```
+
+All cells have the same pixel dimensions. Rows run top to bottom in increasing elevation. In each row, column one shows the character viewed from the front. Subsequent columns move the viewer from local +Z toward +X. A four-view row uses front, right, back and left. Place shorter rows against the left edge. The column count defaults to the longest row.
+
+Selection uses the current draw camera. Orthographic cameras use their view direction, and perspective cameras use the direction from the placement to the eye. Elevation is measured from the horizontal in radians. The closest authored row wins, with a midpoint selecting the lower row. Horizontal sectors wrap. At a vertical view with no horizontal azimuth the orthographic camera uses world +Z as its reference. A single view at either pole rotates its image around the quad center to follow the projected heading. Author the top of that image as forward. Set `rotate = false` to keep it fixed, or `rotate = true` to request this behavior on another single-view row.
+
+Each placement submits one depth-tested quad. Compatible placements from the same sheet can batch across different frames of the atlas. Use the ordinary billboard style for height, anchoring and material. The caller owns the sheet.
+
 ### Paint an impact in world space
 
 Create reusable local geometry once. X points right and Y points down. Stroke width and shape coordinates use world units. Draw each copy at a world anchor with its own size and opacity.
