@@ -59,3 +59,5 @@ A headless replay of the built example’s key and draw callbacks picked the top
 ### Participant feedback after the placement walkthrough
 
 The participant described adding boxes as easy and reported that the HUD showed the correct normal. They needed an explanation to identify the face from that vector. After the HUD began naming the face beside the normal, the participant confirmed that it showed the correct face. The observer check on their built scene also passed for the crate top, all four sides and the clear underpass. The placement snippet had already been shared, so unaided discovery remains untested.
+
+The participant subsequently approved the placement API and proceeding with ramps. Their next requests concerned rotation, scale and materials with outlines and dithering.
