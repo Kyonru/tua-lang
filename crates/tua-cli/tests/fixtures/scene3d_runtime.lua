@@ -434,6 +434,44 @@ do
   assert(not pcall(space.overlapSphere, space, center, 1, { sensors = true }))
 end
 
+do
+  local space = scene.world()
+  local center = { x = 0, y = 0, z = 0 }
+  local wedge = space:addRamp({ center = center, size = { x = 4, y = 2, z = 2 } })
+  local down = { x = 0, y = -10, z = 0 }
+  local r = 0.5
+  local function near(a, b)
+    assert(math.abs(a - b) < 1e-8, tostring(a) .. " differs from " .. tostring(b))
+  end
+  local contact = space:sweepSphere({ x = 0, y = 5, z = 0 }, r, down)
+  near(contact.fraction, (5 - r * math.sqrt(1.25)) / 10)
+  near(contact.normal.x, -1 / math.sqrt(5))
+  near(contact.normal.y, 2 / math.sqrt(5))
+  local capsule = { feet = { x = 0, y = 4.5, z = 0 }, radius = r, height = 2 }
+  near(space:sweepCapsule(capsule, down).fraction, contact.fraction)
+  capsule.feet.y = -5
+  near(space:sweepCapsule(capsule, { x = 0, y = 10, z = 0 }).fraction, 0.2)
+  local embedded = space:overlapSphere({ x = 0, y = -0.9, z = 0 }, r)[1]
+  near(embedded.penetration, 0.6)
+  near(embedded.normal.y, -1)
+  local corner = space:sweepSphere({ x = 2.3, y = 5, z = 1.24 }, r, down)
+  local cornerY = math.sqrt(r * r - 0.3 ^ 2 - 0.24 ^ 2)
+  near(corner.fraction, (4 - cornerY) / 10)
+  near(corner.normal.x, 0.3 / r)
+  near(corner.normal.z, 0.24 / r)
+  assert(not space:sweepSphere({ x = 2.5, y = 5, z = 0 }, r, down))
+  assert(not space:sweepSphere({ x = 2.4, y = 5, z = 1.4 }, r, down))
+  wedge:setTransform({ yaw = math.pi / 2, scale = { x = 2, y = 2, z = 1 } })
+  local turned = space:sweepSphere({ x = 0, y = 5, z = 0 }, r, down)
+  near(turned.fraction, contact.fraction)
+  near(turned.normal.z, -contact.normal.x)
+  wedge:setTransform({ roll = math.pi / 2, yaw = 0 })
+  local sideways = space:sweepSphere({ x = -5, y = 0, z = 0 }, r, { x = 10, y = 0, z = 0 })
+  near(sideways.fraction, contact.fraction)
+  near(sideways.normal.x, -contact.normal.y)
+  assert(not pcall(space.sweepCapsule, space, capsule, down))
+end
+
 local planes = scene.world()
 local panel = planes:addPlane({
   center = { x = 0, y = 1, z = 5 },

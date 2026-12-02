@@ -543,6 +543,7 @@ fn build_project_files(
         required_bundled_runtimes.remove("tuascene3d_heightfield");
         required_bundled_runtimes.remove("tuascene3d_paint");
         required_bundled_runtimes.remove("tuascene3d_capsule");
+        required_bundled_runtimes.remove("tuascene3d_ramp_sweep");
     }
 
     let existing_runtimes = write_required_bundled_runtimes(

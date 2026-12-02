@@ -200,6 +200,7 @@ local function billboardArt(paint)
   return painter.create(paint)
 end
 
+local sweepRamp = require("tuascene3d_ramp_sweep")
 local sweepBox = require("tuascene3d_capsule")
 local terrain = require("tuascene3d_heightfield")
 
@@ -431,6 +432,7 @@ local function buildSolid(spec, ramp)
   box.center = point(c.x, c.y, c.z)
   box.basis = placementBasis(spec, name)
   if ramp then
+    box.rampHalf = point(size.x / 2, size.y / 2, size.z / 2)
     box.slopeNormal = unit(point(-size.y, size.x, 0))
   end
   applyMaterial(box, spec.material, name, spec.color)
@@ -714,9 +716,9 @@ local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
       assert(
         not box.field
           and not box.plane
-          and not box.slopeNormal
           and (sphere or not basis or (basis.y.x == 0 and basis.y.y == 1 and basis.y.z == 0)),
-        sphere and "sphere queries require box geometry" or "capsule queries require upright boxes"
+        sphere and "sphere queries require boxes or ramps"
+          or "capsule queries require upright boxes or ramps"
       )
       local o, d = origin, delta
       if basis then
@@ -726,7 +728,8 @@ local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
       if sphere then
         o = point(o.x, o.y - r, o.z)
       end
-      local t, normal, penetration = sweepBox(box, o, d, r, h)
+      local sweep = box.slopeNormal and sweepRamp or sweepBox
+      local t, normal, penetration = sweep(box, o, d, r, h)
       if
         t
         and (

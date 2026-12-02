@@ -301,6 +301,13 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: false,
     },
     BundledRuntime {
+        module: "tuascene3d_ramp_sweep",
+        file_name: "tuascene3d_ramp_sweep.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_ramp_sweep.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
         module: "tuascene3d_capsule",
         file_name: "tuascene3d_capsule.lua",
         source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_capsule.lua"),
@@ -321,6 +328,7 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         dependencies: &[
             "tuascene3d_heightfield",
             "tuascene3d_capsule",
+            "tuascene3d_ramp_sweep",
             "tuascene3d_paint",
         ],
         explicit_import: true,

@@ -499,6 +499,7 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
     fs::write(&main, "print(42)\n").unwrap();
     assert!(build().status.success());
     assert!(!temp.path().join("build/tuascene3d.lua").exists());
+    assert!(!temp.path().join("build/tuascene3d_ramp_sweep.lua").exists());
     assert!(!temp
         .path()
         .join("build/tuascene3d_heightfield.lua")
@@ -513,6 +514,7 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
     assert!(!disabled.status.success());
     assert!(String::from_utf8_lossy(&disabled.stderr).contains("[scene3d]"));
     assert!(!temp.path().join("build/tuascene3d.lua").exists());
+    assert!(!temp.path().join("build/tuascene3d_ramp_sweep.lua").exists());
     assert!(!temp
         .path()
         .join("build/tuascene3d_heightfield.lua")
@@ -527,6 +529,10 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(temp.path().join("build/tuascene3d.lua").is_file());
+    assert!(temp
+        .path()
+        .join("build/tuascene3d_ramp_sweep.lua")
+        .is_file());
     if let Some(lua) = working_lua_runtime() {
         let output = Command::new(lua)
             .args(["-e", include_str!("fixtures/scene3d_runtime.lua")])
@@ -558,6 +564,7 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
     fs::write(&main, "print(42)\n").unwrap();
     assert!(build().status.success());
     assert!(!temp.path().join("build/tuascene3d.lua").exists());
+    assert!(!temp.path().join("build/tuascene3d_ramp_sweep.lua").exists());
     assert!(!temp
         .path()
         .join("build/tuascene3d_heightfield.lua")
