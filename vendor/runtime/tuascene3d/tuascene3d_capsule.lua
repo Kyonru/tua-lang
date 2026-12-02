@@ -102,4 +102,62 @@ local function sweep(box, origin, delta, radius, height)
   end
 end
 
-return sweep
+-- The target spine is a zero-width box. Expanding the moving capsule radius
+-- by the target radius gives the exact swept distance between the two spines.
+local function againstCharacter(target, feet, delta, radius, height)
+  local r = target.shape.radius
+  local origin = { x = feet.x, y = feet.y - r, z = feet.z }
+  return sweep(target, origin, delta, radius + r, height + 2 * r)
+end
+
+-- Entry into a sphere (or a circle when y and dy are zero). Computing the
+-- perpendicular distance by cross product preserves tangent hits on long rays.
+local function roundEntry(x, y, z, dx, dy, dz, radius)
+  local speed2 = dx * dx + dy * dy + dz * dz
+  if speed2 == 0 then
+    return
+  end
+  local cx, cy, cz = y * dz - z * dy, z * dx - x * dz, x * dy - y * dx
+  local discriminant = speed2 * radius * radius - (cx * cx + cy * cy + cz * cz)
+  if discriminant >= 0 then
+    return (-(x * dx + y * dy + z * dz) - math.sqrt(discriminant)) / speed2
+  end
+end
+
+local function rayCharacter(target, origin, direction, limit)
+  local x, z = origin.x - target.lo.x, origin.z - target.lo.z
+  local low, high, radius = target.lo.y, target.hi.y, target.shape.radius
+  local y = separation(origin.y, low, high)
+  local d2 = x * x + y * y + z * z
+  if d2 < radius * radius then
+    return 0, { x = 0, y = 0, z = 0 }, true
+  end
+  if d2 == radius * radius then
+    return 0, { x = x / radius, y = y / radius, z = z / radius }, false
+  end
+  local dx, dy, dz = direction.x, direction.y, direction.z
+  local best = roundEntry(x, 0, z, dx, 0, dz, radius)
+  if best then
+    local atY = origin.y + dy * best
+    if best < 0 or best > limit or atY < low or atY > high then
+      best = nil
+    end
+  end
+  for _, centerY in ipairs({ low, high }) do
+    local t = roundEntry(x, origin.y - centerY, z, dx, dy, dz, radius)
+    if t and t >= 0 and t <= limit and (not best or t < best) then
+      best = t
+    end
+  end
+  if best then
+    return best,
+      {
+        x = (x + dx * best) / radius,
+        y = separation(origin.y + dy * best, low, high) / radius,
+        z = (z + dz * best) / radius,
+      },
+      false
+  end
+end
+
+return { box = sweep, character = againstCharacter, rayCharacter = rayCharacter }

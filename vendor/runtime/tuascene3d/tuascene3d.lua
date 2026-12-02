@@ -170,6 +170,23 @@
 ---@field radius number
 ---@field height number full height including both rounded ends
 
+---@class SceneCharacterSpec
+---@field feet ScenePoint
+---@field radius number
+---@field height number
+---@field stepHeight? number
+---@field maxDrop? number
+---@field maxSlopeAngle? number
+---@field owner? any
+---@field layer? string
+---@field sensor? boolean
+
+---@class SceneCharacter
+---@field shape fun(self: SceneCharacter): SceneCapsule
+---@field move fun(self: SceneCharacter, delta: ScenePoint, grounded?: boolean, filter?: SceneQueryFilter): SceneCapsuleMotion
+---@field support fun(self: SceneCharacter, maxDrop: number, filter?: SceneQueryFilter): SceneCapsuleSupport?
+---@field tryHeight fun(self: SceneCharacter, height: number, filter?: SceneQueryFilter): boolean
+
 ---@class SceneCapsuleContact
 ---@field instance SceneInstance
 ---@field sensor boolean true for a sensor contact
@@ -224,6 +241,7 @@
 ---@field sweepSphere fun(self: SceneWorld, center: ScenePoint, radius: number, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleContact?
 ---@field overlapSphere fun(self: SceneWorld, center: ScenePoint, radius: number, filter?: SceneQueryFilter): SceneCapsuleContact[]
 ---@field sweepCapsule fun(self: SceneWorld, shape: SceneCapsule, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleContact?
+---@field addCharacter fun(self: SceneWorld, spec: SceneCharacterSpec): SceneCharacter
 ---@field addTerrain fun(self: SceneWorld, field: SceneHeightfield, material?: SceneMaterial, collision?: SceneCollisionPlacement): SceneInstance
 ---@field addBox fun(self: SceneWorld, spec: SceneSolidPlacement): ScenePrimitiveInstance
 ---@field addPlane fun(self: SceneWorld, spec: ScenePlanePlacement): ScenePrimitiveInstance
@@ -240,7 +258,8 @@ local function billboardArt(paint)
 end
 
 local sweepRamp = require("tuascene3d_ramp_sweep")
-local sweepBox = require("tuascene3d_capsule")
+local capsuleQueries = require("tuascene3d_capsule")
+local sweepBox = capsuleQueries.box
 local terrain = require("tuascene3d_heightfield")
 
 ---@alias SceneHeightSampler fun(worldX: number, worldZ: number): number
@@ -684,6 +703,8 @@ local function checkFilter(world, filter)
   end
 end
 
+local skipCharacter = {}
+
 local function accepts(filter, item)
   if item.collidable == false then
     return false
@@ -700,6 +721,7 @@ local function accepts(filter, item)
     return false
   end
   return item.handle ~= filter.ignore
+    and (type(filter) ~= "table" or item.handle ~= rawget(filter, skipCharacter))
     and (filter.ignoreOwner == nil or not rawequal(filter.ignoreOwner, item.owner))
     and (filter.mask == nil or filter.mask[item.layer] == true)
 end
@@ -795,7 +817,8 @@ local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts,
       if sphere then
         o = point(o.x, o.y - r, o.z)
       end
-      local sweep = box.field and terrain.sweep
+      local sweep = box.shape and capsuleQueries.character
+        or box.field and terrain.sweep
         or box.slopeNormal and sweepRamp
         or box.plane and planeVolume
         or sweepBox
@@ -921,7 +944,7 @@ local function stepSupport(world, shape, drop, angle, filter, highest)
     return hit
   end
   local solid = world.solids[hit.instance.index]
-  if solid.field or solid.slopeNormal or solid.plane then
+  if solid.shape or solid.field or solid.slopeNormal or solid.plane then
     return
   end
   local top = solid.hi.y
@@ -1058,6 +1081,96 @@ function World:moveCapsule(shape, delta, filter, groundFollow)
   }
 end
 
+local Character = {}
+Character.__index = Character
+
+local function updateCharacter(item, feet, radius, height)
+  local lo = checkPoint(point(feet.x, feet.y + radius, feet.z))
+  local hi = checkPoint(point(feet.x, feet.y + (height - radius), feet.z))
+  item.shape = { feet = point(feet.x, feet.y, feet.z), radius = radius, height = height }
+  item.lo, item.hi = lo, hi
+end
+
+function World:addCharacter(spec)
+  local feet, radius, height = capsuleDimensions(spec)
+  local drop = spec.maxDrop
+  if drop == nil then
+    drop = 0
+  end
+  local angle = supportAngle(drop, spec.maxSlopeAngle)
+  local step = spec.stepHeight
+  assert(step == nil or (finite(step) and step >= 0), "step height must be finite and nonnegative")
+  local item = {}
+  updateCharacter(item, feet, radius, height)
+  local handle = setmetatable({}, Character)
+  handle.ground = { maxDrop = drop, maxSlopeAngle = angle, stepHeight = step }
+  handle.selfFilter = { ignore = handle }
+  return insert(self, item, handle, {
+    owner = spec.owner,
+    layer = spec.layer,
+    sensor = spec.sensor,
+    visible = false,
+  })
+end
+
+local function characterItem(handle)
+  local world = assert(handle.world, "cannot use a removed Scene3D character")
+  return world.solids[handle.index]
+end
+
+local function characterFilter(handle, filter)
+  if filter == nil then
+    return handle.selfFilter
+  end
+  checkFilter(handle.world, filter)
+  return {
+    [skipCharacter] = handle,
+    ignore = filter.ignore,
+    ignoreOwner = filter.ignoreOwner,
+    mask = filter.mask,
+    sensors = filter.sensors,
+  }
+end
+
+function Character:shape()
+  local shape = characterItem(self).shape
+  return { feet = copyPoint(shape.feet), height = shape.height, radius = shape.radius }
+end
+
+function Character:move(delta, grounded, filter)
+  local item = characterItem(self)
+  assert(grounded == nil or type(grounded) == "boolean", "grounded must be a boolean")
+  local shape = item.shape
+  local move = self.world:moveCapsule(
+    shape,
+    delta,
+    characterFilter(self, filter),
+    grounded and self.ground or nil
+  )
+  updateCharacter(item, move.feet, shape.radius, shape.height)
+  return move
+end
+
+function Character:support(maxDrop, filter)
+  local shape = characterItem(self).shape
+  return self.world:supportCapsule(
+    shape,
+    maxDrop,
+    self.ground.maxSlopeAngle,
+    characterFilter(self, filter)
+  )
+end
+
+function Character:tryHeight(height, filter)
+  local item = characterItem(self)
+  local shape = item.shape
+  if not self.world:canResizeCapsule(shape, height, characterFilter(self, filter)) then
+    return false
+  end
+  updateCharacter(item, shape.feet, shape.radius, height)
+  return true
+end
+
 local function querySphere(world, center, radius, delta, filter, contacts)
   checkPoint(center)
   assert(finite(radius) and radius > 0, "sphere radius must be finite and positive")
@@ -1155,7 +1268,9 @@ function World:raycast(ray, maxDistance, filter)
       end
       local limit = best and best.distance or maxDistance
       local distance, normal, inside
-      if box.field then
+      if box.shape then
+        distance, normal, inside = capsuleQueries.rayCharacter(box, o, d, limit)
+      elseif box.field then
         distance, normal, inside = terrain.hit(box.field, o, d, limit)
       else
         if not box.side or (box.side * (o.y - box.center.y) >= 0 and box.side * d.y < 0) then

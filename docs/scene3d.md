@@ -223,6 +223,33 @@ A finite plane has two blocking sides by default. Use `world:addPlane({ center =
 
 Sphere queries support rotated rectangles and rounded contacts at the finite edges. Upright capsules support horizontal planes. During motion a one-way plane accepts an approaching volume from its blocking side. A stationary overlap uses the capsule endpoint closest to that side. A thin box provides a distinct floor and ceiling when a deck needs thickness.
 
+### Moving a queryable character
+
+Use `world:addCharacter` when other objects need to pick, hit or collide with a moving upright capsule. The world stores its feet, radius and full height. The game supplies velocity, gravity and input, and draws the character using its current pose. A character collider works headlessly.
+
+```tua
+local body = world:addCharacter({
+  owner = playerId,
+  layer = "actors",
+  feet = spawn,
+  radius = 0.4,
+  height = 2,
+  maxDrop = 0.15,
+  stepHeight = 0.25,
+  maxSlopeAngle = math.rad(45),
+})
+local motion = body:move(delta, wasGrounded)
+player.feet = motion.feet
+local support = body:support(0.02)
+if wantsToStand and body:tryHeight(2) then
+  player.crouched = false
+end
+```
+
+`body:move(delta, grounded?, filter?)` updates the collider before returning. Pass true for grounded movement to enable the configured steps and ground following. The default drop and step height are zero. `body:support(maxDrop, filter?)` uses the configured slope limit. `body:tryHeight(height, filter?)` resizes at the feet when there is clearance. All three skip the character itself and honor the caller’s query filter. `body:shape()` returns a snapshot for drawing or inspection. Editing a snapshot or movement result leaves the collider at its committed pose.
+
+Raycasts and volume queries against a character use the cylindrical middle and both spherical ends. Set `sensor = true` for a character that should appear only in queries that include sensors. A moving solid character sees other solids at their current poses. Movement order belongs to the game. Remove the character at despawn with `world:remove(body)`. Removing it or releasing the world invalidates the handle.
+
 ### Sweeping player cover
 
 Use sampled terrain, upright boxes and closed upright ramps for `world:sweepCapsule(shape, delta)`. The feet anchor, total height and radius describe an upright capsule. The height must be at least twice the positive radius. Delta is a displacement in world units. Boxes and ramps support yaw and positive nonuniform scale. A closed ramp has a walkable slope, a solid underside and finite side faces. Contacts on its edges and corners use the rounded query volume’s separation normal.

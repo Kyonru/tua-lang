@@ -772,6 +772,68 @@ do
   end
 end
 
+do
+  local space = scene.world()
+  local ground =
+    space:addBox({ center = { x = 0, y = -1, z = 0 }, size = { x = 10, y = 2, z = 10 } })
+  local spec =
+    { feet = { x = 0, y = 0, z = 0 }, radius = 0.5, height = 2, owner = "duck", layer = "actors" }
+  local actor = space:addCharacter(spec)
+  local actors = { mask = { actors = true } }
+  local ray = { origin = { x = -2, y = 1, z = 0 }, direction = { x = 1, y = 0, z = 0 } }
+  local hit = assert(space:raycast(ray, 1.5, actors))
+  assert(hit.instance == actor and hit.owner == "duck" and hit.layer == "actors")
+  assert(hit.distance == 1.5 and hit.normal.x == -1)
+  ray.origin.z = 0.5
+  assert(space:raycast(ray, 2, actors).normal.z == 1)
+  ray.origin.z = 0.51
+  assert(not space:raycast(ray, 5, actors))
+  ray.origin = { x = 0, y = 3, z = 0 }
+  ray.direction = { x = 0, y = -1, z = 0 }
+  assert(space:raycast(ray, 1, actors).normal.y == 1)
+  ray.origin.y = 1.7
+  assert(space:raycast(ray, 0, actors).inside)
+  local above = { x = 0.3, y = 3, z = 0 }
+  local sphere = space:sweepSphere(above, 0.25, { x = 0, y = -3, z = 0 }, actors)
+  local gap = 1.5 - math.sqrt(0.75 ^ 2 - 0.3 ^ 2)
+  assert(sphere.instance == actor and math.abs(3 * sphere.fraction - gap) < 1e-8)
+  assert(actor:support(0).instance == ground)
+  assert(not actor:support(0, { ignore = ground }))
+  spec.feet.x = 10
+  local pose = actor:shape()
+  pose.feet.x = 9
+  assert(actor:shape().feet.x == 0)
+  spec.feet = { x = 2, y = 0, z = 0 }
+  local other = space:addCharacter(spec)
+  local delta = { x = 4, y = 0, z = 0 }
+  local move = actor:move(delta, true)
+  assert(
+    move.feet.x == 1 and move.contacts[1].instance == other and move.support.instance == ground
+  )
+  move.feet.x = 80
+  assert(actor:shape().feet.x == 1)
+  assert(#space:overlapSphere({ x = 0, y = 1, z = 0 }, 0.1, actors) == 0)
+  assert(space:overlapSphere({ x = 1, y = 1, z = 0 }, 0.1, actors)[1].instance == actor)
+  assert(actor:move(delta, false, { ignore = other }).feet.x == 5)
+  assert(actor:tryHeight(1))
+  local roof =
+    space:addBox({ center = { x = 5, y = 1.6, z = 0 }, size = { x = 2, y = 0.2, z = 2 } })
+  assert(not actor:tryHeight(2) and actor:shape().height == 1)
+  assert(actor:tryHeight(2, { ignore = roof }) and actor:shape().height == 2)
+  ray.origin = { x = 5, y = 3, z = 0 }
+  assert(space:raycast(ray, 1, actors).instance == actor)
+  space:remove(actor)
+  assert(not space:raycast(ray, 2, actors))
+  assert(not pcall(actor.move, actor, delta))
+  spec.sensor = true
+  local sensor = space:addCharacter(spec)
+  space:remove(other)
+  assert(#space:overlapSphere(spec.feet, 0.1) == 1)
+  assert(space:overlapSphere(spec.feet, 0.1, { sensors = "only" })[1].instance == sensor)
+  space:release()
+  assert(not pcall(sensor.tryHeight, sensor, 2))
+end
+
 local planes = scene.world()
 local panel = planes:addPlane({
   center = { x = 0, y = 1, z = 5 },
