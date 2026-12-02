@@ -54,8 +54,8 @@ On the working tree based on `b8e82689`, the empty starter and a correctly place
 | Put the crate center at the deck surface | Top at 3.5, expected 4 world units |
 | Swap the width and depth | Left face at −1, expected −0.5 world units |
 
-A headless replay of the built example’s key and draw callbacks picked the top in overhead view (normal +Y), picked the right face in bridge view (normal +X), and reported a clear underpass in view 2. This exercised the camera and HUD with drawing stubbed. Visual inspection and the fresh-author session are pending.
+A headless replay of the built example’s key and draw callbacks picked the top in overhead view (normal +Y), picked the right face in bridge view (normal +X), and reported a clear underpass in view 2. This exercised the camera and HUD with drawing stubbed. The participant’s visual check is recorded below.
 
 ### Participant feedback after the placement walkthrough
 
-The participant described adding boxes as easy and reported that the HUD showed the correct normal. They needed an explanation to identify the face from that vector. The bridge HUD now names the face beside the normal. The placement snippet had already been shared, so unaided discovery remains untested.
+The participant described adding boxes as easy and reported that the HUD showed the correct normal. They needed an explanation to identify the face from that vector. After the HUD began naming the face beside the normal, the participant confirmed that it showed the correct face. The observer check on their built scene also passed for the crate top, all four sides and the clear underpass. The placement snippet had already been shared, so unaided discovery remains untested.
