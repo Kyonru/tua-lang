@@ -124,30 +124,36 @@ local function roundEntry(x, y, z, dx, dy, dz, radius)
   end
 end
 
-local function rayCharacter(target, origin, direction, limit)
-  local x, z = origin.x - target.lo.x, origin.z - target.lo.z
-  local low, high, radius = target.lo.y, target.hi.y, target.shape.radius
-  local y = separation(origin.y, low, high)
+local function entry(x, originY, z, low, high, radius, dx, dy, dz, limit)
+  local y = separation(originY, low, high)
   local d2 = x * x + y * y + z * z
-  if d2 < radius * radius then
-    return 0, { x = 0, y = 0, z = 0 }, true
+  if d2 <= radius * radius then
+    return 0, d2 < radius * radius
   end
-  if d2 == radius * radius then
-    return 0, { x = x / radius, y = y / radius, z = z / radius }, false
-  end
-  local dx, dy, dz = direction.x, direction.y, direction.z
   local best = roundEntry(x, 0, z, dx, 0, dz, radius)
   if best then
-    local atY = origin.y + dy * best
+    local atY = originY + dy * best
     if best < 0 or best > limit or atY < low or atY > high then
       best = nil
     end
   end
-  for _, centerY in ipairs({ low, high }) do
-    local t = roundEntry(x, origin.y - centerY, z, dx, dy, dz, radius)
+  for endpoint = 1, 2 do
+    local centerY = endpoint == 1 and low or high
+    local t = roundEntry(x, originY - centerY, z, dx, dy, dz, radius)
     if t and t >= 0 and t <= limit and (not best or t < best) then
       best = t
     end
+  end
+  return best, false
+end
+
+local function rayCharacter(target, origin, direction, limit)
+  local x, z = origin.x - target.lo.x, origin.z - target.lo.z
+  local low, high, radius = target.lo.y, target.hi.y, target.shape.radius
+  local dx, dy, dz = direction.x, direction.y, direction.z
+  local best, inside = entry(x, origin.y, z, low, high, radius, dx, dy, dz, limit)
+  if inside then
+    return 0, { x = 0, y = 0, z = 0 }, true
   end
   if best then
     return best,
@@ -160,4 +166,4 @@ local function rayCharacter(target, origin, direction, limit)
   end
 end
 
-return { box = sweep, character = againstCharacter, rayCharacter = rayCharacter }
+return { box = sweep, character = againstCharacter, rayCharacter = rayCharacter, entry = entry }

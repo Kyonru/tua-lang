@@ -834,6 +834,23 @@ do
   assert(not pcall(sensor.tryHeight, sensor, 2))
 end
 
+do
+  local index = scene.colliders()
+  local base = { x = 0, y = 0, z = 0 }
+  local start = { x = 0.45, y = 1.95, z = -2 }
+  local finish = { x = 0.45, y = 1.95, z = 2 }
+  index:setCylinder(1, base, 0.5, 2)
+  assert(index:castSegment(start, finish).id == 1)
+  index:setCapsule(1, base, 0.5, 2)
+  assert(not index:castSegment(start, finish))
+  index:setCylinder(2, base, 0.5, 2)
+  assert(index:castSegment(start, finish).id == 2)
+  start.y, finish.y = 1, 1
+  assert(index:castSegment(start, finish).id == 1)
+  assert(not pcall(index.setCapsule, index, 1, base, 2, 1))
+  assert(index:castSegment(base, base).fraction == 0)
+end
+
 local planes = scene.world()
 local panel = planes:addPlane({
   center = { x = 0, y = 1, z = 5 },

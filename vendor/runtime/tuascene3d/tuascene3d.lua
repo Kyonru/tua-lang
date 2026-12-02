@@ -2252,6 +2252,7 @@ end
 ---@field point ScenePoint world-space contact
 
 ---@class SceneColliders
+---@field setCapsule fun(self: SceneColliders, id: number, feet: ScenePoint, radius: number, height: number)
 ---@field setCylinder fun(self: SceneColliders, id: number, base: ScenePoint, radius: number, height: number)
 ---@field remove fun(self: SceneColliders, id: number)
 ---@field castSegment fun(self: SceneColliders, start: ScenePoint, finish: ScenePoint): SceneSegmentHit?
@@ -2272,13 +2273,14 @@ local function unlink(space, body)
   end
 end
 
-function Colliders:setCylinder(id, base, radius, height)
+local function setIndexedBody(self, id, base, radius, height, capsule)
   assert(finite(id) and id > 0 and id == math.floor(id), "expected a positive integer collider ID")
   checkPoint(base)
   assert(
     finite(radius) and radius > 0 and finite(height) and height > 0,
     "expected positive collider dimensions"
   )
+  assert(not capsule or height >= 2 * radius, "capsule height must span its positive diameter")
   local cx, cz = math.floor(base.x / cellSize), math.floor(base.z / cellSize)
   local body = self.bodies[id]
   if not body then
@@ -2297,12 +2299,21 @@ function Colliders:setCylinder(id, base, radius, height)
     cell[id] = body
     body.cx, body.cz = cx, cz
   end
+  body.capsule = capsule
   body.x, body.y, body.z = base.x, base.y, base.z
   if body.radius == self.maxRadius and radius < body.radius then
     self.radiusDirty = true
   end
   body.radius, body.top = radius, base.y + height
   self.maxRadius = math.max(self.maxRadius, radius)
+end
+
+function Colliders:setCylinder(id, base, radius, height)
+  setIndexedBody(self, id, base, radius, height, false)
+end
+
+function Colliders:setCapsule(id, feet, radius, height)
+  setIndexedBody(self, id, feet, radius, height, true)
 end
 
 function Colliders:remove(id)
@@ -2361,7 +2372,23 @@ function Colliders:castSegment(start, finish)
   local fraction, id = 1, nil
   local function visit(bodies)
     for key, body in pairs(bodies) do
-      local t = cylinderFraction(body, start, dx, dy, dz, fraction)
+      local t
+      if body.capsule then
+        t = capsuleQueries.entry(
+          start.x - body.x,
+          start.y,
+          start.z - body.z,
+          body.y + body.radius,
+          body.top - body.radius,
+          body.radius,
+          dx,
+          dy,
+          dz,
+          fraction
+        )
+      else
+        t = cylinderFraction(body, start, dx, dy, dz, fraction)
+      end
       if t and (not id or t < fraction or key < id) then
         fraction, id = t, key
       end
