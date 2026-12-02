@@ -1,5 +1,6 @@
 -- Vertical motion for the example's point-foot beacon. Call after moving its X/Z.
 local gravity = 12
+local supportEpsilon = 0.0000001
 
 local function create(x: number, y: number, z: number)
   return { feet = { x = x, y = y, z = z }, velocityY = 0, grounded = false }
@@ -11,7 +12,13 @@ local function update(body, world, dt: number)
   end
   local feet = body.feet
   local delta = body.velocityY * dt - 0.5 * gravity * dt * dt
-  local hit = world:raycast({ origin = feet, direction = { x = 0, y = -1, z = 0 } }, -delta)
+  -- A rounded contact point can lie just inside a sloped face on the next tick.
+  -- Start above the feet and keep the cast endpoint at the predicted feet height.
+  local origin = { x = feet.x, y = feet.y + supportEpsilon, z = feet.z }
+  local hit = world:raycast(
+    { origin = origin, direction = { x = 0, y = -1, z = 0 } },
+    (origin.y - feet.y) - delta
+  )
   body.grounded = hit ~= nil and hit.normal.y > 0
   if body.grounded then
     feet.y = hit.point.y

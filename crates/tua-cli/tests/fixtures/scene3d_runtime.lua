@@ -202,3 +202,36 @@ assert(below.grounded and below.feet.y == 0)
 local onCrate = falling.create(0, 8, 0)
 falling.update(onCrate, world, 2)
 assert(onCrate.grounded and onCrate.feet.y == 4.5, "large steps must land on the nearest top")
+
+-- Drop onto the demo's transformed wedge and continue ticking after first contact.
+local slopeWorld = scene.world()
+local yaw = math.rad(25)
+slopeWorld:addRamp({
+  center = { x = -2.3, y = 0.5, z = -1.4 },
+  size = { x = 2, y = 1, z = 1 },
+  yaw = yaw,
+  scale = { x = 1.2, y = 1, z = 1 },
+})
+for _, hz in ipairs({ 30, 60, 120 }) do
+  for i = -11, 11 do
+    local x, z = i / 10, 0.4
+    local height = 0.5 + x / 2.4
+    local marker = falling.create(
+      -2.3 + math.cos(yaw) * x + math.sin(yaw) * z,
+      height + 2,
+      -1.4 - math.sin(yaw) * x + math.cos(yaw) * z
+    )
+    local landed = false
+    for _ = 1, hz * 2 do
+      falling.update(marker, slopeWorld, 1 / hz)
+      if landed then
+        assert(marker.grounded, "beacon lost ramp support after landing")
+      end
+      landed = marker.grounded
+    end
+    assert(landed and math.abs(marker.feet.y - height) < 1e-8)
+    marker.feet.z = marker.feet.z + 3
+    falling.update(marker, slopeWorld, 1 / hz)
+    assert(not marker.grounded and marker.feet.y < height, "beacon must fall beyond ramp edge")
+  end
+end
