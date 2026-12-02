@@ -851,6 +851,21 @@ do
   assert(index:castSegment(base, base).fraction == 0)
 end
 
+for _, options in ipairs({
+  { projection = "orthographic", span = 8 },
+  { projection = "perspective", fovY = 1 },
+}) do
+  local view = scene.camera(options)
+  view:setViewport(10, 20, 800, 600)
+  view:lookAt({ x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 1 })
+  view:setProjectionOffset(30, -50)
+  local projected = view:project({ x = 0, y = 0, z = 3 })
+  assert(projected.x == 440 and projected.y == 270 and projected.visible)
+  local ray = view:screenRay(projected.x, projected.y)
+  assert(ray.origin.x == 0 and ray.origin.y == 0 and ray.direction.z == 1)
+  assert(not pcall(view.setProjectionOffset, view, 0, math.huge))
+end
+
 local planes = scene.world()
 local panel = planes:addPlane({
   center = { x = 0, y = 1, z = 5 },

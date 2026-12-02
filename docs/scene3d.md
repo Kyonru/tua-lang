@@ -142,6 +142,8 @@ end)
 
 The beacon measures each update’s downward travel under gravity. It casts from its previous feet position and limits the ray to that travel distance. An upward-facing hit lands the beacon at the contact point and clears its vertical speed. A miss advances the fall. Repeating the query when grounded catches the first step off a ledge, and a deck above the feet cannot pull the beacon up from the underpass. The example assumes a point starting in free space or on a surface, and handles downward motion only. [Typed falling example](../examples/scene3d/src/falling.tua)
 
+For an off-center horizon, call `camera:setProjectionOffset(dx, dy)`. Both values are logical pixels relative to the viewport center, positive right and down. Projection, picking and the solid renderer share the offset. Set both to zero to center the lens. Set a new offset after resize if it should track a fraction of the new viewport.
+
 ### Draw a sprite in world space
 
 Submit the sprite each frame in the solid pass. Load its LÖVE Image once. The renderer takes its aspect ratio from the image and measures height in world units.

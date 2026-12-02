@@ -86,6 +86,7 @@
 ---@field project fun(self: SceneCamera, position: ScenePoint): SceneProjection
 ---@field setFovY fun(self: SceneCamera, radians: number)
 ---@field lookAt fun(self: SceneCamera, eye: ScenePoint, target: ScenePoint)
+---@field setProjectionOffset fun(self: SceneCamera, x: number, y: number) offset from the viewport center in logical pixels
 ---@field setViewport fun(self: SceneCamera, x: number, y: number, width: number, height: number)
 ---@field screenRay fun(self: SceneCamera, x: number, y: number): SceneRay
 
@@ -352,13 +353,18 @@ function Camera:setViewport(x, y, width, height)
   self.x, self.y, self.width, self.height = x, y, width, height
 end
 
+function Camera:setProjectionOffset(x, y)
+  assert(finite(x) and finite(y), "projection offset needs finite logical pixels")
+  self.offsetX, self.offsetY = x, y
+end
+
 local function screenPosition(camera, relative, depth)
   local scale = camera.height / (2 * camera.halfHeight)
   if camera.perspective then
     scale = scale / depth
   end
-  return camera.x + camera.width / 2 + dot(relative, camera.right) * scale,
-    camera.y + camera.height / 2 - dot(relative, camera.up) * scale
+  return camera.x + camera.width / 2 + camera.offsetX + dot(relative, camera.right) * scale,
+    camera.y + camera.height / 2 + camera.offsetY - dot(relative, camera.up) * scale
 end
 
 function Camera:project(position)
@@ -383,8 +389,8 @@ end
 function Camera:screenRay(x, y)
   assert(finite(x) and finite(y), "expected finite screen coordinates")
   local scale = 2 * self.halfHeight / self.height
-  local dx = (x - self.x - self.width / 2) * scale
-  local dy = (self.y + self.height / 2 - y) * scale
+  local dx = (x - self.x - self.width / 2 - self.offsetX) * scale
+  local dy = (self.y + self.height / 2 + self.offsetY - y) * scale
   if self.perspective then
     local direction = unit(offset(offset(self.forward, self.right, dx), self.up, dy))
     return { origin = point(self.eye.x, self.eye.y, self.eye.z), direction = direction }
@@ -1357,7 +1363,7 @@ varying vec4 edgeDistances;
 varying vec2 style;
 varying vec2 spriteLocalUV;
 extern vec3 eye, rightAxis, upAxis, forwardAxis;
-extern vec2 targetSize, pixelScale;
+extern vec2 targetCenter, pixelScale;
 extern float perspective, nearPlane, orthoFar;
 extern bool stackEnabled, paintEnabled;
 extern vec3 paintOrigin, paintRight, paintDown;
@@ -1391,7 +1397,7 @@ vec4 position(mat4 transformProjection, vec4 vertex) {
   float z = dot(delta, forwardAxis);
   float w = mix(1.0, z, perspective);
   vec2 plane = vec2(dot(delta, rightAxis), -dot(delta, upAxis));
-  vec2 pixel = targetSize * (0.5 * w) + plane * pixelScale;
+  vec2 pixel = targetCenter * w + plane * pixelScale;
   vec4 clip = transformProjection * vec4(pixel, 0.0, w);
   clip.z = mix(2.0 * z / orthoFar - 1.0, z - 2.0 * nearPlane, perspective);
   return clip;
@@ -1938,7 +1944,10 @@ local function renderSolid(world, camera, target, items, paint)
   sendPoint(shader, "upAxis", camera.up)
   sendPoint(shader, "forwardAxis", camera.forward)
   shader:send("paintEnabled", false)
-  shader:send("targetSize", { target:getWidth(), target:getHeight() })
+  shader:send("targetCenter", {
+    target:getWidth() * (0.5 + camera.offsetX / camera.width),
+    target:getHeight() * (0.5 + camera.offsetY / camera.height),
+  })
   local verticalScale = target:getHeight() / (2 * camera.halfHeight)
   local horizontalScale = camera.height * target:getWidth() / (2 * camera.halfHeight * camera.width)
   shader:send("pixelScale", { horizontalScale, verticalScale })
@@ -2100,6 +2109,7 @@ local function camera(options)
     halfHeight = halfHeight,
     near = perspective and 0.01 or 0,
   }, Camera)
+  view:setProjectionOffset(0, 0)
   view:setViewport(0, 0, 1, 1)
   view:lookAt(point(0, 0, 0), point(0, 0, 1))
   return view
