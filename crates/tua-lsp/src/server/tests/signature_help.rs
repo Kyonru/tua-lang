@@ -457,7 +457,7 @@ if hit then print(hit.normal.y) end
     let help = &response_with_id(&output, 4)["result"];
     assert_eq!(help["activeParameter"], 1, "{help}");
     let params = help["signatures"][0]["parameters"].as_array().unwrap();
-    assert_eq!(params.len(), 2, "{help}");
+    assert_eq!(params.len(), 3, "{help}");
     assert!(params[0]["documentation"]["value"]
         .as_str()
         .unwrap()

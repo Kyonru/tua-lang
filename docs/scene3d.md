@@ -46,7 +46,9 @@ The limit is 30 world units. A miss returns nil. The handle identifies the crate
 | --- | --- | --- |
 | Pick a surface with the mouse or a world-space ray | `world:raycast(ray, maxDistance)` | Retained boxes, closed ramps, finite planes and terrain in that world |
 | Find floor height and grade at X/Z | `field:surface(x, z)` | One sampled heightfield. A deck above it needs a world ray to select that layer. |
-| Check clearance for a moving player | `world:sweepCapsule(shape, delta)` | A query world containing upright boxes. The capsule starts at its feet. |
+| Check clearance for a moving player | `world:sweepCapsule(shape, delta)` | Included upright boxes. The capsule starts at its feet. |
+| Check whether a player can stand | `world:overlapCapsule(shape)` | Deepest penetration against an upright box, or nil when clear |
+| Sweep a projectile radius or find objects inside a blast | `world:sweepSphere(center, radius, delta)` or `world:overlapSphere(center, radius)` | Boxes at any rotation |
 | Trace a projectile against moving actors | `targets:castSegment(start, finish)` | Upright cylinders registered by ID in that collider space |
 | Draw a duck, impact sprite or layered prop | `frame:billboard(...)` or `frame:stack(...)` | Visuals submitted for this draw. Add pickable geometry for interactions. |
 
@@ -192,9 +194,13 @@ For planned model imports, animation and character-controller work, see the [3D 
 
 ### Sweeping player cover
 
-Use a world containing upright boxes for `world:sweepCapsule(shape, delta)`. The feet anchor, total height and radius describe an upright capsule. The height must be at least twice the positive radius. Delta is a displacement in world units. Yaw and positive nonuniform box scale are supported.
+Use upright boxes for `world:sweepCapsule(shape, delta)`. The feet anchor, total height and radius describe an upright capsule. The height must be at least twice the positive radius. Delta is a displacement in world units. Yaw and positive nonuniform box scale are supported.
 
-The first blocking contact gives the instance, travel fraction from 0 to 1, outward unit normal and initial penetration depth in world units. An embedded start returns fraction zero. A zero displacement tests overlap. Tangent and separating motion at a touching surface can continue. A clear sweep returns nil. The arena uses the result to keep tangential velocity while sliding along a crate. Keep ramps and terrain in the surface-query world until those shapes support capsule sweeping.
+The first blocking contact gives the instance, travel fraction from 0 to 1, outward unit normal and initial penetration depth in world units. An embedded start returns fraction zero. A zero displacement tests overlap. Tangent and separating motion at a touching surface can continue. A clear sweep returns nil. The arena uses the result to keep tangential velocity while sliding along a crate. All included shapes must support capsule sweeping.
+
+Use `world:overlapCapsule(shape, filter?)` for standing clearance. It returns the deepest initial penetration or nil. For a round volume use `world:sweepSphere(center, radius, delta, filter?)` against boxes at any rotation. A sphere uses its world-space center and a positive radius. Sweeps return the earliest blocking contact. `world:overlapSphere(center, radius, filter?)` returns an array of all penetrating contacts in placement order, one per instance. A sphere just touching a box has zero penetration and is absent from the array.
+
+All four volume queries and raycasting accept an optional final filter. For example, `world:sweepCapsule(player, delta, { ignore = deck })` skips the deck during a ramp crossing while still stopping at crates. Use `world:raycast(ray, distance, { ignore = picked })` to pick the next surface behind an object. The handle must be live and belong to the queried world. The filter applies only to that call.
 
 ### Finite planes
 

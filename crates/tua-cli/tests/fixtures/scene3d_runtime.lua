@@ -303,6 +303,50 @@ assert(sweep(0.625, 0, 0, -1, 0, 0).fraction == 0)
 assert(sweep(0, 0, 0, 0, 0, 0).penetration == 0.625)
 assert(not sweep(0, 2, 0, 0, 0, 0))
 
+local path = { feet = { x = -8, y = 0, z = 0 }, radius = 0.5, height = 2 }
+local across = { x = 16, y = 0, z = 0 }
+local sight = { origin = { x = -8, y = 1, z = 0 }, direction = across }
+local backdrop =
+  blockers:addPlane({ center = { x = -4, y = 1, z = 0 }, width = 4, depth = 4, roll = math.pi / 2 })
+local filter = { ignore = backdrop }
+assert(blockers:raycast(sight, 16).instance == backdrop)
+assert(blockers:raycast(sight, 16, filter).instance == blocker)
+assert(blockers:sweepCapsule(path, across, filter).instance == blocker)
+assert(not pcall(blockers.sweepCapsule, blockers, path, across))
+local otherWorld = scene.world()
+assert(not pcall(otherWorld.raycast, otherWorld, sight, 16, filter))
+blockers:remove(backdrop)
+assert(not pcall(blockers.sweepCapsule, blockers, path, across, filter))
+assert(not blockers:sweepCapsule(path, across, { ignore = blocker }))
+
+local center = { x = 0, y = 1, z = 0 }
+local ballHit = blockers:sweepSphere({ x = -8, y = 1, z = 0 }, 0.5, across)
+assert(ballHit.instance == blocker and ballHit.fraction == (8 - 0.625) / 16)
+assert(ballHit.normal.x == -1)
+assert(#blockers:overlapSphere({ x = 0.625, y = 1, z = 0 }, 0.5) == 0)
+assert(not blockers:overlapCapsule(path))
+assert(
+  blockers:overlapCapsule({ feet = { x = 0, y = 0, z = 0 }, height = 2, radius = 0.5 }).instance
+    == blocker
+)
+local tilted =
+  blockers:addBox({ center = center, size = { x = 1, y = 1, z = 1 }, roll = math.pi / 4 })
+local contacts = blockers:overlapSphere(center, 0.5)
+assert(#contacts == 2 and contacts[1].instance == blocker and contacts[2].instance == tilted)
+assert(contacts[2].penetration == 1)
+local diagonal = math.sqrt(0.5)
+local rotatedHit = blockers:sweepSphere({ x = 2 * diagonal, y = 1 + 2 * diagonal, z = 0 }, 0.25, {
+  x = -2 * diagonal,
+  y = -2 * diagonal,
+  z = 0,
+}, { ignore = blocker })
+assert(rotatedHit.instance == tilted and math.abs(rotatedHit.fraction - 0.625) < 1e-10)
+assert(math.abs(rotatedHit.normal.x - diagonal) < 1e-10)
+assert(math.abs(rotatedHit.normal.y - diagonal) < 1e-10)
+local onlyTilted = blockers:overlapSphere(center, 0.5, { ignore = blocker })
+assert(#onlyTilted == 1 and onlyTilted[1].instance == tilted)
+assert(not pcall(blockers.sweepSphere, blockers, center, -1, across))
+
 local planes = scene.world()
 local panel = planes:addPlane({
   center = { x = 0, y = 1, z = 5 },

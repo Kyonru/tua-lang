@@ -149,15 +149,21 @@
 ---@field normal ScenePoint outward unit normal
 ---@field penetration number minimum separation distance for an embedded start
 
+---@class SceneQueryFilter Optional exclusions for a spatial query.
+---@field ignore? SceneInstance live instance in this world to skip
+
 ---@class SceneWorld
 ---@field remove fun(self: SceneWorld, instance: SceneInstance)
 ---@field release fun(self: SceneWorld)
----@field sweepCapsule fun(self: SceneWorld, shape: SceneCapsule, delta: ScenePoint): SceneCapsuleContact?
+---@field overlapCapsule fun(self: SceneWorld, shape: SceneCapsule, filter?: SceneQueryFilter): SceneCapsuleContact?
+---@field sweepSphere fun(self: SceneWorld, center: ScenePoint, radius: number, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleContact?
+---@field overlapSphere fun(self: SceneWorld, center: ScenePoint, radius: number, filter?: SceneQueryFilter): SceneCapsuleContact[]
+---@field sweepCapsule fun(self: SceneWorld, shape: SceneCapsule, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleContact?
 ---@field addTerrain fun(self: SceneWorld, field: SceneHeightfield, material?: SceneMaterial): SceneInstance
 ---@field addBox fun(self: SceneWorld, spec: SceneSolidPlacement): ScenePrimitiveInstance
 ---@field addPlane fun(self: SceneWorld, spec: ScenePlanePlacement): ScenePrimitiveInstance
 ---@field addRamp fun(self: SceneWorld, spec: SceneSolidPlacement): ScenePrimitiveInstance
----@field raycast fun(self: SceneWorld, ray: SceneRay, maxDistance: SceneRayDistance): SceneHit?
+---@field raycast fun(self: SceneWorld, ray: SceneRay, maxDistance: SceneRayDistance, filter?: SceneQueryFilter): SceneHit?
 ---@field draw fun(self: SceneWorld, camera: SceneCamera, mode?: "wireframe"|"solid", submit?: fun(frame: SceneFrame))
 
 local painter = require("tuascene3d_paint")
@@ -531,15 +537,30 @@ function Primitive:setTransform(pose)
   world.meshCount = nil
 end
 
-function World:remove(handle)
-  assert(self.solids, "Scene3D world was released")
+local function checkHandle(world, handle)
   assert(
     type(handle) == "table"
-      and handle.world == self
-      and self.solids[handle.index]
-      and self.solids[handle.index].handle == handle,
+      and handle.world == world
+      and world.solids[handle.index]
+      and world.solids[handle.index].handle == handle,
     "expected a live instance from this world"
   )
+  return handle
+end
+
+local function ignoredInstance(world, filter)
+  if filter == nil then
+    return nil
+  end
+  assert(isRecord(filter), "expected a Scene3D query filter")
+  if filter.ignore ~= nil then
+    return checkHandle(world, filter.ignore)
+  end
+end
+
+function World:remove(handle)
+  assert(self.solids, "Scene3D world was released")
+  checkHandle(self, handle)
   local index = handle.index
   table.remove(self.solids, index)
   for i = index, #self.solids do
@@ -577,46 +598,85 @@ function World:addTerrain(field, material)
   return insert(self, item, item.handle)
 end
 
--- Box-only movement spaces support yaw and nonuniform box scale.
-function World:sweepCapsule(shape, delta)
-  assert(self.solids, "Scene3D world was released")
+local stationary = { x = 0, y = 0, z = 0 }
+
+local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
+  assert(world.solids, "Scene3D world was released")
+  checkPoint(delta)
+  local ignored = ignoredInstance(world, filter)
+  local best
+  for _, box in ipairs(world.solids) do
+    if box.handle ~= ignored then
+      local basis = box.basis
+      assert(
+        not box.field
+          and not box.plane
+          and not box.slopeNormal
+          and (sphere or not basis or (basis.y.x == 0 and basis.y.y == 1 and basis.y.z == 0)),
+        sphere and "sphere queries require box geometry" or "capsule queries require upright boxes"
+      )
+      local o, d = origin, delta
+      if basis then
+        o = offset(box.center, unrotate(basis, offset(origin, box.center, -1)), 1)
+        d = unrotate(basis, delta)
+      end
+      if sphere then
+        o = point(o.x, o.y - r, o.z)
+      end
+      local t, normal, penetration = sweepBox(box, o, d, r, h)
+      if
+        t
+        and (
+          contacts
+          or not best
+          or t < best.fraction
+          or (t == best.fraction and penetration > best.penetration)
+        )
+      then
+        local hit = {
+          instance = box.handle,
+          fraction = t,
+          normal = basis and rotate(basis, normal) or normal,
+          penetration = penetration,
+        }
+        if contacts then
+          contacts[#contacts + 1] = hit
+        else
+          best = hit
+        end
+      end
+    end
+  end
+  return contacts or best
+end
+
+function World:sweepCapsule(shape, delta, filter)
   assert(isRecord(shape), "expected an upright capsule")
   local feet = checkPoint(shape.feet)
-  checkPoint(delta)
   local r, h = shape.radius, shape.height
   assert(
     finite(r) and r > 0 and finite(h) and h >= 2 * r,
     "capsule height must span its positive diameter"
   )
-  local best
-  for _, box in ipairs(self.solids) do
-    local basis = box.basis
-    assert(
-      not box.field
-        and not box.plane
-        and not box.slopeNormal
-        and (not basis or (basis.y.x == 0 and basis.y.y == 1 and basis.y.z == 0)),
-      "sweepCapsule currently requires a world containing only upright boxes"
-    )
-    local o, d = feet, delta
-    if basis then
-      o = offset(box.center, unrotate(basis, offset(feet, box.center, -1)), 1)
-      d = unrotate(basis, delta)
-    end
-    local t, normal, penetration = sweepBox(box, o, d, r, h)
-    if
-      t
-      and (not best or t < best.fraction or (t == best.fraction and penetration > best.penetration))
-    then
-      best = {
-        instance = box.handle,
-        fraction = t,
-        normal = basis and rotate(basis, normal) or normal,
-        penetration = penetration,
-      }
-    end
-  end
-  return best
+  return queryVolume(self, feet, delta, r, h, filter, false)
+end
+
+function World:overlapCapsule(shape, filter)
+  return self:sweepCapsule(shape, stationary, filter)
+end
+
+local function querySphere(world, center, radius, delta, filter, contacts)
+  checkPoint(center)
+  assert(finite(radius) and radius > 0, "sphere radius must be finite and positive")
+  return queryVolume(world, center, delta, radius, radius * 2, filter, true, contacts)
+end
+
+function World:sweepSphere(center, radius, delta, filter)
+  return querySphere(self, center, radius, delta, filter)
+end
+
+function World:overlapSphere(center, radius, filter)
+  return querySphere(self, center, radius, stationary, filter, {})
 end
 
 local function hitBox(box, origin, direction, limit)
@@ -679,7 +739,7 @@ local function hitBox(box, origin, direction, limit)
   return 0, normal, true
 end
 
-function World:raycast(ray, maxDistance)
+function World:raycast(ray, maxDistance, filter)
   assert(self.solids, "Scene3D world was released")
   assert(isRecord(ray), "raycast expects a ray with origin and direction")
   assert(
@@ -691,34 +751,37 @@ function World:raycast(ray, maxDistance)
     checkPoint(ray.direction, "raycast.direction needs finite x, y, z"),
     "raycast.direction must be nonzero"
   )
+  local ignored = ignoredInstance(self, filter)
   local best
   for _, box in ipairs(self.solids) do
-    local o, d = origin, direction
-    if box.basis then
-      o = offset(box.center, unrotate(box.basis, offset(origin, box.center, -1)), 1)
-      d = unrotate(box.basis, direction)
-    end
-    local limit = best and best.distance or maxDistance
-    local distance, normal, inside
-    if box.field then
-      distance, normal, inside = terrain.hit(box.field, o, d, limit)
-    else
-      distance, normal, inside = hitBox(box, o, d, limit)
-      if distance and box.plane then
-        normal, inside = point(0, d.y > 0 and -1 or 1, 0), false
-      end
-    end
-    if distance and (not best or distance < best.distance) then
+    if box.handle ~= ignored then
+      local o, d = origin, direction
       if box.basis then
-        normal = rotate(box.basis, normal)
+        o = offset(box.center, unrotate(box.basis, offset(origin, box.center, -1)), 1)
+        d = unrotate(box.basis, direction)
       end
-      best = {
-        instance = box.handle,
-        distance = distance,
-        normal = normal,
-        inside = inside,
-        point = offset(origin, direction, distance),
-      }
+      local limit = best and best.distance or maxDistance
+      local distance, normal, inside
+      if box.field then
+        distance, normal, inside = terrain.hit(box.field, o, d, limit)
+      else
+        distance, normal, inside = hitBox(box, o, d, limit)
+        if distance and box.plane then
+          normal, inside = point(0, d.y > 0 and -1 or 1, 0), false
+        end
+      end
+      if distance and (not best or distance < best.distance) then
+        if box.basis then
+          normal = rotate(box.basis, normal)
+        end
+        best = {
+          instance = box.handle,
+          distance = distance,
+          normal = normal,
+          inside = inside,
+          point = offset(origin, direction, distance),
+        }
+      end
     end
   end
   return best
