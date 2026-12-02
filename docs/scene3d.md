@@ -18,6 +18,25 @@ In typed source, start with `local world = Scene3D.world()`. In Lua use `require
 - **Pick a surface.** Pass `camera:screenRay(x, y)` and a maximum world distance to `world:raycast`. Perspective rays start at the eye and diverge. Orthographic rays are parallel. A hit gives the instance handle, point, distance, normal, and an inside flag. A miss returns nil. Rays starting strictly inside hit at zero distance with a zero normal. Starting on a face returns distance zero and its outward normal for inward, outward and tangent rays. At an edge or corner the first touching axis in X, Y, Z order supplies the normal. Equal-distance hits select the first box added.
 - **Draw the preview.** Call `world:draw(camera)` in `love.draw`. The default draws wireframe edges in the current color. Pass `"solid"` as the second argument for opaque depth-tested faces. Set the optional box `color` to three RGB values between zero and one. The solid pass uses its own depth buffer and composites its viewport onto the current window or canvas. Both modes restore the caller’s graphics state. Picking uses solid box geometry, including face interiors.
 
+### Provide depth from a custom renderer
+
+Create one `Scene3D.depthPass()` per independent view. Call `pass:render(drawDepth)` once before drawing sprites, and bind the returned canvas to the sprite shader. The callback receives the active target’s logical width and height. Write scene depth in the red channel using the same units as sprite depth. The pass supplies a reusable, nearest-filtered float canvas, follows target size and DPI, clears uncovered pixels to far depth, and restores graphics state after drawing. It returns nil without calling the callback on hardware without renderable R32F. The standard Scene3D solid pass already handles depth internally.
+
+### Test projectile travel against moving actors
+
+Create a collision space once. Register an upright cylinder by a positive integer ID and its bottom center in world units. Call `setCylinder` with the same ID after movement or a size change. The space copies the coordinates. Call `remove(id)` when the actor despawns.
+
+```tua
+local targets = Scene3D.colliders()
+targets:setCylinder(42, { x = 2, y = 0, z = 8 }, 0.5, 2)
+local hit = targets:castSegment({ x = 2, y = 1, z = 0 }, { x = 2, y = 1, z = 10 })
+if hit then
+  print(hit.id, hit.fraction, hit.point.z)
+end
+```
+
+The nearest hit includes both endpoints. Starting inside or on a cylinder returns fraction zero, including for a stationary point. Ties select the smallest ID. A miss returns nil. The space indexes registered cylinders in X/Z and tests their sides and caps in 3D. For separately owned terrain or cover, clip the segment at the obstruction and decide which hit wins an exact tie. Damage, piercing and impact effects stay in game code.
+
 ### Place and style a ramp
 
 The ramp rises along local +X. Its base spans the full X/Z footprint, and its high end is vertical. Both boxes and ramps use the center of their bounds as the pivot. Tua multiplies each size dimension by its positive local scale, applies `roll` (Z), `pitch` (X), and `yaw` (Y) in that order in radians, then places the pivot at `center`. Positive yaw turns local +X toward world −Z. Picking returns world-space normals after scaling and rotation.

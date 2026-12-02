@@ -989,9 +989,242 @@ local function camera(options)
   return view
 end
 
+---@class SceneDepthPass
+---@field render fun(self: SceneDepthPass, drawDepth: fun(width: number, height: number)): Canvas?
+
+local DepthPass = {}
+DepthPass.__index = DepthPass
+
+local function renderDepth(pass, drawDepth, width, height)
+  local g = love.graphics
+  g.setCanvas(pass.canvas)
+  g.origin()
+  g.setScissor()
+  g.setStencilTest()
+  g.setDepthMode()
+  g.setColorMask(true, true, true, true)
+  g.setWireframe(false)
+  g.setMeshCullMode("none")
+  g.setShader()
+  g.setBlendMode("replace")
+  g.setColor(1, 1, 1, 1)
+  g.clear(3.4028234e38, 0, 0, 1)
+  drawDepth(width, height)
+end
+
+function DepthPass:render(drawDepth)
+  assert(type(drawDepth) == "function", "expected a room depth drawing callback")
+  assert(not self.drawing, "depth pass is already drawing")
+  local g = love.graphics
+  if self.supported == nil then
+    self.supported = g.getCanvasFormats().r32f == true
+  end
+  if not self.supported then
+    return nil
+  end
+  local target = g.getCanvas()
+  local w, h = g.getDimensions()
+  local dpi = g.getDPIScale()
+  if target then
+    w, h = target:getDimensions()
+    dpi = target:getDPIScale()
+  end
+  if self.width ~= w or self.height ~= h or self.dpi ~= dpi then
+    local canvas = g.newCanvas(w, h, { format = "r32f", dpiscale = dpi })
+    canvas:setFilter("nearest", "nearest")
+    self.canvas = canvas
+    self.width, self.height, self.dpi = w, h, dpi
+  end
+  g.push("all")
+  self.drawing = true
+  local ok, message = pcall(renderDepth, self, drawDepth, w, h)
+  self.drawing = false
+  g.pop()
+  if not ok then
+    error(message, 0)
+  end
+  return self.canvas
+end
+
+---@return SceneDepthPass
+local function depthPass()
+  return setmetatable({}, DepthPass)
+end
+
+---@class SceneSegmentHit
+---@field id number caller's collider ID
+---@field fraction number first contact on the closed segment, from zero to one
+---@field point ScenePoint world-space contact
+
+---@class SceneColliders
+---@field setCylinder fun(self: SceneColliders, id: number, base: ScenePoint, radius: number, height: number)
+---@field remove fun(self: SceneColliders, id: number)
+---@field castSegment fun(self: SceneColliders, start: ScenePoint, finish: ScenePoint): SceneSegmentHit?
+
+local Colliders = {}
+Colliders.__index = Colliders
+local cellSize = 2
+
+local function unlink(space, body)
+  local column = space.cells[body.cx]
+  local cell = column[body.cz]
+  cell[body.id] = nil
+  if not next(cell) then
+    column[body.cz] = nil
+    if not next(column) then
+      space.cells[body.cx] = nil
+    end
+  end
+end
+
+function Colliders:setCylinder(id, base, radius, height)
+  assert(finite(id) and id > 0 and id == math.floor(id), "expected a positive integer collider ID")
+  checkPoint(base)
+  assert(
+    finite(radius) and radius > 0 and finite(height) and height > 0,
+    "expected positive collider dimensions"
+  )
+  local cx, cz = math.floor(base.x / cellSize), math.floor(base.z / cellSize)
+  local body = self.bodies[id]
+  if not body then
+    body = { id = id }
+    self.bodies[id] = body
+    self.count = self.count + 1
+  end
+  if body.cx ~= cx or body.cz ~= cz then
+    if body.cx then
+      unlink(self, body)
+    end
+    local column = self.cells[cx] or {}
+    self.cells[cx] = column
+    local cell = column[cz] or {}
+    column[cz] = cell
+    cell[id] = body
+    body.cx, body.cz = cx, cz
+  end
+  body.x, body.y, body.z = base.x, base.y, base.z
+  if body.radius == self.maxRadius and radius < body.radius then
+    self.radiusDirty = true
+  end
+  body.radius, body.top = radius, base.y + height
+  self.maxRadius = math.max(self.maxRadius, radius)
+end
+
+function Colliders:remove(id)
+  local body = self.bodies[id]
+  if body then
+    unlink(self, body)
+    self.bodies[id] = nil
+    self.count = self.count - 1
+    if body.radius == self.maxRadius then
+      self.radiusDirty = true
+    end
+  end
+end
+
+local function cylinderFraction(body, start, dx, dy, dz, limit)
+  local enter, leave = 0, limit
+  if dy == 0 then
+    if start.y < body.y or start.y > body.top then
+      return nil
+    end
+  else
+    local low, high = (body.y - start.y) / dy, (body.top - start.y) / dy
+    enter = math.max(enter, math.min(low, high))
+    leave = math.min(leave, math.max(low, high))
+    if enter > leave then
+      return nil
+    end
+  end
+  local x, z = start.x - body.x, start.z - body.z
+  local a = dx * dx + dz * dz
+  local r2 = body.radius * body.radius
+  if a == 0 then
+    if x * x + z * z <= r2 then
+      return enter
+    end
+    return nil
+  end
+  local cross = x * dz - z * dx
+  local disc = a * r2 - cross * cross
+  if disc < 0 then
+    return nil
+  end
+  local mid = -(x * dx + z * dz)
+  local root = math.sqrt(disc)
+  enter = math.max(enter, (mid - root) / a)
+  leave = math.min(leave, (mid + root) / a)
+  if enter <= leave then
+    return enter
+  end
+end
+
+function Colliders:castSegment(start, finish)
+  checkPoint(start)
+  checkPoint(finish)
+  local dx, dy, dz = finish.x - start.x, finish.y - start.y, finish.z - start.z
+  local fraction, id = 1, nil
+  local function visit(bodies)
+    for key, body in pairs(bodies) do
+      local t = cylinderFraction(body, start, dx, dy, dz, fraction)
+      if t and (not id or t < fraction or key < id) then
+        fraction, id = t, key
+      end
+    end
+  end
+  if self.radiusDirty then
+    self.maxRadius = 0
+    for _, body in pairs(self.bodies) do
+      self.maxRadius = math.max(self.maxRadius, body.radius)
+    end
+    self.radiusDirty = false
+  end
+  local r = self.maxRadius
+  local x0 = math.floor((math.min(start.x, finish.x) - r) / cellSize)
+  local x1 = math.floor((math.max(start.x, finish.x) + r) / cellSize)
+  local z0 = math.floor((math.min(start.z, finish.z) - r) / cellSize)
+  local z1 = math.floor((math.max(start.z, finish.z) + r) / cellSize)
+  -- Long sweeps and very large coordinates are cheaper and safer to scan directly.
+  if
+    (x1 - x0 + 1) * (z1 - z0 + 1) > self.count
+    or math.max(math.abs(x0), math.abs(x1), math.abs(z0), math.abs(z1)) >= 2 ^ 52
+  then
+    visit(self.bodies)
+  else
+    for x = x0, x1 do
+      local column = self.cells[x]
+      if column then
+        for z = z0, z1 do
+          if column[z] then
+            visit(column[z])
+          end
+        end
+      end
+    end
+  end
+  if id then
+    return {
+      id = id,
+      fraction = fraction,
+      point = point(start.x + fraction * dx, start.y + fraction * dy, start.z + fraction * dz),
+    }
+  end
+end
+
+---@return SceneColliders
+local function colliders()
+  return setmetatable({ bodies = {}, cells = {}, count = 0, maxRadius = 0 }, Colliders)
+end
+
 ---@return SceneWorld
 local function world()
   return setmetatable({ boxes = {} }, World)
 end
 
-return { world = world, camera = camera, spriteStack = spriteStack }
+return {
+  world = world,
+  camera = camera,
+  spriteStack = spriteStack,
+  depthPass = depthPass,
+  colliders = colliders,
+}

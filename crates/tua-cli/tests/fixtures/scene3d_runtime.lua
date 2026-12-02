@@ -235,3 +235,27 @@ for _, hz in ipairs({ 30, 60, 120 }) do
     assert(not marker.grounded and marker.feet.y < height, "beacon must fall beyond ramp edge")
   end
 end
+
+local bodies = scene.colliders()
+local base = { x = -3, y = -1, z = 1 }
+local function cast(x, y, z, ex, ey, ez)
+  return bodies:castSegment({ x = x, y = y, z = z }, { x = ex, y = ey, z = ez })
+end
+for i = 1, 32 do
+  bodies:setCylinder(i, { x = 10 + i, y = 0, z = 0 }, 1, 1)
+end
+bodies:setCylinder(8, base, 1, 2)
+bodies:setCylinder(2, base, 1, 2)
+base.z = 0
+assert(cast(-3, 2, 1, -3, 1, 1).fraction == 1)
+assert(cast(-3, -2, 1, -3, 0, 1).point.y == -1)
+assert(cast(-3, 0, 1, -3, 0, 1).fraction == 0)
+assert(cast(-4, 0, -1, -4, 0, 3).fraction == 0.5)
+assert(cast(-5, 0, 1, 0, 0, 1).id == 2)
+assert(not cast(-3, 2, 1, -3, 2, 1))
+bodies:remove(2)
+assert(cast(-5, 0, 1, 0, 0, 1).id == 8)
+bodies:setCylinder(8, { x = 7, y = 5, z = 6 }, 3, 2)
+assert(not cast(-5, 0, 1, 0, 0, 1))
+assert(cast(9, 6, 6, 9, 6, 6).id == 8)
+assert(cast(10000, 6, 6, -10000, 6, 6).id == 8)

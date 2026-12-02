@@ -338,8 +338,38 @@ local function verifyBillboardBatches()
   data:release()
 end
 
+local function verifyCustomDepth()
+  local pass = scene.depthPass()
+  if not g.getCanvasFormats().r32f then
+    assert(pass:render(function()
+      error("unavailable depth pass ran")
+    end) == nil)
+    return
+  end
+  local target = g.newCanvas(8, 4, { dpiscale = 2 })
+  g.setCanvas(target)
+  local function fill(w, h)
+    assert(w == 8 and h == 4)
+    g.clear(9, 0, 0, 1)
+  end
+  local map = pass:render(fill)
+  assert(g.getCanvas() == target and map:getDPIScale() == 2)
+  assert(map:newImageData():getPixel(0, 0) == 9)
+  assert(pass:render(fill) == map)
+  assert(not pcall(function()
+    pass:render(function()
+      error("fixture")
+    end)
+  end))
+  assert(g.getCanvas() == target and pass:render(fill) == map)
+  g.setCanvas()
+  local replacement = pass:render(function() end)
+  assert(replacement ~= map and replacement:newImageData():getPixel(0, 0) > 100000)
+end
+
 function love.load()
   local ok, message = pcall(function()
+    verifyCustomDepth()
     verifyBillboardBatches()
     verifyTexturedMaterial(false)
     verifyTexturedMaterial(true)
