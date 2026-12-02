@@ -731,11 +731,10 @@ local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
     if accepts(filter, box) then
       local basis = box.basis
       assert(
-        not box.field
-          and not box.plane
+        not box.plane
           and (sphere or not basis or (basis.y.x == 0 and basis.y.y == 1 and basis.y.z == 0)),
-        sphere and "sphere queries require boxes or ramps"
-          or "capsule queries require upright boxes or ramps"
+        sphere and "sphere queries require boxes, ramps or terrain"
+          or "capsule queries require upright boxes, upright ramps or terrain"
       )
       local o, d = origin, delta
       if basis then
@@ -745,7 +744,7 @@ local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
       if sphere then
         o = point(o.x, o.y - r, o.z)
       end
-      local sweep = box.slopeNormal and sweepRamp or sweepBox
+      local sweep = box.field and terrain.sweep or box.slopeNormal and sweepRamp or sweepBox
       local t, normal, penetration = sweep(box, o, d, r, h)
       if
         t

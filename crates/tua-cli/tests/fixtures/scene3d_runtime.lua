@@ -472,6 +472,55 @@ do
   assert(not pcall(space.sweepCapsule, space, capsule, down))
 end
 
+do
+  local function near(a, b)
+    assert(math.abs(a - b) < 1e-8, tostring(a) .. " differs from " .. tostring(b))
+  end
+  local world = scene.world()
+  local level = scene.heightfield(grid, { 0, 0, 0, 0 })
+  local floor = world:addTerrain(level, nil, { layer = "terrain" })
+  local down = { x = 0, y = -100, z = 0 }
+  local radius = 0.5
+  local top = world:sweepSphere({ x = 2, y = 10, z = 1 }, radius, down)
+  assert(top.instance == floor and top.normal.y == 1)
+  near(top.fraction, 0.095)
+  local body = { feet = { x = 2, y = 9.5, z = 1 }, radius = radius, height = 3 }
+  near(world:sweepCapsule(body, down).fraction, top.fraction)
+  body.feet.y = 0
+  assert(not world:overlapCapsule(body))
+  assert(not world:sweepCapsule(body, { x = 1, y = 0, z = 0 }))
+  assert(not world:sweepSphere({ x = -0.5, y = 10, z = 1 }, radius, down))
+  local edge = world:sweepSphere({ x = -0.3, y = 10, z = 1 }, radius, down)
+  near(edge.fraction, 0.096)
+  near(edge.normal.x, -0.6)
+  near(edge.normal.y, 0.8)
+  local side = world:sweepSphere({ x = -2, y = -100, z = 1 }, radius, { x = 5, y = 0, z = 0 })
+  near(side.fraction, 0.3)
+  near(side.normal.x, -1)
+  local embedded = world:overlapSphere({ x = 0.1, y = -5, z = 1 }, radius)[1]
+  near(embedded.penetration, 0.6)
+  near(embedded.normal.x, -1)
+  assert(not world:sweepCapsule(body, down, { ignore = floor }))
+  world:remove(floor)
+  world:addTerrain(field)
+  local length = math.sqrt(6)
+  local slope = world:sweepSphere({ x = 3, y = 8, z = 1.5 }, 0.1, down)
+  near(slope.fraction, (8 - 2 - 0.1 * length) / 100)
+  near(slope.normal.x, -1 / length)
+  near(slope.normal.y, 1 / length)
+  near(slope.normal.z, -2 / length)
+  local valley = scene.world()
+  local valleyGrid =
+    { originX = -2, originZ = -2, cellsX = 2, cellsZ = 1, spacingX = 2, spacingZ = 4 }
+  valley:addTerrain(scene.heightfield(valleyGrid, { 2, 0, 2, 2, 0, 2 }))
+  local stuck = { x = 0, y = 0.1, z = 0 }
+  local escape = valley:overlapSphere(stuck, radius)[1]
+  near(escape.normal.y, 1)
+  near(escape.penetration, radius * math.sqrt(2) - stuck.y)
+  stuck.y = stuck.y + escape.penetration
+  assert(#valley:overlapSphere(stuck, radius) == 0)
+end
+
 local planes = scene.world()
 local panel = planes:addPlane({
   center = { x = 0, y = 1, z = 5 },

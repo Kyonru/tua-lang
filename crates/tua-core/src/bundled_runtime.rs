@@ -301,6 +301,13 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: false,
     },
     BundledRuntime {
+        module: "tuascene3d_terrain_sweep",
+        file_name: "tuascene3d_terrain_sweep.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_terrain_sweep.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
         module: "tuascene3d_ramp_sweep",
         file_name: "tuascene3d_ramp_sweep.lua",
         source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_ramp_sweep.lua"),
@@ -318,7 +325,7 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         module: "tuascene3d_heightfield",
         file_name: "tuascene3d_heightfield.lua",
         source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_heightfield.lua"),
-        dependencies: &[],
+        dependencies: &["tuascene3d_terrain_sweep"],
         explicit_import: false,
     },
     BundledRuntime {

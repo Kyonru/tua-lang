@@ -263,4 +263,9 @@ local function hit(field, origin, direction, limit)
   return t, { x = -gx / length, y = 1 / length, z = -gz / length }, false
 end
 
-return { create = create, geometry = geometry, hit = hit }
+local sweepTerrain = require("tuascene3d_terrain_sweep")
+local function sweep(item, feet, delta, radius)
+  return sweepTerrain(fields[item.field], item, feet, delta, radius)
+end
+
+return { create = create, geometry = geometry, hit = hit, sweep = sweep }
