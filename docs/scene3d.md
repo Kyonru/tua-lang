@@ -114,3 +114,9 @@ frame:stack(battery, { position = feet, yaw = math.rad(90) }, {
 Use equal-sized cells with no gutters. The first cell is the bottom slice. Cells proceed left to right, then down the next row. Unused trailing cells are allowed. Position is the center of the bottom slice, and the last slice sits at the specified height. A one-slice asset stays at its base. At zero yaw the top of the artwork points along +Z. The stack shares the box and billboard depth buffer. Add a box separately if the stack needs to participate in ray queries.
 
 This first preview supports static, axis-aligned boxes. Character movement, placement validation and textured model rendering are later milestones in the [3D plan](plans/3d-support.md).
+
+### Sweeping player cover
+
+Use a world containing upright boxes for `world:sweepCapsule(shape, delta)`. The feet anchor, total height and radius describe an upright capsule. The height must be at least twice the positive radius. Delta is a displacement in world units. Yaw and positive nonuniform box scale are supported.
+
+The first blocking contact gives the instance, travel fraction from 0 to 1, outward unit normal and initial penetration depth in world units. An embedded start returns fraction zero. A zero displacement tests overlap. Tangent and separating motion at a touching surface can continue. A clear sweep returns nil. The arena uses the result to keep tangential velocity while sliding along a crate. Keep ramps and terrain in the surface-query world until those shapes support capsule sweeping.

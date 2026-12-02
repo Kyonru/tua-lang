@@ -96,13 +96,26 @@
 ---@field footprintRange fun(self: SceneHeightfield, x0: number, z0: number, x1: number, z1: number): number?, number?
 ---@field rayDepth fun(self: SceneHeightfield, x: number, y: number, z: number, dx: number, dy: number, dz: number): number
 
+---@class SceneCapsule
+---@field feet ScenePoint bottom of the upright capsule in world units
+---@field radius number
+---@field height number full height including both rounded ends
+
+---@class SceneCapsuleContact
+---@field instance SceneInstance
+---@field fraction number time of first blocking contact in [0,1]
+---@field normal ScenePoint outward unit normal
+---@field penetration number minimum separation distance for an embedded start
+
 ---@class SceneWorld
+---@field sweepCapsule fun(self: SceneWorld, shape: SceneCapsule, delta: ScenePoint): SceneCapsuleContact?
 ---@field addTerrain fun(self: SceneWorld, field: SceneHeightfield, material?: SceneMaterial): SceneInstance
 ---@field addBox fun(self: SceneWorld, spec: SceneSolidPlacement): SceneInstance
 ---@field addRamp fun(self: SceneWorld, spec: SceneSolidPlacement): SceneInstance
 ---@field raycast fun(self: SceneWorld, ray: SceneRay, maxDistance: SceneRayDistance): SceneHit?
 ---@field draw fun(self: SceneWorld, camera: SceneCamera, mode?: "wireframe"|"solid", submit?: fun(frame: SceneFrame))
 
+local sweepBox = require("tuascene3d_capsule")
 local terrain = require("tuascene3d_heightfield")
 
 ---@param grid SceneHeightGrid
@@ -356,6 +369,47 @@ function World:addTerrain(field, material)
   item.corners, item.faces, item.edges, item.bounds = terrain.geometry(field)
   self.solids[#self.solids + 1] = item
   return item.handle
+end
+
+-- Box-only movement spaces support yaw and nonuniform box scale.
+function World:sweepCapsule(shape, delta)
+  assert(isRecord(shape), "expected an upright capsule")
+  local feet = checkPoint(shape.feet)
+  checkPoint(delta)
+  local r, h = shape.radius, shape.height
+  assert(
+    finite(r) and r > 0 and finite(h) and h >= 2 * r,
+    "capsule height must span its positive diameter"
+  )
+  local best
+  for _, box in ipairs(self.solids) do
+    local basis = box.basis
+    assert(
+      not box.field
+        and not box.plane
+        and not box.slopeNormal
+        and (not basis or (basis.y.x == 0 and basis.y.y == 1 and basis.y.z == 0)),
+      "sweepCapsule currently requires a world containing only upright boxes"
+    )
+    local o, d = feet, delta
+    if basis then
+      o = offset(box.center, unrotate(basis, offset(feet, box.center, -1)), 1)
+      d = unrotate(basis, delta)
+    end
+    local t, normal, penetration = sweepBox(box, o, d, r, h)
+    if
+      t
+      and (not best or t < best.fraction or (t == best.fraction and penetration > best.penetration))
+    then
+      best = {
+        instance = box.handle,
+        fraction = t,
+        normal = basis and rotate(basis, normal) or normal,
+        penetration = penetration,
+      }
+    end
+  end
+  return best
 end
 
 local function hitBox(box, origin, direction, limit)

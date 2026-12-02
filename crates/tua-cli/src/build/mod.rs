@@ -541,6 +541,7 @@ fn build_project_files(
 
     if !workspace.config().scene3d.enabled {
         required_bundled_runtimes.remove("tuascene3d_heightfield");
+        required_bundled_runtimes.remove("tuascene3d_capsule");
     }
 
     let existing_runtimes = write_required_bundled_runtimes(

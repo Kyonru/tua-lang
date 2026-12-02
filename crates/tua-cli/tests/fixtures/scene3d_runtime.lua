@@ -278,3 +278,27 @@ assert(terrainHit(-2, -1, 1, 1, 0, 0, 2).normal.x == -1)
 assert(not pcall(scene.heightfield, grid, { 1, 2, 3 }))
 assert(not pcall(scene.heightfield, grid, { 1, 2, 3, 0 / 0 }))
 assert(not pcall(field.corners, field, 1, 0))
+
+local blockers = scene.world()
+local blocker = blockers:addBox({
+  center = { x = 0, y = 1, z = 0 },
+  size = { x = 4, y = 2, z = 0.25 },
+  yaw = math.pi / 2,
+})
+local function sweep(x, y, z, dx, dy, dz)
+  return blockers:sweepCapsule({
+    feet = { x = x, y = y, z = z },
+    radius = 0.5,
+    height = 2,
+  }, { x = dx, y = dy, z = dz })
+end
+for _, sign in ipairs({ -1, 1 }) do
+  local contact = assert(sweep(8 * sign, 0, 0, -16 * sign, 0, 0))
+  assert(contact.instance == blocker and contact.normal.x == sign)
+  assert(contact.fraction == (8 - 0.625) / 16 and contact.penetration == 0)
+end
+assert(not sweep(0.625, 0, 0, 0, 0, 1))
+assert(not sweep(0.625, 0, 0, 1, 0, 0))
+assert(sweep(0.625, 0, 0, -1, 0, 0).fraction == 0)
+assert(sweep(0, 0, 0, 0, 0, 0).penetration == 0.625)
+assert(not sweep(0, 2, 0, 0, 0, 0))
