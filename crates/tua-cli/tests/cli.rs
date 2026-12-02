@@ -499,6 +499,10 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
     fs::write(&main, "print(42)\n").unwrap();
     assert!(build().status.success());
     assert!(!temp.path().join("build/tuascene3d.lua").exists());
+    assert!(!temp
+        .path()
+        .join("build/tuascene3d_heightfield.lua")
+        .exists());
 
     support::copy_dir_all(
         &support::example_root("scene3d").join("src"),
@@ -509,6 +513,10 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
     assert!(!disabled.status.success());
     assert!(String::from_utf8_lossy(&disabled.stderr).contains("[scene3d]"));
     assert!(!temp.path().join("build/tuascene3d.lua").exists());
+    assert!(!temp
+        .path()
+        .join("build/tuascene3d_heightfield.lua")
+        .exists());
 
     let enabled = format!("{DEFAULT_CONFIG_TEXT}\n[scene3d]\nenabled = true\n");
     fs::write(temp.path().join(CONFIG_FILE), enabled).unwrap();
@@ -550,6 +558,10 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
     fs::write(&main, "print(42)\n").unwrap();
     assert!(build().status.success());
     assert!(!temp.path().join("build/tuascene3d.lua").exists());
+    assert!(!temp
+        .path()
+        .join("build/tuascene3d_heightfield.lua")
+        .exists());
 
     fs::write(&main, "local w = Scene3D.world()\nw:addBox(42)\n").unwrap();
     let invalid = build();

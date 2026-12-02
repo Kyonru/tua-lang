@@ -37,6 +37,22 @@ end
 
 The nearest hit includes both endpoints. Starting inside or on a cylinder returns fraction zero, including for a stationary point. Ties select the smallest ID. A miss returns nil. The space indexes registered cylinders in X/Z and tests their sides and caps in 3D. For separately owned terrain or cover, clip the segment at the obstruction and decide which hit wins an exact tie. Damage, piercing and impact effects stay in game code.
 
+### Place sampled terrain
+
+```tua
+local field = Scene3D.heightfield({
+  originX = -2, originZ = -1,
+  cellsX = 1, cellsZ = 1,
+  spacingX = 4, spacingZ = 2,
+}, { 0, 0, 0, 4 })
+local ground = world:addTerrain(field, { color = { 0.3, 0.6, 0.4 } })
+local height, gradeX, gradeZ = field:surface(1, 0.5)
+```
+
+Provide one world-space Y value per vertex, with X advancing first. A grid of 16 × 16 cells takes 17 × 17 samples. Construction copies the grid and samples. Both rendering and queries split each cell between its high-X/low-Z corner and low-X/high-Z corner. Within the footprint, `surface` gives elevation and the two slopes in world units. Outside it, sampling extends the adjacent edge plane. Use `footprintRange(x0, z0, x1, z1)` for placement: it returns the lowest and highest elevation over the whole rectangle, or nil for an empty or overhanging footprint. These queries use colon method calls.
+
+`world:raycast` picks terrain together with boxes and ramps and returns world distance and a unit normal. For collision, the terrain fills the space beneath the triangulated top within its closed footprint. A ray entering under an outer edge hits that boundary; a strictly embedded origin gives distance zero and a zero normal. The renderer draws the top triangles. For a velocity or segment calculation, `field:rayDepth(x,y,z,dx,dy,dz)` returns the parameter in origin + direction × parameter, or infinity on a miss. `field:corners(column,row)` returns the four world heights in X-first order for a zero-based cell, including for custom shaders.
+
 ### Place and style a ramp
 
 The ramp rises along local +X. Its base spans the full X/Z footprint, and its high end is vertical. Both boxes and ramps use the center of their bounds as the pivot. Tua multiplies each size dimension by its positive local scale, applies `roll` (Z), `pitch` (X), and `yaw` (Y) in that order in radians, then places the pivot at `center`. Positive yaw turns local +X toward world −Z. Picking returns world-space normals after scaling and rotation.

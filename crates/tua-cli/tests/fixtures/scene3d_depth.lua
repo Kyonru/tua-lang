@@ -367,8 +367,46 @@ local function verifyCustomDepth()
   assert(replacement ~= map and replacement:newImageData():getPixel(0, 0) > 100000)
 end
 
+local function verifyTerrain()
+  local grid = { originX = -2, originZ = -1, cellsX = 1, cellsZ = 1, spacingX = 4, spacingZ = 2 }
+  local samples = { 0, 0, 0, 4 }
+  local field = scene.heightfield(grid, samples)
+  samples[4], grid.spacingX = 99, 8
+  local world = scene.world()
+  local ground = world:addTerrain(field, { color = { 1, 0, 0 } })
+  local platform = world:addBox({
+    center = { x = 0, y = 0.9, z = 0 },
+    size = { x = 4, y = 0.2, z = 2 },
+    color = { 0, 1, 0 },
+  })
+  local view = scene.camera({ projection = "orthographic", span = 4 })
+  view:setViewport(0, 0, 80, 80)
+  view:lookAt({ x = 0, y = 8, z = 0 }, { x = 0, y = 0, z = 0 })
+  local output = g.newCanvas(80, 80)
+  g.setCanvas(output)
+  world:draw(view, "solid")
+  g.setCanvas()
+  local pixels = output:newImageData()
+  for _, p in ipairs({ { x = -1, y = 1, z = -0.5 }, { x = 1.5, y = 2.5, z = 0.5 } }) do
+    local screen = view:project(p)
+    local hit = assert(world:raycast(view:screenRay(screen.x, screen.y), 10))
+    local r, green = pixels:getPixel(math.floor(screen.x), math.floor(screen.y))
+    if p.x < 0 then
+      assert(hit.instance == platform and green > 0.9 and r < 0.1)
+    else
+      assert(hit.instance == ground and r > 0.9 and green < 0.1)
+      assert(
+        math.abs(hit.point.y - p.y) < 1e-8 and math.abs(hit.normal.z + 2 / math.sqrt(6)) < 1e-8
+      )
+    end
+  end
+  pixels:release()
+  output:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
+    verifyTerrain()
     verifyCustomDepth()
     verifyBillboardBatches()
     verifyTexturedMaterial(false)

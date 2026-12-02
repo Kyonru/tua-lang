@@ -259,3 +259,22 @@ bodies:setCylinder(8, { x = 7, y = 5, z = 6 }, 3, 2)
 assert(not cast(-5, 0, 1, 0, 0, 1))
 assert(cast(9, 6, 6, 9, 6, 6).id == 8)
 assert(cast(10000, 6, 6, -10000, 6, 6).id == 8)
+
+local grid = { originX = 0, originZ = 0, cellsX = 1, cellsZ = 1, spacingX = 4, spacingZ = 2 }
+local field = scene.heightfield(grid, { 0, 0, 0, 4 })
+local ground = scene.world()
+local handle = ground:addTerrain(field)
+local function terrainHit(x, y, z, dx, dy, dz, limit)
+  return ground:raycast(
+    { origin = { x = x, y = y, z = z }, direction = { x = dx, y = dy, z = dz } },
+    limit
+  )
+end
+assert(not terrainHit(3, 8, 1.5, 0, -10, 0, 5))
+local hit = assert(terrainHit(3, 8, 1.5, 0, -10, 0, 6))
+assert(hit.instance == handle and hit.distance == 6 and hit.normal.y > 0 and not hit.inside)
+assert(terrainHit(3, 1, 1.5, 0, 1, 0, 0).inside)
+assert(terrainHit(-2, -1, 1, 1, 0, 0, 2).normal.x == -1)
+assert(not pcall(scene.heightfield, grid, { 1, 2, 3 }))
+assert(not pcall(scene.heightfield, grid, { 1, 2, 3, 0 / 0 }))
+assert(not pcall(field.corners, field, 1, 0))

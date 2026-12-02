@@ -294,10 +294,17 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: true,
     },
     BundledRuntime {
+        module: "tuascene3d_heightfield",
+        file_name: "tuascene3d_heightfield.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d_heightfield.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
         module: "tuascene3d",
         file_name: "tuascene3d.lua",
         source: || crate::builtin_module::SCENE3D.source,
-        dependencies: &[],
+        dependencies: &["tuascene3d_heightfield"],
         explicit_import: true,
     },
     BundledRuntime {

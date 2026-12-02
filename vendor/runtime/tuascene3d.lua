@@ -82,11 +82,35 @@
 ---@field stack fun(self: SceneFrame, asset: SceneStackAsset, pose: SceneStackPose, size: SceneStackSize)
 ---@field billboard fun(self: SceneFrame, image: Image, position: ScenePoint, style: SceneBillboardStyle)
 
+---@class SceneHeightGrid
+---@field originX number
+---@field originZ number
+---@field spacingX number
+---@field spacingZ number
+---@field cellsX number
+---@field cellsZ number
+
+---@class SceneHeightfield
+---@field surface fun(self: SceneHeightfield, x: number, z: number): number, number, number
+---@field corners fun(self: SceneHeightfield, i: number, j: number): number, number, number, number
+---@field footprintRange fun(self: SceneHeightfield, x0: number, z0: number, x1: number, z1: number): number?, number?
+---@field rayDepth fun(self: SceneHeightfield, x: number, y: number, z: number, dx: number, dy: number, dz: number): number
+
 ---@class SceneWorld
+---@field addTerrain fun(self: SceneWorld, field: SceneHeightfield, material?: SceneMaterial): SceneInstance
 ---@field addBox fun(self: SceneWorld, spec: SceneSolidPlacement): SceneInstance
 ---@field addRamp fun(self: SceneWorld, spec: SceneSolidPlacement): SceneInstance
 ---@field raycast fun(self: SceneWorld, ray: SceneRay, maxDistance: SceneRayDistance): SceneHit?
 ---@field draw fun(self: SceneWorld, camera: SceneCamera, mode?: "wireframe"|"solid", submit?: fun(frame: SceneFrame))
+
+local terrain = require("tuascene3d_heightfield")
+
+---@param grid SceneHeightGrid
+---@param heights number[]
+---@return SceneHeightfield
+local function heightfield(grid, heights)
+  return terrain.create(grid, heights)
+end
 
 local axes = { "x", "y", "z" }
 
@@ -314,7 +338,7 @@ local function addSolid(world, spec, ramp)
   if ramp then
     box.lo.x, box.hi.y = -math.huge, math.huge
   end
-  world.boxes[#world.boxes + 1] = box
+  world.solids[#world.solids + 1] = box
   return box.handle
 end
 
@@ -324,6 +348,14 @@ end
 
 function World:addRamp(spec)
   return addSolid(self, spec, true)
+end
+
+function World:addTerrain(field, material)
+  local item = { field = field, handle = {} }
+  applyMaterial(item, material, "addTerrain")
+  item.corners, item.faces, item.edges, item.bounds = terrain.geometry(field)
+  self.solids[#self.solids + 1] = item
+  return item.handle
 end
 
 local function hitBox(box, origin, direction, limit)
@@ -398,13 +430,19 @@ function World:raycast(ray, maxDistance)
     "raycast.direction must be nonzero"
   )
   local best
-  for _, box in ipairs(self.boxes) do
+  for _, box in ipairs(self.solids) do
     local o, d = origin, direction
     if box.basis then
       o = offset(box.center, unrotate(box.basis, offset(origin, box.center, -1)), 1)
       d = unrotate(box.basis, direction)
     end
-    local distance, normal, inside = hitBox(box, o, d, best and best.distance or maxDistance)
+    local limit = best and best.distance or maxDistance
+    local distance, normal, inside
+    if box.field then
+      distance, normal, inside = terrain.hit(box.field, o, d, limit)
+    else
+      distance, normal, inside = hitBox(box, o, d, limit)
+    end
     if distance and (not best or distance < best.distance) then
       if box.basis then
         normal = rotate(box.basis, normal)
@@ -461,8 +499,8 @@ local rampEdges =
 
 local function drawBoxes(world, camera)
   love.graphics.intersectScissor(camera.x, camera.y, camera.width, camera.height)
-  for _, box in ipairs(world.boxes) do
-    for _, edge in ipairs(box.slopeNormal and rampEdges or edges) do
+  for _, box in ipairs(world.solids) do
+    for _, edge in ipairs(box.edges or (box.slopeNormal and rampEdges or edges)) do
       drawEdge(camera, box.corners[edge[1]], box.corners[edge[2]])
     end
   end
@@ -536,47 +574,65 @@ local function faceDistances(p, corners, face, count)
   return distances
 end
 
+local function appendSolid(vertices, indices, box)
+  if box.field and box.outlineWidth == 0 then
+    local base = #vertices
+    local color = box.color
+    for _, p in ipairs(box.corners) do
+      vertices[#vertices + 1] =
+        { p.x, p.y, p.z, color[1], color[2], color[3], 1, 0, 0, 0, 0, 0, box.ditherLevels }
+    end
+    for _, face in ipairs(box.faces) do
+      for i = 1, 3 do
+        indices[#indices + 1] = base + face[i]
+      end
+    end
+    return
+  end
+  for _, face in ipairs(box.faces or (box.slopeNormal and rampFaces or faces)) do
+    local base = #vertices
+    local count = #face - 1
+    local shade = face[#face]
+    for i = 1, count do
+      local p = box.corners[face[i]]
+      local color = box.color
+      local edges = box.outlineWidth > 0 and faceDistances(p, box.corners, face, count) or {}
+      vertices[#vertices + 1] = {
+        p.x,
+        p.y,
+        p.z,
+        color[1] * shade,
+        color[2] * shade,
+        color[3] * shade,
+        1,
+        edges[1] or 0,
+        edges[2] or 0,
+        edges[3] or 0,
+        edges[4] or edges[1] or 0,
+        box.outlineWidth,
+        box.ditherLevels,
+      }
+    end
+    for _, i in ipairs(count == 3 and { 1, 2, 3 } or { 1, 2, 3, 1, 3, 4 }) do
+      indices[#indices + 1] = base + i
+    end
+  end
+end
+
 local function solidMesh(world)
-  if world.meshCount == #world.boxes then
+  if world.meshCount == #world.solids then
     return world.mesh
   end
   local vertices, indices = {}, {}
-  for _, box in ipairs(world.boxes) do
-    for _, face in ipairs(box.slopeNormal and rampFaces or faces) do
-      local base = #vertices
-      local count = #face - 1
-      local shade = face[#face]
-      for i = 1, count do
-        local p = box.corners[face[i]]
-        local color = box.color
-        local edges = box.outlineWidth > 0 and faceDistances(p, box.corners, face, count) or {}
-        vertices[#vertices + 1] = {
-          p.x,
-          p.y,
-          p.z,
-          color[1] * shade,
-          color[2] * shade,
-          color[3] * shade,
-          1,
-          edges[1] or 0,
-          edges[2] or 0,
-          edges[3] or 0,
-          edges[4] or edges[1] or 0,
-          box.outlineWidth,
-          box.ditherLevels,
-        }
-      end
-      for _, i in ipairs(count == 3 and { 1, 2, 3 } or { 1, 2, 3, 1, 3, 4 }) do
-        indices[#indices + 1] = base + i
-      end
-    end
+  for _, solid in ipairs(world.solids) do
+    appendSolid(vertices, indices, solid)
   end
   local mesh = love.graphics.newMesh(format, vertices, "triangles", "static")
   mesh:setVertexMap(indices)
   if world.mesh then
     world.mesh:release()
   end
-  world.mesh, world.meshCount = mesh, #world.boxes
+  world.mesh, world.meshCount = mesh, #world.solids
   return mesh
 end
 
@@ -874,9 +930,9 @@ local function renderSolid(world, camera, target, items)
   shader:send("perspective", camera.perspective and 1 or 0)
   local far = 1
   if not camera.perspective then
-    for _, box in ipairs(world.boxes) do
+    for _, box in ipairs(world.solids) do
       local f = camera.forward
-      for _, p in ipairs(box.corners) do
+      for _, p in ipairs(box.bounds or box.corners) do
         far = math.max(
           far,
           (p.x - camera.eye.x) * f.x + (p.y - camera.eye.y) * f.y + (p.z - camera.eye.z) * f.z + 1
@@ -901,7 +957,7 @@ local function renderSolid(world, camera, target, items)
     end
   end
   shader:send("orthoFar", far)
-  if #world.boxes > 0 then
+  if #world.solids > 0 then
     shader:send("solidGeometry", true)
     g.draw(solidMesh(world))
   end
@@ -920,7 +976,7 @@ local function drawSolid(world, camera, submit)
       error(message, 0)
     end
   end
-  if #world.boxes == 0 and (not items or #items == 0) then
+  if #world.solids == 0 and (not items or #items == 0) then
     return
   end
   local g = love.graphics
@@ -1218,10 +1274,11 @@ end
 
 ---@return SceneWorld
 local function world()
-  return setmetatable({ boxes = {} }, World)
+  return setmetatable({ solids = {} }, World)
 end
 
 return {
+  heightfield = heightfield,
   world = world,
   camera = camera,
   spriteStack = spriteStack,

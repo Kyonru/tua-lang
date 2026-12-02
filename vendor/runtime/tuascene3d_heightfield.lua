@@ -1,0 +1,266 @@
+-- Row-major world-space vertex samples. All surface queries share the B-C diagonal.
+local function finite(v)
+  return type(v) == "number" and v > -math.huge and v < math.huge
+end
+
+local fields = setmetatable({}, { __mode = "k" })
+
+local function create(spec, samples)
+  assert(
+    type(spec) == "table" and type(samples) == "table",
+    "heightfield expects a grid and samples"
+  )
+  local cellsX, cellsZ = spec.cellsX, spec.cellsZ
+  assert(finite(cellsX) and cellsX > 0 and cellsX % 1 == 0, "cellsX must be a positive integer")
+  assert(finite(cellsZ) and cellsZ > 0 and cellsZ % 1 == 0, "cellsZ must be a positive integer")
+  local ox, oz = spec.originX, spec.originZ
+  local sx, sz = spec.spacingX, spec.spacingZ
+  assert(finite(ox) and finite(oz), "heightfield origin must be finite")
+  assert(
+    finite(sx) and finite(sz) and sx > 0 and sz > 0,
+    "heightfield spacing must be finite and positive"
+  )
+  assert(finite(ox + cellsX * sx) and finite(oz + cellsZ * sz), "heightfield bounds must be finite")
+  local count = (cellsX + 1) * (cellsZ + 1)
+  assert(#samples == count, "heightfield sample count mismatch")
+  local heights = {}
+  for i = 1, count do
+    if not finite(samples[i]) then
+      error("expected a finite height at sample " .. i)
+    end
+    heights[i] = samples[i]
+  end
+
+  local function corners(i, j)
+    local index = j * (cellsX + 1) + i + 1
+    return heights[index],
+      heights[index + 1],
+      heights[index + cellsX + 1],
+      heights[index + cellsX + 2]
+  end
+
+  local function cellIndex(grid, count)
+    return math.max(0, math.min(count - 1, math.floor(grid)))
+  end
+
+  local function facePlane(a, b, c, d, upper)
+    if upper then
+      return b + c - d, d - c, d - b
+    end
+    return a, b - a, c - a
+  end
+
+  local function surface(x, z)
+    local u, v = (x - ox) / sx, (z - oz) / sz
+    local i, j = cellIndex(u, cellsX), cellIndex(v, cellsZ)
+    u, v = u - i, v - j
+    local a, b, c, d = corners(i, j)
+    local base, gx, gz = facePlane(a, b, c, d, u + v > 1)
+    return base + gx * u + gz * v, gx / sx, gz / sz
+  end
+
+  -- Extrema of each clipped triangle occur at a rectangle corner or where
+  -- the cell diagonal crosses the rectangle boundary.
+  local function footprintRange(x0, z0, x1, z1)
+    local left, right = (x0 - ox) / sx, (x1 - ox) / sx
+    local near, far = (z0 - oz) / sz, (z1 - oz) / sz
+    if left < 0 or near < 0 or right > cellsX or far > cellsZ or left >= right or near >= far then
+      return nil, nil
+    end
+    local low, high = math.huge, -math.huge
+    for j = math.floor(near), math.ceil(far) - 1 do
+      for i = math.floor(left), math.ceil(right) - 1 do
+        local u0, u1 = math.max(0, left - i), math.min(1, right - i)
+        local v0, v1 = math.max(0, near - j), math.min(1, far - j)
+        local a, b, c, d = corners(i, j)
+        local function sample(u, v)
+          local base, gx, gz = facePlane(a, b, c, d, u + v > 1)
+          local h = base + gx * u + gz * v
+          low, high = math.min(low, h), math.max(high, h)
+        end
+        sample(u0, v0)
+        sample(u0, v1)
+        sample(u1, v0)
+        sample(u1, v1)
+        local first, last = math.max(u0, 1 - v1), math.min(u1, 1 - v0)
+        if first <= last then
+          sample(first, 1 - first)
+          sample(last, 1 - last)
+        end
+      end
+    end
+    return low, high
+  end
+
+  local function crossing(pos, dir, cell)
+    if dir == 0 then
+      return math.huge
+    end
+    local edge = dir > 0 and cell + 1 or cell
+    return (edge - pos) / dir
+  end
+
+  local function axisInterval(pos, dir, extent)
+    if dir == 0 then
+      if pos < 0 or pos > extent then
+        return math.huge, -math.huge
+      end
+      return -math.huge, math.huge
+    end
+    local first, last = -pos / dir, (extent - pos) / dir
+    return math.min(first, last), math.max(first, last)
+  end
+
+  -- Walk the crossed grid cells and intersect their two triangular faces.
+  local function rayDepth(x, y, z, dx, dy, dz)
+    local u, v = (x - ox) / sx, (z - oz) / sz
+    local du, dv = dx / sx, dz / sz
+    local enterX, exitX = axisInterval(x - ox, dx, cellsX * sx)
+    local enterZ, exitZ = axisInterval(z - oz, dz, cellsZ * sz)
+    local entry, limit = math.max(0, enterX, enterZ), math.min(exitX, exitZ)
+    if entry > limit then
+      return math.huge
+    end
+    if y + dy * entry <= surface(x + dx * entry, z + dz * entry) then
+      return entry
+    end
+    local i = cellIndex(u + du * entry, cellsX)
+    local j = cellIndex(v + dv * entry, cellsZ)
+    while i >= 0 and i < cellsX and j >= 0 and j < cellsZ do
+      local tx, tz = crossing(u, du, i), crossing(v, dv, j)
+      local leave = math.min(tx, tz)
+      local a, b, c, d = corners(i, j)
+      local nearest = math.huge
+      for face = 1, 2 do
+        local base, gx, gz = facePlane(a, b, c, d, face == 2)
+        local rate = dy - (gx * du + gz * dv)
+        if rate < 0 then
+          local t = (base + gx * (u - i) + gz * (v - j) - y) / rate
+          local diagonal = u - i + v - j + (du + dv) * t
+          if
+            t >= entry
+            and t <= leave
+            and t <= limit
+            and ((face == 1 and diagonal <= 1.000001) or (face == 2 and diagonal >= 0.999999))
+          then
+            nearest = math.min(nearest, math.max(0, t))
+          end
+        end
+      end
+      if nearest < math.huge or leave >= limit then
+        return nearest
+      end
+      if tx <= tz then
+        i = i + (du > 0 and 1 or -1)
+      end
+      if tz <= tx then
+        j = j + (dv > 0 and 1 or -1)
+      end
+      entry = leave
+    end
+    return math.huge
+  end
+
+  local field = {}
+  function field:surface(x, z)
+    assert(finite(x) and finite(z), "expected finite surface coordinates")
+    return surface(x, z)
+  end
+  function field:footprintRange(x0, z0, x1, z1)
+    assert(
+      finite(x0) and finite(z0) and finite(x1) and finite(z1),
+      "expected finite footprint bounds"
+    )
+    return footprintRange(x0, z0, x1, z1)
+  end
+  function field:corners(i, j)
+    assert(
+      finite(i)
+        and i >= 0
+        and i < cellsX
+        and i % 1 == 0
+        and finite(j)
+        and j >= 0
+        and j < cellsZ
+        and j % 1 == 0,
+      "cell outside heightfield"
+    )
+    return corners(i, j)
+  end
+  function field:rayDepth(x, y, z, dx, dy, dz)
+    assert(
+      finite(x) and finite(y) and finite(z) and finite(dx) and finite(dy) and finite(dz),
+      "expected a finite origin and direction"
+    )
+    return rayDepth(x, y, z, dx, dy, dz)
+  end
+  fields[field] =
+    { cellsX = cellsX, cellsZ = cellsZ, ox = ox, oz = oz, sx = sx, sz = sz, heights = heights }
+  return field
+end
+
+local function geometry(field)
+  local grid = assert(fields[field], "addTerrain expects a Scene3D heightfield")
+  local points, faces, edges = {}, {}, {}
+  local low, high = math.huge, -math.huge
+  local stride = grid.cellsX + 1
+  for j = 0, grid.cellsZ do
+    for i = 0, grid.cellsX do
+      local a = j * stride + i + 1
+      low, high = math.min(low, grid.heights[a]), math.max(high, grid.heights[a])
+      points[a] = { x = grid.ox + i * grid.sx, y = grid.heights[a], z = grid.oz + j * grid.sz }
+      if i < grid.cellsX then
+        edges[#edges + 1] = { a, a + 1 }
+      end
+      if j < grid.cellsZ then
+        edges[#edges + 1] = { a, a + stride }
+      end
+      if i < grid.cellsX and j < grid.cellsZ then
+        local b, c, d = a + 1, a + stride, a + stride + 1
+        edges[#edges + 1] = { b, c }
+        faces[#faces + 1] = { a, c, b, 1 }
+        faces[#faces + 1] = { b, c, d, 1 }
+      end
+    end
+  end
+  local bounds = {}
+  for _, x in ipairs({ grid.ox, grid.ox + grid.cellsX * grid.sx }) do
+    for _, y in ipairs({ low, high }) do
+      for _, z in ipairs({ grid.oz, grid.oz + grid.cellsZ * grid.sz }) do
+        bounds[#bounds + 1] = { x = x, y = y, z = z }
+      end
+    end
+  end
+  return points, faces, edges, bounds
+end
+
+local function hit(field, origin, direction, limit)
+  local t = field:rayDepth(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z)
+  if t > limit then
+    return nil
+  end
+  local x, y, z = origin.x + t * direction.x, origin.y + t * direction.y, origin.z + t * direction.z
+  local h, gx, gz = field:surface(x, z)
+  local grid = fields[field]
+  if y < h then
+    if x <= grid.ox then
+      return t, { x = -1, y = 0, z = 0 }, false
+    end
+    if x >= grid.ox + grid.cellsX * grid.sx then
+      return t, { x = 1, y = 0, z = 0 }, false
+    end
+    if z <= grid.oz then
+      return t, { x = 0, y = 0, z = -1 }, false
+    end
+    if z >= grid.oz + grid.cellsZ * grid.sz then
+      return t, { x = 0, y = 0, z = 1 }, false
+    end
+    if t == 0 then
+      return 0, { x = 0, y = 0, z = 0 }, true
+    end
+  end
+  local length = math.sqrt(1 + gx * gx + gz * gz)
+  return t, { x = -gx / length, y = 1 / length, z = -gz / length }, false
+end
+
+return { create = create, geometry = geometry, hit = hit }
