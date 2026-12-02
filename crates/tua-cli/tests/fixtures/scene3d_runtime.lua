@@ -283,12 +283,8 @@ do
   local generatedWorld = scene.world()
   generatedWorld:addTerrain(generated)
   assert(generated:surface(1, 8) == 17)
-  assert(
-    generatedWorld:raycast({
-      origin = { x = 1, y = 20, z = 8 },
-      direction = { x = 0, y = -1, z = 0 },
-    }, 10).distance == 3
-  )
+  local ray = { origin = { x = 1, y = 20, z = 8 }, direction = { x = 0, y = -1, z = 0 } }
+  assert(generatedWorld:raycast(ray, 10).distance == 3)
   assert(#samples == 6)
   assert(not pcall(scene.heightfield, grid, function()
     return math.huge
@@ -551,6 +547,47 @@ do
   near(escape.penetration, radius * math.sqrt(2) - stuck.y)
   stuck.y = stuck.y + escape.penetration
   assert(#valley:overlapSphere(stuck, radius) == 0)
+end
+
+do
+  local space = scene.world()
+  local spec = { center = { x = 0, y = 0, z = 0 }, width = 4, depth = 2 }
+  local floor = space:addPlane(spec)
+  local down, up = { x = 0, y = -4, z = 0 }, { x = 0, y = 4, z = 0 }
+  local above, below = { x = 0, y = 2, z = 0 }, { x = 0, y = -2, z = 0 }
+  assert(space:sweepSphere(above, 0.5, down).fraction == 0.375)
+  assert(space:sweepSphere(below, 0.5, up).normal.y == -1)
+  local edge = space:sweepSphere({ x = 2.3, y = 2, z = 0 }, 0.5, down)
+  assert(math.abs(edge.fraction - 0.4) < 1e-8)
+  assert(not space:sweepSphere({ x = 2.6, y = 2, z = 0 }, 0.5, down))
+  local fast = { x = 0, y = -10000000, z = 0 }
+  local grazing = { x = 2.499, y = 5000000, z = 0 }
+  assert(space:sweepSphere(grazing, 0.5, fast).fraction < 0.5)
+  grazing.x = 2.5
+  assert(not space:sweepSphere(grazing, 0.5, fast))
+  space:remove(floor)
+  spec.collisionSide = "front"
+  local platform = space:addPlane(spec)
+  assert(not space:sweepSphere(below, 0.5, up))
+  assert(not space:raycast({ origin = below, direction = up }, 4))
+  assert(space:raycast({ origin = above, direction = down }, 4).instance == platform)
+  local body = { feet = { x = 0, y = -0.7, z = 0 }, radius = 0.5, height = 2 }
+  assert(not space:sweepCapsule(body, up))
+  body.feet.y = -0.3
+  assert(not space:sweepCapsule(body, up))
+  assert(space:overlapCapsule(body).normal.y == 1)
+  body.feet.y = 1
+  assert(space:sweepCapsule(body, down).fraction == 0.25)
+  platform:setTransform({ roll = math.pi / 2 })
+  local left = { x = -2, y = 0, z = 0 }
+  local right = { x = 4, y = 0, z = 0 }
+  assert(space:sweepSphere(left, 0.5, right).normal.x < -0.999)
+  assert(not space:sweepSphere(right, 0.5, left))
+  space:remove(platform)
+  spec.collisionSide = "back"
+  space:addPlane(spec)
+  assert(not space:sweepSphere(above, 0.5, down))
+  assert(space:sweepSphere(below, 0.5, up).normal.y == -1)
 end
 
 local planes = scene.world()

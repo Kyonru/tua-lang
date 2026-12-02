@@ -25,6 +25,7 @@
 ---@field color? number[] opaque RGB channels from zero to one
 
 ---@class ScenePlanePlacement Finite rectangle in the local X/Z plane.
+---@field collisionSide? "both"|"front"|"back" front is local positive Y; defaults to both
 ---@field sensor? boolean query as a nonblocking sensor, defaults to false
 ---@field visible? boolean draw this placement, defaults to true
 ---@field collision? boolean include this placement in spatial queries, defaults to true
@@ -486,10 +487,16 @@ local function buildPlane(spec)
   local c = checkPoint(spec.center, "addPlane.center needs finite x, y, z")
   assert(finite(spec.width) and spec.width > 0, "addPlane.width must be finite and positive")
   assert(finite(spec.depth) and spec.depth > 0, "addPlane.depth must be finite and positive")
+  local side = spec.collisionSide
+  assert(
+    side == nil or side == "both" or side == "front" or side == "back",
+    "addPlane.collisionSide must be both, front or back"
+  )
   local size = scaledSize(spec, point(spec.width, 0, spec.depth), "addPlane")
   local lo, hi = checkPoint(offset(c, size, -0.5)), checkPoint(offset(c, size, 0.5))
   local item = {
     plane = true,
+    side = side == "front" and 1 or side == "back" and -1 or nil,
     center = point(c.x, c.y, c.z),
     basis = placementBasis(spec, "addPlane"),
     lo = lo,
@@ -566,6 +573,7 @@ local function addPrimitive(world, spec, kind)
     kind = kind,
     spec = {
       size = copyPoint(spec.size),
+      collisionSide = spec.collisionSide,
       width = spec.width,
       depth = spec.depth,
       center = item.center,
@@ -724,6 +732,24 @@ end
 
 local stationary = { x = 0, y = 0, z = 0 }
 
+-- A one-way rectangle accepts travel from its blocking side. For an upright
+-- capsule the endpoint closest to that side determines whether it has cleared
+-- the plane. This lets a jump through the back finish over several ticks.
+local function planeVolume(plane, feet, delta, radius, height)
+  local side = plane.side
+  if side then
+    local anchor = side > 0 and feet.y + radius or feet.y + height - radius
+    if side * (anchor - plane.center.y) < 0 or side * delta.y > 0 then
+      return
+    end
+  end
+  local t, normal, depth = sweepBox(plane, feet, delta, radius, height)
+  if t and side and side * normal.y < 0 then
+    normal.y = -normal.y
+  end
+  return t, normal, depth
+end
+
 local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
   assert(world.solids, "Scene3D world was released")
   checkPoint(delta)
@@ -733,10 +759,8 @@ local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
     if accepts(filter, box) then
       local basis = box.basis
       assert(
-        not box.plane
-          and (sphere or not basis or (basis.y.x == 0 and basis.y.y == 1 and basis.y.z == 0)),
-        sphere and "sphere queries require boxes, ramps or terrain"
-          or "capsule queries require upright boxes, upright ramps or terrain"
+        sphere or not basis or (basis.y.x == 0 and basis.y.y == 1 and basis.y.z == 0),
+        "capsule queries require upright boxes, upright ramps, horizontal planes or terrain"
       )
       local o, d = origin, delta
       if basis then
@@ -746,7 +770,10 @@ local function queryVolume(world, origin, delta, r, h, filter, sphere, contacts)
       if sphere then
         o = point(o.x, o.y - r, o.z)
       end
-      local sweep = box.field and terrain.sweep or box.slopeNormal and sweepRamp or sweepBox
+      local sweep = box.field and terrain.sweep
+        or box.slopeNormal and sweepRamp
+        or box.plane and planeVolume
+        or sweepBox
       local t, normal, penetration = sweep(box, o, d, r, h)
       if
         t
@@ -892,7 +919,9 @@ function World:raycast(ray, maxDistance, filter)
       if box.field then
         distance, normal, inside = terrain.hit(box.field, o, d, limit)
       else
-        distance, normal, inside = hitBox(box, o, d, limit)
+        if not box.side or (box.side * (o.y - box.center.y) >= 0 and box.side * d.y < 0) then
+          distance, normal, inside = hitBox(box, o, d, limit)
+        end
         if distance and box.plane then
           normal, inside = point(0, d.y > 0 and -1 or 1, 0), false
         end

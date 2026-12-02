@@ -46,9 +46,9 @@ The limit is 30 world units. A miss returns nil. The handle identifies the crate
 | --- | --- | --- |
 | Pick a surface with the mouse or a world-space ray | `world:raycast(ray, maxDistance)` | Retained boxes, closed ramps, finite planes and terrain in that world |
 | Find floor height and grade at X/Z | `field:surface(x, z)` | One sampled heightfield. A deck above it needs a world ray to select that layer. |
-| Check clearance for a moving player | `world:sweepCapsule(shape, delta)` | Upright boxes, closed upright ramps and sampled terrain. The capsule starts at its feet. |
+| Check clearance for a moving player | `world:sweepCapsule(shape, delta)` | Upright boxes and ramps, horizontal planes and sampled terrain. The capsule starts at its feet. |
 | Check whether a player can stand | `world:overlapCapsule(shape)` | Deepest reported penetration across the included shapes, or nil when clear |
-| Sweep a projectile radius or find objects inside a blast | `world:sweepSphere(center, radius, delta)` or `world:overlapSphere(center, radius)` | Sampled terrain plus boxes and closed ramps at any rotation |
+| Sweep a projectile radius or find objects inside a blast | `world:sweepSphere(center, radius, delta)` or `world:overlapSphere(center, radius)` | Sampled terrain plus boxes, ramps and finite planes at any rotation |
 | Trace a projectile against moving actors | `targets:castSegment(start, finish)` | Upright cylinders registered by ID in that collider space |
 | Draw a duck, impact sprite or layered prop | `frame:billboard(...)` or `frame:stack(...)` | Visuals submitted for this draw. Add pickable geometry for interactions. |
 
@@ -216,6 +216,12 @@ frame:stack(battery, { position = feet, yaw = math.rad(90) }, {
 Use equal-sized cells with no gutters. The first cell is the bottom slice. Cells proceed left to right, then down the next row. Unused trailing cells are allowed. Position is the center of the bottom slice, and the last slice sits at the specified height. A one-slice asset stays at its base. At zero yaw the top of the artwork points along +Z. The stack shares the box and billboard depth buffer. Add a box separately if the stack needs to participate in ray queries.
 
 For planned model imports, animation and character-controller work, see the [3D plan](plans/3d-support.md).
+
+### One-way platforms
+
+A finite plane has two blocking sides by default. Use `world:addPlane({ center = p, width = 4, depth = 2, collisionSide = "front" })` for a platform that a player can jump through from below. Its front is local +Y and rotates with the placement. Choose `"back"` to reverse it. The side setting applies to rays and volume queries. Rendering uses the existing plane material.
+
+Sphere queries support rotated rectangles and rounded contacts at the finite edges. Upright capsules support horizontal planes. During motion a one-way plane accepts an approaching volume from its blocking side. A stationary overlap uses the capsule endpoint closest to that side. A thin box provides a distinct floor and ceiling when a deck needs thickness.
 
 ### Sweeping player cover
 

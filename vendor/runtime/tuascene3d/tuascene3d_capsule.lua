@@ -39,6 +39,17 @@ local function contact(origin, delta, lo, hi, radius, t)
   return n, radius + nearest
 end
 
+local function activeAxis(origin, delta, lo, hi, mid, start)
+  local p = origin + delta * mid
+  if p < lo then
+    return origin + delta * start - lo, delta
+  end
+  if p > hi then
+    return origin + delta * start - hi, delta
+  end
+  return 0, 0
+end
+
 local function sweep(box, origin, delta, radius, height)
   local lo = { x = box.lo.x, y = box.lo.y - height + radius, z = box.lo.z }
   local hi = { x = box.hi.x, y = box.hi.y - radius, z = box.hi.z }
@@ -72,17 +83,16 @@ local function sweep(box, origin, delta, radius, height)
   for i = 2, #breaks do
     local start, finish = breaks[i - 1], breaks[i]
     local mid = (start + finish) * 0.5
-    local a, b, c = 0, 0, -radius * radius
-    for _, axis in ipairs(axes) do
-      local p = at(origin, delta, mid, axis)
-      if p < lo[axis] or p > hi[axis] then
-        local bound = p < lo[axis] and lo[axis] or hi[axis]
-        local q, d = at(origin, delta, start, axis) - bound, delta[axis]
-        a, b, c = a + d * d, b + q * d, c + q * q
-      end
-    end
-    local discriminant = b * b - a * c
-    if finish > start and b < 0 and discriminant > 0 then
+    local x, dx = activeAxis(origin.x, delta.x, lo.x, hi.x, mid, start)
+    local y, dy = activeAxis(origin.y, delta.y, lo.y, hi.y, mid, start)
+    local z, dz = activeAxis(origin.z, delta.z, lo.z, hi.z, mid, start)
+    local b = x * dx + y * dy + z * dz
+    local c = x * x + y * y + z * z - radius * radius
+    -- Perpendicular clearance stays accurate on a long path past a thin edge.
+    local cx, cy, cz = y * dz - z * dy, z * dx - x * dz, x * dy - y * dx
+    local scaledRadius2 = (dx * dx + dy * dy + dz * dz) * radius * radius
+    local discriminant = scaledRadius2 - (cx * cx + cy * cy + cz * cz)
+    if finish > start and b < 0 and discriminant > 1e-12 * scaledRadius2 then
       local t = start + math.max(0, c / (-b + math.sqrt(discriminant)))
       if t <= finish then
         local normal = contact(origin, delta, lo, hi, radius, t)
