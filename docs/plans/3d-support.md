@@ -346,6 +346,19 @@ After milestone 2, qualify static model imports in order: embedded GLB, external
 
 **Game cutover map.** First replace projection and drawing in `src/game/sprite_arena.tua` and `src/world/billboards.tua`. Next convert the samples in `arena_terrain.tua` and placements in `arena_bridge.tua` into retained geometry, then replace duplicate ray tests in `arena_weapons.tua`. Move `arena_motion.tua` onto capsule contacts after parity tests for the current point-foot controller. An actual capsule changes corner clearance; tune against recorded routes. Introduce a stack asset and draw the same encounter in first-person, shoulder and top-down views. Finally route a catalogue weapon through the existing pooled projectile and attack snapshot so damage, statuses and visual effects share the game's authoritative combat data. Separate this gameplay change from renderer parity commits.
 
+## Input to collect from the game author
+
+Keep this list for asynchronous review. Continue implementation and headless qualification while device access or play feedback is pending.
+
+| When | Input or action | Current working choice |
+| --- | --- | --- |
+| Next Mac play session | In Physical cover mode, walk off the deck, dash onto each ramp and jump while carrying momentum. Report any unexpected snag or extra grounded frame. | Forgiving remains the default. Physical follows rounded cover by up to 0.25 world units. |
+| Next Mac play session | Compare grazing head and foot shots with both pause-menu hitboxes and flag any surprising hits. | Both shapes are selectable. Cylinder remains the initial selection. |
+| When the RG35XX Plus is ready | Supply the firmware and transfer or launch method, then run the packaged probe if LÖVE is available. | Supplementary low-end CPU evidence. macOS is the active release target. |
+| Before promotion | Review the packaged native replay and performance results, and approve changing the default arena backend or publishing a release. | Keep the candidate opt-in and commits local. |
+
+Independent first-use observation and the Windows hardware gate are explicitly deferred. Revisit them when the author reopens those targets.
+
 ## Production qualification
 
 - **Correctness.** Run deterministic CPU fixtures in emitted Lua and LuaJIT, then real LÖVE GPU fixtures for the same scenes. Exercise pause, focus loss, restart, world disposal and reload. Reject NaN positions, degenerate colliders, invalid lenses, malformed slice layouts and sample-count mismatches at public boundaries. Document tolerances and deterministic tie rules.
