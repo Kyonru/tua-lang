@@ -52,6 +52,7 @@ fn default_config_matches_spec() {
             },
             format: FormatConfig::default(),
             jit: JitConfig::default(),
+            scene3d: Scene3dConfig { enabled: false },
             ecs: EcsConfig::default(),
             i18n: I18nConfig::default(),
             shaders: ShadersConfig::default(),
@@ -320,6 +321,7 @@ severity = { TL1003 = "warning", TL4035 = "allow" }
                 table_shape_drift: true,
                 hot_loop_hints: false,
             },
+            scene3d: Scene3dConfig { enabled: false },
             ecs: EcsConfig {
                 enabled: true,
                 backend: "tiny-ecs".to_owned(),

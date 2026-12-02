@@ -1,0 +1,160 @@
+local scene = require("tuascene3d")
+local g = love.graphics
+local near =
+  { center = { x = 0, y = 0, z = 3 }, size = { x = 1, y = 1, z = 1 }, color = { 1, 0, 0 } }
+local far =
+  { center = { x = 0, y = 0, z = 7 }, size = { x = 4, y = 4, z = 1 }, color = { 0, 1, 0 } }
+
+local function verify(options, first, second)
+  local view = scene.camera(options)
+  view:setViewport(10, 5, 80, 80)
+  local world = scene.world()
+  world:addBox(first)
+  world:addBox(second)
+  local out = g.newCanvas(100, 100)
+  g.setCanvas(out)
+  g.clear(0, 0, 1, 1)
+  g.setColor(0.25, 0.5, 0.75)
+  world:draw(view, "solid")
+  assert(g.getCanvas() == out and math.abs(g.getColor() - 0.25) < 0.01)
+  g.setCanvas()
+  local pixels = out:newImageData()
+  local r, g1, b = pixels:getPixel(50, 45)
+  assert(r > 0.4 and g1 < 0.01 and b < 0.01, ("front %f %f %f"):format(r, g1, b))
+  local x = options.projection == "perspective" and 60 or 65
+  r, g1, b = pixels:getPixel(x, 45)
+  assert(g1 > 0.4 and r < 0.01 and b < 0.01, ("back %f %f %f"):format(r, g1, b))
+  assert(select(3, pixels:getPixel(0, 0)) == 1)
+  pixels:release()
+  out:release()
+end
+
+local function verifySprite(options)
+  local view = scene.camera(options)
+  view:setViewport(0, 0, 100, 100)
+  local world = scene.world()
+  world:addBox({
+    center = { x = -1, y = 0, z = 3 },
+    size = { x = 1.5, y = 3, z = 1 },
+    color = { 1, 0, 0 },
+  })
+  local data = love.image.newImageData(4, 4)
+  for y = 0, 3 do
+    for x = 0, 3 do
+      data:setPixel(x, y, 1, 0, 1, x < 2 and 1 or 0)
+    end
+  end
+  local front = g.newImage(data)
+  data:mapPixel(function()
+    return 1, 1, 0, 1
+  end)
+  local back = g.newImage(data)
+  front:setFilter("nearest", "nearest")
+  local target = g.newCanvas(100, 100)
+  g.setCanvas(target)
+  g.clear(0, 0, 1, 1)
+  local saved
+  world:draw(view, "solid", function(frame)
+    saved = frame
+    frame:billboard(front, { x = 0, y = -2, z = 4 }, { height = 4 })
+    frame:billboard(back, { x = 0, y = 0, z = 6 }, { height = 6, anchor = "center" })
+  end)
+  assert(not pcall(saved.billboard, saved, front, { x = 0, y = 0, z = 4 }, { height = 2 }))
+  g.setCanvas()
+  local pixels = target:newImageData()
+  local r, green, b = pixels:getPixel(40, 50)
+  assert(r > 0.4 and green < 0.01 and b < 0.01, "box must cover left side of sprite")
+  r, green, b = pixels:getPixel(48, 50)
+  assert(r > 0.9 and green < 0.01 and b > 0.9, "opaque sprite must cover farther sprite")
+  r, green, b = pixels:getPixel(56, 50)
+  assert(r > 0.9 and green > 0.9 and b < 0.01, "transparent texel must leave depth free")
+  pixels:release()
+  target:release()
+  front:release()
+  back:release()
+  data:release()
+end
+
+local function verifyStack(options)
+  local data = love.image.newImageData(8, 8)
+  data:mapPixel(function(x, y)
+    local layer = math.floor(y / 4) * 2 + math.floor(x / 4)
+    if layer == 0 then
+      return 1, 1, 0, 1
+    end
+    if layer == 1 and x % 4 == 0 then
+      return 0, 1, 0, 1
+    end
+    if layer == 2 and x % 4 >= 2 then
+      return 1, 0, 1, 1
+    end
+    return 0, 0, 0, 0
+  end)
+  local sheet = g.newImage(data)
+  sheet:setFilter("nearest", "nearest")
+  assert(not pcall(scene.spriteStack, sheet, { columns = 3, rows = 1, slices = 2 }))
+  assert(not pcall(scene.spriteStack, sheet, { columns = 2, rows = 2, slices = 5 }))
+  local stack = scene.spriteStack(sheet, { columns = 2, rows = 2, slices = 3 })
+  local view = scene.camera(options)
+  view:lookAt({ x = 0, y = 8, z = 0 }, { x = 0, y = 0, z = 0 })
+  view:setViewport(0, 0, 160, 160)
+  local canvas = g.newCanvas(160, 160)
+  for _, yaw in ipairs({ 0, math.pi / 2 }) do
+    local function position(x, y)
+      return { x = x * math.cos(yaw), y = y, z = -x * math.sin(yaw) }
+    end
+    local world = scene.world()
+    world:addBox({
+      center = position(-0.8, 0.5),
+      size = { x = 0.5, y = 0.3, z = 0.5 },
+      color = { 1, 0, 0 },
+    })
+    g.setCanvas(canvas)
+    g.clear(0, 0, 1, 1)
+    world:draw(view, "solid", function(frame)
+      frame:stack(stack, { position = position(0, 0), yaw = yaw }, {
+        width = 4,
+        depth = 2,
+        height = 2,
+      })
+    end)
+    g.setCanvas()
+    local pixels = canvas:newImageData()
+    local function check(x, y, r, g, b, label)
+      local at = view:project(position(x, y))
+      local red, green, blue = pixels:getPixel(math.floor(at.x), math.floor(at.y))
+      assert(
+        math.abs(red - r) < 0.05 and math.abs(green - g) < 0.05 and math.abs(blue - b) < 0.05,
+        ("%s at %.1f %.1f: %.2f %.2f %.2f"):format(label, at.x, at.y, red, green, blue)
+      )
+    end
+    check(-1.85, 1, 0, 1, 0, "middle slice")
+    check(-0.8, 0.65, 1, 0, 0, "cover above bottom slice")
+    check(-0.2, 0, 1, 1, 0, "bottom through upper cutouts")
+    check(0.8, 2, 1, 0, 1, "upper slice from second atlas row")
+    pixels:release()
+  end
+  canvas:release()
+  sheet:release()
+  data:release()
+end
+
+function love.load()
+  local ok, message = pcall(function()
+    for _, options in ipairs({
+      { projection = "perspective", fovY = math.pi / 2 },
+      { projection = "orthographic", span = 5 },
+    }) do
+      verify(options, near, far)
+      verify(options, far, near)
+      verifySprite(options)
+      verifyStack(options)
+    end
+  end)
+  if not ok then
+    print(message)
+  else
+    print("Depth and viewport readbacks passed for both camera modes and draw orders")
+  end
+  love.event.quit(ok and 0 or 1)
+end

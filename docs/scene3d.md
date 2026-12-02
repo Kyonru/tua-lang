@@ -1,12 +1,53 @@
 # Experimental 3D boxes
 
-Run `tua dev` from `examples/scene3d`. Move the pointer across the wireframe box to highlight it. The preview uses an orthographic camera. Its ray queries also work in plain Lua without a window.
+Run `tua dev` from `examples/scene3d`. Click the floor or a box top to drop the red beacon there. Orbit the boxes to see them hide parts of it. Move the pointer over either box to see the picking indicator. Drag with the right mouse button to orbit, use the wheel to zoom, and use WASD to move the target across the ground. Hold Tab for the overhead view or V for wireframe. Its ray queries also work in plain Lua without a window.
 
-In typed source, start with `local world = Scene3D.world()`. In Lua use `require("tuascene3d")`. Tua bundles the runtime when the project references it.
+Enable the bundled helper in the project’s `tua.toml`.
+
+```toml
+[scene3d]
+enabled = true
+```
+
+In typed source, start with `local world = Scene3D.world()`. In Lua use `require("tuascene3d")`. A build includes the bundled runtime only when the project enables it and compiled code references it. An enabled project with no references ships without the helper.
 
 - **Place a box.** Call `world:addBox({ center = point, size = dimensions })`. All three axes use world units. Y points up, and size gives the full width, height and depth. The world copies the geometry and returns an identity handle.
-- **Frame the scene.** Create `Scene3D.camera({ projection = "orthographic", span = 9 })`. The span is the visible vertical distance in world units. Call `camera:lookAt(eye, target)` and set the viewport in logical window pixels. At the default pose the camera looks along +Z with +X to its right.
-- **Pick a surface.** Pass `camera:screenRay(x, y)` and a maximum world distance to `world:raycast`. A hit gives the instance handle, point, distance, normal, and an inside flag. A miss returns nil. Rays starting strictly inside hit at zero distance with a zero normal. Equal-distance hits select the first box added.
-- **Draw the preview.** Call `world:draw(camera)` in `love.draw`. It draws wireframe edges in the current color and restores the graphics state. Picking uses solid box geometry, including face interiors.
+- **Frame the scene.** Create `Scene3D.camera({ projection = "orthographic", span = 9 })`. The span is the visible vertical distance in world units. For perspective, pass `{ projection = "perspective", fovY = math.rad(55) }`. The vertical FOV stays fixed on resize. Call `camera:lookAt(eye, target)` and set the viewport in logical window pixels. At the default pose the camera looks along +Z with +X to its right.
+- **Orbit a point.** Keep a target, yaw, pitch and distance in your controller. For each frame, compute the eye position on a sphere around the target and call `camera:lookAt(eye, target)`. Panning moves the target. Zooming changes the orbit distance, or the vertical span in overhead view. The example keeps these controls in [typed game code](../examples/scene3d/src/main.tua).
+- **Position a screen label.** `camera:project(point)` returns logical screen coordinates, signed forward depth and a viewport visibility flag. In perspective, points at or behind the eye omit x and y. Drawing clips edges at 0.01 world units in perspective and at the eye plane in orthographic mode.
+- **Pick a surface.** Pass `camera:screenRay(x, y)` and a maximum world distance to `world:raycast`. Perspective rays start at the eye and diverge. Orthographic rays are parallel. A hit gives the instance handle, point, distance, normal, and an inside flag. A miss returns nil. Rays starting strictly inside hit at zero distance with a zero normal. Starting on a face returns distance zero and its outward normal for inward, outward and tangent rays. At an edge or corner the first touching axis in X, Y, Z order supplies the normal. Equal-distance hits select the first box added.
+- **Draw the preview.** Call `world:draw(camera)` in `love.draw`. The default draws wireframe edges in the current color. Pass `"solid"` as the second argument for opaque depth-tested faces. Set the optional box `color` to three RGB values between zero and one. The solid pass uses its own depth buffer and composites its viewport onto the current window or canvas. Both modes restore the caller’s graphics state. Picking uses solid box geometry, including face interiors.
 
-This first preview supports static, axis-aligned boxes. Character movement, placement validation, perspective and depth-tested rendering are later milestones in the [3D plan](plans/3d-support.md).
+### Find support while falling
+
+The beacon measures each update’s downward travel under gravity. It casts from its previous feet position and limits the ray to that travel distance. An upward-facing hit lands the beacon at the contact point and clears its vertical speed. A miss advances the fall. Repeating the query when grounded catches the first step off a ledge, and a deck above the feet cannot pull the beacon up from the underpass. The example assumes a point starting in free space or on a surface, and handles downward motion only. [Typed falling example](../examples/scene3d/src/falling.tua)
+
+### Draw a sprite in world space
+
+Submit the sprite each frame in the solid pass. Load its LÖVE Image once. The renderer takes its aspect ratio from the image and measures height in world units.
+
+```tua
+world:draw(camera, "solid", function(frame)
+  frame:billboard(image, feet, { height = 2, anchor = "feet", facing = "camera" })
+end)
+```
+
+The defaults put the bottom center at the given position and face the camera, including in the overhead view. Use `anchor = "center"` for impacts or `facing = "upright"` to keep the vertical axis aligned with world Y. An upright sprite appears edge-on from directly overhead. Texels with alpha below 0.5 leave color and depth untouched. Other texels render opaque and can hide a farther sprite. Billboard submissions last for one draw and ray picking continues to query the world’s boxes.
+
+### Place a sprite stack
+
+The example’s green battery uses a 12-slice atlas. Load it once, then submit the same asset wherever you want a copy.
+
+```tua
+local sheet = image "assets/battery.png"
+local battery = Scene3D.spriteStack(sheet, { columns = 4, rows = 3, slices = 12 })
+
+-- Inside the solid draw callback:
+frame:stack(battery, { position = feet, yaw = math.rad(90) }, {
+  width = 1.5, depth = 1.1, height = 1.2,
+})
+```
+
+Use equal-sized cells with no gutters. The first cell is the bottom slice. Cells proceed left to right, then down the next row. Unused trailing cells are allowed. Position is the center of the bottom slice, and the last slice sits at the specified height. A one-slice asset stays at its base. At zero yaw the top of the artwork points along +Z. The stack shares the box and billboard depth buffer. Add a box separately if the stack needs to participate in ray queries.
+
+This first preview supports static, axis-aligned boxes. Character movement, placement validation and textured model rendering are later milestones in the [3D plan](plans/3d-support.md).

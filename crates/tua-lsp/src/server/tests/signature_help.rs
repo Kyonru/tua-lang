@@ -416,3 +416,55 @@ return { makePlayer = makePlayer }
         );
     }
 }
+
+#[test]
+fn scene3d_placement_exposes_world_methods_and_guarded_hit_fields() {
+    let uri = "file:///tmp/scene3d-placement.tua";
+    let source = "local world = Scene3D.world()
+local camera = Scene3D.camera({ projection = 'orthographic', span = 8 })
+world:addBox({ center = { x = 0, y = 1, z = 0 }, size = { x = 2, y = 2, z = 2 } })
+local hit = world:raycast(camera:screenRay(0, 0), 20)
+if hit then print(hit.normal.y) end
+";
+    let output = run_messages(vec![
+        did_open(uri, source),
+        signature_help_request(6, uri, source, "world:addBox("),
+        hover_request(5, uri, source, "Scene3D.world"),
+        completion_request(2, uri, source, "world:"),
+        completion_request(3, uri, source, "print(hit."),
+        signature_help_request(4, uri, source, "world:raycast(camera:screenRay(0, 0), "),
+    ]);
+    assert_hover_contains(&output, 5, "full dimensions");
+    let placement = &response_with_id(&output, 6)["result"]["signatures"][0]["parameters"][0];
+    assert!(
+        placement["documentation"]["value"]
+            .as_str()
+            .is_some_and(|doc| doc.contains("geometric center") && doc.contains("full width")),
+        "{placement}"
+    );
+    let methods = completion_labels(&output, 2);
+    assert!(
+        methods.contains(&"addBox") && methods.contains(&"raycast"),
+        "{methods:?}"
+    );
+    let fields = completion_labels(&output, 3);
+    for field in ["point", "normal", "inside", "instance", "distance"] {
+        assert!(fields.contains(&field), "{fields:?}");
+    }
+    let help = &response_with_id(&output, 4)["result"];
+    assert_eq!(help["activeParameter"], 1, "{help}");
+    let params = help["signatures"][0]["parameters"].as_array().unwrap();
+    assert_eq!(params.len(), 2, "{help}");
+    assert!(params[0]["documentation"]["value"]
+        .as_str()
+        .unwrap()
+        .contains("nonzero direction"));
+    assert!(params[1]["documentation"]["value"]
+        .as_str()
+        .unwrap()
+        .contains("Inclusive maximum distance in world units"));
+    assert!(
+        params[1]["label"].as_str().unwrap().ends_with("number"),
+        "{help}"
+    );
+}

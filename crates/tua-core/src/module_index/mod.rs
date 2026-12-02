@@ -1668,6 +1668,7 @@ fn resolve_export_aliases_inner(
                 .parameters
                 .iter()
                 .map(|parameter| FunctionParameter {
+                    documentation: parameter.documentation.clone(),
                     name: parameter.name.clone(),
                     ty: resolve_export_aliases_inner(
                         parsed,

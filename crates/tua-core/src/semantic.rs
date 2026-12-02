@@ -3750,7 +3750,7 @@ pub(crate) fn typed_function_from_function_type(
             .map(|parameter| TypedParameter {
                 name: parameter.name.unwrap_or_default(),
                 ty: parameter.ty,
-                documentation: None,
+                documentation: parameter.documentation,
             })
             .collect(),
         parameter_count,

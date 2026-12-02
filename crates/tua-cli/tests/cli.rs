@@ -500,11 +500,18 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
     assert!(build().status.success());
     assert!(!temp.path().join("build/tuascene3d.lua").exists());
 
-    fs::write(
-        &main,
-        include_str!("../../../examples/scene3d/src/main.tua"),
+    support::copy_dir_all(
+        &support::example_root("scene3d").join("src"),
+        &temp.path().join("src"),
     )
     .unwrap();
+    let disabled = build();
+    assert!(!disabled.status.success());
+    assert!(String::from_utf8_lossy(&disabled.stderr).contains("[scene3d]"));
+    assert!(!temp.path().join("build/tuascene3d.lua").exists());
+
+    let enabled = format!("{DEFAULT_CONFIG_TEXT}\n[scene3d]\nenabled = true\n");
+    fs::write(temp.path().join(CONFIG_FILE), enabled).unwrap();
     let output = build();
     assert!(
         output.status.success(),
@@ -524,6 +531,26 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+    if let Some(love) = support::love_executable() {
+        let output_dir = temp.path().join("build");
+        fs::write(
+            output_dir.join("main.lua"),
+            include_str!("fixtures/scene3d_depth.lua"),
+        )
+        .unwrap();
+        let child = Command::new(love)
+            .arg(&output_dir)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let result = support::wait_for_child_output(child, Duration::from_secs(10));
+        assert!(result.status.success(), "{result:?}");
+    }
+    fs::write(&main, "print(42)\n").unwrap();
+    assert!(build().status.success());
+    assert!(!temp.path().join("build/tuascene3d.lua").exists());
+
     fs::write(&main, "local w = Scene3D.world()\nw:addBox(42)\n").unwrap();
     let invalid = build();
     assert!(!invalid.status.success());

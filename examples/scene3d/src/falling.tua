@@ -1,0 +1,25 @@
+-- Vertical motion for the example's point-foot beacon. Call after moving its X/Z.
+local gravity = 12
+
+local function create(x: number, y: number, z: number)
+  return { feet = { x = x, y = y, z = z }, velocityY = 0, grounded = false }
+end
+
+local function update(body, world, dt: number)
+  if dt <= 0 then
+    return
+  end
+  local feet = body.feet
+  local delta = body.velocityY * dt - 0.5 * gravity * dt * dt
+  local hit = world:raycast({ origin = feet, direction = { x = 0, y = -1, z = 0 } }, -delta)
+  body.grounded = hit ~= nil and hit.normal.y > 0
+  if body.grounded then
+    feet.y = hit.point.y
+    body.velocityY = 0
+  else
+    feet.y = feet.y + delta
+    body.velocityY = body.velocityY - gravity * dt
+  end
+end
+
+return { create = create, update = update }

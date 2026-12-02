@@ -1,17 +1,121 @@
+local falling = require("falling")
+
+-- Draw a small beacon once and reuse its texture at world scale.
+local pixels = love.image.newImageData(16, 24)
+for y = 0, 23 do
+  for x = 0, 15 do
+    local dx, dy = x - 7.5, y - 7.5
+    if dx * dx + dy * dy <= 48 then
+      pixels:setPixel(x, y, 0.95, 0.25, 0.38, 1)
+    elseif y >= 14 and x >= 7 and x <= 8 then
+      pixels:setPixel(x, y, 1, 0.94, 0.78, 1)
+    end
+  end
+end
+local beacon = love.graphics.newImage(pixels)
+beacon:setFilter("nearest", "nearest")
+
+local layers = image "assets/battery.png"
+layers:setFilter("nearest", "nearest")
+local battery = Scene3D.spriteStack(layers, { columns = 4, rows = 3, slices = 12 })
 local world = Scene3D.world()
-local camera = Scene3D.camera({ projection = "orthographic", span = 9 })
-camera:lookAt({ x = 5, y = 4, z = -6 }, { x = 0, y = 0.5, z = 0 })
-world:addBox({ center = { x = 0, y = 0.5, z = 0 }, size = { x = 2, y = 1, z = 1 } })
+local marker = falling.create(0.4, 3, 0.8)
+world:addBox({
+  center = { x = 0, y = -0.125, z = 0 },
+  size = { x = 10, y = 0.25, z = 10 },
+  color = { 0.15, 0.19, 0.22 },
+})
+local target = { x = 0, y = 0.5, z = 0 }
+local yaw = 0.7
+local pitch = 0.43
+local distance = 8
+local overhead = Scene3D.camera({ projection = "orthographic", span = distance })
+local perspective = Scene3D.camera({ projection = "perspective", fovY = math.rad(55) })
+
+world:addBox({
+  center = { x = 0, y = 0.5, z = 0 },
+  size = { x = 2, y = 1, z = 1 },
+  color = { 0.95, 0.55, 0.2 },
+})
+
+world:addBox({
+  center = { x = -1.1, y = 0.8, z = 1 },
+  size = { x = 1.4, y = 1.6, z = 1.4 },
+  color = { 0.2, 0.65, 0.9 },
+})
+
+function love.mousemoved(_x, _y, dx, dy)
+  if love.mouse.isDown(2) and not love.keyboard.isDown("tab") then
+    yaw = yaw + dx * 0.008
+    pitch = math.max(-1.48, math.min(1.48, pitch + dy * 0.008))
+  end
+end
+
+function love.wheelmoved(_x, y)
+  distance = math.max(2, math.min(40, distance * 0.88 ^ y))
+  overhead = Scene3D.camera({ projection = "orthographic", span = distance })
+end
+
+local function activeCamera()
+  local camera = perspective
+  if love.keyboard.isDown("tab") then
+    camera = overhead
+    camera:lookAt({ x = target.x, y = target.y + distance, z = target.z }, target)
+  else
+    local horizontal = distance * math.cos(pitch)
+    camera:lookAt({
+      x = target.x + horizontal * math.sin(yaw),
+      y = target.y + distance * math.sin(pitch),
+      z = target.z - horizontal * math.cos(yaw),
+    }, target)
+  end
+  camera:setViewport(0, 0, love.graphics.getWidth(), love.graphics.getHeight())
+  return camera
+end
+
+function love.mousepressed(x, y, button)
+  if button ~= 1 then
+    return
+  end
+  local hit = world:raycast(activeCamera():screenRay(x, y), 100)
+  if hit and hit.normal.y > 0 then
+    marker = falling.create(hit.point.x, hit.point.y + 2, hit.point.z)
+  end
+end
+
+function love.update(dt)
+  falling.update(marker, world, dt)
+  local forward = (love.keyboard.isDown("w") and 1 or 0) - (love.keyboard.isDown("s") and 1 or 0)
+  local right = (love.keyboard.isDown("d") and 1 or 0) - (love.keyboard.isDown("a") and 1 or 0)
+  local heading = love.keyboard.isDown("tab") and 0 or yaw
+  local step = distance * 0.6 * dt / math.max(1, math.sqrt(forward * forward + right * right))
+  target.x = target.x + (right * math.cos(heading) - forward * math.sin(heading)) * step
+  target.z = target.z + (forward * math.cos(heading) + right * math.sin(heading)) * step
+end
 
 function love.draw()
-  local w, h = love.graphics.getDimensions()
-  camera:setViewport(0, 0, w, h)
+  local camera = activeCamera()
   local x, y = love.mouse.getPosition()
   local hit = world:raycast(camera:screenRay(x, y), 100)
-  if hit then
-    love.graphics.setColor(1, 0.7, 0.2)
+  if love.keyboard.isDown("v") then
+    world:draw(camera)
   else
-    love.graphics.setColor(1, 1, 1)
+    world:draw(camera, "solid", function(frame)
+      frame:stack(battery, { position = { x = 1.3, y = 0, z = 0.7 }, yaw = 0.4 }, {
+        width = 1.5,
+        depth = 1.1,
+        height = 1.2,
+      })
+      frame:billboard(beacon, marker.feet, { height = 2 })
+    end)
   end
-  world:draw(camera)
+  love.graphics.setColor(1, 1, 1)
+  if hit then
+    love.graphics.circle("line", x, y, 5)
+  end
+  love.graphics.print(
+    "Click a top: drop beacon   RMB: orbit   Wheel: zoom   WASD: pan   Tab: overhead   V: wireframe",
+    12,
+    12
+  )
 end

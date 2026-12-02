@@ -136,6 +136,7 @@ the behavior and tradeoffs of each option.
 | `jit.variable_type_drift` | boolean | `true` | - |
 | `jit.table_shape_drift` | boolean | `true` | - |
 | `jit.hot_loop_hints` | boolean | `true` | - |
+| `scene3d.enabled` | boolean | `false` | - |
 | `ecs.enabled` | boolean | `true` | `tua.ecs.enabled` |
 | `ecs.backend` | string | `"tua"` | - |
 | `shaders.validate` | string | `"auto"` | - |

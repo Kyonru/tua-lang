@@ -20,3 +20,6 @@ path = "locales/en.lua"
 [[i18n.catalogs]]
 locale = "fr"
 path = "locales/fr.lua"
+
+[scene3d]
+enabled = true

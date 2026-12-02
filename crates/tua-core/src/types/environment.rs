@@ -1191,6 +1191,7 @@ impl GenericAliasExpansionContext {
                     .parameters
                     .iter()
                     .map(|parameter| FunctionParameter {
+                        documentation: parameter.documentation.clone(),
                         name: parameter.name.clone(),
                         ty: self.resolve(environment, &parameter.ty),
                     })
@@ -1337,6 +1338,7 @@ pub(crate) fn substitute_type_parameters(
                 .parameters
                 .iter()
                 .map(|parameter| FunctionParameter {
+                    documentation: parameter.documentation.clone(),
                     name: parameter.name.clone(),
                     ty: substitute_type_parameters(&parameter.ty, substitutions),
                 });
@@ -1556,6 +1558,7 @@ impl AliasResolutionContext {
                     .parameters
                     .iter()
                     .map(|parameter| FunctionParameter {
+                        documentation: parameter.documentation.clone(),
                         name: parameter.name.clone(),
                         ty: self.resolve_from_map(aliases, &parameter.ty),
                     })
@@ -1672,9 +1675,7 @@ impl TypedFunction {
         self.has_fully_annotated_parameters().then(|| {
             Type::Function(
                 FunctionType::new_signature(
-                    self.parameters.iter().map(|parameter| {
-                        FunctionParameter::named(&parameter.name, parameter.ty.clone())
-                    }),
+                    self.parameters.iter().map(FunctionParameter::from),
                     self.required_parameter_count,
                     self.vararg_type.clone(),
                     self.return_types_or_any(),
@@ -1703,9 +1704,7 @@ pub struct TypedFunctionOverload {
 impl TypedFunctionOverload {
     pub(crate) fn as_function_type(&self) -> FunctionType {
         FunctionType::new_signature(
-            self.parameters
-                .iter()
-                .map(|p| FunctionParameter::named(&p.name, p.ty.clone())),
+            self.parameters.iter().map(FunctionParameter::from),
             self.parameters.len(),
             self.vararg_type.clone(),
             self.return_types_or_any(),
@@ -1726,6 +1725,16 @@ pub struct TypedParameter {
     pub name: String,
     pub ty: Type,
     pub documentation: Option<String>,
+}
+
+impl From<&TypedParameter> for FunctionParameter {
+    fn from(parameter: &TypedParameter) -> Self {
+        Self {
+            name: Some(parameter.name.clone()),
+            ty: parameter.ty.clone(),
+            documentation: parameter.documentation.clone(),
+        }
+    }
 }
 
 pub fn build_type_environment(parsed: &ParsedSource) -> Result<TypeEnvironment, Vec<Diagnostic>> {
@@ -4689,9 +4698,7 @@ fn function_types_by_name(
                 origins.get(index).and_then(|origin| origin.name_span),
                 Type::Function(
                     FunctionType::new_signature(
-                        function.parameters.iter().map(|parameter| {
-                            FunctionParameter::named(&parameter.name, parameter.ty.clone())
-                        }),
+                        function.parameters.iter().map(FunctionParameter::from),
                         function.required_parameter_count,
                         function.vararg_type.clone(),
                         return_types,

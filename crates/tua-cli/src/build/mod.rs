@@ -745,6 +745,16 @@ fn write_bundled_runtime(
         return output_path.exists();
     }
 
+    if runtime.module == "tuascene3d" && !workspace.config().scene3d.enabled {
+        diagnostics.push(Diagnostic::error(
+            workspace.root().join("tua.toml"),
+            1,
+            1,
+            "the project references the bundled Scene3D runtime; set enabled = true under [scene3d] in tua.toml",
+        ).with_code(DiagnosticCode::CONFIG_PARSE));
+        return false;
+    }
+
     if output_path.exists() {
         match ownership::is_owned_unchanged(out_dir, &output_path, previous) {
             Ok(true) => {

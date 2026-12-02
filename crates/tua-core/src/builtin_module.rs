@@ -69,7 +69,7 @@ pub(crate) const SCENE3D: BuiltinModule = BuiltinModule {
     source: include_str!("../../../vendor/runtime/tuascene3d.lua"),
     summary: "experimental static 3D box world",
     documentation:
-        "Place boxes with Scene3D.world(), then draw and pick them with an orthographic camera.",
+        "Create a world with `Scene3D.world()`. Place a box with `world:addBox({ center = ..., size = ... })`. Y points up, and size gives the full dimensions in world units. Pick a surface with `world:raycast(camera:screenRay(x, y), maxDistance)`. Enable `[scene3d]` in tua.toml to bundle the helper when used.",
 };
 
 pub(crate) const SHADER_SCAN: BuiltinModule = BuiltinModule {
@@ -306,6 +306,12 @@ fn inline_aliases(ty: &Type, environment: &TypeEnvironment, visiting: &mut Vec<S
         Type::Function(function) => {
             let mut function = function.clone();
             for parameter in &mut function.parameters {
+                if parameter.documentation.is_none() {
+                    if let Type::Alias(name) = &parameter.ty {
+                        parameter.documentation =
+                            environment.alias_documentation(name).map(str::to_owned);
+                    }
+                }
                 parameter.ty = inline_aliases(&parameter.ty, environment, visiting);
             }
             if let Some(vararg) = function.vararg_type.as_mut() {

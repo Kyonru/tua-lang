@@ -130,6 +130,7 @@ pub struct ProjectConfig {
     pub format: FormatConfig,
     pub jit: JitConfig,
     pub ecs: EcsConfig,
+    pub scene3d: Scene3dConfig,
     pub i18n: I18nConfig,
     pub shaders: ShadersConfig,
     pub diagnostics: DiagnosticsConfig,
@@ -152,6 +153,7 @@ impl Default for ProjectConfig {
             format: FormatConfig::default(),
             jit: JitConfig::default(),
             ecs: EcsConfig::default(),
+            scene3d: Scene3dConfig::default(),
             i18n: I18nConfig::default(),
             shaders: ShadersConfig::default(),
             diagnostics: DiagnosticsConfig::default(),
@@ -358,6 +360,12 @@ impl Default for EcsConfig {
             backend: "tua".to_owned(),
         }
     }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Scene3dConfig {
+    pub enabled: bool,
 }
 
 /// Localization is opt-in because catalog paths and locale policy belong to

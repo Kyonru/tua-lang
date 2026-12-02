@@ -3,3 +3,6 @@ out = "build"
 target = "love11-luajit"
 extension = "tua"
 emit_maps = true
+
+[scene3d]
+enabled = true
