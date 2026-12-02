@@ -38,7 +38,7 @@ max_stderr_bytes = 65536
 | `name` | Stable cache identity. Use letters, digits, `.`, `-`, or `_`. |
 | `inputs` | Project-relative files, directories, or `*`, `?`, and `**` globs. Every matched file contributes to the cache key. |
 | `command` | Executable followed by arguments. Tua invokes it from the project root. |
-| `builtin` | Built-in importer name. Use `audio-analysis` instead of `command` for cached audio metadata. |
+| `builtin` | Built-in importer name. Use `audio-analysis` for audio metadata or `pgm` for a baked graymap. |
 | `output` | Dedicated generated directory strictly below `source`. Pipeline outputs are materialized here. |
 | `version` | Optional importer/schema version. Change it when behavior changes without a corresponding input-file change. |
 | `timeout_ms` | External importer deadline in milliseconds. Defaults to `60000`; the hard maximum is one hour. |
@@ -58,6 +58,29 @@ changes invalidate the cache consistently.
 Pipeline output directories may not overlap. Tua also refuses path traversal,
 symbolic-link output paths, duplicate manifest outputs, missing declared files,
 and replacement of a source file the pipeline does not already own.
+
+## Portable graymaps
+
+For a shipped heightmap or mask, configure one source file per pipeline. Keep the original outside the production source tree so only the generated samples ship.
+
+```toml
+[[asset_pipelines]]
+name = "terrain"
+builtin = "pgm"
+inputs = ["maps/terrain.pgm"]
+output = "src/generated/terrain"
+```
+
+```tua
+local map = require("generated.terrain.map")
+local elevation = map:get(3, 5) / map.maxValue * 1.6
+```
+
+The importer validates and decodes one plain (P2) or binary (P5) image at build time. The cached output is a self-contained Lua module of integer samples. A sample lookup reads its array directly. The map is included when this pipeline is configured, and it loads when required.
+
+For user-supplied maps, call `local map = PGM.decode(bytes)` once after reading the file in binary mode. Plain Lua can use `require("tuapgm").decode(bytes)`. The runtime decoder is bundled only when referenced. Test-only references belong in the configured test root.
+
+Both paths expose `width`, `height`, `maxValue` and `map:get(column, row)`. Coordinates are zero-based, starting at the top left. Samples retain their integer value through 65535, including big-endian 16-bit P5. Invalid headers, out-of-range values, truncated images, trailing raster data and invalid coordinates raise errors. World scaling and orientation belong to the consumer.
 
 ## Importer Environment
 

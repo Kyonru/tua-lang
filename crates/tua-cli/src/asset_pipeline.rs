@@ -1,3 +1,5 @@
+mod pgm;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -996,6 +998,10 @@ fn pipeline_cache_key(
     if let Some(builtin) = &pipeline.builtin {
         hash.add(b"\0builtin\0");
         hash.add(builtin.as_bytes());
+        if builtin == "pgm" {
+            // Bump when the PGM parser or generated map format changes.
+            hash.add(b"pgm-1");
+        }
         if builtin == "audio-analysis" {
             hash.add(b"\0analyzer-version\0");
             hash.add(AUDIO_ANALYZER_VERSION.as_bytes());
@@ -1084,6 +1090,7 @@ fn execute_importer(
 
     if let Some(builtin) = pipeline.builtin.as_deref() {
         let result = match builtin {
+            "pgm" => pgm::execute(cwd, pipeline, inputs, &files_dir),
             "audio-analysis" => execute_audio_analysis(cwd, pipeline, inputs, &files_dir),
             _ => Err(vec![pipeline_error(
                 cwd,

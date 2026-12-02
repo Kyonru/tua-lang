@@ -2763,6 +2763,89 @@ max_stderr_bytes = 8
 }
 
 #[test]
+fn pgm_import_and_optional_decoder_preserve_integer_samples() {
+    let temp = TempDir::new("pgm");
+    let root = temp.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("height.pgm"), b"P5\n2 1\n65535\n\x01\x00\xab\xcd").unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        r#"source = "src"
+out = "build"
+[[asset_pipelines]]
+name = "terrain"
+builtin = "pgm"
+inputs = ["height.pgm"]
+output = "src/generated/terrain"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        r#"local map = require("generated.terrain.map")
+assert(map:get(0, 0) == 256 and map:get(1, 0) == 43981)
+"#,
+    )
+    .unwrap();
+    let build = || tua().arg("build").current_dir(root).output().unwrap();
+    let built = build();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let out = root.join("build");
+    assert!(out.join("generated/terrain/map.lua").is_file());
+    assert!(!out.join("tuapgm.lua").exists() && !out.join("height.pgm").exists());
+    if let Some(lua) = working_lua_runtime() {
+        assert!(Command::new(lua)
+            .arg("main.lua")
+            .current_dir(&out)
+            .status()
+            .unwrap()
+            .success());
+    }
+    fs::write(root.join("height.pgm"), "P2\n2 1\n65535\n9 11\n").unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        r#"local bytes = "P2 2 1 65535 9 11"
+local map = PGM.decode(bytes)
+local baked = require("generated.terrain.map")
+assert(map:get(1, 0) == baked:get(1, 0))
+"#,
+    )
+    .unwrap();
+    let built = build();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    assert!(out.join("tuapgm.lua").is_file());
+    if let Some(lua) = working_lua_runtime() {
+        for args in [
+            vec!["main.lua"],
+            vec!["-e", include_str!("fixtures/pgm.lua")],
+        ] {
+            assert!(Command::new(&lua)
+                .args(args)
+                .current_dir(&out)
+                .status()
+                .unwrap()
+                .success());
+        }
+    }
+    fs::write(root.join("height.pgm"), "P2 1 1 255 256").unwrap();
+    let bad = build();
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("sample exceeds maximum"));
+    fs::write(root.join("height.pgm"), "P2 1 1 1 1").unwrap();
+    fs::write(root.join("src/main.tua"), "print(1)\n").unwrap();
+    assert!(build().status.success());
+    assert!(!out.join("tuapgm.lua").exists());
+}
+
+#[test]
 fn builtin_audio_analysis_generates_typed_cached_catalog() {
     let temp = TempDir::new("builtin-audio-analysis");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");

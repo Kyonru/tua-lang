@@ -32,7 +32,7 @@ impl BuiltinModule {
     pub(crate) fn is_lazy(&self) -> bool {
         matches!(
             self.name,
-            "Log" | "AudioDesign" | "Dialogue" | "BoundedQueue"
+            "Log" | "AudioDesign" | "Dialogue" | "BoundedQueue" | "PGM"
         )
     }
 }
@@ -61,6 +61,14 @@ pub(crate) const CAMERA: BuiltinModule = BuiltinModule {
     summary: "built-in 2D camera module",
     documentation: "Create a 2D camera with `Camera.new({...})`: follow styles, \
         smoothing, bounds, zoom, shake, viewports, and screen/world conversion.",
+};
+
+pub(crate) const PGM: BuiltinModule = BuiltinModule {
+    name: "PGM",
+    runtime: "tuapgm",
+    source: include_str!("../../../vendor/runtime/tuapgm.lua"),
+    summary: "portable graymap decoder",
+    documentation: "Decode P2 or P5 bytes with PGM.decode(bytes). Read raw integer samples with raster:get(column, row) using zero-based coordinates.",
 };
 
 pub(crate) const SCENE3D: BuiltinModule = BuiltinModule {
@@ -144,6 +152,7 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
     AUDIO_DESIGN,
     DIALOGUE,
     BOUNDED_QUEUE,
+    PGM,
 ];
 
 pub(crate) const TWEEN_INSTANCE_TYPE: &str = "tween.Tween";
@@ -168,33 +177,24 @@ pub(crate) fn module_type(module: &BuiltinModule) -> Type {
     if module.name == TWEEN_PREFERRED.name {
         return module_type(&TWEEN);
     }
-    if module.name == LOG.name {
-        static LOG_TYPE: OnceLock<Type> = OnceLock::new();
-        return LOG_TYPE
+    static LOG_TYPE: OnceLock<Type> = OnceLock::new();
+    static AUDIO_TYPE: OnceLock<Type> = OnceLock::new();
+    static PGM_TYPE: OnceLock<Type> = OnceLock::new();
+    let lazy = match module.name {
+        "Log" => Some((&LOG_TYPE, &LOG)),
+        "AudioDesign" => Some((&AUDIO_TYPE, &AUDIO_DESIGN)),
+        "PGM" => Some((&PGM_TYPE, &PGM)),
+        _ => None,
+    };
+    if let Some((cache, builtin)) = lazy {
+        return cache
             .get_or_init(|| {
                 std::thread::Builder::new()
-                    .name("tua-log-type".to_owned())
+                    .name(format!("tua-{}-type", builtin.name))
                     .stack_size(16 * 1024 * 1024)
-                    .spawn(|| {
+                    .spawn(move || {
                         INFERRING.with(|inferring| inferring.set(true));
-                        infer_module_type(&LOG)
-                    })
-                    .ok()
-                    .and_then(|thread| thread.join().ok())
-                    .unwrap_or(Type::Any)
-            })
-            .clone();
-    }
-    if module.name == AUDIO_DESIGN.name {
-        static AUDIO_TYPE: OnceLock<Type> = OnceLock::new();
-        return AUDIO_TYPE
-            .get_or_init(|| {
-                std::thread::Builder::new()
-                    .name("tua-audio-design-type".to_owned())
-                    .stack_size(16 * 1024 * 1024)
-                    .spawn(|| {
-                        INFERRING.with(|inferring| inferring.set(true));
-                        infer_module_type(&AUDIO_DESIGN)
+                        infer_module_type(builtin)
                     })
                     .ok()
                     .and_then(|thread| thread.join().ok())
