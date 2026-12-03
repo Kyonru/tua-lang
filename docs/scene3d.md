@@ -412,3 +412,7 @@ Keep one monitor per observer and poll after simulation updates. The first poll 
 ## Transition between imported model clips
 
 In `examples/scene3d-actors`, press **W** to walk and **Space** to attack. Call `player:transitionTo("walk", 0.2)` to blend from the visible local joint pose into the advancing walk clip over 0.2 seconds. Translation and scale interpolate linearly. Rotation follows the shortest quaternion arc. Interrupting a transition starts from the current visible pose. Pausing freezes both clocks. Seeking cancels the blend and samples the destination clip. A zero duration switches immediately. Each instance owns its pose and shares its model resources.
+
+### Trigger gameplay at a clip marker
+
+The zombie's attack reaches full extension at 0.5 seconds. After each simulation update the example reads `attacker:markerCrossings("attack", 0.5)`. A nonzero count can trigger a contact check or a sound; looping clips can return multiple crossings after a long frame. The count covers the previous time exclusively and the new time inclusively. Marker times are in seconds, greater than zero and up to the clip duration. Trigger immediate actions when starting a clip. Reading the count twice gives the same answer. Play, transition and seek clear it. During a blend the destination clip supplies the timing. A paused or zero-length update reports zero.

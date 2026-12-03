@@ -198,6 +198,7 @@ end
 function Instance:play(name, loop)
   self.clip = assert(self.asset.clips[name], "unknown model clip: " .. tostring(name))
   self.time, self.playing, self.loop, self.blend = 0, true, loop ~= false, nil
+  self.previousTime = nil
   evaluate(self)
 end
 
@@ -212,6 +213,7 @@ function Instance:transitionTo(name, seconds, loop)
     return
   end
   self.blend = { from = poses(self), elapsed = 0, duration = seconds }
+  self.previousTime = nil
   self.clip, self.time, self.playing, self.loop = clip, 0, true, loop ~= false
   evaluate(self)
 end
@@ -244,6 +246,7 @@ function Instance:seek(time)
     "expected a clip and finite nonnegative time"
   )
   self.blend = nil
+  self.previousTime = nil
   self.time = math.min(time, self.clip.duration)
   evaluate(self)
 end
@@ -253,6 +256,7 @@ function Instance:update(dt)
     type(dt) == "number" and dt >= 0 and dt < math.huge,
     "expected finite nonnegative animation dt"
   )
+  self.previousTime = nil
   if not self.playing or dt == 0 then
     return
   end
@@ -263,8 +267,10 @@ function Instance:update(dt)
     end
   end
   local t, duration = self.time + dt, self.clip.duration
+  self.previousTime, self.wraps = self.time, 0
   if t >= duration then
     if self.loop and duration > 0 then
+      self.wraps = math.floor(t / duration)
       t = t % duration
     else
       t, self.playing = duration, self.blend ~= nil
@@ -272,6 +278,26 @@ function Instance:update(dt)
   end
   self.time = t
   evaluate(self)
+end
+
+function Instance:markerCrossings(name, seconds)
+  assert(self.asset.resources.meshes, "animated model was released")
+  local clip = assert(self.asset.clips[name], "unknown model clip: " .. tostring(name))
+  assert(
+    type(seconds) == "number" and seconds > 0 and seconds <= clip.duration,
+    "expected a marker after zero and within the clip duration"
+  )
+  if clip ~= self.clip or self.previousTime == nil then
+    return 0
+  end
+  local count = self.wraps
+  if seconds <= self.time then
+    count = count + 1
+  end
+  if seconds <= self.previousTime then
+    count = count - 1
+  end
+  return count
 end
 
 function Instance:draw(frame, pose)

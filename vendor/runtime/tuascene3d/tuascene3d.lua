@@ -179,6 +179,7 @@
 
 ---@class SceneModelPlayer
 ---@field transitionTo fun(self: SceneModelPlayer, clip: string, seconds: number, loop?: boolean)
+---@field markerCrossings fun(self: SceneModelPlayer, clip: string, seconds: number): integer crossings during the latest update
 ---@field playbackState fun(self: SceneModelPlayer): string idle, playing, paused or finished
 ---@field play fun(self: SceneModelPlayer, clip: string, loop?: boolean)
 ---@field pause fun(self: SceneModelPlayer)
