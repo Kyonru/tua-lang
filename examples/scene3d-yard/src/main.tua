@@ -1,0 +1,54 @@
+local yard = require("yard").create()
+local perspective = Scene3D.camera({ projection = "perspective", fovY = math.rad(55) })
+local overhead = Scene3D.camera({ projection = "orthographic", span = 14 })
+perspective:lookAt({ x = 8, y = 7, z = -12 }, { x = 0, y = 1, z = 0 })
+overhead:lookAt({ x = 0, y = 14, z = 0 }, { x = 0, y = 0, z = 0 })
+local camera = perspective
+local status = ""
+function love.keypressed(key: string)
+  if key == "tab" then
+    camera = camera == perspective and overhead or perspective
+  elseif key == "g" then
+    yard.toggleGate()
+  elseif key == "l" then
+    yard.toggleLift()
+  elseif key == "space" then
+    local hit = yard.aim()
+    status = hit and ("Shot hit " .. hit.layer) or "Shot missed"
+  end
+end
+function love.mousepressed(x: number, y: number, button: number)
+  if button ~= 1 then
+    return
+  end
+  local width, height = love.graphics.getDimensions()
+  camera:setViewport(0, 0, width, height)
+  local hit = yard.world:raycast(camera:screenRay(x, y), 50, { sensors = "include" })
+  if hit then
+    if hit.sensor and yard.collect(hit.point) then
+      status = "Pickup collected"
+    else
+      status = "Picked " .. hit.layer
+    end
+  end
+end
+function love.draw()
+  local width, height = love.graphics.getDimensions()
+  camera:setViewport(0, 0, width, height)
+  yard.world:draw(camera, "solid")
+  love.graphics.setColor(1, 1, 1)
+  love.graphics.print(
+    "G  Open/close gate    Space  Fire through lane    L  Raise/lower lift",
+    12,
+    12
+  )
+  love.graphics.print(
+    "Tab  Switch camera    Click  Inspect surface or collect green pickup",
+    12,
+    34
+  )
+  love.graphics.print(status, 12, 56)
+end
+function love.quit()
+  yard.world:release()
+end

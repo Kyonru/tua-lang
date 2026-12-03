@@ -1,0 +1,72 @@
+local function create()
+  local world = Scene3D.world()
+  world:addPlane({
+    center = { x = 0, y = 0, z = 0 },
+    width = 14,
+    depth = 12,
+    color = { 0.19, 0.23, 0.26 },
+    layer = "floor",
+  })
+  local gate = world:addBox({
+    center = { x = -3, y = 1, z = 0 },
+    size = { x = 3, y = 2, z = 0.4 },
+    color = { 0.92, 0.55, 0.18 },
+    layer = "cover",
+  })
+  local target = world:addBox({
+    center = { x = -3, y = 1, z = 3 },
+    size = { x = 1, y = 2, z = 1 },
+    color = { 0.74, 0.21, 0.24 },
+    layer = "target",
+  })
+  local lift = world:addPlane({
+    center = { x = 3, y = 1, z = 1 },
+    width = 3,
+    depth = 3,
+    color = { 0.35, 0.64, 0.89 },
+    collisionSide = "front",
+    layer = "lift",
+  })
+  local pickup = world:addBox({
+    center = { x = 0, y = 0.5, z = -2 },
+    size = { x = 0.7, y = 1, z = 0.7 },
+    color = { 0.38, 0.82, 0.48 },
+    sensor = true,
+    layer = "pickups",
+  })
+  local open = false
+  local raised = false
+  local shot = { origin = { x = -3, y = 1, z = -4 }, direction = { x = 0, y = 0, z = 1 } }
+  local function toggleGate()
+    open = not open
+    gate:setTransform({ center = { x = -3, y = open and 3 or 1, z = 0 } })
+  end
+  local function toggleLift()
+    raised = not raised
+    lift:setTransform({ center = { x = 3, y = raised and 3 or 1, z = 1 } })
+  end
+  local function aim()
+    return world:raycast(shot, 12, { mask = { cover = true, target = true } })
+  end
+  local function collect(center)
+    local nearby = world:overlapSphere(center, 0.6, { sensors = "only", mask = { pickups = true } })
+    if #nearby == 0 then
+      return false
+    end
+    world:remove(nearby[1].instance)
+    return true
+  end
+  return {
+    world = world,
+    gate = gate,
+    target = target,
+    lift = lift,
+    pickup = pickup,
+    toggleGate = toggleGate,
+    toggleLift = toggleLift,
+    aim = aim,
+    collect = collect,
+  }
+end
+
+return { create = create }

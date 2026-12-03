@@ -358,6 +358,8 @@ Open the standalone `arena-route.love` with LÖVE in a macOS graphics session. T
 
 Game `f2b87cc` uses `SceneStaticModel:fitBox` at setup to align each visual to its authored collider, including models with a different pivot. Its game suite passed 205 tests and its solid submission check verified the crate placements in three views. The model package fixtures cover multi-part bounds, unused vertices, flat meshes and a rotated, nonuniform fit. Animated models expose clip names and durations. The two-zombie example now reads each player's playback state directly when handling pause and resume.
 
+The [scenario evaluation](scene3d-evaluation.md) records the freight-yard, crowd, asset and combat exercises, compares authoring costs with Godot, and prioritizes the gaps for this game.
+
 ### Remaining release work
 
 | Work | Who or what it needs | Completion evidence |
