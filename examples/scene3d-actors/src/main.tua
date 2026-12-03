@@ -1,0 +1,46 @@
+local model = require("generated.zombie.model").load()
+local walker = model:instance()
+local attacker = model:instance()
+walker:play("walk")
+attacker:play("attack", false)
+local left = { position = { x = 1.1, y = 0, z = 0 } }
+local right = { position = { x = -1.1, y = 0, z = 0 } }
+local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(48) })
+local world = Scene3D.world()
+camera:lookAt({ x = 0, y = 1.3, z = -4.5 }, { x = 0, y = 1, z = 0 })
+world:addPlane({ center = { x = 0, y = -0.01, z = 0 }, width = 6, depth = 4 })
+local paused = false
+
+function love.update(dt: number)
+  walker:update(dt)
+  attacker:update(dt)
+end
+
+function love.keypressed(key: string)
+  if key == "space" then
+    attacker:play("attack", false)
+    paused = false
+  elseif key == "p" then
+    paused = not paused
+    if paused then
+      attacker:pause()
+    else
+      attacker:resume()
+    end
+  end
+end
+
+function love.draw()
+  local width, height = love.graphics.getDimensions()
+  camera:setViewport(0, 0, width, height)
+  world:draw(camera, "solid", function(frame)
+    walker:draw(frame, left)
+    attacker:draw(frame, right)
+  end)
+  love.graphics.print("Space: attack again    P: pause or resume attacker", 12, 12)
+end
+
+function love.quit()
+  model:release()
+  world:release()
+end
