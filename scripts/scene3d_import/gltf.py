@@ -84,11 +84,11 @@ def cross(a, b):
     return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]
 
 
-def process(path, inputs):
+def process(path, inputs, animated=False):
     doc, binary = load_container(path)
     require(doc["asset"]["version"] == "2.0", "expected glTF 2.0")
     require(not doc.get("extensionsRequired"), f"unsupported required extensions: {doc.get('extensionsRequired')}")
-    require(not doc.get("animations") and not doc.get("skins"), "static profile excludes animations and skins")
+    require(animated or (not doc.get("animations") and not doc.get("skins")), "static profile excludes animations and skins")
     buffers = []
     for i, desc in enumerate(doc.get("buffers", [])):
         data = uri_bytes(desc["uri"], path.parent, inputs) if "uri" in desc else binary
@@ -106,17 +106,24 @@ def process(path, inputs):
                 and start + size <= len(data), f"invalid bufferView {index} range")
         return data[start:start + size], desc
 
-    def accessor(index, kind, formats):
+    def accessor(index, kind, formats, normalized=False):
         desc = item(doc["accessors"], index, "accessor")
         require(desc["type"] == kind and desc["componentType"] in formats
-                and not desc.get("sparse") and not desc.get("normalized"), f"unsupported accessor {index}")
+                and not desc.get("sparse") and (normalized or not desc.get("normalized")), f"unsupported accessor {index}")
+        if normalized:
+            require(bool(desc.get("normalized")) == (desc["componentType"] != 5126),
+                    f"integer skin weights must be normalized and float weights unnormalized: {index}")
         data, layout = view(desc["bufferView"])
-        count = {"VEC3": 3, "VEC2": 2, "SCALAR": 1}[kind]
+        count = {"VEC3": 3, "VEC2": 2, "VEC4": 4, "SCALAR": 1, "MAT4": 16}[kind]
         fmt = struct.Struct("<" + formats[desc["componentType"]] * count)
         step, offset, n = layout.get("byteStride", fmt.size), desc.get("byteOffset", 0), desc["count"]
         require(all(type(v) is int for v in (offset, step, n)) and offset >= 0 and step >= fmt.size
                 and n > 0 and offset + step*(n-1) + fmt.size <= len(data), f"invalid accessor {index} range")
-        return [fmt.unpack_from(data, offset + i * step) for i in range(n)]
+        values = [fmt.unpack_from(data, offset + i * step) for i in range(n)]
+        if desc.get("normalized"):
+            denominator = {5121: 255, 5123: 65535}[desc["componentType"]]
+            return [tuple(v/denominator for v in row) for row in values]
+        return values
 
     images, primitives, visited = {}, [], set()
 
@@ -138,11 +145,24 @@ def process(path, inputs):
         sampler = item(doc["samplers"], tex["sampler"], "sampler") if "sampler" in tex else {}
         return images[source], sampler, material.get("alphaMode", "OPAQUE") == "OPAQUE"
 
-    def visit(index, parent):
+    rig = {"nodes": [], "parts": [], "skins": [], "clips": []}
+    node_ids = {}
+
+    def visit(index, parent, parent_id=0):
         node = item(doc["nodes"], index, "node")
         require(index not in visited, f"node {index} appears twice or forms a cycle")
         visited.add(index)
         m = multiply(parent, matrix(node))
+        node_id = len(node_ids) + 1
+        node_ids[index] = node_id
+        if animated:
+            record = {"parent": parent_id, "name": node.get("name", f"node_{index}")}
+            if "matrix" in node:
+                record["matrix"] = node["matrix"]
+            else:
+                record.update(t=node.get("translation", [0,0,0]), r=node.get("rotation", [0,0,0,1]),
+                              s=node.get("scale", [1,1,1]))
+            rig["nodes"].append(record)
         if "mesh" in node:
             mesh = item(doc["meshes"], node["mesh"], "mesh")
             cols = [m[i:i+3] for i in (0, 4, 8)]
@@ -152,7 +172,8 @@ def process(path, inputs):
             for pr in mesh["primitives"]:
                 require(pr.get("mode", 4) == 4 and not pr.get("targets"), "expected static triangles")
                 attr = pr["attributes"]
-                require(not any(k.startswith(("COLOR_", "JOINTS_", "WEIGHTS_")) for k in attr),
+                require(not any(k.startswith("COLOR_") or (k.startswith(("JOINTS_", "WEIGHTS_"))
+                            and (not animated or k not in ("JOINTS_0", "WEIGHTS_0"))) for k in attr),
                         "unsupported vertex colors or skin attributes")
                 positions = accessor(attr["POSITION"], "VEC3", {5126: "f"})
                 normals = accessor(attr["NORMAL"], "VEC3", {5126: "f"})
@@ -168,14 +189,69 @@ def process(path, inputs):
                     length = math.hypot(*n)
                     require(length > 0, "zero vertex normal")
                     rows.append(vector([*p, *(v/length for v in n), *coords], 8, "vertex"))
-                if det < 0:
+                if animated:
+                    rows = [vector([*p, *n, *u], 8, "vertex") for p, n, u in zip(positions, normals, uv)]
+                    part = {"node": node_id}
+                    if "skin" in node:
+                        skin = item(doc["skins"], node["skin"], "skin")
+                        joints = accessor(attr["JOINTS_0"], "VEC4", {5121:"B", 5123:"H"})
+                        weights = accessor(attr["WEIGHTS_0"], "VEC4", {5121:"B", 5123:"H", 5126:"f"}, True)
+                        require(len(joints) == len(rows) == len(weights), "mismatched skin vertex counts")
+                        part["skin"] = node["skin"]+1
+                        for row, joint, weight in zip(rows, joints, weights):
+                            require(all(j < len(skin["joints"]) for j in joint), "joint outside skin palette")
+                            total = sum(weight)
+                            require(all(math.isfinite(w) and w >= 0 for w in weight) and total > 0,
+                                    "invalid skin weights")
+                            row.extend(j+1 for j in joint)
+                            row.extend(w/total for w in weight)
+                    rig["parts"].append(part)
+                elif det < 0:
                     indices[1::3], indices[2::3] = indices[2::3], indices[1::3]
                 primitives.append((rows, indices, *texture(pr)))
         for child in node.get("children", []):
-            visit(child, m)
+            visit(child, m, node_id)
 
     scene = item(doc.get("scenes", []), doc.get("scene", 0), "scene")
     for node in scene.get("nodes", []):
         visit(node, IDENTITY)
     require(primitives, "scene contains no textured triangle primitives")
-    return primitives
+    if not animated:
+        return primitives
+    for skin in doc.get("skins", []):
+        joints = [node_ids[j] for j in skin["joints"]]
+        require(joints and len(set(joints)) == len(joints), "invalid skin joint list")
+        inverse = (accessor(skin["inverseBindMatrices"], "MAT4", {5126:"f"})
+                   if "inverseBindMatrices" in skin else [IDENTITY]*len(joints))
+        require(len(inverse) == len(joints), "inverse bind matrix count differs from joint count")
+        rig["skins"].append({"joints": joints, "inverse": [vector(m, 16, "inverse bind") for m in inverse]})
+    names = set()
+    for index, animation in enumerate(doc.get("animations", [])):
+        name = animation.get("name", f"clip_{index}")
+        require(name and name not in names, "clip names must be unique")
+        names.add(name)
+        clip = {"name": name, "duration": 0, "tracks": []}
+        targets = set()
+        for channel in animation["channels"]:
+            sampler = item(animation["samplers"], channel["sampler"], "animation sampler")
+            mode = sampler.get("interpolation", "LINEAR")
+            require(mode in ("LINEAR", "STEP"), f"{name}: unsupported interpolation {mode}")
+            target = channel["target"]
+            node = node_ids[target["node"]]
+            prop = {"translation":"t", "rotation":"r", "scale":"s"}.get(target["path"])
+            require(prop and (node, prop) not in targets and "matrix" not in rig["nodes"][node-1],
+                    f"{name}: invalid or duplicate node track")
+            targets.add((node, prop))
+            times = [t[0] for t in accessor(sampler["input"], "SCALAR", {5126:"f"})]
+            require(times[0] >= 0 and all(math.isfinite(t) for t in times)
+                    and all(a < b for a,b in zip(times, times[1:])), f"{name}: invalid key times")
+            values = accessor(sampler["output"], "VEC4" if prop == "r" else "VEC3", {5126:"f"})
+            require(len(times) == len(values), f"{name}: key count mismatch")
+            for v in values:
+                vector(v, 4 if prop == "r" else 3, "key value")
+                if prop == "r":
+                    require(abs(math.hypot(*v)-1) < 1e-4, f"{name}: invalid rotation key")
+            clip["duration"] = max(clip["duration"], times[-1])
+            clip["tracks"].append(dict(node=node, property=prop, mode=mode, times=times, values=values))
+        rig["clips"].append(clip)
+    return primitives, rig

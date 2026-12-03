@@ -1854,7 +1854,8 @@ local identityBasis = { x = point(1, 0, 0), y = point(0, 1, 0), z = point(0, 0, 
 ---@param indices number[] one-based triangle indices
 ---@return SceneMeshAsset
 ---@param opaque? boolean ignore texture alpha for an opaque material
-local function indexedMesh(image, vertices, indices, opaque)
+---@param dynamic? boolean allow repeated pose uploads for a skinned mesh
+local function indexedMesh(image, vertices, indices, opaque, dynamic)
   assert(image and image:typeOf("Image"), "indexedMesh expects a LÖVE image")
   assert(type(vertices) == "table" and #vertices >= 3, "indexedMesh needs at least three vertices")
   assert(
@@ -1875,7 +1876,8 @@ local function indexedMesh(image, vertices, indices, opaque)
   for i = 1, #indices do
     assert(positiveInteger(indices[i]) and indices[i] <= #rows, "mesh index outside vertex array")
   end
-  local buffer = love.graphics.newMesh(meshFormat, rows, "triangles", "static")
+  local buffer =
+    love.graphics.newMesh(meshFormat, rows, "triangles", dynamic and "dynamic" or "static")
   local ok, message = pcall(function()
     buffer:setVertexMap(indices)
     buffer:setTexture(image)
@@ -1884,35 +1886,54 @@ local function indexedMesh(image, vertices, indices, opaque)
     buffer:release()
     error(message, 0)
   end
-  return setmetatable({ buffer = buffer, extent = extent, opaque = opaque == true }, MeshAsset)
+  return setmetatable({
+    buffer = buffer,
+    extent = extent,
+    opaque = opaque == true,
+    bindRows = dynamic and rows or nil,
+  }, MeshAsset)
 end
 
 function MeshAsset:release()
   if self.buffer then
     self.buffer:release()
-    self.buffer = nil
+    self.buffer, self.bindRows, self.uploaded = nil, nil, nil
   end
 end
 
 function Frame:mesh(asset, pose)
+  self:_modelMesh(asset, pose)
+end
+
+function Frame:_modelMesh(asset, pose, matrix, deformation)
   assert(self.items, "mesh submissions belong to the current draw callback")
   assert(getmetatable(asset) == MeshAsset and asset.buffer, "expected a live Scene3D mesh asset")
   local origin = checkPoint(pose.position)
   local scale = scaledSize(pose, unitScale, "mesh")
   local basis = placementBasis(pose, "mesh") or identityBasis
-  local item = { mesh = asset }
+  local item = { mesh = asset, rows = deformation and deformation.rows or asset.bindRows }
   for i, axis in ipairs(axes) do
-    item[i] =
-      { basis.x[axis] * scale.x, basis.y[axis] * scale.y, basis.z[axis] * scale.z, origin[axis] }
+    local a, b, c = basis.x[axis] * scale.x, basis.y[axis] * scale.y, basis.z[axis] * scale.z
+    if matrix then
+      item[i] = {
+        a * matrix[1] + b * matrix[2] + c * matrix[3],
+        a * matrix[5] + b * matrix[6] + c * matrix[7],
+        a * matrix[9] + b * matrix[10] + c * matrix[11],
+        a * matrix[13] + b * matrix[14] + c * matrix[15] + origin[axis],
+      }
+    else
+      item[i] = { a, b, c, origin[axis] }
+    end
   end
   if not self.camera.perspective then
-    local forward = self.camera.forward
-    local e = asset.extent
-    item.far = dot(offset(origin, self.camera.eye, -1), forward)
-      + math.abs(dot(basis.x, forward)) * scale.x * e.x
-      + math.abs(dot(basis.y, forward)) * scale.y * e.y
-      + math.abs(dot(basis.z, forward)) * scale.z * e.z
-      + 1
+    local f = self.camera.forward
+    local bound = deformation and deformation.extent or asset.extent
+    local far = -dot(self.camera.eye, f) + 1
+    for j = 1, 4 do
+      local projection = f.x * item[1][j] + f.y * item[2][j] + f.z * item[3][j]
+      far = far + (j == 4 and projection or math.abs(projection) * bound[axes[j]])
+    end
+    item.far = far
   end
   self.items[#self.items + 1] = item
 end
@@ -2011,6 +2032,10 @@ local function drawSprites(world, items, shader)
       shader:send("meshRowX", item[1])
       shader:send("meshRowY", item[2])
       shader:send("meshRowZ", item[3])
+      if item.rows and item.mesh.uploaded ~= item.rows then
+        item.mesh.buffer:setVertices(item.rows)
+        item.mesh.uploaded = item.rows
+      end
       love.graphics.draw(item.mesh.buffer)
       shader:send("meshEnabled", false)
       first = first + 1

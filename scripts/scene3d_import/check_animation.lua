@@ -1,0 +1,69 @@
+-- Run from the extracted scene3d-animation package.
+local function noop() end
+local uploaded, released = 0, 0
+local function release()
+  released = released + 1
+end
+love = {
+  graphics = {
+    newImage = function()
+      return {
+        typeOf = function(_, kind)
+          return kind == "Image"
+        end,
+        setFilter = noop,
+        setWrap = noop,
+        setMipmapFilter = noop,
+        release = release,
+      }
+    end,
+    newMesh = function()
+      uploaded = uploaded + 1
+      return { setVertexMap = noop, setTexture = noop, release = release }
+    end,
+  },
+}
+local model = require("generated.rig.model").load()
+local a, b = model:instance(), model:instance()
+local function capture(instance)
+  local items = {}
+  instance:draw({
+    _modelMesh = function(_, mesh, pose, node, geometry)
+      items[#items + 1] = { mesh = mesh, pose = pose, node = node, geometry = geometry }
+    end,
+  }, { position = { x = 2, y = 0, z = 0 } })
+  return items
+end
+local function close(actual, expected)
+  assert(math.abs(actual - expected) < 0.00001, tostring(actual) .. " differs from " .. expected)
+end
+local rest = capture(a)
+a:play("open", false)
+b:play("reach")
+a:update(0.5)
+b:update(0.5)
+local first, second = capture(a), capture(b)
+assert(uploaded == 2 and first[1].mesh == second[1].mesh and first[2].mesh == second[2].mesh)
+close(first[1].node[7], 0.15 * math.sqrt(0.5))
+close(second[1].node[7], 0)
+close(first[1].node[14], 1)
+for i, row in ipairs(rest[2].geometry.rows) do
+  close(first[2].geometry.rows[i][1], row[1])
+  close(second[2].geometry.rows[i][1], row[1] + 0.375)
+  close(second[2].geometry.rows[i][2], row[2])
+end
+b:pause()
+b:update(1)
+assert(capture(b)[2].geometry == second[2].geometry)
+b:resume()
+b:update(0.75)
+close(b.time, 0.25)
+a:update(3)
+close(a.time, 1)
+assert(not a.playing)
+b:seek(0)
+close(capture(b)[2].geometry.rows[1][1], rest[2].geometry.rows[1][1])
+model:release()
+model:release()
+assert(released == 3 and not pcall(capture, b))
+print("Shared meshes, hinge rotation, weighted hand, independent clips and disposal passed.")

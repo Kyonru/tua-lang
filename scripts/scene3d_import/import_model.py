@@ -33,15 +33,26 @@ def lua(value):
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, str):
-        return json.dumps(value, ensure_ascii=False)
+        return '"' + "".join(
+            "\\" + c if c in ('"', "\\") else f"\\{ord(c):03d}" if ord(c) < 32 else c
+            for c in value
+        ) + '"'
     if isinstance(value, (list, tuple)):
-        return "{" + ",".join(lua(v) for v in value) + "}"
+        if len(value) <= 64:
+            return "{" + ",".join(lua(v) for v in value) + "}"
+        # Keep large meshes and tracks below LuaJIT's per-prototype constant limit.
+        blocks = ["(function() local result = {}"]
+        for start in range(0, len(value), 64):
+            chunk = lua(value[start:start+64])
+            blocks.append("for _,v in ipairs((function() return " + chunk + " end)()) do result[#result+1]=v end")
+        blocks.append("return result end)()")
+        return "\n".join(blocks)
     if isinstance(value, dict):
         return "{" + ",".join(k + "=" + lua(v) for k, v in value.items()) + "}"
     return json.dumps(value, allow_nan=False)
 
 
-def output(parts, destination):
+def output(parts, destination, rig=None):
     wrap = {33071: "clamp", 33648: "mirroredrepeat", 10497: "repeat"}
     filters = {9728: "nearest", 9729: "linear"}
     mip = {9984: ("nearest", "nearest"), 9985: ("linear", "nearest"),
@@ -73,6 +84,10 @@ def output(parts, destination):
               'local prefix = (...):gsub("%.", "/"):match("^(.*[/])") or ""\n'
               'local textures = ' + lua(textures) + '\nlocal parts = ' + lua(primitives) +
               '\nreturn { load = function() return loader.load(prefix, textures, parts) end }\n')
+    if rig is not None:
+        module = module.replace('require("tuascene3d_model")', 'require("tuascene3d_animation")')
+        module = module.replace("return { load =", "local rig = " + lua(rig) + "\nreturn { load =")
+        module = module.replace("loader.load(prefix, textures, parts)", "loader.load(prefix, textures, parts, rig)")
     (destination / "model.lua").write_text(module)
     return ["model.lua", *sorted(images)]
 
@@ -82,6 +97,7 @@ def main():
     parser.add_argument("asset", help="project-relative .glb, .gltf or .obj")
     parser.add_argument("--up-axis", choices=["Y", "Z"], default="Y")
     parser.add_argument("--unit-scale", type=float, default=1.0)
+    parser.add_argument("--animation", choices=["true", "false"], default="false")
     args = parser.parse_args()
     root = Path(os.environ["TUA_ASSET_PIPELINE_PROJECT_ROOT"])
     declared = map(Path, json.loads(os.environ["TUA_ASSET_PIPELINE_INPUTS"]))
@@ -92,7 +108,12 @@ def main():
         path = inputs.resolve(root, args.asset)
         decoder = {".glb": gltf, ".gltf": gltf, ".obj": obj}.get(path.suffix.lower())
         gltf.require(decoder, "expected a .glb, .gltf or .obj asset")
-        parts = decoder.process(path, inputs)
+        rig = None
+        if args.animation == "true":
+            gltf.require(decoder is gltf, "animation requires glTF or GLB")
+            parts, rig = gltf.process(path, inputs, animated=True)
+        else:
+            parts = decoder.process(path, inputs)
         if args.up_axis != "Y" or args.unit_scale != 1:
             gltf.require(decoder is obj, "units and up-axis overrides apply only to OBJ")
             gltf.require(math.isfinite(args.unit_scale) and args.unit_scale > 0, "expected positive finite unit scale")
@@ -101,7 +122,7 @@ def main():
                     if args.up_axis == "Z":
                         row[1], row[2], row[4], row[5] = row[2], -row[1], row[5], -row[4]
                     row[:3] = [v * args.unit_scale for v in row[:3]]
-        manifest["outputs"] = output(parts, destination)
+        manifest["outputs"] = output(parts, destination, rig)
     except (ValueError, TypeError, KeyError, IndexError, OSError, RecursionError, struct.error) as error:
         manifest["diagnostics"].append({"severity": "error", "message": f"model import: {error}",
                                         "path": args.asset})

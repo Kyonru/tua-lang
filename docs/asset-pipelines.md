@@ -108,6 +108,22 @@ crate:release()
 
 The importer bakes the selected scene's node transforms into local vertices, preserving the scene origin as its pivot. The preview supports unlit base-color PNG/JPEG textures, UV set zero, float positions, normals and UVs, and opaque or fixed 0.5 alpha-cutout materials. Author separate colliders for walkable props. The standalone `examples/scene3d-model` project places two copies of one feet-pivot crate. [Scene3D drawing](scene3d.md)
 
+## Animated Scene3D models
+
+For GLB or glTF, add `animation = true` next to `source` in the pipeline options. This preserves node hierarchy, bind pose, up to four joint weights per vertex and named translation, rotation and scale clips. STEP holds each key. LINEAR interpolates vectors and follows the shortest rotation arc. The importer reports unsupported cubic interpolation, morph targets and extra weight sets at build time. Static imports reject animated assets so a missing option is visible.
+
+```lua
+local rig = require("generated.rig.model").load()
+local actor = rig:instance()
+actor:play("reach", false)  -- play once, hold the final pose
+-- In the simulation update:
+actor:update(dt)
+-- Inside world:draw, for each camera:
+actor:draw(frame, pose)
+```
+
+Each instance owns its clock. Use `play(name)` to restart and loop, `pause()` and `resume()` to preserve time, and `seek(seconds)` to sample a clip directly. Rigid parts reuse static mesh buffers. Skinned parts deform on the CPU at simulation updates and upload when the submitted pose changes. Distinct characters share source geometry and textures, but animating more vertices or switching between many posed instances costs CPU and upload time. Release the shared model after all instances finish drawing. The runnable `examples/scene3d-animation` project plays a hinge and a weighted joint on two instances of one model.
+
 ## Importer Environment
 
 Tua starts the command with these environment variables:

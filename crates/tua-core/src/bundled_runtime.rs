@@ -329,6 +329,13 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: false,
     },
     BundledRuntime {
+        module: "tuascene3d_animation",
+        file_name: "tuascene3d_animation.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_animation.lua"),
+        dependencies: &["tuascene3d_model"],
+        explicit_import: true,
+    },
+    BundledRuntime {
         module: "tuascene3d_model",
         file_name: "tuascene3d_model.lua",
         source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_model.lua"),

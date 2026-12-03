@@ -22,7 +22,7 @@ function Model:draw(frame, pose)
   end
 end
 
-local function load(prefix, textures, primitives)
+local function load(prefix, textures, primitives, rig)
   local model = setmetatable({ images = {}, meshes = {} }, Model)
   local ok, message = pcall(function()
     for i, t in ipairs(textures) do
@@ -44,8 +44,13 @@ local function load(prefix, textures, primitives)
           v = row[8],
         }
       end
-      model.meshes[i] =
-        scene.indexedMesh(model.images[part.texture], vertices, part.indices, part.opaque)
+      model.meshes[i] = scene.indexedMesh(
+        model.images[part.texture],
+        vertices,
+        part.indices,
+        part.opaque,
+        rig and rig.parts[i].skin ~= nil
+      )
     end
   end)
   if not ok then
