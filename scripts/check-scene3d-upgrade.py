@@ -11,6 +11,7 @@ EXAMPLE = "examples/scene3d/"
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--tua", default="tua")
 parser.add_argument("--lua", nargs="+", default=["lua"], help="Lua interpreter command")
+parser.add_argument("--readback-package", type=Path, help="also write the native LÖVE pixel test archive")
 args = parser.parse_args()
 compiler = str(Path(args.tua).resolve()) if "/" in args.tua else args.tua
 
@@ -38,6 +39,12 @@ with tempfile.TemporaryDirectory(prefix="tua-scene3d-upgrade-") as directory:
         assert archive.testzip() is None
         assert archive.read("assets/battery.png") == (project / "src/assets/battery.png").read_bytes()
         archive.extractall(root / "standalone")
+        if args.readback_package:
+            fixture_path = ROOT / "crates/tua-cli/tests/fixtures/scene3d_depth.lua"
+            args.readback_package.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(args.readback_package, "w", zipfile.ZIP_DEFLATED) as result:
+                for name in archive.namelist():
+                    result.writestr(name, fixture_path.read_bytes() if name == "main.lua" else archive.read(name))
     subprocess.run([*args.lua, str(fixture)], cwd=root / "standalone", check=True)
     print("Packaged preview camera, picking, clipping and bridge contacts passed.", flush=True)
 

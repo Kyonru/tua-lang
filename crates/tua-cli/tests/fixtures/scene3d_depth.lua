@@ -753,5 +753,18 @@ function love.load()
   else
     print("Depth and viewport readbacks passed for both camera modes and draw orders")
   end
+  love.filesystem.setIdentity("tua-scene3d-readback")
+  local renderer, version, vendor, device = love.graphics.getRendererInfo()
+  local result = ok and "PASS" or tostring(message)
+  love.filesystem.write(
+    "scene3d-readback.txt",
+    table.concat({
+      result,
+      renderer,
+      version,
+      vendor,
+      device,
+    }, "\n")
+  )
   love.event.quit(ok and 0 or 1)
 end
