@@ -177,6 +177,20 @@ function Instance:play(name, loop)
   evaluate(self)
 end
 
+function Instance:playbackState()
+  assert(self.asset.resources.meshes, "animated model was released")
+  if not self.clip then
+    return "idle"
+  end
+  if self.playing then
+    return "playing"
+  end
+  if not self.loop and self.time == self.clip.duration then
+    return "finished"
+  end
+  return "paused"
+end
+
 function Instance:pause()
   self.playing = false
 end
@@ -227,6 +241,21 @@ end
 
 local Model = {}
 Model.__index = Model
+
+function Model:clipNames()
+  assert(self.resources.meshes, "animated model was released")
+  local names = {}
+  for i, clip in ipairs(self.rig.clips) do
+    names[i] = clip.name
+  end
+  return names
+end
+
+function Model:clipDuration(name)
+  assert(self.resources.meshes, "animated model was released")
+  local clip = self.clips[name]
+  return clip and clip.duration
+end
 
 function Model:instance()
   local instance =

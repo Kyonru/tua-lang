@@ -356,6 +356,8 @@ The shoulder camera keeps its full 0.12-unit radius against the room walls and c
 
 Open the standalone `arena-route.love` with LÖVE in a macOS graphics session. The replay writes `arena-route.txt` under the LÖVE save identity `tua-arena-route`. All seven camera/settings runs reached their ten checkpoints using the packaged callbacks with graphics calls stubbed. In the development session the native pixel fixture, replay and both benchmark processes each received SIGABRT before writing a report. Run the benchmark archive twice with the same LÖVE executable, once with `--arena` and once with `--arena-solid`. The two reports have distinct filenames. Keep the physical framebuffer at 1280×720 and record the machine and power mode for comparison. The game survey README includes both packaging commands.
 
+Game `f2b87cc` uses `SceneStaticModel:fitBox` at setup to align each visual to its authored collider, including models with a different pivot. Its game suite passed 205 tests and its solid submission check verified the crate placements in three views. The model package fixtures cover multi-part bounds, unused vertices, flat meshes and a rotated, nonuniform fit. Animated models expose clip names and durations. The two-zombie example now reads each player's playback state directly when handling pause and resume.
+
 ### Remaining release work
 
 | Work | Who or what it needs | Completion evidence |

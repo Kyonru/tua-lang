@@ -143,6 +143,8 @@ actor:update(dt)
 actor:draw(frame, pose)
 ```
 
+Use `rig:clipNames()` for a fresh list of names in imported order and `rig:clipDuration(name)` for seconds. An unknown clip returns nil from the duration query. `actor:playbackState()` reads the current player state without allocating a table. It reports `idle` before a clip is selected, `playing` while its clock is active, `finished` while holding the stopped endpoint of a one-shot, and `paused` at other stopped positions. Seeking back from a finished pose leaves it paused until resumed.
+
 Each instance owns its clock. Use `play(name)` to restart and loop, `pause()` and `resume()` to preserve time, and `seek(seconds)` to sample a clip directly. Rigid parts reuse static mesh buffers. Skinned parts deform on the CPU at simulation updates and upload when the submitted pose changes. Distinct characters share source geometry and textures, but animating more vertices or switching between many posed instances costs CPU and upload time. Release the shared model after all instances finish drawing. The runnable `examples/scene3d-animation` project plays a hinge and a weighted joint on two instances of one model on a deck. In `examples/scene3d-actors`, two pixel-art zombies share one skeletal mesh. Space restarts the attack and P pauses or resumes only the attacker. The walker continues its own loop.
 
 ## FBX conversion preview

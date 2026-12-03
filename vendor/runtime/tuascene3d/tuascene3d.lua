@@ -171,10 +171,13 @@
 ---@field release fun(self: SceneStaticModel)
 
 ---@class SceneAnimatedModel
+---@field clipNames fun(self: SceneAnimatedModel): string[] names in imported clip order
+---@field clipDuration fun(self: SceneAnimatedModel, name: string): number? seconds, or nil for an unknown clip
 ---@field instance fun(self: SceneAnimatedModel): SceneModelPlayer
 ---@field release fun(self: SceneAnimatedModel)
 
 ---@class SceneModelPlayer
+---@field playbackState fun(self: SceneModelPlayer): string idle, playing, paused or finished
 ---@field play fun(self: SceneModelPlayer, clip: string, loop?: boolean)
 ---@field pause fun(self: SceneModelPlayer)
 ---@field resume fun(self: SceneModelPlayer)
