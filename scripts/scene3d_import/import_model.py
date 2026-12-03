@@ -6,6 +6,8 @@ import math
 import os
 from pathlib import Path
 import struct
+import subprocess
+import tempfile
 
 import gltf
 import obj
@@ -77,18 +79,24 @@ def output(parts, destination, rig=None):
         if descriptor not in textures:
             textures.append(descriptor)
         primitives.append({"vertices": rows, "indices": [i+1 for i in indices],
-                           "texture": textures.index(descriptor)+1, "opaque": opaque})
+                           "texture": textures.index(descriptor)+1, "opaque": opaque, "tint": sampler.get("tint", [1,1,1,1])})
     for name, data in images.items():
         (destination / name).write_bytes(data)
-    module = ('local loader = require("tuascene3d_model")\n'
-              'local prefix = (...):gsub("%.", "/"):match("^(.*[/])") or ""\n'
-              'local textures = ' + lua(textures) + '\nlocal parts = ' + lua(primitives) +
-              '\nreturn { load = function() return loader.load(prefix, textures, parts) end }\n')
+    helper = "tuascene3d_animation" if rig is not None else "tuascene3d_model"
+    model_type = "SceneAnimatedModel" if rig is not None else "SceneStaticModel"
+    module = [
+        f'local loader = require("{helper}")',
+        'local prefix = (...):gsub("%.", "/"):match("^(.*[/])") or ""',
+        "local textures = " + lua(textures),
+        "local parts = " + lua(primitives),
+    ]
+    arguments = "prefix, textures, parts"
     if rig is not None:
-        module = module.replace('require("tuascene3d_model")', 'require("tuascene3d_animation")')
-        module = module.replace("return { load =", "local rig = " + lua(rig) + "\nreturn { load =")
-        module = module.replace("loader.load(prefix, textures, parts)", "loader.load(prefix, textures, parts, rig)")
-    (destination / "model.lua").write_text(module)
+        module.append("local rig = " + lua(rig))
+        arguments += ", rig"
+    module.extend([f"---@return {model_type}", "local function load()",
+                   f"  return loader.load({arguments})", "end", "return { load = load }"])
+    (destination / "model.lua").write_text("\n".join(module) + "\n")
     return ["model.lua", *sorted(images)]
 
 
@@ -97,6 +105,7 @@ def main():
     parser.add_argument("asset", help="project-relative .glb, .gltf or .obj")
     parser.add_argument("--up-axis", choices=["Y", "Z"], default="Y")
     parser.add_argument("--unit-scale", type=float, default=1.0)
+    parser.add_argument("--fbx", choices=["three-0.185.1"])
     parser.add_argument("--animation", choices=["true", "false"], default="false")
     args = parser.parse_args()
     root = Path(os.environ["TUA_ASSET_PIPELINE_PROJECT_ROOT"])
@@ -104,8 +113,23 @@ def main():
     destination = Path(os.environ["TUA_ASSET_PIPELINE_OUTPUT_DIR"])
     inputs = Inputs(root, declared)
     manifest = {"version": 1, "outputs": [], "diagnostics": []}
+    with tempfile.TemporaryDirectory() as temporary:
+        convert(args, root, inputs, destination, manifest, Path(temporary))
+    Path(os.environ["TUA_ASSET_PIPELINE_MANIFEST"]).write_text(json.dumps(manifest))
+
+
+def convert(args, root, inputs, destination, manifest, temporary):
     try:
         path = inputs.resolve(root, args.asset)
+        if path.suffix.lower() == ".fbx":
+            gltf.require(args.fbx, "FBX requires the opt-in fbx converter profile")
+            generated = temporary / "converted.gltf"
+            result = subprocess.run(["node", str(Path(__file__).with_name("fbx.mjs")), str(path), str(generated)],
+                                    capture_output=True, text=True)
+            gltf.require(result.returncode == 0, result.stderr.strip() or "FBX conversion failed")
+            path = generated
+        elif args.fbx:
+            raise ValueError("the fbx option applies only to FBX sources")
         decoder = {".glb": gltf, ".gltf": gltf, ".obj": obj}.get(path.suffix.lower())
         gltf.require(decoder, "expected a .glb, .gltf or .obj asset")
         rig = None
@@ -126,7 +150,6 @@ def main():
     except (ValueError, TypeError, KeyError, IndexError, OSError, RecursionError, struct.error) as error:
         manifest["diagnostics"].append({"severity": "error", "message": f"model import: {error}",
                                         "path": args.asset})
-    Path(os.environ["TUA_ASSET_PIPELINE_MANIFEST"]).write_text(json.dumps(manifest))
 
 
 if __name__ == "__main__":

@@ -1049,6 +1049,10 @@ fn pipeline_cache_key(
 
 const MODEL_IMPORTER: &[(&str, &str)] = &[
     (
+        "fbx.mjs",
+        include_str!("../../../scripts/scene3d_import/fbx.mjs"),
+    ),
+    (
         "import_model.py",
         include_str!("../../../scripts/scene3d_import/import_model.py"),
     ),
@@ -1193,7 +1197,7 @@ fn execute_importer(
             if key == "source" {
                 continue;
             }
-            if !matches!(key.as_str(), "up_axis" | "unit_scale" | "animation") {
+            if !matches!(key.as_str(), "up_axis" | "unit_scale" | "animation" | "fbx") {
                 let _ = fs::remove_dir_all(&staging);
                 return Err(vec![pipeline_error(
                     cwd,

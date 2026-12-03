@@ -133,7 +133,8 @@ def process(path, inputs, animated=False):
         ref = pbr.get("baseColorTexture")
         require(ref and ref.get("texCoord", 0) == 0 and not ref.get("extensions"),
                 "expected an untransformed TEXCOORD_0 base-color texture")
-        require(pbr.get("baseColorFactor", [1]*4) == [1]*4, "unsupported base-color multiplier")
+        tint = vector(pbr.get("baseColorFactor", [1]*4), 4, "base-color multiplier")
+        require(all(0 <= v <= 1 for v in tint), "invalid base-color multiplier")
         require(material.get("alphaMode", "OPAQUE") in ("OPAQUE", "MASK")
                 and material.get("alphaCutoff", 0.5) == 0.5, "unsupported alpha mode or cutoff")
         tex = item(doc["textures"], ref["index"], "texture")
@@ -143,7 +144,7 @@ def process(path, inputs, animated=False):
             images[source] = (uri_bytes(image["uri"], path.parent, inputs) if "uri" in image
                               else bytes(view(image["bufferView"])[0]))
         sampler = item(doc["samplers"], tex["sampler"], "sampler") if "sampler" in tex else {}
-        return images[source], sampler, material.get("alphaMode", "OPAQUE") == "OPAQUE"
+        return images[source], dict(sampler, tint=tint), material.get("alphaMode", "OPAQUE") == "OPAQUE"
 
     rig = {"nodes": [], "parts": [], "skins": [], "clips": []}
     node_ids = {}

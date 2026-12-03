@@ -51,6 +51,7 @@ local function load(prefix, textures, primitives, rig)
         part.opaque,
         rig and rig.parts[i].skin ~= nil
       )
+      model.meshes[i].color = part.tint
     end
   end)
   if not ok then

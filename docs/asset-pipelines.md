@@ -122,7 +122,24 @@ actor:update(dt)
 actor:draw(frame, pose)
 ```
 
-Each instance owns its clock. Use `play(name)` to restart and loop, `pause()` and `resume()` to preserve time, and `seek(seconds)` to sample a clip directly. Rigid parts reuse static mesh buffers. Skinned parts deform on the CPU at simulation updates and upload when the submitted pose changes. Distinct characters share source geometry and textures, but animating more vertices or switching between many posed instances costs CPU and upload time. Release the shared model after all instances finish drawing. The runnable `examples/scene3d-animation` project plays a hinge and a weighted joint on two instances of one model.
+Each instance owns its clock. Use `play(name)` to restart and loop, `pause()` and `resume()` to preserve time, and `seek(seconds)` to sample a clip directly. Rigid parts reuse static mesh buffers. Skinned parts deform on the CPU at simulation updates and upload when the submitted pose changes. Distinct characters share source geometry and textures, but animating more vertices or switching between many posed instances costs CPU and upload time. Release the shared model after all instances finish drawing. The runnable `examples/scene3d-animation` project plays a hinge and a weighted joint on two instances of one model on a deck. In `examples/scene3d-actors`, two pixel-art zombies share one skeletal mesh. Space restarts the attack and P pauses or resumes only the attacker. The walker continues its own loop.
+
+## FBX conversion preview
+
+FBX conversion runs on the build host. A project that opts in needs Node.js 20 or newer and a local npm installation of `three@0.185.1`. Use `npm install --save-dev --save-exact three@0.185.1` once and use the resulting lockfile with `npm ci` on other build machines. Neither Node.js nor Three.js is distributed with the game.
+
+```toml
+[[asset_pipelines]]
+name = "actor"
+builtin = "scene3d-model"
+inputs = ["models/actor.fbx", "models/skin.png", "package-lock.json"]
+output = "src/generated/actor"
+options = { source = "models/actor.fbx", fbx = "three-0.185.1", animation = true }
+```
+
+Omit `animation` for static props. The adapter reads FBX source units, preserves the feet pivot and parent transforms, normalizes into world meters, and converts diffuse PNG/JPEG textures to the same model representation as glTF. List external textures under their source filenames. Embedded textures need no sidecar. The selected profile uses diffuse color and texture, Y-up or conventional Z-up authoring, ordinary TRS hierarchy and the converter's sampled animation tracks. Layered textures, texture transforms, morph animation and advanced FBX shading are outside the qualified profile. Treat curve interpolation, complex constraints and exporter-specific rig conventions as asset-specific until compared against the authored motion.
+
+Run `python3 scripts/check-scene3d-models.py --tua target/release/tua --fbx-dependencies /path/to/node_modules` from the framework checkout to check the pinned converter. The qualification fixtures contain their own package manifest and lockfile. The check compares packaged triangles, normals, UVs and texture bytes, exercises a texture-only rebuild, then checks the same weighted hand and hinge positions in GLB and FBX.
 
 ## Importer Environment
 

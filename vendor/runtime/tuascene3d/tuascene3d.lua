@@ -152,6 +152,22 @@
 ---@field u number
 ---@field v number
 
+---@class SceneStaticModel
+---@field draw fun(self: SceneStaticModel, frame: SceneFrame, pose: SceneMeshPose)
+---@field release fun(self: SceneStaticModel)
+
+---@class SceneAnimatedModel
+---@field instance fun(self: SceneAnimatedModel): SceneModelPlayer
+---@field release fun(self: SceneAnimatedModel)
+
+---@class SceneModelPlayer
+---@field play fun(self: SceneModelPlayer, clip: string, loop?: boolean)
+---@field pause fun(self: SceneModelPlayer)
+---@field resume fun(self: SceneModelPlayer)
+---@field seek fun(self: SceneModelPlayer, seconds: number)
+---@field update fun(self: SceneModelPlayer, dt: number)
+---@field draw fun(self: SceneModelPlayer, frame: SceneFrame, pose: SceneMeshPose)
+
 ---@class SceneMeshAsset
 ---@field release fun(self: SceneMeshAsset) release the mesh after its final draw
 
@@ -1911,7 +1927,8 @@ function Frame:_modelMesh(asset, pose, matrix, deformation)
   local origin = checkPoint(pose.position)
   local scale = scaledSize(pose, unitScale, "mesh")
   local basis = placementBasis(pose, "mesh") or identityBasis
-  local item = { mesh = asset, rows = deformation and deformation.rows or asset.bindRows }
+  local item =
+    { mesh = asset, color = asset.color, rows = deformation and deformation.rows or asset.bindRows }
   for i, axis in ipairs(axes) do
     local a, b, c = basis.x[axis] * scale.x, basis.y[axis] * scale.y, basis.z[axis] * scale.z
     if matrix then
@@ -2020,7 +2037,7 @@ local function drawSprites(world, items, shader)
   while items and first <= #items do
     local item = items[first]
     local color = item.color or white
-    love.graphics.setColor(color[1], color[2], color[3], 1)
+    love.graphics.setColor(color[1], color[2], color[3], item.mesh and color[4] or 1)
     shader:send("spriteStyle", { item.outlineWidth or 0, item.ditherLevels or 0 })
     if item.outlineWidth and item.outlineWidth > 0 then
       shader:send("outlineUV", item.outlineUV)
