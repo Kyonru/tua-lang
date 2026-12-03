@@ -106,7 +106,7 @@ Use Tua’s asset pipeline for conversion. Include source files, sidecar materia
 
 ## Animated models
 
-Animation is a proposed extension to model import. Start with glTF and GLB. The static importer should identify clips and skins it cannot play and name the affected asset. Authors can then choose a static export or target the animation milestone once available. OBJ stays on the static mesh path.
+The opt-in animation profile ships in the macOS preview. GLB and glTF share the same decoder, FBX converts on the build host, and OBJ uses the static path. Static imports diagnose clips or skins. See the [model pipeline guide](../asset-pipelines.md) for supported tracks, authoring settings, playback controls and costs.
 
 | Milestone | Implementation contract | Exit test |
 | --- | --- | --- |
@@ -348,7 +348,7 @@ After milestone 2, qualify static model imports in order: embedded GLB, external
 
 ### Current macOS candidate
 
-Game `ba840d7` uses the Tua runtime at `fd5cf330`. The standard Zombie Arena configuration exposes first person, shoulder (V) and overhead (hold Tab). Pause and press G to compare the room shader with Scene3D solid drawing. Both consume the same simulation. The solid pass submits the retained room, the battery stack on the first crate, live actors and projectile effects.
+Game `e3ca768` was qualified with Tua `62c46676`. The standard Zombie Arena configuration exposes first person, shoulder (V) and overhead (hold Tab). Pause and press G to compare the room shader with Scene3D solid drawing. Both consume the same simulation. The solid pass draws the retained room, two instances of one imported crate mesh, the battery stack on the first crate, live actors and projectile effects. Both crates retain their original walkable colliders.
 
 Slot 4 runs the catalogue Firebolt through the projectile pool, indexed swept-sphere actor queries, retained world collision, ECS damage and burning. The regression checks four direct damage, four half-damage ticks, attack attribution, cover, target removal by another weapon, restart, and one impact submitted to each rendering path without another damage event. The packaged regressions passed in LÖVE's LuaJIT. The game passed 205 typed tests and the continuous movement route at 30, 60 and 120 Hz. The candidate's solid-renderer pixels and frame times are still unverified. Earlier Mac timing in this plan belongs to a different build.
 
@@ -360,12 +360,20 @@ Open the standalone `arena-route.love` with LÖVE in a macOS graphics session. T
 
 | Work | Who or what it needs | Completion evidence |
 | --- | --- | --- |
-| Audit the current CLI and editor fixtures against milestone 3 | Engineering, headless | Record the fixture and result for local module replacement, unused-runtime omission, transitive asset packaging and shader diagnostics. Link missing cases to regressions. |
-| Qualify upgrade and recovery behavior | Engineering, headless first | Build the previous supported example against the candidate. Verify camera projections and collision contacts on recorded inputs. Exercise failed reload and document which resources survive. |
-| Run the native replay and compare rendering costs | A working macOS graphics session | Collect pixel readback and both renderer reports from the same candidate, hardware, framebuffer and power mode. |
+| Run the native replay, pixel fixture and compare rendering costs | A working macOS graphics session | Collect `arena-route.txt`, `scene3d-readback.txt` and both renderer benchmark reports from the same candidate, hardware, framebuffer and power mode. |
 | Promote the default renderer | Game author, after native results | Review visual parity, movement feel and frame budget, then decide whether to change the default. |
 
-The first two rows can proceed while the native run and play feedback are outstanding. Static model import and animation have their own acceptance fixtures and can progress independently of renderer promotion.
+### Completed qualification
+
+| Area | Candidate evidence |
+| --- | --- |
+| CLI and editor | The package audit checks unused-runtime omission, local shadows, runtime replacement and transitive module/image inclusion. The shader fixtures cover mapped source errors, include dependencies and retaining a working shader after setup fails. Editor placement honors optional hits and returns world methods. |
+| Upgrade | The latest tag before the preview, `v0.12.0`, has no Scene3D API. `scripts/check-scene3d-upgrade.py` packaged the original solid preview at `2a4a24c3` against the candidate and ran its unchanged camera, picking, clipping and bridge-contact assertions in LÖVE's LuaJIT. |
+| Mesh and model import | `scripts/check-scene3d-models.py` compares all 12 crate triangles across packaged GLB, external glTF, OBJ and opt-in FBX, including winding, normals, UVs and texture bytes. Changing only the glTF texture replaced the packaged image. A binary FBX with an embedded texture also packaged locally. The arena archive includes the static model helper and omits the animation helper. |
+| Animation | The GLB and FBX versions of the reference rig passed the same shared-mesh, hinge, weighted joint, pause, seek, loop and release checks in packaged LuaJIT. The hinged example places a rotated crate on a deck. The two-zombie example exercises actual update, draw and input callbacks, including pausing the attacker while the walker continues. |
+| Pixels and gameplay | Apple's software OpenGL renderer read back both texture colors and billboard occlusion in perspective and orthographic projections in both draw orders. The native LÖVE suite is packaged as `scene3d-readback.love`. The arena passed 205 typed tests, the 30/60/120 Hz movement route and seven packaged callback runs with graphics calls stubbed. Native hardware timings and the full-suite pixel report remain open. |
+
+Build the native pixel fixture from the framework checkout with `python3 scripts/check-scene3d-upgrade.py --tua target/release/tua --readback-package dist/scene3d-readback.love`. Open the archive in LÖVE on the test Mac. It records the result and renderer in the save identity `tua-scene3d-readback`. The standalone examples are `examples/scene3d-model`, `examples/scene3d-animation` and `examples/scene3d-actors`.
 
 ## Input to collect from the game author
 
@@ -377,7 +385,7 @@ Keep this list for asynchronous review. Continue implementation and headless qua
 | Next Mac play session | Pause and press G, then inspect the battery behind cover in all three views. Report any missing slices, aim drift or unexpected clipping, including after resize. | Keep the room shader as the initial renderer until native readback and playthrough pass on the candidate. |
 | Next Mac play session | Compare grazing head and foot shots with both pause-menu hitboxes and flag any surprising hits. | Both shapes are selectable. Cylinder remains the initial selection. |
 | When the RG35XX Plus is ready | Supply the firmware and transfer or launch method, then run the packaged probe if LÖVE is available. | Supplementary low-end CPU evidence. macOS is the active release target. |
-| When a macOS graphics session is available | Open the packaged replay and collect its result, then collect the room-shader and solid gameplay benchmark reports. | Headless gameplay, scene submission and archive checks passed. The native benchmark aborted before its first report in the development session. |
+| When a macOS graphics session is available | Open the packaged replay and pixel fixture, then collect the room-shader and solid gameplay benchmark reports. | Headless gameplay, scene submission and archive checks passed. The native benchmark aborted before its first report in the development session. |
 | Before promotion | Review the packaged native replay and performance results, and approve changing the default arena backend or publishing a release. | Keep the candidate opt-in and commits local. |
 
 Independent first-use observation and the Windows hardware gate are explicitly deferred. Revisit them when the author reopens those targets.
