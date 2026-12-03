@@ -56,6 +56,7 @@
 ---@field roll? number radians
 
 ---@class ScenePrimitiveInstance
+---@field translateWithRiders fun(self: ScenePrimitiveInstance, delta: ScenePoint, candidates: SceneCharacter[]): number
 ---@field setTransform fun(self: ScenePrimitiveInstance, pose: ScenePlacementTransform)
 
 ---@class SceneHit
@@ -177,6 +178,7 @@
 ---@field release fun(self: SceneAnimatedModel)
 
 ---@class SceneModelPlayer
+---@field transitionTo fun(self: SceneModelPlayer, clip: string, seconds: number, loop?: boolean)
 ---@field playbackState fun(self: SceneModelPlayer): string idle, playing, paused or finished
 ---@field play fun(self: SceneModelPlayer, clip: string, loop?: boolean)
 ---@field pause fun(self: SceneModelPlayer)
@@ -282,6 +284,9 @@
 ---@field ignoreOwner? any skip every placement with this owner
 ---@field ignore? SceneInstance live instance in this world to skip
 
+---@class SceneSphereMonitor
+---@field update fun(self: SceneSphereMonitor, center: ScenePoint): SceneInstance[], SceneInstance[]
+
 ---@class SceneWorld
 ---@field remove fun(self: SceneWorld, instance: SceneInstance)
 ---@field release fun(self: SceneWorld)
@@ -291,6 +296,8 @@
 ---@field overlapCapsule fun(self: SceneWorld, shape: SceneCapsule, filter?: SceneQueryFilter): SceneCapsuleContact?
 ---@field sweepSphere fun(self: SceneWorld, center: ScenePoint, radius: number, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleContact?
 ---@field overlapSphere fun(self: SceneWorld, center: ScenePoint, radius: number, filter?: SceneQueryFilter): SceneCapsuleContact[]
+---@field monitorSphere fun(self: SceneWorld, radius: number, filter?: SceneQueryFilter): SceneSphereMonitor
+---@field routeCapsule fun(self: SceneWorld, shape: SceneCapsule, points: ScenePoint[], links: integer[][], startId: integer, goalId: integer, filter?: SceneQueryFilter): integer[]?
 ---@field sweepCapsule fun(self: SceneWorld, shape: SceneCapsule, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleContact?
 ---@field addCharacter fun(self: SceneWorld, spec: SceneCharacterSpec): SceneCharacter
 ---@field addTerrain fun(self: SceneWorld, field: SceneHeightfield, material?: SceneMaterial, collision?: SceneCollisionPlacement): SceneInstance
@@ -791,6 +798,7 @@ local function checkFilter(world, filter)
 end
 
 local skipCharacter = {}
+local skipGroup = {}
 
 local function accepts(filter, item)
   if item.collidable == false then
@@ -809,6 +817,7 @@ local function accepts(filter, item)
   end
   return item.handle ~= filter.ignore
     and (type(filter) ~= "table" or item.handle ~= rawget(filter, skipCharacter))
+    and (type(filter) ~= "table" or not rawget(filter, skipGroup) or not filter[skipGroup][item.handle])
     and (filter.ignoreOwner == nil or not rawequal(filter.ignoreOwner, item.owner))
     and (filter.mask == nil or filter.mask[item.layer] == true)
 end
@@ -959,6 +968,96 @@ end
 function World:sweepCapsule(shape, delta, filter)
   local feet, r, h = capsuleDimensions(shape)
   return queryVolume(self, feet, delta, r, h, filter, false)
+end
+
+-- Directed adjacency lists express which surfaces connect, including stacked walkways.
+function World:routeCapsule(shape, points, links, startId, goalId, filter)
+  assert(self.solids, "Scene3D world was released")
+  local _, radius, height = capsuleDimensions(shape)
+  checkFilter(self, filter)
+  local count = #points
+  local function node(id)
+    assert(type(id) == "number" and id % 1 == 0 and id >= 1 and id <= count, "invalid waypoint id")
+    return id
+  end
+  node(startId)
+  node(goalId)
+  assert(#links == count, "each waypoint needs an adjacency list")
+  for id, position in ipairs(points) do
+    checkPoint(position)
+    for _, neighbor in ipairs(links[id]) do
+      node(neighbor)
+    end
+  end
+  local distances, previous, visited = { [startId] = 0 }, {}, {}
+  while true do
+    local current
+    for id = 1, count do
+      if
+        distances[id]
+        and not visited[id]
+        and (not current or distances[id] < distances[current])
+      then
+        current = id
+      end
+    end
+    if not current then
+      return nil
+    end
+    if current == goalId then
+      local route = {}
+      while current do
+        table.insert(route, 1, current)
+        current = previous[current]
+      end
+      return route
+    end
+    visited[current] = true
+    local a = points[current]
+    for _, id in ipairs(links[current]) do
+      if not visited[id] then
+        local b = points[id]
+        local delta = point(b.x - a.x, b.y - a.y, b.z - a.z)
+        local distance = distances[current] + math.sqrt(delta.x ^ 2 + delta.y ^ 2 + delta.z ^ 2)
+        if not distances[id] or distance < distances[id] then
+          local hit =
+            self:sweepCapsule({ feet = a, radius = radius, height = height }, delta, filter)
+          if not hit or hit.fraction == 1 then
+            distances[id], previous[id] = distance, current
+          end
+        end
+      end
+    end
+  end
+end
+
+-- Keep stable handles so removal is observable on the following poll.
+function World:monitorSphere(radius, filter)
+  assert(self.solids, "Scene3D world was released")
+  assert(finite(radius) and radius > 0, "monitor radius must be finite and positive")
+  checkFilter(self, filter)
+  local previous, known = {}, {}
+  local world = self
+  return {
+    update = function(_, center)
+      local nextList, nextSet, entered, exited = {}, {}, {}, {}
+      for _, contact in ipairs(world:overlapSphere(center, radius, filter)) do
+        local handle = contact.instance
+        nextList[#nextList + 1] = handle
+        nextSet[handle] = true
+        if not known[handle] then
+          entered[#entered + 1] = handle
+        end
+      end
+      for _, handle in ipairs(previous) do
+        if not nextSet[handle] then
+          exited[#exited + 1] = handle
+        end
+      end
+      previous, known = nextList, nextSet
+      return entered, exited
+    end,
+  }
 end
 
 local function supportAngle(maxDrop, maxSlopeAngle)
@@ -1246,6 +1345,47 @@ function Character:support(maxDrop, filter)
     self.ground.maxSlopeAngle,
     characterFilter(self, filter)
   )
+end
+
+-- Clip the whole group's translation before changing any placement.
+function Primitive:translateWithRiders(delta, candidates)
+  local world = assert(self.world, "cannot move a removed platform")
+  checkPoint(delta)
+  local riders, excluded = {}, { [self] = true }
+  for _, body in ipairs(candidates) do
+    checkHandle(world, body)
+    assert(getmetatable(body) == Character, "expected a character rider")
+    if not excluded[body] then
+      local support = body:support(0)
+      if support and support.instance == self then
+        riders[#riders + 1] = body
+        excluded[body] = true
+      end
+    end
+  end
+  local filter = { [skipGroup] = excluded }
+  local fraction = 1
+  for _, body in ipairs(riders) do
+    local hit = world:sweepCapsule(characterItem(body).shape, delta, filter)
+    if hit then
+      fraction = math.min(fraction, hit.fraction)
+    end
+  end
+  local function translated(position)
+    return checkPoint(
+      point(
+        position.x + delta.x * fraction,
+        position.y + delta.y * fraction,
+        position.z + delta.z * fraction
+      )
+    )
+  end
+  self:setTransform({ center = translated(self.spec.center) })
+  for _, body in ipairs(riders) do
+    local item = characterItem(body)
+    updateCharacter(item, translated(item.shape.feet), item.shape.radius, item.shape.height)
+  end
+  return fraction
 end
 
 function Character:tryHeight(height, filter)
@@ -2674,37 +2814,39 @@ local function sphereCylinderFraction(body, start, dx, dy, dz, limit, radius)
   return hi
 end
 
+local function visitIndexed(bodies, start, dx, dy, dz, radius, fraction, id)
+  for key, body in pairs(bodies) do
+    local t
+    if body.capsule then
+      t = capsuleQueries.entry(
+        start.x - body.x,
+        start.y,
+        start.z - body.z,
+        body.y + body.radius,
+        body.top - body.radius,
+        body.radius + radius,
+        dx,
+        dy,
+        dz,
+        fraction
+      )
+    elseif radius > 0 then
+      t = sphereCylinderFraction(body, start, dx, dy, dz, fraction, radius)
+    else
+      t = cylinderFraction(body, start, dx, dy, dz, fraction, 0)
+    end
+    if t and (not id or t < fraction or (t == fraction and key < id)) then
+      fraction, id = t, key
+    end
+  end
+  return fraction, id
+end
+
 local function castIndexed(self, start, finish, radius)
   checkPoint(start)
   checkPoint(finish)
   local dx, dy, dz = finish.x - start.x, finish.y - start.y, finish.z - start.z
   local fraction, id = 1, nil
-  local function visit(bodies)
-    for key, body in pairs(bodies) do
-      local t
-      if body.capsule then
-        t = capsuleQueries.entry(
-          start.x - body.x,
-          start.y,
-          start.z - body.z,
-          body.y + body.radius,
-          body.top - body.radius,
-          body.radius + radius,
-          dx,
-          dy,
-          dz,
-          fraction
-        )
-      elseif radius > 0 then
-        t = sphereCylinderFraction(body, start, dx, dy, dz, fraction, radius)
-      else
-        t = cylinderFraction(body, start, dx, dy, dz, fraction, 0)
-      end
-      if t and (not id or t < fraction or key < id) then
-        fraction, id = t, key
-      end
-    end
-  end
   if self.radiusDirty then
     self.maxRadius = 0
     for _, body in pairs(self.bodies) do
@@ -2722,14 +2864,30 @@ local function castIndexed(self, start, finish, radius)
     (x1 - x0 + 1) * (z1 - z0 + 1) > self.count
     or math.max(math.abs(x0), math.abs(x1), math.abs(z0), math.abs(z1)) >= 2 ^ 52
   then
-    visit(self.bodies)
+    fraction, id = visitIndexed(self.bodies, start, dx, dy, dz, radius, fraction, id)
   else
-    for x = x0, x1 do
+    local stepX, stepZ = 1, 1
+    if dx < 0 then
+      x0, x1, stepX = x1, x0, -1
+    end
+    if dz < 0 then
+      z0, z1, stepZ = z1, z0, -1
+    end
+    for x = x0, x1, stepX do
       local column = self.cells[x]
       if column then
-        for z = z0, z1 do
+        for z = z0, z1, stepZ do
+          if
+            id
+            and (
+              (dz > 0 and z * cellSize > start.z + dz * fraction + r)
+              or (dz < 0 and (z + 1) * cellSize < start.z + dz * fraction - r)
+            )
+          then
+            break
+          end
           if column[z] then
-            visit(column[z])
+            fraction, id = visitIndexed(column[z], start, dx, dy, dz, radius, fraction, id)
           end
         end
       end

@@ -394,6 +394,8 @@ Keep this list for asynchronous review. Continue implementation and headless qua
 
 Independent first-use observation and the Windows hardware gate are explicitly deferred. Revisit them when the author reopens those targets.
 
+The freight yard now exercises live route selection, carried passengers, ceiling clearance and sensor transitions. The animated-actor example blends between walking and attacking. The game repository supplies a portable macOS qualification kit for the outstanding native measurements. [Scenario results and remaining scope](scene3d-evaluation.md)
+
 ## Production qualification
 
 - **Correctness.** Run deterministic CPU fixtures in emitted Lua and LuaJIT, then real LÖVE GPU fixtures for the same scenes. Exercise pause, focus loss, restart, world disposal and reload. Reject NaN positions, degenerate colliders, invalid lenses, malformed slice layouts and sample-count mismatches at public boundaries. Document tolerances and deterministic tie rules.

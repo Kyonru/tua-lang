@@ -38,6 +38,31 @@ local function transform(t, q, s)
   }
 end
 
+local function interpolate(a, b, t, property)
+  local u, v = 1 - t, t
+  if property == "r" then
+    local d = a[1] * b[1] + a[2] * b[2] + a[3] * b[3] + a[4] * b[4]
+    local sign = d < 0 and -1 or 1
+    d = math.abs(d)
+    if d < 0.9995 then
+      local angle = math.acos(d)
+      u, v = math.sin(u * angle) / math.sin(angle), math.sin(v * angle) / math.sin(angle)
+    end
+    v = v * sign
+  end
+  local out = {}
+  for i = 1, #a do
+    out[i] = u * a[i] + v * b[i]
+  end
+  if property == "r" then
+    local length = math.sqrt(out[1] ^ 2 + out[2] ^ 2 + out[3] ^ 2 + out[4] ^ 2)
+    for i = 1, 4 do
+      out[i] = out[i] / length
+    end
+  end
+  return out
+end
+
 local function sample(track, time)
   local times, values = track.times, track.values
   local lo, hi = 1, #times
@@ -60,28 +85,7 @@ local function sample(track, time)
     return a
   end
   local t = (time - times[lo]) / (times[hi] - times[lo])
-  local u, v = 1 - t, t
-  if track.property == "r" then
-    local d = a[1] * b[1] + a[2] * b[2] + a[3] * b[3] + a[4] * b[4]
-    local sign = d < 0 and -1 or 1
-    d = math.abs(d)
-    if d < 0.9995 then
-      local angle = math.acos(d)
-      u, v = math.sin(u * angle) / math.sin(angle), math.sin(v * angle) / math.sin(angle)
-    end
-    v = v * sign
-  end
-  local out = {}
-  for i = 1, #a do
-    out[i] = u * a[i] + v * b[i]
-  end
-  if track.property == "r" then
-    local length = math.sqrt(out[1] ^ 2 + out[2] ^ 2 + out[3] ^ 2 + out[4] ^ 2)
-    for i = 1, 4 do
-      out[i] = out[i] / length
-    end
-  end
-  return out
+  return interpolate(a, b, t, track.property)
 end
 
 local function deform(vertices, palette)
@@ -138,7 +142,7 @@ local function jointMatrix(node, inverseBind)
   return m
 end
 
-local function evaluate(instance)
+local function poses(instance)
   local asset, clip = instance.asset, instance.clip
   assert(asset.resources.meshes, "animated model was released")
   local rig, changes = asset.rig, {}
@@ -149,6 +153,26 @@ local function evaluate(instance)
       pose[track.property] = sample(track, instance.time)
     end
   end
+  local blend = instance.blend
+  if blend then
+    local weight = blend.elapsed / blend.duration
+    for i, node in ipairs(rig.nodes) do
+      if not node.matrix then
+        local from, to = blend.from[i] or node, changes[i] or node
+        changes[i] = {
+          t = interpolate(from.t or node.t, to.t or node.t, weight, "t"),
+          r = interpolate(from.r or node.r, to.r or node.r, weight, "r"),
+          s = interpolate(from.s or node.s, to.s or node.s, weight, "s"),
+        }
+      end
+    end
+  end
+  return changes
+end
+
+local function evaluate(instance)
+  local asset = instance.asset
+  local rig, changes = asset.rig, poses(instance)
   for i, node in ipairs(rig.nodes) do
     local pose = changes[i] or node
     local m = node.matrix or transform(pose.t or node.t, pose.r or node.r, pose.s or node.s)
@@ -173,7 +197,22 @@ end
 
 function Instance:play(name, loop)
   self.clip = assert(self.asset.clips[name], "unknown model clip: " .. tostring(name))
-  self.time, self.playing, self.loop = 0, true, loop ~= false
+  self.time, self.playing, self.loop, self.blend = 0, true, loop ~= false, nil
+  evaluate(self)
+end
+
+function Instance:transitionTo(name, seconds, loop)
+  assert(
+    type(seconds) == "number" and seconds >= 0 and seconds < math.huge,
+    "invalid transition duration"
+  )
+  local clip = assert(self.asset.clips[name], "unknown model clip: " .. tostring(name))
+  if seconds == 0 then
+    self:play(name, loop)
+    return
+  end
+  self.blend = { from = poses(self), elapsed = 0, duration = seconds }
+  self.clip, self.time, self.playing, self.loop = clip, 0, true, loop ~= false
   evaluate(self)
 end
 
@@ -204,6 +243,7 @@ function Instance:seek(time)
     self.clip and type(time) == "number" and time >= 0 and time < math.huge,
     "expected a clip and finite nonnegative time"
   )
+  self.blend = nil
   self.time = math.min(time, self.clip.duration)
   evaluate(self)
 end
@@ -216,15 +256,22 @@ function Instance:update(dt)
   if not self.playing or dt == 0 then
     return
   end
+  if self.blend then
+    self.blend.elapsed = self.blend.elapsed + dt
+    if self.blend.elapsed >= self.blend.duration then
+      self.blend = nil
+    end
+  end
   local t, duration = self.time + dt, self.clip.duration
   if t >= duration then
     if self.loop and duration > 0 then
       t = t % duration
     else
-      t, self.playing = duration, false
+      t, self.playing = duration, self.blend ~= nil
     end
   end
-  self:seek(t)
+  self.time = t
+  evaluate(self)
 end
 
 function Instance:draw(frame, pose)

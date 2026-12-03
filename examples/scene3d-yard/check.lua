@@ -13,16 +13,27 @@ assert(yard.aim().instance == yard.gate)
 print("Gate blocks, clears and blocks the same firing lane.")
 
 assert(not yard.dispatch(false))
-assert(yard.dispatch(true))
+local arrived, legs = yard.dispatch(true)
+assert(arrived and legs == 3)
+local barricade = yard.world:addBox({
+  center = { x = -1, y = 1, z = 0 },
+  size = { x = 1, y = 2, z = 0.4 },
+  layer = "cover",
+})
+assert(not yard.dispatch(true))
+yard.world:remove(barricade)
 yard.toggleGate()
 assert(yard.dispatch(false))
+arrived, legs = yard.dispatch(true)
+assert(arrived and legs == 1)
 yard.toggleGate()
 print(
-  "Direct pursuit stalls at closed cover; an authored detour succeeds, and reopening restores direct travel."
+  "Direct pursuit stalls at closed cover; route search succeeds, and reopening restores direct travel."
 )
 
 local liftOnly = { mask = { lift = true } }
 for _, height in ipairs({ 1, 3, 1 }) do
+  assert(yard.rider:shape().feet.y == height)
   local top = assert(yard.world:raycast(ray(3, 5, 1, -1), 7, liftOnly))
   assert(top.instance == yard.lift and top.point.y == height and top.normal.y == 1)
   assert(not yard.world:raycast(ray(3, 0.2, 1, 1), 6, liftOnly))
@@ -47,6 +58,38 @@ for _, projection in ipairs({ "perspective", "orthographic" }) do
 end
 assert(#yard.world:overlapSphere(point, 0.2) == 0)
 assert(not yard.collect({ x = 4, y = 1, z = 4 }))
+local monitor = yard.world:monitorSphere(0.6, hits)
+local entered, exited = monitor:update(point)
+assert(entered[1] == yard.pickup and #exited == 0)
+entered, exited = monitor:update(point)
+assert(#entered == 0 and #exited == 0)
 assert(yard.collect(point) and not yard.collect(point))
+entered, exited = monitor:update(point)
+assert(#entered == 0 and exited[1] == yard.pickup)
+entered, exited = monitor:update(point)
+assert(#entered == 0 and #exited == 0)
+
+local test = scene.world()
+local platform = test:addPlane({ center = { x = 0, y = 1, z = 0 }, width = 4, depth = 4 })
+local function passenger(x, y)
+  return test:addCharacter({ feet = { x = x, y = y, z = 0 }, radius = 0.2, height = 1 })
+end
+local left, right, airborne = passenger(-1, 1), passenger(1, 1), passenger(5, 2)
+test:addBox({ center = { x = 1, y = 3, z = 0 }, size = { x = 1, y = 0.5, z = 1 } })
+local group = { left, right, airborne, left }
+assert(math.abs(platform:translateWithRiders({ x = 0, y = 2, z = 0 }, group) - 0.375) < 0.000001)
+assert(
+  left:shape().feet.y == 1.75 and right:shape().feet.y == 1.75 and airborne:shape().feet.y == 2
+)
+assert(platform:translateWithRiders({ x = 0, y = -0.75, z = 0 }, group) == 1)
+assert(left:shape().feet.y == 1 and right:shape().feet.y == 1)
+local jumping = passenger(0, 1)
+jumping:move({ x = 0, y = 0.5, z = 0 })
+platform:translateWithRiders({ x = 0, y = -0.5, z = 0 }, { jumping })
+assert(jumping:shape().feet.y == 1.5)
+local nodes = { { x = 0, y = 0, z = 0 }, { x = 0, y = 2, z = 0 } }
+assert(not test:routeCapsule(left:shape(), nodes, { {}, {} }, 1, 2))
+assert(test:routeCapsule(left:shape(), nodes, { {}, {} }, 1, 1)[1] == 1)
+test:release()
 yard.world:release()
 print("Both projections pick the same nonblocking pickup; collection occurs exactly once.")

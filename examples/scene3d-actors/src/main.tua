@@ -17,7 +17,9 @@ end
 
 function love.keypressed(key: string)
   if key == "space" then
-    attacker:play("attack", false)
+    attacker:transitionTo("attack", 0.12, false)
+  elseif key == "w" then
+    attacker:transitionTo("walk", 0.2)
   elseif key == "p" then
     local state = attacker:playbackState()
     if state == "playing" then
@@ -35,7 +37,7 @@ function love.draw()
     walker:draw(frame, left)
     attacker:draw(frame, right)
   end)
-  love.graphics.print("Space: attack again    P: pause or resume attacker", 12, 12)
+  love.graphics.print("Space: attack    W: walk    P: pause or resume attacker", 12, 12)
 end
 
 function love.quit()

@@ -49,7 +49,7 @@ function love.draw()
     12,
     34
   )
-  love.graphics.print("D  Send courier straight    R  Send courier by authored detour", 12, 56)
+  love.graphics.print("D  Send courier straight    R  Find a clear courier route", 12, 56)
   love.graphics.print(status, 12, 78)
 end
 function love.quit()

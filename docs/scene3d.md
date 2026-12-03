@@ -382,3 +382,33 @@ end)
 ```
 
 Both submissions use one GPU mesh. Each pose can supply positive local-axis scale and pitch, yaw and roll in radians, following the same rotation order as box placement. Author a separate collider if the mesh should block movement or shots. Call `sign:release()` after its final draw. The caller retains the texture.
+
+## Route a courier, move a lift and detect entry
+
+The freight yard in `examples/scene3d-yard` uses these calls. Press **R** to route the courier, **G** to change the gate and **L** to carry the purple passenger.
+
+```tua
+local points = { startFeet, gateFeet, sideFeet, goalFeet }
+local links = { { 2, 3 }, { 4 }, { 4 }, {} }
+local route = world:routeCapsule(body:shape(), points, links, 1, 4, {
+  ignore = body,
+  mask = { cover = true },
+})
+```
+
+Each row in `links` contains the IDs reachable from that waypoint. Describe walkable surfaces with directed links, including the connections at each end of a bridge. Give the deck and underpass different IDs. At query time Tua sweeps the capsule along candidate links and returns the shortest clear route by 3D distance. The returned array includes both endpoints. A disconnected goal returns `nil`. Request another route when cover changes. This search is designed for small authored graphs. Ground support, the ability to jump a gap, and movement along the chosen route belong to the controller.
+
+```tua
+local traveled = lift:translateWithRiders({ x = 0, y = rise, z = 0 }, passengers)
+local actualRise = rise * traveled
+local monitor = world:monitorSphere(0.6, { sensors = "only", mask = { pickups = true } })
+local entered, exited = monitor:update(playerFeet)
+```
+
+Supply live characters in the same world. The lift carries candidates whose feet already touch it. A ceiling or wall encountered by a rider clips the whole group's displacement. Process jumping before the lift update when a jump should detach immediately. The game owns the platform's track, clearance for the platform itself and momentum at departure.
+
+Keep one monitor per observer and poll after simulation updates. The first poll reports current contacts as entered. Moving away or removing a sensor produces one exit on the next poll. A removed handle can still be compared by identity. An overlap that begins and ends between polls requires a sweep.
+
+## Transition between imported model clips
+
+In `examples/scene3d-actors`, press **W** to walk and **Space** to attack. Call `player:transitionTo("walk", 0.2)` to blend from the visible local joint pose into the advancing walk clip over 0.2 seconds. Translation and scale interpolate linearly. Rotation follows the shortest quaternion arc. Interrupting a transition starts from the current visible pose. Pausing freezes both clocks. Seeking cancels the blend and samples the destination clip. A zero duration switches immediately. Each instance owns its pose and shares its model resources.
