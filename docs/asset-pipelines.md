@@ -110,6 +110,25 @@ crate:release()
 
 The importer bakes the selected scene's node transforms into local vertices, preserving the scene origin as its pivot. The preview supports unlit base-color PNG/JPEG textures, UV set zero, float positions, normals and UVs, and opaque or fixed 0.5 alpha-cutout materials. Author separate colliders for walkable props. The standalone `examples/scene3d-model` project places two copies of one feet-pivot crate. [Scene3D drawing](scene3d.md)
 
+### Fit a static visual to its collider
+
+Pass the same box specification to the world and the model to keep picking, foot height and the visible prop aligned when the source mesh changes.
+
+```lua
+local box = {
+  center = { x = 2, y = 1, z = 4 },
+  size = { x = 3, y = 2, z = 1 },
+  yaw = math.pi / 2,
+  visible = false,
+}
+local collider = world:addBox(box)
+local pose = crate:fitBox(box)
+-- Inside the draw callback:
+crate:draw(frame, pose)
+```
+
+`fitBox` returns a pose you can reuse across frames. It stretches each model axis to the corresponding full box dimension, then accounts for the authored pivot and the box rotation around its center. The optional box scale multiplies its dimensions as in `addBox`. Compute a new pose when the box changes. Use `crate:bounds()` for a fresh copy of the model-space minimum and maximum across indexed triangles in all parts. For a flat model, pass zero for its flat dimension to fit the other two axes.
+
 ## Animated Scene3D models
 
 For GLB or glTF, add `animation = true` next to `source` in the pipeline options. This preserves node hierarchy, bind pose, up to four joint weights per vertex and named translation, rotation and scale clips. STEP holds each key. LINEAR interpolates vectors and follows the shortest rotation arc. The importer reports unsupported cubic interpolation, morph targets and extra weight sets at build time. Static imports reject animated assets so a missing option is visible.

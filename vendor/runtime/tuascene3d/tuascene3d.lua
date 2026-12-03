@@ -152,7 +152,21 @@
 ---@field u number
 ---@field v number
 
+---@class SceneModelBounds
+---@field min ScenePoint lowest indexed vertex coordinates in model space
+---@field max ScenePoint highest indexed vertex coordinates in model space
+
+---@class SceneModelBox
+---@field center ScenePoint world-space center
+---@field size ScenePoint full dimensions before rotation
+---@field scale? ScenePoint optional positive multiplier on the target dimensions
+---@field pitch? number
+---@field yaw? number
+---@field roll? number
+
 ---@class SceneStaticModel
+---@field bounds fun(self: SceneStaticModel): SceneModelBounds
+---@field fitBox fun(self: SceneStaticModel, box: SceneModelBox): SceneMeshPose
 ---@field draw fun(self: SceneStaticModel, frame: SceneFrame, pose: SceneMeshPose)
 ---@field release fun(self: SceneStaticModel)
 
@@ -521,6 +535,37 @@ local function scaledSize(spec, size, name)
     size = point(size.x * k.x, size.y * k.y, size.z * k.z)
   end
   return size
+end
+
+local function fitModelBox(lo, hi, box)
+  assert(isRecord(box), "fitBox expects a record with center and size")
+  local center = checkPoint(box.center, "fitBox.center needs finite x, y, z")
+  local size = scaledSize(box, checkPoint(box.size, "fitBox.size needs finite x, y, z"), "fitBox")
+  local scale, pivot = {}, {}
+  for _, axis in ipairs({ "x", "y", "z" }) do
+    local span = hi[axis] - lo[axis]
+    local target = size[axis]
+    if span == 0 then
+      assert(target == 0, "fitBox needs zero size on a flat model axis: " .. axis)
+      scale[axis] = 1
+    else
+      assert(target > 0, "fitBox needs positive size on model axis: " .. axis)
+      scale[axis] = target / span
+    end
+    assert(finite(scale[axis]) and scale[axis] > 0, "fitBox scale outside numeric range")
+    pivot[axis] = (lo[axis] * 0.5 + hi[axis] * 0.5) * scale[axis]
+  end
+  local basis = placementBasis(box, "fitBox")
+  if basis then
+    pivot = rotate(basis, pivot)
+  end
+  return {
+    position = checkPoint(offset(center, pivot, -1)),
+    scale = scale,
+    yaw = box.yaw,
+    pitch = box.pitch,
+    roll = box.roll,
+  }
 end
 
 local function buildSolid(spec, ramp)
@@ -2720,6 +2765,7 @@ return {
   world = world,
   camera = camera,
   indexedMesh = indexedMesh,
+  _fitModelBox = fitModelBox,
   spriteStack = spriteStack,
   directionalSprite = directionalSprite,
   billboardArt = billboardArt,

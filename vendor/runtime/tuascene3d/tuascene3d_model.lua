@@ -15,6 +15,17 @@ function Model:release()
   end
 end
 
+function Model:bounds()
+  assert(self.meshes, "model was released")
+  local lo, hi = self.minimum, self.maximum
+  return { min = { x = lo.x, y = lo.y, z = lo.z }, max = { x = hi.x, y = hi.y, z = hi.z } }
+end
+
+function Model:fitBox(box)
+  assert(self.meshes, "model was released")
+  return scene._fitModelBox(self.minimum, self.maximum, box)
+end
+
 function Model:draw(frame, pose)
   assert(self.meshes, "model was released")
   for _, mesh in ipairs(self.meshes) do
@@ -24,6 +35,10 @@ end
 
 local function load(prefix, textures, primitives, rig)
   local model = setmetatable({ images = {}, meshes = {} }, Model)
+  if not rig then
+    model.minimum = { x = math.huge, y = math.huge, z = math.huge }
+    model.maximum = { x = -math.huge, y = -math.huge, z = -math.huge }
+  end
   local ok, message = pcall(function()
     for i, t in ipairs(textures) do
       local image = love.graphics.newImage(prefix .. t.file, { mipmaps = t.mipmap ~= nil })
@@ -52,6 +67,14 @@ local function load(prefix, textures, primitives, rig)
         rig and rig.parts[i].skin ~= nil
       )
       model.meshes[i].color = part.tint
+      if not rig then
+        local lo, hi = model.minimum, model.maximum
+        for _, index in ipairs(part.indices) do
+          local row = part.vertices[index]
+          lo.x, lo.y, lo.z = math.min(lo.x, row[1]), math.min(lo.y, row[2]), math.min(lo.z, row[3])
+          hi.x, hi.y, hi.z = math.max(hi.x, row[1]), math.max(hi.y, row[2]), math.max(hi.z, row[3])
+        end
+      end
     end
   end)
   if not ok then

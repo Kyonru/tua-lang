@@ -77,6 +77,8 @@ with tempfile.TemporaryDirectory(prefix="tua-model-qualification-") as directory
     shutil.copyfile(original, glb / "crate.glb")
     assert package(glb) == image
 
+    subprocess.run([*args.lua, str(ROOT / "scripts/scene3d_import/check_model_placement.lua")],
+                   cwd=glb / "extracted", check=True)
     main = glb / "src/main.tua"
     original_main = main.read_bytes()
     main.write_text('print("2D")\n')
