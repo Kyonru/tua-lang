@@ -12,6 +12,8 @@ function love.keypressed(key: string)
     yard.toggleGate()
   elseif key == "l" then
     yard.toggleLift()
+  elseif key == "d" or key == "r" then
+    status = yard.dispatch(key == "r") and "Courier reached destination" or "Courier blocked"
   elseif key == "space" then
     local hit = yard.aim()
     status = hit and ("Shot hit " .. hit.layer) or "Shot missed"
@@ -47,7 +49,8 @@ function love.draw()
     12,
     34
   )
-  love.graphics.print(status, 12, 56)
+  love.graphics.print("D  Send courier straight    R  Send courier by authored detour", 12, 56)
+  love.graphics.print(status, 12, 78)
 end
 function love.quit()
   yard.world:release()

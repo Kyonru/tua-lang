@@ -12,6 +12,15 @@ yard.toggleGate()
 assert(yard.aim().instance == yard.gate)
 print("Gate blocks, clears and blocks the same firing lane.")
 
+assert(not yard.dispatch(false))
+assert(yard.dispatch(true))
+yard.toggleGate()
+assert(yard.dispatch(false))
+yard.toggleGate()
+print(
+  "Direct pursuit stalls at closed cover; an authored detour succeeds, and reopening restores direct travel."
+)
+
 local liftOnly = { mask = { lift = true } }
 for _, height in ipairs({ 1, 3, 1 }) do
   local top = assert(yard.world:raycast(ray(3, 5, 1, -1), 7, liftOnly))
