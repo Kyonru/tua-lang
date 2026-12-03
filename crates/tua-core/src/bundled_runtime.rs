@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use full_moon::ast::{Call, Expression, FunctionArgs, FunctionCall, Prefix, Suffix};
 use full_moon::tokenizer::TokenType;
 
-use crate::module_link::{module_specifier_literals, ModuleSpecifierKind};
+use crate::module_link::lua_required_modules;
 
 #[derive(Clone, Copy)]
 pub struct BundledRuntime {
@@ -403,10 +403,8 @@ pub fn bundled_runtime(module: &str) -> Option<&'static BundledRuntime> {
 }
 
 pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
-    let mut required = module_specifier_literals(source)
-        .into_iter()
-        .filter(|literal| literal.kind == ModuleSpecifierKind::Require && !literal.type_only)
-        .filter_map(|literal| bundled_runtime(&literal.module).map(|runtime| runtime.module))
+    let mut required = lua_required_modules(source)
+        .filter_map(|module| bundled_runtime(&module).map(|runtime| runtime.module))
         .collect::<BTreeSet<_>>();
     let mut pending = required.iter().copied().collect::<Vec<_>>();
 

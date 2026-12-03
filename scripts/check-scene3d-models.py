@@ -77,6 +77,32 @@ with tempfile.TemporaryDirectory(prefix="tua-model-qualification-") as directory
     shutil.copyfile(original, glb / "crate.glb")
     assert package(glb) == image
 
+    main = glb / "src/main.tua"
+    original_main = main.read_bytes()
+    main.write_text('print("2D")\n')
+    subprocess.run([compiler, "package", "--target", "love", "--name", "check"], cwd=glb, check=True)
+    with zipfile.ZipFile(glb / "dist/check.love") as archive:
+        assert [n for n in archive.namelist() if not n.endswith("/")] == ["main.lua"]
+    assert not (glb / "build/tuascene3d.lua").exists()
+    main.write_bytes(original_main)
+    assert package(glb) == image
+
+    # An in-place package must preserve authoring files while omitting their runtime bytes.
+    inplace = base / "inplace"
+    project(inplace, "crate.glb", ["crate.glb"])
+    shutil.copyfile(original, inplace / "crate.glb")
+    config = inplace / "tua.toml"
+    config.write_text(config.read_text().replace('out = "build"', 'out = "src"'))
+    (inplace / "src/main.tua").unlink()
+    lua_entry = inplace / "src/main.lua"
+    lua_entry.write_text('return require("generated.crate.model")\n')
+    assert package(inplace) == image
+    lua_entry.write_text('print("2D")\n')
+    subprocess.run([compiler, "package", "--target", "love", "--name", "check"], cwd=inplace, check=True)
+    with zipfile.ZipFile(inplace / "dist/check.love") as archive:
+        assert [n for n in archive.namelist() if not n.endswith("/")] == ["main.lua"]
+    assert (inplace / "src/generated/crate/model.lua").is_file()
+
     external = base / "gltf"
     project(external, "crate.gltf", ["crate.gltf","mesh.bin","latch.png"])
     doc["buffers"][0]["uri"] = "mesh.bin"

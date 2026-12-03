@@ -179,3 +179,46 @@ fn dialogue_watch_preserves_catalogs_on_placeholder_errors_and_recovers() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn model_watch_reconciles_assets_when_the_last_import_changes() {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!("tua-model-watch-{}-{nonce}", std::process::id()));
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scene3d-model");
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("models")).unwrap();
+    fs::copy(example.join("tua.toml"), root.join("tua.toml")).unwrap();
+    fs::copy(
+        example.join("models/crate.glb"),
+        root.join("models/crate.glb"),
+    )
+    .unwrap();
+    let source = root.join("src/main.tua");
+    let unused = "print('2D')\n";
+    fs::write(&source, unused).unwrap();
+    let loaded = tua_core::load_config_from_dir(&root).unwrap();
+    let (mut session, first) = WatchBuildSession::start(&root, loaded).unwrap();
+    assert!(!has_errors(&first.diagnostics), "{:?}", first.diagnostics);
+    let mesh = root.join("build/generated/crate/model.lua");
+    let runtime = root.join("build/tuascene3d_model.lua");
+    assert!(!mesh.exists() && !runtime.exists());
+    for (text, present) in [
+        ("return require('generated.crate.model')\n", true),
+        (unused, false),
+    ] {
+        fs::write(&source, text).unwrap();
+        let outcome = session.rebuild(vec![source.clone()], vec![]);
+        assert!(
+            !has_errors(&outcome.diagnostics),
+            "{:?}",
+            outcome.diagnostics
+        );
+        assert_eq!(mesh.exists(), present);
+        assert_eq!(runtime.exists(), present);
+        assert!(!root.join("build/tuascene3d_animation.lua").exists());
+    }
+    fs::remove_dir_all(root).unwrap();
+}

@@ -95,6 +95,8 @@ output = "src/generated/crate"
 options = { source = "models/crate.gltf" }
 ```
 
+Import the generated module with a literal `require("generated.crate.model")` or a Tua value import. To select among models at runtime, put these literal imports in a table and choose by key. When the last reference disappears from the project sources, the build omits that model and its textures. A 2D-only package also omits the Scene3D runtime, even with a model pipeline configured. Generated authoring files remain available under the source directory.
+
 Declare each external buffer, texture and MTL file in `inputs`, individually or with a glob. Changes to these files invalidate the conversion. For an embedded GLB, the model file alone suffices. The OBJ profile accepts planar convex faces with position, UV and normal indices, including relative indices. Triangulate concave faces before export. Specify `unit_scale` in world units per source unit and `up_axis = "Z"` for Z-up OBJ. The defaults are one and Y.
 
 ```lua

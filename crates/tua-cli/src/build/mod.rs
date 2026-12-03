@@ -23,6 +23,7 @@ pub(crate) struct BuildOutcome {
     pub(crate) emitted: usize,
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) shader_dependencies: Vec<ShaderDependency>,
+    pub(crate) package_exclusions: BTreeSet<PathBuf>,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -144,7 +145,15 @@ pub(crate) fn run_build_with_cache(
     trace.phase("cache probe", phase);
     let phase = std::time::Instant::now();
     let build = || {
-        build_project_after_pipelines(cwd, loaded, emit_on_error, &[], false, pipeline.diagnostics)
+        build_project_after_pipelines(
+            cwd,
+            loaded,
+            emit_on_error,
+            &[],
+            false,
+            pipeline.diagnostics,
+            None,
+        )
     };
     let (outcome, reads, writes) = if cache.is_some() {
         let ((result, reads), writes) = crate::atomic_fs::with_write_digests(|| {
@@ -203,6 +212,7 @@ pub(crate) fn build_project_excluding(
         additional_excluded_outputs,
         include_tests,
         pipeline.diagnostics,
+        None,
     )
 }
 
@@ -213,6 +223,7 @@ fn build_project_after_pipelines(
     additional_excluded_outputs: &[&Path],
     include_tests: bool,
     pipeline_diagnostics: Vec<Diagnostic>,
+    existing_snapshot: Option<&tua_core::AnalysisSnapshot>,
 ) -> Result<BuildOutcome, CliError> {
     let workspace = ProjectWorkspace::from_loaded(cwd, loaded.clone());
     OutputGuard::new(&workspace).map_err(|diagnostic| {
@@ -238,6 +249,7 @@ fn build_project_after_pipelines(
         source_files,
         emit_on_error,
         pipeline_diagnostics,
+        existing_snapshot,
     ))
 }
 
@@ -248,6 +260,7 @@ fn build_project_files(
     source_files: Vec<SourceFile>,
     emit_on_error: bool,
     initial_diagnostics: Vec<Diagnostic>,
+    existing_snapshot: Option<&tua_core::AnalysisSnapshot>,
 ) -> BuildOutcome {
     let workspace = ProjectWorkspace::from_loaded(cwd, loaded);
     let output_guard = match OutputGuard::new(&workspace) {
@@ -350,40 +363,50 @@ fn build_project_files(
         });
     }
 
-    let mut host = AnalysisHost::with_config(workspace.config().clone());
-    host.set_source_roots(workspace.source_roots().iter().cloned());
-    host.set_output_roots(workspace.output_roots().iter().cloned());
-    host.set_asset_roots(workspace.asset_roots());
-    diagnostics.extend(load_type_libraries(&mut host, &workspace));
+    let fresh_snapshot;
+    let snapshot = if let Some(snapshot) = existing_snapshot {
+        snapshot
+    } else {
+        let mut host = AnalysisHost::with_config(workspace.config().clone());
+        host.set_source_roots(workspace.source_roots().iter().cloned());
+        host.set_output_roots(workspace.output_roots().iter().cloned());
+        host.set_asset_roots(workspace.asset_roots());
+        diagnostics.extend(load_type_libraries(&mut host, &workspace));
 
-    for unit in &units {
-        match unit {
-            SourceUnit::Tua {
-                source_path,
-                source,
-                ..
-            } => {
-                host.set_file_with_kind(
+        for unit in &units {
+            match unit {
+                SourceUnit::Tua {
                     source_path,
-                    source.clone(),
-                    analysis_kind_for_path(source_path, &workspace.config().extension)
-                        .expect("compiled source"),
-                );
-            }
-            SourceUnit::Asset {
-                source_path,
-                lua_source,
-                ..
-            } => {
-                if let Some(source) = lua_source {
-                    host.set_file_with_kind(source_path, source.clone(), AnalysisSourceKind::Lua);
+                    source,
+                    ..
+                } => {
+                    host.set_file_with_kind(
+                        source_path,
+                        source.clone(),
+                        analysis_kind_for_path(source_path, &workspace.config().extension)
+                            .expect("compiled source"),
+                    );
+                }
+                SourceUnit::Asset {
+                    source_path,
+                    lua_source,
+                    ..
+                } => {
+                    if let Some(source) = lua_source {
+                        host.set_file_with_kind(
+                            source_path,
+                            source.clone(),
+                            AnalysisSourceKind::Lua,
+                        );
+                    }
                 }
             }
         }
-    }
 
-    let snapshot = tua_core::module_index::with_build_module_exports(|| {
-        let snapshot = host.snapshot();
+        fresh_snapshot = tua_core::module_index::with_build_module_exports(|| host.snapshot());
+        &fresh_snapshot
+    };
+    tua_core::module_index::with_build_module_exports(|| {
         for unit in &mut units {
             let SourceUnit::Tua {
                 source_path,
@@ -407,8 +430,6 @@ fn build_project_files(
                 diagnostics.append(&mut source_diagnostics);
             }
         }
-
-        snapshot
     });
 
     remove_colliding_outputs(&output_guard, &tua_output_collisions, &mut diagnostics);
@@ -425,6 +446,22 @@ fn build_project_files(
     let mut owned_outputs = BTreeSet::new();
     let mut required_bundled_runtimes = BTreeSet::new();
 
+    let sources = units.iter().filter_map(|unit| match unit {
+        SourceUnit::Tua {
+            source_path,
+            source,
+            ..
+        } => Some((source_path.as_path(), source.as_str())),
+        SourceUnit::Asset {
+            source_path,
+            lua_source: Some(source),
+            ..
+        } => Some((source_path.as_path(), source.as_str())),
+        _ => None,
+    });
+    let unused_models = unused_model_roots(&workspace, snapshot, sources);
+    let mut package_exclusions = BTreeSet::new();
+    let in_place_models = in_place && has_model_pipelines(workspace.config());
     for unit in units {
         match unit {
             SourceUnit::Tua {
@@ -515,7 +552,25 @@ fn build_project_files(
                 output_path,
                 lua_source,
             } => {
+                if unused_model_asset(&unused_models, &source_path) {
+                    if in_place {
+                        package_exclusions.insert(source_path);
+                    }
+                    continue;
+                }
                 if let Some(source) = lua_source {
+                    // In-place builds retain earlier compiler outputs alongside authored files.
+                    // A shipped helper cannot make itself a root for the next package.
+                    if in_place_models
+                        && BUNDLED_RUNTIMES.iter().any(|runtime| {
+                            runtime.module.starts_with("tuascene3d")
+                                && source_path == out_dir.join(runtime.file_name)
+                                && source == (runtime.source)()
+                        })
+                    {
+                        package_exclusions.insert(source_path);
+                        continue;
+                    }
                     collect_required_bundled_runtimes(&source, &mut required_bundled_runtimes);
                 }
                 if in_place {
@@ -573,6 +628,7 @@ fn build_project_files(
 
     for runtime in BUNDLED_RUNTIMES {
         if required_bundled_runtimes.contains(runtime.module) {
+            package_exclusions.remove(&out_dir.join(runtime.file_name));
             owned_outputs.insert(out_dir.join(runtime.file_name));
         }
     }
@@ -590,6 +646,7 @@ fn build_project_files(
     BuildOutcome {
         emitted,
         diagnostics,
+        package_exclusions,
         ..BuildOutcome::default()
     }
 }
@@ -630,6 +687,93 @@ fn lua_quoted(value: &str) -> String {
     }
     output.push('"');
     output
+}
+
+pub(crate) fn has_model_pipelines(config: &tua_core::ProjectConfig) -> bool {
+    config
+        .asset_pipelines
+        .iter()
+        .any(|p| p.builtin.as_deref() == Some("scene3d-model"))
+}
+
+fn unused_model_roots<'a>(
+    workspace: &ProjectWorkspace,
+    snapshot: &tua_core::AnalysisSnapshot,
+    sources: impl Iterator<Item = (&'a Path, &'a str)>,
+) -> BTreeSet<PathBuf> {
+    let mut unused: BTreeSet<_> = workspace
+        .config()
+        .asset_pipelines
+        .iter()
+        .filter(|p| p.builtin.as_deref() == Some("scene3d-model"))
+        .map(|p| workspace.root().join(&p.output))
+        .collect();
+    if unused.is_empty() {
+        return unused;
+    }
+    // Plain Lua and in-place inputs may have no semantic graph edges.
+    // Resolve their literal imports using the same project paths as the editor.
+    for (path, source) in sources {
+        if unused.is_empty() {
+            return unused;
+        }
+        if unused_model_asset(&unused, path) || !source.contains("require") {
+            continue;
+        }
+        if path.extension().is_some_and(|ext| ext == "lua")
+            && path.with_extension(&workspace.config().extension).is_file()
+        {
+            continue;
+        }
+        for key in
+            tua_core::module_link::lua_required_modules(source).filter(|key| key.ends_with("model"))
+        {
+            if let Some(path) = workspace.resolve_required_module(&key) {
+                if path.file_name().is_some_and(|name| name == "model.lua") {
+                    if let Some(parent) = path.parent() {
+                        unused.remove(parent);
+                    }
+                }
+            }
+        }
+    }
+    for module in snapshot.module_graph().modules() {
+        if unused.is_empty() {
+            break;
+        }
+        if module.source_kind == AnalysisSourceKind::Lua
+            || workspace.is_type_library_path(&module.path)
+        {
+            continue;
+        }
+        for edge in module.require_edges.iter().filter(|edge| !edge.type_only) {
+            let path = match &edge.resolution {
+                tua_core::RequireResolution::Resolved { path } => path,
+                tua_core::RequireResolution::Duplicate { selected, .. } => selected,
+                _ => continue,
+            };
+            if path.file_name().is_some_and(|name| name == "model.lua") {
+                if let Some(root) = path.parent() {
+                    unused.remove(root);
+                }
+            }
+        }
+    }
+    unused
+}
+
+fn unused_model_asset(roots: &BTreeSet<PathBuf>, path: &Path) -> bool {
+    if roots.is_empty() || !path.parent().is_some_and(|parent| roots.contains(parent)) {
+        return false;
+    }
+    path.file_name().is_some_and(|name| name == "model.lua")
+        || (matches!(
+            path.extension().and_then(|ext| ext.to_str()),
+            Some("png" | "jpg")
+        ) && path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_some_and(|stem| stem.len() == 64 && stem.bytes().all(|b| b.is_ascii_hexdigit())))
 }
 
 fn is_pipeline_development_output(
@@ -1027,7 +1171,7 @@ impl OutputGuard {
     }
 }
 
-fn format_success(verb: &str, emitted: usize, diagnostics: Vec<Diagnostic>) -> String {
+pub(crate) fn format_success(verb: &str, emitted: usize, diagnostics: Vec<Diagnostic>) -> String {
     if diagnostics.is_empty() {
         return format!("{verb} {emitted} file(s)");
     }

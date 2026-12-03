@@ -8,6 +8,8 @@ pub(crate) struct WatchBuildSession {
     out_dir: PathBuf,
     in_place: bool,
     host: AnalysisHost,
+    loaded: LoadedConfig,
+    unused_models: BTreeSet<PathBuf>,
 }
 
 impl WatchBuildSession {
@@ -49,6 +51,8 @@ impl WatchBuildSession {
             out_dir,
             in_place,
             host,
+            loaded,
+            unused_models: BTreeSet::new(),
         };
         let mut diagnostics = pipeline_outcome.diagnostics;
         diagnostics.extend(load_type_libraries(&mut session.host, &session.workspace));
@@ -110,8 +114,12 @@ impl WatchBuildSession {
 
         session.host.refresh_asset_index_from_disk();
         let snapshot = session.host.snapshot();
-        let outcome =
-            session.build_paths(&snapshot, tua_paths, asset_paths, diagnostics, true, false);
+        session.unused_models = session.unused_models_in(&snapshot);
+        let outcome = if has_model_pipelines(session.workspace.config()) {
+            session.reconcile_models(&snapshot, diagnostics)
+        } else {
+            session.build_paths(&snapshot, tua_paths, asset_paths, diagnostics, true, false)
+        };
 
         Ok((session, outcome))
     }
@@ -203,6 +211,14 @@ impl WatchBuildSession {
             self.host.refresh_asset_index_from_disk();
         }
         let snapshot = self.host.snapshot();
+        let unused_models = self.unused_models_in(&snapshot);
+        if self.unused_models != unused_models {
+            let outcome = self.reconcile_models(&snapshot, diagnostics);
+            if !has_errors(&outcome.diagnostics) {
+                self.unused_models = unused_models;
+            }
+            return outcome;
+        }
         let mut affected_tua = changed_tua;
         if localization_changed {
             affected_tua.extend(
@@ -255,6 +271,41 @@ impl WatchBuildSession {
             false,
             true,
         )
+    }
+
+    fn unused_models_in(&self, snapshot: &tua_core::AnalysisSnapshot) -> BTreeSet<PathBuf> {
+        if !has_model_pipelines(self.workspace.config()) {
+            return BTreeSet::new();
+        }
+        let paths = self.host.file_paths();
+        let sources = paths
+            .iter()
+            .filter(|path| !self.workspace.is_type_library_path(path))
+            .filter_map(|path| snapshot.source(path).map(|source| (path.as_path(), source)));
+        unused_model_roots(&self.workspace, snapshot, sources)
+    }
+
+    // Refresh the owned output inventory only when model inclusion changes.
+    fn reconcile_models(
+        &self,
+        snapshot: &tua_core::AnalysisSnapshot,
+        diagnostics: Vec<Diagnostic>,
+    ) -> BuildOutcome {
+        let mut outcome = build_project_after_pipelines(
+            &self.cwd,
+            self.loaded.clone(),
+            false,
+            &[],
+            false,
+            diagnostics,
+            Some(snapshot),
+        )
+        .unwrap_or_else(|error| BuildOutcome {
+            diagnostics: error.diagnostics,
+            ..BuildOutcome::default()
+        });
+        outcome.shader_dependencies = self.shader_dependencies(snapshot);
+        outcome
     }
 
     fn load_semantic_file(
@@ -419,6 +470,9 @@ impl WatchBuildSession {
         }
 
         for source_path in asset_paths {
+            if unused_model_asset(&self.unused_models, &source_path) {
+                continue;
+            }
             if invalid_catalogs
                 && self.workspace.config().i18n.catalogs.iter().any(|catalog| {
                     self.workspace.primary_source_root().join(&catalog.path) == source_path
@@ -470,6 +524,7 @@ impl WatchBuildSession {
             emitted,
             diagnostics,
             shader_dependencies: self.shader_dependencies(snapshot),
+            ..BuildOutcome::default()
         }
     }
     fn shader_dependencies(&self, snapshot: &tua_core::AnalysisSnapshot) -> Vec<ShaderDependency> {
