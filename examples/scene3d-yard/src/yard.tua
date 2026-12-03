@@ -1,3 +1,4 @@
+local Gate = require("switched_gate")
 local function create()
   local world = Scene3D.world()
   world:addPlane({
@@ -7,12 +8,8 @@ local function create()
     color = { 0.19, 0.23, 0.26 },
     layer = "floor",
   })
-  local gate = world:addBox({
-    center = { x = -3, y = 1, z = 0 },
-    size = { x = 3, y = 2, z = 0.4 },
-    color = { 0.92, 0.55, 0.18 },
-    layer = "cover",
-  })
+  local assembly = Gate.place(world, { x = -3, y = 0, z = 0 }, { x = -5, y = 0.1, z = -2 })
+  local gate = assembly.gate
   local target = world:addBox({
     center = { x = -3, y = 1, z = 3 },
     size = { x = 1, y = 2, z = 1 },
@@ -41,13 +38,8 @@ local function create()
     color = { 0.7, 0.5, 1 },
     collision = false,
   })
-  local open = false
   local liftY = 1
   local shot = { origin = { x = -3, y = 1, z = -4 }, direction = { x = 0, y = 0, z = 1 } }
-  local function toggleGate()
-    open = not open
-    gate:setTransform({ center = { x = -3, y = open and 3 or 1, z = 0 } })
-  end
   local function toggleLift()
     local dy = liftY >= 3 and -2 or 3 - liftY
     local fraction = lift:translateWithRiders({ x = 0, y = dy, z = 0 }, { rider })
@@ -114,7 +106,8 @@ local function create()
     lift = lift,
     rider = rider,
     pickup = pickup,
-    toggleGate = toggleGate,
+    toggleGate = assembly.toggle,
+    plate = assembly.switch,
     toggleLift = toggleLift,
     aim = aim,
     dispatch = dispatch,

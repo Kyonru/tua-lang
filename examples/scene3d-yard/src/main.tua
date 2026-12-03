@@ -27,7 +27,10 @@ function love.mousepressed(x: number, y: number, button: number)
   camera:setViewport(0, 0, width, height)
   local hit = yard.world:raycast(camera:screenRay(x, y), 50, { sensors = "include" })
   if hit then
-    if hit.sensor and yard.collect(hit.point) then
+    if hit.instance == yard.plate then
+      yard.toggleGate()
+      status = "Gate switched"
+    elseif hit.sensor and yard.collect(hit.point) then
       status = "Pickup collected"
     else
       status = "Picked " .. hit.layer
@@ -45,7 +48,7 @@ function love.draw()
     12
   )
   love.graphics.print(
-    "Tab  Switch camera    Click  Inspect surface or collect green pickup",
+    "Tab  Switch camera    Click  Inspect, collect green pickup or flip blue switch",
     12,
     34
   )

@@ -36,7 +36,7 @@ Run the first four tasks from `examples/scene3d-yard` with `tua dev`. Press G to
 
 1. The freight yard selects a clear detour and recovers its direct link when the gate reopens. Apply this to arena pursuit where the game design calls for it.
 2. The yard checks standing, jumping, two simultaneous riders and a low ceiling. Angular platforms and departure velocity remain game-specific.
-3. If authoring repeated rooms becomes the bottleneck, have an author assemble one gate, switch, sensor and visual as a reusable object. Record what must be manually synchronized before designing a scene format.
+3. The yard now places a switch and gate from one typed factory. Two copies in one world respond independently to the same observer and can be removed separately. The factory owns the handles, the open state and the mapping from state to gate pose. An independent authoring session and a serialized editor workflow remain deferred.
 4. Pose transitions are available. Revisit animation events, root motion, dynamic lighting and general rigid-body physics when a game mechanic or art requirement needs them. For the current cutout arena, native frame budgets and repeatable visual parity have higher release value.
 
 ## Release status

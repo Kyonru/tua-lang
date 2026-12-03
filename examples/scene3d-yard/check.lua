@@ -90,6 +90,28 @@ assert(jumping:shape().feet.y == 1.5)
 local nodes = { { x = 0, y = 0, z = 0 }, { x = 0, y = 2, z = 0 } }
 assert(not test:routeCapsule(left:shape(), nodes, { {}, {} }, 1, 2))
 assert(test:routeCapsule(left:shape(), nodes, { {}, {} }, 1, 1)[1] == 1)
+local gates = require("switched_gate")
+local aPlate, bPlate = { x = 7, y = 0.1, z = 1 }, { x = 12, y = 0.1, z = 1 }
+local a = gates.place(test, { x = 7, y = 0, z = 3 }, aPlate)
+local b = gates.place(test, { x = 12, y = 0, z = 3 }, bPlate)
+local function blocked(x)
+  return test:raycast({
+    origin = { x = x, y = 1, z = 1 },
+    direction = { x = 0, y = 0, z = 1 },
+  }, 4, { mask = { cover = true } })
+end
+a.observe(aPlate)
+b.observe(aPlate)
+assert(not blocked(7) and blocked(12).instance == b.gate)
+a.observe(bPlate)
+b.observe(bPlate)
+assert(blocked(7).instance == a.gate and not blocked(12))
+a.release()
+assert(not blocked(7))
+b.toggle()
+assert(blocked(12).instance == b.gate)
+b.release()
+print("Two pressure plates operate and release their own gates independently.")
 test:release()
 yard.world:release()
 print("Both projections pick the same nonblocking pickup; collection occurs exactly once.")
