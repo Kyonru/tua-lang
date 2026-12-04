@@ -51,3 +51,28 @@ strokes and 22.15–22.54 ms for instancing. Submissions averaged 72 draws versu
 One forced fallback run measured 31.67 ms median in rain. A desktop readback compared
 the two paths through an occluder in both camera modes across growth and reuse.
 The next milestone is fog shading alone, followed by a separate distance-culling comparison.
+
+## Gradient fog shading decision
+
+Windmill Lane enables the per-camera three-stop palette by default. Authors can position
+the middle stop independently and scale the overall opacity. The demo brings the middle
+hue to 36 units in clear weather and 23 in heavy rain. Stop RGB and alpha interpolate
+with linear camera depth in the world shader. The reference describes an RGBA ramp
+with separate controls for distance and overall contribution. [Harry Alisavakis,
+Firewatch multi-colored fog](https://halisavakis.com/my-take-on-shaders-firewatch-multi-colored-fog/)
+
+RG35XX Plus, 480×270 scene, instanced rain, three fixed-tick trials per condition,
+150 timed frames per phase per trial. The table gives medians across the three
+trial medians and p90s in milliseconds. Live input was disabled during playback.
+
+| Phase | Fog off median / p90 | Fog on median / p90 |
+| --- | --- | --- |
+| Dry | 15.91 / 22.84 | 15.99 / 22.90 |
+| Stationary rain | 22.56 / 32.00 | 22.19 / 32.18 |
+| Rainy ride | 23.26 / 33.12 | 23.22 / 32.78 |
+| Clearing | 17.94 / 26.18 | 18.06 / 26.05 |
+
+Draw counts and precipitation workload matched in every phase. Shading alone showed
+no consistent frame-time change on this device. The next comparison is conservative
+distance culling against this fog-on baseline. Preserve skyline silhouettes, test
+straddling bounds in motion, and measure rejected and submitted scenery patches.

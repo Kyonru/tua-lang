@@ -83,7 +83,17 @@
 ---@field depth number signed forward distance
 ---@field visible boolean inside viewport and clipping range
 
+---@class SceneFogProfile
+---@field startDepth number forward distance in world units
+---@field endDepth number forward distance in world units
+---@field middleDepth? number defaults to halfway between startDepth and endDepth
+---@field intensity? number multiplier for stop opacity in [0,1], defaults to one
+---@field near number[] RGBA at startDepth
+---@field middle number[] RGBA at middleDepth
+---@field far number[] RGBA at and beyond endDepth
+
 ---@class SceneCamera
+---@field setFog fun(self: SceneCamera, profile?: SceneFogProfile) snapshot a three-stop distance palette, or disable it
 ---@field sphereVisible fun(self: SceneCamera, center: ScenePoint, radius: number): boolean
 ---@field project fun(self: SceneCamera, position: ScenePoint): SceneProjection
 ---@field setFovY fun(self: SceneCamera, radians: number)
@@ -404,6 +414,35 @@ local function perspectiveHalfHeight(radians)
     "vertical field of view must be between zero and pi radians"
   )
   return math.tan(radians / 2)
+end
+
+local function fogStop(color, intensity)
+  assert(type(color) == "table", "fog stop needs RGBA")
+  for i = 1, 4 do
+    assert(finite(color[i]) and color[i] >= 0 and color[i] <= 1, "fog RGBA must be in [0,1]")
+  end
+  return { color[1], color[2], color[3], color[4] * intensity }
+end
+
+function Camera:setFog(profile)
+  if profile == nil then
+    self.fog = nil
+    return
+  end
+  local first, last = profile.startDepth, profile.endDepth
+  assert(finite(first) and finite(last) and first >= 0 and last > first, "invalid fog depth range")
+  local middle = profile.middleDepth
+  if middle == nil then middle = first + (last - first) / 2 end
+  assert(finite(middle) and first < middle and middle < last, "invalid middle fog depth")
+  local intensity = profile.intensity
+  if intensity == nil then intensity = 1 end
+  assert(finite(intensity) and intensity >= 0 and intensity <= 1, "fog intensity must be in [0,1]")
+  self.fog = {
+    range = { first, 1 / (middle - first), middle, 1 / (last - middle) },
+    near = fogStop(profile.near, intensity),
+    middle = fogStop(profile.middle, intensity),
+    far = fogStop(profile.far, intensity),
+  }
 end
 
 function Camera:setFovY(radians)
@@ -926,7 +965,7 @@ function World:release()
     self.billboardBuffer.mesh:release()
   end
   self.billboardBuffer, self.paintRows = nil, nil
-  for _, key in ipairs({ "mesh", "shader", "target", "paintMesh", "paintInstances" }) do
+  for _, key in ipairs({ "mesh", "shader", "fogShader", "target", "paintMesh", "paintInstances" }) do
     if self[key] then
       self[key]:release()
       self[key] = nil
@@ -1652,6 +1691,9 @@ attribute vec2 MaterialStyle;
 varying vec4 edgeDistances;
 varying vec2 style;
 varying vec2 spriteLocalUV;
+#ifdef SCENE_FOG
+varying highp float fogDepth;
+#endif
 extern vec3 eye, rightAxis, upAxis, forwardAxis, uprightRight;
 extern vec2 targetCenter, pixelScale;
 extern float perspective, nearPlane, orthoFar;
@@ -1703,6 +1745,9 @@ vec4 position(mat4 transformProjection, vec4 vertex) {
   }
   vec3 delta = position3d - eye;
   float z = dot(delta, forwardAxis);
+#ifdef SCENE_FOG
+  fogDepth = z;
+#endif
   float w = mix(1.0, z, perspective);
   vec2 plane = vec2(dot(delta, rightAxis), -dot(delta, upAxis));
   vec2 pixel = targetCenter * w + plane * pixelScale;
@@ -1816,10 +1861,24 @@ local cutoutShader = [[
 varying vec4 edgeDistances;
 varying vec2 style;
 varying vec2 spriteLocalUV;
+#ifdef SCENE_FOG
+varying highp float fogDepth;
+#endif
 extern bool solidGeometry, paintEnabled, meshEnabled, meshOpaque;
 varying float paintAlpha;
 extern vec2 spriteStyle;
 extern vec4 outlineUV; // local offset per axis, then atlas UV span per local unit
+#ifdef SCENE_FOG
+extern vec4 fogRange;
+extern vec4 fogNear, fogMiddle, fogFar;
+vec3 shadeFog(vec3 rgb) {
+  vec2 t = clamp((vec2(fogDepth) - fogRange.xz) * fogRange.yw, 0.0, 1.0);
+  vec4 stop = mix(mix(fogNear, fogMiddle, t.x), fogFar, t.y);
+  return mix(rgb, stop.rgb, stop.a);
+}
+#else
+#define shadeFog(rgb) (rgb)
+#endif
 float neighborAlpha(Image texture, vec2 uv, vec2 delta) {
   vec2 p = spriteLocalUV + delta;
   if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, vec2(1.0)))) return 0.0;
@@ -1827,7 +1886,7 @@ float neighborAlpha(Image texture, vec2 uv, vec2 delta) {
 }
 vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
   vec4 sampleColor = Texel(texture, uv) * color;
-  if (paintEnabled) return vec4(sampleColor.rgb, sampleColor.a * paintAlpha);
+  if (paintEnabled) return vec4(shadeFog(sampleColor.rgb), sampleColor.a * paintAlpha);
   if (sampleColor.a < 0.5 && !(meshEnabled && meshOpaque)) discard;
   vec3 rgb = sampleColor.rgb;
   vec2 material = solidGeometry ? style : spriteStyle;
@@ -1847,7 +1906,7 @@ vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
       if (a < 0.5) rgb = vec3(0.0);
     }
   }
-  return vec4(rgb, 1.0);
+  return vec4(shadeFog(rgb), 1.0);
 }
 ]]
 
@@ -2599,8 +2658,20 @@ local function renderSolid(world, camera, target, items, paint)
   g.setColor(1, 1, 1, 1)
   g.clear(0, 0, 0, 0, 0, 1)
   g.setDepthMode("less", true)
-  world.shader = world.shader or g.newShader(cutoutShader, vertexShader)
-  local shader = world.shader
+  local fog = camera.fog
+  local shader
+  if fog then
+    local define = "#define SCENE_FOG\n"
+    world.fogShader = world.fogShader or g.newShader(define .. cutoutShader, define .. vertexShader)
+    shader = world.fogShader
+    shader:send("fogRange", fog.range)
+    shader:sendColor("fogNear", fog.near)
+    shader:sendColor("fogMiddle", fog.middle)
+    shader:sendColor("fogFar", fog.far)
+  else
+    world.shader = world.shader or g.newShader(cutoutShader, vertexShader)
+    shader = world.shader
+  end
   g.setShader(shader)
   shader:send("stackEnabled", false)
   shader:send("batchEnabled", false)

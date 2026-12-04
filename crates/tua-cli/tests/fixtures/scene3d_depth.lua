@@ -803,8 +803,78 @@ local function verifyLineBatch()
   target:release()
 end
 
+local function verifyGradientFog()
+  local profile = {
+    startDepth = 2,
+    endDepth = 6,
+    near = { 1, 1, 1, 0 },
+    middle = { 0, 0, 1, 0.5 },
+    far = { 0, 1, 0, 1 },
+  }
+  local world = scene.world()
+  local target = g.newCanvas(64, 64)
+  local batch = scene.lineBatch({ width = 1, color = { 1, 0, 0 } })
+  local function sample(view, depth, expected)
+    batch:clear()
+    batch:add({ x = -1, y = 0, z = depth }, { x = 1, y = 0, z = depth })
+    g.setCanvas(target)
+    g.clear(0, 0, 0, 0)
+    world:draw(view, "solid", function(frame) frame:lineBatch(batch) end)
+    g.setCanvas()
+    local pixels = target:newImageData()
+    local r, green, b, alpha = pixels:getPixel(32, 32)
+    for i, channel in ipairs({ r, green, b }) do
+      assert(math.abs(channel - expected[i]) < 0.015, "incorrect depth palette color")
+    end
+    assert(alpha == 1 and select(4, pixels:getPixel(0, 0)) == 0)
+    pixels:release()
+  end
+  for _, options in ipairs({
+    { projection = "perspective", fovY = math.pi / 2 },
+    { projection = "orthographic", span = 4 },
+  }) do
+    local view = scene.camera(options)
+    local clear = scene.camera(options)
+    view:setViewport(0, 0, 64, 64)
+    clear:setViewport(0, 0, 64, 64)
+    view:setFog(profile)
+    assert(not pcall(view.setFog, view, { startDepth = 6, endDepth = 2 }))
+    sample(view, 1, { 1, 0, 0 })
+    sample(view, 4, { 0.5, 0, 0.5 })
+    sample(view, 8, { 0, 1, 0 })
+    g.setCanvas(target)
+    g.clear(0, 0, 0, 1)
+    world:draw(view, "solid", function(frame)
+      frame:billboardAt({ x = 0, y = 0, z = 8 }, { opacity = 0.5 }, function(brush)
+        brush:setColor(1, 0, 0)
+        brush:rectangle("fill", -1, -1, 2, 2)
+      end)
+    end)
+    g.setCanvas()
+    local pixels = target:newImageData()
+    local r, green, b = pixels:getPixel(32, 32)
+    assert(r < 0.01 and b < 0.01 and math.abs(green - 0.5) < 0.02, "fog preserves paint opacity")
+    pixels:release()
+    sample(clear, 8, { 1, 0, 0 })
+    local custom = {
+      startDepth = 1, middleDepth = 2, endDepth = 9, intensity = 0.5,
+      near = { 0, 0, 0, 0 }, middle = { 0, 1, 0, 1 }, far = { 0, 0, 1, 1 },
+    }
+    view:setFog(custom)
+    custom.middle[2] = 0
+    sample(view, 2, { 0.5, 0.5, 0 })
+    assert(not pcall(view.setFog, view, { startDepth = 1, middleDepth = 1, endDepth = 4 }))
+    view:setFog()
+    sample(view, 8, { 1, 0, 0 })
+  end
+  batch:release()
+  target:release()
+  world:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
+    verifyGradientFog()
     verifyLineBatch()
     verifyIndexedMesh()
     verifyDirectional()

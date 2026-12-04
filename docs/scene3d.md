@@ -472,3 +472,31 @@ each segment toward the active camera. Instancing uploads seven floats per activ
 when the batch changes. Clearing retains its peak capacity for the next update. On renderers
 without instancing the frame emits ordinary world-space strokes. Call `drops:release()`
 when the scene closes.
+
+## Color the scene by distance
+
+Set an optional RGBA fog profile on each camera. Depth is measured along the viewing
+direction in world units, using the same convention as `camera:project(point).depth`.
+
+```lua
+camera:setFog({
+  startDepth = 5,
+  middleDepth = 32,
+  endDepth = 140,
+  near = { 0.70, 0.52, 0.44, 0.00 },
+  middle = { 0.53, 0.35, 0.59, 0.80 },
+  far = { 1.00, 0.67, 0.62, 0.97 },
+})
+```
+
+The renderer interpolates both color and strength between stops. Alpha zero keeps the
+original surface color. A small middle depth brings the middle hue into nearby scenery.
+Beyond the final depth the last color and strength hold. The optional `intensity` in
+[0,1] scales all three strengths. Without a middle depth the middle stop is halfway.
+The camera snapshots all values. Call `setFog` again to change a profile and
+`camera:setFog()` to turn it off.
+
+Shading happens in the solid scene pass after material coloring. It preserves sprite
+cutouts and painted billboard opacity. The sky background, HUD and wireframe pass
+keep their own colors. A world compiles its fog shader on first use. Render distance,
+collision and queries are independent of the palette.
