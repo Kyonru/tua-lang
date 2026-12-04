@@ -1,0 +1,32 @@
+# Precipitation rendering, then gradient fog
+
+Proposed implementation sequence for Tua Scene3D. Windmill Lane is the integration fixture. The first milestone ends with a measured renderer decision. Fog work starts after that decision, including if the current renderer wins.
+
+## 1. Establish the precipitation comparison
+
+Use Tua `db2be0d2` and Windmill Lane `7025bec` as the reference. On the RG35XX Plus, stationary rain took 30.39 ms median in one ablation run. Suppressing drop and splash drawing while continuing simulation took 19.98 ms. The 10.41 ms difference is the opportunity to investigate. It includes CPU submission and GPU work.
+
+Extend the existing replay with a renderer selector. Feed both renderers identical seeded particle states and camera poses at fixed simulation ticks. Measure wall-clock frame time separately. Cover stationary daylight, stationary rain, riding through rain, and clearing weather. Keep the 480×270 scene, cloud shader, up to 600 drops, splash timing, puddles and terrain samples fixed. Alternate baseline and candidate runs on the RG35. Record at least three runs each, with the same warmup, median and p90 frame times, draw calls, uploaded bytes and batch capacity. Check the desktop LÖVE build too.
+
+## 2. Prototype and qualify a reusable GPU particle batch
+
+- Keep spawning, wind, lifetimes and terrain contacts in the game's existing CPU simulation for the first comparison. A camera change or a second draw of the same tick must show the same rain.
+- Give the renderer one reusable buffer of world-space streak endpoints, widths and colors. Upload the active range once per tick and expand the camera-facing ribbons in the vertex shader. Compare instanced quads where supported with a streamed mesh fallback. Use the same path for splash strokes. Windmill Lane owns the meaning of a raindrop.
+- Exercise empty and full batches, growth, release, and two cameras. Compare terrain contacts, occlusion by the fence, and streaks crossing the near plane on a fixed replay. Check that clearing weather returns to the dry frame budget.
+- **Decision:** adopt the batch if wet median and p90 improve beyond baseline run-to-run variation with equivalent visuals and bounded memory. Report the recovered portion of the 10.41 ms gap and the remaining distance to 16.7 ms per frame. If gains are inconclusive, profile update, upload and fill separately, retain the faster path, and record the result before starting fog. Publish the typed API, integration example and benchmark together if the batch earns its place.
+
+## 3. Implement artist-controlled fog in the existing scene pass
+
+Start with shading only. Propose an optional per-view fog profile containing an RGBA distance ramp and start/end depths in world units. RGB selects the atmospheric color and alpha its strength. Sample at clamped linear camera depth and blend the shaded surface toward the ramp color. Apply the same depth convention to terrain, meshes, billboards, strokes and precipitation. Preserve cutout coverage and painted-effect opacity. Keep the HUD outside the pass.
+
+In Windmill Lane, author daylight, sunset and rain ramps alongside their sky horizon colors. Blend profiles during existing light and storm transitions. Test clear foreground detail, a violet middle ridge against a peach horizon, a camera looking up through tree branches, and two views with different profiles. The artistic reference is Jane Ng’s explanation of Campo Santo’s distance palette. [The Art of Firewatch, slide 50](https://media.gdcvault.com/gdcchina15/slides/Ng_Jane_Art%20of%20Firewatch_EN.pdf#page=50)
+
+## 4. Use fog to shorten draw distance safely
+
+Expose a separate optional per-view draw distance. Check bounds before submitting a patch or compound prop. With the same camera depth used by the shader, a sphere is entirely beyond the cutoff when `centerDepth - radius > drawDistance`. Test a 16-unit cell straddling the cutoff and a camera moving across it in both directions.
+
+Fade grass into the terrain before skipping its patch. Transition a tree to its distant sprite while fog builds, and keep the cheap ridge mesh as the backdrop. A fully tinted tree can still make a visible silhouette against a differently colored sky. Keep that silhouette, substitute an impostor, or match the backdrop before removing it. Draw-distance policy applies to rendering only. Collision and gameplay queries continue to use the world.
+
+## 5. Release evidence
+
+Replay the same long view and rainy ride with the precipitation decision fixed. Compare **fog off**, **fog shading only**, and **fog plus distance culling**. This isolates the ramp's cost from the work saved by shorter visibility. Record frame-time distributions, submitted patches and draw calls on the RG35. Capture motion through a cutoff, a clear-to-storm transition and a contrasting skyline in perspective and orthographic views. Publish the example palettes and measured cutoff settings with the API docs. Keep fog available as an artistic effect even if a particular scene gains little from distance culling.
