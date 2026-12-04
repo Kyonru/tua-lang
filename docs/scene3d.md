@@ -559,3 +559,19 @@ vec4 position(mat4 transform_projection, vec4 vertex_position) {
     return clip;
 }
 ```
+
+### Sample the opaque scene depth
+
+Pass a matching readable depth canvas as the fifth argument to a direct solid
+draw. Choose a supported depth format from `love.graphics.getCanvasFormats(true)`.
+Use nearest filtering on the depth texture and bind a different render target before sampling it. Uncovered pixels
+contain 1. The draw returns a scale for reconstructing forward depth in world units.
+
+```lua
+local scale = world:draw(camera, "solid", submit, colorCanvas, depthCanvas)
+```
+
+For perspective use `scale / (1 - d)`. For orthographic use `scale * d`.
+Treat uncovered pixels separately. The orthographic far plane is fitted for
+each draw, so retain the returned scale with its depth map. Alpha-cutout holes
+leave the depth behind them visible. Translucent paint does not write depth.

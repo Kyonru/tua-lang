@@ -912,6 +912,54 @@ local function verifyGradientFog()
   world:release()
 end
 
+local function verifyReadableDepth()
+  local formats = g.getCanvasFormats(true)
+  local format = formats.depth24 and "depth24" or "depth16"
+  if not formats[format] then return end
+  local depth = g.newCanvas(64, 64, { format = format, readable = true, dpiscale = 1 })
+  depth:setFilter("nearest", "nearest")
+  local target = g.newCanvas(64, 64)
+  local readback = g.newCanvas(64, 64)
+  local world = scene.world()
+  local box = world:addBox(near)
+  local shader = g.newShader([[
+    #pragma language glsl3
+    extern Image depths;
+    extern float factor, perspective;
+    vec4 effect(vec4 tint, Image image, vec2 uv, vec2 px) {
+      highp float d = Texel(depths, uv).r;
+      highp float z = perspective > 0.5 ? factor / max(.00001, 1.0-d) : d * factor;
+      return vec4(z / 10.0, d == 1.0 ? 1.0 : 0.0, 0.0, 1.0);
+    }
+  ]])
+  shader:send("depths", depth)
+  for _, projection in ipairs({ "perspective", "orthographic" }) do
+    local cam = scene.camera({ projection = projection, span = 4, fovY = math.pi / 2 })
+    cam:setViewport(0, 0, 64, 64)
+    local factor = world:draw(cam, "solid", nil, target, depth)
+    g.push("all")
+    g.setCanvas(readback)
+    g.setShader(shader)
+    shader:send("factor", factor)
+    shader:send("perspective", projection == "perspective" and 1 or 0)
+    g.draw(target)
+    g.pop()
+    local data = readback:newImageData()
+    assert(math.abs(data:getPixel(32, 32) * 10 - 2.5) < .05, "decode nearest box face")
+    assert(select(2, data:getPixel(1, 1)) == 1, "uncovered depth is one")
+    data:release()
+  end
+  world:remove(box)
+  local cam = scene.camera({ projection = "orthographic", span = 4 })
+  cam:setViewport(0, 0, 64, 64)
+  assert(world:draw(cam, "solid", nil, target, depth) == 1, "empty draw refreshes depth")
+  world:release()
+  shader:release()
+  readback:release()
+  target:release()
+  depth:release()
+end
+
 local function verifyDirectCanvas()
   local world = scene.world()
   world:addBox(near)
@@ -997,6 +1045,7 @@ end
 function love.load()
   local ok, message = pcall(function()
     verifyBackground()
+    verifyReadableDepth()
     verifyDirectCanvas()
     verifyGradientFog()
     verifyLineBatch()

@@ -22,17 +22,17 @@ The preview remains opt-in.
   static tree. Projection accounts for the receiver's sampled elevation. The
   prototype uses the daylight direction throughout the fade. The mill, moving
   actors, trunks and foliage do not cast geometry-accurate shadows.
-- **God rays.** For visible sky pixels, sample three positions below the cloud
-  deck. Trace toward the sun to estimate which positions receive light through
-  the moving cloud texture. Bias the result toward the sun and fade it with
-  overcast weather and sunset. Opaque foreground pixels retain their silhouettes.
-  This version has no foreground scattering between the camera and an object.
+- **God rays.** Integrate scattered sunlight along the camera ray to the first
+  opaque surface or 36 units of forward depth. Each of 12 samples tests a
+  world-space sun shadow map and moving cloud cover. Five depth samples across
+  the projected solar disk attenuate the forward glow as foreground alpha-cutout
+  foliage or structures cover the source. Air beside the shadow can remain lit.
 
 The terrain mask stores obstruction, diffuse incidence and projected shadow in
 a 97×97 RGB field. A shader combines that field with the original painted
 texture in a 384×384 canvas when the layer or quantized sunlight changes. The
 terrain uses its ordinary mesh, UVs, depth and fog. A mesh can now sample a live
-LÖVE Canvas. The caller owns its lifetime. The sky compiles the shaft variant
+LÖVE Canvas. The caller owns its lifetime. The scene allocates the shaft shader and depth targets
 on first use. Measure the first activation separately from steady gameplay.
 
 ## Follow-up experiments and API decisions
@@ -51,7 +51,7 @@ median and p90 in each rollout decision. Godot's static lightmap workflow and
 the GPU Gems occlusion-mask method provide comparison points for the next trials.
 [Godot LightmapGI](https://docs.godotengine.org/en/stable/tutorials/3d/global_illumination/using_lightmap_gi.html) · [GPU Gems 3, volumetric light scattering](https://developer.nvidia.com/gpugems/gpugems3/part-ii-light-and-shadows/chapter-13-volumetric-light-scattering-post-process)
 
-## RG35XX Plus results
+## Original sky-only study on RG35XX Plus
 
 Game commits `890e1ec` and `22960ee` contain the playable comparison and baked
 mask. The dry replay used a 480×270 scene, 32-unit range, 90 warmup frames and
@@ -83,3 +83,26 @@ Canvas texture in both projections and submission orders.
 Keep the study opt-in. Before adopting it as a game default, warm up the
 selected shaders and mesh during scene loading and measure loading time, first
 visible frame and repeated weather transitions on the handheld.
+
+## Volumetric replacement
+
+Game commit `446665a` replaces the sky overlay. The 384×384 orthographic map
+contains terrain, swaying tree cutouts, poles, wires, fences, and the mill frame
+and rotor. It refreshes around seven times per second and when the sun elevation
+changes. The perspective camera captures opaque depth every frame, including
+the detailed tree silhouettes. Integration happens before the bicycle, lens warp
+and HUD. The light-side tree silhouette uses a single upright cutout at all LODs.
+The finite sample count and slower caster updates limit moving-shadow detail.
+
+A camera sweep across a real tree recorded open, partially covered and fully
+covered views. A deterministic blocker test on desktop and the physical RG35
+measured red-channel scattered light beside the sun of 0.447, 0.180 and 0.098
+respectively. The camera ray directly into the full blocker went dark on desktop.
+Native readbacks also reconstruct a known box depth in both projections.
+
+The handheld dry replay alternated shadows, shafts, shafts, shadows. Across
+two 150-frame samples per mode after warmup, mean run median / p90 went from
+16.39 / 22.47 ms to 17.16 / 28.12 ms. Total frames divided by elapsed time
+went from 59.7 to 49.8 FPS. The volumetric effect remains opt-in. A
+reduced-resolution pass with depth-aware upsampling is a candidate for
+recovering frame time while keeping thin foreground silhouettes.

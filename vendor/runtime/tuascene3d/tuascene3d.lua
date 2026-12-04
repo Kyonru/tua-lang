@@ -346,7 +346,7 @@
 ---@field addPlane fun(self: SceneWorld, spec: ScenePlanePlacement): ScenePrimitiveInstance
 ---@field addRamp fun(self: SceneWorld, spec: SceneSolidPlacement): ScenePrimitiveInstance
 ---@field raycast fun(self: SceneWorld, ray: SceneRay, maxDistance: SceneRayDistance, filter?: SceneQueryFilter): SceneHit?
----@field draw fun(self: SceneWorld, camera: SceneCamera, mode?: "wireframe"|"solid", submit?: fun(frame: SceneFrame), target?: Canvas)
+---@field draw fun(self: SceneWorld, camera: SceneCamera, mode?: "wireframe"|"solid", submit?: fun(frame: SceneFrame), target?: Canvas, depthTarget?: Canvas): number?
 
 local painter = require("tuascene3d_paint")
 
@@ -2690,9 +2690,13 @@ local function drawSprites(world, items, shader)
   end
 end
 
-local function renderSolid(world, camera, target, items, paint, preserveColor, background)
+local function renderSolid(world, camera, target, items, paint, preserveColor, background, depthTarget)
   local g = love.graphics
-  g.setCanvas({ target, depth = true })
+  if depthTarget then
+    g.setCanvas({ target, depthstencil = depthTarget })
+  else
+    g.setCanvas({ target, depth = true })
+  end
   g.origin()
   g.setScissor()
   g.setStencilTest()
@@ -2831,9 +2835,10 @@ local function renderSolid(world, camera, target, items, paint, preserveColor, b
       first = last + 1
     end
   end
+  if depthTarget then return camera.perspective and camera.near or far end
 end
 
-local function drawSolid(world, camera, submit, destination)
+local function drawSolid(world, camera, submit, destination, depthTarget)
   local items, paint, background
   if submit then
     items, paint = {}, {}
@@ -2845,14 +2850,13 @@ local function drawSolid(world, camera, submit, destination)
       error(message, 0)
     end
   end
-  if not background and #world.visible == 0 and (not items or #items + #paint == 0) then
+  if not depthTarget and not background and #world.visible == 0 and (not items or #items + #paint == 0) then
     return
   end
   local g = love.graphics
   local w, h = math.ceil(camera.width), math.ceil(camera.height)
   if destination then
-    renderSolid(world, camera, destination, items, paint, true, background)
-    return
+    return renderSolid(world, camera, destination, items, paint, true, background, depthTarget)
   end
   local target = world.target
   if not target or target:getWidth() ~= w or target:getHeight() ~= h then
@@ -2878,7 +2882,7 @@ local function drawSolid(world, camera, submit, destination)
   g.draw(target, camera.x, camera.y, 0, camera.width / w, camera.height / h)
 end
 
-function World:draw(camera, mode, submit, destination)
+function World:draw(camera, mode, submit, destination, depthTarget)
   assert(self.solids, "Scene3D world was released")
   assert(mode == nil or mode == "wireframe" or mode == "solid", "expected wireframe or solid")
   assert(
@@ -2890,15 +2894,19 @@ function World:draw(camera, mode, submit, destination)
     assert(camera.x == 0 and camera.y == 0 and camera.width == destination:getWidth()
       and camera.height == destination:getHeight(), "direct scene viewport must cover the canvas")
   end
+  if depthTarget then
+    assert(destination and depthTarget:typeOf("Canvas"), "a depth attachment requires a scene canvas")
+  end
   assert(not self.drawing, "cannot nest draws of the same world")
   love.graphics.push("all")
   self.drawing = true
-  local ok, message = pcall(mode == "solid" and drawSolid or drawBoxes, self, camera, submit, destination)
+  local ok, message = pcall(mode == "solid" and drawSolid or drawBoxes, self, camera, submit, destination, depthTarget)
   self.drawing = false
   love.graphics.pop()
   if not ok then
     error(message, 0)
   end
+  if depthTarget then return message end
 end
 
 ---@param options SceneOrthoOptions|ScenePerspectiveOptions
