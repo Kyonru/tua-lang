@@ -94,7 +94,7 @@
 
 ---@class SceneCamera
 ---@field setFog fun(self: SceneCamera, profile?: SceneFogProfile) snapshot a three-stop distance palette, or disable it
----@field sphereVisible fun(self: SceneCamera, center: ScenePoint, radius: number): boolean
+---@field sphereVisible fun(self: SceneCamera, center: ScenePoint, radius: number, maxDepth?: number): boolean
 ---@field project fun(self: SceneCamera, position: ScenePoint): SceneProjection
 ---@field setFovY fun(self: SceneCamera, radians: number)
 ---@field lookAt fun(self: SceneCamera, eye: ScenePoint, target: ScenePoint)
@@ -228,7 +228,7 @@
 
 ---@class SceneFrame
 ---@field lineBatch fun(self: SceneFrame, batch: SceneLineBatch)
----@field billboardBatch fun(self: SceneFrame, batch: SceneBillboardBatch)
+---@field billboardBatch fun(self: SceneFrame, batch: SceneBillboardBatch, maxDepth?: number)
 ---@field line3D fun(self: SceneFrame, from: ScenePoint, to: ScenePoint, style: SceneLineStyle)
 ---@field mesh fun(self: SceneFrame, asset: SceneMeshAsset, pose: SceneMeshPose)
 ---@field directional fun(self: SceneFrame, asset: SceneDirectionalAsset, pose: SceneStackPose, style: SceneBillboardStyle)
@@ -482,7 +482,7 @@ function Camera:setProjectionOffset(x, y)
 end
 
 -- Camera-space side planes include projection offsets (split and asymmetric views).
-local function sphereDepth(camera, x, y, z, radius)
+local function sphereDepth(camera, x, y, z, radius, maxDepth)
   local planes = camera.planes
   if not planes then
     local unitPerPixel = 2 * camera.halfHeight / camera.height
@@ -500,7 +500,7 @@ local function sphereDepth(camera, x, y, z, radius)
   x, y, z = x - camera.eye.x, y - camera.eye.y, z - camera.eye.z
   local f, r, u = camera.forward, camera.right, camera.up
   local depth = x * f.x + y * f.y + z * f.z
-  if depth + radius < camera.near then
+  if depth + radius < camera.near or (maxDepth and depth - radius > maxDepth) then
     return nil
   end
   local scale = camera.perspective and depth or 1
@@ -517,10 +517,15 @@ local function sphereDepth(camera, x, y, z, radius)
   return depth
 end
 
-function Camera:sphereVisible(center, radius)
+local function checkMaxDepth(maxDepth)
+  assert(maxDepth == nil or (finite(maxDepth) and maxDepth >= 0), "maxDepth must be nonnegative")
+end
+
+function Camera:sphereVisible(center, radius, maxDepth)
+  checkMaxDepth(maxDepth)
   checkPoint(center)
   assert(finite(radius) and radius >= 0, "sphere radius must be nonnegative")
-  return sphereDepth(self, center.x, center.y, center.z, radius) ~= nil
+  return sphereDepth(self, center.x, center.y, center.z, radius, maxDepth) ~= nil
 end
 
 local function screenPosition(camera, relative, depth)
@@ -2427,11 +2432,12 @@ local function billboardBatch(image, placements, cellSize)
   return batch
 end
 
-function Frame:billboardBatch(batch)
+function Frame:billboardBatch(batch, maxDepth)
+  checkMaxDepth(maxDepth)
   assert(self.items, "billboardBatch belongs to the current draw callback")
   assert(getmetatable(batch) == BillboardBatch and batch.patches, "expected a live billboard batch")
   for _, patch in ipairs(batch.patches) do
-    local depth = sphereDepth(self.camera, patch.x, patch.y, patch.z, patch.radius)
+    local depth = sphereDepth(self.camera, patch.x, patch.y, patch.z, patch.radius, maxDepth)
     if depth then
       self.items[#self.items + 1] = { batch = patch, far = depth + patch.radius + 1 }
     end

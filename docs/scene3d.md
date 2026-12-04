@@ -500,3 +500,11 @@ Shading happens in the solid scene pass after material coloring. It preserves sp
 cutouts and painted billboard opacity. The sky background, HUD and wireframe pass
 keep their own colors. A world compiles its fog shader on first use. Render distance,
 collision and queries are independent of the palette.
+
+For a shorter scenery draw distance, pass an optional maximum camera depth to
+`camera:sphereVisible(center, radius, maxDepth)` before submitting a compound prop.
+Pass the same distance to `frame:billboardBatch(vegetation, maxDepth)` to reject
+whole patches before drawing. Both use the nearest extent of the bounding sphere,
+so a patch crossing the boundary remains visible. Omit the argument to keep the
+full frustum. The distance is local to each submission. You can retain a skyline
+mesh as a backdrop and continue querying the full collision world.

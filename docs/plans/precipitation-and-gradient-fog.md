@@ -76,3 +76,19 @@ Draw counts and precipitation workload matched in every phase. Shading alone sho
 no consistent frame-time change on this device. The next comparison is conservative
 distance culling against this fog-on baseline. Preserve skyline silhouettes, test
 straddling bounds in motion, and measure rejected and submitted scenery patches.
+
+## Scenery distance comparison
+
+Windmill Lane now offers 20, 32, 48, 72 and unlimited units of forward draw depth.
+The default is 32. At maximum fog density the horizon color reaches full opacity by
+20 units in rain and 30 in clear weather. The scenery cutoff applies to bounded
+vegetation patches, trees, strokes and puddles. Terrain and the inexpensive skyline
+mesh supply the backdrop. The L2 controls allow fog and range to be compared independently.
+
+Measured on the same RG35XX Plus, two fixed-tick runs per range, with identical rain
+uploads. On the rainy ride, unlimited / 32 / 20 units averaged 86.5 / 78.8 / 65.4
+draws per frame. Mean trial medians were 23.58 / 21.45 / 18.82 ms and mean p90s were
+33.56 / 30.45 / 27.40 ms. Stationary rain medians were 22.29 / 21.27 / 19.01 ms.
+The dry median showed no benefit at 20 units versus unlimited (16.67 / 16.24 ms).
+Regression readbacks verify that a patch crossing the cutoff is submitted and that a
+patch entirely beyond it issues no draw.
