@@ -590,6 +590,15 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
     let invalid = build();
     assert!(!invalid.status.success());
     assert!(String::from_utf8_lossy(&invalid.stderr).contains("main.tua:2:"));
+
+    fs::write(
+        &main,
+        "local c = Scene3D.camera({ projection = 'perspective', fovY = 1 })\nc:sphereVisible({ x = 0, y = 0, z = 0 }, 'wide')\n",
+    )
+    .unwrap();
+    let invalid_bounds = build();
+    assert!(!invalid_bounds.status.success());
+    assert!(String::from_utf8_lossy(&invalid_bounds.stderr).contains("radius"));
 }
 
 #[test]

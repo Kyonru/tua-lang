@@ -156,7 +156,7 @@ end)
 
 The defaults put the bottom center at the given position and face the camera, including in the overhead view. Use `anchor = "center"` for impacts or `facing = "upright"` to keep the vertical axis aligned with world Y. An upright sprite appears edge-on from directly overhead. Texels with alpha below 0.5 leave color and depth untouched. Other texels render opaque and can hide a farther sprite. Billboard submissions last for one draw and ray picking queries the retained world geometry.
 
-Consecutive billboards with the same image, tint, dithering and outline sampling share one draw call. A sprite stack or a change in those settings starts a new run. Submission order is preserved, including where cutouts overlap at equal depth.
+Consecutive billboards with the same image, dithering and outline sampling share one draw call. Per-vertex tint lets differently colored strokes and sprites share that run. A sprite stack or a change in those settings starts a new run. Submission order is preserved, including where cutouts overlap at equal depth.
 
 ### Draw a directional sprite
 
@@ -362,6 +362,32 @@ The stack follows the active target’s size and pixel density. It allocates at 
 ### An existing Play build reports a missing Scene3D method
 
 Build a fresh copy of the same project with the same compiler and compare its emitted Scene3D runtime with the failing build. Tua preserves files it treats as project overrides. A runtime file from an older build can therefore survive a compiler upgrade if its ownership entry in the output manifest was cleared. Back up the affected output and inspect local runtime customizations first. For a confirmed stock file, move that file aside and rebuild with `tua build --no-cache`. Run the original Play configuration and check that the rebuilt runtime exposes the method. Keep intentional overrides and update their API compatibility explicitly.
+
+## Fields of static billboards
+
+Use a retained batch when many upright cutouts share an image and their positions and sizes
+stay fixed. Give each placement its feet position and height in world units. Build once when
+loading and submit the handle each frame.
+
+```tua
+local reeds = Scene3D.billboardBatch(image, placements, 12)
+world:draw(camera, "solid", function(frame)
+  frame:billboardBatch(reeds)
+end)
+```
+
+The optional third argument divides the XZ plane into square cells of that size. Each occupied
+cell owns a static textured mesh. The vertex shader turns its quads toward the camera, and the
+renderer skips cells whose bounding sphere misses the view. Omitting the cell size keeps one
+mesh, suitable for a compact patch. Smaller cells can save geometry work but increase draw
+calls. Profile representative views before choosing a size. Placements within a cell retain
+insertion order. Across cells, depth resolves visibility and the first submitted cell wins
+at equal depth. Use immediate billboards for individually animated, styled or reordered sprites.
+
+Call `reeds:release()` after its last draw. The caller owns the image. The runtime also culls offscreen line segments and painted art before drawing them. To skip a multi-part
+prop before submitting any branches or sprites, use `camera:sphereVisible(center, radius)`
+with a sphere enclosing the entire prop. This tests the camera frustum in world units,
+including near-plane intersections and asymmetric projection offsets.
 
 ## Indexed textured triangles
 

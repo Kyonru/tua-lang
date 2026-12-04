@@ -84,6 +84,7 @@
 ---@field visible boolean inside viewport and clipping range
 
 ---@class SceneCamera
+---@field sphereVisible fun(self: SceneCamera, center: ScenePoint, radius: number): boolean
 ---@field project fun(self: SceneCamera, position: ScenePoint): SceneProjection
 ---@field setFovY fun(self: SceneCamera, radians: number)
 ---@field lookAt fun(self: SceneCamera, eye: ScenePoint, target: ScenePoint)
@@ -179,7 +180,7 @@
 
 ---@class SceneModelPlayer
 ---@field transitionTo fun(self: SceneModelPlayer, clip: string, seconds: number, loop?: boolean)
----@field markerCrossings fun(self: SceneModelPlayer, clip: string, seconds: number): integer crossings during the latest update
+---@field markerCrossings fun(self: SceneModelPlayer, clip: string, seconds: number): number whole crossings during the latest update
 ---@field playbackState fun(self: SceneModelPlayer): string idle, playing, paused or finished
 ---@field play fun(self: SceneModelPlayer, clip: string, loop?: boolean)
 ---@field pause fun(self: SceneModelPlayer)
@@ -203,7 +204,15 @@
 ---@field color? number[] RGB tint in [0,1].
 ---@field image? Image Cutout texture, stretched once between the endpoints.
 
+---@class SceneBillboardPlacement
+---@field position ScenePoint feet in world space
+---@field height number positive world height
+
+---@class SceneBillboardBatch
+---@field release fun(self: SceneBillboardBatch)
+
 ---@class SceneFrame
+---@field billboardBatch fun(self: SceneFrame, batch: SceneBillboardBatch)
 ---@field line3D fun(self: SceneFrame, from: ScenePoint, to: ScenePoint, style: SceneLineStyle)
 ---@field mesh fun(self: SceneFrame, asset: SceneMeshAsset, pose: SceneMeshPose)
 ---@field directional fun(self: SceneFrame, asset: SceneDirectionalAsset, pose: SceneStackPose, style: SceneBillboardStyle)
@@ -304,7 +313,7 @@
 ---@field sweepSphere fun(self: SceneWorld, center: ScenePoint, radius: number, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleContact?
 ---@field overlapSphere fun(self: SceneWorld, center: ScenePoint, radius: number, filter?: SceneQueryFilter): SceneCapsuleContact[]
 ---@field monitorSphere fun(self: SceneWorld, radius: number, filter?: SceneQueryFilter): SceneSphereMonitor
----@field routeCapsule fun(self: SceneWorld, shape: SceneCapsule, points: ScenePoint[], links: integer[][], startId: integer, goalId: integer, filter?: SceneQueryFilter): integer[]?
+---@field routeCapsule fun(self: SceneWorld, shape: SceneCapsule, points: ScenePoint[], links: number[][], startId: number, goalId: number, filter?: SceneQueryFilter): number[]?
 ---@field sweepCapsule fun(self: SceneWorld, shape: SceneCapsule, delta: ScenePoint, filter?: SceneQueryFilter): SceneCapsuleContact?
 ---@field addCharacter fun(self: SceneWorld, spec: SceneCharacterSpec): SceneCharacter
 ---@field addTerrain fun(self: SceneWorld, field: SceneHeightfield, material?: SceneMaterial, collision?: SceneCollisionPlacement): SceneInstance
@@ -394,6 +403,7 @@ end
 function Camera:setFovY(radians)
   assert(self.perspective, "setFovY needs a perspective camera")
   self.halfHeight = perspectiveHalfHeight(radians)
+  self.planes = nil
 end
 
 local atan2 = math.atan2 or math.atan
@@ -407,6 +417,8 @@ function Camera:lookAt(eye, target)
   self.viewAzimuth = (forward.x == 0 and forward.z == 0) and 0 or atan2(-forward.x, -forward.z)
   self.right = unit(cross(up, forward))
   self.up = cross(forward, self.right)
+  local horizontal = point(forward.z, 0, -forward.x)
+  self.uprightRight = dot(horizontal, horizontal) > 1e-10 and unit(horizontal) or self.right
 end
 
 function Camera:setViewport(x, y, width, height)
@@ -415,11 +427,55 @@ function Camera:setViewport(x, y, width, height)
     "viewport needs a finite origin and positive dimensions"
   )
   self.x, self.y, self.width, self.height = x, y, width, height
+  self.planes = nil
 end
 
 function Camera:setProjectionOffset(x, y)
   assert(finite(x) and finite(y), "projection offset needs finite logical pixels")
   self.offsetX, self.offsetY = x, y
+  self.planes = nil
+end
+
+-- Camera-space side planes include projection offsets (split and asymmetric views).
+local function sphereDepth(camera, x, y, z, radius)
+  local planes = camera.planes
+  if not planes then
+    local unitPerPixel = 2 * camera.halfHeight / camera.height
+    planes = {
+      (camera.width / 2 + camera.offsetX) * unitPerPixel,
+      (camera.width / 2 - camera.offsetX) * unitPerPixel,
+      (camera.height / 2 - camera.offsetY) * unitPerPixel,
+      (camera.height / 2 + camera.offsetY) * unitPerPixel,
+    }
+    for i = 1, 4 do
+      planes[i + 4] = camera.perspective and math.sqrt(1 + planes[i] ^ 2) or 1
+    end
+    camera.planes = planes
+  end
+  x, y, z = x - camera.eye.x, y - camera.eye.y, z - camera.eye.z
+  local f, r, u = camera.forward, camera.right, camera.up
+  local depth = x * f.x + y * f.y + z * f.z
+  if depth + radius < camera.near then
+    return nil
+  end
+  local scale = camera.perspective and depth or 1
+  local horizontal = x * r.x + y * r.y + z * r.z
+  local vertical = x * u.x + y * u.y + z * u.z
+  if
+    horizontal < -planes[1] * scale - radius * planes[5]
+    or horizontal > planes[2] * scale + radius * planes[6]
+    or vertical < -planes[3] * scale - radius * planes[7]
+    or vertical > planes[4] * scale + radius * planes[8]
+  then
+    return nil
+  end
+  return depth
+end
+
+function Camera:sphereVisible(center, radius)
+  checkPoint(center)
+  assert(finite(radius) and radius >= 0, "sphere radius must be nonnegative")
+  return sphereDepth(self, center.x, center.y, center.z, radius) ~= nil
 end
 
 local function screenPosition(camera, relative, depth)
@@ -1590,10 +1646,10 @@ attribute vec2 MaterialStyle;
 varying vec4 edgeDistances;
 varying vec2 style;
 varying vec2 spriteLocalUV;
-extern vec3 eye, rightAxis, upAxis, forwardAxis;
+extern vec3 eye, rightAxis, upAxis, forwardAxis, uprightRight;
 extern vec2 targetCenter, pixelScale;
 extern float perspective, nearPlane, orthoFar;
-extern bool stackEnabled, paintEnabled, meshEnabled;
+extern bool stackEnabled, paintEnabled, meshEnabled, batchEnabled;
 extern vec4 meshRowX, meshRowY, meshRowZ;
 extern vec3 paintOrigin, paintRight, paintDown;
 extern bool paintInstanced;
@@ -1615,6 +1671,10 @@ vec4 position(mat4 transformProjection, vec4 vertex) {
     } else {
       position3d = paintOrigin + vertex.x * paintRight + vertex.y * paintDown;
     }
+  }
+  if (batchEnabled) {
+    position3d += BillboardLocalUV.x * uprightRight;
+    position3d.y += BillboardLocalUV.y;
   }
   if (stackEnabled) {
     position3d = stackOriginHeight.xyz + vec3(
@@ -1792,8 +1852,7 @@ function Frame:billboardAt(position, style, art)
     right, down = point(1, 0, 0), point(0, 0, 1)
   elseif facing == "upright" then
     down = point(0, 1, 0)
-    local axis = cross(down, camera.forward)
-    right = dot(axis, axis) > 1e-10 and unit(axis) or camera.right
+    right = camera.uprightRight
   else
     assert(facing == "camera", "expected camera, upright or ground facing")
   end
@@ -1802,6 +1861,11 @@ function Frame:billboardAt(position, style, art)
     art = billboardArt(art)
   end
   assert(painter.isArt(art), "expected painted art or a painter callback")
+  local radius = art.radius * scale
+  local depth = sphereDepth(camera, p.x, p.y, p.z, radius)
+  if not depth then
+    return
+  end
   local items = self.paint
   items[#items + 1] = {
     art = art,
@@ -1810,8 +1874,8 @@ function Frame:billboardAt(position, style, art)
     right = point(right.x * scale, right.y * scale, right.z * scale),
     down = offset(point(0, 0, 0), down, facing == "ground" and scale or -scale),
     opacity = opacity,
-    depth = dot(offset(p, camera.eye, -1), camera.forward),
-    radius = art.radius * scale,
+    depth = depth,
+    radius = radius,
     order = #items + 1,
   }
 end
@@ -1826,6 +1890,11 @@ function Frame:line3D(from, to, style)
   local item = { image = style.image }
   if style.color ~= nil then
     applyMaterial(item, nil, "line3D", style.color)
+  end
+  local dx, dy, dz = to.x - from.x, to.y - from.y, to.z - from.z
+  local radius = (math.abs(dx) + math.abs(dy) + math.abs(dz) + width) / 2
+  if not sphereDepth(self.camera, from.x + dx / 2, from.y + dy / 2, from.z + dz / 2, radius) then
+    return
   end
   local direction = offset(to, from, -1)
   local view = self.camera.perspective and offset(from, self.camera.eye, -1) or self.camera.forward
@@ -1857,8 +1926,7 @@ local function submitBillboard(self, image, position, style, cell, turn)
   local right, up = camera.right, camera.up
   if facing == "upright" then
     up = point(0, 1, 0)
-    local horizontal = cross(up, camera.forward)
-    right = dot(horizontal, horizontal) > 1e-10 and unit(horizontal) or camera.right
+    right = camera.uprightRight
   end
   local halfWidth = style.height * (cell and cell.aspect or width / height) / 2
   local bottom = offset(position, up, anchor == "center" and -style.height / 2 or 0)
@@ -2181,17 +2249,13 @@ end
 -- Only join consecutive submissions with identical draw state. Reordering runs
 -- would change which cutout wins at equal depth.
 local function sameBillboardState(a, b)
-  if a.image ~= b.image then
+  if b.batch or b.stack or b.mesh or a.image ~= b.image then
     return false
   end
   if
     (a.outlineWidth or 0) ~= (b.outlineWidth or 0)
     or (a.ditherLevels or 0) ~= (b.ditherLevels or 0)
   then
-    return false
-  end
-  local ca, cb = a.color or white, b.color or white
-  if ca[1] ~= cb[1] or ca[2] ~= cb[2] or ca[3] ~= cb[3] then
     return false
   end
   if a.outlineWidth and a.outlineWidth > 0 then
@@ -2205,6 +2269,108 @@ end
 
 local billboardFormat = { spriteFormat[1], spriteFormat[2], { "BillboardLocalUV", "float", 2 } }
 
+local BillboardBatch = {}
+BillboardBatch.__index = BillboardBatch
+
+function BillboardBatch:release()
+  for _, patch in ipairs(self.patches or {}) do
+    if patch.mesh then
+      patch.mesh:release()
+    end
+  end
+  self.patches = nil
+end
+
+---@param image Image cutout texture shared by the placements
+---@param placements SceneBillboardPlacement[]
+---@param cellSize? number optional horizontal patch size in world units
+---@return SceneBillboardBatch
+local function billboardBatch(image, placements, cellSize)
+  assert(image and image:typeOf("Image"), "billboardBatch expects an image")
+  assert(type(placements) == "table", "expected billboard placements")
+  assert(cellSize == nil or finite(cellSize) and cellSize > 0, "expected positive cell size")
+  local w, h = image:getDimensions()
+  local patches, cells = {}, {}
+  for _, placement in ipairs(placements) do
+    local p, height = checkPoint(placement.position), placement.height
+    assert(finite(height) and height > 0, "billboard height must be positive")
+    local cx = cellSize and math.floor(p.x / cellSize) or 0
+    local cz = cellSize and math.floor(p.z / cellSize) or 0
+    local column = cells[cx] or {}
+    cells[cx] = column
+    local patch = column[cz]
+    if not patch then
+      patch = {
+        vertices = {},
+        indices = {},
+        x0 = math.huge,
+        y0 = math.huge,
+        z0 = math.huge,
+        x1 = -math.huge,
+        y1 = -math.huge,
+        z1 = -math.huge,
+      }
+      patches[#patches + 1] = patch
+      column[cz] = patch
+    end
+    local halfWidth = height * w / (2 * h)
+    patch.x0, patch.x1 = math.min(patch.x0, p.x - halfWidth), math.max(patch.x1, p.x + halfWidth)
+    patch.y0, patch.y1 = math.min(patch.y0, p.y), math.max(patch.y1, p.y + height)
+    patch.z0, patch.z1 = math.min(patch.z0, p.z - halfWidth), math.max(patch.z1, p.z + halfWidth)
+    local base = #patch.vertices
+    for _, uv in ipairs(spriteUV) do
+      patch.vertices[#patch.vertices + 1] = {
+        p.x,
+        p.y,
+        p.z,
+        uv[1],
+        uv[2],
+        (2 * uv[1] - 1) * halfWidth,
+        (1 - uv[2]) * height,
+      }
+    end
+    for _, i in ipairs({ 1, 2, 3, 3, 2, 4 }) do
+      patch.indices[#patch.indices + 1] = base + i
+    end
+  end
+  local batch = setmetatable({ patches = patches }, BillboardBatch)
+  local ok, message = pcall(function()
+    for _, patch in ipairs(patches) do
+      patch.mesh = love.graphics.newMesh(billboardFormat, patch.vertices, "triangles", "static")
+      patch.mesh:setVertexMap(patch.indices)
+      patch.mesh:setTexture(image)
+      patch.vertices, patch.indices = nil, nil
+      patch.x, patch.y, patch.z =
+        (patch.x0 + patch.x1) / 2, (patch.y0 + patch.y1) / 2, (patch.z0 + patch.z1) / 2
+      patch.radius =
+        math.sqrt((patch.x1 - patch.x) ^ 2 + (patch.y1 - patch.y) ^ 2 + (patch.z1 - patch.z) ^ 2)
+    end
+  end)
+  if not ok then
+    batch:release()
+    error(message, 0)
+  end
+  return batch
+end
+
+function Frame:billboardBatch(batch)
+  assert(self.items, "billboardBatch belongs to the current draw callback")
+  assert(getmetatable(batch) == BillboardBatch and batch.patches, "expected a live billboard batch")
+  for _, patch in ipairs(batch.patches) do
+    local depth = sphereDepth(self.camera, patch.x, patch.y, patch.z, patch.radius)
+    if depth then
+      self.items[#self.items + 1] = { batch = patch, far = depth + patch.radius + 1 }
+    end
+  end
+end
+
+local streamFormat = {
+  billboardFormat[1],
+  billboardFormat[2],
+  billboardFormat[3],
+  { "VertexColor", "float", 4 },
+}
+
 local function billboardBuffer(world, count)
   local buffer = world.billboardBuffer
   if buffer and buffer.capacity >= count then
@@ -2214,12 +2380,12 @@ local function billboardBuffer(world, count)
   while capacity < count do
     capacity = capacity * 2
   end
-  local mesh = love.graphics.newMesh(billboardFormat, capacity * 4, "triangles", "stream")
+  local mesh = love.graphics.newMesh(streamFormat, capacity * 4, "triangles", "stream")
   local indices, vertices = {}, {}
   for i = 0, capacity - 1 do
     local base = i * 4
     for j, uv in ipairs(spriteUV) do
-      vertices[base + j] = { 0, 0, 0, uv[1], uv[2], uv[1], uv[2] }
+      vertices[base + j] = { 0, 0, 0, uv[1], uv[2], uv[1], uv[2], 1, 1, 1, 1 }
     end
     local k = i * 6
     indices[k + 1], indices[k + 2], indices[k + 3] = base + 1, base + 2, base + 3
@@ -2239,12 +2405,14 @@ local function drawBillboards(world, items, first, last)
   local index = 0
   for i = first, last do
     local cell = items[i].cell
+    local color = items[i].color or white
     for _, corner in ipairs(items[i].corners) do
       index = index + 1
       local v = buffer.vertices[index]
       v[1], v[2], v[3] = corner.x, corner.y, corner.z
       v[4] = cell and cell.u + v[6] * cell.spanU or v[6]
       v[5] = cell and cell.v + v[7] * cell.spanV or v[7]
+      v[8], v[9], v[10] = color[1], color[2], color[3]
     end
   end
   local mesh = buffer.mesh
@@ -2259,13 +2427,18 @@ local function drawSprites(world, items, shader)
   local first = 1
   while items and first <= #items do
     local item = items[first]
-    local color = item.color or white
+    local color = (item.mesh or item.stack) and item.color or white
     love.graphics.setColor(color[1], color[2], color[3], item.mesh and color[4] or 1)
     shader:send("spriteStyle", { item.outlineWidth or 0, item.ditherLevels or 0 })
     if item.outlineWidth and item.outlineWidth > 0 then
       shader:send("outlineUV", item.outlineUV)
     end
-    if item.mesh then
+    if item.batch then
+      shader:send("batchEnabled", true)
+      love.graphics.draw(item.batch.mesh)
+      shader:send("batchEnabled", false)
+      first = first + 1
+    elseif item.mesh then
       assert(item.mesh.buffer, "submitted mesh was released before drawing")
       shader:send("meshEnabled", true)
       shader:send("meshOpaque", item.mesh.opaque)
@@ -2314,10 +2487,12 @@ local function renderSolid(world, camera, target, items, paint)
   local shader = world.shader
   g.setShader(shader)
   shader:send("stackEnabled", false)
+  shader:send("batchEnabled", false)
   shader:send("meshEnabled", false)
   sendPoint(shader, "eye", camera.eye)
   sendPoint(shader, "rightAxis", camera.right)
   sendPoint(shader, "upAxis", camera.up)
+  sendPoint(shader, "uprightRight", camera.uprightRight)
   sendPoint(shader, "forwardAxis", camera.forward)
   shader:send("paintEnabled", false)
   shader:send("targetCenter", {
@@ -2342,7 +2517,7 @@ local function renderSolid(world, camera, target, items, paint)
       end
     end
     for _, item in ipairs(items or {}) do
-      if item.mesh then
+      if item.mesh or item.batch then
         far = math.max(far, item.far)
       elseif item.stack then
         local p, basis, f = item.origin, item.basis, camera.forward
@@ -2961,6 +3136,7 @@ return {
   world = world,
   camera = camera,
   indexedMesh = indexedMesh,
+  billboardBatch = billboardBatch,
   _fitModelBox = fitModelBox,
   spriteStack = spriteStack,
   directionalSprite = directionalSprite,
