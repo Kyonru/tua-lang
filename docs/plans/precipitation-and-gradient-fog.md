@@ -228,3 +228,35 @@ demo has few opaque walls. The measured benefit applies to submission-heavy
 painted groups and still leaves the dense wall route above 16.7 ms at p90.
 Step 5 will compare room and portal traversal across multiple connected rooms,
 including multiple entrances and a doorway crossing, before choosing a public API.
+
+### Step 5 results
+
+Game commit `753cb7f` adds four consecutive rooms to the handheld benchmark.
+Starting from the camera room, each visible doorway or window clips the incoming
+horizontal ray interval. Disjoint openings retain separate intervals. When none
+survive, the remaining rooms skip all prop submission. The baseline visits every
+room with the same geometry, camera, simulation and per-group frustum/range test.
+
+On the RG35XX Plus at 480×270, the camera looks through multiple entrances,
+walks through two doorways and faces back down the chain. The 32-unit replay
+used two trials per condition in mirrored order, each with 60 warmup and 180
+measured frames. Values are mean run median / mean run p90 in milliseconds.
+
+| Population | Frustum and range only | Room traversal plus frustum and range |
+| --- | ---: | ---: |
+| 306 painted billboards | 16.69 / 16.86 | 16.69 / 16.85 |
+| 1,224 painted billboards | 26.53 / 37.21 | 16.73 / 24.84 |
+
+Separate profiling runs visited 2.65 of four rooms per frame. The mean number
+of groups passing the frustum and range tests fell from 65.3 to 33.1. Traversal
+took 0.040 ms per frame including timer overhead. At both populations, desktop
+readbacks matched every pixel throughout the 240-frame route. Additional tests
+cover a second entrance as the only sight line into a third room, a blocked
+gap between entrances, the eye on a partition and reverse traversal.
+
+All five rendering experiments have measurements. Keep room visibility opt-in
+and benchmark-local while designing the reusable Tua API. The fixture assumes a
+level camera along a chain of parallel partitions and props wholly inside their
+assigned room. A general API needs qualification for arbitrary camera rotations,
+cycles and alternate paths, moving props spanning rooms, and cameras outside the
+authored graph. The outdoor demo's dry frame-time regression remains open.
