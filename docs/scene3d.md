@@ -377,7 +377,10 @@ end)
 ```
 
 The optional third argument divides the XZ plane into square cells of that size. Each occupied
-cell owns a static textured mesh. The vertex shader turns its quads toward the camera, and the
+cell owns a static textured mesh. By default the vertex shader turns its quads toward the camera.
+Set an individual placement’s `yaw` in radians to fix its plane in world space. Zero spans
+world X and positive yaw turns the width axis toward −Z. Two placements at the same feet
+with headings a quarter turn apart form a crossed tuft. Both support wind sway. The
 renderer skips cells whose bounding sphere misses the view. Omitting the cell size keeps one
 mesh, suitable for a compact patch. Smaller cells can save geometry work but increase draw
 calls. Profile representative views before choosing a size. Placements within a cell retain

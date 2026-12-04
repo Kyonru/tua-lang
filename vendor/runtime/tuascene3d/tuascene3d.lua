@@ -222,6 +222,7 @@
 ---@class SceneBillboardPlacement
 ---@field position ScenePoint feet in world space
 ---@field height number positive world height
+---@field yaw? number Fixed heading in radians around world Y. Omit to face the camera.
 
 ---@class SceneBillboardSway
 ---@field x number maximum X tip displacement per unit of height
@@ -2470,15 +2471,22 @@ local function billboardBatch(image, placements, cellSize)
     patch.x0, patch.x1 = math.min(patch.x0, p.x - halfWidth), math.max(patch.x1, p.x + halfWidth)
     patch.y0, patch.y1 = math.min(patch.y0, p.y), math.max(patch.y1, p.y + height)
     patch.z0, patch.z1 = math.min(patch.z0, p.z - halfWidth), math.max(patch.z1, p.z + halfWidth)
+    local fixed = placement.yaw ~= nil
+    local dx, dz = 0, 0
+    if fixed then
+      local c, s = angleComponents(placement.yaw, "billboard yaw")
+      dx, dz = c, -s
+    end
     local base = #patch.vertices
     for _, uv in ipairs(spriteUV) do
+      local offset = (2 * uv[1] - 1) * halfWidth
       patch.vertices[#patch.vertices + 1] = {
-        p.x,
+        p.x + dx * offset,
         p.y,
-        p.z,
+        p.z + dz * offset,
         uv[1],
         uv[2],
-        (2 * uv[1] - 1) * halfWidth,
+        fixed and 0 or offset,
         (1 - uv[2]) * height,
       }
     end

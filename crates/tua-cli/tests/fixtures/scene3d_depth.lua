@@ -315,6 +315,18 @@ local function verifyBillboardBatches()
   assert(perspective:sphereVisible({ x = 0, y = 0, z = -0.1 }, 0.2))
   assert(not perspective:sphereVisible({ x = 0, y = 0, z = -1 }, 0.2))
   assert(not pcall(scene.billboardBatch, greenImage, {}, 0))
+  -- From +Z, a world-X card fills the center while a world-Z card is edge-on.
+  for _, yaw in ipairs({ 0, math.pi / 2 }) do
+    local fixed = scene.billboardBatch(greenImage, { { position = center, height = 1, yaw = yaw } })
+    render(2, function(frame)
+      frame:billboardBatch(fixed)
+    end)
+    local image = target:newImageData()
+    local green = select(2, image:getPixel(36, 30))
+    assert(math.abs(green - (yaw == 0 and 1 or 0)) < 0.02, "fixed heading lost")
+    image:release()
+    fixed:release()
+  end
   local retained = scene.billboardBatch(greenImage, {
     { position = center, height = 1 },
     { position = { x = 200, y = 0, z = 4 }, height = 1 },
