@@ -1097,6 +1097,61 @@ local function verifyBackground()
   world:release()
 end
 
+local function verifyWater()
+  local center = { x = 0, y = 0, z = 0 }
+  local pond = scene.waterSurface({ center = center, size = { x = 10, z = 8 } })
+  assert(pond:depthAt(0, 0) == 1 and pond:depthAt(5.1, 0) == 0)
+  assert(not pond:disturb(6, 0, { strength = 1 }))
+  local eye = { x = 3, y = 2, z = -3 }
+  local function read(view)
+    local data = pond:texture(view):newImageData()
+    local bytes = data:getString()
+    data:release()
+    return bytes
+  end
+  local still = read(eye)
+  local other = { x = -3, y = 0.6, z = 1 }
+  assert(still ~= read(other), "second eye reused first reflection")
+  assert(still == read(eye), "rendering a view advanced the simulation")
+  local a, b = pond:wakeEmitter(), pond:wakeEmitter()
+  for i = 0, 24 do
+    a:move(-2 + i * 0.09, 1, -1, 0.05)
+    b:move(2 - i * 0.09, 1, 1, 0.05)
+    pond:update(0.05)
+  end
+  assert(read(eye) == still, "airborne feet disturbed the water")
+  for i = 1, 20 do
+    a:move(0.16 - i * 0.09, -0.3, -1, 0.05)
+    b:move(-0.16 + i * 0.09, -0.3, 1, 0.05)
+    pond:update(0.05)
+  end
+  local moving = read(eye)
+  local north, south = false, false
+  local width = pond:texture(eye):getWidth()
+  for row = 30, 81 do
+    local start = row * width * 4 + 1
+    if still:sub(start, start + width * 4 - 1) ~= moving:sub(start, start + width * 4 - 1) then
+      if row < 51 then north = true end
+      if row > 60 then south = true end
+    end
+  end
+  assert(north and south, "expected independent crossing wakes on both paths")
+  local world = scene.world()
+  local camera = scene.camera({ projection = "perspective", fovY = math.rad(60) })
+  camera:setViewport(0, 0, 80, 80)
+  for _, position in ipairs({ eye, other }) do
+    camera:lookAt(position, center)
+    world:draw(camera, "solid", function(frame)
+      frame:water(pond)
+    end)
+  end
+  assert(read(eye) == moving)
+  world:release()
+  pond:release()
+  pond:release()
+  assert(not pcall(a.move, a, 0, 0, 0, 0.05))
+end
+
 function love.load()
   local ok, message = pcall(function()
     verifyBackground()
@@ -1107,6 +1162,7 @@ function love.load()
     verifyIndexedMesh(false)
     verifyIndexedMesh(true)
     verifyDirectional()
+    verifyWater()
     verifyEffects()
     verifyLiveGeometry()
     verifyPaint()

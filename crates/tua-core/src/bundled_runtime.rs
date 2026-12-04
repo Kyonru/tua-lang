@@ -294,6 +294,13 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: true,
     },
     BundledRuntime {
+        module: "tuascene3d_water",
+        file_name: "tuascene3d_water.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_water.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
         module: "tuascene3d_paint",
         file_name: "tuascene3d_paint.lua",
         source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_paint.lua"),
@@ -406,6 +413,29 @@ pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
     let mut required = lua_required_modules(source)
         .filter_map(|module| bundled_runtime(&module).map(|runtime| runtime.module))
         .collect::<BTreeSet<_>>();
+    // A factory may be referenced through a local alias of Scene3D. Inspect its
+    // literal member name; the build combines requirements across source files.
+    if source.contains("waterSurface") {
+        use full_moon::tokenizer::{Lexer, LexerResult};
+        let tokens = Lexer::new(source, full_moon::LuaVersion::luau().with_luajit()).collect();
+        if let LexerResult::Ok(tokens) | LexerResult::Recovered(tokens, _) = tokens {
+            let tokens: Vec<_> = tokens
+                .iter()
+                .filter(|t| !t.token_type().is_trivia())
+                .collect();
+            if tokens.windows(2).any(|pair| match pair[1].token_type() {
+                TokenType::Identifier { identifier } => {
+                    identifier.as_str() == "waterSurface" && pair[0].to_string() == "."
+                }
+                TokenType::StringLiteral { literal, .. } => {
+                    literal.as_str() == "waterSurface" && pair[0].to_string() == "["
+                }
+                _ => false,
+            }) {
+                required.insert("tuascene3d_water");
+            }
+        }
+    }
     let mut pending = required.iter().copied().collect::<Vec<_>>();
 
     while let Some(module) = pending.pop() {
@@ -471,6 +501,19 @@ local ignored = "require(\"brinevector\")"
             required,
             BTreeSet::from(["tuaaudio", "tuasignal", "tuastore"])
         );
+    }
+
+    #[test]
+    fn water_is_selected_by_literal_member_access() {
+        for source in [
+            "local f = scene.waterSurface",
+            "return scene['waterSurface']",
+            "local f = scene. -- cached factory\nwaterSurface",
+        ] {
+            assert!(bundled_runtime_requirements(source).contains("tuascene3d_water"));
+        }
+        let dry = "local waterSurface = 'waterSurface' -- scene.waterSurface";
+        assert!(!bundled_runtime_requirements(dry).contains("tuascene3d_water"));
     }
 
     #[test]

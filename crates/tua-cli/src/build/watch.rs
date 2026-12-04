@@ -511,6 +511,10 @@ impl WatchBuildSession {
             }
         }
 
+        super::retain_scene_extensions(
+            &mut required_bundled_runtimes,
+            self.workspace.config().scene3d.enabled,
+        );
         write_required_bundled_runtimes(
             &self.output_guard,
             &self.workspace,

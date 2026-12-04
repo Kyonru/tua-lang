@@ -602,6 +602,10 @@ fn build_project_files(
         required_bundled_runtimes.remove("tuascene3d_terrain_sweep");
     }
 
+    retain_scene_extensions(
+        &mut required_bundled_runtimes,
+        workspace.config().scene3d.enabled,
+    );
     let existing_runtimes = write_required_bundled_runtimes(
         &output_guard,
         &workspace,
@@ -833,6 +837,12 @@ fn write_output(guard: &OutputGuard, output_path: &Path, output: String) -> Resu
 
 fn collect_required_bundled_runtimes(output: &str, required: &mut BTreeSet<&'static str>) {
     required.extend(bundled_runtime_requirements(output));
+}
+
+fn retain_scene_extensions(required: &mut BTreeSet<&'static str>, enabled: bool) {
+    if !enabled || !required.contains("tuascene3d") {
+        required.remove("tuascene3d_water");
+    }
 }
 
 fn write_required_bundled_runtimes(

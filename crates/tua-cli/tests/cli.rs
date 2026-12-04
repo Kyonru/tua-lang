@@ -545,6 +545,16 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
         .path()
         .join("build/tuascene3d_terrain_sweep.lua")
         .is_file());
+    let water_file = temp.path().join("build/tuascene3d_water.lua");
+    assert!(!water_file.exists());
+    fs::write(&main, "local pond = Scene3D.waterSurface({ center = {x=0, y=0, z=0}, size = {x=4, z=4} })\nlocal wake = pond:wakeEmitter()\nwake:move(0, -0.1, 0, 0.05)\npond:update(0.05)\n").unwrap();
+    let wet = build();
+    assert!(
+        wet.status.success(),
+        "{}",
+        String::from_utf8_lossy(&wet.stderr)
+    );
+    assert!(water_file.is_file());
     if let Some(lua) = working_lua_runtime() {
         let output = Command::new(lua)
             .args(["-e", include_str!("fixtures/scene3d_runtime.lua")])
@@ -575,6 +585,7 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
     }
     fs::write(&main, "print(42)\n").unwrap();
     assert!(build().status.success());
+    assert!(!water_file.exists());
     assert!(!temp.path().join("build/tuascene3d.lua").exists());
     assert!(!temp.path().join("build/tuascene3d_ramp_sweep.lua").exists());
     assert!(!temp

@@ -112,6 +112,43 @@ Provide one world-space Y value per vertex, with X advancing first. A grid of 16
 
 `world:raycast` picks terrain together with boxes and ramps and returns world distance and a unit normal. For collision, the terrain fills the space beneath the triangulated top within its closed footprint. A ray entering under an outer edge hits that boundary; a strictly embedded origin gives distance zero and a zero normal. The renderer draws the top triangles. For a velocity or segment calculation, `field:rayDepth(x,y,z,dx,dy,dz)` returns the parameter in origin + direction × parameter, or infinity on a miss. `field:corners(column,row)` returns the four world heights in X-first order for a zero-based cell, including for custom shaders.
 
+### Interactive water and walking wakes
+
+Place an elliptical surface with its center at the **water level** and its full width and depth
+in world units. The terrain supplies the bed height. Omitting terrain gives the ellipse a
+uniform depth of one world unit. The helper samples a static bed on creation.
+
+```tua
+local pond = Scene3D.waterSurface({
+  center = { x = 9, y = 0.54, z = 12 },
+  size = { x = 10.8, z = 8.4 },
+  terrain = field,
+})
+local wake = pond:wakeEmitter()
+-- After moving this actor, once per simulation update:
+wake:move(actor.x, actor.feet, actor.z, dt)
+pond:update(dt, { x = 0.85, z = 0.36 })
+-- In each world's solid draw callback:
+frame:water(pond)
+```
+
+Give each moving actor its own emitter. Steps push a crest ahead of the feet and a trough behind.
+Dry ground, feet above the surface and teleports reset the stride. An emitter needs no manual
+release. For isolated impacts call `pond:disturb(x, z, { strength = 0.35 })`; a negative
+strength depresses the surface. It returns true for an accepted impulse. `pond:depthAt(x, z)`
+returns water depth above the bed, or zero on dry ground and outside the ellipse.
+
+The 49 × 37 wave grid advances at 20 Hz. The 147 × 111 painted texture refreshes for the
+view's eye and daylight independently of simulation. For a custom room shader, consume
+`pond:texture(eye, daylight)` before preparing the next view. This is one reusable canvas.
+Pass an optional alpha-silhouette panorama to `pond:setReflection(image)`; the caller owns
+that image. A surface owns its mesh, simulation texture, canvas and shader. Call
+`pond:release()` at scene teardown.
+
+A literal `Scene3D.waterSurface` member reference includes the water helper and its embedded
+shader. If selecting the factory using a computed key, explicitly require `tuascene3d_water`
+alongside Scene3D to declare the package dependency.
+
 ### Place and style a ramp
 
 The ramp rises along local +X. Its base spans the full X/Z footprint, and its high end is vertical. Both boxes and ramps use the center of their bounds as the pivot. Tua multiplies each size dimension by its positive local scale, applies `roll` (Z), `pitch` (X), and `yaw` (Y) in that order in radians, then places the pivot at `center`. Positive yaw turns local +X toward world −Z. Picking returns world-space normals after scaling and rotation.

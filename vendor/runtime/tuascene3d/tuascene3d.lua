@@ -239,7 +239,38 @@
 ---@field add fun(self: SceneLineBatch, from: ScenePoint, to: ScenePoint)
 ---@field release fun(self: SceneLineBatch)
 
+---@class SceneWaterSize
+---@field x number full width
+---@field z number full depth
+
+---@class SceneWaterWind
+---@field x number world velocity along X
+---@field z number world velocity along Z
+
+---@class SceneWaterSpec
+---@field center ScenePoint center of the water plane
+---@field size SceneWaterSize
+---@field terrain? SceneHeightfield
+---@field shape? "ellipse"
+---@field reflection? Image|Canvas alpha silhouette panorama
+
+---@class SceneWakeEmitter
+---@field move fun(self: SceneWakeEmitter, x: number, feetY: number, z: number, dt: number)
+
+---@class SceneWaterImpulse
+---@field strength number signed displacement
+
+---@class SceneWaterSurface
+---@field depthAt fun(self: SceneWaterSurface, x: number, z: number): number
+---@field disturb fun(self: SceneWaterSurface, x: number, z: number, options: SceneWaterImpulse): boolean
+---@field wakeEmitter fun(self: SceneWaterSurface): SceneWakeEmitter
+---@field update fun(self: SceneWaterSurface, dt: number, wind?: SceneWaterWind)
+---@field texture fun(self: SceneWaterSurface, eye: ScenePoint, daylight?: number): Canvas
+---@field setReflection fun(self: SceneWaterSurface, panorama?: Image|Canvas)
+---@field release fun(self: SceneWaterSurface)
+
 ---@class SceneFrame
+---@field water fun(self: SceneFrame, surface: SceneWaterSurface, daylight?: number)
 ---@field background fun(self: SceneFrame, draw: fun()) draw far-plane geometry in uncovered pixels before translucent paint
 ---@field lineBatch fun(self: SceneFrame, batch: SceneLineBatch)
 ---@field billboardBatch fun(self: SceneFrame, batch: SceneBillboardBatch, maxDepth?: number, sway?: SceneBillboardSway)
@@ -2361,6 +2392,16 @@ function MeshAsset:release()
   end
 end
 
+---@param spec SceneWaterSpec
+---@return SceneWaterSurface
+local function waterSurface(spec)
+  return require("tuascene3d_water").create(spec, indexedMesh)
+end
+
+function Frame:water(surface, daylight)
+  surface:_draw(self, daylight)
+end
+
 function Frame:mesh(asset, pose)
   self:_modelMesh(asset, pose)
 end
@@ -3462,6 +3503,7 @@ return {
   world = world,
   camera = camera,
   indexedMesh = indexedMesh,
+  waterSurface = waterSurface,
   billboardBatch = billboardBatch,
   lineBatch = lineBatch,
   _fitModelBox = fitModelBox,
