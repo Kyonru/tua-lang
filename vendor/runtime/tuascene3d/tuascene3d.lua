@@ -103,6 +103,7 @@
 ---@field screenRay fun(self: SceneCamera, x: number, y: number): SceneRay
 
 ---@class SceneBillboardStyle
+---@field tipOffset? ScenePoint world displacement of the top edge; feet stay fixed
 ---@field material? SceneMaterial
 ---@field height number positive height in world units
 ---@field anchor? "feet"|"center"
@@ -218,6 +219,13 @@
 ---@field position ScenePoint feet in world space
 ---@field height number positive world height
 
+---@class SceneBillboardSway
+---@field x number maximum X tip displacement per unit of height
+---@field z number maximum Z tip displacement per unit of height
+---@field phase number wave phase in radians
+---@field waveX number phase advance per world X unit
+---@field waveZ number phase advance per world Z unit
+
 ---@class SceneBillboardBatch
 ---@field release fun(self: SceneBillboardBatch)
 
@@ -228,7 +236,7 @@
 
 ---@class SceneFrame
 ---@field lineBatch fun(self: SceneFrame, batch: SceneLineBatch)
----@field billboardBatch fun(self: SceneFrame, batch: SceneBillboardBatch, maxDepth?: number)
+---@field billboardBatch fun(self: SceneFrame, batch: SceneBillboardBatch, maxDepth?: number, sway?: SceneBillboardSway)
 ---@field line3D fun(self: SceneFrame, from: ScenePoint, to: ScenePoint, style: SceneLineStyle)
 ---@field mesh fun(self: SceneFrame, asset: SceneMeshAsset, pose: SceneMeshPose)
 ---@field directional fun(self: SceneFrame, asset: SceneDirectionalAsset, pose: SceneStackPose, style: SceneBillboardStyle)
@@ -1710,6 +1718,8 @@ attribute vec4 PaintOriginOpacity;
 attribute vec3 PaintHorizontal, PaintVertical;
 varying float paintAlpha;
 attribute vec2 BillboardLocalUV;
+extern vec2 swayLean;
+extern vec3 swayWave;
 extern vec4 stackOriginHeight, stackBasis;
 vec4 position(mat4 transformProjection, vec4 vertex) {
   spriteLocalUV = stackEnabled ? vec2(vertex.x + 0.5, 0.5 - vertex.z) : BillboardLocalUV;
@@ -1735,6 +1745,10 @@ vec4 position(mat4 transformProjection, vec4 vertex) {
     if (len > 0.0) position3d += side / len * (vertex.x * PaintOriginOpacity.w);
   }
   if (batchEnabled) {
+    if (any(notEqual(swayLean, vec2(0.0)))) {
+      float wave = 0.65 + 0.35 * sin(dot(vertex.xz, swayWave.xy) - swayWave.z);
+      position3d.xz += swayLean * (BillboardLocalUV.y * wave);
+    }
     position3d += BillboardLocalUV.x * uprightRight;
     position3d.y += BillboardLocalUV.y;
   }
@@ -2018,6 +2032,7 @@ local function submitBillboard(self, image, position, style, cell, turn)
     bottom = offset(center, up, -style.height / 2)
   end
   local top = offset(bottom, up, style.height)
+  if style.tipOffset then top = offset(top, checkPoint(style.tipOffset), 1) end
   local corners = {
     offset(top, right, -halfWidth),
     offset(top, right, halfWidth),
@@ -2392,6 +2407,7 @@ local function billboardBatch(image, placements, cellSize)
       patches[#patches + 1] = patch
       column[cz] = patch
     end
+    patch.maxHeight = math.max(patch.maxHeight or 0, height)
     local halfWidth = height * w / (2 * h)
     patch.x0, patch.x1 = math.min(patch.x0, p.x - halfWidth), math.max(patch.x1, p.x + halfWidth)
     patch.y0, patch.y1 = math.min(patch.y0, p.y), math.max(patch.y1, p.y + height)
@@ -2432,14 +2448,24 @@ local function billboardBatch(image, placements, cellSize)
   return batch
 end
 
-function Frame:billboardBatch(batch, maxDepth)
+local calmLean = { 0, 0 }
+
+function Frame:billboardBatch(batch, maxDepth, sway)
   checkMaxDepth(maxDepth)
   assert(self.items, "billboardBatch belongs to the current draw callback")
   assert(getmetatable(batch) == BillboardBatch and batch.patches, "expected a live billboard batch")
+  local lean, wave, reach = calmLean, nil, 0
+  if sway then
+    assert(finite(sway.x) and finite(sway.z) and finite(sway.phase)
+      and finite(sway.waveX) and finite(sway.waveZ), "billboard sway needs finite lean and wave values")
+    lean, wave = { sway.x, sway.z }, { sway.waveX, sway.waveZ, sway.phase }
+    reach = math.sqrt(sway.x * sway.x + sway.z * sway.z)
+  end
   for _, patch in ipairs(batch.patches) do
-    local depth = sphereDepth(self.camera, patch.x, patch.y, patch.z, patch.radius, maxDepth)
+    local radius = patch.radius + reach * patch.maxHeight
+    local depth = sphereDepth(self.camera, patch.x, patch.y, patch.z, radius, maxDepth)
     if depth then
-      self.items[#self.items + 1] = { batch = patch, far = depth + patch.radius + 1 }
+      self.items[#self.items + 1] = { batch = patch, far = depth + radius + 1, lean = lean, wave = wave }
     end
   end
 end
@@ -2600,6 +2626,7 @@ local function drawBillboards(world, items, first, last)
 end
 
 local function drawSprites(world, items, shader)
+  local lastLean
   local first = 1
   while items and first <= #items do
     local item = items[first]
@@ -2615,6 +2642,11 @@ local function drawSprites(world, items, shader)
       shader:send("lineBatchEnabled", false)
       first = first + 1
     elseif item.batch then
+      if item.lean ~= lastLean then
+        shader:send("swayLean", item.lean)
+        if item.wave then shader:send("swayWave", item.wave) end
+        lastLean = item.lean
+      end
       shader:send("batchEnabled", true)
       love.graphics.draw(item.batch.mesh)
       shader:send("batchEnabled", false)

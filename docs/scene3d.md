@@ -508,3 +508,15 @@ whole patches before drawing. Both use the nearest extent of the bounding sphere
 so a patch crossing the boundary remains visible. Omit the argument to keep the
 full frustum. The distance is local to each submission. You can retain a skyline
 mesh as a backdrop and continue querying the full collision world.
+
+For vegetation that bends with the wind, pass a sway record as the third argument
+to `frame:billboardBatch(plants, maxDepth, sway)`. The `x` and `z` fields are
+horizontal tip displacement per unit of plant height. The renderer varies that
+displacement across the field using `waveX` and `waveZ` (radians per world unit)
+and a shared `phase` in radians. Advance the phase during simulation and submit the
+same values to each view. Each patch keeps its static mesh and expands its culling
+bounds to include the displaced tips. Feet stay fixed.
+
+For an individual billboard, set `tipOffset = { x = dx, y = dy, z = dz }` in its
+style to move its top edge in world units. Windmill Lane uses this to keep tree
+impostors and close-up crowns moving in the direction of the same gust.
