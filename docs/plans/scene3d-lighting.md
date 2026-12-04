@@ -22,11 +22,12 @@ The preview remains opt-in.
   static tree. Projection accounts for the receiver's sampled elevation. The
   prototype uses the daylight direction throughout the fade. The mill, moving
   actors, trunks and foliage do not cast geometry-accurate shadows.
-- **God rays.** Integrate scattered sunlight along the camera ray to the first
-  opaque surface or 36 units of forward depth. Each of 12 samples tests a
-  world-space sun shadow map and moving cloud cover. Five depth samples across
-  the projected solar disk attenuate the forward glow as foreground alpha-cutout
-  foliage or structures cover the source. Air beside the shadow can remain lit.
+- **God rays.** Integrate scattered sunlight along the camera ray until the first
+  opaque surface or 40 world units. Each of 18 staggered samples tests its own
+  visibility to the sun and moving cloud cover. Exponential transmission weights
+  the visible air along the path. The phase function favors a sunward view while
+  keeping shafts visible from the side. Nearby trees cast light-space shadows
+  with the same trunk, branches and cutout crowns used by the detail renderer.
 
 The terrain mask stores obstruction, diffuse incidence and projected shadow in
 a 97×97 RGB field. A shader combines that field with the original painted
@@ -106,3 +107,21 @@ two 150-frame samples per mode after warmup, mean run median / p90 went from
 went from 59.7 to 49.8 FPS. The volumetric effect remains opt-in. A
 reduced-resolution pass with depth-aware upsampling is a candidate for
 recovering frame time while keeping thin foreground silhouettes.
+
+## Local light casting through an opening
+
+Game commit `db1419b` replaces the camera-wide solar-disk multiplier with local
+single scattering. A roof fixture tests two solid overhead panels separated
+by a narrow opening. A horizontal camera looking away from the sun crosses
+from a shadow into the projected opening and back into shadow. Desktop and
+RG35 readbacks measured 0.000, 0.125 and 0.000 red-channel scattered light.
+The result uses a sun depth map, camera depth and finite sampling. Fine foliage
+is limited by the 384×384 light map and its roughly seven updates per second.
+
+On the RG35 dry lane replay at 480×270, shadows alone averaged 59.5 FPS and
+the cast-light mode averaged 44.3 FPS over 300 timed frames per mode. Mean
+run median / p90 went from 16.38 / 21.74 ms to 17.11 / 39.09 ms. Grouping
+depth-only crown submissions by texture preserved five matched images and
+reduced average draws from 83.4 to 62.7, but p90 rose to 51.1 ms. Keep the
+original caster submission order in this study. Frame pacing on light-map
+refreshes remains a limitation.
