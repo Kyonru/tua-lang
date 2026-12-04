@@ -211,7 +211,13 @@
 ---@class SceneBillboardBatch
 ---@field release fun(self: SceneBillboardBatch)
 
+---@class SceneLineBatch
+---@field clear fun(self: SceneLineBatch)
+---@field add fun(self: SceneLineBatch, from: ScenePoint, to: ScenePoint)
+---@field release fun(self: SceneLineBatch)
+
 ---@class SceneFrame
+---@field lineBatch fun(self: SceneFrame, batch: SceneLineBatch)
 ---@field billboardBatch fun(self: SceneFrame, batch: SceneBillboardBatch)
 ---@field line3D fun(self: SceneFrame, from: ScenePoint, to: ScenePoint, style: SceneLineStyle)
 ---@field mesh fun(self: SceneFrame, asset: SceneMeshAsset, pose: SceneMeshPose)
@@ -1649,7 +1655,7 @@ varying vec2 spriteLocalUV;
 extern vec3 eye, rightAxis, upAxis, forwardAxis, uprightRight;
 extern vec2 targetCenter, pixelScale;
 extern float perspective, nearPlane, orthoFar;
-extern bool stackEnabled, paintEnabled, meshEnabled, batchEnabled;
+extern bool stackEnabled, paintEnabled, meshEnabled, batchEnabled, lineBatchEnabled;
 extern vec4 meshRowX, meshRowY, meshRowZ;
 extern vec3 paintOrigin, paintRight, paintDown;
 extern bool paintInstanced;
@@ -1671,6 +1677,15 @@ vec4 position(mat4 transformProjection, vec4 vertex) {
     } else {
       position3d = paintOrigin + vertex.x * paintRight + vertex.y * paintDown;
     }
+  }
+  if (lineBatchEnabled) {
+    vec3 start = PaintOriginOpacity.xyz;
+    vec3 finish = PaintHorizontal;
+    vec3 sight = perspective > 0.5 ? start - eye : forwardAxis;
+    vec3 side = cross(finish - start, sight);
+    float len = length(side);
+    position3d = mix(start, finish, vertex.y);
+    if (len > 0.0) position3d += side / len * (vertex.x * PaintOriginOpacity.w);
   }
   if (batchEnabled) {
     position3d += BillboardLocalUV.x * uprightRight;
@@ -2249,7 +2264,7 @@ end
 -- Only join consecutive submissions with identical draw state. Reordering runs
 -- would change which cutout wins at equal depth.
 local function sameBillboardState(a, b)
-  if b.batch or b.stack or b.mesh or a.image ~= b.image then
+  if b.lines or b.batch or b.stack or b.mesh or a.image ~= b.image then
     return false
   end
   if
@@ -2371,6 +2386,102 @@ local streamFormat = {
   { "VertexColor", "float", 4 },
 }
 
+-- One unit quad is expanded around each pair of world-space endpoints by the vertex shader.
+local LineBatch = {}
+LineBatch.__index = LineBatch
+local lineAttributes = { { "PaintOriginOpacity", "float", 4 }, { "PaintHorizontal", "float", 3 } }
+
+---@param style SceneLineStyle
+---@return SceneLineBatch
+local function lineBatch(style)
+  assert(finite(style.width) and style.width > 0, "line width must be finite and positive")
+  local material = {}
+  applyMaterial(material, nil, "lineBatch", style.color)
+  return setmetatable({
+    style = { width = style.width, color = material.color, image = style.image },
+    rows = {}, count = 0, capacity = 0, revision = 0,
+  }, LineBatch)
+end
+
+function LineBatch:clear()
+  assert(self.rows, "line batch was released")
+  self.count = 0
+  self.revision = self.revision + 1
+end
+
+function LineBatch:add(from, to)
+  assert(self.rows, "line batch was released")
+  checkPoint(from)
+  checkPoint(to)
+  local i = self.count + 1
+  local row = self.rows[i] or {}
+  row[1], row[2], row[3], row[4] = from.x, from.y, from.z, self.style.width
+  row[5], row[6], row[7] = to.x, to.y, to.z
+  self.rows[i], self.count = row, i
+  self.revision = self.revision + 1
+end
+
+function LineBatch:release()
+  if self.quad then self.quad:release() end
+  if self.stream then self.stream:release() end
+  self.quad, self.stream, self.rows = nil, nil, nil
+end
+
+local function drawLineBatch(batch, revision)
+  assert(batch.rows and revision == batch.revision, "line batch changed after submission")
+  local g = love.graphics
+  if not batch.quad then
+    batch.quad = g.newMesh(spriteFormat, {
+      { -0.5, 0, 0, 0, 0 }, { 0.5, 0, 0, 1, 0 },
+      { -0.5, 1, 0, 0, 1 }, { 0.5, 1, 0, 1, 1 },
+    }, "triangles", "static")
+    batch.quad:setVertexMap({ 1, 2, 3, 3, 2, 4 })
+    batch.quad:setTexture(batch.style.image)
+  end
+  if batch.count > batch.capacity then
+    local capacity = math.max(1, batch.capacity)
+    while capacity < batch.count do capacity = capacity * 2 end
+    local stream = g.newMesh(lineAttributes, capacity, "points", "stream")
+    for _, field in ipairs(lineAttributes) do
+      batch.quad:attachAttribute(field[1], stream, "perinstance")
+    end
+    if batch.stream then batch.stream:release() end
+    batch.stream, batch.capacity = stream, capacity
+  end
+  if batch.uploaded ~= revision then
+    batch.stream:setVertices(batch.rows, 1, batch.count)
+    batch.uploaded = revision
+  end
+  g.drawInstanced(batch.quad, batch.count)
+end
+
+function Frame:lineBatch(batch)
+  assert(self.items, "lineBatch belongs to the current draw callback")
+  assert(getmetatable(batch) == LineBatch and batch.rows, "expected a live line batch")
+  if batch.count == 0 then return end
+  if batch.instancing == nil then
+    batch.instancing = love.graphics.getSupported().instancing
+  end
+  if not batch.instancing then
+    for i = 1, batch.count do
+      local r = batch.rows[i]
+      self:line3D(point(r[1], r[2], r[3]), point(r[5], r[6], r[7]), batch.style)
+    end
+    return
+  end
+  local far = 1
+  if not self.camera.perspective then
+    local f, eye = self.camera.forward, self.camera.eye
+    local offset = batch.style.width / 2 + 1 - dot(f, eye)
+    for i = 1, batch.count do
+      local r = batch.rows[i]
+      far = math.max(far, r[1]*f.x + r[2]*f.y + r[3]*f.z + offset,
+        r[5]*f.x + r[6]*f.y + r[7]*f.z + offset)
+    end
+  end
+  self.items[#self.items + 1] = { lines = batch, revision = batch.revision, color = batch.style.color, far = far }
+end
+
 local function billboardBuffer(world, count)
   local buffer = world.billboardBuffer
   if buffer and buffer.capacity >= count then
@@ -2427,13 +2538,18 @@ local function drawSprites(world, items, shader)
   local first = 1
   while items and first <= #items do
     local item = items[first]
-    local color = (item.mesh or item.stack) and item.color or white
+    local color = (item.lines or item.mesh or item.stack) and item.color or white
     love.graphics.setColor(color[1], color[2], color[3], item.mesh and color[4] or 1)
     shader:send("spriteStyle", { item.outlineWidth or 0, item.ditherLevels or 0 })
     if item.outlineWidth and item.outlineWidth > 0 then
       shader:send("outlineUV", item.outlineUV)
     end
-    if item.batch then
+    if item.lines then
+      shader:send("lineBatchEnabled", true)
+      drawLineBatch(item.lines, item.revision)
+      shader:send("lineBatchEnabled", false)
+      first = first + 1
+    elseif item.batch then
       shader:send("batchEnabled", true)
       love.graphics.draw(item.batch.mesh)
       shader:send("batchEnabled", false)
@@ -2488,6 +2604,7 @@ local function renderSolid(world, camera, target, items, paint)
   g.setShader(shader)
   shader:send("stackEnabled", false)
   shader:send("batchEnabled", false)
+  shader:send("lineBatchEnabled", false)
   shader:send("meshEnabled", false)
   sendPoint(shader, "eye", camera.eye)
   sendPoint(shader, "rightAxis", camera.right)
@@ -2517,7 +2634,7 @@ local function renderSolid(world, camera, target, items, paint)
       end
     end
     for _, item in ipairs(items or {}) do
-      if item.mesh or item.batch then
+      if item.mesh or item.batch or item.lines then
         far = math.max(far, item.far)
       elseif item.stack then
         local p, basis, f = item.origin, item.basis, camera.forward
@@ -3137,6 +3254,7 @@ return {
   camera = camera,
   indexedMesh = indexedMesh,
   billboardBatch = billboardBatch,
+  lineBatch = lineBatch,
   _fitModelBox = fitModelBox,
   spriteStack = spriteStack,
   directionalSprite = directionalSprite,

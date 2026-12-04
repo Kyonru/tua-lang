@@ -450,3 +450,25 @@ Both endpoints are world positions. Width is the full width in world units. The 
 covers one quad, with its top edge at the first endpoint. Set `color = { r, g, b }` to tint the stroke. The default is white.
 Strokes share the cutout billboard batch and depth test. A coincident pair or a segment viewed
 exactly end-on covers zero area. For a trunk that needs a visible end cap, use a mesh.
+
+For many strokes sharing a style, create a batch once and refill it when the endpoints change.
+
+```lua
+local drops = Scene3D.lineBatch({ width = 0.014, color = { 0.65, 0.73, 0.74 } })
+
+-- After updating the rain, snapshot each visible segment's world-space endpoints.
+drops:clear()
+for _, drop in ipairs(visibleDrops) do
+  drops:add(drop.head, drop.tail)
+end
+
+world:draw(camera, "solid", function(frame)
+  frame:lineBatch(drops)
+end)
+```
+
+Submit the same batch to additional cameras before changing its contents. The shader turns
+each segment toward the active camera. Instancing uploads seven floats per active segment
+when the batch changes. Clearing retains its peak capacity for the next update. On renderers
+without instancing the frame emits ordinary world-space strokes. Call `drops:release()`
+when the scene closes.

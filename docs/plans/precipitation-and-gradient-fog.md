@@ -30,3 +30,24 @@ Fade grass into the terrain before skipping its patch. Transition a tree to its 
 ## 5. Release evidence
 
 Replay the same long view and rainy ride with the precipitation decision fixed. Compare **fog off**, **fog shading only**, and **fog plus distance culling**. This isolates the ramp's cost from the work saved by shorter visibility. Record frame-time distributions, submitted patches and draw calls on the RG35. Capture motion through a cutoff, a clear-to-storm transition and a contrasting skyline in perspective and orthographic views. Publish the example palettes and measured cutoff settings with the API docs. Keep fog available as an artistic effect even if a particular scene gains little from distance culling.
+
+## Precipitation decision
+
+Adopt the instanced stroke batch for Windmill Lane. On the RG35XX Plus (Mali-G31),
+three runs per renderer used 240 fixed ticks per phase, with 90 warmup ticks.
+The table reports the median of the three run medians and of the three run p90s in ms.
+
+| Phase | Immediate median / p90 | Instanced median / p90 |
+| --- | --- | --- |
+| Dry | 15.84 / 22.70 | 16.18 / 22.97 |
+| Stationary rain | 29.26 / 38.71 | 22.29 / 31.30 |
+| Rainy ride | 29.63 / 40.08 | 22.94 / 32.47 |
+| Clearing | 19.96 / 27.93 | 18.14 / 26.42 |
+
+Stationary rain recovered 6.97 ms of the earlier 10.41 ms ablation gap and remains
+5.6 ms above the 60 FPS budget. Its median ranged from 29.18–30.09 ms for immediate
+strokes and 22.15–22.54 ms for instancing. Submissions averaged 72 draws versus 71,
+7,495 instance bytes per frame and 576 allocated instance slots across both batches.
+One forced fallback run measured 31.67 ms median in rain. A desktop readback compared
+the two paths through an occluder in both camera modes across growth and reuse.
+The next milestone is fog shading alone, followed by a separate distance-culling comparison.

@@ -759,8 +759,53 @@ local function verifyIndexedMesh()
   data:release()
 end
 
+local function verifyLineBatch()
+  local world = scene.world()
+  world:addBox({ center = { x = 0, y = 0, z = 2 }, size = { x = 0.45, y = 2, z = 0.5 },
+    color = { 0, 1, 0 } })
+  local style = { width = 0.12, color = { 1, 0, 0 } }
+  local batch = scene.lineBatch(style)
+  local target = g.newCanvas(80, 80)
+  local a, b = { x = -1.4, y = -0.2, z = 3 }, { x = 1.4, y = 0.2, z = 3 }
+  local function render(camera, count, batched)
+    g.setCanvas(target)
+    g.clear(0, 0, 0, 1)
+    world:draw(camera, "solid", function(frame)
+      if batched then
+        frame:lineBatch(batch)
+      else
+        for i = 1, count do frame:line3D(a, b, style) end
+      end
+    end)
+    g.setCanvas()
+    local pixels = target:newImageData()
+    local bytes = pixels:getString()
+    pixels:release()
+    return bytes
+  end
+  for _, count in ipairs({ 0, 1, 17, 2, 0 }) do
+    batch:clear()
+    for i = 1, count do batch:add(a, b) end
+    for _, options in ipairs({
+      { projection = "perspective", fovY = math.pi / 2 },
+      { projection = "orthographic", span = 4 },
+    }) do
+      local camera = scene.camera(options)
+      camera:setViewport(0, 0, 80, 80)
+      assert(render(camera, count, false) == render(camera, count, true),
+        "batched strokes must match the immediate path through occlusion")
+    end
+  end
+  batch:release()
+  batch:release()
+  assert(not pcall(batch.add, batch, a, b))
+  world:release()
+  target:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
+    verifyLineBatch()
     verifyIndexedMesh()
     verifyDirectional()
     verifyEffects()
