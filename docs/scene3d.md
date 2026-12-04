@@ -391,7 +391,7 @@ including near-plane intersections and asymmetric projection offsets.
 
 ## Indexed textured triangles
 
-Create an indexed mesh once during loading. Each vertex supplies a position relative to the artist's pivot, a normal, and texture coordinates. Indexing starts at one. The current pass samples the base-color texture without lighting and uses the same alpha cutout and depth buffer as sprites.
+Create an indexed mesh once during loading. Each vertex supplies a position relative to the artist's pivot, a normal, and texture coordinates. Indexing starts at one. The base-color texture can be a LÖVE Image or Canvas. A mesh samples the current canvas contents on each draw. Finish drawing into the canvas before submitting the mesh, and release the texture after its last use. Windmill Lane uses a canvas to cache painted terrain with a lightmap. The current pass samples the base-color texture without lighting and uses the same alpha cutout and depth buffer as sprites.
 
 ```lua
 local normal = { x = 0, y = 0, z = -1 }

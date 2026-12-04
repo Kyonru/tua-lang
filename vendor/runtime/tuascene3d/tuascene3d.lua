@@ -2257,14 +2257,14 @@ local meshFormat = {
 local unitScale = point(1, 1, 1)
 local identityBasis = { x = point(1, 0, 0), y = point(0, 1, 0), z = point(0, 0, 1) }
 
----@param image Image base-color texture
+---@param image Image|Canvas base-color texture
 ---@param vertices SceneMeshVertex[]
 ---@param indices number[] one-based triangle indices
 ---@return SceneMeshAsset
 ---@param opaque? boolean ignore texture alpha for an opaque material
 ---@param dynamic? boolean allow repeated pose uploads for a skinned mesh
 local function indexedMesh(image, vertices, indices, opaque, dynamic)
-  assert(image and image:typeOf("Image"), "indexedMesh expects a LÖVE image")
+  assert(image and (image:typeOf("Image") or image:typeOf("Canvas")), "indexedMesh expects an Image or Canvas")
   assert(type(vertices) == "table" and #vertices >= 3, "indexedMesh needs at least three vertices")
   assert(
     type(indices) == "table" and #indices >= 3 and #indices % 3 == 0,

@@ -721,7 +721,7 @@ local function verifyDirectional()
   world:release()
 end
 
-local function verifyIndexedMesh()
+local function verifyIndexedMesh(useCanvas)
   local data = love.image.newImageData(2, 1)
   data:setPixel(0, 0, 1, 0, 0, 1)
   data:setPixel(1, 0, 0, 1, 0, 1)
@@ -734,12 +734,27 @@ local function verifyIndexedMesh()
   local function vertex(x, y, u, v)
     return { position = { x = x, y = y, z = 0 }, normal = normal, u = u, v = v }
   end
-  local asset = scene.indexedMesh(image, {
+  local texture = image
+  if useCanvas then
+    texture = g.newCanvas(2, 1, { dpiscale = 1 })
+    texture:setFilter("nearest", "nearest")
+  end
+  local asset = scene.indexedMesh(texture, {
     vertex(-1, -1, 0, 1),
     vertex(1, -1, 1, 1),
     vertex(1, 1, 1, 0),
     vertex(-1, 1, 0, 0),
   }, { 1, 2, 3, 1, 3, 4 })
+  if useCanvas then
+    -- Write after mesh creation. The next draw must sample the live canvas.
+    g.push("all")
+    g.setCanvas(texture)
+    g.origin()
+    g.setShader()
+    g.setColor(1, 1, 1, 1)
+    g.draw(image)
+    g.pop()
+  end
   local world = scene.world()
   local out = g.newCanvas(80, 80)
   local pose = { position = { x = 0, y = 0, z = 2 } }
@@ -776,6 +791,7 @@ local function verifyIndexedMesh()
   world:release()
   out:release()
   behind:release()
+  if useCanvas then texture:release() end
   image:release()
   data:release()
 end
@@ -984,7 +1000,8 @@ function love.load()
     verifyDirectCanvas()
     verifyGradientFog()
     verifyLineBatch()
-    verifyIndexedMesh()
+    verifyIndexedMesh(false)
+    verifyIndexedMesh(true)
     verifyDirectional()
     verifyEffects()
     verifyLiveGeometry()
