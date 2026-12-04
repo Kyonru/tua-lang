@@ -130,7 +130,7 @@ Windmill Lane commit `835ea8d` builds 16-unit horizontal chunks at load time.
 Each chunk sphere encloses every member sphere, including long wires and moving
 tree crowns. The upper-level test can reject the members together. The surviving
 trees still use individual LOD. The helper is local to the demo while its API is
-being exercised. The next unimplemented strategy is the distant grove impostor.
+being exercised. The distant grove prototype and decision are recorded below.
 
 RG35XX Plus, 32-unit range, fog and wind enabled, 150 timed frames after 90
 warmup frames per phase, two runs per build and route. Each cell shows flat → chunked.
@@ -148,3 +148,24 @@ member tests in the grove did not translate to a consistent frame-time gain at
 this population. Keep the existing 16-unit size provisional. Ten fixed views across
 the lane and grove matched the original scene pixel for pixel. An emitted-Lua bounds
 regression sweeps perspective and orthographic cameras across cells and range limits.
+
+### Step 2 results
+
+Keep the distant grove prototype opt-in in Windmill Lane (`785b394`).
+Eleven groups of at least three trees have eight baked headings each, about 1.23 MiB
+of RGBA pixel storage before driver overhead. Disabled mode skips baking. A group
+crossing the range limit retains its individual trees. A 44/56 projected-pixel
+hysteresis band separates entry and exit. The group's wind bend moves its canopy.
+
+The 32-unit default replay selected zero grove sprites in all four phases. On the
+unlimited rainy ride, the prototype submitted 2.67 grove sprites representing
+10.69 member trees per frame on average. Two physical RG35 trials per condition
+averaged 78.0 → 74.1 draws, 22.89 → 22.77 ms median and 31.98 → 31.05 ms p90.
+The default-range comparison was one trial each and gives no basis for a speedup.
+
+A fog-off forward/reverse sweep and turn showed shifted crown positions in the
+distant silhouette. Frames inside the detailed range matched exactly in the sampled
+comparison. The fixed horizontal views approximate parallax and the group shares
+one wind displacement. The small timing change at unlimited range does not justify
+the visual and memory costs as a default, or a new public Tua API. The next trial
+is step 3: compare sky shading cost at different camera pitches.
