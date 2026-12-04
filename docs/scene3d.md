@@ -520,3 +520,14 @@ bounds to include the displaced tips. Feet stay fixed.
 For an individual billboard, set `tipOffset = { x = dx, y = dy, z = dz }` in its
 style to move its top edge in world units. Windmill Lane uses this to keep tree
 impostors and close-up crowns moving in the direction of the same gust.
+
+### Draw into a scene canvas
+
+If the camera covers a complete LÖVE canvas, pass it as the fourth argument to
+`world:draw(camera, "solid", submit, target)`. For example, bind
+`love.graphics.setCanvas({ target, depth = true })`, draw a sky background,
+then submit the scene to that same target. Scene3D preserves the color pixels,
+clears depth for the new world draw, and restores the caller's graphics state.
+The viewport must start at (0, 0) and match the canvas's logical dimensions.
+Use the regular three-argument call when compositing a smaller viewport or
+positioning the scene within an atlas.

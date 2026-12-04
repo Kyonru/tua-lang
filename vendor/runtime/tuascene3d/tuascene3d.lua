@@ -345,7 +345,7 @@
 ---@field addPlane fun(self: SceneWorld, spec: ScenePlanePlacement): ScenePrimitiveInstance
 ---@field addRamp fun(self: SceneWorld, spec: SceneSolidPlacement): ScenePrimitiveInstance
 ---@field raycast fun(self: SceneWorld, ray: SceneRay, maxDistance: SceneRayDistance, filter?: SceneQueryFilter): SceneHit?
----@field draw fun(self: SceneWorld, camera: SceneCamera, mode?: "wireframe"|"solid", submit?: fun(frame: SceneFrame))
+---@field draw fun(self: SceneWorld, camera: SceneCamera, mode?: "wireframe"|"solid", submit?: fun(frame: SceneFrame), target?: Canvas)
 
 local painter = require("tuascene3d_paint")
 
@@ -2683,7 +2683,7 @@ local function drawSprites(world, items, shader)
   end
 end
 
-local function renderSolid(world, camera, target, items, paint)
+local function renderSolid(world, camera, target, items, paint, preserveColor)
   local g = love.graphics
   g.setCanvas({ target, depth = true })
   g.origin()
@@ -2694,7 +2694,11 @@ local function renderSolid(world, camera, target, items, paint)
   g.setMeshCullMode("none")
   g.setBlendMode("replace")
   g.setColor(1, 1, 1, 1)
-  g.clear(0, 0, 0, 0, 0, 1)
+  if preserveColor then
+    g.clear(false, false, 1)
+  else
+    g.clear(0, 0, 0, 0, 0, 1)
+  end
   g.setDepthMode("less", true)
   local fog = camera.fog
   local shader
@@ -2813,7 +2817,7 @@ local function renderSolid(world, camera, target, items, paint)
   end
 end
 
-local function drawSolid(world, camera, submit)
+local function drawSolid(world, camera, submit, destination)
   local items, paint
   if submit then
     items, paint = {}, {}
@@ -2829,6 +2833,10 @@ local function drawSolid(world, camera, submit)
   end
   local g = love.graphics
   local w, h = math.ceil(camera.width), math.ceil(camera.height)
+  if destination then
+    renderSolid(world, camera, destination, items, paint, true)
+    return
+  end
   local target = world.target
   if not target or target:getWidth() ~= w or target:getHeight() ~= h then
     local replacement = g.newCanvas(w, h, { dpiscale = 1 })
@@ -2853,17 +2861,22 @@ local function drawSolid(world, camera, submit)
   g.draw(target, camera.x, camera.y, 0, camera.width / w, camera.height / h)
 end
 
-function World:draw(camera, mode, submit)
+function World:draw(camera, mode, submit, destination)
   assert(self.solids, "Scene3D world was released")
   assert(mode == nil or mode == "wireframe" or mode == "solid", "expected wireframe or solid")
   assert(
     submit == nil or (mode == "solid" and type(submit) == "function"),
     "sprite submission requires solid mode"
   )
+  if destination ~= nil then
+    assert(mode == "solid" and destination:typeOf("Canvas"), "direct scene drawing requires a Canvas")
+    assert(camera.x == 0 and camera.y == 0 and camera.width == destination:getWidth()
+      and camera.height == destination:getHeight(), "direct scene viewport must cover the canvas")
+  end
   assert(not self.drawing, "cannot nest draws of the same world")
   love.graphics.push("all")
   self.drawing = true
-  local ok, message = pcall(mode == "solid" and drawSolid or drawBoxes, self, camera, submit)
+  local ok, message = pcall(mode == "solid" and drawSolid or drawBoxes, self, camera, submit, destination)
   self.drawing = false
   love.graphics.pop()
   if not ok then

@@ -92,3 +92,25 @@ draws per frame. Mean trial medians were 23.58 / 21.45 / 18.82 ms and mean p90s 
 The dry median showed no benefit at 20 units versus unlimited (16.67 / 16.24 ms).
 Regression readbacks verify that a patch crossing the cutoff is submitted and that a
 patch entirely beyond it issues no draw.
+
+## Follow-on rendering experiments
+
+Windmill Lane now reuses rain endpoints and groups the 90 puddles along the ruts
+into 12-unit sections. The full-canvas draw path keeps sky and world color in one
+target, preserves the depth-tested cutouts and alpha-blended puddles, and skips the
+intermediate scene composite. Five fixed desktop views (day, Panini, dusk, night,
+rainy ride) matched the original scene pixels. Handheld timing for these changes
+is still open.
+
+| Experiment | Suitable scene and decision |
+| --- | --- |
+| Spatial chunks and hierarchical LOD | Extend the existing vegetation patch bounds to groups of trees, fence and wire segments. Reject a whole group before traversing its children. Try a single distant grove impostor with a wind-expanded bound. Compare CPU submission time and total draws across the open lane and a crowded grove. |
+| Pixel cost and overdraw | The sky shades every scene pixel before terrain covers much of it. Compare a lower-resolution sky against rendering the sky only in uncovered pixels after opaque depth is available and before translucent paint. Record windy cloud motion, cutout edges and frame times with the camera level and pointed up. |
+| Occlusion in dense levels | Build a small block of opaque buildings with one route behind a wall and another looking across an open plaza. Test coarse group bounds behind simple opaque wall proxies. Cull only when the entire bound is hidden. Record test cost, rejected groups, avoided draws and p90 frame time on both routes. Keep moving objects, window openings and a camera crossing a doorway in the correctness fixture. |
+| Rooms and portals | For an authored indoor level, traverse adjacent rooms through visible door and window openings before testing individual props. Compare against ordinary frustum and range culling with several rooms visible and with the camera in a doorway. |
+
+Godot rasterizes simplified occluders on the CPU and tests object bounds against
+them. An open field with thin rails and alpha-cutout foliage has few dependable
+occluders. A wall-heavy fixture is a better first test for Tua. GPU visibility
+queries also have issue and synchronization costs. Avoid waiting for an individual
+prop's result before submitting the next draw. [Godot occlusion culling](https://docs.godotengine.org/en/stable/tutorials/3d/occlusion_culling.html) · [GPU Gems 2, hardware occlusion queries](https://developer.nvidia.com/gpugems/gpugems2/part-i-geometric-complexity/chapter-6-hardware-occlusion-queries-made-useful)

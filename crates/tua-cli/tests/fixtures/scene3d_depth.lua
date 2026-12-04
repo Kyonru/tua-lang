@@ -896,8 +896,33 @@ local function verifyGradientFog()
   world:release()
 end
 
+local function verifyDirectCanvas()
+  local world = scene.world()
+  world:addBox(near)
+  local camera = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
+  camera:setViewport(0, 0, 64, 64)
+  local target = g.newCanvas(64, 64)
+  local function draw(direct)
+    g.setCanvas(target)
+    g.clear(0, 0, 1, 1)
+    world:draw(camera, "solid", nil, direct and target or nil)
+    assert(g.getCanvas() == target)
+    g.setCanvas()
+    local pixels = target:newImageData()
+    local result = pixels:getString()
+    pixels:release()
+    return result
+  end
+  assert(draw(false) == draw(true), "direct canvas should preserve the background and depth")
+  camera:setViewport(1, 0, 63, 64)
+  assert(not pcall(world.draw, world, camera, "solid", nil, target))
+  world:release()
+  target:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
+    verifyDirectCanvas()
     verifyGradientFog()
     verifyLineBatch()
     verifyIndexedMesh()
