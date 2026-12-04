@@ -851,15 +851,16 @@ local function verifyGradientFog()
   local world = scene.world()
   local target = g.newCanvas(64, 64)
   local batch = scene.lineBatch({ width = 1, color = { 1, 0, 0 } })
-  local function sample(view, depth, expected)
+  local function sample(view, depth, expected, height)
+    height = height or 0
     batch:clear()
-    batch:add({ x = -1, y = 0, z = depth }, { x = 1, y = 0, z = depth })
+    batch:add({ x = -1, y = height, z = depth }, { x = 1, y = height, z = depth })
     g.setCanvas(target)
     g.clear(0, 0, 0, 0)
     world:draw(view, "solid", function(frame) frame:lineBatch(batch) end)
     g.setCanvas()
     local pixels = target:newImageData()
-    local center = view:project({ x = 0, y = 0, z = depth })
+    local center = view:project({ x = 0, y = height, z = depth })
     local r, green, b, alpha = pixels:getPixel(math.floor(center.x), math.floor(center.y))
     if expected == "partial" then
       local count = 0
@@ -935,6 +936,20 @@ local function verifyGradientFog()
     sample(view, 4, { 0.5, 0, 0.5 })
     sample(view, 9, nil)
   end
+  local blue = { 0, 0, 1, 1 }
+  profile.near, profile.middle, profile.far = blue, blue, blue
+  profile.visibilityRange = nil
+  profile.density = math.log(2) / 4
+  profile.heightFalloff = 0.1
+  view:setFog(profile)
+  view:lookAt({ x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 1 })
+  for _, depth in ipairs({ 1, 2, 4, 6, 8 }) do
+    local contrast = math.exp(-profile.density * depth)
+    sample(view, depth, { contrast, 0, 1 - contrast })
+  end
+  view:lookAt({ x = 0, y = 10, z = 0 }, { x = 0, y = 10, z = 1 })
+  local contrast = math.exp(-profile.density * 4 * math.exp(-1))
+  sample(view, 4, { contrast, 0, 1 - contrast }, 10)
   batch:release()
   target:release()
   world:release()

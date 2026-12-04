@@ -498,6 +498,11 @@ distance from the eye. Turning in place keeps a world point at the same palette
 color. Optional `visibilityRange` fades scene coverage with a 4×4 screen-door
 pattern over the outer quarter of the specified 3D eye distance, exposing the
 background before a matching submission cutoff. Omit it to retain all geometry.
+For haze that accumulates from the eye, set `density` to extinction per world
+unit and use alpha 1 at each color stop. With uniform density, scene contrast
+falls as `exp(-density * distance)`. The stops then control hue. Optional
+`heightFalloff` decreases density exponentially above world Y zero. The
+renderer integrates density along the sightline, including rays crossing Y zero.
 The camera snapshots all values. Call `setFog` again to change a profile and
 `camera:setFog()` to turn it off.
 

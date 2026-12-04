@@ -85,6 +85,8 @@
 
 ---@class SceneFogProfile
 ---@field distanceMode? "forward"|"ground" palette distance along the view or across the XZ plane
+---@field density? number optical extinction per world unit at ground level
+---@field heightFalloff? number exponential density decay per unit above world Y zero
 ---@field visibilityRange? number fade scene coverage over the last quarter of this eye distance
 ---@field startDepth number distance in world units
 ---@field endDepth number distance in world units
@@ -452,7 +454,11 @@ function Camera:setFog(profile)
   assert(mode == "forward" or mode == "ground", "invalid fog distance mode")
   local visibility = profile.visibilityRange
   assert(visibility == nil or finite(visibility) and visibility > 0, "invalid fog visibility range")
+  local density, falloff = profile.density, profile.heightFalloff or 0
+  assert(density == nil or finite(density) and density >= 0, "invalid fog density")
+  assert(finite(falloff) and falloff >= 0, "invalid fog height falloff")
   self.fog = {
+    extinction = { density or -1, falloff },
     ground = mode == "ground",
     inverseVisibility = visibility and 1 / visibility or 0,
     range = { first, 1 / (middle - first), middle, 1 / (last - middle) },
@@ -1717,7 +1723,8 @@ varying vec2 spriteLocalUV;
 varying highp vec3 fogOffset;
 varying highp float fogDepth;
 #endif
-extern vec3 eye, rightAxis, upAxis, forwardAxis, uprightRight;
+extern highp vec3 eye;
+extern vec3 rightAxis, upAxis, forwardAxis, uprightRight;
 extern vec2 targetCenter, pixelScale;
 extern float perspective, nearPlane, orthoFar;
 extern bool stackEnabled, paintEnabled, meshEnabled, batchEnabled, lineBatchEnabled;
@@ -1904,6 +1911,20 @@ extern vec4 fogRange;
 extern vec4 fogNear, fogMiddle, fogFar;
 extern bool groundFog;
 extern highp float inverseVisibility;
+extern highp vec2 extinction;
+extern highp vec3 eye;
+highp float fogColumn() {
+  highp float k = extinction.y;
+  highp float y0 = eye.y, y1 = y0 + fogOffset.y;
+  highp float lo = min(y0, y1), hi = max(y0, y1);
+  if (k == 0. || hi <= 0.) return 1.;
+  // Density stays constant below zero and decays exponentially above it.
+  highp float above = hi - max(0., lo);
+  highp float a = k * above;
+  highp float mean = exp(-k * max(0., lo));
+  mean *= a < .001 ? 1. - .5*a : (1. - exp(-a)) / a;
+  return lo >= 0. ? mean : (above * mean - lo) / (hi - lo);
+}
 vec3 shadeFog(vec3 rgb, vec2 screen) {
   if (inverseVisibility > 0.) {
     highp float range = length(fogOffset) * inverseVisibility;
@@ -1920,6 +1941,10 @@ vec3 shadeFog(vec3 rgb, vec2 screen) {
   vec2 t = clamp((vec2(distanceToEye) - fogRange.xz) * fogRange.yw, 0.0, 1.0);
   if (groundFog) t = t*t*(3. - 2.*t);
   vec4 stop = mix(mix(fogNear, fogMiddle, t.x), fogFar, t.y);
+  if (extinction.x >= 0.) {
+    highp float opticalDepth = extinction.x * length(fogOffset) * fogColumn();
+    stop.a *= 1. - exp(-opticalDepth);
+  }
   return mix(rgb, stop.rgb, stop.a);
 }
 #else
@@ -2745,6 +2770,7 @@ local function renderSolid(world, camera, target, items, paint, preserveColor, b
     shader = world.fogShader
     shader:send("groundFog", fog.ground)
     shader:send("inverseVisibility", fog.inverseVisibility)
+    shader:send("extinction", fog.extinction)
     shader:send("fogRange", fog.range)
     shader:sendColor("fogNear", fog.near)
     shader:sendColor("fogMiddle", fog.middle)
