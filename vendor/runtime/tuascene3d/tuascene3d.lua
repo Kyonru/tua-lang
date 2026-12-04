@@ -84,8 +84,10 @@
 ---@field visible boolean inside viewport and clipping range
 
 ---@class SceneFogProfile
----@field startDepth number forward distance in world units
----@field endDepth number forward distance in world units
+---@field distanceMode? "forward"|"ground" palette distance along the view or across the XZ plane
+---@field visibilityRange? number fade scene coverage over the last quarter of this eye distance
+---@field startDepth number distance in world units
+---@field endDepth number distance in world units
 ---@field middleDepth? number defaults to halfway between startDepth and endDepth
 ---@field intensity? number multiplier for stop opacity in [0,1], defaults to one
 ---@field near number[] RGBA at startDepth
@@ -446,7 +448,13 @@ function Camera:setFog(profile)
   local intensity = profile.intensity
   if intensity == nil then intensity = 1 end
   assert(finite(intensity) and intensity >= 0 and intensity <= 1, "fog intensity must be in [0,1]")
+  local mode = profile.distanceMode or "forward"
+  assert(mode == "forward" or mode == "ground", "invalid fog distance mode")
+  local visibility = profile.visibilityRange
+  assert(visibility == nil or finite(visibility) and visibility > 0, "invalid fog visibility range")
   self.fog = {
+    ground = mode == "ground",
+    inverseVisibility = visibility and 1 / visibility or 0,
     range = { first, 1 / (middle - first), middle, 1 / (last - middle) },
     near = fogStop(profile.near, intensity),
     middle = fogStop(profile.middle, intensity),
@@ -1706,6 +1714,7 @@ varying vec4 edgeDistances;
 varying vec2 style;
 varying vec2 spriteLocalUV;
 #ifdef SCENE_FOG
+varying highp vec3 fogOffset;
 varying highp float fogDepth;
 #endif
 extern vec3 eye, rightAxis, upAxis, forwardAxis, uprightRight;
@@ -1767,6 +1776,7 @@ vec4 position(mat4 transformProjection, vec4 vertex) {
   float z = dot(delta, forwardAxis);
 #ifdef SCENE_FOG
   fogDepth = z;
+  fogOffset = delta;
 #endif
   float w = mix(1.0, z, perspective);
   vec2 plane = vec2(dot(delta, rightAxis), -dot(delta, upAxis));
@@ -1882,6 +1892,7 @@ varying vec4 edgeDistances;
 varying vec2 style;
 varying vec2 spriteLocalUV;
 #ifdef SCENE_FOG
+varying highp vec3 fogOffset;
 varying highp float fogDepth;
 #endif
 extern bool solidGeometry, paintEnabled, meshEnabled, meshOpaque;
@@ -1891,13 +1902,28 @@ extern vec4 outlineUV; // local offset per axis, then atlas UV span per local un
 #ifdef SCENE_FOG
 extern vec4 fogRange;
 extern vec4 fogNear, fogMiddle, fogFar;
-vec3 shadeFog(vec3 rgb) {
-  vec2 t = clamp((vec2(fogDepth) - fogRange.xz) * fogRange.yw, 0.0, 1.0);
+extern bool groundFog;
+extern highp float inverseVisibility;
+vec3 shadeFog(vec3 rgb, vec2 screen) {
+  if (inverseVisibility > 0.) {
+    highp float range = length(fogOffset) * inverseVisibility;
+    if (range >= 1.) discard;
+    if (range > .75) {
+      vec2 cell = mod(floor(screen), 4.);
+      vec2 lo = mod(cell, 2.), hi = floor(cell * .5);
+      float low = 2.*lo.x + 3.*lo.y - 4.*lo.x*lo.y;
+      float high = 2.*hi.x + 3.*hi.y - 4.*hi.x*hi.y;
+      if (smoothstep(.75, 1., range) > (4.*low + high + .5) / 16.) discard;
+    }
+  }
+  highp float distanceToEye = groundFog ? length(fogOffset.xz) : fogDepth;
+  vec2 t = clamp((vec2(distanceToEye) - fogRange.xz) * fogRange.yw, 0.0, 1.0);
+  if (groundFog) t = t*t*(3. - 2.*t);
   vec4 stop = mix(mix(fogNear, fogMiddle, t.x), fogFar, t.y);
   return mix(rgb, stop.rgb, stop.a);
 }
 #else
-#define shadeFog(rgb) (rgb)
+#define shadeFog(rgb, screen) (rgb)
 #endif
 float neighborAlpha(Image texture, vec2 uv, vec2 delta) {
   vec2 p = spriteLocalUV + delta;
@@ -1906,7 +1932,7 @@ float neighborAlpha(Image texture, vec2 uv, vec2 delta) {
 }
 vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
   vec4 sampleColor = Texel(texture, uv) * color;
-  if (paintEnabled) return vec4(shadeFog(sampleColor.rgb), sampleColor.a * paintAlpha);
+  if (paintEnabled) return vec4(shadeFog(sampleColor.rgb, screen), sampleColor.a * paintAlpha);
   if (sampleColor.a < 0.5 && !(meshEnabled && meshOpaque)) discard;
   vec3 rgb = sampleColor.rgb;
   vec2 material = solidGeometry ? style : spriteStyle;
@@ -1926,7 +1952,7 @@ vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
       if (a < 0.5) rgb = vec3(0.0);
     }
   }
-  return vec4(shadeFog(rgb), 1.0);
+  return vec4(shadeFog(rgb, screen), 1.0);
 }
 ]]
 
@@ -2717,6 +2743,8 @@ local function renderSolid(world, camera, target, items, paint, preserveColor, b
     local define = "#define SCENE_FOG\n"
     world.fogShader = world.fogShader or g.newShader(define .. cutoutShader, define .. vertexShader)
     shader = world.fogShader
+    shader:send("groundFog", fog.ground)
+    shader:send("inverseVisibility", fog.inverseVisibility)
     shader:send("fogRange", fog.range)
     shader:sendColor("fogNear", fog.near)
     shader:sendColor("fogMiddle", fog.middle)

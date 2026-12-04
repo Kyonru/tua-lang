@@ -475,7 +475,7 @@ when the scene closes.
 
 ## Color the scene by distance
 
-Set an optional RGBA fog profile on each camera. Depth is measured along the viewing
+Set an optional RGBA fog profile on each camera. By default depth is measured along the viewing
 direction in world units, using the same convention as `camera:project(point).depth`.
 
 ```lua
@@ -493,6 +493,11 @@ The renderer interpolates both color and strength between stops. Alpha zero keep
 original surface color. A small middle depth brings the middle hue into nearby scenery.
 Beyond the final depth the last color and strength hold. The optional `intensity` in
 [0,1] scales all three strengths. Without a middle depth the middle stop is halfway.
+Set `distanceMode = "ground"` for smooth transitions based on horizontal XZ
+distance from the eye. Turning in place keeps a world point at the same palette
+color. Optional `visibilityRange` fades scene coverage with a 4×4 screen-door
+pattern over the outer quarter of the specified 3D eye distance, exposing the
+background before a matching submission cutoff. Omit it to retain all geometry.
 The camera snapshots all values. Call `setFog` again to change a profile and
 `camera:setFog()` to turn it off.
 

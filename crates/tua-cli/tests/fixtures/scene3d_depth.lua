@@ -859,7 +859,24 @@ local function verifyGradientFog()
     world:draw(view, "solid", function(frame) frame:lineBatch(batch) end)
     g.setCanvas()
     local pixels = target:newImageData()
-    local r, green, b, alpha = pixels:getPixel(32, 32)
+    local center = view:project({ x = 0, y = 0, z = depth })
+    local r, green, b, alpha = pixels:getPixel(math.floor(center.x), math.floor(center.y))
+    if expected == "partial" then
+      local count = 0
+      for y = 30, 33 do
+        for x = 30, 33 do
+          if select(4, pixels:getPixel(x, y)) > 0 then count = count + 1 end
+        end
+      end
+      assert(count > 0 and count < 16, "the fade must expose some background before the cutoff")
+      pixels:release()
+      return
+    end
+    if not expected then
+      assert(alpha == 0, "geometry past the visibility range should reveal the background")
+      pixels:release()
+      return
+    end
     for i, channel in ipairs({ r, green, b }) do
       assert(math.abs(channel - expected[i]) < 0.015, "incorrect depth palette color")
     end
@@ -906,6 +923,17 @@ local function verifyGradientFog()
     assert(not pcall(view.setFog, view, { startDepth = 1, middleDepth = 1, endDepth = 4 }))
     view:setFog()
     sample(view, 8, { 1, 0, 0 })
+  end
+  local view = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
+  view:setViewport(0, 0, 64, 64)
+  profile.distanceMode = "ground"
+  profile.visibilityRange = 8
+  view:setFog(profile)
+  sample(view, 7, "partial")
+  for _, x in ipairs({ 0, 0.65, -0.65 }) do
+    view:lookAt({ x = 0, y = 0, z = 0 }, { x = x, y = 0, z = 1 })
+    sample(view, 4, { 0.5, 0, 0.5 })
+    sample(view, 9, nil)
   end
   batch:release()
   target:release()
