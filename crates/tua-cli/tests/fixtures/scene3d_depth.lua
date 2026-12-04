@@ -920,8 +920,67 @@ local function verifyDirectCanvas()
   target:release()
 end
 
+local function verifyBackground()
+  local world = scene.world()
+  local camera = scene.camera({ projection = "orthographic", span = 4 })
+  camera:setViewport(0, 0, 64, 64)
+  local target = g.newCanvas(64, 64)
+  local shader = g.newShader([[
+    vec4 position(mat4 transform_projection, vec4 v) {
+      vec4 clip = transform_projection * v;
+      clip.z = clip.w;
+      return clip;
+    }
+  ]])
+  local function sky()
+    g.setShader(shader)
+    g.setColor(0, 0, 1)
+    g.rectangle("fill", 0, 0, 64, 64)
+  end
+  local function background(frame)
+    frame:background(sky)
+  end
+  for _, direct in ipairs({ false, true }) do
+    local destination = direct and target or nil
+    g.setCanvas(target)
+    g.clear(0, 0, 0, 1)
+    world:draw(camera, "solid", background, destination)
+    g.setCanvas()
+    local pixels = target:newImageData()
+    assert(select(3, pixels:getPixel(0, 0)) == 1, "empty scene background")
+    pixels:release()
+  end
+  world:addBox(near)
+  for _, direct in ipairs({ false, true }) do
+    local destination = direct and target or nil
+    g.setCanvas(target)
+    local ok = pcall(world.draw, world, camera, "solid", function(frame)
+      frame:background(function() error("sky failed") end)
+    end, destination)
+    assert(not ok and g.getCanvas() == target)
+    world:draw(camera, "solid", function(frame)
+      frame:background(sky)
+      frame:billboardAt({ x = 1, y = 0, z = 3 }, { opacity = 0.5 }, function(brush)
+        brush:setColor(0, 1, 0)
+        brush:rectangle("fill", -0.5, -0.5, 1, 1)
+      end)
+    end, destination)
+    g.setCanvas()
+    local pixels = target:newImageData()
+    local r, green, b = pixels:getPixel(32, 32)
+    assert(r > 0.4 and b == 0, "opaque box occludes sky")
+    r, green, b = pixels:getPixel(48, 32)
+    assert(green > 0.48 and b > 0.48, "paint composites over sky")
+    pixels:release()
+  end
+  shader:release()
+  target:release()
+  world:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
+    verifyBackground()
     verifyDirectCanvas()
     verifyGradientFog()
     verifyLineBatch()

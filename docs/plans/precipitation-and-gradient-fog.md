@@ -169,3 +169,26 @@ comparison. The fixed horizontal views approximate parallax and the group shares
 one wind displacement. The small timing change at unlimited range does not justify
 the visual and memory costs as a default, or a new public Tua API. The next trial
 is step 3: compare sky shading cost at different camera pitches.
+
+### Step 3 results
+
+Windmill Lane now uses the full-resolution sky in the solid pass after opaque and
+cutout geometry (game commit `2626d2d`). On the physical RG35XX Plus, the comparison
+used the same rainy simulation, 32-unit range and 480×270 scene in all six runs.
+The order was full, half, depth, depth, half, full. Each view warmed up for 90
+frames and measured 150. Each cell below gives the mean of two run medians and
+the mean of their p90 values in milliseconds, including presentation and upscale.
+
+| Rainy view | Full sky first | Half sky first | Full sky through depth |
+| --- | ---: | ---: | ---: |
+| Level | 21.17 / 29.53 | 20.15 / 28.76 | 19.38 / 27.87 |
+| Down | 16.69 / 20.79 | 16.67 / 19.62 | 16.66 / 18.92 |
+| Up | 16.83 / 24.07 | 17.04 / 24.92 | 16.70 / 23.15 |
+| Bicycle | 21.30 / 29.27 | 20.38 / 29.23 | 19.61 / 28.53 |
+
+The depth path kept draw counts equal to the original. Ten deterministic desktop
+scene captures matched the original exactly, including moving clouds behind trees,
+horizon, night, Panini, and the rainy bicycle. The half-resolution experiment added
+one draw and visibly changed the sky. The biggest median gains came in the level
+and bicycle views. Looking down stayed near the 16.7 ms display interval. The next
+experiment is conservative group occlusion on paired wall and open-plaza routes.

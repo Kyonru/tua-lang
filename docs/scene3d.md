@@ -531,3 +531,31 @@ clears depth for the new world draw, and restores the caller's graphics state.
 The viewport must start at (0, 0) and match the canvas's logical dimensions.
 Use the regular three-argument call when compositing a smaller viewport or
 positioning the scene within an atlas.
+
+### Draw a sky through gaps in opaque geometry
+
+Register one background callback inside the solid scene submission. Tua runs it
+after opaque geometry and cutout sprites have written depth, then draws translucent
+paint. The callback uses scene-local canvas coordinates on both the direct canvas
+and composited viewport paths. It starts with white color, replace blending and a
+read-only equality test against the depth buffer.
+
+```lua
+world:draw(camera, "solid", function(frame)
+  frame:background(function()
+    love.graphics.setShader(skyShader)
+    love.graphics.draw(skyImage, 0, 0, 0, width / skyImage:getWidth(), height / skyImage:getHeight())
+  end)
+end)
+```
+
+The vertex stage of `skyShader` must place the sky at cleared depth. Keep the
+ordinary screen-space transform for X and Y, then set clip-space Z equal to W.
+
+```glsl
+vec4 position(mat4 transform_projection, vec4 vertex_position) {
+    vec4 clip = transform_projection * vertex_position;
+    clip.z = clip.w;
+    return clip;
+}
+```

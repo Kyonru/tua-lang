@@ -235,6 +235,7 @@
 ---@field release fun(self: SceneLineBatch)
 
 ---@class SceneFrame
+---@field background fun(self: SceneFrame, draw: fun()) draw far-plane geometry in uncovered pixels before translucent paint
 ---@field lineBatch fun(self: SceneFrame, batch: SceneLineBatch)
 ---@field billboardBatch fun(self: SceneFrame, batch: SceneBillboardBatch, maxDepth?: number, sway?: SceneBillboardSway)
 ---@field line3D fun(self: SceneFrame, from: ScenePoint, to: ScenePoint, style: SceneLineStyle)
@@ -1932,6 +1933,12 @@ vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
 local Frame = {}
 Frame.__index = Frame
 
+function Frame:background(draw)
+  assert(self.items, "background belongs to the current draw callback")
+  assert(type(draw) == "function" and not self.sky, "expected one background callback per view")
+  self.sky = draw
+end
+
 function Frame:billboardAt(position, style, art)
   assert(self.items, "billboardAt belongs to the current draw callback")
   local p = checkPoint(position)
@@ -2683,7 +2690,7 @@ local function drawSprites(world, items, shader)
   end
 end
 
-local function renderSolid(world, camera, target, items, paint, preserveColor)
+local function renderSolid(world, camera, target, items, paint, preserveColor, background)
   local g = love.graphics
   g.setCanvas({ target, depth = true })
   g.origin()
@@ -2775,6 +2782,15 @@ local function renderSolid(world, camera, target, items, paint, preserveColor)
   end
   shader:send("solidGeometry", false)
   drawSprites(world, items, shader)
+  if background then
+    g.push("all")
+    g.setShader()
+    g.setColor(1, 1, 1, 1)
+    g.setDepthMode("equal", false)
+    local ok, message = pcall(background)
+    g.pop()
+    if not ok then error(message, 0) end
+  end
   if paint and #paint > 0 then
     table.sort(paint, function(a, b)
       if a.depth == b.depth then
@@ -2818,23 +2834,24 @@ local function renderSolid(world, camera, target, items, paint, preserveColor)
 end
 
 local function drawSolid(world, camera, submit, destination)
-  local items, paint
+  local items, paint, background
   if submit then
     items, paint = {}, {}
     local frame = setmetatable({ camera = camera, items = items, paint = paint }, Frame)
     local ok, message = pcall(submit, frame)
-    frame.items, frame.camera, frame.paint = nil, nil, nil
+    background = frame.sky
+    frame.items, frame.camera, frame.paint, frame.sky = nil, nil, nil, nil
     if not ok then
       error(message, 0)
     end
   end
-  if #world.visible == 0 and (not items or #items + #paint == 0) then
+  if not background and #world.visible == 0 and (not items or #items + #paint == 0) then
     return
   end
   local g = love.graphics
   local w, h = math.ceil(camera.width), math.ceil(camera.height)
   if destination then
-    renderSolid(world, camera, destination, items, paint, true)
+    renderSolid(world, camera, destination, items, paint, true, background)
     return
   end
   local target = world.target
@@ -2847,7 +2864,7 @@ local function drawSolid(world, camera, submit, destination)
     target = replacement
   end
   g.push("all")
-  local ok, message = pcall(renderSolid, world, camera, target, items, paint)
+  local ok, message = pcall(renderSolid, world, camera, target, items, paint, false, background)
   g.pop()
   if not ok then
     error(message, 0)
