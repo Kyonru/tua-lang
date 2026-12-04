@@ -198,7 +198,13 @@
 ---@field roll? number
 ---@field scale? ScenePoint positive scale on the local axes
 
+---@class SceneLineStyle
+---@field width number Full ribbon width in world units.
+---@field color? number[] RGB tint in [0,1].
+---@field image? Image Cutout texture, stretched once between the endpoints.
+
 ---@class SceneFrame
+---@field line3D fun(self: SceneFrame, from: ScenePoint, to: ScenePoint, style: SceneLineStyle)
 ---@field mesh fun(self: SceneFrame, asset: SceneMeshAsset, pose: SceneMeshPose)
 ---@field directional fun(self: SceneFrame, asset: SceneDirectionalAsset, pose: SceneStackPose, style: SceneBillboardStyle)
 ---@field billboardAt fun(self: SceneFrame, position: ScenePoint, style: ScenePaintStyle, art: ScenePaintArt|fun(p: ScenePainter))
@@ -1808,6 +1814,34 @@ function Frame:billboardAt(position, style, art)
     radius = art.radius * scale,
     order = #items + 1,
   }
+end
+
+-- Use the plane containing the eye and both endpoints to orient a world-space ribbon.
+function Frame:line3D(from, to, style)
+  assert(self.items, "line3D belongs to the current draw callback")
+  checkPoint(from)
+  checkPoint(to)
+  local width = style.width
+  assert(finite(width) and width > 0, "line width must be finite and positive")
+  local item = { image = style.image }
+  if style.color ~= nil then
+    applyMaterial(item, nil, "line3D", style.color)
+  end
+  local direction = offset(to, from, -1)
+  local view = self.camera.perspective and offset(from, self.camera.eye, -1) or self.camera.forward
+  local side = cross(direction, view)
+  local length = math.sqrt(dot(side, side))
+  if length == 0 then
+    return
+  end
+  local half = width / (2 * length)
+  item.corners = {
+    offset(from, side, -half),
+    offset(from, side, half),
+    offset(to, side, -half),
+    offset(to, side, half),
+  }
+  self.items[#self.items + 1] = item
 end
 
 local function submitBillboard(self, image, position, style, cell, turn)

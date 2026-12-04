@@ -416,3 +416,11 @@ In `examples/scene3d-actors`, press **W** to walk and **Space** to attack. Call 
 ### Trigger gameplay at a clip marker
 
 The zombie's attack reaches full extension at 0.5 seconds. After each simulation update the example reads `attacker:markerCrossings("attack", 0.5)`. A nonzero count can trigger a contact check or a sound; looping clips can return multiple crossings after a long frame. The count covers the previous time exclusively and the new time inclusively. Marker times are in seconds, greater than zero and up to the clip duration. Trigger immediate actions when starting a clip. Reading the count twice gives the same answer. Play, transition and seek clear it. During a blend the destination clip supplies the timing. A paused or zero-length update reports zero.
+
+## Draw a world-space stroke
+
+Inside the solid draw callback, call `frame:line3D(base, tip, { width = 0.12, image = bark })`.
+Both endpoints are world positions. Width is the full width in world units. The optional image
+covers one quad, with its top edge at the first endpoint. Set `color = { r, g, b }` to tint the stroke. The default is white.
+Strokes share the cutout billboard batch and depth test. A coincident pair or a segment viewed
+exactly end-on covers zero area. For a trunk that needs a visible end cap, use a mesh.

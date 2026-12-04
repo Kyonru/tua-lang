@@ -1127,3 +1127,38 @@ local function verifyIndexedSubmission()
   love = previous
 end
 verifyIndexedSubmission()
+
+local function verifyWorldStroke()
+  local savedLove = love
+  local noop = function() end
+  love = { graphics = { push = noop, pop = noop } }
+  local world = scene.world()
+  local a, b = { x = -1, y = 0, z = 4 }, { x = 1, y = 0, z = 4 }
+  local alongRay = { x = 0, y = 0, z = 5 }
+  local style = { width = 0.5, color = { 0.2, 0.3, 0.4 } }
+  for _, projection in ipairs({ "perspective", "orthographic" }) do
+    local camera = scene.camera({ projection = projection, span = 8, fovY = 1 })
+    camera:lookAt({ x = 0, y = 0, z = 0 }, alongRay)
+    local retained
+    world:draw(camera, "solid", function(frame)
+      retained = frame
+      frame:line3D(a, a, style)
+      frame:line3D(alongRay, { x = 0, y = 0, z = 6 }, style)
+      assert(#frame.items == 0)
+      assert(not pcall(frame.line3D, frame, a, b, { width = -1 }))
+      frame:line3D(a, b, style)
+      assert(frame.items[1].color[2] == 0.3)
+      local corners = frame.items[1].corners
+      for i, v in ipairs(corners) do
+        assert(v.x == (i <= 2 and a.x or b.x) and v.z == 4)
+        assert(math.abs(v.y) == style.width / 2)
+      end
+      assert(corners[1].y == -corners[2].y and corners[3].y == -corners[4].y)
+      frame.items[1] = nil
+    end)
+    assert(not pcall(retained.line3D, retained, a, b, style))
+  end
+  world:release()
+  love = savedLove
+end
+verifyWorldStroke()
