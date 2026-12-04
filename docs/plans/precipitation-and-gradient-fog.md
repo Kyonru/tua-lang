@@ -99,18 +99,52 @@ Windmill Lane now reuses rain endpoints and groups the 90 puddles along the ruts
 into 12-unit sections. The full-canvas draw path keeps sky and world color in one
 target, preserves the depth-tested cutouts and alpha-blended puddles, and skips the
 intermediate scene composite. Five fixed desktop views (day, Panini, dusk, night,
-rainy ride) matched the original scene pixels. Handheld timing for these changes
-is still open.
+rainy ride) matched the original scene pixels. On the RG35, the combined endpoint,
+puddle and direct-target changes took the lane's rainy ride from 21.58 to 20.98 ms
+median and from 31.89 to 29.86 ms p90. Dry median increased from 15.96 to
+17.45 ms and dry p90 from 23.02 to 29.09 ms. These two trials per build measure
+the changes together. Profiling the dry render path independently is still open.
 
-| Experiment | Suitable scene and decision |
-| --- | --- |
-| Spatial chunks and hierarchical LOD | Extend the existing vegetation patch bounds to groups of trees, fence and wire segments. Reject a whole group before traversing its children. Try a single distant grove impostor with a wind-expanded bound. Compare CPU submission time and total draws across the open lane and a crowded grove. |
-| Pixel cost and overdraw | The sky shades every scene pixel before terrain covers much of it. Compare a lower-resolution sky against rendering the sky only in uncovered pixels after opaque depth is available and before translucent paint. Record windy cloud motion, cutout edges and frame times with the camera level and pointed up. |
-| Occlusion in dense levels | Build a small block of opaque buildings with one route behind a wall and another looking across an open plaza. Test coarse group bounds behind simple opaque wall proxies. Cull only when the entire bound is hidden. Record test cost, rejected groups, avoided draws and p90 frame time on both routes. Keep moving objects, window openings and a camera crossing a doorway in the correctness fixture. |
-| Rooms and portals | For an authored indoor level, traverse adjacent rooms through visible door and window openings before testing individual props. Compare against ordinary frustum and range culling with several rooms visible and with the camera in a doorway. |
+Work through these experiments in order. Build each comparison from clean inputs
+and verify the bundled renderer before timing. Use a fixed simulation and camera
+route, report median and p90 frame time, and keep instrumentation runs separate
+from timing runs. Record the device, scene resolution and draw distance.
+
+| Step | Experiment | Acceptance check |
+| --- | --- | --- |
+| 1 | **Spatial chunks.** Index static trees, fences, wires and windmill supports in X/Z cells at scene construction. Keep a conservative sphere around all member bounds. Test the cell before visiting its members. | Match the flat renderer's pixels at range and cell boundaries, across camera rotation and wind motion. Count visibility tests including cell overhead, compare draw calls and time both the open lane and a view into the grove. |
+| 2 | **Hierarchical LOD.** Prototype one distant grove impostor per group. Switch by projected size with separate enter/exit thresholds. | Compare silhouettes, parallax, wind motion, and transitions while riding in both directions. Record draws and frame time against chunks alone. |
+| 3 | **Sky overdraw.** Compare the full-resolution sky with a smaller sky canvas and with shading the sky only in uncovered pixels after opaque depth is available. Draw translucent paint afterward. | Measure looking level, down and up. Inspect moving clouds, the horizon and cutout edges. Include extra pass and upscale costs in the timing. |
+| 4 | **Occlusion culling.** Build a wall-heavy fixture and a matching open plaza. Test groups against conservative opaque wall proxies. | Measure rejected groups, CPU test cost and p90 on both routes. Require the entire group bound to be hidden. Verify windows, moving characters, doorway crossings and a camera inside a bound. |
+| 5 | **Rooms and portals.** In an authored indoor fixture, traverse rooms through visible door and window openings before testing props. | Compare with ordinary frustum and range culling. Test several visible rooms, multiple entrances and a camera crossing a doorway. Check for missing objects and measure traversal overhead. |
 
 Godot rasterizes simplified occluders on the CPU and tests object bounds against
 them. An open field with thin rails and alpha-cutout foliage has few dependable
 occluders. A wall-heavy fixture is a better first test for Tua. GPU visibility
 queries also have issue and synchronization costs. Avoid waiting for an individual
 prop's result before submitting the next draw. [Godot occlusion culling](https://docs.godotengine.org/en/stable/tutorials/3d/occlusion_culling.html) · [GPU Gems 2, hardware occlusion queries](https://developer.nvidia.com/gpugems/gpugems2/part-i-geometric-complexity/chapter-6-hardware-occlusion-queries-made-useful)
+
+### Step 1 results
+
+Windmill Lane commit `835ea8d` builds 16-unit horizontal chunks at load time.
+Each chunk sphere encloses every member sphere, including long wires and moving
+tree crowns. The upper-level test can reject the members together. The surviving
+trees still use individual LOD. The helper is local to the demo while its API is
+being exercised. The next unimplemented strategy is the distant grove impostor.
+
+RG35XX Plus, 32-unit range, fog and wind enabled, 150 timed frames after 90
+warmup frames per phase, two runs per build and route. Each cell shows flat → chunked.
+Frame times are means of per-run medians or p90s. Visibility counts come from a
+separate instrumented desktop replay of the same route and include chunk tests.
+
+| View | Visibility checks/frame | Draws/frame | Median ms | p90 ms |
+| --- | --- | --- | --- | --- |
+| Stationary lane, rain | 188 → 190 | 68 → 64 | 21.09 → 20.70 | 29.78 → 29.69 |
+| Lane bicycle, rain | 188 → 185.7 | 78.2 → 71.5 | 20.98 → 21.00 | 29.86 → 29.68 |
+| Stationary grove, rain | 188 → 79 | 79.4 → 74.4 | 16.69 → 16.70 | 23.74 → 24.21 |
+
+Grouping changes submission order and therefore batching. Fewer draws and fewer
+member tests in the grove did not translate to a consistent frame-time gain at
+this population. Keep the existing 16-unit size provisional. Ten fixed views across
+the lane and grove matched the original scene pixel for pixel. An emitted-Lua bounds
+regression sweeps perspective and orthographic cameras across cells and range limits.
