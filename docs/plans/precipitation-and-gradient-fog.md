@@ -259,4 +259,37 @@ and benchmark-local while designing the reusable Tua API. The fixture assumes a
 level camera along a chain of parallel partitions and props wholly inside their
 assigned room. A general API needs qualification for arbitrary camera rotations,
 cycles and alternate paths, moving props spanning rooms, and cameras outside the
-authored graph. The outdoor demo's dry frame-time regression remains open.
+authored graph. The dry-scene follow-up below isolates the earlier outdoor regression.
+
+### Dry-scene follow-up
+
+Game commit `c4ba27e` isolates the original stationary daylight phase. The
+RG35XX Plus ran the archived gameplay packages with an identical benchmark
+entry point, rain off before the first update, fog on, 32-unit range and a
+480×270 scene. Each of four builds ran once in each order position across four
+blocks. Each run warmed up for 90 frames and measured 150. Median and p90 below
+are means of the run percentiles. FPS uses all 600 frames divided by elapsed time.
+
+| Dry build | Median ms | p90 ms | Mean FPS | Draws |
+| --- | ---: | ---: | ---: | ---: |
+| Original wind and scenery | 15.94 | 22.57 | 58.37 | 66 |
+| Endpoint reuse and puddle grouping, composited canvas | 15.89 | 22.78 | 58.38 | 66 |
+| Same code, direct canvas with sky drawn first | 17.99 | 28.61 | 50.15 | 65 |
+| Current chunks and depth-tested sky | 16.29 | 21.80 | 59.62 | 61 |
+
+The two middle archives differ only in the gameplay entry point binding the
+depth-enabled destination and passing it to the world draw. This isolates the
+historical slowdown to that canvas path on this handheld. In one separately
+instrumented run per build, game update averaged 0.25–0.27 ms. Draw callback
+time actually fell from 15.26 to 14.95 ms on switching to the direct canvas.
+Mean elapsed frame time outside those two callbacks rose from 1.63 to 4.80 ms.
+That interval includes presentation and frame pacing. These measurements do
+not distinguish driver synchronization from GPU work.
+
+Keep the current depth-tested sky and direct canvas. The current build recovers
+the historical throughput and p90 loss, although its median is 0.35 ms higher
+than the original. A further experiment bypassed the display shader on dry,
+daytime rectilinear views. Twelve sampled scene images matched exactly, including
+rain clearing and return to daylight. Four trials per condition measured
+59.73 versus 59.81 FPS and 21.84 versus 21.83 ms p90. Keep the existing shader
+path. This closes the dry-start investigation for the measured route.
