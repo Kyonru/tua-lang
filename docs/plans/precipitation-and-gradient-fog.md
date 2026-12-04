@@ -192,3 +192,39 @@ horizon, night, Panini, and the rainy bicycle. The half-resolution experiment ad
 one draw and visibly changed the sky. The biggest median gains came in the level
 and bicycle views. Looking down stayed near the 16.7 ms display interval. The next
 experiment is conservative group occlusion on paired wall and open-plaza routes.
+
+### Step 4 results
+
+The standalone Windmill Lane benchmark (game commit `ec09294`) checks a group
+sphere against the four perspective edge planes of a rectangular wall panel and
+the plane behind which the whole sphere must lie. Six opaque panels leave a window
+and a walk-through doorway. The matching open plaza omits the panels. The fixture
+supports XY-aligned panels and perspective cameras. It keeps 102 group bounds
+fixed while switching between 3 and 12 painted billboards per group.
+
+The physical RG35XX Plus ran each layout and density at 480×270 and a 32-unit
+view distance. Each condition ran twice in mirrored order with 60 warmup frames
+and 180 measured frames. Each cell lists the mean run median / mean run p90
+in milliseconds. Separate profiling runs timed preparation and sphere tests
+including timer overhead.
+
+| Route and population | Frustum and range only | With wall occlusion |
+| --- | ---: | ---: |
+| Walls, 306 billboards | 16.69 / 16.86 | 16.68 / 16.81 |
+| Plaza, 306 billboards | 16.69 / 16.89 | 16.68 / 16.85 |
+| Walls, 1,224 billboards | 28.82 / 37.01 | 16.73 / 23.65 |
+| Plaza, 1,224 billboards | 28.21 / 36.15 | 28.09 / 36.23 |
+
+On both wall routes, occlusion rejected 38.3 of 72.5 eligible groups per frame,
+with 0.31–0.35 ms spent preparing and testing proxies. The plaza took the empty
+proxy-list path. That control does not measure the cost of many ineffective
+occluders. Desktop readbacks matched every pixel along both routes at both
+densities, including a moving billboard, looking through the window, crossing
+the doorway and entering a group bound. Separate geometry checks cover tangent
+spheres, a camera in the panel plane and viewing the back of a panel.
+
+Keep the prototype available for dense authored interiors. The ordinary outdoor
+demo has few opaque walls. The measured benefit applies to submission-heavy
+painted groups and still leaves the dense wall route above 16.7 ms at p90.
+Step 5 will compare room and portal traversal across multiple connected rooms,
+including multiple entrances and a doorway crossing, before choosing a public API.
