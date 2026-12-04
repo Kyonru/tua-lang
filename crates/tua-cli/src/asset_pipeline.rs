@@ -1,3 +1,4 @@
+mod level;
 mod pgm;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -1004,6 +1005,10 @@ fn pipeline_cache_key(
                 hash.add(contents.as_bytes());
             }
         }
+        if builtin == "level" {
+            hash.add(include_bytes!("asset_pipeline/level.rs"));
+            hash.add(include_bytes!("asset_pipeline/level_loader.tua"));
+        }
         if builtin == "pgm" {
             // Bump when the PGM parser or generated map format changes.
             hash.add(b"pgm-1");
@@ -1119,6 +1124,7 @@ fn execute_importer(
         .filter(|name| *name != "scene3d-model")
     {
         let result = match builtin {
+            "level" => level::execute(cwd, pipeline, inputs, &files_dir),
             "pgm" => pgm::execute(cwd, pipeline, inputs, &files_dir),
             "audio-analysis" => execute_audio_analysis(cwd, pipeline, inputs, &files_dir),
             _ => Err(vec![pipeline_error(

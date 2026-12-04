@@ -59,6 +59,43 @@ Pipeline output directories may not overlap. Tua also refuses path traversal,
 symbolic-link output paths, duplicate manifest outputs, missing declared files,
 and replacement of a source file the pipeline does not already own.
 
+## Authored level coordinates
+
+The built-in `level` importer takes one version 1 JSON manifest and emits a typed
+`level.tua` module. It works in plain Lua and 2D projects with Scene3D disabled.
+
+```toml
+[[asset_pipelines]]
+name = "lane"
+builtin = "level"
+inputs = ["maps/lane.json"]
+output = "src/generated/lane"
+```
+
+```json
+{
+  "version": 1, "width": 2, "height": 1,
+  "origin": { "x": -3, "z": 11 }, "unitsPerCell": 2,
+  "markers": [{ "id": "oak-01", "prefab": "oak", "column": 1, "row": 0 }],
+  "cornerHeights": [[0, 0, 0], [0, 1, 0]]
+}
+```
+
+The origin is the upper-left corner. Columns advance along +X and rows along +Z.
+Coordinates are zero-based. Each cell is square. Marker IDs are unique within a
+level. IDs and prefab keys accept ASCII letters, digits, and `_ - . :`.
+The height array contains one world-space Y per grid corner in row-major order.
+
+```lua
+local lane = require("generated.lane.level")
+local oak = lane:placements("oak")[1] -- id = "oak-01", x = 0, z = 12
+local hill = lane:corner(1, 1) -- x = -1, y = 1, z = 13
+```
+
+Placement groups preserve the order of their markers in the manifest. Treat the
+returned group as read-only. An unknown prefab yields an empty group. Corner
+queries include the far boundary and reject fractional or out-of-bounds indices.
+
 ## Portable graymaps
 
 For a shipped heightmap or mask, configure one source file per pipeline. Keep the original outside the production source tree so only the generated samples ship.
