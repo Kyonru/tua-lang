@@ -8175,7 +8175,7 @@ fn painted_level_edits_are_local_and_failed_edits_preserve_output() {
     let root = dir.path();
     fs::create_dir_all(root.join("src")).unwrap();
     fs::create_dir_all(root.join("maps")).unwrap();
-    fs::write(root.join(CONFIG_FILE), format!("{DEFAULT_CONFIG_TEXT}\n[[asset_pipelines]]\nname='lane'\nbuiltin='level'\ninputs=['maps/*']\noutput='src/generated/lane'\n")).unwrap();
+    fs::write(root.join(CONFIG_FILE), "source='src'\nout='build'\nmain='main.tua'\n[[asset_pipelines]]\nname='lane'\nbuiltin='level'\ninputs=['maps/*']\noutput='src/generated/lane'\n").unwrap();
     fs::write(
         root.join("src/main.tua"),
         "local lane = require('generated.lane.level')\nassert(lane:corner(2, 1).y == 9)\n",
