@@ -1,4 +1,6 @@
 //! Bake the shared, renderer-independent coordinate representation for authored levels.
+#[path = "level_paint.rs"]
+mod paint;
 use super::{pipeline_error, AssetPipelineConfig, Diagnostic, ImportManifest, MANIFEST_VERSION};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,8 +16,14 @@ struct Level {
     height: u32,
     origin: Origin,
     units_per_cell: f64,
+    #[serde(default)]
     markers: Vec<Marker>,
-    corner_heights: Vec<Vec<f64>>,
+    #[serde(default)]
+    seed: u32,
+    props: Option<paint::Layer>,
+    cover: Option<paint::Layer>,
+    height_map: Option<paint::HeightMap>,
+    corner_heights: Option<Vec<Vec<f64>>>,
 }
 
 #[derive(Deserialize)]
@@ -32,6 +40,8 @@ struct Marker {
     prefab: String,
     column: u32,
     row: u32,
+    #[serde(skip)]
+    offset: Option<[f64; 2]>,
 }
 
 // Restrict fixture keys to portable authoring identifiers, also safe as quoted Lua strings.
@@ -42,8 +52,8 @@ fn key(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_-.:".contains(&b))
 }
 
-fn bake(source: &[u8]) -> Result<String, String> {
-    let level: Level = serde_json::from_slice(source).map_err(|e| e.to_string())?;
+fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<(String, String), String> {
+    let mut level: Level = serde_json::from_slice(source).map_err(|e| e.to_string())?;
     if level.version != 1 {
         return Err(format!("unsupported level version {}", level.version));
     }
@@ -55,12 +65,13 @@ fn bake(source: &[u8]) -> Result<String, String> {
     {
         return Err("world bounds exceed numeric range".into());
     }
-    if level.corner_heights.len() as u64 != u64::from(level.height) + 1
-        || level
-            .corner_heights
-            .iter()
-            .any(|r| r.len() as u64 != u64::from(level.width) + 1)
-    {
+    let legend = paint::read(&mut level, root, inputs)?;
+    if level.corner_heights.as_ref().is_some_and(|rows| {
+        rows.len() as u64 != u64::from(level.height) + 1
+            || rows
+                .iter()
+                .any(|r| r.len() as u64 != u64::from(level.width) + 1)
+    }) {
         return Err("cornerHeights needs height + 1 rows of width + 1 samples".into());
     }
 
@@ -82,8 +93,9 @@ fn bake(source: &[u8]) -> Result<String, String> {
     for (kind, markers) in groups {
         writeln!(module, "  [\"{kind}\"] = {{").unwrap();
         for marker in markers {
-            let x = level.origin.x + (f64::from(marker.column) + 0.5) * level.units_per_cell;
-            let z = level.origin.z + (f64::from(marker.row) + 0.5) * level.units_per_cell;
+            let [ox, oz] = marker.offset.unwrap_or([0.5, 0.5]);
+            let x = level.origin.x + (f64::from(marker.column) + ox) * level.units_per_cell;
+            let z = level.origin.z + (f64::from(marker.row) + oz) * level.units_per_cell;
             writeln!(
                 module,
                 "    {{ id = \"{}\", x = {x}, z = {z} }},",
@@ -94,7 +106,7 @@ fn bake(source: &[u8]) -> Result<String, String> {
         module.push_str("  },\n");
     }
     module.push_str("}\nlocal heights: number[] = {\n");
-    for row in level.corner_heights {
+    for row in level.corner_heights.unwrap_or_default() {
         for value in row {
             write!(module, "{value}, ").unwrap();
         }
@@ -113,7 +125,7 @@ fn bake(source: &[u8]) -> Result<String, String> {
     )
     .unwrap();
     module.push_str(include_str!("level_loader.tua"));
-    Ok(module)
+    Ok((module, legend))
 }
 
 pub(super) fn execute(
@@ -122,7 +134,11 @@ pub(super) fn execute(
     inputs: &[PathBuf],
     output: &Path,
 ) -> Result<ImportManifest, Vec<Diagnostic>> {
-    let [input] = inputs else {
+    let manifests: Vec<_> = inputs
+        .iter()
+        .filter(|p| p.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    let [input] = manifests.as_slice() else {
         return Err(vec![pipeline_error(
             cwd,
             pipeline,
@@ -137,11 +153,16 @@ pub(super) fn execute(
         )]
     };
     let source = fs::read(input).map_err(|e| fail(e.to_string()))?;
-    let module = bake(&source).map_err(fail)?;
+    let (module, legend) = bake(&source, input.parent().unwrap(), inputs).map_err(fail)?;
+    let mut outputs = vec!["level.tua".into()];
+    if !legend.is_empty() {
+        fs::write(output.join("palette.txt"), legend).map_err(|e| fail(e.to_string()))?;
+        outputs.push("palette.txt".into());
+    }
     fs::write(output.join("level.tua"), module).map_err(|e| fail(e.to_string()))?;
     Ok(ImportManifest {
         version: MANIFEST_VERSION,
-        outputs: vec!["level.tua".into()],
+        outputs,
         diagnostics: vec![],
     })
 }
@@ -176,7 +197,12 @@ mod tests {
         ] {
             let mut source = valid.clone();
             source[field] = value;
-            let err = bake(&serde_json::to_vec(&source).unwrap()).unwrap_err();
+            let err = bake(
+                &serde_json::to_vec(&source).unwrap(),
+                std::path::Path::new("."),
+                &[],
+            )
+            .unwrap_err();
             assert!(err.contains(message), "{err}");
         }
     }

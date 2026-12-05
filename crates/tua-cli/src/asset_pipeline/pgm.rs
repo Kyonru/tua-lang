@@ -43,7 +43,10 @@ impl Reader<'_> {
     }
 }
 
-fn compile(bytes: &[u8]) -> Result<String, &'static str> {
+pub(super) fn decode(
+    bytes: &[u8],
+    mut sample: impl FnMut(usize, usize, usize, usize, usize),
+) -> Result<(usize, usize, usize), &'static str> {
     let binary = match bytes.get(..2) {
         Some(b"P5") => true,
         Some(b"P2") => false,
@@ -83,8 +86,6 @@ fn compile(bytes: &[u8]) -> Result<String, &'static str> {
             return Err("incorrect binary raster length");
         }
     }
-    // Fixed-size chunks bound LuaJIT's per-function constant count for large maps.
-    let mut module = String::from("local samples = {}\n");
     for i in 0..count {
         let value = if binary {
             let v = if stride == 1 {
@@ -100,6 +101,19 @@ fn compile(bytes: &[u8]) -> Result<String, &'static str> {
         if value > max_value {
             return Err("sample exceeds maximum");
         }
+        sample(i, count, width, max_value, value);
+    }
+    reader.skip();
+    if !reader.0.is_empty() {
+        return Err("trailing samples");
+    }
+    Ok((width, height, max_value))
+}
+
+fn compile(bytes: &[u8]) -> Result<String, &'static str> {
+    // Fixed-size chunks bound LuaJIT's per-function constant count for large maps.
+    let mut module = String::from("local samples = {}\n");
+    let (width, height, max_value) = decode(bytes, |i, count, _, _, value| {
         if i % 4096 == 0 {
             module.push_str("samples[#samples + 1] = (function() return {\n");
         }
@@ -110,11 +124,7 @@ fn compile(bytes: &[u8]) -> Result<String, &'static str> {
         if i % 4096 == 4095 || i + 1 == count {
             module.push_str("\n} end)()\n");
         }
-    }
-    reader.skip();
-    if !reader.0.is_empty() {
-        return Err("trailing samples");
-    }
+    })?;
     write!(module, r#"local width, height = {width}, {height}
 ---@param self table
 ---@param column number

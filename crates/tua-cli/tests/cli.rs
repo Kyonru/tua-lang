@@ -8168,3 +8168,92 @@ fn fmt_respects_lua_as_a_configured_typed_extension() {
     );
     assert_eq!(stdin.stdout, b"local value: number = 1\n");
 }
+
+#[test]
+fn painted_level_edits_are_local_and_failed_edits_preserve_output() {
+    let dir = TempDir::new("painted-level-edits");
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("maps")).unwrap();
+    fs::write(root.join(CONFIG_FILE), format!("{DEFAULT_CONFIG_TEXT}\n[[asset_pipelines]]\nname='lane'\nbuiltin='level'\ninputs=['maps/*']\noutput='src/generated/lane'\n")).unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        "local lane = require('generated.lane.level')\nassert(lane:corner(2, 1).y == 9)\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("maps/lane.json"),
+        r##"{
+        "version":1, "width":2, "height":1, "origin":{"x":-1,"z":2}, "unitsPerCell":2, "seed":73,
+        "props":{"source":"props.png","palette":{"#156B37":{"prefab":"oak"}}},
+        "cover":{"source":"cover.png","palette":{"#F5BB42":{"prefab":"wheat","count":3}}},
+        "heightMap":{"source":"height.pgm","min":-1,"max":9}
+    }"##,
+    )
+    .unwrap();
+    fs::write(root.join("maps/height.pgm"), b"P5\n3 2\n10\n\0\0\0\0\0\x0a").unwrap();
+    let draw = |name: &str, cells: [[u8; 4]; 2]| {
+        let file = fs::File::create(root.join("maps").join(name)).unwrap();
+        let mut encoder = png::Encoder::new(file, 2, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&cells.concat())
+            .unwrap();
+    };
+    let build = || tua().arg("build").current_dir(root).output().unwrap();
+    let good = || {
+        let result = build();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        fs::read_to_string(root.join("src/generated/lane/level.tua")).unwrap()
+    };
+    let empty = [99, 0, 0, 0];
+    let wheat = [245, 187, 66, 255];
+    let oak = [21, 107, 55, 255];
+    draw("props.png", [empty, empty]);
+    draw("cover.png", [wheat, wheat]);
+    let before = good();
+    assert_eq!(before.matches("id = \"cover:").count(), 6);
+    draw("props.png", [oak, empty]);
+    draw("cover.png", [empty, wheat]);
+    let after = good();
+    assert!(after.contains("id = \"props:0:0\", x = 0, z = 3"));
+    assert_eq!(after.matches("id = \"cover:").count(), 3);
+    for row in before.lines().filter(|s| s.contains("id = \"cover:1:0:")) {
+        assert!(after.contains(row));
+    }
+    let legend = fs::read_to_string(root.join("src/generated/lane/palette.txt")).unwrap();
+    assert!(legend.contains("cover #F5BB42 wheat x3"));
+    if let Some(lua) = working_lua_runtime() {
+        assert!(Command::new(lua)
+            .arg("main.lua")
+            .current_dir(root.join("build"))
+            .status()
+            .unwrap()
+            .success());
+    }
+    for invalid in [[21, 107, 55, 128], [21, 107, 56, 255]] {
+        draw("props.png", [empty, invalid]);
+        let result = build();
+        assert!(!result.status.success());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            error.contains("props.png: pixel (1, 0)")
+                && error.contains(&format!(
+                    "RGBA ({}, {}, {}, {})",
+                    invalid[0], invalid[1], invalid[2], invalid[3]
+                )),
+            "{error}"
+        );
+        assert_eq!(
+            after,
+            fs::read_to_string(root.join("src/generated/lane/level.tua")).unwrap()
+        );
+    }
+}

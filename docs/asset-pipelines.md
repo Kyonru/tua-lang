@@ -96,6 +96,36 @@ Placement groups preserve the order of their markers in the manifest. Treat the
 returned group as read-only. An unknown prefab yields an empty group. Corner
 queries include the far boundary and reject fractional or out-of-bounds indices.
 
+### Paint props and scatter cover
+
+Declare the JSON manifest and each referenced image in the level pipeline’s
+`inputs`. Layer paths in JSON are relative to the manifest. A 2 × 1 example:
+
+```json
+{
+  "version": 1, "width": 2, "height": 1,
+  "origin": { "x": -1, "z": 2 }, "unitsPerCell": 2, "seed": 73,
+  "props": { "source": "props.png", "palette": { "#156B37": { "prefab": "oak" } } },
+  "cover": { "source": "cover.png", "palette": { "#F5BB42": { "prefab": "wheat", "count": 3 } } },
+  "heightMap": { "source": "height.pgm", "min": -1, "max": 9 }
+}
+```
+
+Use a one-pixel pencil with antialiasing disabled. Each PNG has one pixel per
+cell. Transparent pixels are empty. Opaque pixels must match an exact palette
+color. A partially transparent or unknown marker reports its file, zero-based
+column and row, and RGBA. The generated `palette.txt` lists colors, names and
+placements per cell. Use either inline markers or a painted props layer.
+
+Props occupy cell centers. Cover scatters the specified count inside each
+painted cell using the level seed, layer and cell coordinates. Erasing another
+cell leaves these positions and IDs intact. Moving a prop pixel gives it the
+destination cell’s ID. Regenerate the scatter pattern by changing `seed`.
+
+Height is optional. An absent height source gives zero at each valid corner.
+Choose inline heights or a P2/P5 PGM with (width + 1) × (height + 1) samples.
+The importer maps zero to `min` and the file’s maximum sample value to `max`.
+
 ## Portable graymaps
 
 For a shipped heightmap or mask, configure one source file per pipeline. Keep the original outside the production source tree so only the generated samples ship.

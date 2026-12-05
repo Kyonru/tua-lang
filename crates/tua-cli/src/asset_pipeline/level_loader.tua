@@ -7,7 +7,7 @@ local function corner(_, column: number, row: number)
   assert(row == math.floor(row) and row >= 0 and row <= height, "invalid corner row")
   return {
     x = originX + column * spacing,
-    y = heights[row * (width + 1) + column + 1],
+    y = heights[row * (width + 1) + column + 1] or 0,
     z = originZ + row * spacing,
   }
 end

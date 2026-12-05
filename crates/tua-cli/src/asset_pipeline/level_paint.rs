@@ -1,0 +1,191 @@
+use super::{key, Level, Marker};
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::path::{Component, Path, PathBuf};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Layer {
+    source: String,
+    palette: BTreeMap<String, Rule>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rule {
+    prefab: String,
+    count: Option<u16>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct HeightMap {
+    source: String,
+    min: f64,
+    max: f64,
+}
+
+fn resolve(root: &Path, source: &str, inputs: &[PathBuf]) -> Result<PathBuf, String> {
+    if !Path::new(source)
+        .components()
+        .all(|p| matches!(p, Component::Normal(_)))
+    {
+        return Err(format!("expected a relative layer path, got {source:?}"));
+    }
+    let path = root.join(source);
+    inputs
+        .iter()
+        .find(|p| **p == path)
+        .cloned()
+        .ok_or_else(|| format!("declare {source:?} in pipeline inputs"))
+}
+
+fn fraction(seed: &mut u32) -> f64 {
+    *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+    f64::from(*seed) / 4294967296.0
+}
+
+fn paint(
+    level: &mut Level,
+    layer: Layer,
+    name: &str,
+    root: &Path,
+    inputs: &[PathBuf],
+    legend: &mut String,
+) -> Result<(), String> {
+    let path = resolve(root, &layer.source, inputs)?;
+    let decode = || -> Result<_, String> {
+        let mut decoder = png::Decoder::new(File::open(&path).map_err(|e| e.to_string())?);
+        decoder.set_transformations(png::Transformations::EXPAND);
+        let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+        if (reader.info().width, reader.info().height) != (level.width, level.height) {
+            return Err(format!(
+                "expected {} x {} pixels",
+                level.width, level.height
+            ));
+        }
+        let size = reader.output_buffer_size();
+        if size > 64 * 1024 * 1024 {
+            return Err("layer exceeds 64 MiB decoded".into());
+        }
+        let mut bytes = vec![0; size];
+        let info = reader.next_frame(&mut bytes).map_err(|e| e.to_string())?;
+        if info.bit_depth != png::BitDepth::Eight {
+            return Err("expected at most 8 bits per channel".into());
+        }
+        Ok((bytes, info))
+    };
+    let (bytes, info) = decode().map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut palette = BTreeMap::new();
+    for (hex, rule) in layer.palette {
+        let rgb = hex
+            .strip_prefix('#')
+            .filter(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|s| u32::from_str_radix(s, 16).ok())
+            .ok_or_else(|| format!("{name}: invalid color {hex:?}"))?;
+        if !key(&rule.prefab)
+            || (name == "props" && rule.count.is_some())
+            || matches!(rule.count, Some(0))
+        {
+            return Err(format!("{name}: invalid rule for {hex}"));
+        }
+        legend.push_str(&format!(
+            "{name} {hex} {} x{}\n",
+            rule.prefab,
+            rule.count.unwrap_or(1)
+        ));
+        if palette.insert(rgb, rule).is_some() {
+            return Err(format!("{name}: duplicate color {hex}"));
+        }
+    }
+    for (i, pixel) in bytes[..info.buffer_size()]
+        .chunks_exact(info.color_type.samples())
+        .enumerate()
+    {
+        let (r, g, b, a) = match pixel {
+            [v] => (*v, *v, *v, 255),
+            [v, a] => (*v, *v, *v, *a),
+            [r, g, b] => (*r, *g, *b, 255),
+            [r, g, b, a] => (*r, *g, *b, *a),
+            _ => unreachable!(),
+        };
+        if a == 0 {
+            continue;
+        }
+        let column = (i % level.width as usize) as u32;
+        let row = (i / level.width as usize) as u32;
+        let rgb = u32::from_be_bytes([0, r, g, b]);
+        let rule = palette.get(&rgb).filter(|_| a == 255).ok_or_else(|| {
+            format!(
+                "{}: pixel ({column}, {row}) unexpected RGBA ({r}, {g}, {b}, {a})",
+                path.display()
+            )
+        })?;
+        let id = format!("{name}:{column}:{row}");
+        let mut seed = id.bytes().fold(2166136261 ^ level.seed, |s, b| {
+            (s ^ u32::from(b)).wrapping_mul(16777619)
+        });
+        let count = rule.count.unwrap_or(1);
+        if level.markers.len() + usize::from(count) > 100_000 {
+            return Err(format!("{name}: exceeds 100000 placements"));
+        }
+        for index in 0..count {
+            let mut marker = Marker {
+                id: id.clone(),
+                prefab: rule.prefab.clone(),
+                column,
+                row,
+                offset: None,
+            };
+            if name == "cover" {
+                marker.id = format!("{id}:{index}");
+                marker.offset = Some([fraction(&mut seed), fraction(&mut seed)]);
+            }
+            level.markers.push(marker);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn read(level: &mut Level, root: &Path, inputs: &[PathBuf]) -> Result<String, String> {
+    if level.props.is_some() && !level.markers.is_empty() {
+        return Err("choose one source for props: markers or a painted props layer".into());
+    }
+    let mut legend = String::new();
+    for (name, layer) in [("props", level.props.take()), ("cover", level.cover.take())] {
+        if let Some(layer) = layer {
+            paint(level, layer, name, root, inputs, &mut legend)?;
+        }
+    }
+    if let Some(map) = level.height_map.take() {
+        if level.corner_heights.is_some() || map.min > map.max || !(map.max - map.min).is_finite() {
+            return Err(
+                "heightMap needs an ordered finite range and exclusive ownership of corner heights"
+                    .into(),
+            );
+        }
+        let path = resolve(root, &map.source, inputs)?;
+        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut rows = Vec::<Vec<f64>>::new();
+        let (width, height, _) = super::super::pgm::decode(&bytes, |i, _, width, max, v| {
+            if i % width == 0 {
+                rows.push(Vec::new());
+            }
+            rows.last_mut()
+                .unwrap()
+                .push(map.min + (map.max - map.min) * (v as f64 / max as f64));
+        })
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+        if width as u64 != u64::from(level.width) + 1
+            || height as u64 != u64::from(level.height) + 1
+        {
+            return Err(format!(
+                "{}: expected one PGM sample per grid corner",
+                path.display()
+            ));
+        }
+        level.corner_heights = Some(rows);
+    }
+    Ok(legend)
+}
