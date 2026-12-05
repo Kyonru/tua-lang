@@ -40,9 +40,8 @@ modification times of its `manifest.json` and `fingerprints.json` before and
 after an unchanged build. In this fixture the same entries and timestamps
 survived both reruns under `.tua/cache/asset-pipelines/harbor/<content-key>/`.
 The neighboring `materialized.json` tracks published outputs and can be
-rewritten on a hit. In Windmill Lane, use the pipeline directory
-`windmill-lane` and select **Windmill Lane level report** to see the resulting
-placements and routes.
+rewritten on a hit. For another project, replace `harbor` in the cache path with the
+`name` from its level pipeline in `tua.toml`.
 
 See the [level-authoring reference](asset-pipelines.md#authored-level-coordinates)
 for the full input and coordinate contract.

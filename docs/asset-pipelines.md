@@ -13,6 +13,10 @@ Use a pipeline when source assets need deterministic conversion before the game
 can consume them—for example Tiled or LDtk maps, Aseprite metadata, dialogue
 databases, or a custom level format.
 
+For a game with painted props, terrain heights or LDtk waypoints, start with
+[Authored level coordinates](#authored-level-coordinates). Its runnable harbor
+example goes from source maps to world positions and a distance-sampled path.
+
 ## Configure A Pipeline
 
 Each `[[asset_pipelines]]` entry owns one generated directory below the
@@ -69,7 +73,11 @@ in plain Lua with Scene3D disabled.
 
 The repository includes a complete 3 × 2 level in `examples/authored-level/`. A painted post and reeds share the map with a beacon placed in LDtk.
 A boat can follow the channel through the beacon’s ordered waypoints. To run
-the example from the repository root with the Tua CLI and Lua on your path:
+the example from the repository root, use a checkout containing
+`examples/authored-level` (commit `d496602e` or later on `experiment/scene3d`)
+and put its release compiler and Lua on your path. To build and select that
+compiler in a POSIX shell, run `cargo build --release -p tua-cli` followed by
+`export PATH="$PWD/target/release:$PATH"` from the repository root:
 
 ```sh
 cd examples/authored-level
