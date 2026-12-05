@@ -8230,6 +8230,11 @@ fn painted_level_edits_are_local_and_failed_edits_preserve_output() {
     }
     let legend = fs::read_to_string(root.join("src/generated/lane/palette.txt")).unwrap();
     assert!(legend.contains("cover #F5BB42 wheat x3"));
+    let report_path = root.join("src/generated/lane/level-info.txt");
+    let report = fs::read_to_string(&report_path).unwrap();
+    assert!(report.contains("Placements: 4\n  oak: 1\n  wheat: 3"));
+    let emitted_path = root.join("build/generated/lane/level.lua");
+    let emitted = fs::read(&emitted_path).unwrap();
     if let Some(lua) = working_lua_runtime() {
         assert!(Command::new(lua)
             .arg("main.lua")
@@ -8255,6 +8260,12 @@ fn painted_level_edits_are_local_and_failed_edits_preserve_output() {
             after,
             fs::read_to_string(root.join("src/generated/lane/level.tua")).unwrap()
         );
+        assert_eq!(report, fs::read_to_string(&report_path).unwrap());
+        assert_eq!(
+            legend,
+            fs::read_to_string(root.join("src/generated/lane/palette.txt")).unwrap()
+        );
+        assert_eq!(emitted, fs::read(&emitted_path).unwrap());
     }
 }
 
