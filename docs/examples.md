@@ -20,6 +20,7 @@ folder in VS Code and use **Tua: Run LOVE Project** without building the compile
 | `love-save` | A playable typed save contract with a store binding, migration, checkpoint, and recovery controls. |
 | `starfall` | A playable game with scenes, input, camera, and persistence. |
 | `love-tua` | A game combining typed systems with existing Lua libraries. |
+| `authored-level` | [Painted placements, PGM heights and LDtk paths](asset-pipelines.md#authored-level-coordinates) in a headless harbor example. |
 | `audio-system` | Audio buses, cues, music scenes, and analysis metadata. |
 | `dialogue/durable` | Typed local-action reconciliation with Save receipts and crash-window recovery tests. |
 | `dialogue/showcase` | [Seven interchangeable LÖVE presentations](dialogue/showcase.md), localized story, rich text, voice, bounded channels and presentation controls. |

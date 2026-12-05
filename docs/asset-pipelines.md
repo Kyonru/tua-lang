@@ -61,143 +61,190 @@ and replacement of a source file the pipeline does not already own.
 
 ## Authored level coordinates
 
-The built-in `level` importer takes one version 1 JSON manifest and emits a typed
-`level.tua` module. It works in plain Lua and 2D projects with Scene3D disabled.
+Use `builtin = "level"` to turn painted maps and LDtk entities into a typed
+module your game can load. It supplies world positions, stable placement IDs,
+height samples and distance along paths. Your game chooses the sprites, meshes,
+collision shapes and other behavior for each prefab key. The module also runs
+in plain Lua with Scene3D disabled.
+
+The repository includes a complete 3 × 2 level in `examples/authored-level/`. A painted post and reeds share the map with a beacon placed in LDtk.
+A boat can follow the channel through the beacon’s ordered waypoints. To run
+the example from the repository root with the Tua CLI and Lua on your path:
+
+```sh
+cd examples/authored-level
+tua build
+(cd build && lua main.lua)
+```
+
+The expected output is `Harbor level checks passed`.
+
+### Configure the inputs
+
+In `tua.toml`, list exactly one level manifest (`.json`) and declare every file
+it reads. Pipeline input paths and glob patterns are relative to the project
+root. Put source maps outside `src` and choose a dedicated generated directory
+inside it. The output directory below gives the module name
+`generated.harbor.level`.
 
 ```toml
+source = "src"
+out = "build"
+target = "lua51"
+
 [[asset_pipelines]]
-name = "lane"
+name = "harbor"
 builtin = "level"
-inputs = ["maps/lane.json"]
-output = "src/generated/lane"
+inputs = ["maps/harbor.json", "maps/props.png", "maps/cover.png", "maps/bed.pgm", "maps/harbor.ldtk"]
+output = "src/generated/harbor"
 ```
+
+The manifest below is `maps/harbor.json`. File references inside it are relative
+to that manifest. For an external LDtk level, also declare its `.ldtkl` file
+in the pipeline inputs (for example, `maps/levels/*.ldtkl`). LDtk resolves
+`externalRelPath` relative to the `.ldtk` project file. Saving either declared
+file invalidates the level import.
 
 ```json
 {
-  "version": 1, "width": 2, "height": 1,
-  "origin": { "x": -3, "z": 11 }, "unitsPerCell": 2,
-  "markers": [{ "id": "oak-01", "prefab": "oak", "column": 1, "row": 0 }],
-  "cornerHeights": [[0, 0, 0], [0, 1, 0]]
-}
-```
-
-The origin is the upper-left corner. Columns advance along +X and rows along +Z.
-Coordinates are zero-based. Each cell is square. Marker IDs are unique within a
-level. IDs and prefab keys accept ASCII letters, digits, and `_ - . :`.
-The height array contains one world-space Y per grid corner in row-major order.
-
-```lua
-local lane = require("generated.lane.level")
-local oak = lane:placements("oak")[1] -- id = "oak-01", x = 0, z = 12
-local hill = lane:corner(1, 1) -- x = -1, y = 1, z = 13
-```
-
-Placement groups preserve the order of their markers in the manifest. Treat the
-returned group as read-only. An unknown prefab yields an empty group. Corner
-queries include the far boundary and reject fractional or out-of-bounds indices.
-
-### Paint props and scatter cover
-
-Declare the JSON manifest and each referenced image in the level pipeline’s
-`inputs`. Layer paths in JSON are relative to the manifest. A 2 × 1 example:
-
-```json
-{
-  "version": 1, "width": 2, "height": 1,
-  "origin": { "x": -1, "z": 2 }, "unitsPerCell": 2, "seed": 73,
-  "props": { "source": "props.png", "palette": { "#156B37": { "prefab": "oak" } } },
-  "cover": { "source": "cover.png", "palette": { "#F5BB42": { "prefab": "wheat", "count": 3 } } },
-  "heightMap": { "source": "height.pgm", "min": -1, "max": 9 }
-}
-```
-
-Use a one-pixel pencil with antialiasing disabled. Each PNG has one pixel per
-cell. Transparent pixels are empty. Opaque pixels must match an exact palette
-color. A partially transparent or unknown marker reports its file, zero-based
-column and row, and RGBA. The generated `palette.txt` lists colors, names and
-placements per cell. Use either inline markers or a painted props layer.
-
-Props occupy cell centers. Cover scatters the specified count inside each
-painted cell using the level seed, layer and cell coordinates. Erasing another
-cell leaves these positions and IDs intact. Moving a prop pixel gives it the
-destination cell’s ID. Regenerate the scatter pattern by changing `seed`.
-
-Height is optional. An absent height source gives zero at each valid corner.
-Choose inline heights or a P2/P5 PGM with (width + 1) × (height + 1) samples.
-The importer maps zero to `min` and the file’s maximum sample value to `max`.
-
-### Import an LDtk level
-
-Add the LDtk project and external levels to the same pipeline inputs as the
-manifest, for example `["native.json", "lane.ldtk", "levels/*.ldtkl"]`. For
-embedded levels, omit the external file pattern. Paths in the manifest are
-relative to that manifest. LDtk’s `externalRelPath` is relative to the project
-file. Saving a declared external file changes the level cache key.
-
-```json
-{
-  "version": 1, "width": 3, "height": 2,
-  "origin": { "x": -3, "z": 11 }, "unitsPerCell": 2, "seed": 73,
+  "version": 1,
+  "width": 3,
+  "height": 2,
+  "origin": { "x": -3, "z": 11 },
+  "unitsPerCell": 2,
+  "seed": 73,
+  "props": { "source": "props.png", "palette": { "#956541": { "prefab": "post" } } },
+  "cover": { "source": "cover.png", "palette": { "#2F9058": { "prefab": "reed", "count": 3 } } },
+  "heightMap": { "source": "bed.pgm", "min": -1, "max": 9 },
   "ldtk": {
-    "source": "lane.ldtk", "level": "Lane",
+    "source": "harbor.ldtk",
+    "level": "Harbor",
     "entities": {
       "layer": "Objects",
-      "prefabs": { "Windmill": { "prefab": "mill", "heading": "Heading", "points": "Bends" } }
+      "prefabs": { "Beacon": { "prefab": "beacon", "heading": "Heading", "points": "Bends" } }
     },
-    "cover": { "layer": "Crops", "values": { "1": { "prefab": "wheat", "count": 3 } } }
+    "paths": {
+      "layer": "Objects",
+      "definitions": { "Beacon": { "name": "channel", "points": "Bends" } }
+    }
   }
 }
 ```
 
-This adapter reads LDtk JSON version 1.5.3. Select one uniquely named level.
-Each selected layer uses the manifest grid dimensions, with one LDtk grid cell
-per authored cell. Unmapped entities and IntGrid values are skipped. Set either
-mapping independently to combine LDtk entities with PNG cover or PGM heights.
-LDtk entity prefabs can share a level with painted props or explicit markers.
-Assign each prop prefab to one source. For example, paint oak and ash while
-placing windmills in LDtk. The importer rejects a prefab claimed by both.
-The generated `level-info.txt` lists grid scale and orientation, mapped sources,
-the paint legend, placement counts and path lengths after a successful build.
+The required fields are `version` (currently 1), positive integer `width` and
+`height` in cells, an `origin` with numeric `x` and `z`, and a positive
+`unitsPerCell`. Each cell is square. The remaining fields select sources.
+The optional unsigned 32-bit `seed` defaults to zero.
 
-`level:placements("mill")` gives each entity’s LDtk instance IID and its pivot
-position in world X/Z. LDtk’s `px` already locates the pivot. Tua adds the
-layer’s total pixel offset once and treats the selected level as local to the
-manifest origin. A mapped numeric degree field becomes `placement.headingDegrees`.
-A mapped `Array<Point>` becomes `placement.points`, an ordered array of world
-X/Z positions at grid-cell centers. Both fields are optional. IntGrid cover uses
-the same cell seed and scatter rule as painted cover, with the layer offset
-applied to each placement. This version imports semantic data only.
+### Paint props and scatter cover
+
+| Source | How to author it | Identity and result |
+| --- | --- | --- |
+| `props` PNG | One pixel per cell. Each palette color maps to one prefab. | One placement at the cell center. Its ID is `props:column:row`. Moving the pixel changes the ID. |
+| `markers` array | Supply `id`, `prefab`, `column` and `row` per marker as an alternative to painted props. | The supplied ID follows the marker when you edit its cell. |
+| `cover` PNG | Map each palette color to a prefab and optional positive integer `count` (default 1). | The bake scatters that many placements in the cell. IDs are `cover:column:row:index`, starting at index 0. |
+| `heightMap` | Supply a P2 (ASCII) or P5 (binary) PGM, plus numeric world heights `min` and `max`. | One Y sample per **corner**, so the image is one column wider and one row taller than the cell grid. |
+| `cornerHeights` | Provide the corner samples directly as rows of world-space Y values, as an alternative to PGM. | The outer row and column are queryable. Omitting both height sources gives Y = 0 at every corner. |
+
+Paint at native resolution with a one-pixel pencil, opaque exact RGB colors
+and antialiasing off. Alpha zero is empty. The importer reports the file,
+zero-based pixel coordinates and RGBA for an unknown color or partial alpha.
+Cover offsets depend on the seed, cell and item index. Editing one cell
+preserves positions and IDs elsewhere. Changing the seed changes the offsets.
+
+### Import an LDtk level
+
+The adapter reads LDtk JSON **1.5.3**. Select one uniquely named level. Mapped
+layers must match the manifest’s cell dimensions and the level’s pixel extent.
+
+- **Entities.** In `entities.prefabs`, keys are LDtk definition names and
+  `prefab` is the key your game queries. The instance IID becomes the placement
+  ID. Moving the existing instance preserves it. Optional `heading` names an
+  Int or Float field in degrees. Optional `points` names an `Array<Point>`
+  field. The importer returns points in field order.
+- **Cover.** To use IntGrid instead of a cover PNG, configure `ldtk.cover.layer`
+  and `ldtk.cover.values`. Each positive IntGrid value maps to a prefab and
+  optional count just like a cover palette entry. Unmapped values and unmapped
+  entity definitions are skipped.
+- **Ownership.** Choose painted props or inline markers. Either may coexist
+  with LDtk entities when their prop prefab keys are disjoint. Choose one
+  cover source and one height source per level. Every placement ID must be
+  unique across the level. IDs and prefab keys may use ASCII letters, digits,
+  underscores, hyphens, periods and colons.
+- **Paths.** Each entry in `paths.definitions` must match exactly one entity
+  of that definition on the named Entities layer. Its `points` field is an
+  `Array<Point>`. Its `name` is the unique runtime path key. The path starts
+  at the first waypoint. The beacon pivot independently positions the beacon.
+
+### Work through the harbor coordinates
+
+Columns increase along world **+X** to the right. Rows increase along **+Z**
+down the map. The origin (−3, 11) is the upper-left **corner** and the spacing is two
+world units. Grid indices start at zero. Tua arrays of placements and waypoints
+start at one.
+
+| Harbor input | Conversion | World result |
+| --- | --- | --- |
+| Post pixel at column 2, row 1 | Add half a cell along each axis, then scale and add the origin | X = −3 + (2 + 0.5) × 2 = **2**, Z = 11 + (1 + 0.5) × 2 = **14** |
+| PGM sample at column 2, row 1 | Apply spacing directly to the corner indices. Map sample 6 of the PGM header maximum 10 into [−1, 9]. | **(X, Y, Z) = (1, 5, 13)**. The 3 × 2 grid uses 4 × 3 samples. |
+| Beacon pivot at LDtk pixel (6, 9) | Add total layer offset (+2, −1) once, divide by 16 pixels per cell, then apply spacing and origin | **(X, Z) = (−2, 12)**. LDtk’s `px` already includes the entity pivot. |
+| Channel waypoints at cells (0, 0), (2, 0), (2, 1) | Convert each cell center to pixels and apply the same layer offset and world transform | Starts at **(−1.75, 11.875)**, travels 4 units east, then 2 along +Z. |
+
+The mapped Heading value is **30 degrees**. Tua passes this number through.
+For a game using +X as zero and clockwise rotation on the map, convert the
+degrees to radians and use cosine for the X direction and sine for Z.
+A placement supplies horizontal coordinates. A game that needs ground contact
+samples its terrain at that world position.
 
 ### Follow an authored route
 
-Add a `paths` section to the manifest’s `ldtk` mapping. It can share a level
-with PNG props and cover. This example reads the single `MainRoad` instance
-on the `Routes` entity layer:
+The generated module exposes `version`, `width`, `height`, `origin`,
+`unitsPerCell`, and these methods. In the table, **XZ** denotes a record with
+numeric `x` and `z` fields.
 
-```json
-"paths": {
-  "layer": "Routes",
-  "definitions": { "MainRoad": { "name": "main-road", "points": "Waypoints" } }
-}
+| Call | Result | Boundary behavior |
+| --- | --- | --- |
+| `level:placements(prefab: string)` | Array of records with `id: string`, `x: number`, `z: number`, optional numeric `headingDegrees` and optional array of XZ `points`. | An unknown prefab yields an empty array. Treat the shared records and arrays as read-only. Use the ID to persist game state. |
+| `level:corner(column: number, row: number)` | A record with numeric `x`, `y` and `z`. | Accepts integer columns 0 through width and rows 0 through height, inclusive. Invalid indices raise an error. |
+| `level:path(name: string)` | Path with numeric `length` in horizontal world units and a `sampleDistance` method. | An unknown name raises an error. Consecutive duplicate waypoints collapse during baking. At least two distinct points must remain. |
+| `path:sampleDistance(distance: number)` | Two XZ records, position followed by unit tangent. | Clamps to the endpoints. An exact interior bend uses the outgoing tangent. The final endpoint uses the last segment’s tangent. |
+
+This is the harbor’s complete `src/main.tua`. At distance 5, the boat is one
+unit past the bend and heading along +Z. For constant horizontal speed, advance
+distance by speed in world units per second times elapsed seconds.
+
+```tua
+local harbor = require("generated.harbor.level")
+
+local post = harbor:placements("post")[1]
+assert(post.id == "props:2:1" and post.x == 2 and post.z == 14)
+assert(#harbor:placements("reed") == 3)
+
+local beacon = harbor:placements("beacon")[1]
+assert(beacon.x == -2 and beacon.z == 12 and beacon.headingDegrees == 30)
+local bends = assert(beacon.points)
+assert(#bends == 3 and bends[1].x == -1.75 and bends[1].z == 11.875)
+
+local bed: { x: number, y: number, z: number } = harbor:corner(2, 1)
+assert(bed.x == 1 and bed.y == 5 and bed.z == 13)
+
+local channel = harbor:path("channel")
+local distance: number = 5
+local position, tangent = channel:sampleDistance(distance)
+assert(channel.length == 6 and position.x == 2.25 and position.z == 12.875)
+assert(tangent.x == 0 and tangent.z == 1)
+print("Harbor level checks passed")
 ```
 
-The path begins at the first entry in the LDtk `Array<Point>` field and ends
-at the last. The entity pivot serves as an editor handle. A bake skips consecutive
-duplicate points and requires two distinct points. Each segment stores its
-horizontal length in world units and a unit tangent.
+### Inspect the bake
 
-```lua
-local road = level:path("main-road")
-distance = math.min(road.length, distance + speed * dt)
-local position, tangent = road:sampleDistance(distance)
-local elevation = terrain:surface(position.x, position.z)
-```
-
-Sampling clamps to either endpoint. At a bend it returns the outgoing tangent,
-and at the final endpoint it returns the last segment’s tangent. In a +Z-forward
-world, offsetting by `(tangent.z, -tangent.x) * width` moves to the right of
-travel. Games can project the result onto their terrain and use the same distance
-for fixed-speed movement, roadside spacing, or breaks in a fence.
+After a successful build, open `src/generated/harbor/level-info.txt`. It lists
+grid scale and axes, mapped sources and LDtk layers, the PNG palette, placement
+counts by prefab and point counts and lengths by path. For the harbor, expect
+**5 placements** (1 beacon, 1 post, 3 reeds) and **channel: 3 points, 6.00
+world units**. Waypoints do not count as placed objects. With a paint legend,
+the importer also writes `palette.txt`. Edit the source maps or manifest and
+rebuild. A rejected edit reports the error and preserves the last good bake.
 
 ## Portable graymaps
 
