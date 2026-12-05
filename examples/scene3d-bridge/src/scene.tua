@@ -20,4 +20,9 @@ for _, x in ipairs({ -4.25, 4.25 }) do
   table.insert(supports, support)
 end
 
+world:addBox({
+  center = { x = 0, y = 3.5, z = 0 },
+  size = { x = 1, y = 1, z = 2 },
+})
+
 return { world = world, ground = ground, deck = deck, supports = supports }
