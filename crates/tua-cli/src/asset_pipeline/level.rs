@@ -61,7 +61,11 @@ fn key(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_-.:".contains(&b))
 }
 
-fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<(String, String), String> {
+fn bake(
+    source: &[u8],
+    root: &Path,
+    inputs: &[PathBuf],
+) -> Result<(String, String, String), String> {
     let mut level: Level = serde_json::from_slice(source).map_err(|e| e.to_string())?;
     if level.version != 1 {
         return Err(format!("unsupported level version {}", level.version));
@@ -74,8 +78,26 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<(String, Strin
     {
         return Err("world bounds exceed numeric range".into());
     }
+    let mut report = format!(
+        "Grid {} x {}, {} world units/cell, origin ({}, {}), columns +X, rows +Z\n",
+        level.width, level.height, level.units_per_cell, level.origin.x, level.origin.z
+    );
+    for (role, layer) in [("props", &level.props), ("cover", &level.cover)] {
+        if let Some(layer) = layer {
+            writeln!(report, "{role}: {}", layer.source).unwrap();
+        }
+    }
+    if let Some(map) = &level.height_map {
+        writeln!(
+            report,
+            "heightMap: {} ({} to {})",
+            map.source, map.min, map.max
+        )
+        .unwrap();
+    }
     let ldtk = level.ldtk.take();
     if let Some(source) = &ldtk {
+        source.describe(&mut report);
         source.validate_owners(&level)?;
     }
     let legend = paint::read(&mut level, root, inputs)?;
@@ -106,7 +128,10 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<(String, Strin
         groups.entry(&marker.prefab).or_default().push(marker);
     }
     let mut module = String::from("type Placement = { id: string, x: number, z: number, headingDegrees?: number, points?: { x: number, z: number }[] }\nlocal groups: { [string]: Placement[] } = {\n");
+    report.push_str(&legend);
+    writeln!(report, "Placements: {}", level.markers.len()).unwrap();
     for (kind, markers) in groups {
+        writeln!(report, "  {kind}: {}", markers.len()).unwrap();
         writeln!(module, "  [\"{kind}\"] = {{").unwrap();
         for marker in markers {
             let [ox, oz] = marker.offset.unwrap_or([0.5, 0.5]);
@@ -170,6 +195,12 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<(String, Strin
                 .unwrap();
                 start = stop;
             }
+            writeln!(
+                report,
+                "Path {name}: {} points, {start:.2} world units",
+                points.len()
+            )
+            .unwrap();
             module.push_str("  }),\n");
         }
         module.push_str("}\nlocal function path(_, name: string)\n  return assert(paths[name], \"unknown level path: \" .. name)\nend\n");
@@ -177,7 +208,7 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<(String, Strin
         module.push_str("local function path(_, name: string)\n  error(\"unknown level path: \" .. name)\nend\n");
     }
     module.push_str(include_str!("level_loader.tua"));
-    Ok((module, legend))
+    Ok((module, legend, report))
 }
 
 pub(super) fn execute(
@@ -205,8 +236,9 @@ pub(super) fn execute(
         )]
     };
     let source = fs::read(input).map_err(|e| fail(e.to_string()))?;
-    let (module, legend) = bake(&source, input.parent().unwrap(), inputs).map_err(fail)?;
-    let mut outputs = vec!["level.tua".into()];
+    let (module, legend, report) = bake(&source, input.parent().unwrap(), inputs).map_err(fail)?;
+    fs::write(output.join("level-info.txt"), report).map_err(|e| fail(e.to_string()))?;
+    let mut outputs = vec!["level.tua".into(), "level-info.txt".into()];
     if !legend.is_empty() {
         fs::write(output.join("palette.txt"), legend).map_err(|e| fail(e.to_string()))?;
         outputs.push("palette.txt".into());

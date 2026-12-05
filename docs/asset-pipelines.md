@@ -153,7 +153,11 @@ This adapter reads LDtk JSON version 1.5.3. Select one uniquely named level.
 Each selected layer uses the manifest grid dimensions, with one LDtk grid cell
 per authored cell. Unmapped entities and IntGrid values are skipped. Set either
 mapping independently to combine LDtk entities with PNG cover or PGM heights.
-Each logical layer has one owner.
+LDtk entity prefabs can share a level with painted props or explicit markers.
+Assign each prop prefab to one source. For example, paint oak and ash while
+placing windmills in LDtk. The importer rejects a prefab claimed by both.
+The generated `level-info.txt` lists grid scale and orientation, mapped sources,
+the paint legend, placement counts and path lengths after a successful build.
 
 `level:placements("mill")` gives each entity’s LDtk instance IID and its pivot
 position in world X/Z. LDtk’s `px` already locates the pivot. Tua adds the

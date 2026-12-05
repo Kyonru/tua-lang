@@ -206,14 +206,41 @@ impl Entity {
     }
 }
 impl Source {
+    pub(super) fn describe(&self, report: &mut String) {
+        for (role, layer) in [
+            ("entities", self.entities.as_ref().map(|v| &v.layer)),
+            ("cover", self.cover.as_ref().map(|v| &v.layer)),
+            ("paths", self.paths.as_ref().map(|v| &v.layer)),
+        ] {
+            if let Some(layer) = layer {
+                report.push_str(&format!(
+                    "{role}: {} [{}] {layer}\n",
+                    self.source, self.level
+                ));
+            }
+        }
+    }
     pub(super) fn validate_owners(&self, level: &Level) -> Result<(), String> {
         if self.entities.is_none() && self.cover.is_none() && self.paths.is_none() {
             return Err("ldtk needs an entities, cover or paths mapping".into());
         }
-        if self.entities.is_some() && (level.props.is_some() || !level.markers.is_empty())
-            || self.cover.is_some() && level.cover.is_some()
-        {
-            return Err("choose a single owner for each props or cover layer".into());
+        if self.cover.is_some() && level.cover.is_some() {
+            return Err("choose a single owner for the cover layer".into());
+        }
+        if let Some(entities) = &self.entities {
+            for rule in entities.prefabs.values() {
+                if level
+                    .props
+                    .as_ref()
+                    .is_some_and(|props| props.owns(&rule.prefab))
+                    || level.markers.iter().any(|m| m.prefab == rule.prefab)
+                {
+                    return Err(format!(
+                        "{} [{}] {}: multiple prop sources for prefab {:?}",
+                        self.source, self.level, entities.layer, rule.prefab
+                    ));
+                }
+            }
         }
         Ok(())
     }

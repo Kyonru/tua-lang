@@ -7,8 +7,14 @@ use std::path::{Component, Path, PathBuf};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Layer {
-    source: String,
+    pub(super) source: String,
     palette: BTreeMap<String, Rule>,
+}
+
+impl Layer {
+    pub(super) fn owns(&self, prefab: &str) -> bool {
+        self.palette.values().any(|rule| rule.prefab == prefab)
+    }
 }
 
 #[derive(Deserialize)]
@@ -21,9 +27,9 @@ pub(super) struct Rule {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct HeightMap {
-    source: String,
-    min: f64,
-    max: f64,
+    pub(super) source: String,
+    pub(super) min: f64,
+    pub(super) max: f64,
 }
 
 pub(super) fn resolve(root: &Path, source: &str, inputs: &[PathBuf]) -> Result<PathBuf, String> {
