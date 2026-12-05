@@ -25,6 +25,8 @@ struct Level {
     props: Option<paint::Layer>,
     cover: Option<paint::Layer>,
     ldtk: Option<ldtk::Source>,
+    #[serde(skip)]
+    paths: BTreeMap<String, Vec<[f64; 2]>>,
     height_map: Option<paint::HeightMap>,
     corner_heights: Option<Vec<Vec<f64>>>,
 }
@@ -144,6 +146,36 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<(String, Strin
         level.origin.x, level.origin.z, level.units_per_cell
     )
     .unwrap();
+    if !level.paths.is_empty() {
+        module.push_str(include_str!("level_path.tua"));
+        module.push_str("local paths = {\n");
+        for (name, points) in &level.paths {
+            writeln!(module, "  [\"{name}\"] = makePath({{").unwrap();
+            let mut start = 0.0;
+            for pair in points.windows(2) {
+                let [x, z] = pair[0];
+                let dx = pair[1][0] - x;
+                let dz = pair[1][1] - z;
+                let length = dx.hypot(dz);
+                let stop = start + length;
+                if !stop.is_finite() || stop <= start {
+                    return Err(format!("invalid segment length for path {name:?}"));
+                }
+                writeln!(
+                    module,
+                    "    {{ x = {x}, z = {z}, dx = {}, dz = {}, start = {start}, stop = {stop} }},",
+                    dx / length,
+                    dz / length
+                )
+                .unwrap();
+                start = stop;
+            }
+            module.push_str("  }),\n");
+        }
+        module.push_str("}\nlocal function path(_, name: string)\n  return assert(paths[name], \"unknown level path: \" .. name)\nend\n");
+    } else {
+        module.push_str("local function path(_, name: string)\n  error(\"unknown level path: \" .. name)\nend\n");
+    }
     module.push_str(include_str!("level_loader.tua"));
     Ok((module, legend))
 }

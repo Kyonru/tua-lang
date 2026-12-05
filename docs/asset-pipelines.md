@@ -164,6 +164,37 @@ X/Z positions at grid-cell centers. Both fields are optional. IntGrid cover uses
 the same cell seed and scatter rule as painted cover, with the layer offset
 applied to each placement. This version imports semantic data only.
 
+### Follow an authored route
+
+Add a `paths` section to the manifest’s `ldtk` mapping. It can share a level
+with PNG props and cover. This example reads the single `MainRoad` instance
+on the `Routes` entity layer:
+
+```json
+"paths": {
+  "layer": "Routes",
+  "definitions": { "MainRoad": { "name": "main-road", "points": "Waypoints" } }
+}
+```
+
+The path begins at the first entry in the LDtk `Array<Point>` field and ends
+at the last. The entity pivot serves as an editor handle. A bake skips consecutive
+duplicate points and requires two distinct points. Each segment stores its
+horizontal length in world units and a unit tangent.
+
+```lua
+local road = level:path("main-road")
+distance = math.min(road.length, distance + speed * dt)
+local position, tangent = road:sampleDistance(distance)
+local elevation = terrain:surface(position.x, position.z)
+```
+
+Sampling clamps to either endpoint. At a bend it returns the outgoing tangent,
+and at the final endpoint it returns the last segment’s tangent. In a +Z-forward
+world, offsetting by `(tangent.z, -tangent.x) * width` moves to the right of
+travel. Games can project the result onto their terrain and use the same distance
+for fixed-speed movement, roadside spacing, or breaks in a fence.
+
 ## Portable graymaps
 
 For a shipped heightmap or mask, configure one source file per pipeline. Keep the original outside the production source tree so only the generated samples ship.

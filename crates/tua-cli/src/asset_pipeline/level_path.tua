@@ -1,0 +1,23 @@
+type Segment = { x: number, z: number, dx: number, dz: number, start: number, stop: number }
+
+local function makePath(segments: Segment[])
+  local length = segments[#segments].stop
+  local function sampleDistance(_, distance: number)
+    assert(type(distance) == "number" and distance == distance, "path distance must be a number")
+    local d = math.max(0, math.min(length, distance))
+    local low, high = 1, #segments
+    while low < high do
+      local mid = math.floor((low + high) / 2)
+      if d < segments[mid].stop then
+        high = mid
+      else
+        low = mid + 1
+      end
+    end
+    local segment = segments[low]
+    local along = d - segment.start
+    return { x = segment.x + along * segment.dx, z = segment.z + along * segment.dz },
+      { x = segment.dx, z = segment.dz }
+  end
+  return { length = length, sampleDistance = sampleDistance }
+end

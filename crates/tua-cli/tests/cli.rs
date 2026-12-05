@@ -8257,3 +8257,83 @@ fn painted_level_edits_are_local_and_failed_edits_preserve_output() {
         );
     }
 }
+
+#[test]
+fn authored_paths_sample_world_distance_and_skip_duplicate_points() {
+    let temp = TempDir::new("authored-paths");
+    let root = temp.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        r#"
+source = "src"
+out = "build"
+main = "main.tua"
+
+[[asset_pipelines]]
+name = "routes"
+builtin = "level"
+inputs = ["map.json", "map.ldtk"]
+output = "src/generated/routes"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("map.json"),
+        r#"{
+        "version":1,"width":4,"height":3,"origin":{"x":-4,"z":7},"unitsPerCell":2,
+        "ldtk":{"source":"map.ldtk","level":"Map","paths":{
+          "layer":"Routes","definitions":{"Road":{"name":"road","points":"Bends"}}
+        }}
+    }"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("map.ldtk"),
+        r#"{
+        "jsonVersion":"1.5.3","levels":[{"identifier":"Map","iid":"level","pxWid":64,"pxHei":48,
+          "layerInstances":[{"__identifier":"Routes","__type":"Entities","__gridSize":16,
+            "__cWid":4,"__cHei":3,"__pxTotalOffsetX":0,"__pxTotalOffsetY":0,
+            "entityInstances":[{"__identifier":"Road","iid":"route","px":[0,0],"fieldInstances":[
+              {"__identifier":"Bends","__type":"Array<Point>","__value":[
+                {"cx":0,"cy":0},{"cx":3,"cy":0},{"cx":3,"cy":0},{"cx":3,"cy":2}
+              ]}
+            ]}]
+          }]
+        }]
+    }"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        r#"local level = require("generated.routes.level")
+local path = level:path("road")
+assert(path.length == 10)
+local function check(d, x, z, dx, dz)
+  local p, t = path:sampleDistance(d)
+  assert(p.x == x and p.z == z and t.x == dx and t.z == dz)
+end
+check(-1, -3, 8, 1, 0)
+check(5, 2, 8, 1, 0)
+check(6, 3, 8, 0, 1)
+check(9, 3, 11, 0, 1)
+check(12, 3, 12, 0, 1)
+assert(not pcall(level.path, level, "missing"))
+"#,
+    )
+    .unwrap();
+    let result = tua().arg("build").current_dir(root).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    if let Some(lua) = working_lua_runtime() {
+        assert!(Command::new(lua)
+            .arg("main.lua")
+            .current_dir(root.join("build"))
+            .status()
+            .unwrap()
+            .success());
+    }
+}

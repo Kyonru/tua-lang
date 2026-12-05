@@ -18,5 +18,6 @@ return {
   unitsPerCell = spacing,
   origin = { x = originX, z = originZ },
   placements = placements,
+  path = path,
   corner = corner,
 }

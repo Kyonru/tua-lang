@@ -15,6 +15,7 @@ pub(super) struct Source {
     level: String,
     entities: Option<Entities>,
     cover: Option<Cover>,
+    paths: Option<Paths>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,6 +29,18 @@ struct EntityRule {
     prefab: String,
     heading: Option<String>,
     points: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Paths {
+    layer: String,
+    definitions: BTreeMap<String, PathRule>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PathRule {
+    name: String,
+    points: String,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -151,31 +164,6 @@ impl Entity {
                 return Err(format!("{}.{name}: expected numeric degrees", self.iid));
             }
         }
-        let mut points = Vec::new();
-        if let Some(name) = &rule.points {
-            let f = self.field(name)?;
-            let entries = f
-                .value
-                .as_array()
-                .filter(|_| f.kind == "Array<Point>")
-                .ok_or_else(|| format!("{}.{name}: expected Array<Point>", self.iid))?;
-            for (i, entry) in entries.iter().enumerate() {
-                let coord = |axis: &str| {
-                    entry[axis]
-                        .as_i64()
-                        .map(|n| (n as f64 + 0.5) * f64::from(g.size))
-                        .ok_or_else(|| format!("{}.{name}[{i}]: expected grid {axis}", self.iid))
-                };
-                let p = g.position(coord("cx")?, coord("cy")?);
-                if !inside(level, p) {
-                    return Err(format!("{}.{name}[{i}]: point outside level", self.iid));
-                }
-                points.push([
-                    level.origin.x + p[0] * level.units_per_cell,
-                    level.origin.z + p[1] * level.units_per_cell,
-                ]);
-            }
-        }
         Ok(Marker {
             id: self.iid.clone(),
             prefab: rule.prefab.clone(),
@@ -183,14 +171,44 @@ impl Entity {
             row: z as u32,
             offset: Some([x.fract(), z.fract()]),
             heading,
-            points: rule.points.as_ref().map(|_| points),
+            points: rule
+                .points
+                .as_ref()
+                .map(|name| self.points(name, g, level))
+                .transpose()?,
         })
+    }
+    fn points(&self, name: &str, g: &Grid, level: &Level) -> Result<Vec<[f64; 2]>, String> {
+        let mut points = Vec::new();
+        let f = self.field(name)?;
+        let entries = f
+            .value
+            .as_array()
+            .filter(|_| f.kind == "Array<Point>")
+            .ok_or_else(|| format!("{}.{name}: expected Array<Point>", self.iid))?;
+        for (i, entry) in entries.iter().enumerate() {
+            let coord = |axis: &str| {
+                entry[axis]
+                    .as_i64()
+                    .map(|n| (n as f64 + 0.5) * f64::from(g.size))
+                    .ok_or_else(|| format!("{}.{name}[{i}]: expected grid {axis}", self.iid))
+            };
+            let p = g.position(coord("cx")?, coord("cy")?);
+            if !inside(level, p) {
+                return Err(format!("{}.{name}[{i}]: point outside level", self.iid));
+            }
+            points.push([
+                level.origin.x + p[0] * level.units_per_cell,
+                level.origin.z + p[1] * level.units_per_cell,
+            ]);
+        }
+        Ok(points)
     }
 }
 impl Source {
     pub(super) fn validate_owners(&self, level: &Level) -> Result<(), String> {
-        if self.entities.is_none() && self.cover.is_none() {
-            return Err("ldtk needs an entities or cover mapping".into());
+        if self.entities.is_none() && self.cover.is_none() && self.paths.is_none() {
+            return Err("ldtk needs an entities, cover or paths mapping".into());
         }
         if self.entities.is_some() && (level.props.is_some() || !level.markers.is_empty())
             || self.cover.is_some() && level.cover.is_some()
@@ -255,6 +273,36 @@ impl Source {
             for e in entities {
                 if let Some(rule) = config.prefabs.get(&e.name) {
                     level.markers.push(e.marker(rule, &g, level).map_err(&err)?);
+                }
+            }
+        }
+        if let Some(config) = self.paths {
+            let err = |msg: String| context(format!("{}: {msg}", config.layer));
+            let l = layer(&layers, &config.layer, "Entities").map_err(err)?;
+            let g = grid(l, pixels, level).map_err(err)?;
+            let entities: Vec<Entity> =
+                Vec::deserialize(&l["entityInstances"]).map_err(|e| err(e.to_string()))?;
+            for (definition, rule) in config.definitions {
+                if !key(&rule.name) {
+                    return Err(err(format!("invalid path name {:?}", rule.name)));
+                }
+                let mut matching = entities.iter().filter(|e| e.name == definition);
+                let entity = matching
+                    .next()
+                    .ok_or_else(|| err(format!("missing path entity {definition:?}")))?;
+                if matching.next().is_some() {
+                    return Err(err(format!("multiple path entities named {definition:?}")));
+                }
+                let mut points = entity.points(&rule.points, &g, level).map_err(err)?;
+                points.dedup();
+                if points.len() < 2 {
+                    return Err(err(format!(
+                        "{}.{}: path needs two distinct points",
+                        entity.iid, rule.points
+                    )));
+                }
+                if level.paths.insert(rule.name.clone(), points).is_some() {
+                    return Err(err(format!("duplicate path {:?}", rule.name)));
                 }
             }
         }
