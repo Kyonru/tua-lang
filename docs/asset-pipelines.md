@@ -246,6 +246,8 @@ world units**. Waypoints do not count as placed objects. With a paint legend,
 the importer also writes `palette.txt`. Edit the source maps or manifest and
 rebuild. A rejected edit reports the error and preserves the last good bake.
 
+For failed edits and unexpected rebuilds, see [Troubleshoot a level edit](level-troubleshooting.md).
+
 ## Portable graymaps
 
 For a shipped heightmap or mask, configure one source file per pipeline. Keep the original outside the production source tree so only the generated samples ship.
