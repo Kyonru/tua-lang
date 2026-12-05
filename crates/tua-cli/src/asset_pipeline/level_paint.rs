@@ -13,9 +13,9 @@ pub(super) struct Layer {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Rule {
-    prefab: String,
-    count: Option<u16>,
+pub(super) struct Rule {
+    pub(super) prefab: String,
+    pub(super) count: Option<u16>,
 }
 
 #[derive(Deserialize)]
@@ -26,7 +26,7 @@ pub(super) struct HeightMap {
     max: f64,
 }
 
-fn resolve(root: &Path, source: &str, inputs: &[PathBuf]) -> Result<PathBuf, String> {
+pub(super) fn resolve(root: &Path, source: &str, inputs: &[PathBuf]) -> Result<PathBuf, String> {
     if !Path::new(source)
         .components()
         .all(|p| matches!(p, Component::Normal(_)))
@@ -122,28 +122,41 @@ fn paint(
                 path.display()
             )
         })?;
-        let id = format!("{name}:{column}:{row}");
-        let mut seed = id.bytes().fold(2166136261 ^ level.seed, |s, b| {
-            (s ^ u32::from(b)).wrapping_mul(16777619)
-        });
-        let count = rule.count.unwrap_or(1);
-        if level.markers.len() + usize::from(count) > 100_000 {
-            return Err(format!("{name}: exceeds 100000 placements"));
+        place(level, rule, name, column, row)?;
+    }
+    Ok(())
+}
+
+pub(super) fn place(
+    level: &mut Level,
+    rule: &Rule,
+    name: &str,
+    column: u32,
+    row: u32,
+) -> Result<(), String> {
+    let id = format!("{name}:{column}:{row}");
+    let mut seed = id.bytes().fold(2166136261 ^ level.seed, |s, b| {
+        (s ^ u32::from(b)).wrapping_mul(16777619)
+    });
+    let count = rule.count.unwrap_or(1);
+    if level.markers.len() + usize::from(count) > 100_000 {
+        return Err(format!("{name}: exceeds 100000 placements"));
+    }
+    for index in 0..count {
+        let mut marker = Marker {
+            id: id.clone(),
+            prefab: rule.prefab.clone(),
+            column,
+            row,
+            offset: None,
+            heading: None,
+            points: None,
+        };
+        if name == "cover" {
+            marker.id = format!("{id}:{index}");
+            marker.offset = Some([fraction(&mut seed), fraction(&mut seed)]);
         }
-        for index in 0..count {
-            let mut marker = Marker {
-                id: id.clone(),
-                prefab: rule.prefab.clone(),
-                column,
-                row,
-                offset: None,
-            };
-            if name == "cover" {
-                marker.id = format!("{id}:{index}");
-                marker.offset = Some([fraction(&mut seed), fraction(&mut seed)]);
-            }
-            level.markers.push(marker);
-        }
+        level.markers.push(marker);
     }
     Ok(())
 }

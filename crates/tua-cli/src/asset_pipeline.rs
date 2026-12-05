@@ -1008,6 +1008,7 @@ fn pipeline_cache_key(
         if builtin == "level" {
             hash.add(include_bytes!("asset_pipeline/level.rs"));
             hash.add(include_bytes!("asset_pipeline/level_paint.rs"));
+            hash.add(include_bytes!("asset_pipeline/level_ldtk.rs"));
             hash.add(include_bytes!("asset_pipeline/pgm.rs"));
             hash.add(include_bytes!("asset_pipeline/level_loader.tua"));
         }

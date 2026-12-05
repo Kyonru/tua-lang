@@ -1,4 +1,6 @@
 //! Bake the shared, renderer-independent coordinate representation for authored levels.
+#[path = "level_ldtk.rs"]
+mod ldtk;
 #[path = "level_paint.rs"]
 mod paint;
 use super::{pipeline_error, AssetPipelineConfig, Diagnostic, ImportManifest, MANIFEST_VERSION};
@@ -22,6 +24,7 @@ struct Level {
     seed: u32,
     props: Option<paint::Layer>,
     cover: Option<paint::Layer>,
+    ldtk: Option<ldtk::Source>,
     height_map: Option<paint::HeightMap>,
     corner_heights: Option<Vec<Vec<f64>>>,
 }
@@ -42,6 +45,10 @@ struct Marker {
     row: u32,
     #[serde(skip)]
     offset: Option<[f64; 2]>,
+    #[serde(skip)]
+    heading: Option<f64>,
+    #[serde(skip)]
+    points: Option<Vec<[f64; 2]>>,
 }
 
 // Restrict fixture keys to portable authoring identifiers, also safe as quoted Lua strings.
@@ -65,7 +72,14 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<(String, Strin
     {
         return Err("world bounds exceed numeric range".into());
     }
+    let ldtk = level.ldtk.take();
+    if let Some(source) = &ldtk {
+        source.validate_owners(&level)?;
+    }
     let legend = paint::read(&mut level, root, inputs)?;
+    if let Some(source) = ldtk {
+        source.read(&mut level, root, inputs)?;
+    }
     if level.corner_heights.as_ref().is_some_and(|rows| {
         rows.len() as u64 != u64::from(level.height) + 1
             || rows
@@ -89,19 +103,25 @@ fn bake(source: &[u8], root: &Path, inputs: &[PathBuf]) -> Result<(String, Strin
         }
         groups.entry(&marker.prefab).or_default().push(marker);
     }
-    let mut module = String::from("type Placement = { id: string, x: number, z: number }\nlocal groups: { [string]: Placement[] } = {\n");
+    let mut module = String::from("type Placement = { id: string, x: number, z: number, headingDegrees?: number, points?: { x: number, z: number }[] }\nlocal groups: { [string]: Placement[] } = {\n");
     for (kind, markers) in groups {
         writeln!(module, "  [\"{kind}\"] = {{").unwrap();
         for marker in markers {
             let [ox, oz] = marker.offset.unwrap_or([0.5, 0.5]);
             let x = level.origin.x + (f64::from(marker.column) + ox) * level.units_per_cell;
             let z = level.origin.z + (f64::from(marker.row) + oz) * level.units_per_cell;
-            writeln!(
-                module,
-                "    {{ id = \"{}\", x = {x}, z = {z} }},",
-                marker.id
-            )
-            .unwrap();
+            write!(module, "    {{ id = \"{}\", x = {x}, z = {z}", marker.id).unwrap();
+            if let Some(value) = marker.heading {
+                write!(module, ", headingDegrees = {value}").unwrap();
+            }
+            if let Some(points) = &marker.points {
+                module.push_str(", points = {");
+                for [x, z] in points {
+                    write!(module, "{{ x = {x}, z = {z} }},").unwrap();
+                }
+                module.push('}');
+            }
+            module.push_str(" },\n");
         }
         module.push_str("  },\n");
     }

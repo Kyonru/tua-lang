@@ -126,6 +126,44 @@ Height is optional. An absent height source gives zero at each valid corner.
 Choose inline heights or a P2/P5 PGM with (width + 1) × (height + 1) samples.
 The importer maps zero to `min` and the file’s maximum sample value to `max`.
 
+### Import an LDtk level
+
+Add the LDtk project and external levels to the same pipeline inputs as the
+manifest, for example `["native.json", "lane.ldtk", "levels/*.ldtkl"]`. For
+embedded levels, omit the external file pattern. Paths in the manifest are
+relative to that manifest. LDtk’s `externalRelPath` is relative to the project
+file. Saving a declared external file changes the level cache key.
+
+```json
+{
+  "version": 1, "width": 3, "height": 2,
+  "origin": { "x": -3, "z": 11 }, "unitsPerCell": 2, "seed": 73,
+  "ldtk": {
+    "source": "lane.ldtk", "level": "Lane",
+    "entities": {
+      "layer": "Objects",
+      "prefabs": { "Windmill": { "prefab": "mill", "heading": "Heading", "points": "Bends" } }
+    },
+    "cover": { "layer": "Crops", "values": { "1": { "prefab": "wheat", "count": 3 } } }
+  }
+}
+```
+
+This adapter reads LDtk JSON version 1.5.3. Select one uniquely named level.
+Each selected layer uses the manifest grid dimensions, with one LDtk grid cell
+per authored cell. Unmapped entities and IntGrid values are skipped. Set either
+mapping independently to combine LDtk entities with PNG cover or PGM heights.
+Each logical layer has one owner.
+
+`level:placements("mill")` gives each entity’s LDtk instance IID and its pivot
+position in world X/Z. LDtk’s `px` already locates the pivot. Tua adds the
+layer’s total pixel offset once and treats the selected level as local to the
+manifest origin. A mapped numeric degree field becomes `placement.headingDegrees`.
+A mapped `Array<Point>` becomes `placement.points`, an ordered array of world
+X/Z positions at grid-cell centers. Both fields are optional. IntGrid cover uses
+the same cell seed and scatter rule as painted cover, with the layer offset
+applied to each placement. This version imports semantic data only.
+
 ## Portable graymaps
 
 For a shipped heightmap or mask, configure one source file per pipeline. Keep the original outside the production source tree so only the generated samples ship.
