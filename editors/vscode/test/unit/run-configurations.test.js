@@ -17,6 +17,12 @@ test("ambiguous names and unsupported actions cannot be selected for execution",
   assert.throws(() => normalizeConfigurations([]), /at least one/);
 });
 
+test("task mode selects an existing task by label", () => {
+  const normalize = task => normalizeConfigurations([{ name: "Deploy", mode: "task", task }]);
+  assert.deepEqual(normalize(" Handheld "), [{ name: "Deploy", mode: "task", task: "Handheld" }]);
+  assert.throws(() => normalize(" "), /workspace task label/);
+});
+
 test("normal Run preserves named players and literal arguments", () => {
   assert.deepEqual(normalizeConfigurations([{ name: "Local multiplayer", mode: "run", instances: [
     { name: " Host ", args: ["--host", "two words", "$(literal)"] }, { name: "Client" },
