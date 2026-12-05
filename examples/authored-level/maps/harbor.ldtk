@@ -193,24 +193,21 @@
                   "defUid": 11,
                   "realEditorValues": [
                     {
-                      "id": "V_Point",
+                      "id": "V_String",
                       "params": [
-                        0,
-                        0
+                        "0,0"
                       ]
                     },
                     {
-                      "id": "V_Point",
+                      "id": "V_String",
                       "params": [
-                        2,
-                        0
+                        "2,0"
                       ]
                     },
                     {
-                      "id": "V_Point",
+                      "id": "V_String",
                       "params": [
-                        2,
-                        1
+                        "2,1"
                       ]
                     }
                   ]
