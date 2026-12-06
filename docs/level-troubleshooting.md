@@ -1,3 +1,7 @@
+---
+icon: lucide/life-buoy
+---
+
 # Troubleshoot a level edit
 
 Save the authoring file, then run `tua build --build-report` from the directory
@@ -10,12 +14,39 @@ These diagnostic excerpts come from the `examples/authored-level` harbor.
 They all have code `TL2011` and identify the `harbor` pipeline and its JSON
 manifest. The excerpts omit the common prefix and temporary directory.
 
-| Diagnostic excerpt | Where to fix it | How to confirm the repair |
-| --- | --- | --- |
-| `maps/props.png: pixel (2, 1) unexpected RGBA (149, 101, 66, 255)` or `unexpected RGBA (149, 101, 65, 128)` | In `maps/props.png`, repaint column 2, row 1 with a one-pixel pencil at 100% opacity, antialiasing off. The post rule in `maps/harbor.json` expects **#956541**, RGBA **(149, 101, 65, 255)**. The first edit missed blue by one. The second used partial alpha. | Rebuild. The report lists `post: 1`, and the post is back at world (2, 14). |
-| `declare "levels/Harbor.ldtkl" in pipeline inputs` | In `tua.toml`, keep `maps/harbor.ldtk` and add `"maps/levels/*.ldtkl"` to the same pipeline's `inputs`. The external file already existed beside the project in its `levels/` subdirectory. LDtk resolves the saved reference relative to its project, while Tua input patterns start at the game root. | Rebuild. The external version produces the same five placements and six-unit channel as the embedded harbor. |
-| `harbor.ldtk [Harbor] Objects: multiple prop sources for prefab "post"` | In `maps/harbor.json`, the painted props palette owns `post`. Restore `ldtk.entities.prefabs.Beacon.prefab` to `"beacon"`. In your own game, give each prop key one source. | Rebuild. Look for both `beacon: 1` and `post: 1` in the report. |
-| `maps/harbor.ldtk [Harbor]: Objects: a6a714ff-ba70-5c08-866c-078e778fc8ea.Bends: path needs two distinct points` | In LDtk, open **Harbor → Objects**, select the Beacon instance with that IID and edit its **Bends** field. Two copies of the same point collapse to one. Restore the ordered cells (0, 0), (2, 0), (2, 1) and save. | Rebuild. Look for `Path channel: 3 points, 6.00 world units`. |
+## Find the reported error
+
+### A painted pixel has an unexpected color
+
+`maps/props.png: pixel (2, 1) unexpected RGBA (149, 101, 66, 255)` or `unexpected RGBA (149, 101, 65, 128)`
+
+In `maps/props.png`, repaint column 2, row 1 with a one-pixel pencil at 100% opacity, antialiasing off. The post rule in `maps/harbor.json` expects **#956541**, RGBA **(149, 101, 65, 255)**. The first edit missed blue by one. The second used partial alpha.
+
+**Verify the repair.** Rebuild. The report lists `post: 1`, and the post is back at world (2, 14).
+
+### An external LDtk level is missing from the inputs
+
+`declare "levels/Harbor.ldtkl" in pipeline inputs`
+
+In `tua.toml`, keep `maps/harbor.ldtk` and add `"maps/levels/*.ldtkl"` to the same pipeline's `inputs`. The external file already existed beside the project in its `levels/` subdirectory. LDtk resolves the saved reference relative to its project, while Tua input patterns start at the game root.
+
+**Verify the repair.** Rebuild. The external version produces the same five placements and six-unit channel as the embedded harbor.
+
+### Two sources own the same prefab
+
+`harbor.ldtk [Harbor] Objects: multiple prop sources for prefab "post"`
+
+In `maps/harbor.json`, the painted props palette owns `post`. Restore `ldtk.entities.prefabs.Beacon.prefab` to `"beacon"`. In your own game, give each prop key one source.
+
+**Verify the repair.** Rebuild. Look for both `beacon: 1` and `post: 1` in the report.
+
+### A route has too few distinct points
+
+`maps/harbor.ldtk [Harbor]: Objects: a6a714ff-ba70-5c08-866c-078e778fc8ea.Bends: path needs two distinct points`
+
+In LDtk, open **Harbor → Objects**, select the Beacon instance with that IID and edit its **Bends** field. Two copies of the same point collapse to one. Restore the ordered cells (0, 0), (2, 0), (2, 1) and save.
+
+**Verify the repair.** Rebuild. Look for `Path channel: 3 points, 6.00 world units`.
 
 For each repaired harbor, running `(cd build && lua main.lua)` from the project
 root checks the actual baked coordinates and path and prints
@@ -43,5 +74,5 @@ The neighboring `materialized.json` tracks published outputs and can be
 rewritten on a hit. For another project, replace `harbor` in the cache path with the
 `name` from its level pipeline in `tua.toml`.
 
-See the [level-authoring reference](asset-pipelines.md#authored-level-coordinates)
+See the [level-authoring reference](level-authoring.md#convert-map-coordinates-to-world-positions)
 for the full input and coordinate contract.

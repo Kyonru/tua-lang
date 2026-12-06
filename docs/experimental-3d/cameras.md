@@ -1,0 +1,46 @@
+---
+icon: lucide/video
+---
+
+# Cameras, picking and screen effects
+
+A camera describes one view of a world. Use the bridge example to test a change from overhead and at eye level: keep one crate handle, aim both cameras at its lid and check that both picks return that handle. Apply lens effects after drawing the scene so they can be composed with your HUD.
+
+## Frame, draw and pick a world
+
+For camera controls, run `tua dev` from `examples/scene3d`. Right-drag to orbit, scroll to zoom and use WASD to pan. Click an upward-facing surface to drop a beacon. Hold Tab for the overhead view or V for wireframe.
+
+- **Place a box.** Call `world:addBox({ center = point, size = dimensions })`. All three axes use world units. Y points up, and size gives the full width, height and depth. The world copies the geometry and returns an identity handle.
+- **Frame the scene.** Create `Scene3D.camera({ projection = "orthographic", span = 9 })`. The span is the visible vertical distance in world units. For perspective, pass `{ projection = "perspective", fovY = math.rad(55) }`. The vertical FOV stays fixed on resize. Call `camera:lookAt(eye, target)` and set the viewport in logical window pixels. At the default pose the camera looks along +Z with +X to its right.
+- **Orbit a point.** Keep a target, yaw, pitch and distance in your controller. For each frame, compute the eye position on a sphere around the target and call `camera:lookAt(eye, target)`. Panning moves the target. Zooming changes the orbit distance, or the vertical span in overhead view. The example keeps these controls in [typed game code](../../examples/scene3d/src/main.tua).
+- **Position a screen label.** `camera:project(point)` returns logical screen coordinates, signed forward depth and a viewport visibility flag. In perspective, points at or behind the eye omit x and y. Drawing clips edges at 0.01 world units in perspective and at the eye plane in orthographic mode.
+- **Pick a surface.** Pass `camera:screenRay(x, y)` and a maximum world distance to `world:raycast`. Perspective rays start at the eye and diverge. Orthographic rays are parallel. A hit gives the instance handle, point, distance, normal, and an inside flag. A miss returns nil. Rays starting strictly inside hit at zero distance with a zero normal. Starting on a face returns distance zero and its outward normal for inward, outward and tangent rays. At an edge or corner the first touching axis in X, Y, Z order supplies the normal. Equal-distance hits select the first box added.
+- **Draw the preview.** Call `world:draw(camera)` in `love.draw`. The default draws wireframe edges in the current color. Pass `"solid"` as the second argument for opaque depth-tested faces. Set the optional box `color` to three RGB values between zero and one. The solid pass uses its own depth buffer and composites its viewport onto the current window or canvas. Both modes restore the caller’s graphics state. Picking uses solid box geometry, including face interiors.
+
+## Animate the lens and stack screen effects
+
+Perspective cameras accept a vertical `fovY` in radians. Change it in place with `camera:setFovY(radians)` before drawing or picking. Projection and screen rays immediately use the new lens. Orthographic cameras use span.
+
+Create a shader stack once per view. When removing the view, call `stack:release()` to free its intermediate canvases. The supplied shaders remain yours to reuse. A successful resize frees the old intermediate buffers. If allocation fails, the stack keeps its previous buffers and you can retry. Both stack and depth-pass release calls are idempotent and terminal. Call them outside the draw callback. Each pass samples the previous pass as its input texture, in list order. Send ordinary LÖVE shader uniforms to animate each effect independently.
+
+```lua
+local speedFX = Scene3D.effectStack({ motionBlur, vignette })
+
+local function drawWorld()
+  world:draw(camera, "solid")
+end
+
+function love.draw()
+  camera:setFovY(math.rad(55 + 10 * boost))
+  if boost > 0 then
+    motionBlur:send("strength", boost)
+    vignette:send("strength", boost)
+    speedFX:draw(drawWorld)
+  else
+    drawWorld()
+  end
+  drawHUD()
+end
+```
+
+The stack follows the active target’s size and pixel density. It allocates at first use and reuses up to two color canvases. Shaders should preserve premultiplied alpha when transforming transparent pixels. The callback and passes finish before the HUD draws. Skip the stack for a direct world draw when all effects are idle.

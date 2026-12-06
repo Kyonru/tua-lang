@@ -47,6 +47,7 @@ flowchart LR
 | Fix missing suggestions, formatting, imports, or run failures | [Troubleshooting](troubleshooting.md) |
 | Run typed unit tests | [Testing Tua](testing.md) |
 | Ship a game to players | [Packaging Games](packaging.md) |
+| Paint scenery, sample terrain heights or import an LDtk route | [Level authoring](level-authoring.md) |
 | Generate typed modules from source assets | [Asset Pipelines](asset-pipelines.md) |
 | Look up syntax or a specific feature | [Language Guide](language.md) |
 | Animate sprites from a sprite sheet | [Sprites And Animation](sprites.md) |

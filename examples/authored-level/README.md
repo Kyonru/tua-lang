@@ -6,6 +6,6 @@ then `(cd build && lua main.lua)`. A successful run prints
 `Harbor level checks passed`.
 
 Inspect `src/generated/harbor/level-info.txt` for the five placements and the
-six-unit channel. The [level-authoring reference](../../docs/asset-pipelines.md#authored-level-coordinates)
+six-unit channel. The [level-authoring reference](../../docs/level-authoring.md)
 walks through the pixel, pivot, waypoint and height calculations used in
 [src/main.tua](src/main.tua).
