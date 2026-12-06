@@ -413,6 +413,7 @@
 
 ---@class SceneWorldOptions
 ---@field lighting? "daylight"
+---@field shadowResolution? number Directional shadow map width and height in pixels. Defaults to 1024.
 ---@field msaa? number Samples requested for the internal solid scene canvas. Defaults to 0.
 
 ---@class SceneDirectionalLight
@@ -3742,7 +3743,7 @@ local function world(options)
     "expected Scene3D msaa of 0, 2, 4, or 8")
   if options and options.lighting then
     assert(options.lighting == "daylight", "unknown Scene3D lighting mode")
-    require("tuascene3d_daylight").attach(result)
+    require("tuascene3d_daylight").attach(result, options.shadowResolution)
   end
   return result
 end

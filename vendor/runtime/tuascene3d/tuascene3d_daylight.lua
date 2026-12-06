@@ -50,8 +50,12 @@ function Sun:setColor(color, intensity)
   self.color = result
 end
 
-function Daylight.attach(world)
+function Daylight.attach(world, resolution)
+  resolution = resolution or 1024
+  assert(scalar(resolution) and resolution >= 1 and resolution == math.floor(resolution),
+    "expected positive integer shadow resolution")
   local sun = setmetatable({ world = world, models = {}, color = white, shadowUpdates = 0 }, Sun)
+  sun.resolution = resolution
   sun:setDirection({ x = -0.35, y = -0.85, z = 0.4 })
   world.sun = sun
 end
@@ -170,6 +174,18 @@ local function fit(sun)
     end
   end
   for _, model in ipairs(sun.models) do
+    -- Project rigid bounds in model space. Camera-facing foliage keeps a rotation-independent radius.
+    local q = model.rotation
+    local inverse = { -q[1], -q[2], -q[3] }
+    local localAxes = {}
+    for i, axis in ipairs(basis) do
+      local t = cross(inverse, axis)
+      local u = cross(inverse, t)
+      localAxes[i] = {}
+      for j = 1, 3 do
+        localAxes[i][j] = math.abs(axis[j] + 2 * (q[4] * t[j] + u[j]))
+      end
+    end
     for _, part in ipairs(model.parts) do
       if castsShadow(part) then
         local e, k = part.mesh.extent, model.scale
@@ -177,8 +193,11 @@ local function fit(sun)
         for i, a in ipairs(basis) do
           local p = model.origin
           local center = p[1] * a[1] + p[2] * a[2] + p[3] * a[3]
-          lo[i] = math.min(lo[i], center - radius)
-          hi[i] = math.max(hi[i], center + radius)
+          local axis = localAxes[i]
+          local half = part.foliage and radius
+            or axis[1] * e.x * k[1] + axis[2] * e.y * k[2] + axis[3] * e.z * k[3] + 0.1
+          lo[i] = math.min(lo[i], center - half)
+          hi[i] = math.max(hi[i], center + half)
         end
       end
     end
@@ -197,8 +216,8 @@ end
 
 local shared = [[
 extern highp vec3 shadowRight, shadowUp, sun, shadowLow, shadowSpan;
-vec3 sunSpace(vec3 point) {
-    vec3 p = vec3(dot(point,shadowRight), dot(point,shadowUp), dot(point,sun));
+highp vec3 sunSpace(highp vec3 point) {
+    highp vec3 p = vec3(dot(point,shadowRight), dot(point,shadowUp), dot(point,sun));
     p = (p-shadowLow)/shadowSpan;
     return vec3(p.x, p.y, 1.-p.z);
 }
@@ -239,33 +258,33 @@ vec4 position(mat4 projection, vec4 vertex) {
 #ifdef PIXEL
 vec4 effect(vec4 color, Image base, vec2 uv, vec2 screen) {
     if (masked && Texel(mask, vec2(uv.x,flipV ? 1.-uv.y : uv.y)).a < cutoff) discard;
-    float value = clamp(distanceToSun, 0., .99999)*255.;
+    highp float value = clamp(distanceToSun, 0., .99999)*255.;
     return vec4(floor(value)/255., fract(value), 0., 1.);
 }
 #endif
 ]]
 
 local reception = [[
-float sunlight(vec3 pointWS, vec3 normal) {
-    float texel = max(shadowSpan.x,shadowSpan.y)/resolution;
-    vec3 coord = sunSpace(pointWS + sun*.008 + normal*texel*.7);
+float sunlight(highp vec3 pointWS, highp vec3 normal) {
+    highp float texel = max(shadowSpan.x,shadowSpan.y)/resolution;
+    highp vec3 coord = sunSpace(pointWS + sun*.008 + normal*texel*.7);
     if (any(lessThan(coord,vec3(0.))) || any(greaterThan(coord.xy,vec2(1.)))) return 1.;
     // Extrapolate the receiving surface to the sampled texel center.
-    float facing = dot(normal, sun);
-    float denom = (facing < 0. ? -1. : 1.) * max(abs(facing), .2);
-    vec2 slope = vec2(dot(normal, shadowRight), dot(normal, shadowUp))
+    highp float facing = dot(normal, sun);
+    highp float denom = (facing < 0. ? -1. : 1.) * max(abs(facing), .2);
+    highp vec2 slope = vec2(dot(normal, shadowRight), dot(normal, shadowUp))
         * shadowSpan.xy / (denom * shadowSpan.z);
-    vec2 pixel = coord.xy * resolution - .5;
-    vec2 first = (floor(pixel) + .5) / resolution;
-    vec2 fraction = fract(pixel);
-    float lit = 0.;
+    highp vec2 pixel = coord.xy * resolution - .5;
+    highp vec2 first = (floor(pixel) + .5) / resolution;
+    highp vec2 fraction = fract(pixel);
+    highp float lit = 0.;
     for (int y = 0; y < 2; y++) {
         for (int x = 0; x < 2; x++) {
-            vec2 corner = vec2(float(x), float(y));
-            vec2 weights = mix(1. - fraction, fraction, corner);
-            vec2 uv = first + corner / resolution;
-            vec2 depth = Texel(shadowMap, uv).rg;
-            float receiver = min(.99999, coord.z + dot(uv - coord.xy, slope));
+            highp vec2 corner = vec2(float(x), float(y));
+            highp vec2 weights = mix(1. - fraction, fraction, corner);
+            highp vec2 uv = first + corner / resolution;
+            highp vec2 depth = Texel(shadowMap, uv).rg;
+            highp float receiver = min(.99999, coord.z + dot(uv - coord.xy, slope));
             lit += weights.x * weights.y * step(receiver, depth.x + depth.y / 255.);
         }
     }
@@ -350,7 +369,7 @@ end
 
 function Sun:bindReceiver(shader)
   shader:send("shadowMap", self.map)
-  shader:send("resolution", 1024)
+  shader:send("resolution", self.resolution)
   shader:send("daylightColor", self.color)
   shader:send("shadowRight", self.right)
   shader:send("shadowUp", self.up)
@@ -370,7 +389,7 @@ function Sun:prepare(primitiveMesh)
   if not self.shader then
     self.shader = g.newShader(shared .. lit)
     self.caster = g.newShader(shared .. depth)
-    self.map = g.newCanvas(1024, 1024, { format = "rgba8", dpiscale = 1 })
+    self.map = g.newCanvas(self.resolution, self.resolution, { format = "rgba8", dpiscale = 1 })
     self.map:setFilter("nearest", "nearest")
     local pixels = love.image.newImageData(2, 1)
     pixels:setPixel(0, 0, 0.28, 0.32, 0.4, 1)
@@ -387,7 +406,7 @@ function Sun:prepare(primitiveMesh)
     shader:send("shadowLow", lo)
     shader:send("shadowSpan", span)
     shader:send("sun", self.light)
-    shader:send("resolution", 1024)
+    shader:send("resolution", self.resolution)
   end
   g.push("all")
   g.setCanvas({ self.map, depth = true })

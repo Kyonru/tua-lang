@@ -1,5 +1,5 @@
 local Scene3D = require("tuascene3d")
-local world = Scene3D.world({ lighting = "daylight", msaa = 4 })
+local world = Scene3D.world({ lighting = "daylight", msaa = 4, shadowResolution = 2048 })
 local function renderer()
   local g = {}
   local function object()
@@ -31,6 +31,7 @@ local function renderer()
     if width == 320 and height == 200 then
       assert(options.msaa == 4, "scene canvas must request the world sample count")
     elseif options.format == "rgba8" then
+      assert(width == 2048 and height == 2048, "expected configured shadow map size")
       assert(not options.msaa, "packed shadow depths must remain single-sampled")
     end
     return object()
