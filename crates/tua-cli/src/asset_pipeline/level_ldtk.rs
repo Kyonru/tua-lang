@@ -28,6 +28,8 @@ struct Entities {
 struct EntityRule {
     prefab: String,
     heading: Option<String>,
+    #[serde(default)]
+    numbers: Vec<String>,
     points: Option<String>,
 }
 #[derive(Deserialize)]
@@ -164,7 +166,18 @@ impl Entity {
                 return Err(format!("{}.{name}: expected numeric degrees", self.iid));
             }
         }
+        let mut numbers = BTreeMap::new();
+        for name in &rule.numbers {
+            let field = self.field(name)?;
+            let value = field
+                .value
+                .as_f64()
+                .filter(|_| matches!(field.kind.as_str(), "Float" | "Int"))
+                .ok_or_else(|| format!("{}.{name}: expected numeric field", self.iid))?;
+            numbers.insert(name.clone(), value);
+        }
         Ok(Marker {
+            numbers,
             id: self.iid.clone(),
             prefab: rule.prefab.clone(),
             column: x as u32,
@@ -206,6 +219,15 @@ impl Entity {
     }
 }
 impl Source {
+    pub(super) fn has_numbers(&self) -> bool {
+        self.entities.as_ref().is_some_and(|entities| {
+            entities
+                .prefabs
+                .values()
+                .any(|rule| !rule.numbers.is_empty())
+        })
+    }
+
     pub(super) fn describe(&self, report: &mut String) {
         for (role, layer) in [
             ("entities", self.entities.as_ref().map(|v| &v.layer)),
@@ -229,6 +251,15 @@ impl Source {
         }
         if let Some(entities) = &self.entities {
             for rule in entities.prefabs.values() {
+                let mut names = std::collections::BTreeSet::new();
+                for name in &rule.numbers {
+                    if !key(name) || !names.insert(name) {
+                        return Err(format!(
+                            "{}: invalid or duplicate numeric field {name:?}",
+                            rule.prefab
+                        ));
+                    }
+                }
                 if level
                     .props
                     .as_ref()
@@ -393,17 +424,32 @@ mod tests {
         };
         let mut entity: Entity = serde_json::from_value(json!({
             "__identifier":"Mill","iid":"stable","px":[6,9],"__pivot":[0.25,0.75],
-            "fieldInstances":[{"__identifier":"Bends","__type":"Array<Point>","__value":[]}]
+            "fieldInstances":[{"__identifier":"Bends","__type":"Array<Point>","__value":[]},
+                {"__identifier":"Rate","__type":"Float","__value":1.5}]
         }))
         .unwrap();
         let rule = EntityRule {
             prefab: "mill".into(),
             heading: None,
+            numbers: vec!["Rate".into()],
             points: Some("Bends".into()),
         };
         let first = entity.marker(&rule, &grid, &level).unwrap();
         assert_eq!(first.offset, Some([0.5, 0.5]));
         assert_eq!(first.points, Some(Vec::new()));
+        assert_eq!(first.numbers["Rate"], 1.5);
+        entity.fields[1].kind = "String".into();
+        assert!(entity
+            .marker(&rule, &grid, &level)
+            .err()
+            .unwrap()
+            .contains("stable.Rate"));
+        entity.fields[1].kind = "Int".into();
+        entity.fields[1].value = json!(2);
+        assert_eq!(
+            entity.marker(&rule, &grid, &level).unwrap().numbers["Rate"],
+            2.
+        );
         entity.px = [22, 9];
         let moved = entity.marker(&rule, &grid, &level).unwrap();
         assert_eq!((moved.id, moved.column, moved.row), (first.id, 1, 0));

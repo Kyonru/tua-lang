@@ -50,6 +50,8 @@ struct Marker {
     #[serde(skip)]
     heading: Option<f64>,
     #[serde(skip)]
+    numbers: BTreeMap<String, f64>,
+    #[serde(skip)]
     points: Option<Vec<[f64; 2]>>,
 }
 
@@ -96,6 +98,7 @@ fn bake(
         .unwrap();
     }
     let ldtk = level.ldtk.take();
+    let has_numbers = ldtk.as_ref().is_some_and(ldtk::Source::has_numbers);
     if let Some(source) = &ldtk {
         source.describe(&mut report);
         source.validate_owners(&level)?;
@@ -127,7 +130,11 @@ fn bake(
         }
         groups.entry(&marker.prefab).or_default().push(marker);
     }
-    let mut module = String::from("type Placement = { id: string, x: number, z: number, headingDegrees?: number, points?: { x: number, z: number }[] }\nlocal groups: { [string]: Placement[] } = {\n");
+    let mut module = String::from("type Placement = { id: string, x: number, z: number, headingDegrees?: number, points?: { x: number, z: number }[]");
+    if has_numbers {
+        module.push_str(", numbers?: { [string]: number }");
+    }
+    module.push_str(" }\nlocal groups: { [string]: Placement[] } = {\n");
     report.push_str(&legend);
     writeln!(report, "Placements: {}", level.markers.len()).unwrap();
     for (kind, markers) in groups {
@@ -140,6 +147,13 @@ fn bake(
             write!(module, "    {{ id = \"{}\", x = {x}, z = {z}", marker.id).unwrap();
             if let Some(value) = marker.heading {
                 write!(module, ", headingDegrees = {value}").unwrap();
+            }
+            if !marker.numbers.is_empty() {
+                module.push_str(", numbers = {");
+                for (name, value) in &marker.numbers {
+                    write!(module, "[\"{name}\"] = {value},").unwrap();
+                }
+                module.push('}');
             }
             if let Some(points) = &marker.points {
                 module.push_str(", points = {");

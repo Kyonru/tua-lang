@@ -38,3 +38,19 @@ Have the level own the subscription and specify what happens if either endpoint 
 5. **Choose the smallest useful API.** If typed modules give authors clear ownership and concise teardown, publish the pattern and worked examples. If multiple examples repeat the same failure-prone cleanup, prototype a scoped lifecycle helper and rerun the same fixtures. Record what code it removes, editor behavior, runtime cost and unused-bundle behavior before proposing a public contract.
 
 The outcome is a runnable example, regression fixtures, a measurement table and a short decision record. Revisit nested prefabs, serialized overrides and editor placement once an authoring example needs them. Player-authored programs at runtime would require a separate design for commands, execution and persistence.
+
+## Walk-in mill composition result
+
+The two-mill game example uses one typed door definition. A mill supplies its
+local point conversion and a placement function that records each created
+handle. The level iterates the live instances once per simulation tick.
+Removing a mill drops it from that list and removes its geometry. Failure on
+the second allocation rolls back the first. These operations use existing
+Scene3D handles and ordinary typed modules.
+
+The missing framework capability was carrying an authored numeric setting
+through the LDtk bake. A prefab rule can opt in with
+`"numbers": ["OpeningSpeed"]`. Each matching instance must supply that field
+as a non-null LDtk Float or Int. The generated placement exposes the selected
+values through `numbers?: { [string]: number }`. The game interprets the
+speed in degrees per second and enforces its positive range.
