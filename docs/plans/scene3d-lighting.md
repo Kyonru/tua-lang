@@ -6,6 +6,37 @@ a moving cloud map and a sun direction. The first study asks how much ground
 lighting can anchor those sprites while preserving the original art and the
 RG35 frame budget.
 
+## Visual default for new 3D projects (proposed)
+
+A new project should be able to place a colored box, a ramp, a textured GLB
+and a tree in an empty world and get a coherent painted daylight scene on the
+first draw. The author supplies geometry and base colors. The renderer supplies
+a sun direction, diffuse sky fill and a gentle transition between lit and
+shaded surfaces. Quibli City is the visual reference for readable façades,
+distinct roof planes and depth between buildings. Exact street composition,
+weathering, wires and silhouettes still come from the scene and its assets.
+
+Start with one shared, single-pass diffuse response for solids and meshes.
+Use transformed surface normals, including for nonuniformly scaled instances.
+Keep base-color textures legible and let authored canopy normals shape the
+light across a whole tree. Keep an explicit unlit path for prelit models,
+sprites and emissive art. Give a project one place to change the sun and
+shadow tint; per-object material setup should be optional. Evaluate a restrained
+sky and distance haze separately, including how an authored sky or fog takes
+precedence. Reserve outlines, specular bands and contact shadows for the
+surfaces that need them.
+
+Qualify the default on two scenes. First use the empty-world exercise above
+with zero lighting setup. Orbit with the sun fixed, then rotate the sun with
+the camera fixed. Next use a small original street corner with a balcony,
+window, overhead wire, tree and distant façade. Capture matching views of
+unlit and proposed defaults. On the RG35 measure pre-present work, p90 frame
+time and draw calls at 640 × 480. Check the original mill and arena for
+double-lighting of baked artwork and verify a 2D package still omits Scene3D.
+Provide an explicit compatibility choice for existing projects before changing
+their appearance. This milestone changes the proposed new-project default;
+the current indexed-mesh pass still displays unlit base color.
+
 ## Playable experiment
 
 Use L on desktop or L2 + Start on the handheld to step through the original
