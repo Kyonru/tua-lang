@@ -351,9 +351,13 @@ local function verifyBillboardBatches()
     assert(select(2, image:getPixel(36, 39)) > 0.98, "billboard foot moved")
     image:release()
   end
-  render(2, function(frame) frame:billboardBatch(retained, nil, sway) end)
+  render(2, function(frame)
+    frame:billboardBatch(retained, nil, sway)
+  end)
   verifyRootedTip(1)
-  render(2, function(frame) frame:billboardBatch(retained) end)
+  render(2, function(frame)
+    frame:billboardBatch(retained)
+  end)
   verifyRootedTip(0)
   render(2, function(frame)
     frame:billboard(greenImage, center, { height = 1, tipOffset = { x = 1, y = 0, z = 0 } })
@@ -803,15 +807,76 @@ local function verifyIndexedMesh(useCanvas)
   world:release()
   out:release()
   behind:release()
-  if useCanvas then texture:release() end
+  if useCanvas then
+    texture:release()
+  end
   image:release()
   data:release()
 end
 
+local function verifyFoliage(options)
+  local view = scene.camera(options)
+  view:setViewport(0, 0, 80, 80)
+  local data = love.image.newImageData(2, 1)
+  data:setPixel(0, 0, 1, 1, 1, 1)
+  data:setPixel(1, 0, 1, 1, 1, 0)
+  local shape = g.newImage(data)
+  shape:setFilter("nearest", "nearest")
+  data:mapPixel(function()
+    return 1, 0, 0, 1
+  end)
+  local ramp = g.newImage(data)
+  local material = scene.foliageMaterial({ shape = shape, ramp = ramp })
+  local world = scene.world()
+  world:addBox({
+    center = { x = 0, y = 0, z = 4 },
+    size = { x = 6, y = 6, z = 1 },
+    color = { 0, 1, 0 },
+  })
+  local function vertex(x, y, u)
+    return { position = { x = x, y = y, z = 0 }, normal = { x = 0, y = 0, z = -1 }, u = u, v = 0.5 }
+  end
+  local mesh = scene.indexedMesh(shape, {
+    vertex(-1, -1, 0),
+    vertex(1, -1, 1),
+    vertex(1, 1, 1),
+    vertex(-1, 1, 0),
+  }, { 1, 2, 3, 1, 3, 4 })
+  local out = g.newCanvas(80, 80)
+  for _, fog in ipairs({ false, true }) do
+    if fog then
+      view:setFog({
+        startDepth = 0,
+        endDepth = 1,
+        near = { 0, 0, 1, 1 },
+        middle = { 0, 0, 1, 1 },
+        far = { 0, 0, 1, 1 },
+      })
+    end
+    world:draw(view, "solid", function(frame)
+      frame:foliage(mesh, { position = { x = 0, y = 0, z = 2 } }, material)
+    end, out)
+    local pixels = out:newImageData()
+    local r, _, blue = pixels:getPixel(34, 40)
+    local _, green = pixels:getPixel(46, 40)
+    assert(fog and blue > 0.9 or not fog and r > 0.9 and green > 0.4, "foliage ramp, cutout or fog")
+    pixels:release()
+  end
+  world:release()
+  mesh:release()
+  shape:release()
+  ramp:release()
+  data:release()
+  out:release()
+end
+
 local function verifyLineBatch()
   local world = scene.world()
-  world:addBox({ center = { x = 0, y = 0, z = 2 }, size = { x = 0.45, y = 2, z = 0.5 },
-    color = { 0, 1, 0 } })
+  world:addBox({
+    center = { x = 0, y = 0, z = 2 },
+    size = { x = 0.45, y = 2, z = 0.5 },
+    color = { 0, 1, 0 },
+  })
   local style = { width = 0.12, color = { 1, 0, 0 } }
   local batch = scene.lineBatch(style)
   local target = g.newCanvas(80, 80)
@@ -823,7 +888,9 @@ local function verifyLineBatch()
       if batched then
         frame:lineBatch(batch)
       else
-        for i = 1, count do frame:line3D(a, b, style) end
+        for i = 1, count do
+          frame:line3D(a, b, style)
+        end
       end
     end)
     g.setCanvas()
@@ -834,15 +901,19 @@ local function verifyLineBatch()
   end
   for _, count in ipairs({ 0, 1, 17, 2, 0 }) do
     batch:clear()
-    for i = 1, count do batch:add(a, b) end
+    for i = 1, count do
+      batch:add(a, b)
+    end
     for _, options in ipairs({
       { projection = "perspective", fovY = math.pi / 2 },
       { projection = "orthographic", span = 4 },
     }) do
       local camera = scene.camera(options)
       camera:setViewport(0, 0, 80, 80)
-      assert(render(camera, count, false) == render(camera, count, true),
-        "batched strokes must match the immediate path through occlusion")
+      assert(
+        render(camera, count, false) == render(camera, count, true),
+        "batched strokes must match the immediate path through occlusion"
+      )
     end
   end
   batch:release()
@@ -869,7 +940,9 @@ local function verifyGradientFog()
     batch:add({ x = -1, y = height, z = depth }, { x = 1, y = height, z = depth })
     g.setCanvas(target)
     g.clear(0, 0, 0, 0)
-    world:draw(view, "solid", function(frame) frame:lineBatch(batch) end)
+    world:draw(view, "solid", function(frame)
+      frame:lineBatch(batch)
+    end)
     g.setCanvas()
     local pixels = target:newImageData()
     local center = view:project({ x = 0, y = height, z = depth })
@@ -878,7 +951,9 @@ local function verifyGradientFog()
       local count = 0
       for y = 30, 33 do
         for x = 30, 33 do
-          if select(4, pixels:getPixel(x, y)) > 0 then count = count + 1 end
+          if select(4, pixels:getPixel(x, y)) > 0 then
+            count = count + 1
+          end
         end
       end
       assert(count > 0 and count < 16, "the fade must expose some background before the cutoff")
@@ -927,8 +1002,13 @@ local function verifyGradientFog()
     pixels:release()
     sample(clear, 8, { 1, 0, 0 })
     local custom = {
-      startDepth = 1, middleDepth = 2, endDepth = 9, intensity = 0.5,
-      near = { 0, 0, 0, 0 }, middle = { 0, 1, 0, 1 }, far = { 0, 0, 1, 1 },
+      startDepth = 1,
+      middleDepth = 2,
+      endDepth = 9,
+      intensity = 0.5,
+      near = { 0, 0, 0, 0 },
+      middle = { 0, 1, 0, 1 },
+      far = { 0, 0, 1, 1 },
     }
     view:setFog(custom)
     custom.middle[2] = 0
@@ -970,7 +1050,9 @@ end
 local function verifyReadableDepth()
   local formats = g.getCanvasFormats(true)
   local format = formats.depth24 and "depth24" or "depth16"
-  if not formats[format] then return end
+  if not formats[format] then
+    return
+  end
   local depth = g.newCanvas(64, 64, { format = format, readable = true, dpiscale = 1 })
   depth:setFilter("nearest", "nearest")
   local target = g.newCanvas(64, 64)
@@ -1000,7 +1082,7 @@ local function verifyReadableDepth()
     g.draw(target)
     g.pop()
     local data = readback:newImageData()
-    assert(math.abs(data:getPixel(32, 32) * 10 - 2.5) < .05, "decode nearest box face")
+    assert(math.abs(data:getPixel(32, 32) * 10 - 2.5) < 0.05, "decode nearest box face")
     assert(select(2, data:getPixel(1, 1)) == 1, "uncovered depth is one")
     data:release()
   end
@@ -1074,7 +1156,9 @@ local function verifyBackground()
     local destination = direct and target or nil
     g.setCanvas(target)
     local ok = pcall(world.draw, world, camera, "solid", function(frame)
-      frame:background(function() error("sky failed") end)
+      frame:background(function()
+        error("sky failed")
+      end)
     end, destination)
     assert(not ok and g.getCanvas() == target)
     world:draw(camera, "solid", function(frame)
@@ -1131,8 +1215,12 @@ local function verifyWater()
   for row = 30, 81 do
     local start = row * width * 4 + 1
     if still:sub(start, start + width * 4 - 1) ~= moving:sub(start, start + width * 4 - 1) then
-      if row < 51 then north = true end
-      if row > 60 then south = true end
+      if row < 51 then
+        north = true
+      end
+      if row > 60 then
+        south = true
+      end
     end
   end
   assert(north and south, "expected independent crossing wakes on both paths")
@@ -1152,6 +1240,39 @@ local function verifyWater()
   assert(not pcall(a.move, a, 0, 0, 0, 0.05))
 end
 
+local function verifyDaylightTerrain()
+  local world = scene.world({ lighting = "daylight" })
+  local heights = scene.heightfield({
+    originX = -2,
+    originZ = -2,
+    cellsX = 1,
+    cellsZ = 1,
+    spacingX = 4,
+    spacingZ = 4,
+  }, { 0, 0, 0, 0 })
+  world:addTerrain(heights, { color = { 1, 1, 1 } })
+  local camera = scene.camera({ projection = "orthographic", span = 5 })
+  camera:setViewport(0, 0, 64, 64)
+  camera:lookAt({ x = 0, y = 5, z = 0 }, { x = 0, y = 0, z = 0 })
+  local target = g.newCanvas(64, 64)
+  local function center()
+    world:draw(camera, "solid", nil, target)
+    local pixels = target:newImageData()
+    local red = pixels:getPixel(32, 32)
+    pixels:release()
+    return red
+  end
+  world.sun:setDirection({ x = 0, y = -1, z = 0 })
+  local lit = center()
+  center()
+  assert(world.sun.shadowUpdates == 1)
+  world.sun:setDirection({ x = 0, y = 1, z = 0 })
+  local shaded = center()
+  assert(lit > shaded + 0.2, "terrain normal must respond to the world sun")
+  world:release()
+  target:release()
+end
+
 function love.load()
   local ok, message = pcall(function()
     verifyBackground()
@@ -1164,6 +1285,7 @@ function love.load()
     verifyDirectional()
     verifyWater()
     verifyEffects()
+    verifyDaylightTerrain()
     verifyLiveGeometry()
     verifyPaint()
     verifyPlane()
@@ -1181,6 +1303,7 @@ function love.load()
     }) do
       verify(options, near, far)
       verify(options, far, near)
+      verifyFoliage(options)
       verifySprite(options)
       verifyStack(options)
     end

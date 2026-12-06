@@ -1077,6 +1077,10 @@ local function verifyIndexedSubmission()
     draw = function(resource)
       if resource == geometry then
         draws = draws + 1
+        assert(saved.rampEnabled == (draws == 1))
+        if draws == 1 then
+          assert(saved.rampTexture == texture and saved.rampLight[2] == 1)
+        end
         assert(saved.meshEnabled and saved.meshRowX[4] == draws)
         assert(saved.meshRowX[3] == 3 and saved.meshRowZ[1] == -2)
         assert(saved.meshRowY[2] == 1 and saved.orthoFar >= 8)
@@ -1114,7 +1118,7 @@ local function verifyIndexedSubmission()
   local pose =
     { position = { x = 1, y = 0, z = 5 }, yaw = math.pi / 2, scale = { x = 2, y = 1, z = 3 } }
   world:draw(view, "solid", function(frame)
-    frame:mesh(asset, pose)
+    frame:mesh(asset, pose, { ramp = texture, lightDirection = { x = 0, y = 2, z = 0 } })
     pose.position.x = 2
     frame:mesh(asset, pose)
   end)

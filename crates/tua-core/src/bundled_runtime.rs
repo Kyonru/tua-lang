@@ -294,6 +294,20 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: true,
     },
     BundledRuntime {
+        module: "tuascene3d_daylight",
+        file_name: "tuascene3d_daylight.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_daylight.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
+        module: "tuascene3d_foliage",
+        file_name: "tuascene3d_foliage.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_foliage.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
         module: "tuascene3d_water",
         file_name: "tuascene3d_water.lua",
         source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_water.lua"),
@@ -415,7 +429,10 @@ pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
         .collect::<BTreeSet<_>>();
     // A factory may be referenced through a local alias of Scene3D. Inspect its
     // literal member name; the build combines requirements across source files.
-    if source.contains("waterSurface") {
+    if ["waterSurface", "foliageMaterial", "daylight", "addModel"]
+        .iter()
+        .any(|name| source.contains(name))
+    {
         use full_moon::tokenizer::{Lexer, LexerResult};
         let tokens = Lexer::new(source, full_moon::LuaVersion::luau().with_luajit()).collect();
         if let LexerResult::Ok(tokens) | LexerResult::Recovered(tokens, _) = tokens {
@@ -423,16 +440,39 @@ pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
                 .iter()
                 .filter(|t| !t.token_type().is_trivia())
                 .collect();
-            if tokens.windows(2).any(|pair| match pair[1].token_type() {
-                TokenType::Identifier { identifier } => {
-                    identifier.as_str() == "waterSurface" && pair[0].to_string() == "."
-                }
-                TokenType::StringLiteral { literal, .. } => {
-                    literal.as_str() == "waterSurface" && pair[0].to_string() == "["
-                }
-                _ => false,
+            if tokens.iter().any(|t| {
+                matches!(t.token_type(),
+                TokenType::StringLiteral { literal, .. } if literal.as_str() == "daylight")
             }) {
-                required.insert("tuascene3d_water");
+                required.insert("tuascene3d_daylight");
+            }
+            for pair in tokens.windows(2) {
+                let name = match pair[1].token_type() {
+                    TokenType::Identifier { identifier } if pair[0].to_string() == "." => {
+                        identifier.as_str()
+                    }
+                    TokenType::StringLiteral { literal, .. } if pair[0].to_string() == "[" => {
+                        literal.as_str()
+                    }
+                    TokenType::Identifier { identifier }
+                        if pair[0].to_string() == ":" && identifier.as_str() == "addModel" =>
+                    {
+                        "addModel"
+                    }
+                    _ => continue,
+                };
+                match name {
+                    "addModel" => {
+                        required.insert("tuascene3d_daylight");
+                    }
+                    "waterSurface" => {
+                        required.insert("tuascene3d_water");
+                    }
+                    "foliageMaterial" => {
+                        required.insert("tuascene3d_foliage");
+                    }
+                    _ => {}
+                }
             }
         }
     }

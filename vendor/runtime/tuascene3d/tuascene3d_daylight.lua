@@ -1,0 +1,512 @@
+-- Retained painted mesh lighting. The world owns render resources; instances borrow art.
+local Daylight = {}
+local Sun = {}
+Sun.__index = Sun
+local Instance = {}
+Instance.__index = Instance
+local white = { 1, 1, 1 }
+local noRim = { 0, 0, 0, 0 }
+local noSpec = { 0, 0, 0 }
+
+local function scalar(x)
+  return type(x) == "number" and x == x and math.abs(x) < math.huge
+end
+
+local function xyz(p)
+  assert(p and scalar(p.x) and scalar(p.y) and scalar(p.z), "expected finite x, y, z")
+  return { p.x, p.y, p.z }
+end
+
+local function unit(x, y, z)
+  local length = math.sqrt(x * x + y * y + z * z)
+  assert(length > 0 and scalar(length), "expected a nonzero direction")
+  return { x / length, y / length, z / length }
+end
+
+local function cross(a, b)
+  return { a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1] }
+end
+
+function Sun:setDirection(rays)
+  assert(self.world.solids and not self.world.drawing, "world is unavailable")
+  local v = xyz(rays)
+  local l = unit(-v[1], -v[2], -v[3])
+  if self.light and self.light[1] == l[1] and self.light[2] == l[2] and self.light[3] == l[3] then
+    return
+  end
+  self.light = l
+  self.dirty = true
+end
+
+function Sun:setColor(color, intensity)
+  assert(self.world.solids and not self.world.drawing, "world is unavailable")
+  intensity = intensity or 1
+  assert(scalar(intensity) and intensity >= 0, "invalid sun intensity")
+  local result = {}
+  for i = 1, 3 do
+    assert(scalar(color[i]) and color[i] >= 0, "invalid sun color")
+    result[i] = color[i] * intensity
+  end
+  self.color = result
+end
+
+function Daylight.attach(world)
+  local sun = setmetatable({ world = world, models = {}, color = white, shadowUpdates = 0 }, Sun)
+  sun:setDirection({ x = -0.35, y = -0.85, z = 0.4 })
+  world.sun = sun
+end
+
+local function quaternion(pose)
+  assert(
+    scalar(pose.yaw or 0) and scalar(pose.pitch or 0) and scalar(pose.roll or 0),
+    "expected finite model angles"
+  )
+  local y, p, r = (pose.yaw or 0) / 2, (pose.pitch or 0) / 2, (pose.roll or 0) / 2
+  local sy, cy, sp, cp, sr, cr =
+    math.sin(y), math.cos(y), math.sin(p), math.cos(p), math.sin(r), math.cos(r)
+  return {
+    cy * sp * cr + sy * cp * sr,
+    sy * cp * cr - cy * sp * sr,
+    cy * cp * sr - sy * sp * cr,
+    cy * cp * cr + sy * sp * sr,
+  }
+end
+
+function Sun:add(asset, pose, overrides)
+  assert(self.world.solids and not self.world.drawing, "world is unavailable")
+  local parts = asset.parts or asset.meshes
+  assert(parts and #parts > 0, "expected a model with mesh parts")
+  local scale = xyz(pose.scale or { x = 1, y = 1, z = 1 })
+  assert(math.min(scale[1], scale[2], scale[3]) > 0, "expected positive model scale")
+  local p = xyz(pose.position)
+  local model = setmetatable({
+    owner = self,
+    origin = p,
+    scale = scale,
+    rotation = quaternion(pose),
+    pose = {
+      position = { x = p[1], y = p[2], z = p[3] },
+      scale = { x = scale[1], y = scale[2], z = scale[3] },
+      yaw = pose.yaw,
+      pitch = pose.pitch,
+      roll = pose.roll,
+    },
+    parts = {},
+  }, Instance)
+  for i, part in ipairs(parts) do
+    local mesh = part.mesh or part
+    assert(mesh.buffer and mesh.extent, "expected a live Scene3D mesh")
+    local material = overrides and overrides[i] or part.material or {}
+    local foliage
+    if material.foliage then
+      foliage = {}
+      -- Frame validates the foliage metatable, so copy once per instance.
+      for key, value in pairs(material.foliage) do
+        foliage[key] = value
+      end
+      setmetatable(foliage, getmetatable(material.foliage))
+    end
+    model.parts[i] = { mesh = mesh, material = material, foliage = foliage }
+  end
+  self.models[#self.models + 1] = model
+  self.dirty = true
+  return model
+end
+
+function Instance:setPosition(position)
+  local sun = self.owner
+  assert(sun and sun.world.solids and not sun.world.drawing, "instance is unavailable")
+  local p = xyz(position)
+  if p[1] == self.origin[1] and p[2] == self.origin[2] and p[3] == self.origin[3] then
+    return
+  end
+  self.origin = p
+  self.pose.position = { x = p[1], y = p[2], z = p[3] }
+  sun.dirty = true
+end
+
+function Sun:remove(model)
+  assert(model.owner == self and not self.world.drawing, "foreign or removed instance")
+  for i, item in ipairs(self.models) do
+    if item == model then
+      table.remove(self.models, i)
+      model.owner = nil
+      self.dirty = true
+      return
+    end
+  end
+end
+
+function Sun:foliage(frame, seconds)
+  for _, model in ipairs(self.models) do
+    for _, part in ipairs(model.parts) do
+      if part.foliage then
+        part.foliage.light = self.light
+        part.foliage.sunColor = self.color
+        frame:foliage(part.mesh, model.pose, part.foliage, seconds)
+      end
+    end
+  end
+end
+
+local function castsShadow(part)
+  return not part.material.grass and part.material.castShadow ~= false
+end
+
+local function fit(sun)
+  local l = sun.light
+  local right = math.abs(l[2]) < 0.99 and unit(l[3], 0, -l[1]) or unit(0, -l[3], l[2])
+  local up = cross(right, l)
+  local basis = { right, up, l }
+  local lo, hi = { math.huge, math.huge, math.huge }, { -math.huge, -math.huge, -math.huge }
+  for _, handle in ipairs(sun.world.visible) do
+    local solid = sun.world.solids[handle.index]
+    for _, p in ipairs(solid.bounds or solid.corners) do
+      for i, a in ipairs(basis) do
+        local center = p.x * a[1] + p.y * a[2] + p.z * a[3]
+        lo[i] = math.min(lo[i], center - 0.1)
+        hi[i] = math.max(hi[i], center + 0.1)
+      end
+    end
+  end
+  for _, model in ipairs(sun.models) do
+    for _, part in ipairs(model.parts) do
+      if castsShadow(part) then
+        local e, k = part.mesh.extent, model.scale
+        local radius = math.sqrt((e.x * k[1]) ^ 2 + (e.y * k[2]) ^ 2 + (e.z * k[3]) ^ 2) + 0.1
+        for i, a in ipairs(basis) do
+          local p = model.origin
+          local center = p[1] * a[1] + p[2] * a[2] + p[3] * a[3]
+          lo[i] = math.min(lo[i], center - radius)
+          hi[i] = math.max(hi[i], center + radius)
+        end
+      end
+    end
+  end
+  if lo[1] == math.huge then
+    return right, up, { 0, 0, 0 }, { 1, 1, 1 }
+  end
+  return right, up, lo, { hi[1] - lo[1], hi[2] - lo[2], hi[3] - lo[3] }
+end
+
+local function transform(shader, model)
+  shader:send("origin", model.origin)
+  shader:send("rotation", model.rotation)
+  shader:send("scale", model.scale)
+end
+
+local shared = [[
+extern highp vec3 shadowRight, shadowUp, sun, shadowLow, shadowSpan;
+vec3 sunSpace(vec3 point) {
+    vec3 p = vec3(dot(point,shadowRight), dot(point,shadowUp), dot(point,sun));
+    p = (p-shadowLow)/shadowSpan;
+    return vec3(p.x, p.y, 1.-p.z);
+}
+]]
+
+local depth = [[
+extern highp vec3 origin, scale;
+extern highp vec4 rotation;
+extern float resolution, cardMode, cardSize, cardOffset, cutoff;
+extern bool flipV, masked;
+extern Image mask;
+varying highp float distanceToSun;
+#ifdef VERTEX
+attribute vec3 VertexNormal;
+vec3 rotated(vec3 p) { return p+2.*cross(rotation.xyz,cross(rotation.xyz,p)+rotation.w*p); }
+vec4 position(mat4 projection, vec4 vertex) {
+    vec3 p = vertex.xyz * scale;
+    vec3 n = normalize(VertexNormal);
+    if (cardMode > 1.5) {
+        vec3 v = (p + n*cardOffset)*cardSize;
+        p = shadowRight*v.x-shadowUp*v.y+sun*v.z;
+    } else {
+        p = rotated(p);
+        if (cardMode > .5) {
+            vec2 d = 2.*VertexTexCoord.xy-1.;
+            if (!flipV) d.y = -d.y;
+            d /= max(length(d),.0001);
+            p += cardSize*(shadowRight*d.x*scale.x-shadowUp*d.y*scale.y)+rotated(n*scale)*cardOffset;
+        }
+    }
+    vec3 coord = sunSpace(origin+p);
+    distanceToSun = coord.z;
+    vec4 clip = projection * vec4(coord.xy * resolution, 0., 1.);
+    clip.z = coord.z*2.-1.;
+    return clip;
+}
+#endif
+#ifdef PIXEL
+vec4 effect(vec4 color, Image base, vec2 uv, vec2 screen) {
+    if (masked && Texel(mask, vec2(uv.x,flipV ? 1.-uv.y : uv.y)).a < cutoff) discard;
+    float value = clamp(distanceToSun, 0., .99999)*255.;
+    return vec4(floor(value)/255., fract(value), 0., 1.);
+}
+#endif
+]]
+
+local reception = [[
+float sunlight(vec3 pointWS, vec3 normal) {
+    float texel = max(shadowSpan.x,shadowSpan.y)/resolution;
+    vec3 coord = sunSpace(pointWS + sun*.008 + normal*texel*.7);
+    if (any(lessThan(coord,vec3(0.))) || any(greaterThan(coord.xy,vec2(1.)))) return 1.;
+    // Extrapolate the receiving surface to the sampled texel center.
+    float facing = dot(normal, sun);
+    float denom = (facing < 0. ? -1. : 1.) * max(abs(facing), .2);
+    vec2 slope = vec2(dot(normal, shadowRight), dot(normal, shadowUp))
+        * shadowSpan.xy / (denom * shadowSpan.z);
+    vec2 pixel = coord.xy * resolution - .5;
+    vec2 first = (floor(pixel) + .5) / resolution;
+    vec2 fraction = fract(pixel);
+    float lit = 0.;
+    for (int y = 0; y < 2; y++) {
+        for (int x = 0; x < 2; x++) {
+            vec2 corner = vec2(float(x), float(y));
+            vec2 weights = mix(1. - fraction, fraction, corner);
+            vec2 uv = first + corner / resolution;
+            vec2 depth = Texel(shadowMap, uv).rg;
+            float receiver = min(.99999, coord.z + dot(uv - coord.xy, slope));
+            lit += weights.x * weights.y * step(receiver, depth.x + depth.y / 255.);
+        }
+    }
+    return lit;
+}
+]]
+local lit = [[
+extern highp vec3 eye, rightAxis, upAxis, forwardAxis;
+extern highp vec3 origin, scale;
+extern highp vec4 rotation;
+extern highp vec2 center, pixelScale;
+extern highp float perspective, orthoFar, nearPlane, time;
+extern vec2 wind;
+extern bool grass;
+varying highp vec3 normalWS, pointWS;
+#ifdef VERTEX
+attribute vec3 VertexNormal;
+vec3 rotateVector(vec3 v) {
+    return v + 2.0 * cross(rotation.xyz, cross(rotation.xyz, v) + rotation.w * v);
+}
+vec4 position(mat4 projection, vec4 vertex) {
+    pointWS = origin + rotateVector(vertex.xyz * scale);
+    normalWS = rotateVector(VertexNormal / scale);
+    if (grass) {
+        float height = clamp(VertexTexCoord.y, 0.0, 1.0);
+        float phase = dot(pointWS.xz, vec2(.7, .55)) + time * wind.y * 6.;
+        pointWS.x += .5 * wind.x * sin(phase) * height * height;
+    }
+    vec3 delta = pointWS - eye;
+    float depth = dot(delta, forwardAxis);
+    float w = mix(1.,depth,perspective);
+    vec2 screen = center * w + pixelScale * vec2(dot(delta,rightAxis), -dot(delta,upAxis));
+    vec4 clip = projection * vec4(screen, 0., w);
+    clip.z = mix(2.*depth/orthoFar-1.,depth-2.*nearPlane,perspective);
+    return clip;
+}
+#endif
+#ifdef PIXEL
+extern Image ramp, shadowMap;
+extern float resolution;
+]] .. reception .. [[
+extern vec3 sunColor, rimColor, specColor, spec;
+extern vec4 rim;
+extern float bias, cutoff;
+float pixelWidth(float value) {
+#if !defined(GL_ES) || __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
+    return .5 * fwidth(value);
+#else
+    return 0.;
+#endif
+}
+vec4 effect(vec4 color, Image base, vec2 uv, vec2 screen) {
+    vec3 n = normalize(normalWS);
+    float lit = dot(n, sun);
+    vec4 albedo = Texel(base, grass ? vec2(uv.x,1.-uv.y) : uv);
+    if (albedo.a < cutoff) discard;
+    float visibility = sunlight(pointWS,n);
+    if (grass) {
+        vec3 blade = Texel(ramp, vec2(uv.y, .5)).rgb;
+        return vec4(blade * (.72 + .28 * max(lit,0.)) * sunColor * mix(vec3(.55,.63,.72),vec3(1.),visibility), 1.);
+    }
+    vec3 view = normalize(eye-pointWS);
+    vec3 paint = Texel(ramp,vec2(clamp(.5+.5*lit-bias,0.,1.),.5)).rgb;
+    float edge = 1.-rim.y-lit*rim.z;
+    float rimDistance = 1. - dot(n, view) - edge;
+    float width = max(max(.0001, .5 * rim.w), pixelWidth(rimDistance));
+    paint = mix(paint, rimColor, rim.x * smoothstep(-width, width, rimDistance));
+    vec3 halfway = normalize(sun+view);
+    float shine = pow(clamp(.5+.5*dot(n,halfway),0.,1.),max(.001,100.*(1.-spec.y)*(1.-spec.y)));
+    width = max(max(.0001, .1 * spec.z), pixelWidth(shine));
+    paint = mix(paint,specColor,visibility*spec.x*smoothstep(.5-width,.5+width,shine));
+    return vec4(color.rgb * albedo.rgb * paint * sunColor * mix(vec3(.55,.63,.72),vec3(1.),visibility), 1.);
+}
+#endif
+]]
+
+function Sun:receiverSource()
+  return shared
+    .. "extern Image shadowMap;\nextern float resolution;\nextern vec3 daylightColor;\n"
+    .. reception
+end
+
+function Sun:bindReceiver(shader)
+  shader:send("shadowMap", self.map)
+  shader:send("resolution", 1024)
+  shader:send("daylightColor", self.color)
+  shader:send("shadowRight", self.right)
+  shader:send("shadowUp", self.up)
+  shader:send("shadowLow", self.low)
+  shader:send("shadowSpan", self.span)
+  shader:send("sun", self.light)
+end
+
+function Sun:prepare(primitiveMesh)
+  if self.primitiveMesh ~= primitiveMesh then
+    self.dirty = true
+  end
+  if not self.dirty then
+    return
+  end
+  local g = love.graphics
+  if not self.shader then
+    self.shader = g.newShader(shared .. lit)
+    self.caster = g.newShader(shared .. depth)
+    self.map = g.newCanvas(1024, 1024, { format = "rgba8", dpiscale = 1 })
+    self.map:setFilter("nearest", "nearest")
+    local pixels = love.image.newImageData(2, 1)
+    pixels:setPixel(0, 0, 0.28, 0.32, 0.4, 1)
+    pixels:setPixel(1, 0, 1, 1, 1, 1)
+    self.defaultRamp = g.newImage(pixels)
+    self.defaultRamp:setFilter("linear", "linear")
+    pixels:release()
+  end
+  local right, up, lo, span = fit(self)
+  self.right, self.up, self.low, self.span = right, up, lo, span
+  for _, shader in ipairs({ self.shader, self.caster }) do
+    shader:send("shadowRight", right)
+    shader:send("shadowUp", up)
+    shader:send("shadowLow", lo)
+    shader:send("shadowSpan", span)
+    shader:send("sun", self.light)
+    shader:send("resolution", 1024)
+  end
+  g.push("all")
+  g.setCanvas({ self.map, depth = true })
+  g.origin()
+  g.clear(1, 1, 1, 1, 0, 1)
+  g.setColor(1, 1, 1, 1)
+  g.setDepthMode("less", true)
+  g.setBlendMode("replace")
+  g.setShader(self.caster)
+  self.caster:send("cardMode", 0)
+  self.caster:send("masked", false)
+  self.caster:send("mask", self.defaultRamp)
+  if primitiveMesh then
+    self.caster:send("origin", { 0, 0, 0 })
+    self.caster:send("rotation", { 0, 0, 0, 1 })
+    self.caster:send("scale", { 1, 1, 1 })
+    g.draw(primitiveMesh)
+  end
+  for _, model in ipairs(self.models) do
+    transform(self.caster, model)
+    for _, part in ipairs(model.parts) do
+      if castsShadow(part) then
+        local leaf = part.foliage
+        local mask = leaf and leaf.shape or part.mesh.buffer:getTexture()
+        self.caster:send("masked", mask ~= nil)
+        self.caster:send("mask", mask or self.defaultRamp)
+        self.caster:send("cutoff", leaf and leaf.cutoff or part.material.alphaCutoff or 0.5)
+        self.caster:send("flipV", leaf and leaf.flipV or false)
+        self.caster:send("cardMode", leaf and leaf.facing or 0)
+        self.caster:send("cardSize", leaf and leaf.size or 1)
+        self.caster:send("cardOffset", leaf and leaf.offset or 0)
+        g.draw(part.mesh.buffer)
+      end
+    end
+  end
+  g.pop()
+  self.shader:send("shadowMap", self.map)
+  self.shadowUpdates = self.shadowUpdates + 1
+  self.primitiveMesh = primitiveMesh
+  self.dirty = false
+end
+
+function Sun:draw(camera, target, far)
+  if #self.models == 0 then
+    return
+  end
+  local g, shader = love.graphics, self.shader
+  g.push("all")
+  g.setColor(1, 1, 1, 1)
+  g.setShader(shader)
+  shader:send("eye", xyz(camera.eye))
+  shader:send("rightAxis", xyz(camera.right))
+  shader:send("upAxis", xyz(camera.up))
+  shader:send("forwardAxis", xyz(camera.forward))
+  local w, h = target:getDimensions()
+  shader:send("center", {
+    w * (0.5 + camera.offsetX / camera.width),
+    h * (0.5 + camera.offsetY / camera.height),
+  })
+  shader:send("pixelScale", {
+    camera.height * w / (2 * camera.halfHeight * camera.width),
+    h / (2 * camera.halfHeight),
+  })
+  shader:send("nearPlane", camera.near)
+  shader:send("perspective", camera.perspective and 1 or 0)
+  shader:send("orthoFar", far)
+  shader:send("sunColor", self.color)
+  shader:send("time", love.timer.getTime())
+  for _, model in ipairs(self.models) do
+    local transformed = false
+    for _, part in ipairs(model.parts) do
+      local extent, scale = part.mesh.extent, model.scale
+      local radius = math.sqrt((extent.x * scale[1])^2 + (extent.y * scale[2])^2
+        + (extent.z * scale[3])^2)
+      if part.material.grass then radius = radius + .5 * math.abs(part.material.windStrength or 0) end
+      if not part.foliage and camera:sphereVisible(model.pose.position, radius) then
+        if not transformed then
+          transform(shader, model)
+          transformed = true
+        end
+        local m = part.material
+        shader:send("grass", m.grass == true)
+        shader:send("wind", { m.windStrength or 0, m.windSpeed or 1 })
+        shader:send("cutoff", m.alphaCutoff or 0.5)
+        shader:send("bias", m.bias or 0)
+        shader:send("ramp", m.ramp or self.defaultRamp)
+        shader:send("rim", m.rim or noRim)
+        shader:send("rimColor", m.rimColor or white)
+        shader:send("spec", m.specular or noSpec)
+        shader:send("specColor", m.specularColor or white)
+        g.draw(part.mesh.buffer)
+      end
+    end
+  end
+  g.pop()
+end
+
+function Sun:far(camera, far)
+  for _, model in ipairs(self.models) do
+    local p, eye, f = model.origin, camera.eye, camera.forward
+    local z = (p[1] - eye.x) * f.x + (p[2] - eye.y) * f.y + (p[3] - eye.z) * f.z
+    for _, part in ipairs(model.parts) do
+      local e, k = part.mesh.extent, model.scale
+      far = math.max(far, z + math.sqrt((e.x * k[1]) ^ 2 + (e.y * k[2]) ^ 2 + (e.z * k[3]) ^ 2) + 1)
+    end
+  end
+  return far
+end
+
+function Sun:release()
+  for _, model in ipairs(self.models) do
+    model.owner = nil
+  end
+  self.models = {}
+  for _, key in ipairs({ "shader", "caster", "map", "defaultRamp" }) do
+    if self[key] then
+      self[key]:release()
+    end
+  end
+end
+
+return Daylight

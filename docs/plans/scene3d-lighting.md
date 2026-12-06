@@ -6,6 +6,16 @@ a moving cloud map and a sun direction. The first study asks how much ground
 lighting can anchor those sprites while preserving the original art and the
 RG35 frame budget.
 
+## Experimental daylight world
+
+The opt-in daylight world now owns a directional sun and cached shadows.
+The Nature acceptance scene places two cars from a shared multipart asset,
+moves one, and rotates the sun independently of the camera. The regression
+checks instance isolation and the shadow update count. The authoring API is
+documented in [Placement, terrain and water](../experimental-3d/surfaces.md).
+Desktop visual review and handheld qualification remain open before making
+daylight a project default.
+
 ## Visual default for new 3D projects (proposed)
 
 A new project should be able to place a colored box, a ramp, a textured GLB

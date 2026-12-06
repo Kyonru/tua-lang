@@ -546,6 +546,33 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
         .join("build/tuascene3d_terrain_sweep.lua")
         .is_file());
     let water_file = temp.path().join("build/tuascene3d_water.lua");
+    let foliage_file = temp.path().join("build/tuascene3d_foliage.lua");
+    assert!(!foliage_file.exists());
+    let daylight_file = temp.path().join("build/tuascene3d_daylight.lua");
+    assert!(!daylight_file.exists());
+    fs::write(
+        &main,
+        "local world = Scene3D.world({ lighting = 'daylight' })\n",
+    )
+    .unwrap();
+    assert!(build().status.success());
+    assert!(daylight_file.is_file());
+    if let Some(lua) = working_lua_runtime() {
+        let result = Command::new(lua)
+            .args(["-e", include_str!("fixtures/retained_daylight.lua")])
+            .current_dir(temp.path().join("build"))
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    fs::write(&main, "local make = Scene3D.foliageMaterial\n").unwrap();
+    assert!(build().status.success());
+    assert!(foliage_file.is_file());
+    assert!(!daylight_file.exists());
     assert!(!water_file.exists());
     fs::write(&main, "local pond = Scene3D.waterSurface({ center = {x=0, y=0, z=0}, size = {x=4, z=4} })\nlocal wake = pond:wakeEmitter()\nwake:move(0, -0.1, 0, 0.05)\npond:update(0.05)\n").unwrap();
     let wet = build();
@@ -555,6 +582,7 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
         String::from_utf8_lossy(&wet.stderr)
     );
     assert!(water_file.is_file());
+    assert!(!foliage_file.exists());
     if let Some(lua) = working_lua_runtime() {
         let output = Command::new(lua)
             .args(["-e", include_str!("fixtures/scene3d_runtime.lua")])
@@ -569,6 +597,12 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
     }
     if let Some(love) = support::love_executable() {
         let output_dir = temp.path().join("build");
+        fs::write(
+            &main,
+            "local leaf = Scene3D.foliageMaterial\nlocal pond = Scene3D.waterSurface\nlocal world = Scene3D.world({lighting = 'daylight'})\n",
+        )
+        .unwrap();
+        assert!(build().status.success());
         fs::write(
             output_dir.join("main.lua"),
             include_str!("fixtures/scene3d_depth.lua"),

@@ -181,10 +181,14 @@
 ---@field yaw? number
 ---@field roll? number
 
+---@class SceneRampMaterial
+---@field ramp Image two-dimensional color lookup, X is diffuse and Y is facing
+---@field lightDirection ScenePoint|"camera" world direction toward the light, or follow the active view
+
 ---@class SceneStaticModel
 ---@field bounds fun(self: SceneStaticModel): SceneModelBounds
 ---@field fitBox fun(self: SceneStaticModel, box: SceneModelBox): SceneMeshPose
----@field draw fun(self: SceneStaticModel, frame: SceneFrame, pose: SceneMeshPose)
+---@field draw fun(self: SceneStaticModel, frame: SceneFrame, pose: SceneMeshPose, material?: SceneRampMaterial)
 ---@field release fun(self: SceneStaticModel)
 
 ---@class SceneAnimatedModel
@@ -206,6 +210,27 @@
 
 ---@class SceneMeshAsset
 ---@field release fun(self: SceneMeshAsset) release the mesh after its final draw
+
+---@class SceneFoliageSpec
+---@field shape Image|Canvas alpha mask
+---@field ramp Image|Canvas horizontal lighting gradient
+---@field facing? "fixed"|"leaf"|"object"
+---@field fill? Image|Canvas
+---@field fillAmount? number
+---@field fillScale? number
+---@field alphaCutoff? number
+---@field cardSize? number
+---@field normalOffset? number
+---@field lightDirection? ScenePoint
+---@field windDirection? ScenePoint
+---@field windStrength? number
+---@field windSpeed? number
+---@field rimColor? number[] RGBA, alpha controls rim strength
+---@field rimPower? number
+---@field rimStart? number
+---@field flipV? boolean bottom-origin source UVs
+
+---@class SceneFoliageMaterial
 
 ---@class SceneMeshPose
 ---@field position ScenePoint world position of the authored pivot
@@ -275,7 +300,8 @@
 ---@field lineBatch fun(self: SceneFrame, batch: SceneLineBatch)
 ---@field billboardBatch fun(self: SceneFrame, batch: SceneBillboardBatch, maxDepth?: number, sway?: SceneBillboardSway)
 ---@field line3D fun(self: SceneFrame, from: ScenePoint, to: ScenePoint, style: SceneLineStyle)
----@field mesh fun(self: SceneFrame, asset: SceneMeshAsset, pose: SceneMeshPose)
+---@field foliage fun(self: SceneFrame, asset: SceneMeshAsset, pose: SceneMeshPose, material: SceneFoliageMaterial, seconds?: number)
+---@field mesh fun(self: SceneFrame, asset: SceneMeshAsset, pose: SceneMeshPose, material?: SceneRampMaterial)
 ---@field directional fun(self: SceneFrame, asset: SceneDirectionalAsset, pose: SceneStackPose, style: SceneBillboardStyle)
 ---@field billboardAt fun(self: SceneFrame, position: ScenePoint, style: ScenePaintStyle, art: ScenePaintArt|fun(p: ScenePainter))
 ---@field stack fun(self: SceneFrame, asset: SceneStackAsset, pose: SceneStackPose, size: SceneStackSize)
@@ -364,8 +390,43 @@
 ---@class SceneSphereMonitor
 ---@field update fun(self: SceneSphereMonitor, center: ScenePoint): SceneInstance[], SceneInstance[]
 
+---@class SceneDaylightMaterial
+---@field ramp? Image painted diffuse gradient
+---@field bias? number offset along the diffuse ramp
+---@field foliage? SceneFoliageMaterial camera-facing cutout renderer
+---@field grass? boolean weight wind by the mesh vertical UV
+---@field windStrength? number
+---@field windSpeed? number
+---@field alphaCutoff? number
+---@field rim? number[] enable, size, light alignment, softness
+---@field rimColor? number[] RGB
+---@field specular? number[] enable, size, softness
+---@field specularColor? number[] RGB
+---@field castShadow? boolean defaults to true for opaque parts and foliage
+
+---@class SceneModelPart
+---@field mesh SceneMeshAsset
+---@field material? SceneDaylightMaterial
+
+---@class SceneModelAsset
+---@field parts SceneModelPart[]
+
+---@class SceneWorldOptions
+---@field lighting? "daylight"
+---@field msaa? number Samples requested for the internal solid scene canvas. Defaults to 0.
+
+---@class SceneDirectionalLight
+---@field setDirection fun(self: SceneDirectionalLight, rays: ScenePoint)
+---@field setColor fun(self: SceneDirectionalLight, rgb: number[], intensity?: number)
+---@field shadowUpdates number
+
+---@class SceneModelInstance
+---@field setPosition fun(self: SceneModelInstance, position: ScenePoint)
+
 ---@class SceneWorld
----@field remove fun(self: SceneWorld, instance: SceneInstance)
+---@field sun SceneDirectionalLight
+---@field addModel fun(self: SceneWorld, asset: SceneModelAsset|SceneStaticModel, pose: SceneMeshPose, overrides?: SceneDaylightMaterial[]): SceneModelInstance
+---@field remove fun(self: SceneWorld, instance: SceneInstance|SceneModelInstance)
 ---@field release fun(self: SceneWorld)
 ---@field supportCapsule fun(self: SceneWorld, shape: SceneCapsule, maxDrop: number, maxSlopeAngle?: number, filter?: SceneQueryFilter): SceneCapsuleSupport?
 ---@field canResizeCapsule fun(self: SceneWorld, shape: SceneCapsule, height: number, filter?: SceneQueryFilter): boolean
@@ -992,6 +1053,7 @@ end
 
 function World:remove(handle)
   assert(self.solids, "Scene3D world was released")
+  if self.sun and handle.owner == self.sun then return self.sun:remove(handle) end
   checkHandle(self, handle)
   local index = handle.index
   table.remove(self.solids, index)
@@ -1021,11 +1083,12 @@ function World:release()
   for _, item in ipairs(self.solids) do
     item.handle.world, item.handle.index, item.handle.spec = nil, nil, nil
   end
+  if self.sun then self.sun:release() end
   if self.billboardBuffer then
     self.billboardBuffer.mesh:release()
   end
   self.billboardBuffer, self.paintRows = nil, nil
-  for _, key in ipairs({ "mesh", "shader", "fogShader", "target", "paintMesh", "paintInstances" }) do
+  for _, key in ipairs({ "mesh", "shader", "fogShader", "foliageShader", "fogFoliageShader", "shaderRamp", "fogShaderRamp", "foliageShaderRamp", "fogFoliageShaderRamp", "target", "paintMesh", "paintInstances" }) do
     if self[key] then
       self[key]:release()
       self[key] = nil
@@ -1746,6 +1809,16 @@ end
 -- Keep homogeneous W until rasterization so intersecting triangles have
 -- consistent depth under perspective. LÖVE's projection supplies target Y orientation.
 local vertexShader = [[
+#ifdef SCENE_DAYLIGHT
+attribute vec3 SurfaceNormal;
+varying highp vec3 daylightPoint, daylightNormal;
+#endif
+#ifdef SCENE_RAMP
+#ifndef SCENE_FOLIAGE
+attribute vec3 VertexNormal;
+#endif
+varying highp vec3 rampNormal, rampView;
+#endif
 attribute vec4 FaceEdges;
 attribute vec2 MaterialStyle;
 varying vec4 edgeDistances;
@@ -1756,7 +1829,8 @@ varying highp vec3 fogOffset;
 varying highp float fogDepth;
 #endif
 extern highp vec3 eye;
-extern vec3 rightAxis, upAxis, forwardAxis, uprightRight;
+extern highp vec3 forwardAxis;
+extern vec3 rightAxis, upAxis, uprightRight;
 extern vec2 targetCenter, pixelScale;
 extern float perspective, nearPlane, orthoFar;
 extern bool stackEnabled, paintEnabled, meshEnabled, batchEnabled, lineBatchEnabled;
@@ -1810,7 +1884,21 @@ vec4 position(mat4 transformProjection, vec4 vertex) {
   if (meshEnabled) {
     vec4 localPoint = vec4(vertex.xyz, 1.0);
     position3d = vec3(dot(localPoint, meshRowX), dot(localPoint, meshRowY), dot(localPoint, meshRowZ));
+#ifdef SCENE_RAMP
+    vec3 a = meshRowX.xyz, b = meshRowY.xyz, c = meshRowZ.xyz;
+    rampNormal = sign(dot(a, cross(b,c))) * vec3(dot(cross(b,c), VertexNormal),
+      dot(cross(c,a), VertexNormal), dot(cross(a,b), VertexNormal));
+    rampView = mix(-forwardAxis, eye - position3d, perspective);
+#endif
   }
+#ifdef SCENE_FOLIAGE
+  if (foliageEnabled) position3d = placeLeaf(vertex.xyz, VertexTexCoord.xy, position3d,
+    meshRowX, meshRowY, meshRowZ, rightAxis, upAxis, forwardAxis);
+#endif
+#ifdef SCENE_DAYLIGHT
+  daylightPoint = position3d;
+  daylightNormal = SurfaceNormal;
+#endif
   vec3 delta = position3d - eye;
   float z = dot(delta, forwardAxis);
 #ifdef SCENE_FOG
@@ -1859,8 +1947,8 @@ local function faceDistances(p, corners, face, count)
   return distances
 end
 
-local function appendSolid(vertices, indices, box)
-  if box.field and box.outlineWidth == 0 then
+local function appendSolid(vertices, indices, box, daylight)
+  if box.field and box.outlineWidth == 0 and not daylight then
     local base = #vertices
     local color = box.color
     for _, p in ipairs(box.corners) do
@@ -1877,7 +1965,15 @@ local function appendSolid(vertices, indices, box)
   for _, face in ipairs(box.faces or (box.slopeNormal and rampFaces or faces)) do
     local base = #vertices
     local count = #face - 1
-    local shade = face[#face]
+    local shade = daylight and 1 or face[#face]
+    local normal
+    if daylight then
+      local a,b,c = box.corners[face[1]],box.corners[face[2]],box.corners[face[3]]
+      normal = unit(cross(offset(b,a,-1),offset(c,a,-1)))
+      if (box.field and normal.y < 0) or (not box.field and dot(normal,offset(a,box.center,-1)) < 0) then
+        normal = point(-normal.x,-normal.y,-normal.z)
+      end
+    end
     for i = 1, count do
       local p = box.corners[face[i]]
       local color = box.color
@@ -1897,6 +1993,10 @@ local function appendSolid(vertices, indices, box)
         box.outlineWidth,
         box.ditherLevels,
       }
+      if normal then
+        local v = vertices[#vertices]
+        v[14],v[15],v[16] = normal.x,normal.y,normal.z
+      end
     end
     for _, i in ipairs(count == 3 and { 1, 2, 3 } or { 1, 2, 3, 1, 3, 4 }) do
       indices[#indices + 1] = base + i
@@ -1904,15 +2004,17 @@ local function appendSolid(vertices, indices, box)
   end
 end
 
+local daylightFormat = {format[1],format[2],format[3],format[4],{"SurfaceNormal","float",3}}
+
 local function solidMesh(world)
   if world.meshCount == #world.visible then
     return world.mesh
   end
   local vertices, indices = {}, {}
   for _, handle in ipairs(world.visible) do
-    appendSolid(vertices, indices, world.solids[handle.index])
+    appendSolid(vertices, indices, world.solids[handle.index], world.sun)
   end
-  local mesh = love.graphics.newMesh(format, vertices, "triangles", "static")
+  local mesh = love.graphics.newMesh(world.sun and daylightFormat or format, vertices, "triangles", "static")
   mesh:setVertexMap(indices)
   if world.mesh then
     world.mesh:release()
@@ -1927,6 +2029,15 @@ end
 
 -- Alpha-cutout art writes depth only for surviving texels.
 local cutoutShader = [[
+#ifdef SCENE_DAYLIGHT
+varying highp vec3 daylightPoint, daylightNormal;
+#endif
+#ifdef SCENE_RAMP
+extern bool rampEnabled;
+extern Image rampTexture;
+extern vec3 rampLight;
+varying highp vec3 rampNormal, rampView;
+#endif
 varying vec4 edgeDistances;
 varying vec2 style;
 varying vec2 spriteLocalUV;
@@ -1988,10 +2099,35 @@ float neighborAlpha(Image texture, vec2 uv, vec2 delta) {
   return Texel(texture, uv + delta * outlineUV.zw).a;
 }
 vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
+#ifdef SCENE_FOLIAGE
+  if (foliageEnabled) {
+    vec3 leaf = shadeLeaf(uv);
+#ifdef SCENE_DAYLIGHT
+    leaf *= mix(vec3(.55,.63,.72),vec3(1.),sunlight(daylightPoint,normalize(canopyNormal)));
+#endif
+    return vec4(shadeFog(leaf,screen),1.);
+  }
+#endif
   vec4 sampleColor = Texel(texture, uv) * color;
   if (paintEnabled) return vec4(shadeFog(sampleColor.rgb, screen), sampleColor.a * paintAlpha);
   if (sampleColor.a < 0.5 && !(meshEnabled && meshOpaque)) discard;
   vec3 rgb = sampleColor.rgb;
+#ifdef SCENE_DAYLIGHT
+  if (solidGeometry) {
+    vec3 n = normalize(daylightNormal);
+    rgb *= daylightColor * (.35+.65*max(dot(n,sun),0.));
+    rgb *= mix(vec3(.55,.63,.72),vec3(1.),sunlight(daylightPoint,n));
+  }
+#endif
+#ifdef SCENE_RAMP
+  if (meshEnabled && rampEnabled) {
+    vec3 n = normalize(rampNormal);
+    float facing = dot(n, normalize(rampView));
+    float diffuse = all(equal(rampLight, vec3(0.0))) ? facing : dot(n, rampLight);
+    vec2 angles = vec2(diffuse, facing);
+    rgb *= Texel(rampTexture, clamp(0.5 + 0.5 * angles, 0.0, 1.0)).rgb;
+  }
+#endif
   vec2 material = solidGeometry ? style : spriteStyle;
   if (material.y >= 2.0) {
     vec2 cell = mod(floor(screen), 2.0);
@@ -2385,6 +2521,32 @@ local function indexedMesh(image, vertices, indices, opaque, dynamic)
   }, MeshAsset)
 end
 
+-- Take ownership of an already uploaded LÖVE triangle mesh. Extent is measured
+-- about its authored origin, not the center of its bounding box.
+---@param buffer Mesh
+---@param extent ScenePoint
+---@return SceneMeshAsset
+local function adoptMesh(buffer, extent)
+  assert(buffer and buffer:typeOf("Mesh") and buffer:getDrawMode() == "triangles",
+    "adoptMesh expects a triangle Mesh")
+  local expected = { VertexPosition = 3, VertexTexCoord = 2, VertexNormal = 3 }
+  for _, attribute in ipairs(buffer:getVertexFormat()) do
+    if attribute[2] == "float" and expected[attribute[1]] == attribute[3] then
+      expected[attribute[1]] = nil
+    end
+  end
+  assert(not next(expected), "adoptMesh needs float position, UV and normal attributes")
+  local e = checkPoint(extent)
+  assert(e.x >= 0 and e.y >= 0 and e.z >= 0, "mesh extent must be nonnegative")
+  return setmetatable({ buffer = buffer, extent = copyPoint(e), opaque = false }, MeshAsset)
+end
+
+---@param spec SceneFoliageSpec
+---@return SceneFoliageMaterial
+local function foliageMaterial(spec)
+  return require("tuascene3d_foliage").material(spec)
+end
+
 function MeshAsset:release()
   if self.buffer then
     self.buffer:release()
@@ -2402,8 +2564,42 @@ function Frame:water(surface, daylight)
   surface:_draw(self, daylight)
 end
 
-function Frame:mesh(asset, pose)
+-- World directions are normalized. A zero uniform selects the per-pixel view direction.
+local cameraLight = point(0, 0, 0)
+
+function Frame:mesh(asset, pose, material)
   self:_modelMesh(asset, pose)
+  if material then
+    local item = self.items[#self.items]
+    item.ramp = material.ramp
+    assert(item.ramp and item.ramp:typeOf("Image"), "mesh ramp requires an Image")
+    item.lightDirection = material.lightDirection == "camera" and cameraLight or unit(checkPoint(material.lightDirection))
+    self.usesRamp = true
+  end
+end
+
+function Frame:foliage(asset, pose, material, seconds)
+  assert(seconds == nil or finite(seconds), "foliage time must be finite")
+  local extension = require("tuascene3d_foliage")
+  extension.check(material)
+  self:_modelMesh(asset, pose)
+  local item = self.items[#self.items]
+  item.foliage, item.seconds = material, seconds or 0
+  self.foliageExtension = extension
+  if not self.camera.perspective then
+    local e, s = asset.extent, pose.scale or unitScale
+    local scale = math.max(s.x, s.y, s.z)
+    local radius = math.sqrt(e.x*e.x + e.y*e.y + e.z*e.z)
+    local padding = math.abs(material.offset)
+    local bound = radius
+    if material.facing == 1 then bound = radius + material.size + padding end
+    if material.facing == 2 then
+      -- The normal offset for an object-facing crown is in world units.
+      bound = (radius + padding / scale) * material.size
+    end
+    local distance = dot(offset(pose.position, self.camera.eye, -1), self.camera.forward)
+    item.far = math.max(item.far, distance + bound * scale + material.strength * .5 + 1)
+  end
 end
 
 function Frame:_modelMesh(asset, pose, matrix, deformation)
@@ -2732,8 +2928,8 @@ local function drawBillboards(world, items, first, last)
   mesh:setTexture()
 end
 
-local function drawSprites(world, items, shader)
-  local lastLean
+local function drawSprites(world, items, shader, foliage)
+  local lastLean, lastMaterial
   local first = 1
   while items and first <= #items do
     local item = items[first]
@@ -2760,7 +2956,20 @@ local function drawSprites(world, items, shader)
       first = first + 1
     elseif item.mesh then
       assert(item.mesh.buffer, "submitted mesh was released before drawing")
+      if item.foliage then
+        shader:send("foliageEnabled", true)
+        if lastMaterial ~= item.foliage then
+          foliage.bind(shader, item.foliage)
+          lastMaterial = item.foliage
+        end
+        shader:send("leafTime", item.seconds)
+      end
       shader:send("meshEnabled", true)
+      if item.ramp then
+        shader:send("rampEnabled", true)
+        shader:send("rampTexture", item.ramp)
+        sendPoint(shader, "rampLight", item.lightDirection)
+      end
       shader:send("meshOpaque", item.mesh.opaque)
       shader:send("meshRowX", item[1])
       shader:send("meshRowY", item[2])
@@ -2770,6 +2979,8 @@ local function drawSprites(world, items, shader)
         item.mesh.uploaded = item.rows
       end
       love.graphics.draw(item.mesh.buffer)
+      if item.ramp then shader:send("rampEnabled", false) end
+      if item.foliage then shader:send("foliageEnabled", false) end
       shader:send("meshEnabled", false)
       first = first + 1
     elseif item.stack then
@@ -2790,7 +3001,7 @@ local function drawSprites(world, items, shader)
   end
 end
 
-local function renderSolid(world, camera, target, items, paint, preserveColor, background, depthTarget)
+local function renderSolid(world, camera, target, items, paint, preserveColor, background, depthTarget, foliage, ramp)
   local g = love.graphics
   if depthTarget then
     g.setCanvas({ target, depthstencil = depthTarget })
@@ -2812,11 +3023,32 @@ local function renderSolid(world, camera, target, items, paint, preserveColor, b
   end
   g.setDepthMode("less", true)
   local fog = camera.fog
-  local shader
+  local key = fog and "fogShader" or "shader"
+  if foliage then key = fog and "fogFoliageShader" or "foliageShader" end
+  if ramp then key = key .. "Ramp" end
+  local shader = world[key]
+  if not shader then
+    local define = fog and "#define SCENE_FOG\n" or ""
+    if ramp then define = define .. "#define SCENE_RAMP\n" end
+    local vertex, pixel = vertexShader, cutoutShader
+    if foliage then
+      define = define .. "#define SCENE_FOLIAGE\n"
+      vertex, pixel = foliage.vertex .. vertex, foliage.pixel .. pixel
+    end
+    if world.sun then
+      define = define .. "#define SCENE_DAYLIGHT\n"
+      pixel = world.sun:receiverSource() .. pixel
+    end
+    shader = g.newShader(define .. pixel, define .. vertex)
+    world[key] = shader
+  end
+  if world.sun then
+    world.sun:prepare(#world.visible > 0 and solidMesh(world) or nil)
+    world.sun:bindReceiver(shader)
+  end
+  if ramp then shader:send("rampEnabled", false) end
+  if foliage then shader:send("foliageEnabled", false) end
   if fog then
-    local define = "#define SCENE_FOG\n"
-    world.fogShader = world.fogShader or g.newShader(define .. cutoutShader, define .. vertexShader)
-    shader = world.fogShader
     shader:send("groundFog", fog.ground)
     shader:send("inverseVisibility", fog.inverseVisibility)
     shader:send("extinction", fog.extinction)
@@ -2824,9 +3056,6 @@ local function renderSolid(world, camera, target, items, paint, preserveColor, b
     shader:sendColor("fogNear", fog.near)
     shader:sendColor("fogMiddle", fog.middle)
     shader:sendColor("fogFar", fog.far)
-  else
-    world.shader = world.shader or g.newShader(cutoutShader, vertexShader)
-    shader = world.shader
   end
   g.setShader(shader)
   shader:send("stackEnabled", false)
@@ -2882,13 +3111,15 @@ local function renderSolid(world, camera, target, items, paint, preserveColor, b
   for _, item in ipairs(paint or {}) do
     far = math.max(far, item.depth + item.radius + 1)
   end
+  if world.sun and not camera.perspective then far = world.sun:far(camera, far) end
   shader:send("orthoFar", far)
   if #world.visible > 0 then
     shader:send("solidGeometry", true)
     g.draw(solidMesh(world))
   end
   shader:send("solidGeometry", false)
-  drawSprites(world, items, shader)
+  drawSprites(world, items, shader, foliage)
+  if world.sun then world.sun:draw(camera, target, far) end
   if background then
     g.push("all")
     g.setShader()
@@ -2942,28 +3173,30 @@ local function renderSolid(world, camera, target, items, paint, preserveColor, b
 end
 
 local function drawSolid(world, camera, submit, destination, depthTarget)
-  local items, paint, background
-  if submit then
+  local items, paint, background, foliage, ramp
+  if submit or world.sun then
     items, paint = {}, {}
     local frame = setmetatable({ camera = camera, items = items, paint = paint }, Frame)
-    local ok, message = pcall(submit, frame)
-    background = frame.sky
+    if world.sun then world.sun:foliage(frame, love.timer.getTime()) end
+    local ok, message = true, nil
+    if submit then ok, message = pcall(submit, frame) end
+    background, foliage, ramp = frame.sky, frame.foliageExtension, frame.usesRamp
     frame.items, frame.camera, frame.paint, frame.sky = nil, nil, nil, nil
     if not ok then
       error(message, 0)
     end
   end
-  if not depthTarget and not background and #world.visible == 0 and (not items or #items + #paint == 0) then
+  if not depthTarget and not background and not (world.sun and #world.sun.models > 0) and #world.visible == 0 and (not items or #items + #paint == 0) then
     return
   end
   local g = love.graphics
   local w, h = math.ceil(camera.width), math.ceil(camera.height)
   if destination then
-    return renderSolid(world, camera, destination, items, paint, true, background, depthTarget)
+    return renderSolid(world, camera, destination, items, paint, true, background, depthTarget, foliage, ramp)
   end
   local target = world.target
   if not target or target:getWidth() ~= w or target:getHeight() ~= h then
-    local replacement = g.newCanvas(w, h, { dpiscale = 1 })
+    local replacement = g.newCanvas(w, h, { dpiscale = 1, msaa = world.msaa })
     if target then
       target:release()
     end
@@ -2971,7 +3204,7 @@ local function drawSolid(world, camera, submit, destination, depthTarget)
     target = replacement
   end
   g.push("all")
-  local ok, message = pcall(renderSolid, world, camera, target, items, paint, false, background)
+  local ok, message = pcall(renderSolid, world, camera, target, items, paint, false, background, nil, foliage, ramp)
   g.pop()
   if not ok then
     error(message, 0)
@@ -2986,6 +3219,7 @@ local function drawSolid(world, camera, submit, destination, depthTarget)
 end
 
 function World:draw(camera, mode, submit, destination, depthTarget)
+  if self.sun and mode == nil then mode = "solid" end
   assert(self.solids, "Scene3D world was released")
   assert(mode == nil or mode == "wireframe" or mode == "solid", "expected wireframe or solid")
   assert(
@@ -3493,9 +3727,24 @@ local function colliders()
   return setmetatable({ bodies = {}, cells = {}, count = 0, maxRadius = 0 }, Colliders)
 end
 
+function World:addModel(asset, pose, overrides)
+  assert(self.sun, "addModel requires a daylight world")
+  return self.sun:add(asset, pose, overrides)
+end
+
+---@overload fun(): SceneWorld
+---@param options SceneWorldOptions
 ---@return SceneWorld
-local function world()
-  return setmetatable({ solids = {}, visible = {} }, World)
+local function world(options)
+  local result = setmetatable({ solids = {}, visible = {} }, World)
+  result.msaa = options and options.msaa or 0
+  assert(result.msaa == 0 or result.msaa == 2 or result.msaa == 4 or result.msaa == 8,
+    "expected Scene3D msaa of 0, 2, 4, or 8")
+  if options and options.lighting then
+    assert(options.lighting == "daylight", "unknown Scene3D lighting mode")
+    require("tuascene3d_daylight").attach(result)
+  end
+  return result
 end
 
 return {
@@ -3503,9 +3752,12 @@ return {
   world = world,
   camera = camera,
   indexedMesh = indexedMesh,
+  adoptMesh = adoptMesh,
+  foliageMaterial = foliageMaterial,
   waterSurface = waterSurface,
   billboardBatch = billboardBatch,
   lineBatch = lineBatch,
+  _meshFormat = meshFormat,
   _fitModelBox = fitModelBox,
   spriteStack = spriteStack,
   directionalSprite = directionalSprite,

@@ -6,6 +6,52 @@ icon: lucide/layers
 
 Use a retained primitive for a deck, a sampled field for the ground and a water surface for the pond. Over the same X/Z position, a terrain sample gives the bed height, a downward world ray can hit the deck, and the pond reports the water depth. Pick the query according to what the actor is standing on or moving through.
 
+## Place models in a daylight world
+
+Use a daylight world to share one directional sun across retained models, foliage,
+boxes, ramps and terrain. The direction points along the rays, from the sun toward
+the scene. Colors are RGB triples and intensity is a multiplier.
+
+```tua
+local world = Scene3D.world({ lighting = "daylight" })
+world.sun:setDirection({ x = -0.5, y = -0.8, z = 0.3 })
+world.sun:setColor({ 1, 0.96, 0.89 }, 1)
+local car = world:addModel(assets.car, { position = { x = 1, y = 0, z = 5 } })
+local twin = world:addModel(assets.car, { position = { x = 5, y = 0, z = 5 } })
+twin:setPosition({ x = 8, y = 0, z = 5 })
+world:draw(camera)
+```
+
+An asset can be a loaded Scene3D model or a record with a `parts` array. Each
+part contains a Scene3D `mesh` and an optional `material`. Define the
+parts once and keep the asset alive until its instances have been removed.
+An instance takes its own position, scale and Euler angles. The optional third
+placement argument supplies material replacements by one-based part index.
+
+A painted material accepts a `ramp` image, `bias`, `specular` (enabled, size,
+edge softness), `specularColor`, `rim` (enabled, size, light alignment, softness)
+and `rimColor`. Enabled values in these triples and quadruples are 0 or 1.
+Omitting specular gives a matte surface. Use
+`{ foliage = Scene3D.foliageMaterial(options) }` for foliage cards, or
+`grass = true` with a textured blade mesh, a height gradient ramp and
+`windStrength` / `windSpeed` for grass. Grass UV V runs from 0 at the root to 1
+at the tip. Grass receives shadows. Opaque parts and alpha-cutout foliage cast
+them by default; `castShadow = false` disables casting for a part.
+
+The world caches one shadow map across views. Placing, moving or removing a model,
+editing visible primitive geometry, or changing the sun direction refreshes it
+on the next solid draw. Camera movement changes specular highlights without
+refreshing that map. Foliage shadows use the resting canopy pose.
+`world.sun.shadowUpdates` counts completed shadow passes for inspection.
+
+For thin silhouettes such as wires, request multisampling when creating the world
+with `Scene3D.world({ lighting = "daylight", msaa = 4 })`. The internal scene canvas
+requests 0 (default), 2, 4, or 8 samples. The graphics driver may supply fewer.
+When drawing into a caller-provided canvas, its allocation determines the sample count.
+Shadow filtering uses four depth comparisons regardless of the scene sample count.
+`world:remove(instance)` removes only that placement. `world:release()` releases
+lighting resources; the original meshes and images remain owned by the caller.
+
 ## Move or remove a placed object
 
 Keep the handle returned by `addBox`, `addRamp` or `addPlane`. Update any of its placement fields in world units and radians. Omitted fields retain their current values. Scale is absolute relative to the authored dimensions.
@@ -102,3 +148,48 @@ that image. A surface owns its mesh, simulation texture, canvas and shader. Call
 A literal `Scene3D.waterSurface` member reference includes the water helper and its embedded
 shader. If selecting the factory using a computed key, explicitly require `tuascene3d_water`
 alongside Scene3D to declare the package dependency.
+
+## Draw foliage with a cutout material
+
+Create the material once and share it across plants. A horizontal ramp selects the
+canopy color from the surface normal and the direction toward the light. Transparent
+pixels in the shape texture leave both color and depth untouched.
+
+```tua
+local leaves = Scene3D.foliageMaterial({
+  shape = image "assets/leaf.png",
+  ramp = image "assets/canopy-ramp.png",
+  facing = "fixed",
+  alphaCutoff = 0.45,
+  windStrength = 0.12,
+  windSpeed = 0.3,
+})
+
+-- crown was created with Scene3D.indexedMesh and has authored canopy normals.
+world:draw(camera, "solid", function(frame)
+  frame:foliage(crown, { position = { x = 3, y = 0, z = 2 } }, leaves, elapsed)
+end)
+```
+
+Use `fixed` for authored geometry, `leaf` to expand leaf vertices around their
+original positions toward the camera using the direction from the center of each
+leaf's UV square, or `object` to orient a whole crown to the view. Set `cardSize`
+in local units for leaf expansion or as a multiplier for object facing. Normal
+offset moves a facing surface outward. The optional time argument is in seconds,
+so gameplay controls the wind clock. The material snapshots scalar and vector
+settings and borrows its textures. Keep textures alive until the last draw.
+
+An optional fill image modulates the lighting ramp using `fillAmount` and
+`fillScale`. Set `flipV` for bottom-origin artwork. Use `rimColor` (RGBA),
+`rimPower` and `rimStart` for silhouette highlights. The solid pass applies the
+camera fog and the same depth projection as meshes, sprites and terrain. Materials
+compile their shader variant on first draw. The optional foliage runtime is
+bundled when the enabled project's code references the foliageMaterial factory.
+A dynamic lookup needs an explicit require of tuascene3d_foliage.
+
+For packed geometry, `Scene3D.adoptMesh(buffer, extent)` transfers ownership of a
+LÖVE triangle mesh to a Scene3D mesh asset. Supply VertexPosition (float3),
+VertexTexCoord (float2) and VertexNormal (float3) attributes. Extent is the
+maximum absolute vertex coordinate on each local axis, measured from the pivot.
+Call the returned asset's release method once after its final draw. The caller
+retains ownership of the textures.
