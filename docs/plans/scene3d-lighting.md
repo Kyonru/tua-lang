@@ -37,6 +37,8 @@ Provide an explicit compatibility choice for existing projects before changing
 their appearance. This milestone changes the proposed new-project default;
 the current indexed-mesh pass still displays unlit base color.
 
+The [Quibli City shot-parity plan](quibli-city-parity.md) defines matched Unity and Tua captures, visual acceptance criteria and a separate zero-setup test for the default.
+
 ## Playable experiment
 
 Use L on desktop or L2 + Start on the handheld to step through the original
