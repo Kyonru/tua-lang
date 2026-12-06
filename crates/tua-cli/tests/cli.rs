@@ -2640,7 +2640,7 @@ fn asset_pipeline_surfaces_structured_importer_diagnostics() {
     fs::create_dir_all(temp.path().join("assets")).expect("failed to create assets");
     fs::create_dir_all(temp.path().join("tools")).expect("failed to create tools");
     fs::write(temp.path().join("src/main.tua"), "return {}\n").expect("failed to write main");
-    fs::write(temp.path().join("assets/world.txt"), "bad room\n").expect("failed to write input");
+    fs::write(temp.path().join("assets/world.txt"), "good room\n").expect("failed to write input");
     fs::write(
         temp.path().join(CONFIG_FILE),
         r#"source = "src"
@@ -2657,23 +2657,37 @@ output = "src/generated/world"
     fs::write(
         temp.path().join("tools/import.sh"),
         r#"set -eu
+if grep -q '^good room$' assets/world.txt; then
+    echo 'return 42' > "$TUA_ASSET_PIPELINE_OUTPUT_DIR/room.lua"
+    echo '{"version":1,"outputs":["room.lua"]}' > "$TUA_ASSET_PIPELINE_MANIFEST"
+    exit 0
+fi
 printf '{"version":1,"outputs":[],"diagnostics":[{"severity":"error","message":"unknown room symbol","path":"assets/world.txt","line":1,"column":5}]}\n' > "$TUA_ASSET_PIPELINE_MANIFEST"
 "#,
     )
     .expect("failed to write importer");
 
-    let output = tua()
-        .arg("check")
-        .current_dir(temp.path())
-        .output()
-        .expect("failed to run check");
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("assets/world.txt:1:5 error TL2011"),
-        "{stderr}"
-    );
-    assert!(stderr.contains("asset pipeline `world`: unknown room symbol"));
+    let check = || {
+        tua()
+            .arg("check")
+            .current_dir(temp.path())
+            .output()
+            .unwrap()
+    };
+    assert!(check().status.success());
+    fs::write(temp.path().join("assets/world.txt"), "bad room\n").unwrap();
+    let generated = temp.path().join("src/generated/world/room.lua");
+    for _ in 0..2 {
+        let output = check();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("assets/world.txt:1:5 error TL2011"),
+            "{stderr}"
+        );
+        assert!(stderr.contains("asset pipeline `world`: unknown room symbol"));
+        assert_eq!(fs::read_to_string(&generated).unwrap(), "return 42\n");
+    }
 }
 
 #[cfg(unix)]

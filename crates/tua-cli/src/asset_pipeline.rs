@@ -930,9 +930,14 @@ fn run_one_pipeline(
         }
     };
 
-    outcome
-        .diagnostics
-        .extend(manifest_diagnostics(cwd, pipeline, &manifest));
+    let diagnostics = manifest_diagnostics(cwd, pipeline, &manifest);
+    let failed = diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == DiagnosticSeverity::Error);
+    outcome.diagnostics.extend(diagnostics);
+    if failed {
+        return;
+    }
 
     if let Err(mut diagnostics) = materialize_outputs(cwd, pipeline, &cache_entry, &manifest) {
         outcome.diagnostics.append(&mut diagnostics);

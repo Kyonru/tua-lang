@@ -297,6 +297,11 @@ Do not commit `.tua/cache`. Generated source directories may be ignored or
 committed according to the project's reproducibility policy, but Tua will not
 overwrite a different, unowned file already present there.
 
+An error diagnostic in an importer manifest fails the check or build and preserves
+the previously materialized outputs of that pipeline. Repeating the build with the
+same cached error preserves them too. Fix the source input and rebuild to publish
+the corrected outputs.
+
 ## Command Behavior
 
 - `tua check` runs or restores pipelines before checking generated modules.
