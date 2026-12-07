@@ -32,6 +32,20 @@ Use `setTransform(pose)` to replace the whole pose. Omitted angles default to ze
 and omitted scale defaults to one on all axes. A changed pose refreshes shadows on
 the next draw. Reapplying the same pose reuses the cached shadow map.
 
+### Point lights
+
+Use up to four unshadowed point lights to illuminate painted mesh models near a lamp
+or flash. Set the range in world units. Intensity falls with squared distance and
+fades to zero at the range boundary. Calling the setter replaces the list. An
+empty list restores the sun-only shader. Point lights leave the sun shadow cache
+valid. Foliage cards, grass blades and primitive terrain use directional lighting.
+
+```tua
+world:setPointLights({
+  { position = { x = 1, y = 2, z = 5 }, color = { 1, 0.3, 0.1 }, intensity = 4, range = 8 },
+})
+```
+
 A painted material accepts a `ramp` image, `bias`, `specular` (enabled, size,
 edge softness), `specularColor`, `rim` (enabled, size, light alignment, softness)
 and `rimColor`. Enabled values in these triples and quadruples are 0 or 1.

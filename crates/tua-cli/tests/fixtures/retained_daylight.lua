@@ -93,5 +93,23 @@ world:remove(b)
 world:draw(view)
 assert(world.sun.shadowUpdates == 5 and not pcall(b.setPosition, b, { x = 0, y = 0, z = 0 }))
 assert(not pcall(b.setTransform, b, { position = { x = 0, y = 0, z = 0 } }))
+local lamp = { position = { x = 1, y = 2, z = 3 }, color = { 1, 0.5, 0.1 }, range = 8 }
+world:setPointLights({ lamp })
+world:draw(view)
+assert(world.sun.pointShaders[1] and world.sun.shadowUpdates == 5)
+lamp.range = 0
+assert(not pcall(world.setPointLights, world, { lamp }))
+assert(world.sun.pointPositions[1][4] == 8)
+world:setPointLights({})
+world:draw(view)
+assert(world.sun.shadowUpdates == 5)
+view:setFog({ startDepth = 5, endDepth = 27, near = { 1, 0.6, 0.4, 0 },
+  middle = { 1, 0.6, 0.4, 0.5 }, far = { 1, 0.6, 0.4, 1 } })
+world:draw(view)
+assert(world.sun.pointShaders.fog0 and world.sun.shadowUpdates == 5)
+lamp.range = 8
+world:setPointLights({ lamp })
+world:draw(view)
+assert(world.sun.pointShaders.fog1 and world.sun.shadowUpdates == 5)
 world:release()
 print("Two shared car instances, independent movement, sun rotation, and shadow caching passed")

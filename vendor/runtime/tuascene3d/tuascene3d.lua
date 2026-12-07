@@ -416,6 +416,12 @@
 ---@field shadowResolution? number Directional shadow map width and height in pixels. Defaults to 1024.
 ---@field msaa? number Samples requested for the internal solid scene canvas. Defaults to 0.
 
+---@class ScenePointLight
+---@field position ScenePoint
+---@field color number[] Linear RGB intensity multipliers
+---@field range number Positive world-space radius
+---@field intensity? number Defaults to 1
+
 ---@class SceneDirectionalLight
 ---@field setDirection fun(self: SceneDirectionalLight, rays: ScenePoint)
 ---@field setColor fun(self: SceneDirectionalLight, rgb: number[], intensity?: number)
@@ -427,6 +433,7 @@
 
 ---@class SceneWorld
 ---@field sun SceneDirectionalLight
+---@field setPointLights fun(self: SceneWorld, lights: ScenePointLight[]) Replace up to four local lights for retained mesh models.
 ---@field addModel fun(self: SceneWorld, asset: SceneModelAsset|SceneStaticModel, pose: SceneMeshPose, overrides?: SceneDaylightMaterial[]): SceneModelInstance
 ---@field remove fun(self: SceneWorld, instance: SceneInstance|SceneModelInstance)
 ---@field release fun(self: SceneWorld)
@@ -2030,34 +2037,13 @@ local function sendPoint(shader, name, p)
 end
 
 -- Alpha-cutout art writes depth only for surviving texels.
-local cutoutShader = [[
-#ifdef SCENE_DAYLIGHT
-varying highp vec3 daylightPoint, daylightNormal;
-#endif
-#ifdef SCENE_RAMP
-extern bool rampEnabled;
-extern Image rampTexture;
-extern vec3 rampLight;
-varying highp vec3 rampNormal, rampView;
-#endif
-varying vec4 edgeDistances;
-varying vec2 style;
-varying vec2 spriteLocalUV;
-#ifdef SCENE_FOG
-varying highp vec3 fogOffset;
-varying highp float fogDepth;
-#endif
-extern bool solidGeometry, paintEnabled, meshEnabled, meshOpaque;
-varying float paintAlpha;
-extern vec2 spriteStyle;
-extern vec4 outlineUV; // local offset per axis, then atlas UV span per local unit
+local fogSource = [[
 #ifdef SCENE_FOG
 extern vec4 fogRange;
 extern vec4 fogNear, fogMiddle, fogFar;
 extern bool groundFog;
 extern highp float inverseVisibility;
 extern highp vec2 extinction;
-extern highp vec3 eye;
 highp float fogColumn() {
   highp float k = extinction.y;
   highp float y0 = eye.y, y1 = y0 + fogOffset.y;
@@ -2095,6 +2081,33 @@ vec3 shadeFog(vec3 rgb, vec2 screen) {
 #else
 #define shadeFog(rgb, screen) (rgb)
 #endif
+]]
+
+local cutoutShader = [[
+#ifdef SCENE_DAYLIGHT
+varying highp vec3 daylightPoint, daylightNormal;
+#endif
+#ifdef SCENE_RAMP
+extern bool rampEnabled;
+extern Image rampTexture;
+extern vec3 rampLight;
+varying highp vec3 rampNormal, rampView;
+#endif
+varying vec4 edgeDistances;
+varying vec2 style;
+varying vec2 spriteLocalUV;
+#ifdef SCENE_FOG
+varying highp vec3 fogOffset;
+varying highp float fogDepth;
+#endif
+extern bool solidGeometry, paintEnabled, meshEnabled, meshOpaque;
+varying float paintAlpha;
+extern vec2 spriteStyle;
+extern vec4 outlineUV; // local offset per axis, then atlas UV span per local unit
+#ifdef SCENE_FOG
+extern highp vec3 eye;
+#endif
+]] .. fogSource .. [[
 float neighborAlpha(Image texture, vec2 uv, vec2 delta) {
   vec2 p = spriteLocalUV + delta;
   if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, vec2(1.0)))) return 0.0;
@@ -3003,6 +3016,16 @@ local function drawSprites(world, items, shader, foliage)
   end
 end
 
+local function bindFog(shader, fog)
+  shader:send("groundFog", fog.ground)
+  shader:send("inverseVisibility", fog.inverseVisibility)
+  shader:send("extinction", fog.extinction)
+  shader:send("fogRange", fog.range)
+  shader:sendColor("fogNear", fog.near)
+  shader:sendColor("fogMiddle", fog.middle)
+  shader:sendColor("fogFar", fog.far)
+end
+
 local function renderSolid(world, camera, target, items, paint, preserveColor, background, depthTarget, foliage, ramp)
   local g = love.graphics
   if depthTarget then
@@ -3050,15 +3073,7 @@ local function renderSolid(world, camera, target, items, paint, preserveColor, b
   end
   if ramp then shader:send("rampEnabled", false) end
   if foliage then shader:send("foliageEnabled", false) end
-  if fog then
-    shader:send("groundFog", fog.ground)
-    shader:send("inverseVisibility", fog.inverseVisibility)
-    shader:send("extinction", fog.extinction)
-    shader:send("fogRange", fog.range)
-    shader:sendColor("fogNear", fog.near)
-    shader:sendColor("fogMiddle", fog.middle)
-    shader:sendColor("fogFar", fog.far)
-  end
+  if fog then bindFog(shader, fog) end
   g.setShader(shader)
   shader:send("stackEnabled", false)
   shader:send("batchEnabled", false)
@@ -3729,6 +3744,11 @@ local function colliders()
   return setmetatable({ bodies = {}, cells = {}, count = 0, maxRadius = 0 }, Colliders)
 end
 
+function World:setPointLights(lights)
+  assert(self.sun, "point lights require a daylight world")
+  self.sun:setPointLights(lights)
+end
+
 function World:addModel(asset, pose, overrides)
   assert(self.sun, "addModel requires a daylight world")
   return self.sun:add(asset, pose, overrides)
@@ -3744,7 +3764,7 @@ local function world(options)
     "expected Scene3D msaa of 0, 2, 4, or 8")
   if options and options.lighting then
     assert(options.lighting == "daylight", "unknown Scene3D lighting mode")
-    require("tuascene3d_daylight").attach(result, options.shadowResolution)
+    require("tuascene3d_daylight").attach(result, options.shadowResolution, fogSource, bindFog)
   end
   return result
 end

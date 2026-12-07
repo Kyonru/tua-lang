@@ -1,5 +1,6 @@
 -- Retained painted mesh lighting. The world owns render resources; instances borrow art.
 local Daylight = {}
+local unpack = table.unpack or unpack
 local Sun = {}
 Sun.__index = Sun
 local Instance = {}
@@ -50,11 +51,32 @@ function Sun:setColor(color, intensity)
   self.color = result
 end
 
-function Daylight.attach(world, resolution)
+function Sun:setPointLights(lights)
+  assert(self.world.solids and not self.world.drawing, "world is unavailable")
+  assert(type(lights) == "table" and #lights <= 4, "expected up to four point lights")
+  local positions, colors = {}, {}
+  for i, light in ipairs(lights) do
+    local p = xyz(light.position)
+    local intensity = light.intensity or 1
+    assert(scalar(light.range) and light.range > 0, "point light range must be positive")
+    assert(scalar(intensity) and intensity >= 0, "invalid point light intensity")
+    local color = {}
+    for k = 1, 3 do
+      assert(scalar(light.color[k]) and light.color[k] >= 0, "invalid point light color")
+      color[k] = light.color[k] * intensity
+    end
+    p[4] = light.range
+    positions[i], colors[i] = p, color
+  end
+  self.pointPositions, self.pointColors = positions, colors
+end
+
+function Daylight.attach(world, resolution, fogSource, bindFog)
   resolution = resolution or 1024
   assert(scalar(resolution) and resolution >= 1 and resolution == math.floor(resolution),
     "expected positive integer shadow resolution")
   local sun = setmetatable({ world = world, models = {}, color = white, shadowUpdates = 0 }, Sun)
+  sun.fogSource, sun.bindFog = fogSource, bindFog
   sun.resolution = resolution
   sun:setDirection({ x = -0.35, y = -0.85, z = 0.4 })
   world.sun = sun
@@ -336,6 +358,27 @@ vec4 position(mat4 projection, vec4 vertex) {
 extern Image ramp, shadowMap;
 extern float resolution;
 ]] .. reception .. [[
+#ifdef POINT_COUNT
+extern highp vec4 pointPositions[POINT_COUNT];
+extern vec3 pointColors[POINT_COUNT];
+vec3 localLight(vec3 n) {
+    vec3 result = vec3(0.);
+    for (int i = 0; i < POINT_COUNT; i++) {
+        highp vec3 d = pointPositions[i].xyz - pointWS;
+        highp float d2 = max(dot(d, d), .0001);
+        float fade = max(0., 1. - d2 / (pointPositions[i].w * pointPositions[i].w));
+        result += pointColors[i] * max(dot(n, d * inversesqrt(d2)), 0.) * fade * fade / max(1., d2);
+    }
+    return result;
+}
+#endif
+#ifdef SCENE_FOG
+#define fogOffset (pointWS - eye)
+#define fogDepth dot(fogOffset, forwardAxis)
+// CAMERA_FOG
+#else
+#define shadeFog(rgb, screen) (rgb)
+#endif
 extern vec3 sunColor, rimColor, specColor, spec;
 extern vec4 rim;
 extern float bias, cutoff;
@@ -354,7 +397,8 @@ vec4 effect(vec4 color, Image base, vec2 uv, vec2 screen) {
     float visibility = sunlight(pointWS,n);
     if (grass) {
         vec3 blade = Texel(ramp, vec2(uv.y, .5)).rgb;
-        return vec4(blade * (.72 + .28 * max(lit,0.)) * sunColor * mix(vec3(.55,.63,.72),vec3(1.),visibility), 1.);
+        vec3 rgb = blade * (.72 + .28 * max(lit,0.)) * sunColor * mix(vec3(.55,.63,.72),vec3(1.),visibility);
+        return vec4(shadeFog(rgb, screen), 1.);
     }
     vec3 view = normalize(eye-pointWS);
     vec3 paint = Texel(ramp,vec2(clamp(.5+.5*lit-bias,0.,1.),.5)).rgb;
@@ -366,7 +410,11 @@ vec4 effect(vec4 color, Image base, vec2 uv, vec2 screen) {
     float shine = pow(clamp(.5+.5*dot(n,halfway),0.,1.),max(.001,100.*(1.-spec.y)*(1.-spec.y)));
     width = max(max(.0001, .1 * spec.z), pixelWidth(shine));
     paint = mix(paint,specColor,visibility*spec.x*smoothstep(.5-width,.5+width,shine));
-    return vec4(color.rgb * albedo.rgb * paint * sunColor * mix(vec3(.55,.63,.72),vec3(1.),visibility), 1.);
+    vec3 illumination = paint * sunColor * mix(vec3(.55,.63,.72),vec3(1.),visibility);
+#ifdef POINT_COUNT
+    illumination += localLight(n);
+#endif
+    return vec4(shadeFog(color.rgb * albedo.rgb * illumination, screen), 1.);
 }
 #endif
 ]]
@@ -464,6 +512,34 @@ function Sun:draw(camera, target, far)
     return
   end
   local g, shader = love.graphics, self.shader
+  local count = self.pointPositions and #self.pointPositions or 0
+  if count > 0 or camera.fog then
+    local key = camera.fog and "fog" .. count or count
+    self.pointShaders = self.pointShaders or {}
+    shader = self.pointShaders[key]
+    if not shader then
+      local prefix = count > 0 and "#define POINT_COUNT " .. count .. "\n" or ""
+      local source = lit
+      if camera.fog then
+        prefix = prefix .. "#define SCENE_FOG\n"
+        source = source:gsub("// CAMERA_FOG", function() return self.fogSource end)
+      end
+      shader = g.newShader(prefix .. shared .. source)
+      self.pointShaders[key] = shader
+    end
+    if count > 0 then
+      shader:send("pointPositions", unpack(self.pointPositions))
+      shader:send("pointColors", unpack(self.pointColors))
+    end
+    if camera.fog then self.bindFog(shader, camera.fog) end
+    shader:send("shadowMap", self.map)
+    shader:send("resolution", self.resolution)
+    shader:send("shadowRight", self.right)
+    shader:send("shadowUp", self.up)
+    shader:send("shadowLow", self.low)
+    shader:send("shadowSpan", self.span)
+    shader:send("sun", self.light)
+  end
   g.push("all")
   g.setColor(1, 1, 1, 1)
   g.setShader(shader)
@@ -531,6 +607,9 @@ function Sun:release()
     model.owner = nil
   end
   self.models = {}
+  for _, shader in pairs(self.pointShaders or {}) do
+    shader:release()
+  end
   for _, key in ipairs({ "shader", "caster", "map", "defaultRamp" }) do
     if self[key] then
       self[key]:release()
