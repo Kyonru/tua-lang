@@ -1,0 +1,19 @@
+import type { RoomInput } from "./room"
+
+local room = require("room")
+local active = room.create()
+
+local function get()
+  return active
+end
+
+local function reset()
+  active.world:release()
+  active = room.create()
+end
+
+local function update(input: RoomInput, dt: number)
+  active.step(input, dt)
+end
+
+return { get = get, reset = reset, update = update }

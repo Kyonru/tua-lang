@@ -1,0 +1,218 @@
+local vision = require("vision")
+
+export type Phase = "running" | "alarm" | "escaped"
+export type RoomInput = { x: number, z: number, crouch: boolean, interact: boolean }
+export type State = {
+  phase: Phase,
+  detection: number,
+  visible: boolean,
+  crouched: boolean,
+  blockedStanding: boolean,
+  hasCard: boolean,
+  requestedDoor: boolean,
+  doorLift: number,
+  facing: ScenePoint,
+  status: string,
+}
+
+local STANDING = 1.7
+local CROUCHED = 0.88
+local OPEN_HEIGHT = 2.45
+
+local function p(x: number, y: number, z: number): ScenePoint
+  return { x = x, y = y, z = z }
+end
+
+local function create(playerSpawn?: ScenePoint, guardSpawn?: ScenePoint, patrolEnabled?: boolean)
+  local world: SceneWorld = Scene3D.world()
+  local wall = { 0.22, 0.30, 0.36 }
+  local trim = { 0.43, 0.57, 0.61 }
+  local brass = { 0.91, 0.62, 0.28 }
+  local green = { 0.24, 0.72, 0.61 }
+
+  local function box(center: ScenePoint, size: ScenePoint, color: number[], collision: boolean)
+    return world:addBox({
+      center = center,
+      size = size,
+      layer = "cover",
+      collision = collision,
+      material = { color = color, outlineWidth = 0.035 },
+    })
+  end
+
+  world:addPlane({
+    center = p(0, 0, 0),
+    width = 20,
+    depth = 14,
+    material = { color = { 0.135, 0.20, 0.24 } },
+  })
+  box(p(-9.9, 0.8, 0), p(0.2, 1.6, 14), wall, true)
+  box(p(9.9, 0.8, 0), p(0.2, 1.6, 14), wall, true)
+  box(p(0, 0.8, -6.9), p(20, 1.6, 0.2), wall, true)
+  box(p(0, 0.8, 6.9), p(20, 1.6, 0.2), wall, true)
+
+  -- The west maintenance rack spans the shortcut with a 1.04 m ceiling.
+  box(p(-7.55, 1.27, 0.1), p(4.5, 0.46, 2.35), trim, true)
+  box(p(-5.15, 1.07, 0.1), p(0.3, 2.14, 2.35), wall, true)
+  box(p(-5.15, 1.07, -2.62), p(0.3, 2.14, 3.10), wall, true)
+  box(p(-5.15, 1.07, 3.95), p(0.3, 2.14, 5.35), wall, true)
+  box(p(-4.35, 0.65, -2.1), p(1.3, 1.3, 1.35), wall, true)
+  box(p(-0.5, 0.60, -3.1), p(2.5, 1.20, 0.85), trim, true)
+  box(p(1.6, 0.43, 2.25), p(1.4, 0.86, 1.6), trim, true)
+  box(p(4.5, 0.68, 5.2), p(1.1, 1.36, 2.2), wall, true)
+  box(p(-2.7, 0.62, 3.2), p(0.8, 1.24, 2.6), wall, true)
+
+  -- Sliding slab seals the only opening in the extraction partition.
+  box(p(6.6, 1.3, -5.35), p(0.42, 2.6, 3.1), wall, true)
+  box(p(6.6, 1.3, 2.8), p(0.42, 2.6, 8.4), wall, true)
+  box(p(6.6, 2.69, -2.7), p(0.53, 0.18, 2.32), trim, true)
+  local door = box(p(6.6, 1.13, -2.7), p(0.34, 2.26, 2.22), brass, true)
+  local reader = p(6.16, 0.93, -3.60)
+  box(reader, p(0.20, 0.32, 0.27), brass, false)
+
+  local cardPosition = p(-7.4, 0.49, 4.65)
+  box(p(-7.4, 0.18, 4.65), p(0.80, 0.36, 0.74), trim, true)
+  local card = world:addBox({
+    center = cardPosition,
+    size = p(0.52, 0.18, 0.35),
+    sensor = true,
+    layer = "keycard",
+    material = { color = { 0.99, 0.78, 0.30 }, outlineWidth = 0.028 },
+  })
+  world:addBox({
+    center = p(8.6, 0.25, -2.7),
+    size = p(1.6, 0.5, 1.7),
+    sensor = true,
+    layer = "exit",
+    visible = false,
+  })
+  box(p(8.6, 0.011, -2.7), p(1.8, 0.02, 1.9), green, false)
+  for stripe = 1, 3 do
+    box(p(-8.95 + stripe * 0.71, 0.012, -1.42), p(0.44, 0.02, 0.12), brass, false)
+    box(p(-8.95 + stripe * 0.71, 0.012, 1.58), p(0.44, 0.02, 0.12), brass, false)
+  end
+  for mark = 1, 7 do
+    box(p(-3.5 + mark * 1.25, 0.009, -5.2), p(0.4, 0.014, 0.055), trim, false)
+  end
+
+  local player: SceneCharacter = world:addCharacter({
+    feet = playerSpawn or p(-7.4, 0, -4.0),
+    radius = 0.29,
+    height = STANDING,
+    layer = "actors",
+  })
+  local guard: SceneCharacter = world:addCharacter({
+    feet = guardSpawn or p(4, 0, 3.7),
+    radius = 0.32,
+    height = 1.72,
+    layer = "actors",
+  })
+  local patrol =
+    { p(4, 0, 0.4), p(3.6, 0, -1.25), p(-2, 0, -1.25), p(-2, 0, 0.95), p(4, 0, 0.95), p(4, 0, 3.7) }
+  local nextStop = 1
+  local state: State = {
+    phase = "running",
+    detection = 0,
+    visible = false,
+    crouched = false,
+    blockedStanding = false,
+    hasCard = false,
+    requestedDoor = false,
+    doorLift = 0,
+    facing = p(0, 0, -1),
+    status = "Recover the keycard beyond the low rack.",
+  }
+
+  local function patrolGuard(dt: number)
+    if patrolEnabled == false then
+      return
+    end
+    local feet = guard:shape().feet
+    local target = patrol[nextStop]
+    local x, z = target.x - feet.x, target.z - feet.z
+    local distance = math.sqrt(x * x + z * z)
+    if distance <= 0.08 then
+      nextStop = nextStop % #patrol + 1
+      return
+    end
+    state.facing = p(x / distance, 0, z / distance)
+    local travel = math.min(distance, 1.72 * dt)
+    -- The guard follows its authored loop. Actor collision still blocks the player.
+    guard:move(p(state.facing.x * travel, 0, state.facing.z * travel), false, {
+      mask = { cover = true },
+    })
+  end
+
+  local function step(input: RoomInput, dt: number)
+    if state.phase ~= "running" then
+      return
+    end
+    local height = input.crouch and CROUCHED or STANDING
+    state.blockedStanding = not player:tryHeight(height) and not input.crouch
+    state.crouched = player:shape().height < STANDING
+    local length = math.max(1, math.sqrt(input.x * input.x + input.z * input.z))
+    local travel = (state.crouched and 2.25 or 4.35) * dt / length
+    local feet = player:move(p(input.x * travel, 0, input.z * travel), false).feet
+    local reach = p(feet.x, feet.y + 0.50, feet.z)
+
+    if
+      not state.hasCard
+      and #world:overlapSphere(reach, 0.57, { sensors = "only", mask = { keycard = true } }) > 0
+    then
+      world:remove(card)
+      state.hasCard = true
+      state.status = "Keycard secured. Use E at the amber door reader."
+    end
+
+    if input.interact and not state.requestedDoor then
+      local x, y, z = reader.x - reach.x, reader.y - reach.y, reader.z - reach.z
+      local distance = math.sqrt(x * x + y * y + z * z)
+      if
+        distance <= 1.55
+        and not world:raycast({ origin = reach, direction = p(x, y, z) }, distance, {
+          mask = { cover = true },
+        })
+      then
+        if state.hasCard then
+          state.requestedDoor = true
+          state.status = "Door rising. Enter the green extraction bay."
+        else
+          state.status = "Door locked. Find the amber keycard."
+        end
+      end
+    end
+
+    if state.requestedDoor and state.doorLift < OPEN_HEIGHT then
+      state.doorLift = math.min(OPEN_HEIGHT, state.doorLift + 4.8 * dt)
+      door:setTransform({ center = p(6.6, 1.13 + state.doorLift, -2.7) })
+    end
+
+    patrolGuard(dt)
+    state.visible = vision.canSee(world, guard, player, state.facing)
+    local change = state.visible and dt / 0.82 or -dt / 0.70
+    state.detection = math.max(0, math.min(1, state.detection + change))
+    if state.detection >= 1 then
+      state.phase = "alarm"
+      state.status = "Alarm raised. Press R to try again."
+    elseif
+      state.requestedDoor
+      and #world:overlapSphere(reach, 0.23, { sensors = "only", mask = { exit = true } }) > 0
+    then
+      state.phase = "escaped"
+      state.status = "Extraction complete. Press R for another run."
+    end
+  end
+
+  return {
+    world = world,
+    player = player,
+    guard = guard,
+    state = state,
+    step = step,
+    cardPosition = cardPosition,
+    reader = reader,
+    exitPosition = p(8.6, 0.08, -2.7),
+  }
+end
+
+return { create = create, standing = STANDING, crouched = CROUCHED, openHeight = OPEN_HEIGHT }

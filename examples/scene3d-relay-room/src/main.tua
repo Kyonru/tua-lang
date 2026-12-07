@@ -1,0 +1,172 @@
+local session = require("session")
+local vision = require("vision")
+
+local function createCamera(width: number, height: number)
+  local camera = Scene3D.camera({
+    projection = "orthographic",
+    span = math.max(14.8, 21.5 * height / width),
+  })
+  camera:lookAt({ x = 0, y = 18, z = -11 }, { x = 0, y = 0, z = 0 })
+  return camera
+end
+
+local camera = createCamera(1080, 760)
+local title = love.graphics.newFont(19)
+local bodyFont = love.graphics.newFont(13)
+local labelFont = love.graphics.newFont(11)
+local accumulator = 0
+local interact = false
+local TICK = 1 / 120
+
+local function actorArt(red: number, green: number, blue: number)
+  return Scene3D.billboardArt(function(painter)
+    painter:setColor(red * 0.44, green * 0.44, blue * 0.44)
+    painter:rectangle("fill", -0.30, -1.14, 0.60, 1.14)
+    painter:setColor(red, green, blue)
+    painter:rectangle("fill", -0.27, -1.12, 0.54, 0.38)
+    painter:circle("fill", 0, -1.43, 0.22)
+  end)
+end
+
+local courierArt = actorArt(0.30, 0.86, 0.89)
+local guardArt = actorArt(0.96, 0.54, 0.29)
+
+function love.load()
+  love.window.setMode(1080, 760, { minwidth = 900, minheight = 620, resizable = true })
+  love.window.setTitle("Relay Room")
+end
+
+function love.resize(width: number, height: number)
+  camera = createCamera(width, height)
+end
+
+function love.keypressed(key: string)
+  if key == "e" then
+    interact = true
+  elseif key == "r" then
+    session.reset()
+    accumulator = 0
+    interact = false
+  elseif key == "escape" then
+    love.event.quit()
+  end
+end
+
+local function pressed(first: string, second: string): number
+  return love.keyboard.isDown(first, second) and 1 or 0
+end
+
+function love.update(dt: number)
+  accumulator = accumulator + math.min(dt, 0.1)
+  while accumulator >= TICK do
+    session.update({
+      x = pressed("d", "right") - pressed("a", "left"),
+      z = pressed("w", "up") - pressed("s", "down"),
+      crouch = love.keyboard.isDown("lshift", "rshift"),
+      interact = interact,
+    }, TICK)
+    interact = false
+    accumulator = accumulator - TICK
+  end
+end
+
+local function beacon(position: ScenePoint, text: string, r: number, g: number, b: number)
+  local pixel = camera:project(position)
+  local x, y = pixel.x, pixel.y
+  if pixel.visible and x and y then
+    local width = labelFont:getWidth(text)
+    local left, top = x - width / 2, y - 23
+    love.graphics.setColor(0.045, 0.079, 0.10, 0.94)
+    love.graphics.rectangle("fill", left - 6, top - 2, width + 12, 18)
+    love.graphics.setColor(r, g, b)
+    love.graphics.print(text, left, top)
+  end
+end
+
+function love.draw()
+  local run = session.get()
+  local state = run.state
+  local width, height = love.graphics.getDimensions()
+  local player = run.player:shape()
+  local guard = run.guard:shape()
+  love.graphics.clear(0.034, 0.066, 0.083)
+  camera:setViewport(0, 0, width, height)
+  run.world:draw(camera, "solid", function(frame)
+    frame:billboardAt(player.feet, { height = player.height, facing = "upright" }, courierArt)
+    frame:billboardAt(guard.feet, { height = guard.height, facing = "upright" }, guardArt)
+    local eye = vision.eye(run.guard)
+    local from = { x = eye.x, y = 0.055, z = eye.z }
+    local heading = math.atan2(state.facing.z, state.facing.x)
+    for ray = -2, 2 do
+      local direction = {
+        x = math.cos(heading + vision.halfAngle * ray / 2),
+        y = 0,
+        z = math.sin(heading + vision.halfAngle * ray / 2),
+      }
+      local hit = run.world:raycast({ origin = eye, direction = direction }, vision.range, {
+        mask = { cover = true },
+      })
+      local reach = hit and hit.distance or vision.range
+      local target =
+        { x = from.x + direction.x * reach, y = from.y, z = from.z + direction.z * reach }
+      frame:line3D(from, target, {
+        width = ray == 0 and 0.055 or 0.024,
+        color = { 0.91, 0.54, 0.22 },
+      })
+    end
+  end)
+
+  love.graphics.setFont(labelFont)
+  beacon(
+    { x = player.feet.x, y = player.feet.y + player.height + 0.15, z = player.feet.z },
+    "YOU",
+    0.46,
+    0.91,
+    0.92
+  )
+  if not state.hasCard then
+    beacon(run.cardPosition, "KEYCARD", 1, 0.78, 0.38)
+  end
+  beacon(run.reader, "READER", 1, 0.78, 0.38)
+  beacon(run.exitPosition, "EXTRACT", 0.54, 0.97, 0.75)
+
+  love.graphics.setColor(0.040, 0.075, 0.094)
+  love.graphics.rectangle("fill", 0, 0, width, 78)
+  love.graphics.rectangle("fill", 0, height - 37, width, 37)
+  love.graphics.setColor(0.48, 0.89, 0.88)
+  love.graphics.setFont(title)
+  love.graphics.print("RELAY ROOM", 22, 10)
+  love.graphics.setColor(0.85, 0.92, 0.94)
+  love.graphics.setFont(bodyFont)
+  love.graphics.print(state.status, 22, 47)
+  love.graphics.print("DETECTION", width - 245, 14)
+  love.graphics.setColor(0.19, 0.28, 0.32)
+  love.graphics.rectangle("fill", width - 245, 37, 220, 9)
+  love.graphics.setColor(state.visible and 1 or 0.85, state.visible and 0.35 or 0.62, 0.26)
+  love.graphics.rectangle("fill", width - 245, 37, 220 * state.detection, 9)
+  love.graphics.setColor(0.77, 0.86, 0.87)
+  love.graphics.print(
+    "WASD / Arrows  Move     Shift  Crouch     E  Use reader     R  Restart     Esc  Quit",
+    22,
+    height - 26
+  )
+  if state.blockedStanding then
+    love.graphics.printf("LOW CLEARANCE", width - 220, height - 26, 195, "right")
+  elseif state.crouched then
+    love.graphics.printf("CROUCHING", width - 220, height - 26, 195, "right")
+  end
+  if state.phase == "alarm" then
+    love.graphics.setColor(0.97, 0.25, 0.24)
+    love.graphics.setLineWidth(5)
+    love.graphics.rectangle("line", 6, 82, width - 12, height - 125)
+    love.graphics.setLineWidth(1)
+  end
+  love.graphics.setColor(1, 1, 1)
+end
+
+function love.quit()
+  session.get().world:release()
+  title:release()
+  bodyFont:release()
+  labelFont:release()
+end
