@@ -74,12 +74,16 @@ test("profile model preserves bounded samples and maps LuaJIT stack paths", () =
     lineMappings: [{ generatedLine: 9, sourceLine: 4 }] };
   const report = parseReport(JSON.stringify({ version: 1, reason: "duration", durationMs: 100,
     frameCount: 3, sampleCount: 4, droppedSamples: 0,
-    frames: [{ index: 1, wallMs: 5 }, { index: 2, wallMs: 20 }, { index: 3, wallMs: 10 }],
+    frames: [{ index: 1, wallMs: 5 }, { index: 2, wallMs: 20, presentMs: 13 }, { index: 3, wallMs: 10 }],
     stacks: [{ stack: `@${build}/main.lua:9\n[C]:0`, count: 4 }] }));
   assert.equal(framePercentile(report.frames, 0.95), 20);
   assert.equal(stackLocation(report.stacks[0].stack, [map], build).sourceLine, 4);
   const model = buildProfileModel(report, [map], build);
   assert.equal(model.slowFrames[0].index, 2);
+  assert.equal(model.slowFrames[0].presentMs, 13);
+  const html = renderProfileHtml(model, "nonce");
+  assert.match(html, /<th>Presentation<\/th>/u);
+  assert.match(html, /<td>13\.00 ms<\/td>/u);
   assert.equal(model.stacks[0].location.sourcePath, "/project/src/main.tua");
   assert.equal(model.stacks[0].share, 1);
   const traced = parseReport(JSON.stringify({ ...report, traces: [{ kind: "ecs", name: "system",
@@ -88,6 +92,7 @@ test("profile model preserves bounded samples and maps LuaJIT stack paths", () =
   assert.throws(() => parseReport(JSON.stringify({ ...report, traces: [{ kind: "ecs", name: "x",
     calls: 1, totalMs: -1, worstMs: 0 }] })), /invalid/u);
   assert.throws(() => parseReport(JSON.stringify({ ...report, frames: Array(2049).fill(report.frames[0]) })), /invalid/u);
+  assert.throws(() => parseReport(JSON.stringify({ ...report, frames: [{ index: 1, wallMs: 5, presentMs: -1 }] })), /invalid/u);
   assert.throws(() => parseReport("x".repeat(2 * 1024 * 1024 + 1)), /exceeds 2 MiB/u);
 });
 
@@ -128,6 +133,7 @@ test("temporary Lua shim writes bounded, parseable timed samples", t => {
   if (result.error?.code === "ENOENT") return t.skip("Lua interpreter unavailable");
   assert.equal(result.status, 0, result.stderr);
   const report = parseReport(fs.readFileSync(reportPath, "utf8"));
+  assert.deepEqual(report.frames.map(frame => frame.presentMs), [27, null]);
   assert.equal(report.sampleCount, 1);
   assert.equal(report.sampleEvents.length, 1);
   assert.equal(report.sampleEvents[0].stackId, 1);

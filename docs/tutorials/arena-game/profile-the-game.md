@@ -67,6 +67,7 @@ Read the columns separately:
 | --- | --- |
 | Update duration | Time inside the update callback |
 | Draw duration | Time inside the draw callback; not necessarily completed GPU work |
+| Presentation duration | Time inside `love.graphics.present()`, including any display or driver wait there |
 | Complete frame time | The loop, including sleep and pacing |
 | CPU samples | Statistical locations where the VM was observed |
 | GC samples | Observed GC activity, not exact GC duration |

@@ -16,7 +16,8 @@ function parseReport(text) {
     throw new Error("invalid Tua profile report");
   }
   if (!value.frames.every(frame => Number.isSafeInteger(frame?.index) && frame.index > 0 &&
-      Number.isFinite(frame.wallMs) && frame.wallMs >= 0) ||
+      Number.isFinite(frame.wallMs) && frame.wallMs >= 0 &&
+      (frame.presentMs == null || Number.isFinite(frame.presentMs) && frame.presentMs >= 0)) ||
       !value.stacks.every(stack => typeof stack?.stack === "string" && stack.stack.length <= 1024 &&
       Number.isSafeInteger(stack.count) && stack.count >= 0) ||
       (value.sampleEvents !== undefined && (!Array.isArray(value.sampleEvents) || value.sampleEvents.length > 4096 ||

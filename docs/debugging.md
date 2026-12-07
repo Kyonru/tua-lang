@@ -382,7 +382,10 @@ capture after the current frame; the game keeps running.
 The resulting view shows the median, 95th percentile, and worst **retained**
 frame, plus frames over the chosen budget. It keeps the last 2,048 frames and
 at most 512 distinct CPU stacks. Frame wall time includes the game loop and
-sleep; update and draw columns time those callbacks separately. Draw-call
+sleep. The update and draw columns time those callbacks. The **Presentation**
+column sums time inside `love.graphics.present()` for each frame, including any
+display or driver wait in that call. A frame without a timed present shows a dash.
+If a callback calls `present()` directly, its time appears in both columns. Draw-call
 counts come from `love.graphics.getStats`, and the GC column counts LuaJIT
 samples in GC state. These measurements help correlate a spike; they do not
 prove that a particular callback caused it.
