@@ -1,0 +1,81 @@
+local marker = Scene3D.billboardArt(function(p)
+  p:setColor(1, 0.34, 0.31)
+  p:rectangle("fill", -0.25, -0.95, 0.5, 0.95)
+  p:circle("fill", 0, -1.16, 0.2)
+end)
+
+type Point = { x: number, y: number, z: number }
+
+type RouteState = {
+  points: Point[],
+  route: number[]?,
+  nextStep: number,
+  status: string,
+}
+
+local function create(world)
+  local body = world:addCharacter({
+    feet = { x = 0, y = 0, z = -4 },
+    radius = 0.28,
+    height = 1.4,
+    maxDrop = 0.1,
+    layer = "actors",
+  })
+  local state: RouteState = {
+    points = {},
+    nextStep = 2,
+    status = "",
+  }
+  local blockers = { mask = { ground = true, cover = true }, ignore = body }
+
+  local function plan()
+    local shape = body:shape()
+    state.points = {
+      shape.feet,
+      { x = -3, y = 0, z = -4 },
+      { x = -3, y = 0, z = 4 },
+      { x = 0, y = 0, z = 4 },
+      { x = 0, y = 0, z = -4 },
+    }
+    local links = { { 4, 2, 5 }, { 3 }, { 4 }, {}, { 2, 4 } }
+    local route = world:routeCapsule(shape, state.points, links, 1, 4, blockers)
+    state.route = route
+    state.nextStep = 2
+    if route then
+      state.status = #route == 2 and "Direct route" or "Detour"
+    else
+      state.status = "No route"
+    end
+  end
+
+  local function move(dt: number)
+    local route = state.route
+    if not route or state.nextStep > #route then
+      return
+    end
+    local goal = state.points[route[state.nextStep]]
+    local feet = body:shape().feet
+    local x, z = goal.x - feet.x, goal.z - feet.z
+    local distance = math.sqrt(x * x + z * z)
+    if distance > 0.001 then
+      local fraction = math.min(1, 2.2 * dt / distance)
+      local motion = body:move({ x = x * fraction, y = 0, z = z * fraction }, true, blockers)
+      local dx, dz = goal.x - motion.feet.x, goal.z - motion.feet.z
+      if dx * dx + dz * dz > 0.000001 then
+        return
+      end
+    end
+    state.nextStep = state.nextStep + 1
+    if state.nextStep > #route then
+      state.status = state.status .. " complete"
+    end
+  end
+
+  local function draw(frame)
+    frame:billboardAt(body:shape().feet, { facing = "upright" }, marker)
+  end
+
+  return { body = body, state = state, plan = plan, move = move, draw = draw }
+end
+
+return { create = create }

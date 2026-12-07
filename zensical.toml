@@ -108,6 +108,7 @@ nav = [
       { "8. Profile The Game" = "tutorials/arena-game/profile-the-game.md" },
     ] },
     { "Your First Playable Dialogue" = "tutorials/first-dialogue.md" },
+    { "Move a player and route an enemy in 3D" = "tutorials/player-and-enemy-3d.md" },
   ] },
   { "Project" = [
     { "Releases" = "releases.md" },

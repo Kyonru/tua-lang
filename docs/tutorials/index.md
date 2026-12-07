@@ -4,8 +4,8 @@ icon: lucide/graduation-cap
 
 # Tutorials
 
-Choose a complete game or a small dialogue introduction. Both start with a playable
-result and introduce advanced features gradually.
+Build a complete arena game, write a playable conversation, or create a 3D
+courtyard. Each tutorial starts with a small runnable project.
 
 ## Build an arena game
 
@@ -19,6 +19,12 @@ system in context.
 [Write a conversation with replies and custom drawing](first-dialogue.md). This short
 standalone introduction needs no shooter or arena setup. Continue to the
 [dialogue reference](../dialogue/index.md) when you need richer presentation or advanced flow.
+
+## Move a player and route an enemy in 3D
+
+[Build a procedural courtyard](player-and-enemy-3d.md) with a walkable ramp,
+a jumping character, first- and third-person views, and an enemy that reroutes
+when you close a gate.
 
 Use [Installation](../installation.md) and [Quickstart](../quickstart.md) to set up
 Tua and LÖVE. Feature reference pages cover the full APIs.

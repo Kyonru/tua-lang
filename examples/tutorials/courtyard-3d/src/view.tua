@@ -1,0 +1,66 @@
+type View = {
+  yaw: number,
+  pitch: number,
+  thirdPerson: boolean,
+}
+
+local function create()
+  local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(65) })
+  local view: View = {
+    yaw = 0,
+    pitch = 0,
+    thirdPerson = true,
+  }
+
+  local function turn(dx: number, dy: number)
+    view.yaw = view.yaw - dx * 0.003
+    view.pitch = math.max(-1, math.min(1, view.pitch - dy * 0.003))
+  end
+
+  local function direction(forward: number, right: number): (number, number)
+    local x, z = math.cos(view.yaw), math.sin(view.yaw)
+    return x * forward + z * right, z * forward - x * right
+  end
+
+  local function toggle()
+    view.thirdPerson = not view.thirdPerson
+  end
+
+  local function aim(world, body): boolean
+    local feet = body:shape().feet
+    local x, z = direction(1, 0)
+    if view.thirdPerson then
+      local target = { x = feet.x, y = feet.y + 1.05, z = feet.z }
+      local tilt = math.max(-0.25, math.min(1.05, 0.32 - view.pitch))
+      local distance = 3.6
+      local delta = {
+        x = -x * math.cos(tilt) * distance,
+        y = math.sin(tilt) * distance,
+        z = -z * math.cos(tilt) * distance,
+      }
+      local hit = world:sweepSphere(target, 0.22, delta, { ignore = body })
+      local fraction = hit and math.max(0, hit.fraction - 0.02) or 1
+      if fraction * distance >= 0.6 then
+        camera:lookAt({
+          x = target.x + delta.x * fraction,
+          y = target.y + delta.y * fraction,
+          z = target.z + delta.z * fraction,
+        }, target)
+        return true
+      end
+    end
+
+    -- A tight corner can leave no usable orbit. Draw from the eye for this frame.
+    local eye = { x = feet.x, y = feet.y + 1.56, z = feet.z }
+    camera:lookAt(eye, {
+      x = eye.x + x * math.cos(view.pitch),
+      y = eye.y + math.sin(view.pitch),
+      z = eye.z + z * math.cos(view.pitch),
+    })
+    return false
+  end
+
+  return { camera = camera, turn = turn, direction = direction, toggle = toggle, aim = aim }
+end
+
+return { create = create }
