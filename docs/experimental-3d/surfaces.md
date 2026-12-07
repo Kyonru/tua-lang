@@ -142,6 +142,40 @@ existing particles expire. Emitters share the burst cap and discard excess
 emissions when full. After a long frame, surviving new particles start at the
 age they would have reached during that interval.
 
+### Looping GPU particle fields
+
+For drifting dust, rising embers or steady rain, create a field once and advance
+the world with your simulation clock. Each billboard starts at a seeded position
+in the spawn box and a staggered phase. Its center follows
+`spawn + velocity * age + 0.5 * acceleration * age²` until its lifetime loops.
+Size and RGBA interpolate linearly. Angular velocity uses radians per second.
+
+```tua
+local field = world:addParticleField({
+  position = { x = 0, y = 2, z = 5 },
+  extent = { x = 2, y = 1, z = 2 },
+  count = 64, seed = 7, lifetime = 2,
+  velocity = { x = 0, y = 0.7, z = 0 },
+  acceleration = { x = 0.1, y = 0, z = 0 },
+  size = 0.06, endSize = 0.01,
+  color = { 1, 0.8, 0.3, 1 }, endColor = { 1, 0.2, 0, 0 },
+})
+world:updateParticles(dt)
+```
+
+The solid pass draws each visible field with one static indexed mesh. The vertex
+shader evaluates motion and spin without a compute shader or per-frame mesh
+upload. The default sprite is a soft disc. Supply a borrowed `texture` and
+`angularVelocity` for spinning leaves or flakes. Choose `blendMode = "add"`
+for glowing sparks. Fields use camera fog and
+test against opaque depth. Transparent particles draw in mesh order, so dense
+overlapping smoke can show sorting artifacts.
+
+`field:setPosition(point)` moves the entire field including live particles.
+`field:release()` returns its reserved count to the shared world particle budget.
+Releasing the world also releases its fields. Use a CPU emitter for bursts,
+moving emission trails, mesh particles or collision responses.
+
 ### Point lights
 
 Use up to four unshadowed point lights to illuminate painted mesh models near a lamp

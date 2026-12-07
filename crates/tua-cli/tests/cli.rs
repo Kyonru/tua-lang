@@ -590,9 +590,33 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
             String::from_utf8_lossy(&result.stderr)
         );
     }
+    let field = temp.path().join("build/tuascene3d_field.lua");
+    assert!(!field.exists());
+    fs::write(
+        &main,
+        "local w = Scene3D.world({})\nw:addParticleField({position={x=0,y=0,z=0},count=3,lifetime=1,size=1})\n",
+    )
+    .unwrap();
+    assert!(build().status.success());
+    assert!(field.is_file());
+    assert!(!particles.exists());
+    assert!(!daylight_file.exists());
+    if let Some(lua) = working_lua_runtime() {
+        let result = Command::new(lua)
+            .args(["-e", include_str!("fixtures/scene3d_field.lua")])
+            .current_dir(temp.path().join("build"))
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
     fs::write(&main, "local make = Scene3D.foliageMaterial\n").unwrap();
     assert!(build().status.success());
     assert!(foliage_file.is_file());
+    assert!(!field.exists());
     assert!(!particles.exists());
     assert!(!daylight_file.exists());
     assert!(!water_file.exists());

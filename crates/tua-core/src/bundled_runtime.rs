@@ -329,6 +329,13 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: false,
     },
     BundledRuntime {
+        module: "tuascene3d_field",
+        file_name: "tuascene3d_field.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_field.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
         module: "tuascene3d_particles",
         file_name: "tuascene3d_particles.lua",
         source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_particles.lua"),
@@ -464,6 +471,7 @@ pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
         "addModel",
         "emit",
         "startEmitter",
+        "addParticleField",
     ]
     .iter()
     .any(|name| source.contains(name))
@@ -493,7 +501,7 @@ pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
                         if pair[0].to_string() == ":"
                             && matches!(
                                 identifier.as_str(),
-                                "addModel" | "emit" | "startEmitter"
+                                "addModel" | "emit" | "startEmitter" | "addParticleField"
                             ) =>
                     {
                         identifier.as_str()
@@ -503,6 +511,9 @@ pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
                 match name {
                     "addModel" => {
                         required.insert("tuascene3d_daylight");
+                    }
+                    "addParticleField" => {
+                        required.insert("tuascene3d_field");
                     }
                     "emit" | "startEmitter" => {
                         required.insert("tuascene3d_particles");

@@ -841,6 +841,7 @@ fn collect_required_bundled_runtimes(output: &str, required: &mut BTreeSet<&'sta
 
 fn retain_scene_extensions(required: &mut BTreeSet<&'static str>, enabled: bool) {
     if !enabled || !required.contains("tuascene3d") {
+        required.remove("tuascene3d_field");
         required.remove("tuascene3d_particles");
         required.remove("tuascene3d_water");
         required.remove("tuascene3d_foliage");

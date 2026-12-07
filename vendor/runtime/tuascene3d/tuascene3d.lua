@@ -437,6 +437,26 @@
 ---@field lift? SceneParticleValue Speed along the contact normal
 ---@field offset? SceneParticleValue Initial offset along the contact normal
 
+---@class SceneParticleFieldOptions
+---@field position ScenePoint Center in world space
+---@field extent? ScenePoint Spawn box half extents
+---@field count number Number of looping billboards
+---@field lifetime number Seconds per cycle
+---@field size number Initial diameter
+---@field endSize? number Final diameter
+---@field velocity? ScenePoint Initial world velocity
+---@field acceleration? ScenePoint Constant world acceleration
+---@field angularVelocity? number Radians per second
+---@field color? number[] Initial RGBA
+---@field endColor? number[] Final RGBA
+---@field seed? number Integer placement seed
+---@field blendMode? "alpha"|"add" Defaults to alpha
+---@field texture? Image Shared billboard texture
+
+---@class SceneParticleField
+---@field setPosition fun(self: SceneParticleField, position: ScenePoint)
+---@field release fun(self: SceneParticleField)
+
 ---@class SceneEmitterOptions
 ---@field position ScenePoint
 ---@field rate number Emissions per second
@@ -448,7 +468,7 @@
 ---@field setPosition fun(self: SceneParticleEmitter, position: ScenePoint)
 
 ---@class SceneWorldOptions
----@field particleLimit? number Maximum simultaneous mesh particles. Defaults to 256.
+---@field particleLimit? number Shared capacity for live particles and reserved field slots. Defaults to 256.
 ---@field lighting? "daylight"
 ---@field shadowResolution? number Directional shadow map width and height in pixels. Defaults to 1024.
 ---@field msaa? number Samples requested for the internal solid scene canvas. Defaults to 0.
@@ -470,6 +490,7 @@
 
 ---@class SceneWorld
 ---@field emit fun(self: SceneWorld, effect: SceneParticleLayer[], position: ScenePoint, normal: ScenePoint): number
+---@field addParticleField fun(self: SceneWorld, spec: SceneParticleFieldOptions): SceneParticleField
 ---@field startEmitter fun(self: SceneWorld, effect: SceneParticleLayer[], options: SceneEmitterOptions): SceneParticleEmitter
 ---@field updateParticles fun(self: SceneWorld, dt: number)
 ---@field sun SceneDirectionalLight
@@ -1132,13 +1153,16 @@ function World:release()
   for _, item in ipairs(self.solids) do
     item.handle.world, item.handle.index, item.handle.spec = nil, nil, nil
   end
+  if self.fields then
+    for i = #self.fields, 1, -1 do self.fields[i]:release() end
+  end
   self.liveParticles, self.emitters = nil, nil
   if self.sun then self.sun:release() end
   if self.billboardBuffer then
     self.billboardBuffer.mesh:release()
   end
   self.billboardBuffer, self.paintRows = nil, nil
-  for _, key in ipairs({ "mesh", "shader", "fogShader", "foliageShader", "fogFoliageShader", "shaderRamp", "fogShaderRamp", "foliageShaderRamp", "fogFoliageShaderRamp", "target", "paintMesh", "paintInstances" }) do
+  for _, key in ipairs({ "mesh", "shader", "fogShader", "foliageShader", "fogFoliageShader", "shaderRamp", "fogShaderRamp", "foliageShaderRamp", "fogFoliageShaderRamp", "target", "fieldShader", "fieldFogShader", "paintMesh", "paintInstances" }) do
     if self[key] then
       self[key]:release()
       self[key] = nil
@@ -1858,7 +1882,32 @@ end
 
 -- Keep homogeneous W until rasterization so intersecting triangles have
 -- consistent depth under perspective. LÖVE's projection supplies target Y orientation.
-local vertexShader = [[
+local projectionSource = [[
+#ifdef SCENE_FOG
+varying highp vec3 fogOffset;
+varying highp float fogDepth;
+#endif
+extern highp vec3 eye;
+extern highp vec3 forwardAxis;
+extern vec3 rightAxis, upAxis;
+extern vec2 targetCenter, pixelScale;
+extern float perspective, nearPlane, orthoFar;
+vec4 projectWorld(mat4 transformProjection, vec3 position3d) {
+  vec3 delta = position3d - eye;
+  float z = dot(delta, forwardAxis);
+#ifdef SCENE_FOG
+  fogDepth = z;
+  fogOffset = delta;
+#endif
+  float w = mix(1.0, z, perspective);
+  vec2 plane = vec2(dot(delta, rightAxis), -dot(delta, upAxis));
+  vec2 pixel = targetCenter * w + plane * pixelScale;
+  vec4 clip = transformProjection * vec4(pixel, 0.0, w);
+  clip.z = mix(2.0 * z / orthoFar - 1.0, z - 2.0 * nearPlane, perspective);
+  return clip;
+}
+]]
+local vertexShader = projectionSource .. [[
 #ifdef SCENE_DAYLIGHT
 attribute vec3 SurfaceNormal;
 varying highp vec3 daylightPoint, daylightNormal;
@@ -1874,15 +1923,7 @@ attribute vec2 MaterialStyle;
 varying vec4 edgeDistances;
 varying vec2 style;
 varying vec2 spriteLocalUV;
-#ifdef SCENE_FOG
-varying highp vec3 fogOffset;
-varying highp float fogDepth;
-#endif
-extern highp vec3 eye;
-extern highp vec3 forwardAxis;
-extern vec3 rightAxis, upAxis, uprightRight;
-extern vec2 targetCenter, pixelScale;
-extern float perspective, nearPlane, orthoFar;
+extern vec3 uprightRight;
 extern bool stackEnabled, paintEnabled, meshEnabled, batchEnabled, lineBatchEnabled;
 extern vec4 meshRowX, meshRowY, meshRowZ;
 extern vec3 paintOrigin, paintRight, paintDown;
@@ -1949,18 +1990,7 @@ vec4 position(mat4 transformProjection, vec4 vertex) {
   daylightPoint = position3d;
   daylightNormal = SurfaceNormal;
 #endif
-  vec3 delta = position3d - eye;
-  float z = dot(delta, forwardAxis);
-#ifdef SCENE_FOG
-  fogDepth = z;
-  fogOffset = delta;
-#endif
-  float w = mix(1.0, z, perspective);
-  vec2 plane = vec2(dot(delta, rightAxis), -dot(delta, upAxis));
-  vec2 pixel = targetCenter * w + plane * pixelScale;
-  vec4 clip = transformProjection * vec4(pixel, 0.0, w);
-  clip.z = mix(2.0 * z / orthoFar - 1.0, z - 2.0 * nearPlane, perspective);
-  return clip;
+  return projectWorld(transformProjection, position3d);
 }
 ]]
 
@@ -3063,6 +3093,22 @@ local function drawSprites(world, items, shader, foliage)
   end
 end
 
+local function bindView(shader, camera, target)
+  sendPoint(shader, "eye", camera.eye)
+  sendPoint(shader, "rightAxis", camera.right)
+  sendPoint(shader, "upAxis", camera.up)
+  sendPoint(shader, "forwardAxis", camera.forward)
+  shader:send("targetCenter", {
+    target:getWidth() * (0.5 + camera.offsetX / camera.width),
+    target:getHeight() * (0.5 + camera.offsetY / camera.height),
+  })
+  local verticalScale = target:getHeight() / (2 * camera.halfHeight)
+  local horizontalScale = camera.height * target:getWidth() / (2 * camera.halfHeight * camera.width)
+  shader:send("pixelScale", { horizontalScale, verticalScale })
+  shader:send("nearPlane", camera.near)
+  shader:send("perspective", camera.perspective and 1 or 0)
+end
+
 local function bindFog(shader, fog)
   shader:send("groundFog", fog.ground)
   shader:send("inverseVisibility", fog.inverseVisibility)
@@ -3126,21 +3172,9 @@ local function renderSolid(world, camera, target, items, paint, preserveColor, b
   shader:send("batchEnabled", false)
   shader:send("lineBatchEnabled", false)
   shader:send("meshEnabled", false)
-  sendPoint(shader, "eye", camera.eye)
-  sendPoint(shader, "rightAxis", camera.right)
-  sendPoint(shader, "upAxis", camera.up)
+  bindView(shader, camera, target)
   sendPoint(shader, "uprightRight", camera.uprightRight)
-  sendPoint(shader, "forwardAxis", camera.forward)
   shader:send("paintEnabled", false)
-  shader:send("targetCenter", {
-    target:getWidth() * (0.5 + camera.offsetX / camera.width),
-    target:getHeight() * (0.5 + camera.offsetY / camera.height),
-  })
-  local verticalScale = target:getHeight() / (2 * camera.halfHeight)
-  local horizontalScale = camera.height * target:getWidth() / (2 * camera.halfHeight * camera.width)
-  shader:send("pixelScale", { horizontalScale, verticalScale })
-  shader:send("nearPlane", camera.near)
-  shader:send("perspective", camera.perspective and 1 or 0)
   local far = 1
   if not camera.perspective then
     for _, handle in ipairs(world.visible) do
@@ -3175,6 +3209,14 @@ local function renderSolid(world, camera, target, items, paint, preserveColor, b
   for _, item in ipairs(paint or {}) do
     far = math.max(far, item.depth + item.radius + 1)
   end
+  if world.fields and not camera.perspective then
+    local f, eye = camera.forward, camera.eye
+    for _, field in ipairs(world.fields) do
+      local p = field.center
+      local depth = (p[1]-eye.x)*f.x + (p[2]-eye.y)*f.y + (p[3]-eye.z)*f.z
+      far = math.max(far, depth + field.radius + 1)
+    end
+  end
   if world.sun and not camera.perspective then far = world.sun:far(camera, far) end
   shader:send("orthoFar", far)
   if #world.visible > 0 then
@@ -3192,6 +3234,10 @@ local function renderSolid(world, camera, target, items, paint, preserveColor, b
     local ok, message = pcall(background)
     g.pop()
     if not ok then error(message, 0) end
+  end
+  if world.fieldCount and world.fieldCount > 0 then
+    require("tuascene3d_field").draw(world, camera, target, far, projectionSource, fogSource, bindView, bindFog)
+    g.setShader(shader)
   end
   if paint and #paint > 0 then
     table.sort(paint, function(a, b)
@@ -3251,7 +3297,7 @@ local function drawSolid(world, camera, submit, destination, depthTarget)
       error(message, 0)
     end
   end
-  if not depthTarget and not background and not (world.sun and #world.sun.models > 0) and #world.visible == 0 and (not items or #items + #paint == 0) then
+  if (world.fieldCount or 0) == 0 and not depthTarget and not background and not (world.sun and #world.sun.models > 0) and #world.visible == 0 and (not items or #items + #paint == 0) then
     return
   end
   local g = love.graphics
@@ -3792,6 +3838,11 @@ local function colliders()
   return setmetatable({ bodies = {}, cells = {}, count = 0, maxRadius = 0 }, Colliders)
 end
 
+function World:addParticleField(spec)
+  assert(self.solids and not self.drawing, "particle field requires an available world")
+  return require("tuascene3d_field").new(self, spec)
+end
+
 function World:emit(effect, position, normal)
   assert(self.solids and self.sun and not self.drawing, "emit requires an available daylight world")
   return require("tuascene3d_particles").emit(self, effect, position, normal)
@@ -3805,6 +3856,11 @@ end
 function World:updateParticles(dt)
   assert(self.solids and not self.drawing, "world is unavailable")
   assert(finite(dt) and dt >= 0, "particle dt must be finite and nonnegative")
+  if self.fields then
+    for _, field in ipairs(self.fields) do
+      field.time = (field.time + dt % field.lifetime) % field.lifetime
+    end
+  end
   if self.liveParticles and (#self.liveParticles > 0 or (self.emitters and #self.emitters > 0)) then
     require("tuascene3d_particles").update(self, dt)
   end

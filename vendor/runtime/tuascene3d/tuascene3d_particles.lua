@@ -114,7 +114,7 @@ local function emit(world, effect, origin, normal, age)
   assert(type(effect) == "table" and #effect > 0, "expected an array of particle layers")
 
   for _, layer in ipairs(effect) do
-    local count = age < select(2, bounds(layer.lifetime)) and math.min(layer.count, world.particleLimit - #active) or 0
+    local count = age < select(2, bounds(layer.lifetime)) and math.min(layer.count, world.particleLimit - (world.fieldCount or 0) - #active) or 0
     local phase = math.random() * 2 * math.pi
     local plane = layer.collisionPlane
     if plane then
@@ -336,7 +336,7 @@ local function replenish(world, emitter, dt)
   assert(finite(cycles), "emission interval overflow")
   local due = math.floor(cycles)
   emitter.fraction = cycles - due
-  local available = world.particleLimit - #world.liveParticles
+  local available = world.particleLimit - (world.fieldCount or 0) - #world.liveParticles
   -- Skip old emissions after a stall. Count only opportunities that could still be alive.
   local count = math.min(due, available, math.ceil(emitter.lifetime * emitter.rate))
   for i = count - 1, 0, -1 do
