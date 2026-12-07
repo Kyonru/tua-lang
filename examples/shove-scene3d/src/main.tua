@@ -1,0 +1,145 @@
+local g = love.graphics
+local world = Scene3D.world()
+local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(58) })
+camera:lookAt({ x = 0, y = 1, z = -6 }, { x = 0, y = 1, z = 0 })
+
+-- Place the near crate first so the far blue wall also exercises depth testing.
+local crate = world:addBox({
+  center = { x = 0, y = 1, z = 0 },
+  size = { x = 2, y = 2, z = 2 },
+  color = { 0.9, 0.36, 0.1 },
+})
+world:addBox({
+  center = { x = 0, y = 2, z = 5 },
+  size = { x = 18, y = 6, z = 1 },
+  color = { 0.14, 0.35, 0.65 },
+})
+world:addBox({
+  center = { x = 0, y = -0.2, z = 2 },
+  size = { x = 24, y = 0.4, z = 20 },
+  color = { 0.24, 0.4, 0.27 },
+})
+
+local canvas: any = nil
+local scale = 1
+local aimX, aimY = 0, 0
+local benchmark: any = nil
+
+local function resolution(factor)
+  local w, h = 320 * factor, 240 * factor
+  local replacement = g.newCanvas(w, h, { dpiscale = 1 })
+  replacement:setFilter("nearest", "nearest")
+  Shove.setResolution(w, h, { fitMethod = "aspect", renderMode = "direct" })
+  camera:setViewport(0, 0, w, h)
+  if canvas then
+    canvas:release()
+  end
+  canvas, scale = replacement, factor
+end
+
+local function pick(x, y)
+  local inside, vx, vy = Shove.screenToViewport(x, y)
+  if not inside then
+    return nil
+  end
+  return world:raycast(camera:screenRay(vx, vy), 40)
+end
+
+local function verify()
+  local x, y = Shove.viewportToScreen(160 * scale, 120 * scale)
+  local hit = pick(x, y)
+  assert(hit and hit.instance == crate and math.abs(hit.point.z + 1) < 0.001)
+  assert(hit.normal.z == -1)
+  local left, top = Shove.viewportToScreen(0, 0)
+  assert(not pick(left - 1, top))
+  local image = canvas:newImageData(1, 1, 160 * scale, 120 * scale, 1, 1)
+  local r, _, b = image:getPixel(0, 0)
+  image:release()
+  assert(r > b, "the near orange crate must cover the far blue wall")
+end
+
+function love.load()
+  local mode = os.getenv("TUA_SHOVE_BENCH")
+  Shove.setWindowMode(640, 480, { resizable = true, vsync = mode == "uncapped" and 0 or 1 })
+  resolution(1)
+  aimX, aimY = g.getWidth() / 2, g.getHeight() / 2
+  if mode == "1" or mode == "uncapped" then
+    local w, h, flags = love.window.getMode()
+    print(string.format("SHOVE window %dx%d vsync %s", w, h, tostring(flags.vsync)))
+    benchmark = require("benchmark").start(resolution, verify)
+  end
+end
+
+function love.mousemoved(x, y)
+  aimX, aimY = x, y
+end
+
+function love.update(dt)
+  if benchmark then
+    benchmark.step()
+    return
+  end
+  for _, pad in ipairs(love.joystick.getJoysticks()) do
+    if pad:isGamepad() then
+      local dx = (pad:isGamepadDown("dpright") and 1 or 0)
+        - (pad:isGamepadDown("dpleft") and 1 or 0)
+      local dy = (pad:isGamepadDown("dpdown") and 1 or 0) - (pad:isGamepadDown("dpup") and 1 or 0)
+      aimX = math.max(0, math.min(g.getWidth() - 1, aimX + dx * dt * 200))
+      aimY = math.max(0, math.min(g.getHeight() - 1, aimY + dy * dt * 200))
+      break
+    end
+  end
+end
+
+function love.keypressed(key, _, repeated)
+  if key == "escape" then
+    love.event.quit()
+  end
+  if key == "space" and not repeated and not benchmark then
+    resolution(3 - scale)
+  end
+end
+
+function love.gamepadpressed(_, button)
+  if button == "guide" or button == "back" then
+    love.event.quit()
+  end
+  if button == "start" and not benchmark then
+    resolution(3 - scale)
+  end
+end
+
+local function clearScene()
+  g.clear(0.12, 0.16, 0.22)
+end
+
+function love.draw()
+  canvas:renderTo(clearScene)
+  world:draw(camera, "solid", nil, canvas)
+  Shove.beginDraw()
+  g.setColor(1, 1, 1)
+  g.draw(canvas)
+  Shove.endDraw()
+
+  -- Window coordinates from here on: text and reticle stay at display resolution.
+  local hit = pick(aimX, aimY)
+  local label = hit and (hit.instance == crate and "Crate" or "Scenery") or "Clear"
+  g.circle("line", aimX, aimY, 5)
+  g.print(
+    string.format("%dx%d world   %s   %d FPS", 320 * scale, 240 * scale, label, love.timer.getFPS()),
+    10,
+    8
+  )
+  g.print(
+    "Mouse / D-pad aim    Space / Start resolution    Esc / Select exit",
+    10,
+    g.getHeight() - 24
+  )
+end
+
+function love.quit()
+  if canvas then
+    canvas:release()
+  end
+  world:release()
+end
