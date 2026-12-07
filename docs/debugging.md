@@ -423,6 +423,14 @@ inlining can make line attribution approximate. A capture with no project
 samples still shows frame data. If this LÖVE build lacks `jit.profile`, the
 view states that CPU sampling was unavailable.
 
+**Stack sample timeline** shows when each full LuaJIT stack was sampled.
+Time since capture start runs from left to right. Rows are ranked by retained
+sample count. Stronger color means more samples in that interval. Empty cells
+have no retained samples. Select a cell to see its time range, sample count,
+and full stack. Use the left and right arrow keys to move between sampled
+cells in a row. **Open Tua source** takes you to the first mapped frame in the
+selected stack. The heatmap counts each callback's samples at its timestamp.
+
 When timed CPU samples are available, **Open flame chart** opens a converted
 `.cpuprofile` in the optional [Flame Chart Visualizer for JavaScript Profiles](https://marketplace.visualstudio.com/items?itemName=ms-vscode.vscode-js-profile-flame).
 If it is missing, Tua offers to install it.
@@ -438,10 +446,10 @@ LuaJIT profiler callback, retaining the latest 4,096 callbacks. A callback may
 represent several samples without separate timestamps, so the flame timeline
 and source lines are approximate.
 
-For longer captures, the chart starts at the earliest retained callback and
-the results view names the number of callbacks evicted from its timeline.
-Older captures and captures without timed samples have no export action. This
-conversion is a CPU sample profile, not a V8 or Lua heap profile.
+If a capture exceeds the callback limit, the heatmap and flame chart start at
+the earliest retained callback. The results view shows how many callbacks were
+evicted. Both views require timed samples. The export contains a CPU sample
+profile.
 
 Named traces time selected runtime boundaries and show call count, total time,
 and slowest call. Their totals overlap when one boundary invokes another; do

@@ -23,6 +23,8 @@ const { serverHealthViewModel } = require("../../src/health/view-model");
 const { proceduralPreviewHtml } = require("../../src/procedural/preview");
 const { fontPreviewHtml } = require("../../src/love/assets/font-preview");
 const { localizationHtml } = require("../../src/localization/template");
+const { buildProfileModel } = require("../../src/profiler/model");
+const { renderProfileHtml } = require("../../src/profiler/view");
 
 async function run() {
   const panel = vscode.window.createWebviewPanel("tuaPreviewTest", "Tua Preview Test", vscode.ViewColumn.One, {
@@ -652,13 +654,50 @@ async function run() {
     assert.equal(await evaluate("document.querySelector('[role=alert]').textContent"), "Server unavailable");
     await evaluate("document.getElementById('reload').click()");
     await waitFor(() => messages.filter(message => message.command === "reload").length > audioReloadCount, "audio retry action");
+    const profileBuild = path.resolve("profile-fixture");
+    const sourceMap = { generated: path.join(profileBuild, "main.lua"), sourcePath: path.join(profileBuild, "main.tua"),
+      lineMappings: [{ generatedLine: 9, sourceLine: 4 }] };
+    const sampledStack = `@${sourceMap.generated}:9\n[C]:0`;
+    const profile = buildProfileModel({
+      reason: "duration", durationMs: 100, frameCount: 0, sampleCount: 7, frames: [],
+      stacks: [{ stack: sampledStack, count: 6 }, { stack: "<native>", count: 1 }],
+      sampleEvents: [
+        { stackId: 1, atMs: 10, count: 2 },
+        { stackId: 1, atMs: 60, count: 4 },
+        { stackId: 2, atMs: 90, count: 1 },
+      ],
+    }, [sourceMap], profileBuild);
+    await load(renderProfileHtml(profile, "test-profile"), "Tua performance capture");
+    await evaluate(`(() => {
+      const first = document.querySelector('.heat-cell');
+      first.focus();
+      first.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true}));
+    })()`);
+    assert.equal(await evaluate("document.activeElement.dataset.timeSamples"), "0.050 s – 0.075 s · 4 samples");
+    assert.equal(await evaluate("document.activeElement.tabIndex"), 0);
+    assert.equal(await evaluate("document.querySelector('.heat-cell').tabIndex"), -1);
+    await evaluate("document.activeElement.click()");
+    assert.equal(await evaluate("document.querySelector('#heat-selection').textContent"), "0.050 s – 0.075 s · 4 samples");
+    assert.equal(await evaluate("document.querySelector('#heat-stack').textContent"), sampledStack);
+    assert.equal(await evaluate("document.activeElement.getAttribute('aria-pressed')"), "true");
+    assert.equal(await evaluate(`(() => {
+      const tick = document.querySelector('.heat-ticks span:nth-child(3)').getBoundingClientRect();
+      return Math.abs(tick.left + tick.width / 2 - document.activeElement.getBoundingClientRect().left) < 1;
+    })()`), true, "time labels align with bin boundaries");
+    assert.equal(await evaluate("document.querySelector('#heat-source').hidden"), false);
+    await screenshot("profiler-stack-heatmap");
+    await evaluate("document.querySelector('#heat-source').click()");
+    await waitFor(() => messages.some(message => message.type === "timelineSource" && message.index === 0), "heatmap source navigation");
+    await evaluate("document.querySelector('.heat-row:last-child .heat-cell').click()");
+    assert.equal(await evaluate("document.querySelector('#heat-stack').textContent"), "<native>");
+    assert.equal(await evaluate("document.querySelector('#heat-source').hidden"), true);
     for (const [theme, className] of [["Light Modern", "vscode-light"], ["Default High Contrast", "vscode-high-contrast"], ["Default High Contrast Light", "vscode-high-contrast-light"]]) {
       await vscode.workspace.getConfiguration("workbench").update("colorTheme", theme, vscode.ConfigurationTarget.Global);
       await waitFor(() => evaluate(`document.body.classList.contains(${JSON.stringify(className)})`), theme + " theme");
       await screenshot(className);
     }
     assert.deepEqual(browser.errors, [], "preview scripts must not throw");
-    console.log("Preview webviews passed: animation, graphs, localization paging and navigation, error recovery, focus, and selection persistence.");
+    console.log("Preview webviews passed: animation, graphs, localization, profiler heatmap, error recovery, focus, and selection persistence.");
   } finally {
     workbench.dispose();
     browser.dispose();

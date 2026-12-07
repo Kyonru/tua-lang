@@ -75,19 +75,51 @@ function stackLocation(stack, maps, outputDirectory, lookup = (generatedPath, ge
   return undefined;
 }
 
+function buildStackTimeline(report, locate) {
+  const events = report.sampleEvents;
+  if (!events?.length) return undefined;
+
+  const start = report.sampleEventsDropped ? events[0].atMs : 0;
+  const duration = Number.isFinite(report.durationMs) ? report.durationMs : 0;
+  const end = Math.max(duration, events.at(-1).atMs);
+  const span = end - start;
+  const binCount = Math.max(1, Math.min(48, Math.ceil(span / 25)));
+  const boundaries = Array.from({ length: binCount + 1 }, (_, index) => start + span * (index / binCount));
+  const rowsByStack = new Map();
+  let peak = 0;
+
+  for (const event of events) {
+    let row = rowsByStack.get(event.stackId);
+    if (!row) {
+      const stack = report.stacks[event.stackId - 1].stack;
+      row = { stackId: event.stackId, stack, location: locate(stack), total: 0, counts: new Map() };
+      rowsByStack.set(event.stackId, row);
+    }
+    const bin = span === 0 ? 0 : Math.min(binCount - 1, Math.floor((event.atMs - start) / span * binCount));
+    const count = (row.counts.get(bin) ?? 0) + event.count;
+    row.counts.set(bin, count);
+    row.total += event.count;
+    peak = Math.max(peak, count);
+  }
+
+  const rows = [...rowsByStack.values()].sort((a, b) => b.total - a.total || a.stackId - b.stackId);
+  return { boundaries, peak, rows };
+}
+
 function buildProfileModel(report, maps, outputDirectory, budgetMs = 16.67) {
   const lookup = createSourceMapLookup(maps);
+  const locate = stack => stackLocation(stack, maps, outputDirectory, lookup);
   const frames = report.frames;
   const slowFrames = [...frames].sort((a, b) => b.wallMs - a.wallMs).slice(0, 20);
   const stacks = [...report.stacks].sort((a, b) => b.count - a.count).slice(0, 50)
-    .map(item => ({ ...item, location: stackLocation(item.stack, maps, outputDirectory, lookup),
+    .map(item => ({ ...item, location: locate(item.stack),
       share: report.sampleCount ? item.count / report.sampleCount : 0 }));
   const failureLocations = report.errorTraceback ? tracebackLocations(report.errorTraceback, maps) : [];
   const traces = (report.traces || []).map(item => ({ ...item,
-    source: item.location ? stackLocation(item.location, maps, outputDirectory, lookup) : undefined }))
+    source: item.location ? locate(item.location) : undefined }))
     .sort((a, b) => b.totalMs - a.totalMs);
   const recentTraces = (report.recentTraces || []).map(item => ({ ...item,
-    source: item.location ? stackLocation(item.location, maps, outputDirectory, lookup) : undefined }));
+    source: item.location ? locate(item.location) : undefined }));
   return {
     reason: report.reason, durationMs: report.durationMs,
     metadata: profileMetadata(report.metadata),
@@ -101,6 +133,7 @@ function buildProfileModel(report, maps, outputDirectory, budgetMs = 16.67) {
     failureLocation: failureLocations[0],
     p50: framePercentile(frames, 0.5), p95: framePercentile(frames, 0.95),
     worst: slowFrames[0]?.wallMs || 0, slowFrames, stacks,
+    stackTimeline: buildStackTimeline(report, locate),
     cpuProfile: toCpuProfile(report, maps, outputDirectory, lookup),
     budgetMs, missedBudget: frames.filter(frame => frame.wallMs > budgetMs).length,
   };

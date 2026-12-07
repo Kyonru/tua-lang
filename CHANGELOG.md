@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Show an interactive stack sample heatmap in LÖVE performance captures, with
+  full stack details and links to Tua source.
 - Show per-frame LÖVE presentation timing in the performance profiler.
 - Split the dialogue guide into focused chapters and add a complete dialect,
   rich-text tag and named-style reference, including formatting toolbar guidance.
