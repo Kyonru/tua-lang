@@ -422,6 +422,7 @@
 ---@field shadowUpdates number
 
 ---@class SceneModelInstance
+---@field setTransform fun(self: SceneModelInstance, pose: SceneMeshPose) Replace the instance pose.
 ---@field setPosition fun(self: SceneModelInstance, position: ScenePoint)
 
 ---@class SceneWorld

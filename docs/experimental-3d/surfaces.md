@@ -18,7 +18,7 @@ world.sun:setDirection({ x = -0.5, y = -0.8, z = 0.3 })
 world.sun:setColor({ 1, 0.96, 0.89 }, 1)
 local car = world:addModel(assets.car, { position = { x = 1, y = 0, z = 5 } })
 local twin = world:addModel(assets.car, { position = { x = 5, y = 0, z = 5 } })
-twin:setPosition({ x = 8, y = 0, z = 5 })
+twin:setTransform({ position = { x = 8, y = 0, z = 5 }, yaw = math.rad(65) })
 world:draw(camera)
 ```
 
@@ -27,6 +27,10 @@ part contains a Scene3D `mesh` and an optional `material`. Define the
 parts once and keep the asset alive until its instances have been removed.
 An instance takes its own position, scale and Euler angles. The optional third
 placement argument supplies material replacements by one-based part index.
+Use `setPosition(point)` to move an instance while preserving its orientation and scale.
+Use `setTransform(pose)` to replace the whole pose. Omitted angles default to zero
+and omitted scale defaults to one on all axes. A changed pose refreshes shadows on
+the next draw. Reapplying the same pose reuses the cached shadow map.
 
 A painted material accepts a `ramp` image, `bias`, `specular` (enabled, size,
 edge softness), `specularColor`, `rim` (enabled, size, light alignment, softness)

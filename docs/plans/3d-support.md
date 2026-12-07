@@ -415,3 +415,5 @@ The freight yard now exercises live route selection, carried passengers, ceiling
 ## First implementation slice
 
 Make a box, an upright duck and a perspective camera work in a standalone Tua feature example. Verify a screen-center ray hits the box, half the duck disappears behind it, the HUD draws afterward, and removing the last `Scene3D` reference removes its runtime and shaders from a clean build. That one slice exercises the most expensive architectural decisions before expanding the public surface.
+
+The [scene authoring sequence](scene3d-authoring.md) turns the City, Plants, Mugs and Windmill exercises into cross-demo API work with runnable acceptance prompts.

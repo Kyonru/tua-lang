@@ -80,23 +80,7 @@ function Sun:add(asset, pose, overrides)
   assert(self.world.solids and not self.world.drawing, "world is unavailable")
   local parts = asset.parts or asset.meshes
   assert(parts and #parts > 0, "expected a model with mesh parts")
-  local scale = xyz(pose.scale or { x = 1, y = 1, z = 1 })
-  assert(math.min(scale[1], scale[2], scale[3]) > 0, "expected positive model scale")
-  local p = xyz(pose.position)
-  local model = setmetatable({
-    owner = self,
-    origin = p,
-    scale = scale,
-    rotation = quaternion(pose),
-    pose = {
-      position = { x = p[1], y = p[2], z = p[3] },
-      scale = { x = scale[1], y = scale[2], z = scale[3] },
-      yaw = pose.yaw,
-      pitch = pose.pitch,
-      roll = pose.roll,
-    },
-    parts = {},
-  }, Instance)
+  local model = setmetatable({ owner = self, parts = {} }, Instance)
   for i, part in ipairs(parts) do
     local mesh = part.mesh or part
     assert(mesh.buffer and mesh.extent, "expected a live Scene3D mesh")
@@ -112,9 +96,35 @@ function Sun:add(asset, pose, overrides)
     end
     model.parts[i] = { mesh = mesh, material = material, foliage = foliage }
   end
+  model:setTransform(pose)
   self.models[#self.models + 1] = model
-  self.dirty = true
   return model
+end
+
+function Instance:setTransform(pose)
+  local sun = self.owner
+  assert(sun and sun.world.solids and not sun.world.drawing, "instance is unavailable")
+  local p = xyz(pose.position)
+  local scale = xyz(pose.scale or { x = 1, y = 1, z = 1 })
+  assert(math.min(scale[1], scale[2], scale[3]) > 0, "expected positive model scale")
+  local previous = self.pose
+  local yaw, pitch, roll = pose.yaw or 0, pose.pitch or 0, pose.roll or 0
+  if previous and previous.yaw == yaw and previous.pitch == pitch and previous.roll == roll
+    and self.origin[1] == p[1] and self.origin[2] == p[2] and self.origin[3] == p[3]
+    and self.scale[1] == scale[1] and self.scale[2] == scale[2] and self.scale[3] == scale[3] then
+    return
+  end
+  self.rotation = quaternion(pose)
+  self.origin = p
+  self.scale = scale
+  self.pose = {
+    position = { x = p[1], y = p[2], z = p[3] },
+    scale = { x = scale[1], y = scale[2], z = scale[3] },
+    yaw = yaw,
+    pitch = pitch,
+    roll = roll,
+  }
+  sun.dirty = true
 end
 
 function Instance:setPosition(position)
