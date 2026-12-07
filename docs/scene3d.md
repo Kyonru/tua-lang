@@ -4,7 +4,7 @@ icon: lucide/package
 
 # Place and pick your first crate
 
-This starter uses the [experimental 3D feature](experimental-3d/index.md).
+Use this exercise to practice placement in the existing bridge project. For a blank project, start with the [two-file walkthrough](experimental-3d/index.md#build-a-scene-without-assets). For method signatures and miss behavior, use the [Scene3D reference](experimental-3d/reference.md).
 
 ## Edit the bridge starter
 

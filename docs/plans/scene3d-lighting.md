@@ -22,7 +22,7 @@ A new project should be able to place a colored box, a ramp, a textured GLB
 and a tree in an empty world and get a coherent painted daylight scene on the
 first draw. The author supplies geometry and base colors. The renderer supplies
 a sun direction, diffuse sky fill and a gentle transition between lit and
-shaded surfaces. Quibli City is the visual reference for readable façades,
+shaded surfaces. The street scene is the visual reference for readable façades,
 distinct roof planes and depth between buildings. Exact street composition,
 weathering, wires and silhouettes still come from the scene and its assets.
 
@@ -47,7 +47,7 @@ Provide an explicit compatibility choice for existing projects before changing
 their appearance. This milestone changes the proposed new-project default;
 the current indexed-mesh pass still displays unlit base color.
 
-The [Quibli City shot-parity plan](quibli-city-parity.md) defines matched Unity and Tua captures, visual acceptance criteria and a separate zero-setup test for the default.
+The [street scene comparison](street-rendering-comparison.md) defines matched Unity and Tua captures, visual acceptance criteria and a separate zero-setup test for the default.
 
 ## Playable experiment
 

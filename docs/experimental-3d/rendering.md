@@ -134,3 +134,5 @@ leave the depth behind them visible. Translucent paint does not write depth.
 ## Provide depth from a custom renderer
 
 Create one `Scene3D.depthPass()` per independent view. Call `pass:render(drawDepth)` once before drawing sprites, and bind the returned canvas to the sprite shader. The callback receives the active target’s logical width and height. Write scene depth in the red channel using the same units as sprite depth. The pass supplies a reusable, nearest-filtered float canvas, follows target size and DPI, clears uncovered pixels to far depth, and restores graphics state after drawing. It returns nil without calling the callback on hardware without renderable R32F. After the last consumer has finished sampling the map, call `pass:release()` to free its current canvas. Previously returned maps that you retained across a resize remain usable. The standard Scene3D solid pass already handles depth internally.
+
+[Method signatures and return values](reference.md#screen-passes) · [Option fields](records.md)

@@ -13,6 +13,7 @@ Choose the artwork by moving the camera around the object:
 | A glowing pickup or painted impact | Billboard or billboard art | The same silhouette stays readable as the camera turns. |
 | An enemy with a front, side and back | Directional sprite sheet | With eight views, a quarter turn around a stationary enemy advances two cells on the horizontal row. |
 | A chunky battery with a visible top | Sprite stack | The horizontal slices give the prop depth, including when seen from above. |
+| A prop with a doorway or an asymmetric silhouette | [Imported model](models.md) | The side and back have their own geometry. Add a collider for the doorway. |
 | A meadow with many copies of one plant | Billboard batch with sway | The base stays planted while the tip moves. Camera-facing cards still have a flat silhouette. |
 
 ## Draw a sprite in world space
@@ -162,3 +163,5 @@ bounds to include the displaced tips. Feet stay fixed.
 For an individual billboard, set `tipOffset = { x = dx, y = dy, z = dz }` in its
 style to move its top edge in world units. Windmill Lane uses this to keep tree
 impostors and close-up crowns moving in the direction of the same gust.
+
+[Method signatures and return values](reference.md#billboards-and-painting) · [Option fields](records.md)

@@ -138,7 +138,10 @@ layers must match the manifest’s cell dimensions and the level’s pixel exten
   `prefab` is the key your game queries. The instance IID becomes the placement
   ID. Moving the existing instance preserves it. Optional `heading` names an
   Int or Float field in degrees. Optional `points` names an `Array<Point>`
-  field. The importer returns points in field order.
+  field. The importer returns points in field order. To carry a numeric setting
+  per instance, add `"numbers": ["Rate"]` to its prefab rule and define `Rate`
+  as an Int or Float on the entity. Read the mapped value by that same name
+  in the placement’s `numbers` table.
 - **Cover.** To use IntGrid instead of a cover PNG, configure `ldtk.cover.layer`
   and `ldtk.cover.values`. Each positive IntGrid value maps to a prefab and
   optional count just like a cover palette entry. Unmapped values and unmapped
@@ -181,7 +184,7 @@ numeric `x` and `z` fields.
 
 | Call | Result | Boundary behavior |
 | --- | --- | --- |
-| `level:placements(prefab: string)` | Array of records with `id: string`, `x: number`, `z: number`, optional numeric `headingDegrees` and optional array of XZ `points`. | An unknown prefab yields an empty array. Treat the shared records and arrays as read-only. Use the ID to persist game state. |
+| `level:placements(prefab: string)` | Array of records with `id: string`, `x: number`, `z: number`, optional numeric `headingDegrees` and optional array of XZ `points`. A manifest that maps numeric entity fields also exposes them by name in `numbers`. | An unknown prefab yields an empty array. Treat the shared records and arrays as read-only. Use the ID to persist game state. |
 | `level:corner(column: number, row: number)` | A record with numeric `x`, `y` and `z`. | Accepts integer columns 0 through width and rows 0 through height, inclusive. Invalid indices raise an error. |
 | `level:path(name: string)` | Path with numeric `length` in horizontal world units and a `sampleDistance` method. | An unknown name raises an error. Consecutive duplicate waypoints collapse during baking. At least two distinct points must remain. |
 | `path:sampleDistance(distance: number)` | Two XZ records, position followed by unit tangent. | Clamps to the endpoints. An exact interior bend uses the outgoing tangent. The final endpoint uses the last segment’s tangent. |

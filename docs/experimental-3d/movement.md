@@ -10,17 +10,17 @@ Start with the shape of the moving object. A cursor pick needs a ray, a characte
 
 | Authoring task | API | What participates |
 | --- | --- | --- |
-| Pick a surface with the mouse or a world-space ray | `world:raycast(ray, maxDistance)` | Retained boxes, closed ramps, finite planes and terrain in that world |
+| Pick a surface with the mouse or a world-space ray | `world:raycast(ray, maxDistance)` | Retained boxes, ramps, planes, terrain and character hitboxes in that world |
 | Find floor height and grade at X/Z | `field:surface(x, z)` | One sampled heightfield. A deck above it needs a world ray to select that layer. |
 | Check clearance for a moving player | `world:sweepCapsule(shape, delta)` | Upright boxes and ramps, horizontal planes and sampled terrain. The capsule starts at its feet. |
 | Check whether a player can stand | `world:overlapCapsule(shape)` | Deepest reported penetration across the included shapes, or nil when clear |
 | Sweep a projectile radius or find objects inside a blast | `world:sweepSphere(center, radius, delta)` or `world:overlapSphere(center, radius)` | Sampled terrain plus boxes, ramps and finite planes at any rotation |
-| Trace a projectile against moving actors | `targets:castSegment(start, finish)` | Upright cylinders registered by ID in that collider space |
+| Trace a projectile against moving actors | `targets:castSegment(start, finish)` | Upright cylinders and capsules registered by ID in that collider space |
 | Draw a duck, impact sprite or layered prop | `frame:billboard(...)` or `frame:stack(...)` | Visuals submitted for this draw. Add pickable geometry for interactions. |
 
 ## Find support while falling
 
-The beacon measures each update’s downward travel under gravity. It casts from its previous feet position and limits the ray to that travel distance. An upward-facing hit lands the beacon at the contact point and clears its vertical speed. A miss advances the fall. Repeating the query when grounded catches the first step off a ledge, and a deck above the feet cannot pull the beacon up from the underpass. The example assumes a point starting in free space or on a surface, and handles downward motion only. [Typed falling example](../../examples/scene3d/src/falling.tua)
+The beacon measures each update’s downward travel under gravity. It casts from its previous feet position and limits the ray to that travel distance. An upward-facing hit lands the beacon at the contact point and clears its vertical speed. A miss advances the fall. Repeating the query when grounded catches the first step off a ledge, and a deck above the feet cannot pull the beacon up from the underpass. The example assumes a point starting in free space or on a surface, and handles downward motion only. See `examples/scene3d/src/falling.tua` in the Tua checkout.
 
 For a doorway, choose the query by the question the game is asking. Use a ray
 for a shot down its centerline. Use a capsule sweep for a player trying to walk
@@ -155,6 +155,47 @@ local nearby = world:overlapSphere(playerCenter, radius, {
 
 Each overlap call samples the current world. The game can compare owners between simulation ticks when it needs enter and leave events.
 
+## Make a pickup
+
+Add this excerpt to the [first scene](index.md#build-a-scene-without-assets),
+below the crate placement. Press **Space** to reach for the key on the crate.
+The sensor is centered half a unit above the lid. The orange crate supplies
+the visible landmark; the sensor supplies an independent interaction volume.
+
+```tua
+local key = world:addBox({
+  center = { x = 0, y = 2.5, z = 3 },
+  size = { x = 1, y = 1, z = 1 },
+  layer = "pickups",
+  sensor = true,
+  visible = false,
+})
+local reach = world:monitorSphere(0.35, { sensors = "only", mask = { pickups = true } })
+
+local function collectAt(position)
+  local entered = reach:update(position)
+  for _, item in ipairs(entered) do
+    if item == key then
+      world:remove(key)
+      return true
+    end
+  end
+  return false
+end
+
+function love.keypressed(button)
+  if button == "space" then
+    local collected = collectAt({ x = 0, y = 2.5, z = 3 })
+    love.window.setTitle(collected and "Key collected" or "Crate is empty")
+  end
+end
+```
+
+Run `tua dev`. The first press changes the window title to **Key collected**.
+Press again to see **Crate is empty**. The crate still blocks ordinary rays.
+In a game with movement, call `collectAt` with the player’s position after
+movement each tick and award the key when it returns true.
+
 ## Test projectile travel against moving actors
 
 Create a collision space once. Register an upright cylinder by a positive integer ID and its bottom center in world units. Call `setCylinder` with the same ID after movement or a size change. Use `setCapsule(id, feet, radius, height)` for rounded ends. Height includes both caps and must span the diameter. Both setters update the same spatial index and replace the previous shape at that ID. For a projectile with a positive collision radius, use `targets:castSphere(start, finish, radius)`. It sweeps the projectile center against the rounded capsule or the sides, caps and circular rims of a cylinder. The hit point is the projectile center at entry. A sphere already touching or overlapping a target reports fraction zero. The space copies the coordinates. Call `remove(id)` when the actor despawns.
@@ -195,3 +236,5 @@ local entered, exited = monitor:update(playerFeet)
 Supply live characters in the same world. The lift carries candidates whose feet already touch it. A ceiling or wall encountered by a rider clips the whole group's displacement. Process jumping before the lift update when a jump should detach immediately. The game owns the platform's track, clearance for the platform itself and momentum at departure.
 
 Keep one monitor per observer and poll after simulation updates. The first poll reports current contacts as entered. Moving away or removing a sensor produces one exit on the next poll. A removed handle can still be compared by identity. An overlap that begins and ends between polls requires a sweep.
+
+[Method signatures and return values](reference.md#movement-and-queries) · [Option fields](records.md)

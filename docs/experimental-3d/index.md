@@ -4,15 +4,18 @@ icon: lucide/box
 
 # Experimental 3D
 
-Scene3D lets a LÖVE game place solids in world space, draw them through a camera, and pick the surface under the cursor. Create the world once. Set the camera pose and viewport for the current view, then draw or query that same world. Your game owns input, movement and the meaning of a hit.
+Scene3D adds world-space placement, drawing and collision queries to a LÖVE
+game. Start with a scene, follow a task, or look up the object you already have.
 
-Begin with [Place and pick your first crate](../scene3d.md). It takes you from enabling the optional helper to checking the hit point and face normal in three camera views.
+| I want to… | Start here |
+| --- | --- |
+| Run my first scene | [Build and pick a crate](#build-a-scene-without-assets). Two files, no assets. |
+| Add something to a game | [Choose a guide](#choose-a-guide), or go straight to [a collectible pickup](movement.md#make-a-pickup). |
+| Look up a call or return value | [API reference](reference.md) and [options and results](records.md). |
 
 ## Build a scene without assets
 
-Start here to see what the world retains and how a camera picks it. With Tua and
-LÖVE 11 installed, create an empty directory containing `tua.toml` and
-`src/main.tua`. Put this in `tua.toml`:
+Install the [Tua CLI](../installation.md) and LÖVE 11. From an empty project directory, create a `src` folder. Save the following as `tua.toml` beside that folder.
 
 ```toml
 source = "src"
@@ -56,7 +59,7 @@ function love.quit()
 end
 ```
 
-Run `tua dev` from the directory containing the TOML file. Point at the
+From the directory containing the TOML file, run `tua check`, then `tua build`. Start the window with `tua dev`. Point at the
 center of the window to read **Crate**, then at the exposed plane for **Floor**.
 The box is two units tall. Its center at Y = 1 puts its base on the plane at Y = 0.
 The camera looks at the box center, so resizing the viewport keeps the crate
@@ -90,32 +93,11 @@ Try this in `examples/scene3d-bridge`: place the starter crate once, switch view
 
 ## Compose an imported building with a moving part
 
-A walk-in building exercises three independent inputs. The level bake supplies a
-placement, the model pipeline supplies drawable geometry, and the game registers
-collision shapes in a world. The following contracts were exercised with two
-instances of the same building at different headings.
+For a building with a swinging door, use three pieces of data:
 
-| Shipped Tua capability | Verified use |
-| --- | --- |
-| LDtk placement and numeric fields | Map an entity identifier to a prefab and select a heading and numeric fields in the level manifest. Moving the same instance retains its IID. A numeric speed reaches the typed consumer through the placement's `numbers` table. [Level authoring](../level-authoring.md) |
-| Visual model import | A shared building asset and a separate door asset can each be drawn at multiple poses. Exporting the door relative to its hinge allows the game to apply the hinge rotation once. [Model import](models.md) |
-| Solids, sensors and queries | Register boxes for jambs, lintel, door and loft, a ramp for the approach, and a sensor at the entrance. Ray hits report owner, layer, contact point and normal. A moved door collider participates in subsequent queries at its new pose. [Movement and queries](movement.md) |
-| Optional runtime | A packaged LÖVE game that draws a 2D circle with the default configuration contains neither the Scene3D runtime modules nor a Scene3D import in emitted Lua. |
-| Failed visual import | A truncated door GLB caused the mill build to fail. The last successful door import and emitted build survived byte-for-byte in this fixture. Restoring the GLB allowed the next build to succeed. |
+1. The [level placement](../level-authoring.md#place-entities-and-draw-routes-in-ldtk) supplies the instance ID, position and heading. Save the open state by that ID.
+2. The [model](models.md) supplies the visible building and door. Put the door’s local pivot at its hinge so it swings around the jamb.
+3. The [collision world](movement.md) supplies the walls, door blocker and entrance sensor. Apply the same hinge pose to the visual and blocker. When an artist widens the doorway, update the collision dimensions too.
 
-**Demonstrated in game code.** The level owns one update list. Each instance
-owns its moving door state and registered handles. The game composes a local
-offset with the LDtk pose, shares the result between the door drawing and its
-collider, and releases handles on removal or construction failure. Inspection
-and conservative wall culling are also game policies. A sensor query can find
-a doorway while a shot query skips sensors.
-
-**Authoring boundary.** A visual re-export can widen a visible doorway while
-the old collider still blocks passage. The mill generator exports a typed
-companion describing boxes and a ramp. Its visual export alone does not update
-those shapes. The strongest candidate for a subsequent engine change is an
-opt-in, validated import of named primitive collision proxies in model-local
-coordinates, with units and pivot visible in a preview. This would let artists
-check the same dimensions used by rendering and queries before rebuilding a
-level. It is a proposal. The demonstrated workflow uses the existing primitive
-and model APIs.
+To check the result, open one door. A center ray should pass through that opening,
+a ray beside it should hit the jamb, and the other door should still block its own opening.

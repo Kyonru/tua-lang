@@ -221,3 +221,5 @@ VertexTexCoord (float2) and VertexNormal (float3) attributes. Extent is the
 maximum absolute vertex coordinate on each local axis, measured from the pivot.
 Call the returned asset's release method once after its final draw. The caller
 retains ownership of the textures.
+
+[Method signatures and return values](reference.md#world-and-placement) · [Option fields](records.md)

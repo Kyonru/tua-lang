@@ -172,3 +172,5 @@ overlapping smoke can show sorting artifacts.
 `field:release()` returns its reserved count to the shared world particle budget.
 Releasing the world also releases its fields. Use a CPU emitter for bursts,
 moving emission trails, mesh particles or collision responses.
+
+[Method signatures and return values](reference.md#particles) · [Option fields](records.md)

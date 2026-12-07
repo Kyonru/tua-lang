@@ -73,3 +73,5 @@ In `examples/scene3d-actors`, press **W** to walk and **Space** to attack. Call 
 ## Trigger gameplay at a clip marker
 
 The zombie's attack reaches full extension at 0.5 seconds. After each simulation update the example reads `attacker:markerCrossings("attack", 0.5)`. A nonzero count can trigger a contact check or a sound; looping clips can return multiple crossings after a long frame. The count covers the previous time exclusively and the new time inclusively. Marker times are in seconds, greater than zero and up to the clip duration. Trigger immediate actions when starting a clip. Reading the count twice gives the same answer. Play, transition and seek clear it. During a blend the destination clip supplies the timing. A paused or zero-length update reports zero.
+
+[Method signatures and return values](reference.md#models-and-playback) · [Option fields](records.md)

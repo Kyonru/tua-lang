@@ -1,4 +1,4 @@
-# Match Quibli City shots in Tua
+# Compare a street scene across renderers
 
 **Goal.** From a clean build, render the same City street from the same cameras in Unity and Tua. The final color images should be close enough that switching between them preserves the composition, materials, lighting and atmosphere. A second author should get the same Tua images from the scene and asset inputs with one capture command.
 
@@ -6,7 +6,7 @@ This is a proposed implementation plan. Reference captures, scores and hardware 
 
 ## Two tests of the renderer
 
-- **City parity.** Use the actual resolved Unity scene, including prefab overrides and generated wire meshes. Transfer artist-authored material values and scene settings through one documented conversion. All cameras share the same converted scene, renderer settings and materials. Record every override and whether it belongs to the asset, material family or scene. Keep the third-party source assets and converted City payload local to the developer's fixture. Ship original fixtures, tooling and engine features independently.
+- **City parity.** Use the actual resolved Unity scene, including prefab overrides and generated wire meshes. Transfer artist-authored material values and scene settings through one documented conversion. All cameras share the same converted scene, renderer settings and materials. Record every override and whether it belongs to the asset, material family or scene. Use original street meshes, painted textures and a procedural sky that can ship with the fixture.
 - **Default appearance.** A separate original street corner uses plain base colors or textures, normals and a fresh Tua world. Capture the first draw before setting up any lights, custom shaders or post effects. Check whether roof and wall planes separate, the canopy reads as a volume, and the scene stays coherent during an orbit. A tuned City match alone cannot qualify the default. Exact pixel matching applies to the shared City scene.
 
 ## Reference shots and acceptance
