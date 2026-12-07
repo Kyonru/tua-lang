@@ -2,6 +2,9 @@ local vision = require("vision")
 
 export type Phase = "running" | "alarm" | "escaped"
 export type RoomInput = { x: number, z: number, crouch: boolean, interact: boolean }
+type BoxArt = { center: ScenePoint, size: ScenePoint }
+type PropKind = "wall" | "rack" | "shelf" | "freezer" | "display" | "checkout"
+type Prop = { kind: PropKind, box: BoxArt }
 export type State = {
   phase: Phase,
   detection: number,
@@ -25,59 +28,75 @@ end
 
 local function create(playerSpawn?: ScenePoint, guardSpawn?: ScenePoint, patrolEnabled?: boolean)
   local world: SceneWorld = Scene3D.world()
-  local wall = { 0.22, 0.30, 0.36 }
   local trim = { 0.43, 0.57, 0.61 }
   local brass = { 0.91, 0.62, 0.28 }
   local green = { 0.24, 0.72, 0.61 }
+  local props: Prop[] = {}
 
-  local function box(center: ScenePoint, size: ScenePoint, color: number[], collision: boolean)
+  -- Keep the same box dimensions for model placement and gameplay queries.
+  local function blocker(center: ScenePoint, size: ScenePoint)
     return world:addBox({
       center = center,
       size = size,
       layer = "cover",
-      collision = collision,
+      visible = false,
+      collision = true,
+    })
+  end
+
+  local function prop(kind: PropKind, center: ScenePoint, size: ScenePoint)
+    blocker(center, size)
+    table.insert(props, { kind = kind, box = { center = center, size = size } })
+  end
+
+  local function mark(center: ScenePoint, size: ScenePoint, color: number[])
+    world:addBox({
+      center = center,
+      size = size,
+      collision = false,
       material = { color = color, outlineWidth = 0.035 },
     })
   end
 
-  world:addPlane({
+  local floor = {
     center = p(0, 0, 0),
     width = 20,
     depth = 14,
-    material = { color = { 0.135, 0.20, 0.24 } },
-  })
-  box(p(-9.9, 0.8, 0), p(0.2, 1.6, 14), wall, true)
-  box(p(9.9, 0.8, 0), p(0.2, 1.6, 14), wall, true)
-  box(p(0, 0.8, -6.9), p(20, 1.6, 0.2), wall, true)
-  box(p(0, 0.8, 6.9), p(20, 1.6, 0.2), wall, true)
+    visible = false,
+  }
+  world:addPlane(floor)
+  prop("wall", p(-9.9, 0.8, 0), p(0.2, 1.6, 14))
+  prop("wall", p(9.9, 0.8, 0), p(0.2, 1.6, 14))
+  prop("wall", p(0, 0.8, -6.9), p(20, 1.6, 0.2))
+  prop("wall", p(0, 0.8, 6.9), p(20, 1.6, 0.2))
 
   -- The west maintenance rack spans the shortcut with a 1.04 m ceiling.
-  box(p(-7.55, 1.27, 0.1), p(4.5, 0.46, 2.35), trim, true)
-  box(p(-5.15, 1.07, 0.1), p(0.3, 2.14, 2.35), wall, true)
-  box(p(-5.15, 1.07, -2.62), p(0.3, 2.14, 3.10), wall, true)
-  box(p(-5.15, 1.07, 3.95), p(0.3, 2.14, 5.35), wall, true)
-  box(p(-4.35, 0.65, -2.1), p(1.3, 1.3, 1.35), wall, true)
-  box(p(-0.5, 0.60, -3.1), p(2.5, 1.20, 0.85), trim, true)
-  box(p(1.6, 0.43, 2.25), p(1.4, 0.86, 1.6), trim, true)
-  box(p(4.5, 0.68, 5.2), p(1.1, 1.36, 2.2), wall, true)
-  box(p(-2.7, 0.62, 3.2), p(0.8, 1.24, 2.6), wall, true)
+  prop("rack", p(-7.55, 1.27, 0.1), p(4.5, 0.46, 2.35))
+  prop("wall", p(-5.15, 1.07, 0.1), p(0.3, 2.14, 2.35))
+  prop("wall", p(-5.15, 1.07, -2.62), p(0.3, 2.14, 3.10))
+  prop("wall", p(-5.15, 1.07, 3.95), p(0.3, 2.14, 5.35))
+  prop("shelf", p(-4.35, 0.65, -2.1), p(1.3, 1.3, 1.35))
+  prop("shelf", p(-0.5, 0.60, -3.1), p(2.5, 1.20, 0.85))
+  prop("freezer", p(1.6, 0.43, 2.25), p(1.4, 0.86, 1.6))
+  prop("checkout", p(4.5, 0.68, 5.2), p(1.1, 1.36, 2.2))
+  prop("shelf", p(-2.7, 0.62, 3.2), p(0.8, 1.24, 2.6))
 
   -- Sliding slab seals the only opening in the extraction partition.
-  box(p(6.6, 1.3, -5.35), p(0.42, 2.6, 3.1), wall, true)
-  box(p(6.6, 1.3, 2.8), p(0.42, 2.6, 8.4), wall, true)
-  box(p(6.6, 2.69, -2.7), p(0.53, 0.18, 2.32), trim, true)
-  local door = box(p(6.6, 1.13, -2.7), p(0.34, 2.26, 2.22), brass, true)
+  prop("wall", p(6.6, 1.3, -5.35), p(0.42, 2.6, 3.1))
+  prop("wall", p(6.6, 1.3, 2.8), p(0.42, 2.6, 8.4))
+  prop("wall", p(6.6, 2.69, -2.7), p(0.53, 0.18, 2.32))
+  local doorBox: BoxArt = { center = p(6.6, 1.13, -2.7), size = p(0.34, 2.26, 2.22) }
+  local door = blocker(doorBox.center, doorBox.size)
   local reader = p(6.16, 0.93, -3.60)
-  box(reader, p(0.20, 0.32, 0.27), brass, false)
 
   local cardPosition = p(-7.4, 0.49, 4.65)
-  box(p(-7.4, 0.18, 4.65), p(0.80, 0.36, 0.74), trim, true)
+  prop("display", p(-7.4, 0.18, 4.65), p(0.80, 0.36, 0.74))
   local card = world:addBox({
     center = cardPosition,
     size = p(0.52, 0.18, 0.35),
     sensor = true,
     layer = "keycard",
-    material = { color = { 0.99, 0.78, 0.30 }, outlineWidth = 0.028 },
+    visible = false,
   })
   world:addBox({
     center = p(8.6, 0.25, -2.7),
@@ -86,13 +105,13 @@ local function create(playerSpawn?: ScenePoint, guardSpawn?: ScenePoint, patrolE
     layer = "exit",
     visible = false,
   })
-  box(p(8.6, 0.011, -2.7), p(1.8, 0.02, 1.9), green, false)
+  mark(p(8.6, 0.011, -2.7), p(1.8, 0.02, 1.9), green)
   for stripe = 1, 3 do
-    box(p(-8.95 + stripe * 0.71, 0.012, -1.42), p(0.44, 0.02, 0.12), brass, false)
-    box(p(-8.95 + stripe * 0.71, 0.012, 1.58), p(0.44, 0.02, 0.12), brass, false)
+    mark(p(-8.95 + stripe * 0.71, 0.012, -1.42), p(0.44, 0.02, 0.12), brass)
+    mark(p(-8.95 + stripe * 0.71, 0.012, 1.58), p(0.44, 0.02, 0.12), brass)
   end
-  for mark = 1, 7 do
-    box(p(-3.5 + mark * 1.25, 0.009, -5.2), p(0.4, 0.014, 0.055), trim, false)
+  for stripe = 1, 7 do
+    mark(p(-3.5 + stripe * 1.25, 0.009, -5.2), p(0.4, 0.014, 0.055), trim)
   end
 
   local player: SceneCharacter = world:addCharacter({
@@ -184,7 +203,8 @@ local function create(playerSpawn?: ScenePoint, guardSpawn?: ScenePoint, patrolE
 
     if state.requestedDoor and state.doorLift < OPEN_HEIGHT then
       state.doorLift = math.min(OPEN_HEIGHT, state.doorLift + 4.8 * dt)
-      door:setTransform({ center = p(6.6, 1.13 + state.doorLift, -2.7) })
+      local center = doorBox.center
+      door:setTransform({ center = p(center.x, center.y + state.doorLift, center.z) })
     end
 
     patrolGuard(dt)
@@ -209,6 +229,9 @@ local function create(playerSpawn?: ScenePoint, guardSpawn?: ScenePoint, patrolE
     guard = guard,
     state = state,
     step = step,
+    floor = floor,
+    props = props,
+    doorBox = doorBox,
     cardPosition = cardPosition,
     reader = reader,
     exitPosition = p(8.6, 0.08, -2.7),

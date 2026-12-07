@@ -1,10 +1,16 @@
 local RANGE = 8
 local HALF_ANGLE = math.rad(37)
 local MIN_DOT = math.cos(HALF_ANGLE)
+local COVER_FILTER = { mask = { cover = true } }
 
 local function eye(guard: SceneCharacter): ScenePoint
   local shape = guard:shape()
   return { x = shape.feet.x, y = shape.feet.y + shape.height - 0.12, z = shape.feet.z }
+end
+
+local function coverDistance(world: SceneWorld, origin: ScenePoint, direction: ScenePoint): number
+  local hit = world:raycast({ origin = origin, direction = direction }, RANGE, COVER_FILTER)
+  return hit and hit.distance or RANGE
 end
 
 local function canSee(
@@ -42,4 +48,10 @@ local function canSee(
   return false
 end
 
-return { eye = eye, canSee = canSee, range = RANGE, halfAngle = HALF_ANGLE }
+return {
+  eye = eye,
+  coverDistance = coverDistance,
+  canSee = canSee,
+  range = RANGE,
+  halfAngle = HALF_ANGLE,
+}

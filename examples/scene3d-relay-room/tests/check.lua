@@ -1,5 +1,6 @@
 local scene = require("tuascene3d")
 local room = require("room")
+local view = require("view")
 local vision = require("vision")
 
 local function p(x, y, z)
@@ -19,6 +20,49 @@ end
 
 local function box(world, center, size)
   return world:addBox({ center = center, size = size, layer = "cover" })
+end
+
+do
+  local epsilon = 0.000001
+  local cosine45 = math.sqrt(0.5)
+  assert(view.steps == 8)
+  for index = 0, view.steps - 1 do
+    local camera = view.camera(1080, 760, index)
+    local center = camera:project(p(0, 0, 0))
+    local rightX, rightZ = view.movement(1, 0, index)
+    local upX, upZ = view.movement(0, 1, index)
+    local right = camera:project(p(rightX, 0, rightZ))
+    local up = camera:project(p(upX, 0, upZ))
+    assert(right.x > center.x and math.abs(right.y - center.y) < epsilon)
+    assert(up.y < center.y and math.abs(up.x - center.x) < epsilon)
+    assert(math.abs(upX * upX + upZ * upZ - 1) < epsilon, "up must preserve movement speed")
+    assert(
+      math.abs(rightX * rightX + rightZ * rightZ - 1) < epsilon,
+      "right must preserve movement speed"
+    )
+    local nextX, nextZ = view.movement(0, 1, index + 1)
+    assert(
+      math.abs(upX * nextX + upZ * nextZ - cosine45) < epsilon,
+      "angle must step by 45 degrees"
+    )
+    assert(upZ * nextX - upX * nextZ > 0, "camera should rotate in one direction")
+    if index % 2 == 0 then
+      local function projectedLength(point)
+        local pixel = camera:project(point)
+        return math.sqrt((pixel.x - center.x) ^ 2 + (pixel.y - center.y) ^ 2)
+      end
+      local x = projectedLength(p(1, 0, 0))
+      assert(math.abs(x - projectedLength(p(0, 1, 0))) < epsilon)
+      assert(math.abs(x - projectedLength(p(0, 0, 1))) < epsilon, "diagonal stops are isometric")
+    end
+    local resized = view.camera(900, 1200, index)
+    for _, x in ipairs({ -10, 10 }) do
+      for _, z in ipairs({ -7, 7 }) do
+        assert(resized:project(p(x, 1.6, z)).visible, "resized view must frame the room")
+      end
+    end
+  end
+  print("Eight fixed 45-degree views frame the room and preserve screen-relative movement")
 end
 
 do
@@ -49,12 +93,15 @@ do
     world:addCharacter({ feet = p(0, 0, 5), radius = 0.29, height = 1.70, layer = "actors" })
   local forward = p(0, 0, 1)
   assert(vision.canSee(world, guard, player, forward))
+  assert(vision.coverDistance(world, vision.eye(guard), forward) == vision.range)
   assert(not vision.canSee(world, guard, player, p(1, 0, 0)))
   assert(not vision.canSee(world, guard, player, p(0, 0, -1)))
   local occluder = box(world, p(0, 1.2, 3), p(2, 2.4, 0.4))
   assert(not vision.canSee(world, guard, player, forward))
+  assert(math.abs(vision.coverDistance(world, vision.eye(guard), forward) - 2.8) < 0.000001)
   world:remove(occluder)
   box(world, p(0, 0.625, 3.5), p(2, 1.25, 0.4))
+  assert(vision.coverDistance(world, vision.eye(guard), forward) == vision.range)
   assert(vision.canSee(world, guard, player, forward), "standing head should clear the cover")
   assert(player:tryHeight(room.crouched))
   assert(

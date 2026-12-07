@@ -1,0 +1,183 @@
+local function employeeArt(model)
+  local modelHeight, widthScale = 0.723, 0.84
+  local player = model:instance()
+  local pose: SceneMeshPose = {
+    position = { x = 0, y = 0, z = 0 },
+    scale = { x = widthScale, y = 1, z = widthScale },
+    yaw = 0,
+  }
+  local clip = "idle"
+
+  local function reset(feet: ScenePoint, height: number, yaw: number)
+    clip = "idle"
+    player:play(clip)
+    pose.position = feet
+    pose.yaw = yaw
+    pose.scale = { x = widthScale, y = height / modelHeight, z = widthScale }
+  end
+
+  local function update(feet: ScenePoint, height: number, dt: number, crouched: boolean)
+    local dx, dz = feet.x - pose.position.x, feet.z - pose.position.z
+    local moving = dx * dx + dz * dz > 0.000001
+    if moving then
+      pose.yaw = math.atan2(dx, dz)
+    end
+    local nextClip = crouched and "crouch" or (moving and "walk" or "idle")
+    if clip ~= nextClip then
+      player:transitionTo(nextClip, 0.12)
+      clip = nextClip
+    end
+    pose.position = feet
+    pose.scale = { x = widthScale, y = height / modelHeight, z = widthScale }
+    player:update(dt)
+  end
+
+  local function draw(frame)
+    player:draw(frame, pose)
+  end
+
+  return { reset = reset, update = update, draw = draw }
+end
+
+-- The shop meshes run along local X. Rotate each module when the box runs along Z.
+local function placeStrip(placements, model, box, count: number)
+  local center, size = box.center, box.size
+  local alongZ = size.z > size.x
+  local width = (alongZ and size.z or size.x) / count
+  local depth = alongZ and size.x or size.z
+  for index = 1, count do
+    local offset = (index - (count + 1) / 2) * width
+    local pose = model:fitBox({
+      center = {
+        x = center.x + (alongZ and 0 or offset),
+        y = center.y,
+        z = center.z + (alongZ and offset or 0),
+      },
+      size = { x = width, y = size.y, z = depth },
+      yaw = alongZ and math.pi / 2 or 0,
+    })
+    table.insert(placements, { model = model, pose = pose })
+  end
+end
+
+local function create()
+  local floor = require("generated.floor.model").load()
+  local shop = {
+    wall = require("generated.wall.model").load(),
+    shelf = require("generated.shelf.model").load(),
+    freezer = require("generated.freezer.model").load(),
+    display = require("generated.display.model").load(),
+    checkout = require("generated.checkout.model").load(),
+  }
+  local card = require("generated.card.model").load()
+  local exit = require("generated.exit.model").load()
+  local doorModel = require("generated.door.model").load()
+  local readerModel = require("generated.reader.model").load()
+  local employee = require("generated.employee.model").load()
+
+  local courier = employeeArt(employee)
+  local guard = employeeArt(employee)
+  local door = doorModel:instance()
+  local reader = readerModel:instance()
+  -- Keep the closed model pose. The game's lift drives the door and its blocker.
+  door:play("open", false)
+  door:pause()
+  reader:play("toggle-on", false)
+  reader:pause()
+
+  local fixtures = {}
+  local floorTiles: SceneMeshPose[] = {}
+  local doorOrigin: ScenePoint = { x = 0, y = 0, z = 0 }
+  local doorPose: SceneMeshPose = { position = doorOrigin }
+  local readerPose: SceneMeshPose = { position = doorOrigin }
+  local cardPose: SceneMeshPose = { position = doorOrigin }
+  local exitPose: SceneMeshPose = { position = doorOrigin }
+
+  local function place(
+    floorSpec,
+    props,
+    doorBox,
+    readerPoint: ScenePoint,
+    cardPoint: ScenePoint,
+    exitPoint: ScenePoint
+  )
+    fixtures = {}
+    floorTiles = {}
+    local columns, rows = 5, 4
+    local tileWidth, tileDepth = floorSpec.width / columns, floorSpec.depth / rows
+    for column = 1, columns do
+      for row = 1, rows do
+        table.insert(floorTiles, {
+          position = {
+            x = floorSpec.center.x + (column - (columns + 1) / 2) * tileWidth,
+            y = floorSpec.center.y,
+            z = floorSpec.center.z + (row - (rows + 1) / 2) * tileDepth,
+          },
+          scale = { x = tileWidth, y = 1, z = tileDepth },
+        })
+      end
+    end
+    for _, prop in ipairs(props) do
+      local size = prop.box.size
+      if prop.kind == "wall" then
+        placeStrip(fixtures, shop.wall, prop.box, math.ceil(math.max(size.x, size.z) / 2.5))
+      elseif prop.kind == "rack" then
+        placeStrip(fixtures, shop.shelf, prop.box, 3)
+      else
+        placeStrip(fixtures, shop[prop.kind], prop.box, 1)
+      end
+    end
+    local center, size = doorBox.center, doorBox.size
+    doorOrigin = { x = center.x, y = center.y - size.y / 2, z = center.z }
+    doorPose = {
+      position = doorOrigin,
+      scale = { x = size.x / 0.35, y = size.y / 0.8, z = size.z / 1.1 },
+    }
+    readerPose = {
+      position = { x = readerPoint.x + 0.23, y = readerPoint.y, z = readerPoint.z - 0.34 },
+      roll = math.pi / 2,
+      scale = { x = 0.64, y = 1, z = 0.64 },
+    }
+    cardPose = { position = cardPoint, scale = { x = 0.52, y = 1, z = 0.35 } }
+    exitPose = {
+      position = { x = exitPoint.x, y = 0.024, z = exitPoint.z },
+      scale = { x = 1.38, y = 1, z = 1.48 },
+    }
+  end
+
+  local function draw(frame, doorLift: number, hasCard: boolean)
+    for _, pose in ipairs(floorTiles) do
+      floor:draw(frame, pose)
+    end
+    for _, fixture in ipairs(fixtures) do
+      fixture.model:draw(frame, fixture.pose)
+    end
+    doorPose.position = { x = doorOrigin.x, y = doorOrigin.y + doorLift, z = doorOrigin.z }
+    door:draw(frame, doorPose)
+    reader:draw(frame, readerPose)
+    exit:draw(frame, exitPose)
+    if not hasCard then
+      card:draw(frame, cardPose)
+    end
+    courier.draw(frame)
+    guard.draw(frame)
+  end
+
+  local function release()
+    floor:release()
+    shop.wall:release()
+    shop.shelf:release()
+    shop.freezer:release()
+    shop.display:release()
+    shop.checkout:release()
+    card:release()
+    exit:release()
+    doorModel:release()
+    readerModel:release()
+    employee:release()
+  end
+
+  return { place = place, draw = draw, release = release, courier = courier, guard = guard }
+end
+
+return { create = create }

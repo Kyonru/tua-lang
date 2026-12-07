@@ -1,0 +1,35 @@
+local TOP = 78
+local BOTTOM = 37
+local STEPS = 8
+local headings: ScenePoint[] = {}
+
+for step = 0, STEPS - 1 do
+  local yaw = (step + 1) * math.pi / 4
+  table.insert(headings, { x = math.sin(yaw), y = 0, z = math.cos(yaw) })
+end
+
+local function camera(width: number, height: number, step: number)
+  local viewportHeight = height - TOP - BOTTOM
+  local view = Scene3D.camera({
+    projection = "orthographic",
+    span = math.max(17.2, 26 * viewportHeight / width),
+  })
+  local heading = headings[step % STEPS + 1]
+  local target = { x = 0, y = 0.65, z = 0 }
+  local distance = 26
+  -- A horizontal distance of sqrt(2) times the rise gives the isometric tilt.
+  view:lookAt({
+    x = -heading.x * distance,
+    y = target.y + distance / math.sqrt(2),
+    z = -heading.z * distance,
+  }, target)
+  view:setViewport(0, 0, width, viewportHeight)
+  return view
+end
+
+local function movement(right: number, up: number, step: number): (number, number)
+  local forward = headings[step % STEPS + 1]
+  return right * forward.z + up * forward.x, up * forward.z - right * forward.x
+end
+
+return { camera = camera, movement = movement, top = TOP, bottom = BOTTOM, steps = STEPS }

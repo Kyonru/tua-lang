@@ -1,0 +1,244 @@
+local vision = require("vision")
+
+local RAYS = 36
+local PLANE_Y = 0.035
+
+type Mote = {
+  origin: ScenePoint,
+  velocity: ScenePoint,
+  age: number,
+  life: number,
+  size: number,
+  alarm: boolean,
+}
+
+local function spark(red: number, green: number, blue: number)
+  return Scene3D.billboardArt(function(painter)
+    painter:setColor(red, green, blue, 0.22)
+    painter:circle("fill", 0, 0, 0.50)
+    painter:setColor(red, green, blue, 0.96)
+    painter:rectangle("fill", -0.11, -0.29, 0.22, 0.58)
+    painter:rectangle("fill", -0.29, -0.11, 0.58, 0.22)
+  end)
+end
+
+local function create()
+  local graphics = love.graphics
+  local beam = graphics.newShader("shaders/guard-vision.glsl")
+  local vignette = graphics.newShader("shaders/alert.glsl")
+  beam:send("halfAngle", vision.halfAngle)
+
+  local vertices: number[][] = { { 0, 0, 0, 0, 0 } }
+  local rays: ScenePoint[] = {}
+  for index = 0, RAYS do
+    local angle = vision.halfAngle * (2 * index / RAYS - 1)
+    table.insert(rays, { x = math.cos(angle), y = 0, z = math.sin(angle) })
+    table.insert(vertices, { 0, 0, 0, 0, 0 })
+  end
+  local plane = graphics.newMesh({
+    { "VertexPosition", "float", 3 },
+    { "VertexTexCoord", "float", 2 },
+  }, vertices, "fan", "stream")
+
+  local pickupSpark = spark(1, 0.80, 0.25)
+  local alarmSpark = spark(1, 0.26, 0.12)
+  local motes: Mote[] = {}
+  local elapsed = 0
+  local attention = 0
+  local hadCard = false
+  local wasAlarm = false
+
+  local colorTarget: Canvas | nil = nil
+  local depthTarget: Canvas | nil = nil
+  local formats = graphics.getCanvasFormats()
+  local depthFormat = formats.depth24 and "depth24" or (formats.depth16 and "depth16" or nil)
+
+  local function canvas(width: number, height: number): Canvas
+    local previous = colorTarget
+    if previous and previous:getWidth() == width and previous:getHeight() == height then
+      return previous
+    end
+    if previous then
+      previous:release()
+    end
+    if depthTarget then
+      depthTarget:release()
+    end
+    local target = graphics.newCanvas(width, height, { dpiscale = 1 })
+    colorTarget = target
+    if depthFormat then
+      depthTarget = graphics.newCanvas(width, height, { format = depthFormat, dpiscale = 1 })
+    end
+    return target
+  end
+
+  local function reset()
+    motes = {}
+    elapsed = 0
+    attention = 0
+    hadCard = false
+    wasAlarm = false
+  end
+
+  local function burst(origin: ScenePoint, alarm: boolean)
+    local count = alarm and 24 or 16
+    for index = 1, count do
+      local angle = index * 2.399963
+      local speed = 0.85 + (index % 6) * 0.28
+      table.insert(motes, {
+        origin = origin,
+        velocity = {
+          x = math.cos(angle) * speed,
+          y = 1.65 + (index % 5) * 0.35,
+          z = math.sin(angle) * speed,
+        },
+        age = 0,
+        life = 0.36 + (index % 5) * 0.075,
+        size = 0.12 + (index % 4) * 0.035,
+        alarm = alarm,
+      })
+    end
+  end
+
+  local function update(dt: number, state, card: ScenePoint, feet: ScenePoint)
+    elapsed = elapsed + dt
+    local alarm = state.phase == "alarm"
+    local target = alarm and 1 or (state.visible and (0.24 + 0.76 * state.detection) or 0)
+    local rate = target > attention and 12 or 6
+    attention = attention + (target - attention) * (1 - math.exp(-rate * dt))
+
+    for index = #motes, 1, -1 do
+      local mote = motes[index]
+      mote.age = mote.age + dt
+      if mote.age >= mote.life then
+        table.remove(motes, index)
+      end
+    end
+    if state.hasCard and not hadCard then
+      burst(card, false)
+    end
+    if alarm and not wasAlarm then
+      burst({ x = feet.x, y = feet.y + 0.9, z = feet.z }, true)
+    end
+    hadCard = state.hasCard
+    wasAlarm = alarm
+  end
+
+  local function drawMotes(frame)
+    for _, mote in ipairs(motes) do
+      local velocity = mote.velocity
+      local origin = mote.origin
+      local age = mote.age
+      local fade = 1 - age / mote.life
+      frame:billboardAt({
+        x = origin.x + velocity.x * age,
+        y = math.max(0.06, origin.y + velocity.y * age - 2.9 * age * age),
+        z = origin.z + velocity.z * age,
+      }, {
+        opacity = fade * fade,
+        scale = mote.size,
+        rotation = age * 5,
+      }, mote.alarm and alarmSpark or pickupSpark)
+    end
+  end
+
+  local function groundHit(world: SceneWorld, eye: ScenePoint, facing: ScenePoint, ray: ScenePoint)
+    local x = facing.x * ray.x - facing.z * ray.z
+    local z = facing.z * ray.x + facing.x * ray.z
+    local reach = vision.coverDistance(world, eye, { x = x, y = 0, z = z })
+    return { x = eye.x + x * reach, y = PLANE_Y, z = eye.z + z * reach }, reach / vision.range
+  end
+
+  local function drawPlane(
+    world: SceneWorld,
+    camera,
+    eye: ScenePoint,
+    facing: ScenePoint,
+    far: number,
+    suspicion: number
+  )
+    local origin = camera:project({ x = eye.x, y = PLANE_Y, z = eye.z })
+    vertices[1][1], vertices[1][2], vertices[1][3] = origin.x, origin.y, origin.depth
+    for index, ray in ipairs(rays) do
+      local point, distance = groundHit(world, eye, facing, ray)
+      local projected = camera:project(point)
+      local vertex = vertices[index + 1]
+      vertex[1], vertex[2], vertex[3] = projected.x, projected.y, projected.depth
+      vertex[4], vertex[5] = ray.x * distance, ray.z * distance
+    end
+    plane:setVertices(vertices)
+    -- Use the same orthographic depth scale as the scene below this plane.
+    beam:send("depthFar", far)
+    beam:send("clockTime", elapsed)
+    beam:send("suspicion", suspicion)
+    graphics.setDepthMode("lequal", false)
+    graphics.setBlendMode("alpha", "alphamultiply")
+    graphics.setShader(beam)
+    graphics.draw(plane)
+  end
+
+  local function draw(
+    world: SceneWorld,
+    camera,
+    guard: SceneCharacter,
+    facing: ScenePoint,
+    suspicion: number,
+    width: number,
+    height: number,
+    top: number,
+    drawArt
+  )
+    local color = canvas(width, height)
+    local depth = depthTarget
+    local eye = vision.eye(guard)
+
+    graphics.push("all")
+    graphics.setCanvas(color)
+    graphics.clear(0.034, 0.066, 0.083, 1)
+    local far = world:draw(camera, "solid", function(frame)
+      drawArt(frame)
+      drawMotes(frame)
+      if not depth then
+        local from = { x = eye.x, y = PLANE_Y, z = eye.z }
+        for index = 1, #rays, RAYS / 4 do
+          local point = groundHit(world, eye, facing, rays[index])
+          frame:line3D(from, point, { width = 0.03, color = { 0.91, 0.54, 0.22 } })
+        end
+      end
+    end, color, depth)
+    if depth and far then
+      graphics.setCanvas({ color, depthstencil = depth })
+      drawPlane(world, camera, eye, facing, far, suspicion)
+    end
+
+    graphics.setCanvas()
+    graphics.setDepthMode()
+    graphics.setBlendMode("alpha", "premultiplied")
+    if attention > 0.001 then
+      vignette:send("attention", attention)
+      vignette:send("suspicion", suspicion)
+      vignette:send("clockTime", elapsed)
+      graphics.setShader(vignette)
+    else
+      graphics.setShader()
+    end
+    graphics.draw(color, 0, top)
+    graphics.pop()
+  end
+
+  local function release()
+    if colorTarget then
+      colorTarget:release()
+    end
+    if depthTarget then
+      depthTarget:release()
+    end
+    plane:release()
+    beam:release()
+    vignette:release()
+  end
+
+  return { reset = reset, update = update, draw = draw, release = release }
+end
+
+return { create = create }
