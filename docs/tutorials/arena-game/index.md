@@ -24,17 +24,24 @@ from other examples or special tutorial framework are required.
 | [7. Save progress and preferences](save-progress.md) | Resume a cleared wave, remember settings and handle save recovery |
 | [8. Profile the game](profile-the-game.md) | Inspect live state, capture hot paths and compare repeatable workloads |
 
-You need [Tua and LÖVE](../../installation.md), basic Lua-style functions and tables,
-and a checkout of the repository for the bundled source and assets. Character art
+You need [Tua and LÖVE on your terminal PATH](../index.md#set-up-your-terminal),
+basic Lua-style functions and tables, and a checkout of the repository for the
+bundled source and assets. Character art
 is Kenney CC0. The scene stays deliberately simple so you can see what each system
 does. Small API-only examples remain on their feature reference pages.
 
 ## Follow the series
 
+Open a terminal in the root of your Tua checkout, the folder containing `Makefile`
+and `examples/`. Run every chapter's checkpoint commands from there. The parentheses
+run the commands in a subshell, so after you close LÖVE your terminal is still at
+the checkout root. If you copied a checkpoint elsewhere, open a terminal in the
+copy's folder and run `tua check --deny-warnings`, `tua build` and `love build` there.
+
 Start with chapter 1 and run its complete checkpoint before changing anything. Each
 chapter explains what to add to the previous game and links to the finished source.
-The code excerpts explain those files; they are not additional modules to paste into
-the finished checkpoint. Compare your changes with the next folder as you progress.
+Use the complete checkpoint files as your starting source. The excerpts highlight
+the relevant parts of those files. Compare your changes with the next folder as you progress.
 
 Every checkpoint owns its assets and typed source. You can copy one independently;
 keep its `tua.toml` and `src/` together. Build output is generated, so edit `.tua` files

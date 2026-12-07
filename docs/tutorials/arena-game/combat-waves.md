@@ -12,11 +12,15 @@ and restart boundary; this is the next version of the same project.
 
 ## Play the checkpoint
 
+From the [Tua checkout root](index.md#follow-the-series), run:
+
 ```sh
-cd examples/tutorials/arena-game/checkpoints/02-combat-waves
-tua check --deny-warnings
-tua build
-love build
+(
+  cd examples/tutorials/arena-game/checkpoints/02-combat-waves &&
+  tua check --deny-warnings &&
+  tua build &&
+  love build
+)
 ```
 
 Start with **Enter**. Move with **WASD/arrows**, aim with the **mouse**, and hold

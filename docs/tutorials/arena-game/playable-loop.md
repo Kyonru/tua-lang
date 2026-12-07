@@ -12,13 +12,15 @@ of the arena game; there is no weapon or enemy yet.
 
 ## Play the checkpoint
 
-From a repository checkout:
+From the [Tua checkout root](index.md#follow-the-series), run:
 
 ```sh
-cd examples/tutorials/arena-game/checkpoints/01-playable-loop
-tua check --deny-warnings
-tua build
-love build
+(
+  cd examples/tutorials/arena-game/checkpoints/01-playable-loop &&
+  tua check --deny-warnings &&
+  tua build &&
+  love build
+)
 ```
 
 Press **Enter** to start, then **WASD** or **arrows** to move. **Escape** pauses;
@@ -28,13 +30,13 @@ set of clickable buttons. Returning to the window after focus loss requires an
 explicit resume.
 
 The [complete checkpoint](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/arena-game/checkpoints/01-playable-loop)
-is the source of truth. The following excerpts explain its construction; they are
-not extra entry files. Create a fresh project with the included `tua.toml` and copy
-its `src/assets` folder if following along from scratch.
+is the starting project. To make a working copy, copy the whole checkpoint folder,
+including `tua.toml` and `src/`. Open that copy as you read. The snippets below
+highlight parts of the complete source files, including the session and LÖVE host.
 
 ## 1. Separate the run from its presentation
 
-Create three files under `src/`:
+Open these three files under `src/`:
 
 | File | Owns |
 | --- | --- |
@@ -63,7 +65,7 @@ The side-facing Kenney sprite moves freely; there is no gravity or collision sol
 
 ## 2. Give transitions one owner
 
-In `session.tua`, create a state machine with these events:
+This excerpt from `session.tua` defines the state machine's events:
 
 ```tua
 local flow = stateMachine({

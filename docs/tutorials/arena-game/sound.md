@@ -13,11 +13,15 @@ control damage, cooldowns or enemy behavior.
 
 ## Play the checkpoint
 
+From the [Tua checkout root](index.md#follow-the-series), run:
+
 ```sh
-cd examples/tutorials/arena-game/checkpoints/04-sound
-tua check --deny-warnings
-tua build
-love build
+(
+  cd examples/tutorials/arena-game/checkpoints/04-sound &&
+  tua check --deny-warnings &&
+  tua build &&
+  love build
+)
 ```
 
 The previous controls remain. **1/2** lower/raise music, **3/4** lower/raise effects,

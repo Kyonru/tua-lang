@@ -8,28 +8,38 @@ Start with a conversation you can read and answer. This guide uses two source fi
 and LÖVE's built-in font. You do not need portraits, a character registry, audio,
 translations or a custom UI framework.
 
-Use LÖVE 11.5 and matching Tua 0.12.0-or-newer compiler and extension versions.
-Prefer a terminal? The
-[headless walkthrough](../dialogue/index.md#your-first-conversation) uses the same player.
+Follow the [terminal setup](index.md#set-up-your-terminal) with Tua 0.12.0 or
+newer and LÖVE 11.5. If you use the VS Code extension, match its version to the
+compiler. The [headless walkthrough](../dialogue/index.md#your-first-conversation)
+uses the same player if you want to try dialogue without a game window.
 
 For these systems in one evolving game, continue with [between-wave dialogue and language](arena-game/conversation-and-language.md).
 
-## 1. Run a conversation
+## 1. Try the bundled conversation
 
-From a checkout of the Tua repository:
+From the root of a Tua checkout, run:
 
 ```sh
-cd examples/dialogue/first-conversation
-tua check
-tua build
-love build
+(
+  cd examples/dialogue/first-conversation &&
+  tua check &&
+  tua build &&
+  love build
+)
 ```
 
 Press **Space**, choose **1** or **2**, then press **Space** to acknowledge the
 farewell. **R** restarts; **Escape** quits. That is the whole example.
 
-The [runnable source](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/first-conversation)
-is also a starting point for your own project. To create it manually, use:
+To build your own copy by hand, continue with step 2. If you want to edit the
+[runnable starter](https://github.com/kyonru/tua-lang/tree/main/examples/dialogue/first-conversation)
+instead, copy its folder and skip to step 4.
+
+## 2. Create the project and write the conversation
+
+Create an empty `ferry-dialogue` folder and open it in your terminal. Inside it,
+create `tua.toml` and the `src/` folder. Add `intro.tdialogue` below, then add
+`main.tua` in step 3. The completed layout looks like this:
 
 ```text
 tua.toml
@@ -46,8 +56,6 @@ out = "build"
 main = "main.tua"
 target = "love11-luajit"
 ```
-
-## 2. Change the words
 
 `src/intro.tdialogue`:
 
@@ -77,8 +85,6 @@ Guide: Then I'll keep a light on for you. (end)
 where the story continues. `(end)` finishes after the last line is acknowledged.
 Keep `// @id` values stable when editing words: they identify text and replies.
 
-Change the greeting, rebuild and restart. Drawing and input need no changes.
-
 ## 3. Connect drawing and input
 
 `src/main.tua`:
@@ -107,13 +113,19 @@ function love.draw()
     end
   end
   love.graphics.setColor(0.65, 0.76, 0.75)
-  love.graphics.printf("SPACE  Continue     1 / 2  Reply     R  Restart     ESC  Quit",
-    32, height - 64, width - 64)
+  love.graphics.printf(
+    "SPACE  Continue     1 / 2  Reply     R  Restart     ESC  Quit",
+    32,
+    height - 64,
+    width - 64
+  )
 end
 
 function love.keypressed(key: string)
-  if key == "escape" then love.event.quit()
-  elseif key == "r" then player:start()
+  if key == "escape" then
+    love.event.quit()
+  elseif key == "r" then
+    player:start()
   else
     local snapshot = player:snapshot()
     local node = snapshot.node
@@ -123,7 +135,9 @@ function love.keypressed(key: string)
       local index = key == "1" and 1 or (key == "2" and 2 or 0)
       local option = node.options[index]
       -- Input selects a row; the player receives its stable authored ID.
-      if option then player:choose(option.id) end
+      if option then
+        player:choose(option.id)
+      end
     end
   end
 end
@@ -146,8 +160,36 @@ Only three player operations drive this conversation:
 it when the host shuts down. Guard the optional `node` and check `state` before
 handling input: pressing Space during a choice should not silently choose for the player.
 
-The numbered keys are this example's input policy. Add a third script reply and
-extend the numeric-key mapping to support it. The host already draws all options.
+## 4. Run your project and change the greeting
+
+From the project folder that contains both `tua.toml` and `src/`, run:
+
+```sh
+tua check && tua build && love build
+```
+
+You should see Mara's greeting. Press **Space** to reveal the replies, then try
+**1** or **2** and press **Space** again to finish. Close the game, edit the
+greeting in `src/intro.tdialogue` while keeping `intro.hello`, and run the command
+again. The new greeting should appear with the same controls.
+
+The numbered keys are this example's input policy. To add a third reply, insert
+the following lines after the second reply and before `[aboard]`:
+
+```text
+// @id intro.maybe
+-> I need a moment. [target:later]
+```
+
+In `src/main.tua`, replace the `local index` line in `love.keypressed` with this
+line, then change the footer in `love.draw` from `1 / 2` to `1 / 2 / 3`:
+
+```tua
+local index = key == "1" and 1 or (key == "2" and 2 or (key == "3" and 3 or 0))
+```
+
+The draw loop already lists every reply. Rebuild and run, press **Space**, then
+press **3** to see the `later` line.
 For long paragraphs or many choices, add scrolling instead of relying on this
 starter's fixed spacing.
 

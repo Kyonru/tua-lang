@@ -1,9 +1,9 @@
 # Your first conversation
 
 One question, two replies, and a farewell in LÖVE. No downloaded assets, character
-registry, audio adapters or player options are required. Use LÖVE 11.5 and a
-dialogue-enabled Tua development build; the 0.11.0 version label alone does not
-establish support.
+registry, audio adapters or player options are required. Use LÖVE 11.5 and Tua
+0.12.0 or newer. Follow the [terminal setup](../../../docs/tutorials/index.md#set-up-your-terminal)
+to make `tua` and `love` available in your shell.
 
 ```sh
 # From the repository root:
@@ -22,17 +22,18 @@ input to `advance()` or `choose()`. `(end)` still waits for acknowledgement.
 Referencing `Dialogue` includes its runtime automatically.
 
 Try changing Mara's words while keeping the `// @id` values unchanged. Rebuild and
-restart; no host changes are needed. To add a third reply, add its destination and
-extend the host's numeric-key mapping; the renderer already lists every option.
+restart to see the updated greeting. To add a third reply, give it a destination,
+then extend the host's numeric-key mapping and the on-screen controls hint. The
+renderer already lists every option.
 
 There is no `love.update` because this conversation has no timed behavior. It has
 no typewriter effect, audio, history, save file or gameplay pause policy. Those are
 independent additions, not setup requirements. Layout is intentionally small and
 intended for short lines; borrow wrapping/scrolling from the showcase for long content.
 
-Follow the [guided learning path](../../../docs/tutorials/first-dialogue.md) next. Prefer a
-terminal? Use [basics](../basics/README.md). The [showcase](../showcase/README.md) is
-the full presentation sampler, not the starter template.
+Follow the [guided learning path](../../../docs/tutorials/first-dialogue.md) next.
+For a headless example, use [basics](../basics/README.md). The
+[showcase](../showcase/README.md) demonstrates more presentation options.
 
 ## Verification
 

@@ -13,11 +13,15 @@ small change without assuming that less code or fewer queries means higher FPS.
 
 ## Play a larger wave
 
+From the [Tua checkout root](index.md#follow-the-series), run:
+
 ```sh
-cd examples/tutorials/arena-game/checkpoints/08-profile-the-game
-tua check --deny-warnings
-tua build
-love build
+(
+  cd examples/tutorials/arena-game/checkpoints/08-profile-the-game &&
+  tua check --deny-warnings &&
+  tua build &&
+  love build
+)
 ```
 
 On the title screen, **F6** selects **8, 32 or 128 enemies** for the next wave.
@@ -31,7 +35,10 @@ workload, not a redesigned difficulty curve. The eight-bullet cap remains unchan
 
 ## 1. Inspect state before interpreting timing
 
-In VS Code, enable **Tua → Runtime Inspector**, then start a new Tua run. Inspect:
+Open the chapter 8 checkpoint folder in a trusted VS Code workspace. In
+**Tua → Runtime Inspector**, click **Enable Runtime Inspection** and start a new
+game with **Tua: Run LOVE Project**. For setup and connection details, see
+[Enable and connect](../../debugging.md#enable-and-connect). Inspect these objects:
 
 - The ECS world: are enemies still alive, with the components you expect?
 - The state machine: is the game playing, paused or already over?
@@ -75,9 +82,11 @@ for capture navigation, source links, optional flame charts and exports.
 
 ## 3. Reproduce the workload without instrumentation
 
-The [checkpoint's measurement runner](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/arena-game/checkpoints/08-profile-the-game/tests)
+From the full repository checkout, follow
+[Repeat the measurements](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/arena-game/checkpoints/08-profile-the-game#repeat-the-measurements)
+for the exact terminal commands, binary paths and fresh output paths. The runner
 compiles a frozen reference and the current typed source, then runs them in independent
-LÖVE processes. It alternates their order instead of timing every baseline first.
+LÖVE processes. It alternates which variant runs first.
 
 The recipe is fixed: seed 71, 8/32/128 enemies, 120 warm-up updates, 600 measured updates,
 1/60-second simulation steps and five trials per variant. The player follows the same
@@ -94,8 +103,8 @@ Keep profiling separate from timing. The timing runs leave GC enabled. A separat
 heap change. Reset and warm-up are outside that allocation block. Do not call ordinary
 heap growth with GC running an allocation measurement.
 
-The runnable README gives exact commands. These are simulation measurements; rendering,
-input polling, audio updates, saves, frame pacing and GPU work are outside the timed
+These are simulation measurements. Rendering, input polling, audio updates, saves,
+frame pacing and GPU work are outside the timed
 block. GC caused by episode resets can still affect later updates. This workload does
 not establish an enemy-count limit for the complete game.
 
