@@ -1212,7 +1212,10 @@ fn execute_importer(
             if key == "source" {
                 continue;
             }
-            if !matches!(key.as_str(), "up_axis" | "unit_scale" | "animation" | "fbx") {
+            if !matches!(
+                key.as_str(),
+                "up_axis" | "unit_scale" | "animation" | "fbx" | "packed"
+            ) {
                 let _ = fs::remove_dir_all(&staging);
                 return Err(vec![pipeline_error(
                     cwd,

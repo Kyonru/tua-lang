@@ -6,6 +6,8 @@ import struct
 from urllib.parse import unquote, urlsplit
 
 
+WHITE_PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC")
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -127,16 +129,23 @@ def process(path, inputs, animated=False):
 
     images, primitives, visited = {}, [], set()
 
+    def material_for(primitive):
+        if "material" in primitive:
+            return item(doc.get("materials", []), primitive["material"], "material")
+        return {}
+
     def texture(primitive):
-        material = item(doc.get("materials", []), primitive.get("material"), "material")
+        material = material_for(primitive)
         pbr = material.get("pbrMetallicRoughness", {})
         ref = pbr.get("baseColorTexture")
-        require(ref and ref.get("texCoord", 0) == 0 and not ref.get("extensions"),
-                "expected an untransformed TEXCOORD_0 base-color texture")
         tint = vector(pbr.get("baseColorFactor", [1]*4), 4, "base-color multiplier")
         require(all(0 <= v <= 1 for v in tint), "invalid base-color multiplier")
         require(material.get("alphaMode", "OPAQUE") in ("OPAQUE", "MASK")
                 and material.get("alphaCutoff", 0.5) == 0.5, "unsupported alpha mode or cutoff")
+        if ref is None:
+            return WHITE_PIXEL, {"tint": tint}, material.get("alphaMode", "OPAQUE") == "OPAQUE"
+        require(ref.get("texCoord", 0) == 0 and not ref.get("extensions"),
+                "expected an untransformed TEXCOORD_0 base-color texture")
         tex = item(doc["textures"], ref["index"], "texture")
         source = tex["source"]
         image = item(doc["images"], source, "image")
@@ -178,7 +187,12 @@ def process(path, inputs, animated=False):
                         "unsupported vertex colors or skin attributes")
                 positions = accessor(attr["POSITION"], "VEC3", {5126: "f"})
                 normals = accessor(attr["NORMAL"], "VEC3", {5126: "f"})
-                uv = accessor(attr["TEXCOORD_0"], "VEC2", {5126: "f"})
+                if "TEXCOORD_0" in attr:
+                    uv = accessor(attr["TEXCOORD_0"], "VEC2", {5126: "f"})
+                else:
+                    pbr = material_for(pr).get("pbrMetallicRoughness", {})
+                    require("baseColorTexture" not in pbr, "textured primitive needs TEXCOORD_0")
+                    uv = [(0., 0.)] * len(positions)
                 require(len(positions) == len(normals) == len(uv), "mismatched vertex counts")
                 indices = ([v[0] for v in accessor(pr["indices"], "SCALAR", {5121:"B",5123:"H",5125:"I"})]
                            if "indices" in pr else list(range(len(positions))))

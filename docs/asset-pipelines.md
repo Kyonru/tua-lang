@@ -121,6 +121,10 @@ crate:release()
 
 The importer bakes the selected scene's node transforms into local vertices, preserving the scene origin as its pivot. The preview supports unlit base-color PNG/JPEG textures, UV set zero, float positions, normals and UVs, and opaque or fixed 0.5 alpha-cutout materials. Author separate colliders for walkable props. The standalone `examples/scene3d-model` project places two copies of one feet-pivot crate. [Scene3D drawing](scene3d.md)
 
+For large static meshes, set `packed = true` in the pipeline options. The importer emits a versioned loader descriptor, little-endian vertex buffers and zero-based 16- or 32-bit triangle indices. Load one model and call its draw method for each instance. Instances can use different poses and ramp materials while sharing GPU geometry.
+
+Pass an optional third argument to `model:draw(frame, pose, material)` for ramp lighting. A material such as `{ ramp = paletteImage, lightDirection = { x = 0, y = 1, z = 0 } }` multiplies the base texture by a lookup color. The horizontal coordinate is the normal’s dot product with the world-space light direction, remapped from −1…1 to 0…1. The vertical coordinate uses the view direction in the same way. A single-row texture gives diffuse shading, and additional rows can express rim colors. The shader evaluates both coordinates per pixel for the active camera. Set `lightDirection = "camera"` for a headlight. Perspective cameras illuminate each surface from the eye position. Orthographic cameras use the parallel viewing direction. Both use constant intensity without distance falloff.
+
 ### Fit a static visual to its collider
 
 Pass the same box specification to the world and the model to keep picking, foot height and the visible prop aligned when the source mesh changes.

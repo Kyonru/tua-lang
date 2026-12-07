@@ -54,7 +54,23 @@ def lua(value):
     return json.dumps(value, allow_nan=False)
 
 
-def output(parts, destination, rig=None):
+def packed_geometry(rows, indices, number, files):
+    stem = f"mesh-v1-{number}"
+    index_format = "H" if max(indices) < 65536 else "I"
+    vertex = struct.Struct("<8f")
+    vertices = bytearray(vertex.size * len(rows))
+    for i, row in enumerate(rows):
+        vertex.pack_into(vertices, i * vertex.size, *row[:3], *row[6:8], *row[3:6])
+    files[stem + ".vertices"] = vertices
+    files[stem + ".indices"] = struct.pack(f"<{len(indices)}{index_format}", *indices)
+    used = [rows[i] for i in set(indices)]
+    return {"vertices": stem + ".vertices", "indices": stem + ".indices",
+            "indexType": "uint16" if index_format == "H" else "uint32",
+            "minimum": [min(row[k] for row in used) for k in range(3)],
+            "maximum": [max(row[k] for row in used) for k in range(3)]}
+
+
+def output(parts, destination, rig=None, packed=False):
     wrap = {33071: "clamp", 33648: "mirroredrepeat", 10497: "repeat"}
     filters = {9728: "nearest", 9729: "linear"}
     mip = {9984: ("nearest", "nearest"), 9985: ("linear", "nearest"),
@@ -78,8 +94,10 @@ def output(parts, destination, rig=None):
             descriptor["min"] = filters[minimum]
         if descriptor not in textures:
             textures.append(descriptor)
-        primitives.append({"vertices": rows, "indices": [i+1 for i in indices],
-                           "texture": textures.index(descriptor)+1, "opaque": opaque, "tint": sampler.get("tint", [1,1,1,1])})
+        part = (packed_geometry(rows, indices, len(primitives), images) if packed else
+                {"vertices": rows, "indices": [i+1 for i in indices]})
+        part.update(texture=textures.index(descriptor)+1, opaque=opaque, tint=sampler.get("tint", [1,1,1,1]))
+        primitives.append(part)
     for name, data in images.items():
         (destination / name).write_bytes(data)
     helper = "tuascene3d_animation" if rig is not None else "tuascene3d_model"
@@ -94,8 +112,9 @@ def output(parts, destination, rig=None):
     if rig is not None:
         module.append("local rig = " + lua(rig))
         arguments += ", rig"
+    entry = "loadPackedV1" if packed else "load"
     module.extend([f"---@return {model_type}", "local function load()",
-                   f"  return loader.load({arguments})", "end", "return { load = load }"])
+                   f"  return loader.{entry}({arguments})", "end", "return { load = load }"])
     (destination / "model.lua").write_text("\n".join(module) + "\n")
     return ["model.lua", *sorted(images)]
 
@@ -107,6 +126,7 @@ def main():
     parser.add_argument("--unit-scale", type=float, default=1.0)
     parser.add_argument("--fbx", choices=["three-0.185.1"])
     parser.add_argument("--animation", choices=["true", "false"], default="false")
+    parser.add_argument("--packed", choices=["true", "false"], default="false")
     args = parser.parse_args()
     root = Path(os.environ["TUA_ASSET_PIPELINE_PROJECT_ROOT"])
     declared = map(Path, json.loads(os.environ["TUA_ASSET_PIPELINE_INPUTS"]))
@@ -146,7 +166,9 @@ def convert(args, root, inputs, destination, manifest, temporary):
                     if args.up_axis == "Z":
                         row[1], row[2], row[4], row[5] = row[2], -row[1], row[5], -row[4]
                     row[:3] = [v * args.unit_scale for v in row[:3]]
-        manifest["outputs"] = output(parts, destination, rig)
+        packed = args.packed == "true"
+        gltf.require(not packed or rig is None, "packed output supports static models")
+        manifest["outputs"] = output(parts, destination, rig, packed)
     except (ValueError, TypeError, KeyError, IndexError, OSError, RecursionError, struct.error) as error:
         manifest["diagnostics"].append({"severity": "error", "message": f"model import: {error}",
                                         "path": args.asset})

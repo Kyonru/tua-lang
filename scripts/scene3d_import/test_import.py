@@ -1,17 +1,47 @@
 import copy
 import json
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 
 import gltf
 import obj
-from import_model import Inputs, output
+from import_model import Inputs, output, packed_geometry
 
 FIXTURE = Path(__file__).resolve().parents[2] / "examples/scene3d-model/models/crate.glb"
 
 
 class ModelImport(unittest.TestCase):
+    def test_packed_geometry_layout_and_index_width(self):
+        row = [2., 3., 5., 0., 1., 0., .25, .75]
+        for last, key, code in ((65535, "uint16", "H"), (65536, "uint32", "I")):
+            files = {}
+            part = packed_geometry([row] * (last + 1), [0, last, 1], 0, files)
+            self.assertEqual(part["indexType"], key)
+            self.assertEqual(struct.unpack("<3" + code, files[part["indices"]]), (0, last, 1))
+            self.assertEqual(struct.unpack_from("<8f", files[part["vertices"]]),
+                             (2., 3., 5., .25, .75, 0., 1., 0.))
+            self.assertEqual(part["minimum"], part["maximum"])
+
+    def test_untextured_primitive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            doc, binary = gltf.load_container(FIXTURE)
+            primitive = doc["meshes"][0]["primitives"][0]
+            primitive.pop("material")
+            del primitive["attributes"]["TEXCOORD_0"]
+            doc["buffers"][0]["uri"] = "mesh.bin"
+            path = root / "mesh.gltf"
+            path.write_text(json.dumps(doc))
+            buffer = root / "mesh.bin"
+            buffer.write_bytes(binary)
+            rows, _, image, sampler, opaque = gltf.process(path, Inputs(root, [path, buffer]))[0]
+            self.assertEqual(rows[0][6:], [0., 0.])
+            self.assertEqual(image, gltf.WHITE_PIXEL)
+            self.assertEqual(sampler["tint"], [1, 1, 1, 1])
+            self.assertTrue(opaque)
+
     def test_glb_sidecar_and_obj_equivalence(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
