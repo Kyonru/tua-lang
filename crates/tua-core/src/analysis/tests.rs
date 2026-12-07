@@ -8691,6 +8691,64 @@ print(height)
 }
 
 #[test]
+fn scene_world_and_mesh_annotations_use_the_runtime_contract() {
+    let fixture = Fixture::parse(
+        r#"local world: SceneWorld = Scene3D.world()
+local center: ScenePoint = { x = 0, y = 0, z = 0 }
+local hit: SceneCapsuleContact? = world:<|world|>sweepSphere(center, 0.5, center)
+if hit then
+  local fraction: number = hit.<|contact|>fraction
+  print(fraction)
+end
+
+local pose: SceneMeshPose = { position = center }
+local vertices: SceneMeshVertex[] = { { position = center, normal = center, u = 0, v = 0 } }
+local function draw(image: Image)
+  local mesh: SceneMeshAsset = Scene3D.indexedMesh(image, vertices, { 1, 1, 1 })
+  world:draw(Scene3D.camera({ projection = "orthographic", span = 1 }), "solid", function(frame)
+    frame:mesh(mesh, pose)
+  end)
+  mesh:<|asset|>release()
+end
+return draw
+"#,
+    );
+    let path = PathBuf::from("src/main.tua");
+    let mut host = AnalysisHost::new();
+    host.open_document(&path, fixture.source("src/main.tua"));
+    let snapshot = host.snapshot();
+    let diagnostics = snapshot.diagnostics(&path);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+    for (cursor, expected) in [
+        ("world", "overlapSphere"),
+        ("contact", "normal"),
+        ("asset", "release"),
+    ] {
+        let items = snapshot.completion(&path, fixture.position(cursor));
+        let labels = completion_labels(&items);
+        assert!(labels.iter().any(|label| label == expected), "{labels:?}");
+    }
+}
+
+#[test]
+fn scene_mesh_pose_annotation_rejects_incomplete_records() {
+    let path = PathBuf::from("src/main.tua");
+    let mut host = AnalysisHost::new();
+    host.open_document(
+        &path,
+        "local pose: SceneMeshPose = { yaw = 1 }\nreturn pose\n",
+    );
+    let diagnostics = host.snapshot().diagnostics(&path);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0].code, Some(DiagnosticCode::TYPE_MISMATCH));
+    assert!(
+        diagnostics[0].message.contains("position"),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
 fn snapshot_completion_uses_recovered_semantics_after_incomplete_colon() {
     let valid = r#"type Account = {
   balance: number,

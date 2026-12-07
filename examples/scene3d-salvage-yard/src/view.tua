@@ -1,0 +1,189 @@
+import type { Attachment, Ball } from "./yard"
+
+local spatial = require("spatial")
+local yardRules = require("yard")
+local point = spatial.point
+local add = spatial.add
+local scale = spatial.scale
+local CAMERA_RADIUS = 0.22
+
+local function attachmentPose(ball: Ball, cargo: Attachment): SceneMeshPose
+  local size = math.min(cargo.scrap.size * 0.56, ball.radius * 0.62)
+  -- A cube's bounding sphere fits inside the gameplay shell in any orientation.
+  local inset = ball.radius - math.sqrt(3) * size / 2
+  local direction = spatial.rotate(ball.rotation, cargo.localDirection)
+  local pitch, yaw, roll = spatial.angles(ball.rotation)
+  return {
+    position = add(ball.center, scale(direction, inset)),
+    pitch = pitch,
+    yaw = yaw,
+    roll = roll,
+    scale = point(size, size, size),
+  }
+end
+
+local function cameraTravel(
+  world: SceneWorld,
+  center: ScenePoint,
+  delta: ScenePoint
+): (ScenePoint, boolean)
+  local hit = world:sweepSphere(center, CAMERA_RADIUS, delta)
+  local fraction = 1
+  if hit then
+    local length = math.sqrt(spatial.dot(delta, delta))
+    fraction = math.max(0, hit.fraction - 0.045 / length)
+  end
+  return scale(delta, fraction), hit ~= nil
+end
+
+local function follow(world: SceneWorld, ball: Ball, yaw: number): (ScenePoint, boolean)
+  local distance = 5.7 + ball.radius * 2.5
+  local x, z = -math.sin(yaw), -math.cos(yaw)
+  local height = 4.7 + ball.radius * 1.8
+  local offset, clipped =
+    cameraTravel(world, ball.center, point(x * distance, height, z * distance))
+  local usefulDistance = ball.radius * 2 + 1.6
+  if spatial.dot(offset, offset) < usefulDistance ^ 2 then
+    -- Keep the same heading. A steeper view can clear the wall without zooming into the ball.
+    local overhead = cameraTravel(world, ball.center, point(x * 0.45, height, z * 0.45))
+    if spatial.dot(overhead, overhead) > spatial.dot(offset, offset) then
+      offset = overhead
+    end
+  end
+  return add(ball.center, offset), clipped
+end
+
+local function texture(color: number[], striped: boolean): Image
+  local data = love.image.newImageData(32, 16)
+  for y = 0, 15 do
+    for x = 0, 31 do
+      local shade = 1 - 0.22 * (y / 15)
+      if striped and (x % 8 < 2 or y == 3 or y == 12) then
+        shade = shade * 0.34
+      elseif not striped and (x < 2 or x > 29 or y < 2 or y > 13) then
+        shade = shade * 0.56
+      end
+      data:setPixel(x, y, color[1] * shade, color[2] * shade, color[3] * shade, 1)
+    end
+  end
+  local image = love.graphics.newImage(data)
+  data:release()
+  image:setFilter("nearest", "nearest")
+  return image
+end
+
+local function sphereMesh(image: Image): SceneMeshAsset
+  local vertices: SceneMeshVertex[] = {}
+  local indices: number[] = {}
+  local rows = 14
+  local columns = 28
+  for row = 0, rows do
+    local v = row / rows
+    local latitude = math.pi * v
+    for column = 0, columns do
+      local u = column / columns
+      local longitude = 2 * math.pi * u
+      local p = point(
+        math.cos(longitude) * math.sin(latitude),
+        math.cos(latitude),
+        math.sin(longitude) * math.sin(latitude)
+      )
+      vertices[#vertices + 1] = { position = p, normal = p, u = u, v = v }
+    end
+  end
+  for row = 0, rows - 1 do
+    for column = 0, columns - 1 do
+      local a = row * (columns + 1) + column + 1
+      local b = a + columns + 1
+      if row > 0 then
+        indices[#indices + 1] = a
+        indices[#indices + 1] = a + 1
+        indices[#indices + 1] = b
+      end
+      if row < rows - 1 then
+        indices[#indices + 1] = a + 1
+        indices[#indices + 1] = b + 1
+        indices[#indices + 1] = b
+      end
+    end
+  end
+  return Scene3D.indexedMesh(image, vertices, indices, true)
+end
+
+local function cubeMesh(image: Image): SceneMeshAsset
+  local vertices: SceneMeshVertex[] = {}
+  local indices: number[] = {}
+  local function face(normal: ScenePoint, right: ScenePoint, up: ScenePoint)
+    local base = #vertices
+    for _, uv in ipairs({ { 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 } }) do
+      local p = add(scale(normal, 0.5), add(scale(right, uv[1] - 0.5), scale(up, 0.5 - uv[2])))
+      vertices[#vertices + 1] = { position = p, normal = normal, u = uv[1], v = uv[2] }
+    end
+    for _, offset in ipairs({ 1, 2, 3, 1, 3, 4 }) do
+      indices[#indices + 1] = base + offset
+    end
+  end
+  face(point(0, 0, 1), point(1, 0, 0), point(0, 1, 0))
+  face(point(0, 0, -1), point(-1, 0, 0), point(0, 1, 0))
+  face(point(1, 0, 0), point(0, 0, -1), point(0, 1, 0))
+  face(point(-1, 0, 0), point(0, 0, 1), point(0, 1, 0))
+  face(point(0, 1, 0), point(1, 0, 0), point(0, 0, -1))
+  face(point(0, -1, 0), point(1, 0, 0), point(0, 0, 1))
+  return Scene3D.indexedMesh(image, vertices, indices, true)
+end
+
+local function create()
+  local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(55) })
+  local coreTexture = texture({ 0.83, 0.94, 0.91 }, true)
+  local core = sphereMesh(coreTexture)
+  local textures = {
+    texture(yardRules.colors[1], false),
+    texture(yardRules.colors[2], false),
+    texture(yardRules.colors[3], false),
+  }
+  local crates = { cubeMesh(textures[1]), cubeMesh(textures[2]), cubeMesh(textures[3]) }
+
+  local function draw(world: SceneWorld, ball: Ball, yaw: number)
+    local eye, clipped = follow(world, ball, yaw)
+    camera:lookAt(eye, ball.center)
+    local width, height = love.graphics.getDimensions()
+    camera:setViewport(0, 0, width, height)
+    world:draw(camera, "solid", function(frame)
+      local offset = add(eye, scale(ball.center, -1))
+      if spatial.dot(offset, offset) < (ball.radius + CAMERA_RADIUS) ^ 2 then
+        return
+      end
+      local pitch, heading, roll = spatial.angles(ball.rotation)
+      local coreRadius = ball.radius * (#ball.cargo == 0 and 0.98 or 0.86)
+      frame:mesh(core, {
+        position = ball.center,
+        pitch = pitch,
+        yaw = heading,
+        roll = roll,
+        scale = point(coreRadius, coreRadius, coreRadius),
+      })
+      for _, cargo in ipairs(ball.cargo) do
+        frame:mesh(crates[cargo.scrap.grade], attachmentPose(ball, cargo))
+      end
+    end)
+    return clipped
+  end
+
+  local function release()
+    core:release()
+    coreTexture:release()
+    for index, crate in ipairs(crates) do
+      crate:release()
+      textures[index]:release()
+    end
+  end
+
+  return { draw = draw, release = release }
+end
+
+return {
+  create = create,
+  follow = follow,
+  attachmentPose = attachmentPose,
+  cameraRadius = CAMERA_RADIUS,
+}

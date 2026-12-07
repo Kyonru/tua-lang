@@ -278,7 +278,15 @@ fn infer_module_contract(module: &BuiltinModule) -> ModuleContract {
     .unwrap_or(Type::Any);
     let mut aliases = Vec::new();
     if module.name == SCENE3D.name {
-        for name in ["SceneCharacter", "ScenePoint"] {
+        for name in [
+            "SceneCapsuleContact",
+            "SceneCharacter",
+            "SceneMeshAsset",
+            "SceneMeshPose",
+            "SceneMeshVertex",
+            "ScenePoint",
+            "SceneWorld",
+        ] {
             if environment.alias(name).is_some() {
                 let ty = inline_aliases(&Type::alias(name), &environment, &mut Vec::new());
                 aliases.push((name.to_owned(), ty));

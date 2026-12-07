@@ -20,6 +20,11 @@ Distances are world units, angles are radians, time is seconds, and screen
 coordinates are logical pixels. See [Options and results](records.md) for the
 fields of each named record.
 
+Typed Tua code can use `ScenePoint`, `SceneWorld`, `SceneCharacter`,
+`SceneCapsuleContact`, `SceneMeshAsset`, `SceneMeshPose`, and `SceneMeshVertex`
+as built-in annotations. For example, `local world: SceneWorld = Scene3D.world()`
+uses the same world contract as inference.
+
 | I have… | Look up… |
 | --- | --- |
 | A world or a placement | [Place, transform, remove and query objects](#sceneworld) · [Query filters](records.md#scenequeryfilter) · [Ray hits](records.md#scenehit) |
@@ -143,9 +148,8 @@ Set the viewport before picking. A frame is valid only inside the solid draw cal
 
 Use a character handle when the world should own the new pose. A separate collider index uses positive integer IDs and finite segments between endpoints. [Guide](movement.md)
 
-`SceneCharacter` and `ScenePoint` are built-in Tua annotation types. For example,
-`local body: SceneCharacter = world:addCharacter(spec)` uses the same character
-contract as inference. Tua erases the annotations from emitted Lua.
+Use `local body: SceneCharacter = world:addCharacter(spec)` to annotate a
+character handle. Tua erases annotations from emitted Lua.
 
 ### SceneCharacter
 
