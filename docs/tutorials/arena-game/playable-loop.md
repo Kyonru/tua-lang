@@ -206,6 +206,11 @@ If restart speeds up an animation, check that old tween groups or callbacks are 
 longer being updated. The [state-machine preview](../../state-machines.md#preview-the-graph)
 shows authored routes; live state still belongs to the running session.
 
+Use the [playable character example](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/playable-character)
+to practice movement, sprite animation, and camera follow in a small project. The
+[pause and input example](https://github.com/Kyonru/tua-lang/tree/main/examples/pause-input)
+shows how a menu can keep animating while gameplay is paused.
+
 See [input](../../input.md), [sprites](../../sprites.md), [camera](../../camera.md)
 and [state machines](../../state-machines.md) for complete APIs. Continue with [combat and waves](combat-waves.md), extending this checkpoint
 with weapons and enemies rather than starting an unrelated example.
