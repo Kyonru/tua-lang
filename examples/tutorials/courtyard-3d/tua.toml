@@ -4,3 +4,17 @@ target = "love11-luajit"
 
 [scene3d]
 enabled = true
+
+[[asset_pipelines]]
+name = "crate"
+builtin = "scene3d-model"
+inputs = ["models/crate-color.glb", "models/Textures/colormap.png"]
+output = "src/generated/crate"
+options = { source = "models/crate-color.glb" }
+
+[[asset_pipelines]]
+name = "figurine"
+builtin = "scene3d-model"
+inputs = ["models/figurine.glb", "models/Textures/colormap.png"]
+output = "src/generated/figurine"
+options = { source = "models/figurine.glb", animation = true }

@@ -22,9 +22,10 @@ standalone introduction needs no shooter or arena setup. Continue to the
 
 ## Move a player and route an enemy in 3D
 
-[Build a procedural courtyard](player-and-enemy-3d.md) with a walkable ramp,
+[Build a procedural courtyard](courtyard-3d/index.md) with a walkable ramp,
 a jumping character, first- and third-person views, and an enemy that reroutes
-when you close a gate.
+when you close a gate. Finish by importing a static Kenney crate and animating
+the enemy with the imported figurine's clips.
 
 Use [Installation](../installation.md) and [Quickstart](../quickstart.md) to set up
 Tua and LÖVE. Feature reference pages cover the full APIs.

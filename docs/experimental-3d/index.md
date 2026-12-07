@@ -10,7 +10,7 @@ game. Start with a scene, follow a task, or look up the object you already have.
 | I want to… | Start here |
 | --- | --- |
 | Run my first scene | [Build and pick a crate](#build-a-scene-without-assets). Two files, no assets. |
-| Build a playable courtyard | [Move a player and route an enemy in 3D](../tutorials/player-and-enemy-3d.md). Walk, jump, switch cameras and replan around a gate. |
+| Build a playable courtyard | [Move a player and route an enemy in 3D](../tutorials/courtyard-3d/index.md). Walk, jump, switch cameras and replan around a gate. |
 | Add something to a game | [Choose a guide](#choose-a-guide), or go straight to [a collectible pickup](movement.md#make-a-pickup). |
 | Look up a call or return value | [API reference](reference.md) and [options and results](records.md). |
 

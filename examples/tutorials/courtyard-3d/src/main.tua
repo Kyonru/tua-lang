@@ -5,6 +5,8 @@ local enemy = require("enemy")
 local actor = player.create(yard.world)
 local camera = view.create()
 local runner = enemy.create(yard.world)
+local props = require("props").create(yard.world)
+local enemyVisual = require("figurine").create()
 local jump = false
 local detourBlocked = false
 
@@ -56,7 +58,10 @@ function love.update(dt: number)
   local x, z = camera.direction(forward, right)
   actor.move(x, z, jump, step)
   jump = false
+  local before = runner.body:shape().feet
   runner.move(step)
+  local after = runner.body:shape().feet
+  enemyVisual.update(step, after.x - before.x, after.z - before.z)
 end
 
 function love.draw()
@@ -67,12 +72,15 @@ function love.draw()
     if showPlayer then
       actor.draw(frame)
     end
-    runner.draw(frame)
+    props.draw(frame)
+    enemyVisual.draw(frame, runner.body:shape().feet)
   end)
   love.graphics.print("WASD move   Space jump   Mouse look   Tab view   Esc quit", 12, 12)
   love.graphics.print("G gate   B barricade   R restart enemy   " .. runner.state.status, 12, 34)
 end
 
 function love.quit()
+  enemyVisual.release()
+  props.release()
   yard.world:release()
 end
