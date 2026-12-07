@@ -6,7 +6,8 @@ local add = spatial.add
 local scale = spatial.scale
 local dot = spatial.dot
 
-export type Scrap = { size: number, grade: number }
+export type Scrap = { size: number, grade: number, center: ScenePoint }
+export type LooseScrap = { [number]: Scrap | nil }
 export type Attachment = { localDirection: ScenePoint, scrap: Scrap }
 export type Ball = {
   center: ScenePoint,
@@ -49,20 +50,33 @@ end
 
 local function empty()
   local world: SceneWorld = Scene3D.world()
-  local scrapById: { [number]: Scrap | nil } = {}
+  local scrapById: LooseScrap = {}
+  local scrapHandles = {}
   local nextId = 0
 
   local function placeScrap(base: ScenePoint, size: number, grade: number)
     nextId = nextId + 1
+    local center = add(base, point(0, size / 2, 0))
+    -- The view draws loose scrap separately so picking it up keeps the yard mesh cached.
     local handle = world:addBox({
-      center = add(base, point(0, size / 2, 0)),
+      center = center,
       size = point(size, size, size),
       layer = "scrap",
       owner = nextId,
-      material = { color = COLORS[grade], outlineWidth = 0.025 },
+      visible = false,
     })
-    scrapById[nextId] = { size = size, grade = grade }
+    scrapById[nextId] = { size = size, grade = grade, center = center }
+    scrapHandles[nextId] = handle
     return handle
+  end
+
+  local function clearScrap()
+    for id, handle in pairs(scrapHandles) do
+      world:remove(handle)
+      scrapHandles[id] = nil
+      scrapById[id] = nil
+    end
+    nextId = 0
   end
 
   local function collect(ball: Ball, hit: SceneCapsuleContact, scrap: Scrap): boolean
@@ -79,6 +93,7 @@ local function empty()
     }
     world:remove(hit.instance)
     scrapById[hit.owner] = nil
+    scrapHandles[hit.owner] = nil
     ball.center = center
     ball.radius = radius
     return true
@@ -138,7 +153,14 @@ local function empty()
     move(ball, dt)
   end
 
-  return { world = world, scrap = scrapById, placeScrap = placeScrap, move = move, step = step }
+  return {
+    world = world,
+    scrap = scrapById,
+    placeScrap = placeScrap,
+    clearScrap = clearScrap,
+    move = move,
+    step = step,
+  }
 end
 
 local function create()
@@ -183,19 +205,23 @@ local function create()
     box(point(-8.5 + index * 2.4, 0.012, -3.3), point(0.11, 0.025, 1.0), amber, false)
   end
 
-  yard.placeScrap(point(0, 0, -4.3), 0.52, 1)
-  yard.placeScrap(point(1.1, 0, -2.7), 0.58, 1)
-  yard.placeScrap(point(3.95, 0, -1.4), 0.57, 1)
-  yard.placeScrap(point(-3.7, 0, -4.3), 0.62, 1)
-  yard.placeScrap(point(-5.8, 0, -0.2), 0.56, 1)
-  yard.placeScrap(point(5.3, 0, -3.7), 0.92, 2)
-  yard.placeScrap(point(4.1, 0, 3.4), 0.98, 2)
-  yard.placeScrap(point(-1.2, 0, 2.65), 0.92, 2)
-  yard.placeScrap(point(-6.8, 0, 4.5), 1.02, 2)
-  yard.placeScrap(point(6.8, 0, 4.1), 1.32, 3)
-  yard.placeScrap(point(-7.2, 0, 8.2), 1.38, 3)
-  yard.placeScrap(point(0.4, 1.5, 9.5), 1.34, 3)
-  return yard
+  local function resetScrap()
+    yard.clearScrap()
+    yard.placeScrap(point(0, 0, -4.3), 0.52, 1)
+    yard.placeScrap(point(1.1, 0, -2.7), 0.58, 1)
+    yard.placeScrap(point(3.95, 0, -1.4), 0.57, 1)
+    yard.placeScrap(point(-3.7, 0, -4.3), 0.62, 1)
+    yard.placeScrap(point(-5.8, 0, -0.2), 0.56, 1)
+    yard.placeScrap(point(5.3, 0, -3.7), 0.92, 2)
+    yard.placeScrap(point(4.1, 0, 3.4), 0.98, 2)
+    yard.placeScrap(point(-1.2, 0, 2.65), 0.92, 2)
+    yard.placeScrap(point(-6.8, 0, 4.5), 1.02, 2)
+    yard.placeScrap(point(6.8, 0, 4.1), 1.32, 3)
+    yard.placeScrap(point(-7.2, 0, 8.2), 1.38, 3)
+    yard.placeScrap(point(0.4, 1.5, 9.5), 1.34, 3)
+  end
+  resetScrap()
+  return { world = yard.world, scrap = yard.scrap, step = yard.step, resetScrap = resetScrap }
 end
 
 local function onGoal(ball: Ball): boolean

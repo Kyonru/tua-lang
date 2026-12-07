@@ -24,8 +24,12 @@ run `tua dev --love /Applications/love.app/Contents/MacOS/love`.
 | WASD / arrows | Steer relative to the view |
 | Hold Space | Boost |
 | Hold Q / E | Orbit the camera left or right |
+| V | Toggle VSync |
 | R | Reset the yard and timer |
 | Escape | Quit |
+
+The FPS counter shows whether VSync is on. Use **V** to compare frame pacing
+without restarting the yard. VSync is on at launch.
 
 Small scraps are easiest to collect in the starting area. Boost into a large
 crate early to see it deflect the ball, then return after collecting smaller
@@ -47,6 +51,10 @@ same pose. Each collected piece keeps a direction relative to the ball and uses
 a shared mesh for its grade. The visible pieces fit within the spherical
 collision envelope. The follow camera sphere-sweeps toward its preferred eye
 and tries a steeper eye when a nearby wall would push it into the ball.
+The view blends the ball pose and orbit angle between the 120 Hz physics ticks
+to keep motion smooth when render frames land unevenly.
+Loose scrap uses the same shared box meshes and separate colliders. Picking up
+scrap or restarting a shift keeps the static yard mesh and renderer cached.
 
 ## Scene3D API findings
 

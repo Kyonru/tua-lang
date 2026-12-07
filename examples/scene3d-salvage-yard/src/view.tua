@@ -1,4 +1,7 @@
-import type { Attachment, Ball } from "./yard"
+import type { Attachment, LooseScrap } from "./yard"
+import type { Rotation } from "./spatial"
+
+export type BallPose = { center: ScenePoint, radius: number, rotation: Rotation }
 
 local spatial = require("spatial")
 local yardRules = require("yard")
@@ -7,7 +10,15 @@ local add = spatial.add
 local scale = spatial.scale
 local CAMERA_RADIUS = 0.22
 
-local function attachmentPose(ball: Ball, cargo: Attachment): SceneMeshPose
+local function interpolate(from: BallPose, to: BallPose, alpha: number): BallPose
+  return {
+    center = add(scale(from.center, 1 - alpha), scale(to.center, alpha)),
+    radius = to.radius,
+    rotation = spatial.blendRotation(from.rotation, to.rotation, alpha),
+  }
+end
+
+local function attachmentPose(ball: BallPose, cargo: Attachment): SceneMeshPose
   local size = math.min(cargo.scrap.size * 0.56, ball.radius * 0.62)
   -- A cube's bounding sphere fits inside the gameplay shell in any orientation.
   local inset = ball.radius - math.sqrt(3) * size / 2
@@ -36,7 +47,7 @@ local function cameraTravel(
   return scale(delta, fraction), hit ~= nil
 end
 
-local function follow(world: SceneWorld, ball: Ball, yaw: number): (ScenePoint, boolean)
+local function follow(world: SceneWorld, ball: BallPose, yaw: number): (ScenePoint, boolean)
   local distance = 5.7 + ball.radius * 2.5
   local x, z = -math.sin(yaw), -math.cos(yaw)
   local height = 4.7 + ball.radius * 1.8
@@ -143,18 +154,32 @@ local function create()
   }
   local crates = { cubeMesh(textures[1]), cubeMesh(textures[2]), cubeMesh(textures[3]) }
 
-  local function draw(world: SceneWorld, ball: Ball, yaw: number)
+  local function draw(
+    world: SceneWorld,
+    ball: BallPose,
+    cargo: Attachment[],
+    yaw: number,
+    loose: LooseScrap
+  )
     local eye, clipped = follow(world, ball, yaw)
     camera:lookAt(eye, ball.center)
     local width, height = love.graphics.getDimensions()
     camera:setViewport(0, 0, width, height)
     world:draw(camera, "solid", function(frame)
+      for _, scrap in pairs(loose) do
+        if scrap and camera:sphereVisible(scrap.center, scrap.size * math.sqrt(3) / 2) then
+          frame:mesh(crates[scrap.grade], {
+            position = scrap.center,
+            scale = point(scrap.size, scrap.size, scrap.size),
+          })
+        end
+      end
       local offset = add(eye, scale(ball.center, -1))
       if spatial.dot(offset, offset) < (ball.radius + CAMERA_RADIUS) ^ 2 then
         return
       end
       local pitch, heading, roll = spatial.angles(ball.rotation)
-      local coreRadius = ball.radius * (#ball.cargo == 0 and 0.98 or 0.86)
+      local coreRadius = ball.radius * (#cargo == 0 and 0.98 or 0.86)
       frame:mesh(core, {
         position = ball.center,
         pitch = pitch,
@@ -162,8 +187,8 @@ local function create()
         roll = roll,
         scale = point(coreRadius, coreRadius, coreRadius),
       })
-      for _, cargo in ipairs(ball.cargo) do
-        frame:mesh(crates[cargo.scrap.grade], attachmentPose(ball, cargo))
+      for _, piece in ipairs(cargo) do
+        frame:mesh(crates[piece.scrap.grade], attachmentPose(ball, piece))
       end
     end)
     return clipped
@@ -183,6 +208,7 @@ end
 
 return {
   create = create,
+  interpolate = interpolate,
   follow = follow,
   attachmentPose = attachmentPose,
   cameraRadius = CAMERA_RADIUS,

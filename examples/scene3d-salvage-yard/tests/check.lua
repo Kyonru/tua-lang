@@ -21,6 +21,21 @@ local function clear(yard, ball)
 end
 
 do
+  local from = rules.createBall(point(0, 0.52, 0))
+  local to = rules.createBall(point(2, 0.52, 4))
+  to.rotation = { w = 0, x = 0, y = -1, z = 0 }
+  local between = view.interpolate(from, to, 0.5)
+  assert(between.center.x == 1 and between.center.y == 0.52 and between.center.z == 2)
+  local direction = spatial.rotate(between.rotation, point(1, 0, 0))
+  assert(math.abs(direction.x) < 0.000001 and math.abs(direction.z - 1) < 0.000001)
+  assert(
+    from.center.x == 0 and to.center.x == 2,
+    "render interpolation must leave physics poses intact"
+  )
+  print("Render interpolation blends position and rotation without changing physics poses")
+end
+
+do
   local yard = rules.empty()
   floor(yard)
   box(yard, 3, 1.5, 0, 0.05, 3, 8)
@@ -178,4 +193,23 @@ do
   clear(yard, ball)
   yard.world:release()
   print("The authored ramp reaches the raised delivery dock")
+end
+
+do
+  local yard = rules.create()
+  local ray = { origin = point(0, 0.28, -6.7), direction = point(0, 0, 1) }
+  local filter = { mask = { scrap = true } }
+  local original = assert(yard.world:raycast(ray, 3, filter))
+  local ball = rules.createBall(point(0, rules.startRadius + 0.002, -6.7))
+  for _ = 1, 55 do
+    yard.step(ball, point(0, 0, 1), true, 1 / 120)
+  end
+  assert(#ball.cargo == 1 and not yard.world:raycast(ray, 3, filter))
+  for _ = 1, 2 do
+    yard.resetScrap()
+    local restored = assert(yard.world:raycast(ray, 3, filter))
+    assert(restored.instance ~= original.instance and restored.distance == original.distance)
+  end
+  yard.world:release()
+  print("Restart restores collected scrap without duplicating colliders")
 end

@@ -1,4 +1,4 @@
-local game = require("__tua_replay_game")
+local game = require("game")
 local waypoints = {
   { x = 0, z = -4.3 },
   { x = 1.1, z = -2.7 },
@@ -15,7 +15,9 @@ local waypoints = {
 }
 local waypoint = 1
 local cameraRetracted = false
-local savedFinish = false
+local deliveredFrame
+local restarted = false
+local sceneMeshes = 0
 
 local function capture(name)
   local path = assert(os.getenv("TUA_REPLAY_OUTPUT")) .. "/" .. name .. ".png"
@@ -28,6 +30,11 @@ end
 
 local function setup(context)
   assert(game.snapshot().phase == "ready")
+  local newMesh = love.graphics.newMesh
+  love.graphics.newMesh = function(...)
+    sceneMeshes = sceneMeshes + 1
+    return newMesh(...)
+  end
   context.key("return", true)
 end
 
@@ -39,6 +46,9 @@ local function steer(context, x, z)
 end
 
 local function beforeFrame(context)
+  if restarted then
+    return
+  end
   local state = game.snapshot()
   if state.cameraClipped and not cameraRetracted then
     capture("camera-retracted")
@@ -46,7 +56,13 @@ local function beforeFrame(context)
   cameraRetracted = cameraRetracted or state.cameraClipped
   if state.phase == "won" then
     steer(context, 0, 0)
-    if not savedFinish then
+    if not deliveredFrame then
+      assert(state.ball.radius >= 1 and #state.ball.cargo >= 6)
+      assert(state.ball.exhausted == 0, "a production movement tick exhausted its contact budget")
+      assert(cameraRetracted, "the route should pass behind a wall that clips the camera")
+      assert(love.window.getVSync() == 1)
+      love.keypressed("v")
+      assert(love.window.getVSync() == 0)
       capture("salvage-delivered")
       print(
         string.format(
@@ -56,7 +72,12 @@ local function beforeFrame(context)
           state.remaining
         )
       )
-      savedFinish = true
+      deliveredFrame = context.frame
+    elseif context.frame == deliveredFrame + 2 then
+      love.keypressed("v")
+      assert(love.window.getVSync() == 1)
+      love.keypressed("r")
+      restarted = true
     end
     return
   end
@@ -86,14 +107,13 @@ local function beforeFrame(context)
 end
 
 local function verify()
-  local state = game.snapshot()
-  assert(state.phase == "won" and state.ball.radius >= 1 and #state.ball.cargo >= 6)
-  assert(state.ball.exhausted == 0, "a production movement tick exhausted its contact budget")
-  assert(cameraRetracted, "the route should pass behind a wall that clips the camera")
-  love.keypressed("r")
+  assert(restarted, "the game should finish and draw after reset")
   local reset = game.snapshot()
   assert(reset.phase == "ready" and #reset.ball.cargo == 0 and reset.remaining == 120)
-  print("SALVAGE_NATIVE_OK steering, boost, acquisition, ramp, dock, camera, restart")
+  assert(sceneMeshes == 1, "pickup and reset must reuse the initial scene mesh")
+  print(
+    "SALVAGE_NATIVE_OK steering, boost, acquisition, ramp, dock, camera, restart, one scene mesh"
+  )
 end
 
 return { setup = setup, beforeFrame = beforeFrame, verify = verify }

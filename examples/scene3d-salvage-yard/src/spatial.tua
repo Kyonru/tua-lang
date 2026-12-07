@@ -34,6 +34,18 @@ local function inverseRotate(q: Rotation, p: ScenePoint): ScenePoint
   return rotate({ w = q.w, x = -q.x, y = -q.y, z = -q.z }, p)
 end
 
+local function blendRotation(from: Rotation, to: Rotation, alpha: number): Rotation
+  local dot = from.w * to.w + from.x * to.x + from.y * to.y + from.z * to.z
+  local weight = dot < 0 and -alpha or alpha
+  local previous = 1 - alpha
+  local w = from.w * previous + to.w * weight
+  local x = from.x * previous + to.x * weight
+  local y = from.y * previous + to.y * weight
+  local z = from.z * previous + to.z * weight
+  local length = math.sqrt(w * w + x * x + y * y + z * z)
+  return { w = w / length, x = x / length, y = y / length, z = z / length }
+end
+
 local function roll(q: Rotation, travel: ScenePoint, radius: number): Rotation
   local distance = math.sqrt(travel.x ^ 2 + travel.z ^ 2)
   if distance < 0.000001 then
@@ -71,6 +83,7 @@ return {
   identity = identity,
   rotate = rotate,
   inverseRotate = inverseRotate,
+  blendRotation = blendRotation,
   roll = roll,
   angles = angles,
 }
