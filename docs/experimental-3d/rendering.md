@@ -6,6 +6,14 @@ icon: lucide/layers
 
 Choose the output before drawing. A normal solid draw composites the camera viewport onto the current target. A direct draw fills a matching canvas and can supply readable depth. Use the background callback for a sky behind opaque geometry and draw the HUD after the scene.
 
+| Goal | Draw path | What to check |
+| --- | --- | --- |
+| Keep HUD text crisp over a low-resolution scene | Draw to a [scene canvas](#draw-into-a-scene-canvas), upscale it, then draw the HUD | Text should stay crisp as world resolution changes. For mouse picks, map window pixels back to canvas pixels. |
+| Put clouds behind trees and buildings | Use a [background callback](#draw-a-sky-through-gaps-in-opaque-geometry) | Clouds should show through the doorway and disappear behind its wall. |
+| Fade scenery into haze and reduce submissions | Combine [camera fog](#color-the-scene-by-distance) with a matching batch cutoff | Check the edge of a grove while turning. Fog adjusts color; the cutoff controls which batches draw. |
+| Blur or vignette the complete view | Use a [camera effect stack](cameras.md#animate-the-lens-and-stack-screen-effects) | Draw the HUD after the stack if text should stay sharp. |
+| Make a later shader respond to opaque geometry | Request [readable scene depth](#sample-the-opaque-scene-depth) | Use the same projection and viewport for the depth and color passes. |
+
 ## Color the scene by distance
 
 Set an optional RGBA fog profile on each camera. By default depth is measured along the viewing
@@ -62,6 +70,22 @@ clears depth for the new world draw, and restores the caller's graphics state.
 The viewport must start at (0, 0) and match the canvas's logical dimensions.
 Use the regular three-argument call when compositing a smaller viewport or
 positioning the scene within an atlas.
+
+With Shöve, set the camera viewport to the world canvas size. Convert a window
+click before picking. A click in a letterbox bar should miss. This helper assumes
+Shöve has been configured with the same virtual dimensions as the canvas:
+
+```tua
+local function pickInViewport(world, camera, windowX, windowY)
+  local inside, x, y = Shove.screenToViewport(windowX, windowY)
+  if not inside then return nil end
+  return world:raycast(camera:screenRay(x, y), 40)
+end
+```
+
+From `examples/shove-scene3d`, run `tua dev` to try a complete version.
+Pick the orange crate, press **Space** to change world resolution and pick it again. Its identity
+should stay the same. [Shöve viewport guide](../shove.md)
 
 ## Draw a sky through gaps in opaque geometry
 

@@ -22,7 +22,31 @@ Start with the shape of the moving object. A cursor pick needs a ray, a characte
 
 The beacon measures each update’s downward travel under gravity. It casts from its previous feet position and limits the ray to that travel distance. An upward-facing hit lands the beacon at the contact point and clears its vertical speed. A miss advances the fall. Repeating the query when grounded catches the first step off a ledge, and a deck above the feet cannot pull the beacon up from the underpass. The example assumes a point starting in free space or on a surface, and handles downward motion only. [Typed falling example](../../examples/scene3d/src/falling.tua)
 
-For an off-center horizon, call `camera:setProjectionOffset(dx, dy)`. Both values are logical pixels relative to the viewport center, positive right and down. Projection, picking and the solid renderer share the offset. Set both to zero to center the lens. Set a new offset after resize if it should track a fraction of the new viewport.
+For a doorway, choose the query by the question the game is asking. Use a ray
+for a shot down its centerline. Use a capsule sweep for a player trying to walk
+through. Aim close to the jamb: the ray can clear the edge while the capsule
+touches it. This is a useful check that the opening admits the whole player.
+Put an invisible sensor just inside the doorway if entry should trigger a sound.
+The [sensor example](#nonblocking-sensor-queries) shows how to query it separately.
+
+Try this in an empty world. The right jamb starts at X = 0.5. A player
+centered at X = 0.3 has 0.2 units of lateral clearance:
+
+```tua
+local world = Scene3D.world()
+local jamb = world:addBox({
+  center = { x = 1, y = 1, z = 3 },
+  size = { x = 1, y = 2, z = 0.4 },
+})
+local ray = { origin = { x = 0.3, y = 1, z = 0 }, direction = { x = 0, y = 0, z = 1 } }
+assert(world:raycast(ray, 6) == nil)
+local body = { feet = { x = 0.3, y = 0, z = 0 }, radius = 0.4, height = 1.8 }
+local hit = world:sweepCapsule(body, { x = 0, y = 0, z = 6 })
+assert(hit and hit.instance == jamb)
+```
+
+Move the feet to X = 0 and repeat the sweep. The 0.4-unit radius now fits
+inside the 0.5-unit clearance and the sweep returns nil.
 
 ## One-way platforms
 

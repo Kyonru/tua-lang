@@ -8,6 +8,66 @@ Scene3D lets a LÖVE game place solids in world space, draw them through a camer
 
 Begin with [Place and pick your first crate](../scene3d.md). It takes you from enabling the optional helper to checking the hit point and face normal in three camera views.
 
+## Build a scene without assets
+
+Start here to see what the world retains and how a camera picks it. With Tua and
+LÖVE 11 installed, create an empty directory containing `tua.toml` and
+`src/main.tua`. Put this in `tua.toml`:
+
+```toml
+source = "src"
+out = "build"
+target = "love11-luajit"
+
+[scene3d]
+enabled = true
+```
+
+Use this complete `src/main.tua`:
+
+```tua
+local world = Scene3D.world()
+local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(55) })
+local center = { x = 0, y = 1, z = 3 }
+local crate = world:addBox({
+  center = center,
+  size = { x = 2, y = 2, z = 2 },
+  color = { 0.85, 0.45, 0.16 },
+})
+world:addPlane({ center = { x = 0, y = 0, z = 3 }, width = 10, depth = 10 })
+camera:lookAt({ x = 4, y = 4, z = -5 }, center)
+
+function love.draw()
+  local width, height = love.graphics.getDimensions()
+  camera:setViewport(0, 0, width, height)
+  world:draw(camera, "solid")
+
+  local x, y = love.mouse.getPosition()
+  local hit = world:raycast(camera:screenRay(x, y), 30)
+  local label = "Sky"
+  if hit then
+    label = hit.instance == crate and "Crate" or "Floor"
+  end
+  love.graphics.print(label, 12, 12)
+end
+
+function love.quit()
+  world:release()
+end
+```
+
+Run `tua dev` from the directory containing the TOML file. Point at the
+center of the window to read **Crate**, then at the exposed plane for **Floor**.
+The box is two units tall. Its center at Y = 1 puts its base on the plane at Y = 0.
+The camera looks at the box center, so resizing the viewport keeps the crate
+under the center ray. Both the draw and the ray use the same two placements.
+
+When extending this scene, put persistent placements and shared assets in setup,
+advance moving objects in `love.update(dt)`, and submit per-view artwork in
+`love.draw`. For example, a sprite enemy can have one persistent character
+collider and a billboard submitted each time a camera draws. An overhead map
+then sees the same enemy without advancing its simulation a second time.
+
 ## Choose a guide
 
 | What are you building? | Guide |
@@ -17,6 +77,9 @@ Begin with [Place and pick your first crate](../scene3d.md). It takes you from e
 | A character that rides a lift, detects a trigger or lands on a platform | [Movement, collisions and sensors](movement.md) |
 | An actor that faces the camera or a field of plants that bends in the wind | [Billboards, sprite stacks and batches](sprites.md) |
 | Textured triangles or an imported actor that triggers an event during a clip | [Meshes and animated models](models.md) |
+| A landing burst, drifting dust or looping GPU embers | [Particle effects](particles.md) |
+| A lamp that lights nearby props | [Point lights and daylight materials](surfaces.md#point-lights) |
+| A level laid out in LDtk or painted with PNG maps | [Level authoring](../level-authoring.md) |
 | A fogged skyline or an effect that samples depth | [Fog, backgrounds and scene depth](rendering.md) |
 
 ## Work with two views of the same scene

@@ -6,6 +6,14 @@ icon: lucide/box
 
 Build an indexed mesh when the game supplies its own triangles. For a model with clips, keep animation playback with the actor. The clip-transition and marker examples below show where to read pose changes and trigger gameplay events.
 
+| Asset or effect | Starting point |
+| --- | --- |
+| A procedural sign or textured triangle built by game code | [Indexed mesh](#indexed-textured-triangles) |
+| A reusable crate exported from a modeling tool | [Static GLB, glTF or OBJ import](../asset-pipelines.md#static-scene3d-models) |
+| A prop that receives daylight and casts a cached shadow | [Retained model placement](surfaces.md#place-models-in-a-daylight-world) |
+| A rig with named clips and independent playback per actor | [Play an imported actor](#play-an-imported-actor) |
+| Existing FBX source art | [FBX build-host conversion and supported profile](../asset-pipelines.md#fbx-conversion-preview) |
+
 ## Indexed textured triangles
 
 Create an indexed mesh once during loading. Each vertex supplies a position relative to the artist's pivot, a normal, and texture coordinates. Indexing starts at one. The base-color texture can be a LÖVE Image or Canvas. A mesh samples the current canvas contents on each draw. Finish drawing into the canvas before submitting the mesh, and release the texture after its last use. Windmill Lane uses a canvas to cache painted terrain with a lightmap. The current pass samples the base-color texture without lighting and uses the same alpha cutout and depth buffer as sprites.
@@ -25,6 +33,38 @@ end)
 ```
 
 Both submissions use one GPU mesh. Each pose can supply positive local-axis scale and pitch, yaw and roll in radians, following the same rotation order as box placement. Author a separate collider if the mesh should block movement or shots. Call `sign:release()` after its final draw. The caller retains the texture.
+
+## Play an imported actor
+
+From the framework checkout run `cd examples/scene3d-actors`, then `tua dev`.
+The project's `tua.toml` imports `models/zombie.glb` with the
+`scene3d-model` pipeline and `animation = true`. Its output directory,
+`src/generated/zombie`, determines the module name below.
+
+Here is the playback loop for one actor, assuming the scene already has a
+`world` and a `camera` with its viewport set:
+
+```tua
+local model = require("generated.zombie.model").load()
+local actor = model:instance()
+local pose = { position = { x = 0, y = 0, z = 0 } }
+actor:play("walk")
+
+function love.update(dt)
+  actor:update(dt)
+end
+
+function love.draw()
+  world:draw(camera, "solid", function(frame)
+    actor:draw(frame, pose)
+  end)
+end
+```
+
+A second `model:instance()` can play an attack while the first keeps walking.
+Update each player once and reuse its pose across views. Release the shared
+model after the final draw of all its instances. Register a separate collider
+when the actor needs to block a doorway or receive hits.
 
 ## Transition between imported model clips
 

@@ -6,6 +6,15 @@ icon: lucide/images
 
 Use a billboard for a facing sprite, a directional sprite for different views of an actor and a stack for a prop assembled from horizontal slices. In a field of repeated plants, a retained batch lets the camera reject whole patches. The individual and batched examples below share the same world coordinates.
 
+Choose the artwork by moving the camera around the object:
+
+| Object | Useful representation | What you should see on a quarter turn |
+| --- | --- | --- |
+| A glowing pickup or painted impact | Billboard or billboard art | The same silhouette stays readable as the camera turns. |
+| An enemy with a front, side and back | Directional sprite sheet | With eight views, a quarter turn around a stationary enemy advances two cells on the horizontal row. |
+| A chunky battery with a visible top | Sprite stack | The horizontal slices give the prop depth, including when seen from above. |
+| A meadow with many copies of one plant | Billboard batch with sway | The base stays planted while the tip moves. Camera-facing cards still have a flat silhouette. |
+
 ## Draw a sprite in world space
 
 Submit the sprite each frame in the solid pass. Load its LÖVE Image once. The renderer takes its aspect ratio from the image and measures height in world units.
@@ -79,7 +88,7 @@ frame:stack(battery, { position = feet, yaw = math.rad(90) }, {
 
 Use equal-sized cells with no gutters. The first cell is the bottom slice. Cells proceed left to right, then down the next row. Unused trailing cells are allowed. Position is the center of the bottom slice, and the last slice sits at the specified height. A one-slice asset stays at its base. At zero yaw the top of the artwork points along +Z. The stack shares the box and billboard depth buffer. Add a box separately if the stack needs to participate in ray queries.
 
-For planned model imports, animation and character-controller work, see the [3D plan](../plans/3d-support.md).
+Walk around the battery to see the slice edges describe its depth. For a character whose limbs must move independently, use an [animated model](models.md#play-an-imported-actor) and a [character collider](movement.md#moving-a-queryable-character).
 
 ## Fields of static billboards
 

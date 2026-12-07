@@ -48,6 +48,7 @@ nav = [
       { "Place and Pick a Crate" = "scene3d.md" },
       { "Cameras, picking and screen effects" = "experimental-3d/cameras.md" },
       { "Placement, terrain and water" = "experimental-3d/surfaces.md" },
+      { "Particle effects" = "experimental-3d/particles.md" },
       { "Movement, collisions and sensors" = "experimental-3d/movement.md" },
       { "Billboards, sprite stacks and batches" = "experimental-3d/sprites.md" },
       { "Meshes and animated models" = "experimental-3d/models.md" },

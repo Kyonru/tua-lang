@@ -6,7 +6,7 @@ icon: lucide/package
 
 This starter uses the [experimental 3D feature](experimental-3d/index.md).
 
-## Place and pick your first crate
+## Edit the bridge starter
 
 Open `examples/scene3d-bridge` and run `tua dev` with a Scene3D-capable compiler. The starter supplies a deck, supports, three camera views and a picking HUD. For a new project, enable the helper in `tua.toml`:
 
@@ -17,12 +17,12 @@ enabled = true
 
 In typed source, use `Scene3D.world()` directly. In plain Lua, import the module with `require("tuascene3d")`. The compiler bundles it when the project enables Scene3D and compiled code references it.
 
-**Place the crate.** In the starter’s `src/scene.tua`, insert this before the final `return`. Save to reload.
+**Place the crate.** In the starter’s `src/scene.tua`, find the final standalone `world:addBox` call just above `return`. This is the existing crate. Replace that call with the following placement and save to reload. Keep one crate so that overlapping boxes cannot compete for the same pick.
 
 ```tua
 local crateHeight = 1
 local deckTop = 3
-local crate = world:addBox({
+world:addBox({
   center = { x = 0, y = deckTop + crateHeight / 2, z = 0 },
   size = { x = 1, y = crateHeight, z = 2 },
 })
@@ -42,7 +42,7 @@ if hit and hit.instance == crate then
 end
 ```
 
-The limit is 30 world units. A miss returns nil. The handle identifies the crate even if another object shares its dimensions or color. The bridge starter performs its equivalent pick in `src/main.tua`, where its camera lives.
+Here `crate` is the handle for the placement. To use this exact comparison across the starter’s two modules, assign the result of the crate’s `addBox` to `local crate`, include `crate = crate` in the table returned by `scene.tua`, and compare against `scene.crate` in `main.tua`. The limit is 30 world units. A miss returns nil. The handle identifies the crate even if another object shares its dimensions or color. The bridge starter performs its equivalent pick in `src/main.tua`, where its camera lives.
 
 ## An existing Play build reports a missing Scene3D method
 

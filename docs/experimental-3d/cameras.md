@@ -15,7 +15,30 @@ For camera controls, run `tua dev` from `examples/scene3d`. Right-drag to orbit,
 - **Orbit a point.** Keep a target, yaw, pitch and distance in your controller. For each frame, compute the eye position on a sphere around the target and call `camera:lookAt(eye, target)`. Panning moves the target. Zooming changes the orbit distance, or the vertical span in overhead view. The example keeps these controls in [typed game code](../../examples/scene3d/src/main.tua).
 - **Position a screen label.** `camera:project(point)` returns logical screen coordinates, signed forward depth and a viewport visibility flag. In perspective, points at or behind the eye omit x and y. Drawing clips edges at 0.01 world units in perspective and at the eye plane in orthographic mode.
 - **Pick a surface.** Pass `camera:screenRay(x, y)` and a maximum world distance to `world:raycast`. Perspective rays start at the eye and diverge. Orthographic rays are parallel. A hit gives the instance handle, point, distance, normal, and an inside flag. A miss returns nil. Rays starting strictly inside hit at zero distance with a zero normal. Starting on a face returns distance zero and its outward normal for inward, outward and tangent rays. At an edge or corner the first touching axis in X, Y, Z order supplies the normal. Equal-distance hits select the first box added.
-- **Draw the preview.** Call `world:draw(camera)` in `love.draw`. The default draws wireframe edges in the current color. Pass `"solid"` as the second argument for opaque depth-tested faces. Set the optional box `color` to three RGB values between zero and one. The solid pass uses its own depth buffer and composites its viewport onto the current window or canvas. Both modes restore the caller’s graphics state. Picking uses solid box geometry, including face interiors.
+- **Draw the preview.** Call `world:draw(camera)` in `love.draw`. An ordinary world defaults to wireframe edges in the current color. A daylight world defaults to the solid pass. Pass `"solid"` as the second argument for opaque depth-tested faces. Set the optional box `color` to three RGB values between zero and one. The solid pass uses its own depth buffer and composites its viewport onto the current window or canvas. Both modes restore the caller’s graphics state. Picking uses solid box geometry, including face interiors.
+
+## Switch between perspective and overhead
+
+In the asset-free scene on the [overview page](index.md#build-a-scene-without-assets),
+add this callback beside `love.draw`. Press **1** for the original perspective view
+and **2** for a top-down map. The existing draw callback sets the viewport on
+whichever camera you select. The crate handle and the picking code work in both.
+
+```tua
+local perspective = camera
+local map = Scene3D.camera({ projection = "orthographic", span = 10 })
+map:lookAt({ x = 0, y = 8, z = 3 }, center)
+
+function love.keypressed(key)
+  if key == "1" then
+    camera = perspective
+  elseif key == "2" then
+    camera = map
+  end
+end
+```
+
+For an off-center horizon, call `camera:setProjectionOffset(dx, dy)`. Both values are logical pixels relative to the viewport center, positive right and down. Projection, picking and the solid renderer share the offset. Set both to zero to center the lens. Set a new offset after resize if it should track a fraction of the new viewport.
 
 ## Animate the lens and stack screen effects
 
