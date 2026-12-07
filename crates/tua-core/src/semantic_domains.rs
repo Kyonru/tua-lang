@@ -174,6 +174,9 @@ impl BuiltinDomainRegistry {
         };
 
         match module {
+            "shove" => Some(crate::builtin_module::module_type(
+                &crate::builtin_module::SHOVE,
+            )),
             "tuaboundedqueue" => Some(crate::bounded_queue::module_type()),
             "tuadialogue" => Some(crate::dialogue::module_type()),
             vector::RUNTIME_MODULE => constructor(BuiltinDomain::Vector),

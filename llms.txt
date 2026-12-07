@@ -202,6 +202,8 @@ Never answer with TypeScript, JavaScript, Luau, Python, or Markdown.
   can name actor/runner aliases. Context-free waits compose with typed leaves;
   incompatible actor contracts fail. Empty `new()` plus later `setRoot` and
   extracted constructor functions retain dynamic context typing.
+- Use `Shove.setResolution(width, height, options)` for virtual resolution. Wrap drawing in
+  `Shove.beginDraw()` and `Shove.endDraw()`. `Shove.screenToViewport(x, y)` returns inside, x, y.
 - Built-in `Tween` animates numeric fields; `Camera.new(...)` follows and
   transforms a game view; `Rot` provides seeded randomness, maps, paths,
   visibility, noise, colors, grammars, and lighting. These names need no

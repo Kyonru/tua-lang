@@ -1,0 +1,7 @@
+-- Feature: translate a pointer from window pixels into a fixed-resolution game view.
+local function pick(x: number, y: number)
+  local shove = require("shove")
+  return shove.screenToViewport(x, y)
+end
+
+return { pick = pick }

@@ -46,3 +46,8 @@ generated project output.
   to reproduce LÖVE's stage code.
 
 Vendored files should keep their upstream license headers intact.
+
+- `runtime/shove/` contains Oval Tutu's MIT-licensed Shöve 1.0.7 and profiler.
+  The two upstream Lua files are unmodified. The separate LuaDoc contract is used
+  for type checking and editor support. Runtime files and the license ship together
+  when the game references Shove. [Upstream](https://github.com/Oval-Tutu/shove)

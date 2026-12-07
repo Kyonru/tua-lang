@@ -30,6 +30,7 @@ local Input = require("input")
 local Generics = require("generics")
 local BehaviorTree = require("behavior_tree")
 local Camera = require("camera")
+local VirtualViewport = require("virtual_viewport")
 local BoxPicking = require("box_picking")
 local Tweening = require("tweening")
 local Audio = require("audio")
@@ -79,6 +80,7 @@ return {
   generics = Generics,
   behavior_tree = BehaviorTree,
   camera = Camera,
+  virtualViewport = VirtualViewport,
   boxPicking = BoxPicking,
   tweening = Tweening,
   audio = Audio,

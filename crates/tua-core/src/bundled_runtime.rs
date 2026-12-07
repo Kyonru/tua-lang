@@ -16,6 +16,27 @@ pub struct BundledRuntime {
 
 pub const RUNTIMES: &[BundledRuntime] = &[
     BundledRuntime {
+        module: "shove",
+        file_name: "shove.lua",
+        source: || include_str!("../../../vendor/runtime/shove/shove.lua"),
+        dependencies: &["shove-profiler", "shove.LICENSE"],
+        explicit_import: true,
+    },
+    BundledRuntime {
+        module: "shove-profiler",
+        file_name: "shove-profiler.lua",
+        source: || include_str!("../../../vendor/runtime/shove/shove-profiler.lua"),
+        dependencies: &["shove.LICENSE"],
+        explicit_import: true,
+    },
+    BundledRuntime {
+        module: "shove.LICENSE",
+        file_name: "shove.LICENSE",
+        source: || include_str!("../../../vendor/runtime/shove/LICENSE"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
         module: "tuadialogue.history",
         file_name: "tuadialogue/history.lua",
         source: || include_str!("../../../vendor/runtime/tuadialogue/history.lua"),

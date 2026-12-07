@@ -42,6 +42,7 @@ nav = [
     { "Input" = "input.md" },
     { "Tweening" = "tweening.md" },
     { "Camera" = "camera.md" },
+    { "Virtual resolution and layers" = "shove.md" },
     { "Experimental 3D" = [
       { "Overview" = "experimental-3d/index.md" },
       { "Place and Pick a Crate" = "scene3d.md" },

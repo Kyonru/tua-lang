@@ -8,6 +8,7 @@
   "input.md": ["src/input.tua"],
   "tweening.md": ["src/tweening.tua"],
   "scene3d.md": ["src/box_picking.tua"],
+  "shove.md": ["src/virtual_viewport.tua"],
   "camera.md": ["src/camera.tua"],
   "roguelike.md": ["src/roguelike.tua"],
   "behavior-trees.md": ["src/behavior_tree.tua"],

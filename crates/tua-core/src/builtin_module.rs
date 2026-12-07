@@ -32,7 +32,7 @@ impl BuiltinModule {
     pub(crate) fn is_lazy(&self) -> bool {
         matches!(
             self.name,
-            "Log" | "AudioDesign" | "Dialogue" | "BoundedQueue" | "PGM"
+            "Log" | "AudioDesign" | "Dialogue" | "BoundedQueue" | "PGM" | "Shove"
         )
     }
 }
@@ -61,6 +61,14 @@ pub(crate) const CAMERA: BuiltinModule = BuiltinModule {
     summary: "built-in 2D camera module",
     documentation: "Create a 2D camera with `Camera.new({...})`: follow styles, \
         smoothing, bounds, zoom, shake, viewports, and screen/world conversion.",
+};
+
+pub(crate) const SHOVE: BuiltinModule = BuiltinModule {
+    name: "Shove",
+    runtime: "shove",
+    source: include_str!("../../../vendor/runtime/shove/contract.lua"),
+    summary: "fixed-resolution rendering and layer composition",
+    documentation: "Set a virtual resolution with Shove.setResolution, then wrap drawing in Shove.beginDraw() and Shove.endDraw(). Use Shove.screenToViewport for picking.",
 };
 
 pub(crate) const PGM: BuiltinModule = BuiltinModule {
@@ -152,6 +160,7 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
     AUDIO_DESIGN,
     DIALOGUE,
     BOUNDED_QUEUE,
+    SHOVE,
     PGM,
 ];
 
@@ -179,10 +188,12 @@ pub(crate) fn module_type(module: &BuiltinModule) -> Type {
     }
     static LOG_TYPE: OnceLock<Type> = OnceLock::new();
     static AUDIO_TYPE: OnceLock<Type> = OnceLock::new();
+    static SHOVE_TYPE: OnceLock<Type> = OnceLock::new();
     static PGM_TYPE: OnceLock<Type> = OnceLock::new();
     let lazy = match module.name {
         "Log" => Some((&LOG_TYPE, &LOG)),
         "AudioDesign" => Some((&AUDIO_TYPE, &AUDIO_DESIGN)),
+        "Shove" => Some((&SHOVE_TYPE, &SHOVE)),
         "PGM" => Some((&PGM_TYPE, &PGM)),
         _ => None,
     };
@@ -934,5 +945,22 @@ mod rng_collection_tests {
                 "{errors:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod shove_tests {
+    use super::*;
+
+    #[test]
+    fn shove_viewport_contract_is_typed() {
+        let Type::Table(module) = module_type(&SHOVE) else {
+            panic!("Shove must expose a typed module");
+        };
+        let field = module.field("getViewportWidth").expect("width query");
+        assert!(
+            matches!(&field.ty, Type::Function(f) if *f.return_type == Type::number()),
+            "{field:?}"
+        );
     }
 }

@@ -7439,6 +7439,35 @@ fn bounded_queue_runtime_preserves_reentrant_drain_boundaries() {
 }
 
 #[test]
+fn shove_is_packaged_on_reference_and_removed_after_last_use() {
+    let temp = TempDir::new("shove-opt-in");
+    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::create_dir_all(temp.path().join("src")).unwrap();
+    let main = temp.path().join("src/main.tua");
+    for (source, expected) in [
+        ("return Shove.getViewportWidth()\n", true),
+        ("local Shove = { width = 12 }\nreturn Shove.width\n", false),
+        ("return require('shove')\n", true),
+        ("return 1\n", false),
+    ] {
+        fs::write(&main, source).unwrap();
+        let build = tua()
+            .arg("build")
+            .current_dir(temp.path())
+            .output()
+            .unwrap();
+        assert!(build.status.success(), "{build:?}");
+        for file in ["shove.lua", "shove-profiler.lua", "shove.LICENSE"] {
+            assert_eq!(
+                temp.path().join("build").join(file).is_file(),
+                expected,
+                "{source}: {file}"
+            );
+        }
+    }
+}
+
+#[test]
 fn bounded_queue_is_opt_in_and_preserves_project_replacements() {
     let temp = TempDir::new("queue-opt-in");
     fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();

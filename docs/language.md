@@ -313,6 +313,7 @@ language reference:
 - [Input](input.md)
 - [Tweening](tweening.md)
 - [Camera](camera.md)
+- [Shöve virtual resolution and render layers](shove.md)
 - [Experimental 3D boxes](scene3d.md)
 - [Procedural Game Helpers](roguelike.md)
 - [Behavior Trees](behavior-trees.md)
