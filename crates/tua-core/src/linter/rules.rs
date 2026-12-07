@@ -1575,14 +1575,13 @@ fn validate_lua_pattern(pattern: &str) -> Result<usize, String> {
                             }
                             index += 2;
                         }
-                        b'f' => {
-                            if bytes.get(index + 1) != Some(&b'[') {
-                                return Err(
-                                    "frontier pattern `%f` must be followed by a character class"
-                                        .to_owned(),
-                                );
-                            }
+                        b'f' if bytes.get(index + 1) != Some(&b'[') => {
+                            return Err(
+                                "frontier pattern `%f` must be followed by a character class"
+                                    .to_owned(),
+                            );
                         }
+                        b'f' => {}
                         class if !CLASSES.contains(&class.to_ascii_lowercase()) => {
                             return Err(format!(
                                 "unknown character class `%{}`",

@@ -13,6 +13,8 @@ fn behavior_tree_ecs_pool_example_runs_after_build() {
         .expect("copy feature project config");
     copy_dir_all(&example.join("src"), &temp.path().join("src"))
         .expect("copy feature sources without stale build output");
+    copy_dir_all(&example.join("maps"), &temp.path().join("maps"))
+        .expect("copy feature level inputs");
 
     let build = tua()
         .arg("build")
