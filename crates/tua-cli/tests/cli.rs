@@ -569,9 +569,31 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
             String::from_utf8_lossy(&result.stderr)
         );
     }
+    let particles = temp.path().join("build/tuascene3d_particles.lua");
+    assert!(!particles.exists());
+    fs::write(
+        &main,
+        "local w = Scene3D.world({lighting='daylight'})\nlocal emit = w.emit\n",
+    )
+    .unwrap();
+    assert!(build().status.success());
+    assert!(particles.is_file());
+    if let Some(lua) = working_lua_runtime() {
+        let result = Command::new(lua)
+            .args(["-e", include_str!("fixtures/scene3d_particles.lua")])
+            .current_dir(temp.path().join("build"))
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
     fs::write(&main, "local make = Scene3D.foliageMaterial\n").unwrap();
     assert!(build().status.success());
     assert!(foliage_file.is_file());
+    assert!(!particles.exists());
     assert!(!daylight_file.exists());
     assert!(!water_file.exists());
     fs::write(&main, "local pond = Scene3D.waterSurface({ center = {x=0, y=0, z=0}, size = {x=4, z=4} })\nlocal wake = pond:wakeEmitter()\nwake:move(0, -0.1, 0, 0.05)\npond:update(0.05)\n").unwrap();

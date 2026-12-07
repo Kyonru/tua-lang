@@ -147,6 +147,7 @@
 ---@field draw fun(self: ScenePaintArt) draw through the current LÖVE transform and shader
 
 ---@class ScenePaintStyle
+---@field rotation? number Billboard rotation in radians
 ---@field facing? "camera"|"upright"|"ground"
 ---@field scale? number positive uniform scale
 ---@field opacity? number from zero to one
@@ -411,7 +412,43 @@
 ---@class SceneModelAsset
 ---@field parts SceneModelPart[]
 
+---@alias SceneParticleValue number|{min:number,max:number}
+
+---@class SceneParticleLayer
+---@field rotation? SceneParticleValue Billboard angle in radians
+---@field shape? "ring"|"disk"|"cone"
+---@field angle? number Cone half-angle in radians
+---@field length? number Maximum spawn distance along a cone ray
+---@field velocityLimit? {speed:number,decay:number,sizeDrag?:number}
+---@field collisionPlane? {normal:ScenePoint,point?:ScenePoint,bounce?:number}
+---@field sizeOverLife? number[][] Normalized age and size multiplier keys
+---@field opacityOverLife? number[][] Billboard age and opacity keys
+---@field art? ScenePaintArt Camera-facing artwork, alternative to asset
+---@field asset? SceneModelAsset|SceneStaticModel
+---@field count number
+---@field lifetime SceneParticleValue Seconds
+---@field size SceneParticleValue Starting uniform mesh scale
+---@field radius? SceneParticleValue Initial spread radius in the contact plane
+---@field peakSize? number Optional scale at one quarter of the lifetime
+---@field endSize? number Defaults to zero
+---@field speed? SceneParticleValue Launch speed along the cone ray or radially along the contact surface
+---@field acceleration? ScenePoint Constant world-space acceleration in units per second squared
+---@field drag? number Exponential velocity damping per second, default zero
+---@field lift? SceneParticleValue Speed along the contact normal
+---@field offset? SceneParticleValue Initial offset along the contact normal
+
+---@class SceneEmitterOptions
+---@field position ScenePoint
+---@field rate number Emissions per second
+---@field normal? ScenePoint Defaults to +Y
+---@field extent? ScenePoint Axis-aligned spawn box half extents
+
+---@class SceneParticleEmitter
+---@field stop fun(self: SceneParticleEmitter)
+---@field setPosition fun(self: SceneParticleEmitter, position: ScenePoint)
+
 ---@class SceneWorldOptions
+---@field particleLimit? number Maximum simultaneous mesh particles. Defaults to 256.
 ---@field lighting? "daylight"
 ---@field shadowResolution? number Directional shadow map width and height in pixels. Defaults to 1024.
 ---@field msaa? number Samples requested for the internal solid scene canvas. Defaults to 0.
@@ -432,6 +469,9 @@
 ---@field setPosition fun(self: SceneModelInstance, position: ScenePoint)
 
 ---@class SceneWorld
+---@field emit fun(self: SceneWorld, effect: SceneParticleLayer[], position: ScenePoint, normal: ScenePoint): number
+---@field startEmitter fun(self: SceneWorld, effect: SceneParticleLayer[], options: SceneEmitterOptions): SceneParticleEmitter
+---@field updateParticles fun(self: SceneWorld, dt: number)
 ---@field sun SceneDirectionalLight
 ---@field setPointLights fun(self: SceneWorld, lights: ScenePointLight[]) Replace up to four local lights for retained mesh models.
 ---@field addModel fun(self: SceneWorld, asset: SceneModelAsset|SceneStaticModel, pose: SceneMeshPose, overrides?: SceneDaylightMaterial[]): SceneModelInstance
@@ -1092,6 +1132,7 @@ function World:release()
   for _, item in ipairs(self.solids) do
     item.handle.world, item.handle.index, item.handle.spec = nil, nil, nil
   end
+  self.liveParticles, self.emitters = nil, nil
   if self.sun then self.sun:release() end
   if self.billboardBuffer then
     self.billboardBuffer.mesh:release()
@@ -2200,13 +2241,19 @@ function Frame:billboardAt(position, style, art)
   if not depth then
     return
   end
+  local sign = facing == "ground" and 1 or -1
+  local angle = style.rotation or 0
+  local c, s = scale, 0
+  if angle ~= 0 then
+    c, s = scale * math.cos(angle), scale * math.sin(angle)
+  end
   local items = self.paint
   items[#items + 1] = {
     art = art,
     transient = transient,
     position = point(p.x, p.y, p.z),
-    right = point(right.x * scale, right.y * scale, right.z * scale),
-    down = offset(point(0, 0, 0), down, facing == "ground" and scale or -scale),
+    right = point(right.x*c + down.x*s*sign, right.y*c + down.y*s*sign, right.z*c + down.z*s*sign),
+    down = point(down.x*c*sign - right.x*s, down.y*c*sign - right.y*s, down.z*c*sign - right.z*s),
     opacity = opacity,
     depth = depth,
     radius = radius,
@@ -3196,6 +3243,7 @@ local function drawSolid(world, camera, submit, destination, depthTarget)
     local frame = setmetatable({ camera = camera, items = items, paint = paint }, Frame)
     if world.sun then world.sun:foliage(frame, love.timer.getTime()) end
     local ok, message = true, nil
+    if world.liveParticles then require("tuascene3d_particles").draw(world, frame) end
     if submit then ok, message = pcall(submit, frame) end
     background, foliage, ramp = frame.sky, frame.foliageExtension, frame.usesRamp
     frame.items, frame.camera, frame.paint, frame.sky = nil, nil, nil, nil
@@ -3744,6 +3792,24 @@ local function colliders()
   return setmetatable({ bodies = {}, cells = {}, count = 0, maxRadius = 0 }, Colliders)
 end
 
+function World:emit(effect, position, normal)
+  assert(self.solids and self.sun and not self.drawing, "emit requires an available daylight world")
+  return require("tuascene3d_particles").emit(self, effect, position, normal)
+end
+
+function World:startEmitter(effect, options)
+  assert(self.solids and self.sun and not self.drawing, "startEmitter requires an available daylight world")
+  return require("tuascene3d_particles").start(self, effect, options)
+end
+
+function World:updateParticles(dt)
+  assert(self.solids and not self.drawing, "world is unavailable")
+  assert(finite(dt) and dt >= 0, "particle dt must be finite and nonnegative")
+  if self.liveParticles and (#self.liveParticles > 0 or (self.emitters and #self.emitters > 0)) then
+    require("tuascene3d_particles").update(self, dt)
+  end
+end
+
 function World:setPointLights(lights)
   assert(self.sun, "point lights require a daylight world")
   self.sun:setPointLights(lights)
@@ -3759,6 +3825,9 @@ end
 ---@return SceneWorld
 local function world(options)
   local result = setmetatable({ solids = {}, visible = {} }, World)
+  result.particleLimit = options and options.particleLimit or 256
+  assert(finite(result.particleLimit) and result.particleLimit >= 0
+    and result.particleLimit == math.floor(result.particleLimit), "expected a nonnegative integer particleLimit")
   result.msaa = options and options.msaa or 0
   assert(result.msaa == 0 or result.msaa == 2 or result.msaa == 4 or result.msaa == 8,
     "expected Scene3D msaa of 0, 2, 4, or 8")

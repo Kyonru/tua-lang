@@ -329,6 +329,13 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: false,
     },
     BundledRuntime {
+        module: "tuascene3d_particles",
+        file_name: "tuascene3d_particles.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_particles.lua"),
+        dependencies: &["tuascene3d_daylight"],
+        explicit_import: false,
+    },
+    BundledRuntime {
         module: "tuascene3d_water",
         file_name: "tuascene3d_water.lua",
         source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_water.lua"),
@@ -450,9 +457,16 @@ pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
         .collect::<BTreeSet<_>>();
     // A factory may be referenced through a local alias of Scene3D. Inspect its
     // literal member name; the build combines requirements across source files.
-    if ["waterSurface", "foliageMaterial", "daylight", "addModel"]
-        .iter()
-        .any(|name| source.contains(name))
+    if [
+        "waterSurface",
+        "foliageMaterial",
+        "daylight",
+        "addModel",
+        "emit",
+        "startEmitter",
+    ]
+    .iter()
+    .any(|name| source.contains(name))
     {
         use full_moon::tokenizer::{Lexer, LexerResult};
         let tokens = Lexer::new(source, full_moon::LuaVersion::luau().with_luajit()).collect();
@@ -476,15 +490,22 @@ pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
                         literal.as_str()
                     }
                     TokenType::Identifier { identifier }
-                        if pair[0].to_string() == ":" && identifier.as_str() == "addModel" =>
+                        if pair[0].to_string() == ":"
+                            && matches!(
+                                identifier.as_str(),
+                                "addModel" | "emit" | "startEmitter"
+                            ) =>
                     {
-                        "addModel"
+                        identifier.as_str()
                     }
                     _ => continue,
                 };
                 match name {
                     "addModel" => {
                         required.insert("tuascene3d_daylight");
+                    }
+                    "emit" | "startEmitter" => {
+                        required.insert("tuascene3d_particles");
                     }
                     "waterSurface" => {
                         required.insert("tuascene3d_water");
