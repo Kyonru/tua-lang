@@ -6,8 +6,8 @@ icon: lucide/footprints
 
 Build a courtyard from procedural geometry, then walk up its ramp, jump from
 its platform and switch between first and third person. An enemy crosses the
-yard through an open gate and takes the long way when you close it. Then bring in a textured crate and
-an animated enemy from Kenney's Prototype Kit.
+yard through an open gate and takes the long way when you close it. Then import
+a textured cargo box and an animated enemy from Kenney's Prototype Kit.
 
 ## Chapters
 
@@ -21,14 +21,24 @@ an animated enemy from Kenney's Prototype Kit.
 | [6. Animate an imported enemy](animate-an-imported-enemy.md) | Blend between idle and walk clips using the routed enemy's movement. |
 
 Work through the chapters in order. The first four need no art downloads.
-For chapters 5 and 6, use the prepared models in the example or reproduce them
-from Kenney's ZIP with Python 3.9 or later.
+For chapters 5 and 6, use the models in the example or extract them from
+Kenney's ZIP. The model importer needs Python 3.9 or later.
 
 ## Set up the project
 
-Install the [Tua CLI](../../installation.md) and LÖVE 11. Use a Tua build with
-experimental Scene3D support. From an empty directory, run `mkdir src` and
-create this file beside it.
+Install LÖVE 11 and [build the Tua CLI from source](../../installation.md#build-the-cli-from-source).
+Use the repository checkout that contains these tutorial pages and
+`examples/tutorials/courtyard-3d`. From its root, build the compiler and put it on
+your shell's path. These commands are for a POSIX shell.
+
+```sh
+cargo build --release --locked -p tua-cli
+export PATH="$PWD/target/release:$PATH"
+```
+
+Scene3D is experimental. The version number alone does not identify a build with
+this feature. Use `tua --version --json` to check the build revision. In a separate,
+empty project directory, run `mkdir src` and create this file beside it.
 
 ```toml title="tua.toml"
 source = "src"
@@ -38,6 +48,22 @@ target = "love11-luajit"
 [scene3d]
 enabled = true
 ```
+
+Before starting Chapter 1, save this probe as `src/main.tua`.
+
+```tua
+local world = Scene3D.world()
+world:release()
+```
+
+```sh
+tua build
+ls build/tuascene3d.lua
+```
+
+If the file is missing, check which `tua` executable your shell found and
+confirm the opt-in above.
+Chapter 1 replaces the probe with the courtyard.
 
 After each chapter, run these commands from the directory containing `tua.toml`.
 Quit the game before starting the next chapter.
@@ -49,5 +75,5 @@ tua dev
 ```
 
 The [complete courtyard example](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/courtyard-3d)
-contains the completed game and its prepared Kenney models. The [Scene3D API reference](../../experimental-3d/reference.md)
+contains the completed game and its Kenney models. The [Scene3D API reference](../../experimental-3d/reference.md)
 and [options and results](../../experimental-3d/records.md) cover signatures and fields.

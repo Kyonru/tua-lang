@@ -77,7 +77,7 @@ gate moves its collider with the visible box. A decorative box can opt out with
 `collision = false`. The painted actors in later stages are draw submissions.
 Only their registered capsules participate in queries.
 
-Create `src/main.tua` with a fixed camera.
+Replace the setup probe in `src/main.tua` with a fixed camera.
 
 ```tua title="src/main.tua"
 local yard = require("yard").create()

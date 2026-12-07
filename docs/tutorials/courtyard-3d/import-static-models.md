@@ -1,37 +1,34 @@
 # 5. Import a static Kenney model
 
-Continue from [chapter 4](route-the-enemy.md). Add a colored crate beside the
+Continue from [chapter 4](route-the-enemy.md). Add a textured cargo box beside the
 ramp. You'll import the art, fit it to a box, and use that box for collision
 and camera clearance.
 
-## 1. Prepare the crate and its texture
+## 1. Extract the model and its texture
 
 Download Kenney's CC0 [Prototype Kit](https://kenney.nl/assets/prototype-kit)
 from Kenney's [OpenGameArt upload](https://opengameart.org/content/prototype-kit).
-Keep the ZIP for the next chapter. This crate uses two files inside the ZIP.
+Keep the ZIP for the next chapter. The cargo box uses two files inside the ZIP.
 
 ```text
 Models/GLB format/crate-color.glb
 Models/GLB format/Textures/colormap.png
 ```
 
-Save [`prepare_kenney.py`](https://github.com/Kyonru/tua-lang/blob/main/examples/tutorials/courtyard-3d/tools/prepare_kenney.py) as
-`tools/prepare_kenney.py` in your courtyard project. From the project root,
-run the command below with the path to your downloaded ZIP. Python 3.9 or later
-is needed for the import workflow.
+Extract the GLB to `models/crate-color.glb` and the PNG to
+`models/Textures/colormap.png`. From the project root, you can use `unzip`
+with the path to your downloaded ZIP.
 
 ```sh
-python3 tools/prepare_kenney.py /path/to/kenney_prototype-kit.zip crate-color
+mkdir -p models/Textures
+unzip -p /path/to/kenney_prototype-kit.zip 'Models/GLB format/crate-color.glb' > models/crate-color.glb
+unzip -p /path/to/kenney_prototype-kit.zip 'Models/GLB format/Textures/colormap.png' > models/Textures/colormap.png
 ```
 
-The script writes `models/crate-color.glb`, `models/Textures/colormap.png`
-and `models/License.txt`. The model points to its texture relative to the GLB,
-so keep the `Textures` directory and its capitalization. The script removes
-the identity `KHR_texture_transform` declaration on the base-color texture.
-This version of the importer expects plain `TEXCOORD_0` UVs, and that
-declaration already leaves them unchanged. The mesh data and texture pixels
-are preserved. You can also copy these prepared files directly from the
-[complete example](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/courtyard-3d/models).
+The GLB looks for its texture under `Textures/`, so keep that spelling and
+capitalization. You can also copy the files directly from
+`examples/tutorials/courtyard-3d/models` in your checkout. The Tua importer
+needs Python 3.9 or later.
 
 ## 2. Register the static pipeline
 
@@ -53,11 +50,11 @@ gives `require("generated.crate.model")`. Edit the model inputs and
 `tua.toml` when changing the import. Tua regenerates the contents of
 `src/generated/`.
 
-## 3. Give the visible crate a collider
+## 3. Give the cargo box a collider
 
 Create `src/props.tua`. A box with `visible = false` still blocks queries and
 movement. `fitBox` fits the imported model's bounds to that same box, including
-the model's pivot. This crate is square on each axis, so the uniform box
+the model's pivot. This model is a cube, so the uniform box
 preserves its proportions.
 
 ```tua title="src/props.tua"

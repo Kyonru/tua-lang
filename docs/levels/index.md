@@ -8,3 +8,6 @@ Use Tua’s level pipeline to turn painted PNG layers, PGM height samples and LD
 
 - [Paint and import a level](../level-authoring.md) walks through building the harbor, editing its sources and sampling the baked route.
 - [Troubleshoot a level edit](../level-troubleshooting.md) identifies the file to fix for palette, layer and route errors and explains the build cache messages.
+
+For a smaller starting point, the [feature tour's height-map example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/level_authoring.tua)
+imports a single cell and samples a corner in world coordinates.

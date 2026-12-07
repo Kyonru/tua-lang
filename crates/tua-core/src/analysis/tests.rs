@@ -8669,6 +8669,28 @@ fn scene_world_completes_a_partially_typed_method_on_cold_open() {
 }
 
 #[test]
+fn scene_character_annotations_check_and_keep_method_completion() {
+    let fixture = Fixture::parse(
+        r#"local world = Scene3D.world()
+local feet: ScenePoint = { x = 0, y = 0, z = 0 }
+local body: SceneCharacter = world:addCharacter({ feet = feet, radius = 0.3, height = 1.7 })
+local height: number = body:<|cursor|>move(feet).feet.y
+print(height)
+"#,
+    );
+    let path = PathBuf::from("src/main.tua");
+    let mut host = AnalysisHost::new();
+    host.open_document(&path, fixture.source("src/main.tua"));
+    let snapshot = host.snapshot();
+    let diagnostics = snapshot.diagnostics(&path);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let items = snapshot.completion(&path, fixture.position("cursor"));
+    let labels = completion_labels(&items);
+    assert!(labels.iter().any(|label| label == "move"), "{labels:?}");
+    assert!(labels.iter().any(|label| label == "shape"), "{labels:?}");
+}
+
+#[test]
 fn snapshot_completion_uses_recovered_semantics_after_incomplete_colon() {
     let valid = r#"type Account = {
   balance: number,

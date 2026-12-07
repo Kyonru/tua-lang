@@ -188,9 +188,10 @@ end
 ```
 
 Run `tua check`, `tua build` and `tua dev`. Move with **WASD** and the **mouse**,
-jump with **Space**, switch views with **Tab**, and quit with **Esc**. For a clear
-view of the red enemy, turn left from spawn and look down the gate lane. After
-each change, press **R** to restart the enemy from the same feet position.
+jump with **Space**, switch views with **Tab**, and quit with **Esc**. From
+spawn, press **Tab** for first person and turn around with the mouse. The red
+enemy starts behind you. Face its start position and press **R** to watch it
+set off. After each gate or barricade change, press **R** to repeat the run.
 
 | Try it | What to look for |
 | --- | --- |

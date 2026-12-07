@@ -7,16 +7,16 @@ movement that collision resolution actually allowed.
 
 ## 1. Import the animated figurine
 
-From the courtyard project root, run the same preparation script with a
-different model name.
+Extract `Models/GLB format/figurine.glb` from the same Kenney ZIP into
+`models/figurine.glb`. From the courtyard project root, you can use `unzip`
+with the path to your downloaded ZIP.
 
 ```sh
-python3 tools/prepare_kenney.py /path/to/kenney_prototype-kit.zip figurine
+unzip -p /path/to/kenney_prototype-kit.zip 'Models/GLB format/figurine.glb' > models/figurine.glb
 ```
 
-This extracts `Models/GLB format/figurine.glb` from the archive, removes the
-same no-op UV declaration, and reuses the shared
-`models/Textures/colormap.png`. Keep both prepared GLBs in `models/`.
+The figurine reuses the shared `models/Textures/colormap.png` from Chapter 5.
+Keep both GLBs in `models/`.
 
 Append this second pipeline to `tua.toml`. `animation = true` tells Tua to
 preserve the hierarchy and named animation clips. This asset animates rigid
@@ -35,9 +35,9 @@ options = { source = "models/figurine.glb", animation = true }
 ## 2. Create a player for the imported clips
 
 Create `src/figurine.tua`. Load the shared model once and give the enemy one
-`model:instance()` with its own playback clock. `clipNames()` prints the exact
-imported names at startup, including `idle` and `walk`. Use those names as
-written in the source GLB.
+`model:instance()` with its own playback clock. `clipNames()` returns the
+imported names, including `idle` and `walk`. The next line in the example
+prints that list at startup. Use the names as written in the source GLB.
 
 ```tua title="src/figurine.tua"
 type Point = { x: number, y: number, z: number }
@@ -117,9 +117,10 @@ crate.
 
 ## 4. Watch it walk, detour and idle
 
-Run `tua check`, `tua build`, and `tua dev`. Turn left from spawn toward the gate
-lane with the **mouse**. Use **WASD** to move for a better view and **Tab** to
-switch cameras.
+Run `tua check`, `tua build`, and `tua dev`. From spawn, press **Tab** for
+first person and turn around with the **mouse**. The figurine starts behind
+you. Face its start position, then use **R** to restart its route. Use **WASD**
+to move for a better view of the gate.
 
 | Try it | What to look for |
 | --- | --- |

@@ -22,6 +22,10 @@ guides cannot silently omit an example.
 
 ## Files
 
+- `src/level_authoring.tua` samples a world-space corner from a generated level.
+  The level importer reads the small PGM height map and manifest under `maps/`.
+  See the [Level Authoring guide](../../docs/levels/index.md).
+
 - `src/dialogue.tua` constructs a typed, renderer-independent dialogue player and
   demonstrates bounded history, accepted replies, owned snapshots and redaction.
   The separate `examples/dialogue` project demonstrates authored `.tdialogue`

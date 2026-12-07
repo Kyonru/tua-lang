@@ -166,6 +166,20 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
 
 pub(crate) const TWEEN_INSTANCE_TYPE: &str = "tween.Tween";
 
+struct ModuleContract {
+    value: Type,
+    aliases: Vec<(String, Type)>,
+}
+
+impl Default for ModuleContract {
+    fn default() -> Self {
+        Self {
+            value: Type::Any,
+            aliases: Vec::new(),
+        }
+    }
+}
+
 pub(crate) fn module(name: &str) -> Option<&'static BuiltinModule> {
     MODULES.iter().find(|module| module.name == name)
 }
@@ -205,7 +219,7 @@ pub(crate) fn module_type(module: &BuiltinModule) -> Type {
                     .stack_size(16 * 1024 * 1024)
                     .spawn(move || {
                         INFERRING.with(|inferring| inferring.set(true));
-                        infer_module_type(builtin)
+                        infer_module_contract(builtin).value
                     })
                     .ok()
                     .and_then(|thread| thread.join().ok())
@@ -213,8 +227,16 @@ pub(crate) fn module_type(module: &BuiltinModule) -> Type {
             })
             .clone();
     }
-    static TYPES: OnceLock<Vec<Type>> = OnceLock::new();
-    let types = TYPES.get_or_init(|| {
+    let index = EAGER_MODULES
+        .iter()
+        .position(|candidate| candidate.name == module.name)
+        .expect("module comes from MODULES");
+    eager_module_contracts()[index].value.clone()
+}
+
+fn eager_module_contracts() -> &'static [ModuleContract] {
+    static CONTRACTS: OnceLock<Vec<ModuleContract>> = OnceLock::new();
+    CONTRACTS.get_or_init(|| {
         // Inference recurses deeply over a whole module. Run it once on a
         // thread with a known stack, whichever thread asks first.
         std::thread::Builder::new()
@@ -224,33 +246,46 @@ pub(crate) fn module_type(module: &BuiltinModule) -> Type {
                 // The runtimes' own environments must not include the modules
                 // being inferred, or inference would wait on itself.
                 INFERRING.with(|inferring| inferring.set(true));
-                EAGER_MODULES.iter().map(infer_module_type).collect()
+                EAGER_MODULES.iter().map(infer_module_contract).collect()
             })
             .and_then(|thread| {
                 thread
                     .join()
                     .map_err(|_| std::io::Error::other("built-in module inference panicked"))
             })
-            .unwrap_or_else(|_| vec![Type::Any; EAGER_MODULES.len()])
-    });
-    let index = EAGER_MODULES
-        .iter()
-        .position(|candidate| candidate.name == module.name)
-        .expect("module comes from MODULES");
-    types[index].clone()
+            .unwrap_or_else(|_| {
+                EAGER_MODULES
+                    .iter()
+                    .map(|_| ModuleContract::default())
+                    .collect()
+            })
+    })
 }
 
-fn infer_module_type(module: &BuiltinModule) -> Type {
+fn infer_module_contract(module: &BuiltinModule) -> ModuleContract {
     let path = Path::new(module.runtime).with_extension("lua");
     let Ok(parsed) = crate::parse_lua_source(&path, module.source.to_owned()) else {
-        return Type::Any;
+        return ModuleContract::default();
     };
     let Ok(environment) = build_type_environment(&parsed) else {
-        return Type::Any;
+        return ModuleContract::default();
     };
-    crate::module_index::infer_module_exports_with_optional_environment(&parsed, Some(&environment))
-        .map(|exports| inline_aliases(&exports.value_type, &environment, &mut Vec::new()))
-        .unwrap_or(Type::Any)
+    let value = crate::module_index::infer_module_exports_with_optional_environment(
+        &parsed,
+        Some(&environment),
+    )
+    .map(|exports| inline_aliases(&exports.value_type, &environment, &mut Vec::new()))
+    .unwrap_or(Type::Any);
+    let mut aliases = Vec::new();
+    if module.name == SCENE3D.name {
+        for name in ["SceneCharacter", "ScenePoint"] {
+            if environment.alias(name).is_some() {
+                let ty = inline_aliases(&Type::alias(name), &environment, &mut Vec::new());
+                aliases.push((name.to_owned(), ty));
+            }
+        }
+    }
+    ModuleContract { value, aliases }
 }
 
 /// Replace aliases defined by the runtime with their structure. A class that
@@ -401,7 +436,13 @@ pub(crate) fn builtin_type_aliases() -> Vec<(String, Type)> {
             other => other,
         }
     });
-    vec![(TWEEN_INSTANCE_TYPE.to_owned(), instance.clone())]
+    let mut aliases = vec![(TWEEN_INSTANCE_TYPE.to_owned(), instance.clone())];
+    aliases.extend(
+        eager_module_contracts()
+            .iter()
+            .flat_map(|contract| contract.aliases.iter().cloned()),
+    );
+    aliases
 }
 
 /// Locals that make the built-in modules visible in `parsed`. A module whose

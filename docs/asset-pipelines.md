@@ -95,7 +95,7 @@ Both paths expose `width`, `height`, `maxValue` and `map:get(column, row)`. Coor
 
 ## Static Scene3D models
 
-Select the `scene3d-model` importer for embedded GLB, external-resource glTF 2.0, or OBJ with a diffuse MTL texture. The build host needs Python 3.9 or newer. Players need the packaged game and LÖVE. The CLI embeds the importer and includes its source in the cache key.
+Select the `scene3d-model` importer for GLB or glTF 2.0 with embedded or external textures, or OBJ with a diffuse MTL texture. The build host needs Python 3.9 or newer. Players need the packaged game and LÖVE. The CLI embeds the importer and includes its source in the cache key.
 
 ```toml
 [[asset_pipelines]]
@@ -119,7 +119,7 @@ end)
 crate:release()
 ```
 
-The importer bakes the selected scene's node transforms into local vertices, preserving the scene origin as its pivot. The preview supports unlit base-color PNG/JPEG textures, UV set zero, float positions, normals and UVs, and opaque or fixed 0.5 alpha-cutout materials. Author separate colliders for walkable props. The standalone `examples/scene3d-model` project places two copies of one feet-pivot crate. [Scene3D drawing](scene3d.md)
+The importer bakes the selected scene's node transforms into local vertices, preserving the scene origin as its pivot. The preview supports unlit base-color PNG/JPEG textures, UV set zero, float positions, normals and UVs, and opaque or fixed 0.5 alpha-cutout materials. Optional identity `KHR_texture_transform` declarations on base-color textures are accepted. Bake UV offsets, rotation or scaling into `TEXCOORD_0` before export. Author separate colliders for walkable props. The standalone `examples/scene3d-model` project places two copies of one feet-pivot crate. [Scene3D drawing](scene3d.md)
 
 For large static meshes, set `packed = true` in the pipeline options. The importer emits a versioned loader descriptor, little-endian vertex buffers and zero-based 16- or 32-bit triangle indices. Load one model and call its draw method for each instance. Instances can use different poses and ramp materials while sharing GPU geometry.
 

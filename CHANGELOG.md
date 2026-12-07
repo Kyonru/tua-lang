@@ -8,6 +8,9 @@ language or editor behavior, and migration notes call out those changes.
 
 - Split the dialogue guide into focused chapters and add a complete dialect,
   rich-text tag and named-style reference, including formatting toolbar guidance.
+- Allow `SceneCharacter` and `ScenePoint` in Tua annotations, and import glTF
+  models with optional identity base-color UV transforms, including the
+  original Kenney GLBs in the courtyard tutorial.
 
 ## [0.12.0] - 2026-11-27
 

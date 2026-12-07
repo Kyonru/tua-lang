@@ -86,6 +86,32 @@ def cross(a, b):
     return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]
 
 
+def uses_plain_base_color_uvs(ref):
+    tex_coord = ref.get("texCoord", 0)
+    if type(tex_coord) is not int or tex_coord != 0:
+        return False
+    extensions = ref.get("extensions", {})
+    if not extensions:
+        return True
+    if not isinstance(extensions, dict) or set(extensions) != {"KHR_texture_transform"}:
+        return False
+    transform = extensions["KHR_texture_transform"]
+    if not isinstance(transform, dict) or transform.keys() - {"offset", "rotation", "scale", "texCoord"}:
+        return False
+
+    offset = transform.get("offset", [0, 0])
+    scale = transform.get("scale", [1, 1])
+    rotation = transform.get("rotation", 0)
+    override = transform.get("texCoord", 0)
+    return (
+        type(override) is int and override == 0
+        and type(rotation) in (int, float) and rotation == 0
+        and isinstance(offset, list) and offset == [0, 0]
+        and isinstance(scale, list) and scale == [1, 1]
+        and all(type(value) in (int, float) for value in offset + scale)
+    )
+
+
 def process(path, inputs, animated=False):
     doc, binary = load_container(path)
     require(doc["asset"]["version"] == "2.0", "expected glTF 2.0")
@@ -144,8 +170,8 @@ def process(path, inputs, animated=False):
                 and material.get("alphaCutoff", 0.5) == 0.5, "unsupported alpha mode or cutoff")
         if ref is None:
             return WHITE_PIXEL, {"tint": tint}, material.get("alphaMode", "OPAQUE") == "OPAQUE"
-        require(ref.get("texCoord", 0) == 0 and not ref.get("extensions"),
-                "expected an untransformed TEXCOORD_0 base-color texture")
+        require(uses_plain_base_color_uvs(ref),
+                "expected an untransformed TEXCOORD_0 base-color texture; bake any UV transform into TEXCOORD_0")
         tex = item(doc["textures"], ref["index"], "texture")
         source = tex["source"]
         image = item(doc["images"], source, "image")

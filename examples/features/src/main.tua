@@ -32,6 +32,7 @@ local BehaviorTree = require("behavior_tree")
 local Camera = require("camera")
 local VirtualViewport = require("virtual_viewport")
 local BoxPicking = require("box_picking")
+local LevelAuthoring = require("level_authoring")
 local Tweening = require("tweening")
 local Audio = require("audio")
 local AudioDesignCue = require("audio_design")
@@ -82,6 +83,7 @@ return {
   camera = Camera,
   virtualViewport = VirtualViewport,
   boxPicking = BoxPicking,
+  levelAuthoring = LevelAuthoring,
   tweening = Tweening,
   audio = Audio,
   audioDesign = AudioDesignCue,

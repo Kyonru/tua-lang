@@ -4,7 +4,8 @@ Continue from the project you built in [chapter 1](build-the-courtyard.md).
 
 Create `src/player.tua`. The capsule handle owns its resolved feet. The game owns
 the velocity and grounded flag, as well as the cyan drawing that shows where
-the capsule ended up.
+the capsule ended up. Use `SceneCharacter` for the body and `ScenePoint` for
+the velocity record.
 
 ```tua title="src/player.tua"
 local marker = Scene3D.billboardArt(function(p)
@@ -14,12 +15,12 @@ local marker = Scene3D.billboardArt(function(p)
 end)
 
 type Motion = {
-  velocity: { x: number, y: number, z: number },
+  velocity: ScenePoint,
   grounded: boolean,
 }
 
 local function create(world)
-  local body = world:addCharacter({
+  local body: SceneCharacter = world:addCharacter({
     feet = { x = 1.5, y = 0, z = -4 },
     radius = 0.32,
     height = 1.7,

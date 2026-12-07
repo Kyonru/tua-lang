@@ -143,6 +143,10 @@ Set the viewport before picking. A frame is valid only inside the solid draw cal
 
 Use a character handle when the world should own the new pose. A separate collider index uses positive integer IDs and finite segments between endpoints. [Guide](movement.md)
 
+`SceneCharacter` and `ScenePoint` are built-in Tua annotation types. For example,
+`local body: SceneCharacter = world:addCharacter(spec)` uses the same character
+contract as inference. Tua erases the annotations from emitted Lua.
+
 ### SceneCharacter
 
 | Member | Returns | Behavior |

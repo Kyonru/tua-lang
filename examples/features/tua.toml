@@ -23,3 +23,9 @@ path = "locales/fr.lua"
 
 [scene3d]
 enabled = true
+
+[[asset_pipelines]]
+name = "terrace"
+builtin = "level"
+inputs = ["maps/terrace.json", "maps/terrace.pgm"]
+output = "src/generated/terrace"

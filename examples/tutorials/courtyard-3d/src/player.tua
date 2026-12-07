@@ -5,12 +5,12 @@ local marker = Scene3D.billboardArt(function(p)
 end)
 
 type Motion = {
-  velocity: { x: number, y: number, z: number },
+  velocity: ScenePoint,
   grounded: boolean,
 }
 
 local function create(world)
-  local body = world:addCharacter({
+  local body: SceneCharacter = world:addCharacter({
     feet = { x = 1.5, y = 0, z = -4 },
     radius = 0.32,
     height = 1.7,

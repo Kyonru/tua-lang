@@ -42,6 +42,34 @@ class ModelImport(unittest.TestCase):
             self.assertEqual(sampler["tint"], [1, 1, 1, 1])
             self.assertTrue(opaque)
 
+    def test_identity_base_color_transform_preserves_uvs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            doc, binary = gltf.load_container(FIXTURE)
+            buffer = root / "mesh.bin"
+            buffer.write_bytes(binary)
+            doc["buffers"][0]["uri"] = buffer.name
+            path = root / "mesh.gltf"
+            inputs = Inputs(root, [path, buffer])
+            path.write_text(json.dumps(doc))
+            expected = gltf.process(path, inputs)
+
+            texture = doc["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]
+            doc["extensionsUsed"] = ["KHR_texture_transform"]
+            for transform in ({}, {"texCoord": 0}, {"offset": [0, 0], "scale": [1, 1], "rotation": 0}):
+                with self.subTest(transform=transform):
+                    texture["extensions"] = {"KHR_texture_transform": transform}
+                    path.write_text(json.dumps(doc))
+                    self.assertEqual(gltf.process(path, inputs), expected)
+
+            for transform in ({"offset": [0, 1]}, {"scale": [2, 1]}, {"rotation": 0.1},
+                              {"texCoord": 1}, {"texCoord": False}, {"offset": [False, 0]}, None):
+                with self.subTest(transform=transform):
+                    texture["extensions"] = {"KHR_texture_transform": transform}
+                    path.write_text(json.dumps(doc))
+                    with self.assertRaisesRegex(ValueError, "bake any UV transform"):
+                        gltf.process(path, inputs)
+
     def test_glb_sidecar_and_obj_equivalence(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
