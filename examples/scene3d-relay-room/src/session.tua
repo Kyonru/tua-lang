@@ -1,19 +1,45 @@
 import type { RoomInput } from "./room"
 
 local room = require("room")
-local active = room.create()
+local MAX_SEED = 2147483646
+local EXIT_DELAY = 0.8
+
+local function initialSeed(): number
+  local seed = tonumber(os.getenv("TUA_RELAY_SEED") or "")
+  if seed and seed >= 0 and seed <= MAX_SEED and seed == math.floor(seed) then
+    return seed
+  end
+  return (os.time() or 1) * 1009 % MAX_SEED + 1
+end
+
+local active = room.create(nil, nil, nil, initialSeed())
+local exitTime = 0
 
 local function get()
   return active
 end
 
-local function reset()
+local function reset(seed?: number)
+  local replacement = room.create(nil, nil, nil, seed or active.seed)
   active.world:release()
-  active = room.create()
+  active = replacement
+  exitTime = 0
 end
 
-local function update(input: RoomInput, dt: number)
+local function newRoom()
+  reset(active.seed % MAX_SEED + 1)
+end
+
+local function update(input: RoomInput, dt: number): boolean
   active.step(input, dt)
+  if active.state.phase == "escaped" then
+    exitTime = exitTime + dt
+    if exitTime >= EXIT_DELAY then
+      newRoom()
+      return true
+    end
+  end
+  return false
 end
 
-return { get = get, reset = reset, update = update }
+return { get = get, reset = reset, newRoom = newRoom, update = update }

@@ -1,0 +1,58 @@
+local WIDTH = 13
+local HEIGHT = 15
+local PLAZA_LEFT = 4
+local PLAZA_RIGHT = 10
+local PLAZA_FRONT = 5
+local PLAZA_BACK = 11
+
+local function inPlaza(column: number, row: number): boolean
+  return column >= PLAZA_LEFT and column <= PLAZA_RIGHT and row >= PLAZA_FRONT and row <= PLAZA_BACK
+end
+
+local function outsidePlaza(walkable: boolean, column: number, row: number): boolean
+  return walkable and not inPlaza(column, row)
+end
+
+local function create(seed: number, entryRow: number, exitRow: number)
+  local grid = Rot.Map.generate(WIDTH, HEIGHT, "sidewinder", Rot.Rng.stream(seed, "relay-maze"))
+
+  -- Carve a plaza out of an already connected maze.
+  for row = PLAZA_FRONT, PLAZA_BACK do
+    for column = PLAZA_LEFT, PLAZA_RIGHT do
+      grid:set(column, row, true)
+    end
+  end
+
+  -- Keep the bay mouth and the door reader clear for turns and interaction.
+  for row = entryRow - 1, entryRow + 1 do
+    for column = 1, 3 do
+      grid:set(column, row, true)
+    end
+  end
+  for row = exitRow - 1, exitRow + 1 do
+    for column = WIDTH - 2, WIDTH do
+      grid:set(column, row, true)
+    end
+  end
+
+  local route = Rot.Path.astar(grid, 1, entryRow, WIDTH, exitRow, outsidePlaza)
+  if not route then
+    -- Add a perimeter link if the maze only connects the doors through the plaza.
+    for column = 1, WIDTH - 1 do
+      grid:set(column, entryRow, true)
+    end
+    for row = math.min(entryRow, exitRow), math.max(entryRow, exitRow) do
+      grid:set(WIDTH - 1, row, true)
+    end
+    route = Rot.Path.astar(grid, 1, entryRow, WIDTH, exitRow, outsidePlaza)
+  end
+  return { grid = grid, route = assert(route, "relay maze needs a route around the plaza") }
+end
+
+return {
+  create = create,
+  width = WIDTH,
+  height = HEIGHT,
+  inPlaza = inPlaza,
+  plaza = { left = PLAZA_LEFT, right = PLAZA_RIGHT, front = PLAZA_FRONT, back = PLAZA_BACK },
+}

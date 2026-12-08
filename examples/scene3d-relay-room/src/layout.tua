@@ -1,0 +1,156 @@
+local mazes = require("maze")
+
+export type PropKind = "wall" | "rack" | "shelf" | "freezer" | "display" | "checkout"
+type Placement = { kind: PropKind, center: ScenePoint, size: ScenePoint }
+
+local CELL_DEPTH = 13.6 / mazes.height
+
+local function rowDepth(row: number): number
+  return -6.8 + (row - 0.5) * CELL_DEPTH
+end
+
+local function create(seed: number)
+  local reference = seed == 0
+  local random = math.max(1, seed)
+
+  local function choose(low: number, high: number): number
+    random = random * 48271 % 2147483647
+    return low + random % (high - low + 1)
+  end
+
+  local rearPassage = seed % 3 == 2
+  local direction = not reference and choose(0, 1) == 0 and -1 or 1
+  local dividerX = reference and -5.15 or choose(-56, -46) / 10
+  local bayX = reference and -7.4 or (dividerX - 9.8) / 2 + choose(-4, 4) / 10
+  local rackZ = reference and 0.1 or choose(-6, 8) / 10
+  local rackDepth = reference and 2.35 or choose(18, 25) / 10
+  local cardZ = reference and 4.65 or choose(41, 55) / 10
+  local gateX = reference and 6.6 or choose(60, 68) / 10
+  local entryRow = rearPassage and mazes.height - 1 or 2
+  local exitRow = choose(0, 1) == 0 and 4 or mazes.height - 3
+  local gateZ = reference and -2.7 or rowDepth(exitRow)
+  local serviceZ = reference and -5.2 or rowDepth(entryRow)
+  local props: Placement[] = {}
+
+  local function point(x: number, y: number, z: number): ScenePoint
+    return { x = x, y = y, z = direction * z }
+  end
+
+  local function prop(
+    kind: PropKind,
+    x: number,
+    y: number,
+    z: number,
+    width: number,
+    height: number,
+    depth: number
+  )
+    table.insert(props, {
+      kind = kind,
+      center = point(x, y, z),
+      size = { x = width, y = height, z = depth },
+    })
+  end
+
+  local function partition(x: number, from: number, to: number, height: number, width: number)
+    prop("wall", x, height / 2, (from + to) / 2, width, height, to - from)
+  end
+
+  -- The maintenance bay has one low passage and an open connection to the service lane.
+  local rackWidth = dividerX - 0.15 + 9.8
+  prop("rack", -9.8 + rackWidth / 2, 1.27, rackZ, rackWidth, 0.46, rackDepth)
+  if rearPassage then
+    partition(dividerX, -6.9, 4.17, 2.14, 0.30)
+  else
+    partition(dividerX, -4.17, 6.625, 2.14, 0.30)
+  end
+
+  local guardSpawn = point(4, 0, 3.7)
+  local patrol: ScenePoint[] = {}
+  local mazeRoute: ScenePoint[] = {}
+  if reference then
+    prop("shelf", -4.35, 0.65, -2.1, 1.3, 1.3, 1.35)
+    prop("shelf", -0.5, 0.60, -3.1, 2.5, 1.20, 0.85)
+    prop("freezer", 1.6, 0.43, 2.25, 1.4, 0.86, 1.6)
+    prop("checkout", 4.5, 0.68, 5.2, 1.1, 1.36, 2.2)
+    prop("shelf", -2.7, 0.62, 3.2, 0.8, 1.24, 2.6)
+    patrol = {
+      point(4, 0, 0.4),
+      point(3.6, 0, -1.25),
+      point(-2, 0, -1.25),
+      point(-2, 0, 0.95),
+      point(4, 0, 0.95),
+      guardSpawn,
+    }
+  else
+    local maze = mazes.create(seed, entryRow, exitRow)
+    local left = dividerX + 0.15
+    local cellWidth = (gateX - 0.21 - left) / mazes.width
+
+    local function columnX(column: number): number
+      return left + (column - 0.5) * cellWidth
+    end
+
+    -- One placement per unbroken row of walls, with a shared collider and visual.
+    for row = 1, mazes.height do
+      local start = 0
+      for column = 1, mazes.width + 1 do
+        local open = column > mazes.width or maze.grid:get(column, row)
+        if not open and start == 0 then
+          start = column
+        elseif open and start > 0 then
+          prop(
+            "wall",
+            columnX((start + column - 1) / 2),
+            0.89,
+            rowDepth(row),
+            (column - start) * cellWidth,
+            1.78,
+            CELL_DEPTH
+          )
+          start = 0
+        end
+      end
+    end
+    for index, cell in ipairs(maze.route) do
+      local before, after = maze.route[index - 1], maze.route[index + 1]
+      if not before or not after or (before.x ~= after.x and before.y ~= after.y) then
+        table.insert(mazeRoute, point(columnX(cell.x), 0, rowDepth(cell.y)))
+      end
+    end
+
+    local plaza = mazes.plaza
+    local patrolWest, patrolEast = columnX(plaza.left + 1), columnX(plaza.right - 1)
+    local patrolFront, patrolBack = rowDepth(plaza.front + 1), rowDepth(plaza.back - 1)
+    guardSpawn = point(patrolEast, 0, patrolBack)
+    patrol = {
+      point(patrolEast, 0, patrolFront),
+      point(patrolWest, 0, patrolFront),
+      point(patrolWest, 0, patrolBack),
+      guardSpawn,
+    }
+  end
+
+  partition(gateX, -6.9, gateZ - 1.1, 2.6, 0.42)
+  partition(gateX, gateZ + 1.3, 7, 2.6, 0.42)
+  prop("wall", gateX, 2.69, gateZ, 0.53, 0.18, 2.32)
+  prop("display", bayX, 0.18, cardZ, 0.80, 0.36, 0.74)
+
+  return {
+    props = props,
+    spawn = point(bayX, 0, -4),
+    guardSpawn = guardSpawn,
+    patrol = patrol,
+    rack = point(bayX, 0, rackZ),
+    rackDepth = rackDepth,
+    card = point(bayX, 0.49, cardZ),
+    cardApproach = point(bayX, 0, cardZ - 0.70),
+    door = point(gateX, 1.13, gateZ),
+    reader = point(gateX - 0.44, 0.93, gateZ + (gateZ < 0 and -0.9 or 0.9)),
+    exit = point(gateX + 2, 0.08, gateZ),
+    serviceEntry = point(rearPassage and dividerX - 0.82 or bayX, 0, serviceZ),
+    mazeRoute = mazeRoute,
+  }
+end
+
+return { create = create }

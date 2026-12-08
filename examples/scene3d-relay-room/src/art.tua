@@ -22,14 +22,15 @@ local function employeeArt(model)
     if moving then
       pose.yaw = math.atan2(dx, dz)
     end
-    local nextClip = crouched and "crouch" or (moving and "walk" or "idle")
+    local nextClip = moving and "walk" or (crouched and "crouch" or "idle")
     if clip ~= nextClip then
-      player:transitionTo(nextClip, 0.12)
+      player:transitionTo(nextClip, 0.12, nextClip ~= "crouch")
       clip = nextClip
     end
     pose.position = feet
     pose.scale = { x = widthScale, y = height / modelHeight, z = widthScale }
-    player:update(dt)
+    -- Mini Shop's crouch clip holds a pose. A slower walk cycle supplies the steps.
+    player:update(crouched and moving and dt * 0.6 or dt)
   end
 
   local function draw(frame)
@@ -133,8 +134,13 @@ local function create()
       position = doorOrigin,
       scale = { x = size.x / 0.35, y = size.y / 0.8, z = size.z / 1.1 },
     }
+    local readerSide = readerPoint.z < center.z and -1 or 1
     readerPose = {
-      position = { x = readerPoint.x + 0.23, y = readerPoint.y, z = readerPoint.z - 0.34 },
+      position = {
+        x = readerPoint.x + 0.23,
+        y = readerPoint.y,
+        z = readerPoint.z + 0.34 * readerSide,
+      },
       roll = math.pi / 2,
       scale = { x = 0.64, y = 1, z = 0.64 },
     }
