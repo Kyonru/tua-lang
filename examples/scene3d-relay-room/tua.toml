@@ -6,74 +6,25 @@ target = "love11-luajit"
 enabled = true
 
 [[asset_pipelines]]
-name = "door"
-builtin = "scene3d-model"
-inputs = ["models/door-garage.glb", "models/Textures/colormap.png"]
-output = "src/generated/door"
-options = { source = "models/door-garage.glb", animation = true }
-
-[[asset_pipelines]]
-name = "reader"
-builtin = "scene3d-model"
-inputs = ["models/button-floor-square-small.glb", "models/Textures/colormap.png"]
-output = "src/generated/reader"
-options = { source = "models/button-floor-square-small.glb", animation = true }
-
-[[asset_pipelines]]
-name = "card"
-builtin = "scene3d-model"
-inputs = ["models/indicator-square-a.glb", "models/Textures/colormap.png"]
-output = "src/generated/card"
-options = { source = "models/indicator-square-a.glb" }
-
-[[asset_pipelines]]
-name = "exit"
-builtin = "scene3d-model"
-inputs = ["models/indicator-special-area.glb", "models/Textures/colormap.png"]
-output = "src/generated/exit"
-options = { source = "models/indicator-special-area.glb" }
-
-[[asset_pipelines]]
 name = "floor"
 builtin = "scene3d-model"
-inputs = ["models/mini-shop/floor.glb", "models/mini-shop/Textures/colormap.png"]
+inputs = ["models/dungeon/template-floor.glb", "models/dungeon/Textures/colormap.png"]
 output = "src/generated/floor"
-options = { source = "models/mini-shop/floor.glb" }
+options = { source = "models/dungeon/template-floor.glb" }
 
 [[asset_pipelines]]
 name = "wall"
 builtin = "scene3d-model"
-inputs = ["models/mini-shop/wall.glb", "models/mini-shop/Textures/colormap.png"]
+inputs = ["models/dungeon/template-wall.glb", "models/dungeon/Textures/colormap.png"]
 output = "src/generated/wall"
-options = { source = "models/mini-shop/wall.glb" }
+options = { source = "models/dungeon/template-wall.glb", packed = true }
 
 [[asset_pipelines]]
-name = "shelf"
+name = "gate"
 builtin = "scene3d-model"
-inputs = ["models/mini-shop/shelf-boxes.glb", "models/mini-shop/Textures/colormap.png"]
-output = "src/generated/shelf"
-options = { source = "models/mini-shop/shelf-boxes.glb", packed = true }
-
-[[asset_pipelines]]
-name = "freezer"
-builtin = "scene3d-model"
-inputs = ["models/mini-shop/freezer.glb", "models/mini-shop/Textures/colormap.png"]
-output = "src/generated/freezer"
-options = { source = "models/mini-shop/freezer.glb" }
-
-[[asset_pipelines]]
-name = "display"
-builtin = "scene3d-model"
-inputs = ["models/mini-shop/display-small.glb", "models/mini-shop/Textures/colormap.png"]
-output = "src/generated/display"
-options = { source = "models/mini-shop/display-small.glb" }
-
-[[asset_pipelines]]
-name = "checkout"
-builtin = "scene3d-model"
-inputs = ["models/mini-shop/cash-register-self.glb", "models/mini-shop/Textures/colormap.png"]
-output = "src/generated/checkout"
-options = { source = "models/mini-shop/cash-register-self.glb", packed = true }
+inputs = ["models/dungeon/gate-door.glb", "models/dungeon/Textures/colormap.png"]
+output = "src/generated/gate"
+options = { source = "models/dungeon/gate-door.glb", animation = true }
 
 [[asset_pipelines]]
 name = "employee"

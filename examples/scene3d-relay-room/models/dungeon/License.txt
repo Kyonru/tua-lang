@@ -1,7 +1,9 @@
-	Prototype Kit (1.0)
+
+
+	Modular Dungeon Kit (2.0)
 
 	Created/distributed by Kenney (www.kenney.nl)
-	Creation date: 28-08-2024 09:59
+	Creation date: 09-02-2026 09:29
 
 			------------------------------
 
@@ -21,6 +23,6 @@
 
 	Follow on social media for updates:
 
-	• Twitter:   twitter.com/KenneyNL
+	• Twitter:	 twitter.com/KenneyNL
+	• BlueSky:	 kenney.bsky.social
 	• Instagram: instagram.com/kenney_nl
-	• Mastodon:  mastodon.gamedev.place/@kenney

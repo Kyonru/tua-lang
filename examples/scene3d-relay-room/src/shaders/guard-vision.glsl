@@ -4,9 +4,15 @@ extern float depthFar;
 extern float clockTime;
 extern float suspicion;
 extern float halfAngle;
+extern Image visibleTiles;
+extern vec2 mapOrigin;
+extern vec2 mapSize;
+varying vec2 positionXZ;
 
 #ifdef VERTEX
+attribute vec2 WorldXZ;
 vec4 position(mat4 projection, vec4 vertex) {
+    positionXZ = WorldXZ;
     vec4 clip = projection * vec4(vertex.xy, 0.0, 1.0);
     clip.z = (2.0 * vertex.z / depthFar - 1.0) * clip.w;
     return clip;
@@ -15,6 +21,11 @@ vec4 position(mat4 projection, vec4 vertex) {
 
 #ifdef PIXEL
 vec4 effect(vec4 tint, Image image, vec2 plane, vec2 pixel) {
+    vec2 tile = (positionXZ - mapOrigin) / mapSize;
+    if (any(lessThan(tile, vec2(0.0))) || any(greaterThanEqual(tile, vec2(1.0))) ||
+        Texel(visibleTiles, tile).r < 0.5) {
+        discard;
+    }
     float radius = length(plane);
     float angle = abs(atan(plane.y, max(plane.x, 0.0001)));
     float rim = smoothstep(halfAngle - 0.045, halfAngle - 0.006, angle);

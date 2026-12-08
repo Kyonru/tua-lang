@@ -1,0 +1,53 @@
+import type { Cell } from "./maze"
+
+local mazes = require("maze")
+local rot = require("vendor.rot")
+
+local function create(maze)
+  local visible: boolean[][] = {}
+  local explored: boolean[][] = {}
+  local previous: Cell = { x = 0, y = 0 }
+  local unlocked = false
+  local revision = 0
+
+  local function lightPasses(_, x: number, y: number): boolean
+    return mazes.open(maze.tiles, x, y) and (unlocked or x ~= maze.gate.x or y ~= maze.gate.y)
+  end
+
+  local shadowcast = rot.FOV.Precise:new(lightPasses, { topology = 8 })
+  local function update(at: Cell, doorOpen: boolean)
+    if not doorOpen and mazes.same(at, maze.gate) then
+      at = maze.approach
+    end
+    if mazes.same(at, previous) and doorOpen == unlocked then
+      return
+    end
+    previous, unlocked = at, doorOpen
+    revision = revision + 1
+    for x = 1, mazes.width do
+      visible[x] = {}
+      explored[x] = explored[x] or {}
+    end
+    shadowcast:compute(at.x, at.y, 6, function(x: number, y: number)
+      if mazes.inside(x, y) then
+        visible[x][y], explored[x][y] = true, true
+      end
+    end)
+  end
+
+  local function sees(x: number, y: number): boolean
+    return mazes.inside(x, y) and visible[x][y] == true
+  end
+
+  local function remembers(at: Cell): boolean
+    return mazes.inside(at.x, at.y) and explored[at.x][at.y] == true
+  end
+
+  local function version(): number
+    return revision
+  end
+
+  return { update = update, sees = sees, remembers = remembers, version = version }
+end
+
+return { create = create }

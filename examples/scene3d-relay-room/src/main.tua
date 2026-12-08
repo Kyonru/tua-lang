@@ -1,5 +1,7 @@
 local session = require("session")
 local view = require("view")
+local layout = require("layout")
+local minimap = require("minimap")
 local art = require("art").create()
 local effects = require("effects").create()
 
@@ -14,10 +16,13 @@ local TICK = 1 / 120
 local function resetPresentation()
   local run = session.get()
   local player = run.player:shape()
-  local guard = run.guard:shape()
-  art.place(run.floor, run.props, run.doorBox, run.reader, run.cardPosition, run.exitPosition)
+  art.place(run.layout)
   art.courier.reset(player.feet, player.height, 0)
-  art.guard.reset(guard.feet, guard.height, run.state.facing.z < 0 and math.pi or 0)
+  orbit.snap(player.feet)
+  for index, guard in ipairs(run.guards) do
+    local pose = guard.body:shape()
+    art.guards[index].reset(pose.feet, pose.height, 0)
+  end
   effects.reset()
 end
 
@@ -84,10 +89,13 @@ function love.update(dt: number)
   if elapsed > 0 then
     local run = session.get()
     local player = run.player:shape()
-    local guard = run.guard:shape()
+    orbit.follow(player.feet, elapsed)
     art.courier.update(player.feet, player.height, elapsed, run.state.crouched)
-    art.guard.update(guard.feet, guard.height, elapsed, false)
-    effects.update(elapsed, run.state, run.cardPosition, player.feet)
+    for index, guard in ipairs(run.guards) do
+      local pose = guard.body:shape()
+      art.guards[index].update(pose.feet, pose.height, elapsed, false, guard.heading())
+    end
+    effects.update(elapsed, run.state, run.layout.key, player.feet)
   end
 end
 
@@ -110,19 +118,24 @@ function love.draw()
   local camera = orbit.camera()
   local width, height = love.graphics.getDimensions()
   local player = run.player:shape()
-  local guard = run.guard:shape()
+  local guardVisible: boolean[] = {}
+  for index, guard in ipairs(run.guards) do
+    local cell = layout.cell(guard.body:shape().feet)
+    guardVisible[index] = run.fog.sees(cell.x, cell.y)
+  end
   love.graphics.clear(0.034, 0.066, 0.083)
   effects.draw(
     run.world,
     camera,
-    run.guard,
-    state.facing,
+    run.guards,
+    guardVisible,
+    run.fog,
     state.detection,
     width,
     height - view.top - view.bottom,
     view.top,
     function(frame)
-      art.draw(frame, state.doorLift, state.hasCard)
+      art.draw(frame, run, guardVisible)
     end
   )
 
@@ -135,19 +148,30 @@ function love.draw()
     0.91,
     0.92
   )
-  beacon(
-    camera,
-    { x = guard.feet.x, y = guard.feet.y + guard.height + 0.15, z = guard.feet.z },
-    "GUARD",
-    1,
-    0.65,
-    0.36
-  )
-  if not state.hasCard then
-    beacon(camera, run.cardPosition, "KEYCARD", 1, 0.78, 0.38)
+  for i, guard in ipairs(run.guards) do
+    if guardVisible[i] then
+      local pose = guard.body:shape()
+      beacon(
+        camera,
+        { x = pose.feet.x, y = pose.feet.y + pose.height + 0.10, z = pose.feet.z },
+        "GUARD",
+        1,
+        0.51,
+        0.41
+      )
+    end
   end
-  beacon(camera, run.reader, "READER", 1, 0.78, 0.38)
-  beacon(camera, run.exitPosition, "EXTRACT", 0.54, 0.97, 0.75)
+  local maze = run.layout.maze
+  if not state.hasKey and run.fog.sees(maze.key.x, maze.key.y) then
+    beacon(camera, run.layout.key, "KEY", 1, 0.78, 0.38)
+  end
+  if run.fog.sees(maze.gate.x, maze.gate.y) then
+    beacon(camera, run.layout.reader, state.requestedDoor and "GATE" or "E  LOCK", 1, 0.78, 0.38)
+  end
+  if run.fog.sees(maze.exit.x, maze.exit.y) then
+    beacon(camera, run.layout.exit, "EXTRACT", 0.54, 0.97, 0.75)
+  end
+  minimap.draw(run, width - 18, view.top + 12)
 
   love.graphics.setColor(0.040, 0.075, 0.094)
   love.graphics.rectangle("fill", 0, 0, width, view.top)
@@ -157,7 +181,7 @@ function love.draw()
   love.graphics.print("RELAY ROOM", 22, 10)
   love.graphics.setColor(0.85, 0.92, 0.94)
   love.graphics.setFont(bodyFont)
-  love.graphics.print("ROOM " .. tostring(run.seed), 175, 15)
+  love.graphics.print("DUNGEON " .. tostring(run.seed), 175, 15)
   love.graphics.print(state.status, 22, 47)
   love.graphics.print("DETECTION", width - 245, 14)
   love.graphics.setColor(0.19, 0.28, 0.32)
@@ -166,13 +190,11 @@ function love.draw()
   love.graphics.rectangle("fill", width - 245, 37, 220 * state.detection, 9)
   love.graphics.setColor(0.77, 0.86, 0.87)
   love.graphics.print(
-    "WASD / Arrows  Move   Shift  Crouch   Z / X  View   E  Reader   R  Retry   N  New room   Esc  Quit",
+    "WASD / Arrows  Move   Shift  Crouch   Z / X  View   E  Unlock   R  Retry   N  New dungeon   Esc  Quit",
     22,
     height - 26
   )
-  if state.blockedStanding then
-    love.graphics.printf("LOW CLEARANCE", width - 220, height - 26, 195, "right")
-  elseif state.crouched then
+  if state.crouched then
     love.graphics.printf("CROUCHING", width - 220, height - 26, 195, "right")
   end
   love.graphics.setColor(1, 1, 1)

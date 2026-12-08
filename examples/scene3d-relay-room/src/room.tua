@@ -1,244 +1,157 @@
-import type { PropKind } from "./layout"
-
 local layouts = require("layout")
+local patrol = require("patrol")
+local exploration = require("exploration")
 local vision = require("vision")
 
 export type Phase = "running" | "alarm" | "escaped"
 export type RoomInput = { x: number, z: number, crouch: boolean, interact: boolean }
-type BoxArt = { center: ScenePoint, size: ScenePoint }
-type Prop = { kind: PropKind, box: BoxArt }
 export type State = {
   phase: Phase,
   detection: number,
   visible: boolean,
   crouched: boolean,
-  blockedStanding: boolean,
-  hasCard: boolean,
+  hasKey: boolean,
   requestedDoor: boolean,
-  doorLift: number,
-  facing: ScenePoint,
+  doorProgress: number,
   status: string,
 }
 
 local STANDING = 1.7
 local CROUCHED = 0.88
-local OPEN_HEIGHT = 2.45
+local GATE_CLEAR = 0.78
+local COVER = { mask = { cover = true } }
 
 local function p(x: number, y: number, z: number): ScenePoint
   return { x = x, y = y, z = z }
 end
 
-local function create(
-  playerSpawn?: ScenePoint,
-  guardSpawn?: ScenePoint,
-  patrolEnabled?: boolean,
-  seed?: number
-)
-  local roomSeed = seed or 0
-  local layout = layouts.create(roomSeed)
+local function create(seed: number)
+  local layout = layouts.create(seed)
+  local maze = layout.maze
   local world: SceneWorld = Scene3D.world()
-  local trim = { 0.43, 0.57, 0.61 }
-  local brass = { 0.91, 0.62, 0.28 }
-  local green = { 0.24, 0.72, 0.61 }
-  local props: Prop[] = {}
 
-  -- Keep the same box dimensions for model placement and gameplay queries.
   local function blocker(center: ScenePoint, size: ScenePoint)
-    return world:addBox({
-      center = center,
-      size = size,
-      layer = "cover",
-      visible = false,
-      collision = true,
-    })
+    return world:addBox({ center = center, size = size, layer = "cover", visible = false })
   end
 
-  local function prop(kind: PropKind, center: ScenePoint, size: ScenePoint)
-    blocker(center, size)
-    table.insert(props, { kind = kind, box = { center = center, size = size } })
+  for _, wall in ipairs(layout.walls) do
+    blocker(wall.center, wall.size)
   end
-
-  local function mark(center: ScenePoint, size: ScenePoint, color: number[])
-    world:addBox({
-      center = center,
-      size = size,
-      collision = false,
-      material = { color = color, outlineWidth = 0.035 },
-    })
-  end
-
-  local floor = {
-    center = p(0, 0, 0),
-    width = 20,
-    depth = 14,
-    visible = false,
-  }
-  world:addPlane(floor)
-  prop("wall", p(-9.9, 0.8, 0), p(0.2, 1.6, 14))
-  prop("wall", p(9.9, 0.8, 0), p(0.2, 1.6, 14))
-  prop("wall", p(0, 0.8, -6.9), p(20, 1.6, 0.2))
-  prop("wall", p(0, 0.8, 6.9), p(20, 1.6, 0.2))
-
-  for _, placement in ipairs(layout.props) do
-    prop(placement.kind, placement.center, placement.size)
-  end
-
-  -- Sliding slab seals the only opening in the extraction partition.
-  local doorBox: BoxArt = { center = layout.door, size = p(0.34, 2.26, 2.22) }
-  local door = blocker(doorBox.center, doorBox.size)
-  local reader = layout.reader
-
-  local cardPosition = layout.card
-  local exitPosition = layout.exit
-  local card = world:addBox({
-    center = cardPosition,
-    size = p(0.52, 0.18, 0.35),
+  local door = blocker(layout.door.center, layout.door.size)
+  local key = world:addBox({
+    center = layout.key,
+    size = p(0.45, 0.20, 0.45),
     sensor = true,
-    layer = "keycard",
+    layer = "key",
     visible = false,
   })
   world:addBox({
-    center = p(exitPosition.x, 0.25, exitPosition.z),
-    size = p(1.6, 0.5, 1.7),
+    center = p(layout.exit.x, 0.25, layout.exit.z),
+    size = p(1.10, 0.50, 1.10),
     sensor = true,
     layer = "exit",
     visible = false,
   })
-  mark(p(exitPosition.x, 0.011, exitPosition.z), p(1.8, 0.02, 1.9), green)
-  local rackEdge = layout.rackDepth / 2 + 0.30
-  for stripe = 1, 3 do
-    local x = layout.rack.x + (stripe - 2) * 0.71
-    mark(p(x, 0.012, layout.rack.z - rackEdge), p(0.44, 0.02, 0.12), brass)
-    mark(p(x, 0.012, layout.rack.z + rackEdge), p(0.44, 0.02, 0.12), brass)
-  end
-  if roomSeed == 0 then
-    for stripe = 1, 7 do
-      mark(p(-3.5 + stripe * 1.25, 0.009, layout.serviceEntry.z), p(0.4, 0.014, 0.055), trim)
-    end
-  end
 
   local player: SceneCharacter = world:addCharacter({
-    feet = playerSpawn or layout.spawn,
+    feet = layouts.point(maze.start, 0),
     radius = 0.29,
     height = STANDING,
     layer = "actors",
   })
-  local guard: SceneCharacter = world:addCharacter({
-    feet = guardSpawn or layout.guardSpawn,
-    radius = 0.32,
-    height = 1.72,
-    layer = "actors",
-  })
-  local patrol = layout.patrol
-  local nextStop = 1
+  local guards = { patrol.create(world, maze, 1), patrol.create(world, maze, 2) }
+  local fog = exploration.create(maze)
+  fog.update(maze.start, false)
   local state: State = {
     phase = "running",
     detection = 0,
     visible = false,
     crouched = false,
-    blockedStanding = false,
-    hasCard = false,
+    hasKey = false,
     requestedDoor = false,
-    doorLift = 0,
-    facing = p(0, 0, layout.serviceEntry.z < 0 and -1 or 1),
-    status = "Recover the keycard beyond the low rack.",
+    doorProgress = 0,
+    status = "Find the vault key. The map fills in as you explore.",
   }
-
-  local function patrolGuard(dt: number)
-    if patrolEnabled == false then
-      return
-    end
-    local feet = guard:shape().feet
-    local target = patrol[nextStop]
-    local x, z = target.x - feet.x, target.z - feet.z
-    local distance = math.sqrt(x * x + z * z)
-    if distance <= 0.08 then
-      nextStop = nextStop % #patrol + 1
-      return
-    end
-    state.facing = p(x / distance, 0, z / distance)
-    local travel = math.min(distance, 1.72 * dt)
-    -- The guard follows the layout's loop. Actor collision still blocks the player.
-    guard:move(p(state.facing.x * travel, 0, state.facing.z * travel), false, {
-      mask = { cover = true },
-    })
-  end
 
   local function step(input: RoomInput, dt: number)
     if state.phase ~= "running" then
       return
     end
     local height = input.crouch and CROUCHED or STANDING
-    state.blockedStanding = not player:tryHeight(height) and not input.crouch
+    player:tryHeight(height)
     state.crouched = player:shape().height < STANDING
     local length = math.max(1, math.sqrt(input.x * input.x + input.z * input.z))
-    local travel = (state.crouched and 2.25 or 4.35) * dt / length
-    local feet = player:move(p(input.x * travel, 0, input.z * travel), false).feet
+    local travel = (state.crouched and 2.52 or 4.40) * dt / length
+    local feet = player:move(p(input.x * travel, 0, input.z * travel), false, COVER).feet
     local reach = p(feet.x, feet.y + 0.50, feet.z)
 
     if
-      not state.hasCard
-      and #world:overlapSphere(reach, 0.57, { sensors = "only", mask = { keycard = true } }) > 0
+      not state.hasKey
+      and #world:overlapSphere(reach, 0.54, { sensors = "only", mask = { key = true } }) > 0
     then
-      world:remove(card)
-      state.hasCard = true
-      state.status = "Keycard secured. Use E at the amber door reader."
+      world:remove(key)
+      state.hasKey = true
+      state.status = "Key secured. Find the extraction gate and press E at the lock."
     end
 
     if input.interact and not state.requestedDoor then
-      local x, y, z = reader.x - reach.x, reader.y - reach.y, reader.z - reach.z
+      local lock = layout.reader
+      local x, y, z = lock.x - reach.x, lock.y - reach.y, lock.z - reach.z
       local distance = math.sqrt(x * x + y * y + z * z)
       if
-        distance <= 1.55
-        and not world:raycast({ origin = reach, direction = p(x, y, z) }, distance, {
-          mask = { cover = true },
-        })
+        distance <= 1.27
+        and not world:raycast({ origin = reach, direction = p(x, y, z) }, distance, COVER)
       then
-        if state.hasCard then
+        if state.hasKey then
           state.requestedDoor = true
-          state.status = "Door rising. Enter the green extraction bay."
+          state.status = "Gate opening. Step onto the extraction seal."
         else
-          state.status = "Door locked. Find the amber keycard."
+          state.status = "Gate locked. Find the vault key."
         end
       end
     end
 
-    if state.requestedDoor and state.doorLift < OPEN_HEIGHT then
-      state.doorLift = math.min(OPEN_HEIGHT, state.doorLift + 4.8 * dt)
-      local center = doorBox.center
-      door:setTransform({ center = p(center.x, center.y + state.doorLift, center.z) })
+    if state.requestedDoor and state.doorProgress < 1 then
+      local wasBlocked = state.doorProgress < GATE_CLEAR
+      state.doorProgress = math.min(1, state.doorProgress + dt * 1.4)
+      if wasBlocked and state.doorProgress >= GATE_CLEAR then
+        world:remove(door)
+      end
     end
 
-    patrolGuard(dt)
-    state.visible = vision.canSee(world, guard, player, state.facing)
-    local change = state.visible and dt / 0.82 or -dt / 0.70
+    fog.update(layouts.cell(feet), state.doorProgress >= GATE_CLEAR)
+    state.visible = false
+    for _, guard in ipairs(guards) do
+      guard.update(dt)
+      if vision.canSee(world, guard.body, player, guard.heading(), state.crouched) then
+        state.visible = true
+      end
+    end
+    local gain = state.crouched and 1.20 or 0.86
+    local change = state.visible and dt / gain or -dt / 0.70
     state.detection = math.max(0, math.min(1, state.detection + change))
     if state.detection >= 1 then
       state.phase = "alarm"
-      state.status = "Alarm raised. Press R to try again."
+      state.status = "Alarm raised. Press R to retry this dungeon."
     elseif
       state.requestedDoor
       and #world:overlapSphere(reach, 0.23, { sensors = "only", mask = { exit = true } }) > 0
     then
       state.phase = "escaped"
-      state.status = "Extraction complete. Loading the next room."
+      state.status = "Extracted. Opening the next dungeon."
     end
   end
 
   return {
-    seed = roomSeed,
+    seed = seed,
     world = world,
     player = player,
-    guard = guard,
+    guards = guards,
     state = state,
     step = step,
-    floor = floor,
-    props = props,
-    doorBox = doorBox,
-    cardPosition = cardPosition,
-    reader = reader,
-    exitPosition = exitPosition,
+    layout = layout,
+    fog = fog,
   }
 end
 
-return { create = create, standing = STANDING, crouched = CROUCHED, openHeight = OPEN_HEIGHT }
+return { create = create, standing = STANDING, crouched = CROUCHED, gateClear = GATE_CLEAR }

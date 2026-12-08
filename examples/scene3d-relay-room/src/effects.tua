@@ -1,4 +1,6 @@
 local vision = require("vision")
+local maze = require("maze")
+local layout = require("layout")
 
 local RAYS = 36
 local PLANE_Y = 0.035
@@ -27,17 +29,41 @@ local function create()
   local beam = graphics.newShader("shaders/guard-vision.glsl")
   local vignette = graphics.newShader("shaders/alert.glsl")
   beam:send("halfAngle", vision.halfAngle)
+  local pixels = love.image.newImageData(maze.width, maze.height)
+  local visibleTiles = graphics.newImage(pixels)
+  visibleTiles:setFilter("nearest", "nearest")
+  beam:send("visibleTiles", visibleTiles)
+  local corner = layout.point({ x = 1, y = 1 }, 0)
+  beam:send("mapOrigin", { corner.x - layout.tile / 2, corner.z - layout.tile / 2 })
+  beam:send("mapSize", { maze.width * layout.tile, maze.height * layout.tile })
+  local fogVersion = -1
 
-  local vertices: number[][] = { { 0, 0, 0, 0, 0 } }
+  local function syncFog(fog)
+    local current = fog.version()
+    if current == fogVersion then
+      return
+    end
+    fogVersion = current
+    for x = 1, maze.width do
+      for y = 1, maze.height do
+        local visible = fog.sees(x, y)
+        pixels:setPixel(x - 1, y - 1, visible and 1 or 0, 0, 0, 1)
+      end
+    end
+    visibleTiles:replacePixels(pixels)
+  end
+
+  local vertices: number[][] = { { 0, 0, 0, 0, 0, 0, 0 } }
   local rays: ScenePoint[] = {}
   for index = 0, RAYS do
     local angle = vision.halfAngle * (2 * index / RAYS - 1)
     table.insert(rays, { x = math.cos(angle), y = 0, z = math.sin(angle) })
-    table.insert(vertices, { 0, 0, 0, 0, 0 })
+    table.insert(vertices, { 0, 0, 0, 0, 0, 0, 0 })
   end
   local plane = graphics.newMesh({
     { "VertexPosition", "float", 3 },
     { "VertexTexCoord", "float", 2 },
+    { "WorldXZ", "float", 2 },
   }, vertices, "fan", "stream")
 
   local pickupSpark = spark(1, 0.80, 0.25)
@@ -45,7 +71,7 @@ local function create()
   local motes: Mote[] = {}
   local elapsed = 0
   local attention = 0
-  local hadCard = false
+  local hadKey = false
   local wasAlarm = false
 
   local colorTarget: Canvas | nil = nil
@@ -74,9 +100,10 @@ local function create()
 
   local function reset()
     motes = {}
+    fogVersion = -1
     elapsed = 0
     attention = 0
-    hadCard = false
+    hadKey = false
     wasAlarm = false
   end
 
@@ -100,7 +127,7 @@ local function create()
     end
   end
 
-  local function update(dt: number, state, card: ScenePoint, feet: ScenePoint)
+  local function update(dt: number, state, key: ScenePoint, feet: ScenePoint)
     elapsed = elapsed + dt
     local alarm = state.phase == "alarm"
     local target = alarm and 1 or (state.visible and (0.24 + 0.76 * state.detection) or 0)
@@ -114,13 +141,13 @@ local function create()
         table.remove(motes, index)
       end
     end
-    if state.hasCard and not hadCard then
-      burst(card, false)
+    if state.hasKey and not hadKey then
+      burst(key, false)
     end
     if alarm and not wasAlarm then
       burst({ x = feet.x, y = feet.y + 0.9, z = feet.z }, true)
     end
-    hadCard = state.hasCard
+    hadKey = state.hasKey
     wasAlarm = alarm
   end
 
@@ -159,12 +186,14 @@ local function create()
   )
     local origin = camera:project({ x = eye.x, y = PLANE_Y, z = eye.z })
     vertices[1][1], vertices[1][2], vertices[1][3] = origin.x, origin.y, origin.depth
+    vertices[1][6], vertices[1][7] = eye.x, eye.z
     for index, ray in ipairs(rays) do
       local point, distance = groundHit(world, eye, facing, ray)
       local projected = camera:project(point)
       local vertex = vertices[index + 1]
       vertex[1], vertex[2], vertex[3] = projected.x, projected.y, projected.depth
       vertex[4], vertex[5] = ray.x * distance, ray.z * distance
+      vertex[6], vertex[7] = point.x, point.z
     end
     plane:setVertices(vertices)
     -- Use the same orthographic depth scale as the scene below this plane.
@@ -180,8 +209,9 @@ local function create()
   local function draw(
     world: SceneWorld,
     camera,
-    guard: SceneCharacter,
-    facing: ScenePoint,
+    guards,
+    guardVisible: boolean[],
+    fog,
     suspicion: number,
     width: number,
     height: number,
@@ -190,7 +220,7 @@ local function create()
   )
     local color = canvas(width, height)
     local depth = depthTarget
-    local eye = vision.eye(guard)
+    syncFog(fog)
 
     graphics.push("all")
     graphics.setCanvas(color)
@@ -198,17 +228,14 @@ local function create()
     local far = world:draw(camera, "solid", function(frame)
       drawArt(frame)
       drawMotes(frame)
-      if not depth then
-        local from = { x = eye.x, y = PLANE_Y, z = eye.z }
-        for index = 1, #rays, RAYS / 4 do
-          local point = groundHit(world, eye, facing, rays[index])
-          frame:line3D(from, point, { width = 0.03, color = { 0.91, 0.54, 0.22 } })
-        end
-      end
     end, color, depth)
     if depth and far then
       graphics.setCanvas({ color, depthstencil = depth })
-      drawPlane(world, camera, eye, facing, far, suspicion)
+      for i, guard in ipairs(guards) do
+        if guardVisible[i] then
+          drawPlane(world, camera, vision.eye(guard.body), guard.heading(), far, suspicion)
+        end
+      end
     end
 
     graphics.setCanvas()
@@ -233,6 +260,8 @@ local function create()
     if depthTarget then
       depthTarget:release()
     end
+    visibleTiles:release()
+    pixels:release()
     plane:release()
     beam:release()
     vignette:release()

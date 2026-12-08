@@ -3,15 +3,14 @@ local BOTTOM = 37
 local STEPS = 8
 local TURN_ANGLE = math.pi / 4
 local TURN_TIME = 0.24
-local TARGET = { x = 0, y = 0.65, z = 0 }
 local DISTANCE = 26
-local RISE = DISTANCE * math.tan(math.rad(28))
+local RISE = DISTANCE * math.tan(math.rad(47))
 
 local function makeCamera(width: number, height: number)
   local viewportHeight = height - TOP - BOTTOM
   local camera = Scene3D.camera({
     projection = "orthographic",
-    span = math.max(17.2, 26 * viewportHeight / width),
+    span = math.max(13.6, 19 * viewportHeight / width),
   })
   camera:setViewport(0, 0, width, viewportHeight)
   return camera
@@ -19,6 +18,7 @@ end
 
 local function create(width: number, height: number)
   local camera = makeCamera(width, height)
+  local target: ScenePoint = { x = 0, y = 0.48, z = 0 }
   local goalStep = 1
   local yaw = TURN_ANGLE
   local startYaw = yaw
@@ -28,10 +28,22 @@ local function create(width: number, height: number)
 
   local function aim()
     camera:lookAt({
-      x = -forwardX * DISTANCE,
-      y = TARGET.y + RISE,
-      z = -forwardZ * DISTANCE,
-    }, TARGET)
+      x = target.x - forwardX * DISTANCE,
+      y = target.y + RISE,
+      z = target.z - forwardZ * DISTANCE,
+    }, target)
+  end
+
+  local function follow(feet: ScenePoint, dt: number)
+    local blend = 1 - math.exp(-8 * dt)
+    target.x = target.x + (feet.x - target.x) * blend
+    target.z = target.z + (feet.z - target.z) * blend
+    aim()
+  end
+
+  local function snap(feet: ScenePoint)
+    target.x, target.z = feet.x, feet.z
+    aim()
   end
 
   local function turn(direction: number)
@@ -75,6 +87,8 @@ local function create(width: number, height: number)
   aim()
   return {
     turn = turn,
+    follow = follow,
+    snap = snap,
     update = update,
     resize = resize,
     camera = getCamera,

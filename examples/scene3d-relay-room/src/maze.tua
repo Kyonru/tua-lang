@@ -1,58 +1,182 @@
-local WIDTH = 13
-local HEIGHT = 15
-local PLAZA_LEFT = 4
-local PLAZA_RIGHT = 10
-local PLAZA_FRONT = 5
-local PLAZA_BACK = 11
+local astray = require("vendor.astray")
+local rot = require("vendor.rot")
 
-local function inPlaza(column: number, row: number): boolean
-  return column >= PLAZA_LEFT and column <= PLAZA_RIGHT and row >= PLAZA_FRONT and row <= PLAZA_BACK
+export type Cell = { x: number, y: number }
+export type Site = { center: Cell, doors: Cell[], id: number }
+export type Maze = {
+  tiles: string[][],
+  owners: number[][],
+  start: Cell,
+  key: Cell,
+  gate: Cell,
+  approach: Cell,
+  exit: Cell,
+  startRoom: number,
+  exitRoom: number,
+  patrol: Site[],
+}
+
+local columns, rows = 8, 7
+local width, height = columns * 2 + 1, rows * 2 + 1
+local directions: Cell[] = {
+  { x = 1, y = 0 },
+  { x = -1, y = 0 },
+  { x = 0, y = 1 },
+  { x = 0, y = -1 },
+}
+local symbols = { Wall = "#", Empty = ".", DoorN = "-", DoorS = "-", DoorE = "|", DoorW = "|" }
+
+local function inside(x: number, y: number): boolean
+  return x >= 1 and x <= width and y >= 1 and y <= height
 end
 
-local function outsidePlaza(walkable: boolean, column: number, row: number): boolean
-  return walkable and not inPlaza(column, row)
+local function same(a: Cell, b: Cell): boolean
+  return a.x == b.x and a.y == b.y
 end
 
-local function create(seed: number, entryRow: number, exitRow: number)
-  local grid = Rot.Map.generate(WIDTH, HEIGHT, "sidewinder", Rot.Rng.stream(seed, "relay-maze"))
+local function open(tiles: string[][], x: number, y: number): boolean
+  return inside(x, y) and tiles[x][y] ~= "#"
+end
 
-  -- Carve a plaza out of an already connected maze.
-  for row = PLAZA_FRONT, PLAZA_BACK do
-    for column = PLAZA_LEFT, PLAZA_RIGHT do
-      grid:set(column, row, true)
+local function owner(owners: number[][], x: number, y: number): number
+  return inside(x, y) and owners[x][y] or 0
+end
+
+local function route(from: Cell, to: Cell, passable: (number, number) -> boolean): Cell[]
+  local result: Cell[] = {}
+  local search = rot.Path.AStar:new(to.x, to.y, passable, { topology = 4 })
+  search:compute(from.x, from.y, function(x: number, y: number)
+    table.insert(result, { x = x, y = y })
+  end)
+  return result
+end
+
+local function candidate(seed: number): Maze | nil
+  local generator =
+    astray.Astray:new(columns, rows, 22, 35, 1, astray.RoomGenerator:new(6, 2, 3, 2, 2), seed)
+  local dungeon = generator:Generate()
+  local expanded = generator:CellToTiles(dungeon, symbols)
+  local tiles: string[][] = {}
+  local owners: number[][] = {}
+  local sites: Site[] = {}
+  for x = 1, width do
+    tiles[x], owners[x] = {}, {}
+    for y = 1, height do
+      tiles[x][y] = expanded[x - 1][y - 1]
+      owners[x][y] = 0
     end
+  end
+  for id, room in ipairs(dungeon.rooms) do
+    local bounds = room:getBounds()
+    local x0, y0 = bounds.X * 2 + 2, bounds.Y * 2 + 2
+    local x1, y1 = x0 + bounds.Width * 2 - 2, y0 + bounds.Height * 2 - 2
+    local doors: Cell[] = {}
+    local function addDoor(x: number, y: number)
+      if tiles[x][y] == "|" or tiles[x][y] == "-" then
+        table.insert(doors, { x = x, y = y })
+      end
+    end
+    for x = x0, x1 do
+      addDoor(x, y0 - 1)
+      addDoor(x, y1 + 1)
+      for y = y0, y1 do
+        if owners[x][y] ~= 0 then
+          return nil
+        end
+        owners[x][y] = id
+      end
+    end
+    for y = y0, y1 do
+      addDoor(x0 - 1, y)
+      addDoor(x1 + 1, y)
+    end
+    table.insert(sites, {
+      id = id,
+      doors = doors,
+      center = { x = (x0 + x1) / 2, y = (y0 + y1) / 2 },
+    })
   end
 
-  -- Keep the bay mouth and the door reader clear for turns and interaction.
-  for row = entryRow - 1, entryRow + 1 do
-    for column = 1, 3 do
-      grid:set(column, row, true)
+  for _, extraction in ipairs(sites) do
+    local gate = extraction.doors[1]
+    if #extraction.doors == 1 and gate then
+      local approach: Cell | nil = nil
+      local neighbors = 0
+      for _, d in ipairs(directions) do
+        local x, y = gate.x + d.x, gate.y + d.y
+        if open(tiles, x, y) then
+          neighbors = neighbors + 1
+          if owner(owners, x, y) == 0 then
+            approach = { x = x, y = y }
+          end
+        end
+      end
+      if neighbors == 2 and approach then
+        for _, start in ipairs(sites) do
+          if start.id ~= extraction.id then
+            local function guest(x: number, y: number): boolean
+              local id = owner(owners, x, y)
+              return open(tiles, x, y) and id ~= extraction.id and (x ~= gate.x or y ~= gate.y)
+            end
+            if #route(start.center, approach, guest) > 0 then
+              local function guard(x: number, y: number): boolean
+                return guest(x, y) and owner(owners, x, y) ~= start.id
+              end
+              local patrol: Site[] = {}
+              for _, site in ipairs(sites) do
+                if
+                  site.id ~= start.id
+                  and site.id ~= extraction.id
+                  and #route(approach, site.center, guard) > 0
+                then
+                  table.insert(patrol, site)
+                end
+              end
+              if #patrol >= 2 then
+                return {
+                  tiles = tiles,
+                  owners = owners,
+                  start = start.center,
+                  key = patrol[1].center,
+                  gate = gate,
+                  approach = approach,
+                  exit = extraction.center,
+                  startRoom = start.id,
+                  exitRoom = extraction.id,
+                  patrol = patrol,
+                }
+              end
+            end
+          end
+        end
+      end
     end
   end
-  for row = exitRow - 1, exitRow + 1 do
-    for column = WIDTH - 2, WIDTH do
-      grid:set(column, row, true)
-    end
-  end
+  return nil
+end
 
-  local route = Rot.Path.astar(grid, 1, entryRow, WIDTH, exitRow, outsidePlaza)
-  if not route then
-    -- Add a perimeter link if the maze only connects the doors through the plaza.
-    for column = 1, WIDTH - 1 do
-      grid:set(column, entryRow, true)
+local function create(seed: number): Maze
+  -- Astray can place intersecting rooms or sever a branch when laying rooms over corridors.
+  -- Retry from the same seed sequence until the objective and patrol rooms share a network.
+  local nextSeed = seed
+  for _ = 1, 64 do
+    local maze = candidate(nextSeed)
+    if maze then
+      return maze
     end
-    for row = math.min(entryRow, exitRow), math.max(entryRow, exitRow) do
-      grid:set(WIDTH - 1, row, true)
-    end
-    route = Rot.Path.astar(grid, 1, entryRow, WIDTH, exitRow, outsidePlaza)
+    nextSeed = (nextSeed * 48271 + 1) % 2147483647
   end
-  return { grid = grid, route = assert(route, "relay maze needs a route around the plaza") }
+  return assert(candidate(71), "Relay Room reference dungeon failed validation")
 end
 
 return {
   create = create,
-  width = WIDTH,
-  height = HEIGHT,
-  inPlaza = inPlaza,
-  plaza = { left = PLAZA_LEFT, right = PLAZA_RIGHT, front = PLAZA_FRONT, back = PLAZA_BACK },
+  route = route,
+  open = open,
+  inside = inside,
+  owner = owner,
+  same = same,
+  directions = directions,
+  width = width,
+  height = height,
 }

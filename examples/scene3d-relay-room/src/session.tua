@@ -12,7 +12,7 @@ local function initialSeed(): number
   return (os.time() or 1) * 1009 % MAX_SEED + 1
 end
 
-local active = room.create(nil, nil, nil, initialSeed())
+local active = room.create(initialSeed())
 local exitTime = 0
 
 local function get()
@@ -20,7 +20,7 @@ local function get()
 end
 
 local function reset(seed?: number)
-  local replacement = room.create(nil, nil, nil, seed or active.seed)
+  local replacement = room.create(seed or active.seed)
   active.world:release()
   active = replacement
   exitTime = 0
