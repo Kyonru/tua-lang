@@ -1,95 +1,55 @@
-export type CourseInput = { x: number, z: number, jump: boolean, holdJump: boolean }
-type Dock = "near" | "crossing" | "far" | "returning"
+import type { FlightStats } from "./upgrades"
+
+local layouts = require("layout")
+local lifts = require("lifts")
+local upgrades = require("upgrades")
+local flight = require("flight")
+
+export type CourseInput =
+  { x: number, z: number, jump: boolean, holdJump: boolean, skill?: boolean }
 export type RunState = {
   seconds: number,
   retries: number,
   checkpoint: boolean,
-  crossed: boolean,
+  platform: number,
+  revealed: number,
+  revealedAt: number,
+  layoutVersion: number,
+  retireAt: number,
+  progress: number,
   finished: boolean,
   grounded: boolean,
-  onFerry: boolean,
   groundLayer: string,
-  ferryZ: number,
-  dock: "near" | "crossing" | "far" | "returning",
   heading: number,
   moving: boolean,
   rising: boolean,
   fuel: number,
+  airJumps: number,
+  skillReady: boolean,
   boosting: boolean,
+  liftProgress: { [string]: number },
 }
 
-local SPEED = 5.4
-local JUMP_SPEED = 6.5
-local GRAVITY = 17
-local BOOST_HOLD = 0.18
-local BOOST_FUEL = 0.40
-local BOOST_THRUST = 32
-local BOOST_SPEED = 6.0
-local REFILL_SECONDS = 2
-local NEAR = 14.7
-local FAR = 21.7
-local DWELL = 1.05
-local VOYAGE = 2.65
+local CHALLENGE_CAPACITY = 10
+local RECYCLE_DELAY = 0.28
 local function p(x: number, y: number, z: number): ScenePoint
   return { x = x, y = y, z = z }
 end
 
-local START = p(0, 0, -1.4)
-local CHECKPOINT = p(-0.7, 1.3, 10.3)
-local FINISH = p(-0.2, 2.0, 30.95)
-local FERRY = { center = p(-0.48, 1.05, NEAR), size = p(2.7, 0.5, 3.0) }
-
-local decks = {
-  { center = p(0, -0.35, 0), size = p(6, 0.7, 6), layer = "start" },
-  { center = p(0.55, 0.25, 6.05), size = p(4, 0.7, 3.5), layer = "step" },
-  { center = p(-0.70, 0.95, 10.8), size = p(4, 0.7, 3.8), layer = "checkpoint" },
-  { center = p(0.80, 0.95, 25.8), size = p(5, 0.7, 4), layer = "landing" },
-  { center = p(-0.20, 1.65, 30.7), size = p(4.2, 0.7, 3.5), layer = "finish" },
-}
-
-local function ferryPose(seconds: number): (number, Dock)
-  local position = seconds % (2 * (DWELL + VOYAGE))
-  local outbound = position < DWELL + VOYAGE
-  local legTime = outbound and position or position - DWELL - VOYAGE
-  if legTime < DWELL then
-    if outbound then
-      return NEAR, "near"
-    end
-    return FAR, "far"
-  end
-  local t = (legTime - DWELL) / VOYAGE
-  local progress = t * t * (3 - 2 * t)
-  if outbound then
-    return NEAR + (FAR - NEAR) * progress, "crossing"
-  end
-  return FAR - (FAR - NEAR) * progress, "returning"
-end
-
-local function create()
+local function create(
+  seed: number,
+  level: number,
+  challenge: boolean,
+  loadout?: FlightStats,
+  perks?: number
+)
+  local stats = loadout or upgrades.defaults()
+  local perkCount = perks or 0
+  local layout = layouts.create(seed, level, challenge, stats, perkCount)
+  local endless = layouts.generator(seed, true, stats, 0)
   local world: SceneWorld = Scene3D.world()
-  for _, deck in ipairs(decks) do
-    world:addBox({
-      center = deck.center,
-      size = deck.size,
-      layer = deck.layer,
-      visible = false,
-    })
-  end
-
-  local function mark(at: ScenePoint, color: number[])
-    world:addBox({
-      center = p(at.x, at.y + 0.015, at.z),
-      size = p(1.55, 0.03, 1.55),
-      collision = false,
-      material = { color = color },
-    })
-  end
-
-  mark(CHECKPOINT, { 0.44, 1.0, 0.76 })
-  mark(FINISH, { 1.0, 0.61, 0.20 })
-
-  local ferry =
-    world:addBox({ center = FERRY.center, size = FERRY.size, layer = "ferry", visible = false })
+  local colliders = {}
+  local starFilter = { mask = { courier = true } }
 
   local function spawn(feet: ScenePoint): SceneCharacter
     return world:addCharacter({
@@ -101,45 +61,194 @@ local function create()
     })
   end
 
-  local body = spawn(START)
+  local body = spawn(layout.start)
   local verticalSpeed = 0
   local jumpBuffer = 0
   local grace = 0
   local heldJump = 0
+  local skillTime = 0
+  local dashX, dashZ = 0, 0
   local state: RunState = {
     seconds = 0,
     retries = 0,
     checkpoint = false,
-    crossed = false,
+    platform = 1,
+    revealed = 0,
+    revealedAt = 0,
+    layoutVersion = 0,
+    retireAt = -1,
+    progress = 1,
     finished = false,
     grounded = true,
-    onFerry = false,
     groundLayer = "start",
-    ferryZ = NEAR,
-    dock = "near",
     heading = 0,
     moving = false,
     rising = false,
     fuel = 1,
+    airJumps = stats.airJumps,
+    skillReady = stats.skill ~= "none",
     boosting = false,
+    liftProgress = {},
   }
+
+  for index, island in ipairs(layout.decks) do
+    -- Pool boxes use unit dimensions so one handle can take on several island footprints.
+    colliders[index] = world:addBox({
+      center = island.center,
+      size = challenge and p(1, 1, 1) or island.size,
+      scale = challenge and island.size or nil,
+      layer = island.layer,
+      visible = false,
+    })
+  end
+  state.revealed = #layout.decks
+
+  local function appendChallenge()
+    local count = #layout.decks
+    local layer = "pool-" .. (count + 1)
+    local reuse = count == CHALLENGE_CAPACITY
+    if reuse then
+      layer = layout.decks[1].layer
+      table.remove(layout.decks, 1)
+      state.platform = math.max(1, state.platform - 1)
+    end
+    local candidate =
+      assert(endless.nextDeck(layout.decks, layer), "no room at the challenge frontier")
+    local offset = lifts.progress(state.seconds, candidate.travelSeconds)
+    local track = candidate.travel
+    local center = p(
+      candidate.center.x + track.x * offset,
+      candidate.center.y + track.y * offset,
+      candidate.center.z + track.z * offset
+    )
+    state.liftProgress[layer] = offset
+    if reuse then
+      local collider = assert(table.remove(colliders, 1))
+      collider:setTransform({ center = center, scale = candidate.size })
+      table.insert(colliders, collider)
+    else
+      table.insert(
+        colliders,
+        world:addBox({
+          center = center,
+          size = p(1, 1, 1),
+          scale = candidate.size,
+          layer = layer,
+          visible = false,
+        })
+      )
+    end
+    table.insert(layout.decks, candidate)
+    state.revealed = #layout.decks
+    state.revealedAt = state.seconds
+    state.layoutVersion = state.layoutVersion + 1
+    state.retireAt = -1
+    local low = candidate.center.y
+    for _, island in ipairs(layout.decks) do
+      low = math.min(low, island.center.y + island.travel.y)
+    end
+    layout.fallY = low - 4.5
+  end
+
+  if challenge then
+    appendChallenge()
+  end
+
+  local function openNextIsland()
+    if state.platform < #layout.decks or state.retireAt >= 0 then
+      return
+    end
+    if #layout.decks < CHALLENGE_CAPACITY then
+      appendChallenge()
+    else
+      state.retireAt = state.seconds
+      -- Take the old collider out of play while its render pose shrinks at the original location.
+      colliders[1]:setTransform({ center = p(0, layout.fallY - 100, 0) })
+    end
+  end
 
   local function respawn()
     world:remove(body)
-    body = spawn(state.checkpoint and CHECKPOINT or START)
+    state.platform = state.checkpoint and layout.checkpointIndex or 1
+    local location = state.checkpoint and layout.checkpoint or layout.start
+    if challenge then
+      state.platform = state.progress - layout.decks[1].sequence + 1
+      local island = layout.decks[state.platform]
+      local offset = state.liftProgress[island.layer] or 0
+      local track = island.travel
+      location = p(
+        island.center.x + track.x * offset,
+        island.center.y + island.size.y / 2 + track.y * offset,
+        island.center.z + track.z * offset
+      )
+    end
+    body = spawn(location)
     verticalSpeed = 0
     jumpBuffer = 0
     grace = 0
     heldJump = 0
+    skillTime = 0
     state.retries = state.retries + 1
     state.grounded = true
-    state.onFerry = false
-    state.crossed = false
-    state.groundLayer = state.checkpoint and "checkpoint" or "start"
+    state.groundLayer = layout.decks[state.platform].layer
     state.heading = 0
     state.moving = false
     state.rising = false
+    state.airJumps = stats.airJumps
+    state.skillReady = stats.skill ~= "none"
     state.boosting = false
+  end
+
+  local function starPosition(): ScenePoint
+    return p(
+      layout.finish.x,
+      layout.finish.y + 0.42 + 0.10 * math.sin(state.seconds * 3),
+      layout.finish.z
+    )
+  end
+
+  local function moveLifts()
+    for index, island in ipairs(layout.decks) do
+      local track = island.travel
+      if lifts.moving(track) and (index > 1 or state.retireAt < 0) then
+        local offset = state.liftProgress[island.layer] or 0
+        local delta = lifts.progress(state.seconds, island.travelSeconds) - offset
+        if delta ~= 0 then
+          local riders = state.groundLayer == island.layer and { body } or {}
+          local fraction = colliders[index]:translateWithRiders(
+            p(track.x * delta, track.y * delta, track.z * delta),
+            riders
+          )
+          state.liftProgress[island.layer] = offset + delta * fraction
+        end
+      end
+    end
+  end
+
+  local function activateSkill(input: CourseInput, length: number)
+    if not input.skill or not state.skillReady or state.grounded then
+      return
+    end
+    local skill = stats.skill
+    local cost = skill == "dive" and 0.06 or 0.10
+    if state.fuel * stats.fuelSeconds < cost or (skill == "brake" and verticalSpeed > -2.5) then
+      return
+    end
+    state.fuel = math.max(0, state.fuel - cost / stats.fuelSeconds)
+    state.skillReady = false
+    if skill == "dash" then
+      dashX, dashZ = math.sin(state.heading), math.cos(state.heading)
+      if length > 0 then
+        dashX, dashZ = input.x / length, input.z / length
+      end
+      skillTime = 0.14
+    elseif skill == "brake" then
+      skillTime = 0.30
+      verticalSpeed = math.max(verticalSpeed, -2.2)
+    else
+      skillTime = 0.22
+      verticalSpeed = math.min(verticalSpeed, -11)
+    end
   end
 
   local function step(input: CourseInput, dt: number)
@@ -148,32 +257,48 @@ local function create()
     end
 
     state.seconds = state.seconds + dt
-    jumpBuffer = input.jump and 0.12 or math.max(0, jumpBuffer - dt)
-    grace = state.grounded and 0.08 or math.max(0, grace - dt)
-    local jump = jumpBuffer > 0 and grace > 0
+    if state.retireAt >= 0 and state.seconds - state.retireAt >= RECYCLE_DELAY then
+      appendChallenge()
+    end
+    local wasGrounded = state.grounded
+    jumpBuffer = input.jump and stats.jumpBuffer or math.max(0, jumpBuffer - dt)
+    grace = state.grounded and stats.edgeGrace or math.max(0, grace - dt)
+    local jump = jumpBuffer > 0 and (grace > 0 or state.airJumps > 0)
     if jump then
-      verticalSpeed = JUMP_SPEED
+      if grace <= 0 then
+        state.airJumps = state.airJumps - 1
+      end
+      verticalSpeed = stats.jumpSpeed
       jumpBuffer = 0
       grace = 0
     end
     local follow = state.grounded and not jump
-    verticalSpeed = follow and 0 or verticalSpeed - GRAVITY * dt
+    skillTime = math.max(0, skillTime - dt)
+    local fallSpeed = skillTime > 0 and stats.skill == "dive" and 13 or stats.fallSpeed
+    verticalSpeed = follow and 0 or flight.vertical(verticalSpeed, stats.gravity, fallSpeed, dt)
 
-    heldJump = input.holdJump and not follow and heldJump + dt or 0
-    local burn = heldJump >= BOOST_HOLD and math.min(dt, state.fuel * BOOST_FUEL) or 0
+    local inputLength = math.sqrt(input.x * input.x + input.z * input.z)
+    activateSkill(input, inputLength)
+    local steeringSkill = skillTime > 0 and (stats.skill == "brake" or stats.skill == "dive")
+    if skillTime > 0 and stats.skill == "brake" then
+      verticalSpeed = math.max(verticalSpeed, -2.2)
+    end
+
+    heldJump = input.holdJump and not follow and not steeringSkill and heldJump + dt or 0
+    local burn = heldJump >= stats.boostDelay and math.min(dt, state.fuel * stats.fuelSeconds) or 0
     if burn > 0 then
-      if not state.boosting then
-        verticalSpeed = math.max(verticalSpeed, 1.4)
-      end
-      verticalSpeed = math.min(BOOST_SPEED, verticalSpeed + BOOST_THRUST * burn)
-      state.fuel = math.max(0, state.fuel - burn / BOOST_FUEL)
+      verticalSpeed = flight.boost(verticalSpeed, state.boosting, stats.boostThrust, burn)
+      state.fuel = math.max(0, state.fuel - burn / stats.fuelSeconds)
     end
     state.boosting = burn > 0
 
     local oldFeet = body:shape().feet
-    local inputLength = math.sqrt(input.x * input.x + input.z * input.z)
-    local travel = SPEED * dt / math.max(1, inputLength)
-    local motion = body:move(p(input.x * travel, verticalSpeed * dt, input.z * travel), follow)
+    local travel = stats.speed * dt / math.max(1, inputLength)
+    local x, z = input.x * travel, input.z * travel
+    if skillTime > 0 and stats.skill == "dash" then
+      x, z = dashX * (stats.speed + 6) * dt, dashZ * (stats.speed + 6) * dt
+    end
+    local motion = body:move(p(x, verticalSpeed * dt, z), follow)
     for _, contact in ipairs(motion.contacts) do
       if verticalSpeed > 0 and contact.normal.y < -0.5 then
         verticalSpeed = 0
@@ -181,11 +306,12 @@ local function create()
     end
     local support = verticalSpeed <= 0 and (motion.support or body:support(0.002))
     state.grounded = support and true or false
-    state.onFerry = support and support.instance == ferry or false
     state.groundLayer = support and support.layer or ""
     if state.grounded then
       verticalSpeed = 0
-      state.fuel = math.min(1, state.fuel + dt / REFILL_SECONDS)
+      skillTime = 0
+      state.skillReady = stats.skill ~= "none"
+      state.airJumps = stats.airJumps
       state.boosting = false
     end
     state.rising = verticalSpeed > 0
@@ -193,37 +319,66 @@ local function create()
     local dx, dz = motion.feet.x - oldFeet.x, motion.feet.z - oldFeet.z
     local distance = math.sqrt(dx * dx + dz * dz)
     state.moving = state.grounded and distance > 0.002
+    if state.grounded then
+      local rate = stats.restCharge and (state.moving and 0.82 or 1.38) or 1
+      local refund = wasGrounded and 0 or stats.landingRefund
+      state.fuel = math.min(1, state.fuel + rate * dt / stats.rechargeSeconds + refund)
+    end
     if inputLength > 0 and distance > 0.002 then
       state.heading = math.atan2(dx, dz)
     end
 
-    if state.groundLayer == "checkpoint" then
-      state.checkpoint = true
-    elseif state.groundLayer == "landing" then
-      state.crossed = true
-    elseif state.groundLayer == "finish" then
-      state.finished = math.abs(motion.feet.x - FINISH.x) < 0.75
-        and math.abs(motion.feet.z - FINISH.z) < 0.75
+    if state.grounded and state.groundLayer ~= layout.decks[state.platform].layer then
+      for index, island in ipairs(layout.decks) do
+        if state.groundLayer == island.layer then
+          state.platform = index
+          state.progress = math.max(state.progress, island.sequence)
+          state.checkpoint = state.checkpoint or index == layout.checkpointIndex
+          if challenge then
+            openNextIsland()
+          end
+          break
+        end
+      end
     end
-    if motion.feet.y < -4.5 then
+    if
+      not challenge
+      and math.abs(motion.feet.x - layout.finish.x) < 0.8
+      and math.abs(motion.feet.z - layout.finish.z) < 0.8
+    then
+      local star = starPosition()
+      local hits = world:overlapSphere(p(star.x, star.y + 0.29, star.z), 0.46, starFilter)
+      if #hits > 0 then
+        state.finished = true
+        state.moving = false
+        state.boosting = false
+        return
+      end
+    end
+    if motion.feet.y < layout.fallY then
       respawn()
     end
-
-    -- Resolve the player's jump before transferring riders so a jump detaches immediately.
-    local targetZ, dock = ferryPose(state.seconds)
-    local travelZ = targetZ - state.ferryZ
-    if travelZ ~= 0 then
-      local fraction = ferry:translateWithRiders(p(0, 0, travelZ), state.onFerry and { body } or {})
-      state.ferryZ = state.ferryZ + travelZ * fraction
-    end
-    state.dock = dock
+    moveLifts()
   end
 
   local function feet(): ScenePoint
     return body:shape().feet
   end
 
-  return { world = world, state = state, step = step, feet = feet, respawn = respawn }
+  return {
+    world = world,
+    layout = layout,
+    seed = seed,
+    level = level,
+    challenge = challenge,
+    perks = perkCount,
+    stats = stats,
+    state = state,
+    step = step,
+    feet = feet,
+    starPosition = starPosition,
+    respawn = respawn,
+  }
 end
 
-return { create = create, decks = decks, ferry = FERRY, checkpoint = CHECKPOINT, finish = FINISH }
+return { create = create }

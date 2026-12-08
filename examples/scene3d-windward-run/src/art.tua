@@ -1,60 +1,89 @@
 import type { RunState } from "./course"
 
-local course = require("course")
+local lifts = require("lifts")
+
+local function popScale(seconds: number): number
+  if seconds >= 0.55 then
+    return 1
+  end
+  -- Keep the widest island's overshoot inside the layout's 0.36-unit clearance.
+  return math.min(1.15, 1 - 0.88 * math.exp(-12 * seconds) * math.cos(19 * seconds))
+end
+
+local function exitScale(seconds: number): number
+  local t = math.min(1, seconds / 0.28)
+  return math.max(0.01, 1 - t * t * (3 - 2 * t))
+end
+
+local function scaledPose(
+  pose: SceneMeshPose,
+  anchor: ScenePoint,
+  factor: number,
+  shift?: ScenePoint
+): SceneMeshPose
+  if factor == 1 and not shift then
+    return pose
+  end
+  local position = pose.position
+  local scale = pose.scale or { x = 1, y = 1, z = 1 }
+  return {
+    position = {
+      x = anchor.x + (position.x - anchor.x) * factor + (shift and shift.x or 0),
+      y = anchor.y + (position.y - anchor.y) * factor + (shift and shift.y or 0),
+      z = anchor.z + (position.z - anchor.z) * factor + (shift and shift.z or 0),
+    },
+    scale = { x = scale.x * factor, y = scale.y * factor, z = scale.z * factor },
+    yaw = pose.yaw,
+  }
+end
 
 local function create()
   local grass = require("generated.grass.model").load()
+  local liftModel = require("generated.lift.model").load()
   local snow = require("generated.snow.model").load()
-  local ferry = require("generated.ferry.model").load()
   local flag = require("generated.flag.model").load()
   local star = require("generated.star.model").load()
   local pine = require("generated.pine.model").load()
   local oopi = require("generated.char.model").load():instance()
 
-  local grassPoses: SceneMeshPose[] = {}
-  local snowPoses: SceneMeshPose[] = {}
-  for _, deck in ipairs(course.decks) do
-    if deck.layer == "finish" then
-      table.insert(snowPoses, snow:fitBox(deck))
-    else
-      table.insert(grassPoses, grass:fitBox(deck))
+  local function marker(color: number[])
+    return Scene3D.billboardArt(function(painter)
+      painter:setColor(color[1], color[2], color[3])
+      painter:rectangle("fill", -0.775, -0.775, 1.55, 1.55)
+    end)
+  end
+
+  local flagPad = marker({ 0.44, 1, 0.76 })
+  local starPad = marker({ 1, 0.61, 0.20 })
+  local dock = Scene3D.billboardArt(function(painter)
+    painter:setColor(1, 0.78, 0.39, 0.78)
+    painter:setLineWidth(0.035)
+    for _, x in ipairs({ -1, 1 }) do
+      for _, z in ipairs({ -1, 1 }) do
+        painter:line(x, z, x * 0.73, z)
+        painter:line(x, z, x, z * 0.73)
+      end
     end
-  end
-
-  local pines: SceneMeshPose[] = {}
-  for index = 1, 6 do
-    local x = (index % 2 == 0 and -1 or 1) * (7 + index % 3 * 2)
-    local y = -4.7 + index % 3 * 0.35
-    local z = index * 6 - 7
-    table.insert(
-      grassPoses,
-      grass:fitBox({
-        center = { x = x, y = y - 0.45, z = z },
-        size = { x = 4.5, y = 0.9, z = 3.4 },
-      })
-    )
-    table.insert(pines, { position = { x = x - 0.9, y = y, z = z - 0.4 }, yaw = index })
-    table.insert(pines, {
-      position = { x = x + 0.8, y = y, z = z + 0.7 },
-      scale = { x = 0.7, y = 0.7, z = 0.7 },
-      yaw = index * 0.8,
-    })
-  end
-
+  end)
+  local islandPoses: SceneMeshPose[] = {}
+  local islandTops: ScenePoint[] = {}
+  local islandLayers: string[] = {}
+  local islandTracks: ScenePoint[] = {}
+  local dockSizes: number[] = {}
+  local checkpointIndex = 1
+  local origin: ScenePoint = { x = 0, y = 0, z = 0 }
   local flagPose: SceneMeshPose = {
-    position = {
-      x = course.checkpoint.x + 0.82,
-      y = course.checkpoint.y,
-      z = course.checkpoint.z + 0.62,
-    },
+    position = origin,
     scale = { x = 1.25, y = 1.25, z = 1.25 },
   }
   local starPose: SceneMeshPose = {
-    position = { x = course.finish.x, y = course.finish.y + 0.42, z = course.finish.z },
+    position = origin,
     scale = { x = 1.7, y = 1.7, z = 1.7 },
   }
-  local ferryPose: SceneMeshPose = ferry:fitBox(course.ferry)
-  local ferryZOffset = ferryPose.position.z - course.ferry.center.z
+  local pinePose: SceneMeshPose = {
+    position = origin,
+    scale = { x = 0.6, y = 0.6, z = 0.6 },
+  }
   local playerPose: SceneMeshPose = {
     position = { x = 0, y = 0, z = 0 },
     scale = { x = 1.22, y = 1.22, z = 1.22 },
@@ -62,7 +91,39 @@ local function create()
   local clip = "idle"
   oopi:play(clip)
 
-  local function update(feet: ScenePoint, state: RunState, dt: number, snap: boolean)
+  local function setLayout(layout, challenge: boolean)
+    islandPoses = {}
+    islandTops = {}
+    islandLayers = {}
+    islandTracks = {}
+    dockSizes = {}
+    checkpointIndex = layout.checkpointIndex
+    for index, deck in ipairs(layout.decks) do
+      if not challenge and deck.layer == "finish" then
+        islandPoses[index] = snow:fitBox(deck)
+      elseif lifts.moving(deck.travel) then
+        islandPoses[index] = liftModel:fitBox(deck)
+      else
+        islandPoses[index] = grass:fitBox(deck)
+      end
+      islandTops[index] =
+        { x = deck.center.x, y = deck.center.y + deck.size.y / 2, z = deck.center.z }
+      islandLayers[index] = deck.layer
+      islandTracks[index] = deck.travel
+      dockSizes[index] = lifts.moving(deck.travel) and deck.size.x / 2 or 0
+    end
+    local checkpoint = layout.checkpoint
+    flagPose.position = { x = checkpoint.x + 0.92, y = checkpoint.y, z = checkpoint.z + 0.92 }
+    pinePose.position = { x = checkpoint.x - 1.18, y = checkpoint.y, z = checkpoint.z - 1.18 }
+  end
+
+  local function update(
+    feet: ScenePoint,
+    starPoint: ScenePoint,
+    state: RunState,
+    dt: number,
+    snap: boolean
+  )
     local nextClip = "idle"
     if not state.grounded then
       nextClip = state.rising and "jump" or "fall"
@@ -78,28 +139,56 @@ local function create()
     oopi:update(dt)
     playerPose.position = feet
     playerPose.yaw = state.heading
-    ferryPose.position.z = state.ferryZ + ferryZOffset
-    starPose.position.y = course.finish.y + 0.42 + 0.10 * math.sin(state.seconds * 3)
+    starPose.position = starPoint
     starPose.yaw = state.seconds * 1.5
   end
 
-  local function draw(frame)
-    for _, pose in ipairs(grassPoses) do
-      grass:draw(frame, pose)
+  local function draw(frame, state: RunState, challenge: boolean)
+    local spring = challenge and popScale(state.seconds - state.revealedAt) or 1
+    local finish = #islandPoses
+    for index = 1, state.revealed do
+      local factor = index == state.revealed and spring or 1
+      if index == 1 and state.retireAt >= 0 then
+        factor = exitScale(state.seconds - state.retireAt)
+      end
+      local surface = islandTops[index]
+      local offset = state.liftProgress[islandLayers[index]] or 0
+      local track = islandTracks[index]
+      local shift = dockSizes[index] > 0
+          and offset > 0
+          and { x = track.x * offset, y = track.y * offset, z = track.z * offset }
+        or nil
+      local pose = scaledPose(islandPoses[index], surface, factor, shift)
+      if dockSizes[index] > 0 then
+        liftModel:draw(frame, pose)
+        if offset > 0.015 and (index > 1 or state.retireAt < 0) then
+          frame:billboardAt(surface, { facing = "ground", scale = dockSizes[index] }, dock)
+        end
+      elseif not challenge and index == finish then
+        snow:draw(frame, pose)
+        frame:billboardAt({ x = surface.x, y = surface.y + 0.022, z = surface.z }, {
+          facing = "ground",
+          scale = factor,
+        }, starPad)
+      else
+        grass:draw(frame, pose)
+        if index == checkpointIndex then
+          frame:billboardAt({ x = surface.x, y = surface.y + 0.022, z = surface.z }, {
+            facing = "ground",
+            scale = factor,
+          }, flagPad)
+          flag:draw(frame, scaledPose(flagPose, surface, factor))
+          pine:draw(frame, scaledPose(pinePose, surface, factor))
+        end
+      end
     end
-    for _, pose in ipairs(snowPoses) do
-      snow:draw(frame, pose)
+    if not challenge and not state.finished then
+      star:draw(frame, starPose)
     end
-    for _, pose in ipairs(pines) do
-      pine:draw(frame, pose)
-    end
-    flag:draw(frame, flagPose)
-    star:draw(frame, starPose)
-    ferry:draw(frame, ferryPose)
     oopi:draw(frame, playerPose)
   end
 
-  return { update = update, draw = draw }
+  return { setLayout = setLayout, update = update, draw = draw }
 end
 
-return { create = create }
+return { create = create, popScale = popScale, exitScale = exitScale }

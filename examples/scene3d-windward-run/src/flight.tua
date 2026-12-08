@@ -1,0 +1,66 @@
+import type { FlightStats } from "./upgrades"
+
+local TICK = 1 / 120
+
+local function boost(speed: number, alreadyFiring: boolean, thrust: number, burn: number): number
+  if not alreadyFiring then
+    speed = math.max(speed, 1.4)
+  end
+  return math.min(6, speed + thrust * burn)
+end
+
+local function vertical(speed: number, gravity: number, fallSpeed: number, dt: number): number
+  return math.max(-fallSpeed, speed - gravity * dt)
+end
+
+local function estimate(
+  stats: FlightStats,
+  rise: number,
+  transfer: string,
+  airJumps: number,
+  fuelShare: number
+): (number, number)
+  local y, elapsed = 0, 0
+  local velocity = transfer == "drop" and 0 or stats.jumpSpeed
+  local fuel = transfer == "boost" and stats.fuelSeconds * fuelShare or 0
+  local firing = false
+  for _ = 1, 420 do
+    elapsed = elapsed + TICK
+    velocity = vertical(velocity, stats.gravity, stats.fallSpeed, TICK)
+    if fuel > 0 and elapsed >= stats.boostDelay then
+      local burn = math.min(fuel, TICK)
+      velocity = boost(velocity, firing, stats.boostThrust, burn)
+      fuel = fuel - burn
+      firing = true
+    end
+    if airJumps > 0 and fuel <= 0 and velocity <= 0 then
+      velocity = stats.jumpSpeed - stats.gravity * TICK
+      airJumps = airJumps - 1
+    end
+    y = y + velocity * TICK
+    if velocity <= 0 and y <= rise then
+      return elapsed * stats.speed, elapsed
+    end
+  end
+  return elapsed * stats.speed, elapsed
+end
+
+-- Plan transfers with half a tank and reserve active skills for recovery.
+local function range(
+  stats: FlightStats,
+  rise: number,
+  transfer: string,
+  airJump: boolean
+): (number, number)
+  return estimate(stats, rise, transfer, airJump and 1 or 0, 0.5)
+end
+
+local function balanced(stats: FlightStats): boolean
+  local drop = estimate(stats, -1.55, "drop", 0, 0)
+  local jump = estimate(stats, 0.57, "jump", 0, 0)
+  local boostJump = estimate(stats, 1.64, "boost", stats.airJumps, 0.5)
+  local fullBoost = estimate(stats, 1.5, "boost", stats.airJumps, 1)
+  return drop >= 1.85 and jump >= 2.75 and jump <= 7.6 and boostJump >= 4.70 and fullBoost <= 15.5
+end
+
+return { boost = boost, vertical = vertical, range = range, balanced = balanced, tick = TICK }

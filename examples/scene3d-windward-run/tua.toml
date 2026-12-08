@@ -6,6 +6,13 @@ target = "love11-luajit"
 enabled = true
 
 [[asset_pipelines]]
+name = "lift"
+builtin = "scene3d-model"
+inputs = ["models/block-moving-large.glb", "models/Textures/colormap.png"]
+output = "src/generated/lift"
+options = { source = "models/block-moving-large.glb" }
+
+[[asset_pipelines]]
 name = "oopi"
 builtin = "scene3d-model"
 inputs = ["models/character-oopi.glb", "models/Textures/colormap.png"]
@@ -25,13 +32,6 @@ builtin = "scene3d-model"
 inputs = ["models/block-snow-large.glb", "models/Textures/colormap.png"]
 output = "src/generated/snow"
 options = { source = "models/block-snow-large.glb" }
-
-[[asset_pipelines]]
-name = "ferry"
-builtin = "scene3d-model"
-inputs = ["models/block-moving-large.glb", "models/Textures/colormap.png"]
-output = "src/generated/ferry"
-options = { source = "models/block-moving-large.glb" }
 
 [[asset_pipelines]]
 name = "flag"

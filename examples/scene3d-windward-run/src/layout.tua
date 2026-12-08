@@ -1,0 +1,283 @@
+import type { FlightStats } from "./upgrades"
+
+local flight = require("flight")
+local lifts = require("lifts")
+local upgrades = require("upgrades")
+
+export type Deck = {
+  center: ScenePoint,
+  size: ScenePoint,
+  layer: string,
+  sequence: number,
+  travel: ScenePoint,
+  travelSeconds: number,
+  airJump: boolean,
+  dockTime: number,
+  transfer: "jump" | "boost" | "drop",
+}
+export type CourseLayout = {
+  decks: Deck[],
+  start: ScenePoint,
+  checkpoint: ScenePoint,
+  checkpointIndex: number,
+  finish: ScenePoint,
+  fallY: number,
+}
+
+local SEED_LIMIT = 2147483646
+local DECK_HEIGHT = 0.70
+local ISLAND_CLEARANCE = 0.36
+local FLIGHT_CLEARANCE = 0.44
+local STILL: ScenePoint = { x = 0, y = 0, z = 0 }
+
+local function top(deck: Deck): number
+  return deck.center.y + deck.size.y / 2
+end
+
+local function deck(
+  x: number,
+  y: number,
+  z: number,
+  width: number,
+  layer: string,
+  sequence: number,
+  transfer: "jump" | "boost" | "drop"
+): Deck
+  return {
+    center = { x = x, y = y - DECK_HEIGHT / 2, z = z },
+    size = { x = width, y = DECK_HEIGHT, z = width },
+    layer = layer,
+    sequence = sequence,
+    travel = STILL,
+    travelSeconds = 0,
+    airJump = false,
+    dockTime = 1.55,
+    transfer = transfer,
+  }
+end
+
+local function slab(start: number, delta: number, center: number, half: number): (number, number)
+  if math.abs(delta) < 0.000001 then
+    if math.abs(start - center) <= half then
+      return 0, 1
+    end
+    return 1, 0
+  end
+  local enter = (center - half - start) / delta
+  local exit = (center + half - start) / delta
+  return math.min(enter, exit), math.max(enter, exit)
+end
+
+local function footprint(island: Deck): (number, number, number, number)
+  local center, travel = island.center, island.travel
+  local half = island.size.x / 2
+  return center.x + math.min(0, travel.x) - half,
+    center.x + math.max(0, travel.x) + half,
+    center.z + math.min(0, travel.z) - half,
+    center.z + math.max(0, travel.z) + half
+end
+
+local function blocksFlight(obstacle: Deck, from: Deck, to: Deck): boolean
+  local left, right, near, far = footprint(obstacle)
+  local x0, x1 = slab(
+    from.center.x,
+    to.center.x - from.center.x,
+    (left + right) / 2,
+    (right - left) / 2 + FLIGHT_CLEARANCE
+  )
+  local z0, z1 = slab(
+    from.center.z,
+    to.center.z - from.center.z,
+    (near + far) / 2,
+    (far - near) / 2 + FLIGHT_CLEARANCE
+  )
+  return math.max(0, x0, z0) <= math.min(1, x1, z1)
+end
+
+local function fits(route: Deck[], candidate: Deck): boolean
+  local previous = route[#route]
+  local left, right, near, far = footprint(candidate)
+  for index, placed in ipairs(route) do
+    local otherLeft, otherRight, otherNear, otherFar = footprint(placed)
+    if
+      left < otherRight + ISLAND_CLEARANCE
+      and otherLeft < right + ISLAND_CLEARANCE
+      and near < otherFar + ISLAND_CLEARANCE
+      and otherNear < far + ISLAND_CLEARANCE
+    then
+      return false
+    end
+    if
+      index < #route
+      and (
+        blocksFlight(placed, previous, candidate)
+        or blocksFlight(candidate, placed, route[index + 1])
+      )
+    then
+      return false
+    end
+  end
+  return true
+end
+
+local function startDeck(): Deck
+  return deck(0, 0, 0, 5.4, "start", 1, "jump")
+end
+
+local function generator(seed: number, endless: boolean, stats: FlightStats, perks: number)
+  local baseline = upgrades.defaults()
+  local random = seed
+  local function range(low: number, high: number): number
+    random = random * 48271 % (SEED_LIMIT + 1)
+    return low + (high - low) * random / (SEED_LIMIT + 1)
+  end
+  local direction = math.floor(range(0, 4)) * math.pi / 2
+
+  local function nextDeck(route: Deck[], layer: string, straight?: number): Deck?
+    local previous = route[#route]
+    local index = previous.sequence + 1
+    -- Start with the original edge gap and stretch it up to twice as far.
+    local transfer: "jump" | "boost" | "drop" = "jump"
+    local rise, gap = range(0.17, 0.57), range(1.05, 1.47)
+    if index % 3 == 0 then
+      transfer = "boost"
+      rise, gap = range(1.28, 1.64), range(2.10, 2.75)
+    elseif index % 3 == 1 then
+      transfer = "drop"
+      rise, gap = range(-2.12, -1.55), range(0.56, 0.83)
+    end
+    gap = gap * range(1, 2)
+    local extraJump = false
+    local dockTime = 1.55
+    if perks > 0 then
+      local baseRange = flight.range(baseline, rise, transfer, false)
+      local directRange, duration = flight.range(stats, rise, transfer, false)
+      local longRange, longDuration = directRange, duration
+      if transfer == "boost" and stats.airJumps > 0 then
+        longRange, longDuration = flight.range(stats, rise, transfer, true)
+      end
+      -- Leave room to jump from inside the departing edge and land inside the next one.
+      local gain = math.max(0, directRange - baseRange) * 0.68
+        + (longRange - directRange) * 0.48
+        + math.min(perks * 0.14, 1.25)
+      gap = math.max(0.55, math.min(gap + gain, longRange - 1.02))
+      extraJump = gap + 1.02 > directRange + 0.001 and longRange > directRange
+      dockTime = math.max(1.55, (extraJump and longDuration or duration) + 0.12)
+    end
+    local width = range(3.65, 4.45)
+    local moving = layer ~= "checkpoint"
+      and layer ~= "finish"
+      and (index == 2 or index >= 5 and index % 4 == seed % 4)
+    local track = (seed + index * 5) % 3
+    local depth = 1.05 + (seed + index * 13) % 9 * 0.13
+    local span = 0.65 + (seed + index * 7) % 8 * 0.13
+    local peakSpeed = 1.35 + (seed + index * 19) % 11 * 0.17
+    for _ = 1, 32 do
+      -- An endless route moves outward along one axis so its live tail cannot box in the frontier.
+      local bearing = straight
+        or (endless and direction + range(-0.76, 0.76) or range(0, 2 * math.pi))
+      local x, z = math.sin(bearing), math.cos(bearing)
+      local radii = (previous.size.x + width) / (2 * math.max(math.abs(x), math.abs(z)))
+      local separation = radii + gap
+      local candidate = deck(
+        previous.center.x + x * separation,
+        top(previous) + rise,
+        previous.center.z + z * separation,
+        width,
+        layer,
+        index,
+        transfer
+      )
+      candidate.airJump = extraJump
+      candidate.dockTime = dockTime
+      if moving then
+        local axis = endless and direction or bearing
+        local lateral = track == 1 and 0 or (track == 2 and span * 0.75 or span)
+        local down = track == 0 and 0 or -depth
+        for _, side in ipairs({ 1, -1 }) do
+          candidate.travel =
+            { x = math.cos(axis) * lateral * side, y = down, z = -math.sin(axis) * lateral * side }
+          if fits(route, candidate) then
+            candidate.travelSeconds = lifts.duration(candidate.travel, peakSpeed)
+            return candidate
+          end
+        end
+        -- A vertical track is available when a lateral track runs out of clearance.
+        candidate.travel = { x = 0, y = -depth, z = 0 }
+        candidate.travelSeconds = lifts.duration(candidate.travel, peakSpeed)
+      end
+      if fits(route, candidate) then
+        return candidate
+      end
+    end
+    return nil
+  end
+
+  return {
+    nextDeck = nextDeck,
+    angle = function(): number
+      return range(0, 2 * math.pi)
+    end,
+  }
+end
+
+local function create(
+  seed: number,
+  level: number,
+  endless: boolean,
+  stats?: FlightStats,
+  perks?: number
+): CourseLayout
+  local random = generator(seed, false, stats or upgrades.defaults(), perks or 0)
+  local count = level + 4
+  local checkpointIndex = math.floor(count / 2) + 1
+
+  local function generate(straight: boolean): Deck[]
+    local route: Deck[] = { startDeck() }
+    local angle = straight and random.angle() or nil
+    for index = 2, count do
+      local layer = "island-" .. index
+      if index == count then
+        layer = "finish"
+      elseif index == checkpointIndex then
+        layer = "checkpoint"
+      end
+      local candidate = random.nextDeck(route, layer, angle)
+      if not candidate then
+        return {}
+      end
+      table.insert(route, candidate)
+    end
+    return route
+  end
+
+  local route: Deck[] = { startDeck() }
+  if not endless then
+    route = generate(false)
+    for _ = 1, 3 do
+      if #route == count then
+        break
+      end
+      route = generate(false)
+    end
+    if #route ~= count then
+      route = generate(true)
+    end
+    assert(#route == count, "could not lay out the course")
+  end
+  local low = top(route[1])
+  for _, island in ipairs(route) do
+    low = math.min(low, top(island) + island.travel.y)
+  end
+  local checkpoint, finish = route[checkpointIndex] or route[1], route[#route]
+  return {
+    decks = route,
+    start = { x = 0, y = top(route[1]), z = 0 },
+    checkpoint = { x = checkpoint.center.x, y = top(checkpoint), z = checkpoint.center.z },
+    checkpointIndex = endless and 0 or checkpointIndex,
+    finish = { x = finish.center.x, y = top(finish), z = finish.center.z },
+    fallY = low - 4.5,
+  }
+end
+
+return { create = create, generator = generator, seedLimit = SEED_LIMIT }
