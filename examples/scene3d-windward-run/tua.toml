@@ -1,0 +1,55 @@
+source = "src"
+out = "build"
+target = "love11-luajit"
+
+[scene3d]
+enabled = true
+
+[[asset_pipelines]]
+name = "oopi"
+builtin = "scene3d-model"
+inputs = ["models/character-oopi.glb", "models/Textures/colormap.png"]
+output = "src/generated/char"
+options = { source = "models/character-oopi.glb", animation = true }
+
+[[asset_pipelines]]
+name = "grass"
+builtin = "scene3d-model"
+inputs = ["models/block-grass-large.glb", "models/Textures/colormap.png"]
+output = "src/generated/grass"
+options = { source = "models/block-grass-large.glb" }
+
+[[asset_pipelines]]
+name = "snow"
+builtin = "scene3d-model"
+inputs = ["models/block-snow-large.glb", "models/Textures/colormap.png"]
+output = "src/generated/snow"
+options = { source = "models/block-snow-large.glb" }
+
+[[asset_pipelines]]
+name = "ferry"
+builtin = "scene3d-model"
+inputs = ["models/block-moving-large.glb", "models/Textures/colormap.png"]
+output = "src/generated/ferry"
+options = { source = "models/block-moving-large.glb" }
+
+[[asset_pipelines]]
+name = "flag"
+builtin = "scene3d-model"
+inputs = ["models/flag.glb", "models/Textures/colormap.png"]
+output = "src/generated/flag"
+options = { source = "models/flag.glb" }
+
+[[asset_pipelines]]
+name = "star"
+builtin = "scene3d-model"
+inputs = ["models/star.glb", "models/Textures/colormap.png"]
+output = "src/generated/star"
+options = { source = "models/star.glb" }
+
+[[asset_pipelines]]
+name = "pine"
+builtin = "scene3d-model"
+inputs = ["models/tree-pine-small.glb", "models/Textures/colormap.png"]
+output = "src/generated/pine"
+options = { source = "models/tree-pine-small.glb" }

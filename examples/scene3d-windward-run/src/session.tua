@@ -1,0 +1,13 @@
+local course = require("course")
+local run = course.create()
+
+local function get()
+  return run
+end
+
+local function restart()
+  run.world:release()
+  run = course.create()
+end
+
+return { get = get, restart = restart }

@@ -1,0 +1,176 @@
+import type { RunState } from "./course"
+
+local session = require("session")
+local art = require("art").create()
+local jetpack = require("jetpack")
+
+local graphics = love.graphics
+local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(53) })
+local sky = graphics.newShader("shaders/sky.glsl")
+local title = graphics.newFont(26)
+local bodyFont = graphics.newFont(16)
+local label = graphics.newFont(13)
+local TICK = 1 / 120
+local accumulator = 0
+local queuedJump = false
+local run = session.get()
+local exhaust = jetpack.create(run.world)
+local anchor: ScenePoint = { x = 0, y = 0, z = 0 }
+
+local function updateView(dt: number, snap: boolean)
+  local feet = run.feet()
+  if snap then
+    exhaust.reset(feet, run.state.heading)
+  end
+  local amount = snap and 1 or 1 - math.exp(-dt * 10)
+  anchor.x = anchor.x + (feet.x - anchor.x) * amount
+  anchor.y = anchor.y + (feet.y - anchor.y) * amount
+  anchor.z = anchor.z + (feet.z - anchor.z) * amount
+  camera:lookAt({ x = anchor.x, y = anchor.y + 4.7, z = anchor.z - 7.5 }, {
+    x = anchor.x,
+    y = anchor.y + 0.4,
+    z = anchor.z + 2.4,
+  })
+  art.update(feet, run.state, dt, snap)
+end
+
+function love.load()
+  love.window.setMode(1060, 740, { resizable = true, minwidth = 800, minheight = 560 })
+  love.window.setTitle("Windward Run")
+  updateView(0, true)
+end
+
+function love.keypressed(key: string)
+  if key == "space" then
+    queuedJump = true
+  elseif key == "r" then
+    if run.state.finished then
+      session.restart()
+      run = session.get()
+      exhaust = jetpack.create(run.world)
+    else
+      run.respawn()
+    end
+    queuedJump = false
+    accumulator = 0
+    updateView(0, true)
+  elseif key == "escape" then
+    love.event.quit()
+  end
+end
+
+local function pressed(first: string, second: string): number
+  return love.keyboard.isDown(first, second) and 1 or 0
+end
+
+function love.update(dt: number)
+  local elapsed = math.min(dt, 0.1)
+  accumulator = accumulator + elapsed
+  local retries = run.state.retries
+  local x = pressed("d", "right") - pressed("a", "left")
+  local z = pressed("w", "up") - pressed("s", "down")
+  local holdJump = love.keyboard.isDown("space")
+  while accumulator >= TICK do
+    run.step({ x = x, z = z, jump = queuedJump, holdJump = holdJump }, TICK)
+    exhaust.update(run.feet(), run.state.heading, run.state.boosting, TICK)
+    queuedJump = false
+    accumulator = accumulator - TICK
+  end
+  updateView(elapsed, retries ~= run.state.retries)
+end
+
+local function objective(state: RunState, feet: ScenePoint): (string, string)
+  if state.crossed then
+    return "The summit", "Jump to the gold star."
+  elseif state.dock == "far" and (state.onFerry or feet.z >= state.ferryZ - 1.5) then
+    return "Far landing", "Jump forward to the landing deck."
+  elseif state.onFerry then
+    return "Air ferry", "Ride to the far dock."
+  elseif state.checkpoint then
+    if state.dock == "near" then
+      return "Air ferry", "The ferry is here. Jump aboard."
+    end
+    return "Air ferry", "Wait for the ferry at the edge."
+  end
+  return "Midway checkpoint", "Jump across the two gaps to the flag."
+end
+
+local function submit(frame)
+  art.draw(frame)
+  exhaust.draw(frame)
+end
+
+function love.draw()
+  local width, height = graphics.getDimensions()
+  camera:setViewport(0, 0, width, height)
+  graphics.setColor(1, 1, 1)
+  sky:send("viewport", { width, height })
+  graphics.setShader(sky)
+  graphics.rectangle("fill", 0, 0, width, height)
+  graphics.setShader()
+  run.world:draw(camera, "solid", submit)
+
+  local state = run.state
+  local goal, hint = objective(state, run.feet())
+  local retries = string.format("%d %s", state.retries, state.retries == 1 and "retry" or "retries")
+  graphics.setColor(0.035, 0.065, 0.13, 0.92)
+  graphics.rectangle("fill", 20, 20, 397, 114, 10, 10)
+  graphics.rectangle("fill", width - 194, 20, 174, 135, 10, 10)
+  graphics.rectangle("fill", 20, height - 62, 520, 42, 8, 8)
+
+  graphics.setColor(1.0, 0.71, 0.34)
+  graphics.rectangle("fill", 36, 36, 5, 23, 2, 2)
+  graphics.setFont(title)
+  graphics.setColor(0.96, 0.96, 0.99)
+  graphics.print("Windward Run", 51, 31)
+  graphics.printf(string.format("%.1f s", state.seconds), width - 181, 32, 148, "right")
+
+  graphics.setFont(label)
+  graphics.setColor(0.54, 0.95, 0.82)
+  graphics.print(goal, 36, 72)
+  graphics.printf(retries, width - 181, 73, 148, "right")
+  graphics.setColor(0.83, 0.89, 1.0)
+  graphics.print(
+    "WASD / Arrows  Move     Space  Jump / Hold to boost     R  Retry     Esc  Quit",
+    35,
+    height - 48
+  )
+  graphics.print("Jetpack", width - 178, 99)
+  graphics.printf(
+    string.format("%d%%", math.floor(state.fuel * 100 + 0.5)),
+    width - 178,
+    99,
+    142,
+    "right"
+  )
+  graphics.setColor(0.15, 0.22, 0.32)
+  graphics.rectangle("fill", width - 178, 121, 142, 10, 4, 4)
+  if state.boosting then
+    graphics.setColor(1.0, 0.71, 0.34)
+  else
+    graphics.setColor(0.36, 0.86, 0.88)
+  end
+  graphics.rectangle("fill", width - 178, 121, 142 * state.fuel, 10, 4, 4)
+  graphics.setColor(0.83, 0.89, 1.0)
+  graphics.setFont(bodyFont)
+  graphics.print(hint, 36, 94)
+
+  if state.finished then
+    local left, top = width / 2 - 190, height / 2 - 85
+    graphics.setColor(0.035, 0.065, 0.13, 0.97)
+    graphics.rectangle("fill", left, top, 380, 170, 12, 12)
+    graphics.setColor(1.0, 0.71, 0.34)
+    graphics.setFont(title)
+    graphics.printf("Summit reached", left, top + 26, 380, "center")
+    graphics.setColor(0.87, 0.91, 1.0)
+    graphics.setFont(bodyFont)
+    graphics.printf(
+      string.format("%.1f seconds  •  %s", state.seconds, retries),
+      left,
+      top + 73,
+      380,
+      "center"
+    )
+    graphics.printf("Press R to run again", left, top + 116, 380, "center")
+  end
+end

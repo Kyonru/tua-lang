@@ -1,0 +1,131 @@
+type Puff = {
+  origin: ScenePoint,
+  velocity: ScenePoint,
+  age: number,
+  life: number,
+  angle: number,
+}
+
+local smoke = Scene3D.billboardArt(function(painter)
+  painter:setColor(0.54, 0.64, 0.73, 0.32)
+  painter:circle("fill", 0, 0.10, 0.48)
+  painter:circle("fill", -0.21, -0.10, 0.29)
+  painter:setColor(0.74, 0.81, 0.87, 0.57)
+  painter:circle("fill", 0.09, -0.04, 0.36)
+  painter:circle("fill", -0.24, 0.09, 0.24)
+  painter:setColor(0.91, 0.94, 0.96, 0.67)
+  painter:circle("fill", -0.04, -0.16, 0.23)
+end)
+
+local flame = Scene3D.billboardArt(function(painter)
+  painter:scale(0.40, 1)
+  painter:setColor(1, 0.34, 0.11, 0.55)
+  painter:circle("fill", 0, 0.67, 0.68)
+  painter:setColor(1, 0.70, 0.23, 0.92)
+  painter:circle("fill", 0, 0.40, 0.47)
+  painter:setColor(1, 0.95, 0.69)
+  painter:circle("fill", 0, 0.22, 0.27)
+end)
+
+local function create(world: SceneWorld)
+  local function box(size: ScenePoint, color: number[])
+    return world:addBox({
+      center = { x = 0, y = 0, z = 0 },
+      size = size,
+      color = color,
+      collision = false,
+    })
+  end
+
+  local mount = box({ x = 0.53, y = 0.29, z = 0.17 }, { 0.15, 0.26, 0.33 })
+  local pods = {
+    box({ x = 0.16, y = 0.26, z = 0.23 }, { 0.90, 0.59, 0.25 }),
+    box({ x = 0.16, y = 0.26, z = 0.23 }, { 0.90, 0.59, 0.25 }),
+  }
+  local nozzles: ScenePoint[] = {}
+  local puffs: Puff[] = {}
+  local emitIn = 0
+  local firing = false
+  local clock = 0
+
+  local function update(feet: ScenePoint, yaw: number, boosting: boolean, dt: number)
+    clock = clock + dt
+    local sine, cosine = math.sin(yaw), math.cos(yaw)
+    local function back(x: number, y: number, z: number): ScenePoint
+      return {
+        x = feet.x + x * cosine + z * sine,
+        y = feet.y + y,
+        z = feet.z - x * sine + z * cosine,
+      }
+    end
+
+    mount:setTransform({ center = back(0, 0.48, -0.30), yaw = yaw })
+    for index, pod in ipairs(pods) do
+      local x = (index == 1 and -1 or 1) * 0.20
+      pod:setTransform({ center = back(x, 0.45, -0.37), yaw = yaw })
+      nozzles[index] = back(x, 0.30, -0.37)
+    end
+
+    for index = #puffs, 1, -1 do
+      local puff = puffs[index]
+      puff.age = puff.age + dt
+      if puff.age >= puff.life then
+        table.remove(puffs, index)
+      end
+    end
+
+    firing = boosting
+    if not firing then
+      emitIn = 0
+      return
+    end
+    emitIn = emitIn - dt
+    if emitIn <= 0 then
+      emitIn = emitIn + 1 / 30
+      for _, nozzle in ipairs(nozzles) do
+        table.insert(puffs, {
+          origin = nozzle,
+          velocity = {
+            x = math.random() - 0.5,
+            y = -2.3 - math.random() * 1.4,
+            z = math.random() - 0.5,
+          },
+          age = 0,
+          life = 0.46 + math.random() * 0.21,
+          angle = math.random() * 2 * math.pi,
+        })
+      end
+    end
+  end
+
+  local function reset(feet: ScenePoint, yaw: number)
+    puffs = {}
+    update(feet, yaw, false, 0)
+  end
+
+  local function draw(frame)
+    for _, puff in ipairs(puffs) do
+      local age = puff.age
+      local progress = age / puff.life
+      frame:billboardAt({
+        x = puff.origin.x + puff.velocity.x * age,
+        y = puff.origin.y + puff.velocity.y * age,
+        z = puff.origin.z + puff.velocity.z * age,
+      }, {
+        opacity = 0.95 * (1 - progress) ^ 2,
+        scale = 0.18 + progress * 0.58,
+        rotation = puff.angle + age * 2,
+      }, smoke)
+    end
+    if firing then
+      local scale = 0.29 + 0.045 * math.sin(clock * 100)
+      for _, nozzle in ipairs(nozzles) do
+        frame:billboardAt(nozzle, { scale = scale }, flame)
+      end
+    end
+  end
+
+  return { reset = reset, update = update, draw = draw }
+end
+
+return { create = create }

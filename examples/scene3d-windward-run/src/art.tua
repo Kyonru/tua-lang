@@ -1,0 +1,105 @@
+import type { RunState } from "./course"
+
+local course = require("course")
+
+local function create()
+  local grass = require("generated.grass.model").load()
+  local snow = require("generated.snow.model").load()
+  local ferry = require("generated.ferry.model").load()
+  local flag = require("generated.flag.model").load()
+  local star = require("generated.star.model").load()
+  local pine = require("generated.pine.model").load()
+  local oopi = require("generated.char.model").load():instance()
+
+  local grassPoses: SceneMeshPose[] = {}
+  local snowPoses: SceneMeshPose[] = {}
+  for _, deck in ipairs(course.decks) do
+    if deck.layer == "finish" then
+      table.insert(snowPoses, snow:fitBox(deck))
+    else
+      table.insert(grassPoses, grass:fitBox(deck))
+    end
+  end
+
+  local pines: SceneMeshPose[] = {}
+  for index = 1, 6 do
+    local x = (index % 2 == 0 and -1 or 1) * (7 + index % 3 * 2)
+    local y = -4.7 + index % 3 * 0.35
+    local z = index * 6 - 7
+    table.insert(
+      grassPoses,
+      grass:fitBox({
+        center = { x = x, y = y - 0.45, z = z },
+        size = { x = 4.5, y = 0.9, z = 3.4 },
+      })
+    )
+    table.insert(pines, { position = { x = x - 0.9, y = y, z = z - 0.4 }, yaw = index })
+    table.insert(pines, {
+      position = { x = x + 0.8, y = y, z = z + 0.7 },
+      scale = { x = 0.7, y = 0.7, z = 0.7 },
+      yaw = index * 0.8,
+    })
+  end
+
+  local flagPose: SceneMeshPose = {
+    position = {
+      x = course.checkpoint.x + 0.82,
+      y = course.checkpoint.y,
+      z = course.checkpoint.z + 0.62,
+    },
+    scale = { x = 1.25, y = 1.25, z = 1.25 },
+  }
+  local starPose: SceneMeshPose = {
+    position = { x = course.finish.x, y = course.finish.y + 0.42, z = course.finish.z },
+    scale = { x = 1.7, y = 1.7, z = 1.7 },
+  }
+  local ferryPose: SceneMeshPose = ferry:fitBox(course.ferry)
+  local ferryZOffset = ferryPose.position.z - course.ferry.center.z
+  local playerPose: SceneMeshPose = {
+    position = { x = 0, y = 0, z = 0 },
+    scale = { x = 1.22, y = 1.22, z = 1.22 },
+  }
+  local clip = "idle"
+  oopi:play(clip)
+
+  local function update(feet: ScenePoint, state: RunState, dt: number, snap: boolean)
+    local nextClip = "idle"
+    if not state.grounded then
+      nextClip = state.rising and "jump" or "fall"
+    elseif state.moving then
+      nextClip = "sprint"
+    end
+    if snap then
+      oopi:play(nextClip, nextClip ~= "jump")
+    elseif clip ~= nextClip then
+      oopi:transitionTo(nextClip, 0.10, nextClip ~= "jump")
+    end
+    clip = nextClip
+    oopi:update(dt)
+    playerPose.position = feet
+    playerPose.yaw = state.heading
+    ferryPose.position.z = state.ferryZ + ferryZOffset
+    starPose.position.y = course.finish.y + 0.42 + 0.10 * math.sin(state.seconds * 3)
+    starPose.yaw = state.seconds * 1.5
+  end
+
+  local function draw(frame)
+    for _, pose in ipairs(grassPoses) do
+      grass:draw(frame, pose)
+    end
+    for _, pose in ipairs(snowPoses) do
+      snow:draw(frame, pose)
+    end
+    for _, pose in ipairs(pines) do
+      pine:draw(frame, pose)
+    end
+    flag:draw(frame, flagPose)
+    star:draw(frame, starPose)
+    ferry:draw(frame, ferryPose)
+    oopi:draw(frame, playerPose)
+  end
+
+  return { update = update, draw = draw }
+end
+
+return { create = create }
