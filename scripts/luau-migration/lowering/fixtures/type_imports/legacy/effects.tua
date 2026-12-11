@@ -1,0 +1,4 @@
+export type Result = { count: number }
+
+print("effect ran")
+return { count = 1 }

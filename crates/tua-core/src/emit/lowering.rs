@@ -610,6 +610,99 @@ mod tests {
         );
     }
 
+    // M1 Luau migration experiment: demonstrate that source-backed operations,
+    // rather than a second type solver or approximate generated-text mapping,
+    // can lower this particular new grammar form. Not production support.
+    #[test]
+    fn luau_migration_spike_if_expression_source_provenance() {
+        use full_moon::ast::luau::IfExpression;
+        use full_moon::visitors::Visitor;
+
+        #[derive(Default)]
+        struct IfExpressionOperations {
+            operations: Vec<LoweringOperation>,
+        }
+
+        impl IfExpressionOperations {
+            fn replace_keyword(&mut self, keyword: &TokenReference, replacement: &str) {
+                let start = keyword.token().start_position();
+                let end = keyword.token().end_position();
+                self.operations.push(LoweringOperation::replace(
+                    start.bytes()..end.bytes(),
+                    replacement,
+                    SourceSpan::from_range(start, end),
+                    // No production lowering kind is introduced by this spike.
+                    LoweringKind::Source,
+                ));
+            }
+        }
+
+        impl Visitor for IfExpressionOperations {
+            fn visit_if_expression(&mut self, expression: &IfExpression) {
+                assert!(expression.binding().is_none());
+                self.replace_keyword(expression.if_token(), "((");
+                self.replace_keyword(expression.then_token(), ") and { (");
+                let mut branches = 1;
+                for branch in expression.else_if_expressions().into_iter().flatten() {
+                    assert!(branch.binding().is_none());
+                    self.replace_keyword(branch.else_if_token(), ") } or ((");
+                    self.replace_keyword(branch.then_token(), ") and { (");
+                    branches += 1;
+                }
+                self.replace_keyword(expression.else_token(), ") } or { (");
+                let (start, end) = expression.else_expression().range().unwrap();
+                self.operations.push(LoweringOperation::insert(
+                    end.bytes(),
+                    format!(") }}{}[1]", ")".repeat(branches)),
+                    SourceSpan::from_range(start, end),
+                    LoweringKind::Source,
+                ));
+            }
+        }
+
+        let source =
+            include_str!("../../../../scripts/luau-migration/lowering/fixtures/provenance.luau");
+        let expected = include_str!(
+            "../../../../scripts/luau-migration/lowering/fixtures/provenance.expected.lua"
+        );
+        let ast = full_moon::parse_fallible(source, LuaVersion::luau())
+            .into_result()
+            .expect("the upstream structural parser supports this Luau form");
+        let mut visitor = IfExpressionOperations::default();
+        visitor.visit_ast(&ast);
+
+        let mut document = LoweringDocument::from_source(source);
+        document.apply_operations(visitor.operations).unwrap();
+        let emission = document.finish();
+        assert_eq!(emission.code, expected);
+        full_moon::parse_fallible(&emission.code, LuaVersion::lua51())
+            .into_result()
+            .expect("the lowered fixture parses as Lua 5.1");
+
+        // Line-level provenance retains authored locations after the
+        // transformation. Generated spans on branch lines describe original
+        // syntax tokens rather than an inferred offset in generated text.
+        assert_eq!(emission.provenance.len(), source.lines().count());
+        for (index, line) in emission.provenance.iter().enumerate() {
+            assert_eq!(line.generated_line, index + 1);
+            assert_eq!(line.source_span.start.line, index + 1);
+        }
+        let second_then = source.lines().nth(8).unwrap().find("then").unwrap() + 1;
+        assert_eq!(
+            emission.provenance[8].source_span,
+            SourceSpan {
+                start: SourcePosition {
+                    line: 9,
+                    column: second_then,
+                },
+                end: SourcePosition {
+                    line: 9,
+                    column: second_then + 4,
+                },
+            }
+        );
+    }
+
     #[test]
     fn same_offset_insertions_keep_declared_order() {
         let source = "local first = 1\nlocal second = 2\n";
