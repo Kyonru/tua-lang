@@ -7,13 +7,13 @@ end)
 type Point = { x: number, y: number, z: number }
 
 type RouteState = {
-  points: Point[],
-  route: number[]?,
+  points: { Point },
+  route: { number }?,
   nextStep: number,
   status: string,
 }
 
-local function create(world)
+local function create(world: SceneWorld)
   local body = world:addCharacter({
     feet = { x = 0, y = 0, z = -4 },
     radius = 0.28,
@@ -26,7 +26,7 @@ local function create(world)
     nextStep = 2,
     status = "",
   }
-  local blockers = { mask = { ground = true, cover = true }, ignore = body }
+  local blockers: SceneQueryFilter = { mask = { ground = true, cover = true }, ignore = body }
 
   local function plan()
     local shape = body:shape()
@@ -71,7 +71,7 @@ local function create(world)
     end
   end
 
-  local function draw(frame)
+  local function draw(frame: SceneFrame)
     frame:billboardAt(body:shape().feet, { facing = "upright" }, marker)
   end
 

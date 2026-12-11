@@ -22,7 +22,7 @@ local function create()
     actor:update(dt)
   end
 
-  local function draw(frame, feet: Point)
+  local function draw(frame: SceneFrame, feet: Point)
     actor:draw(frame, {
       position = feet,
       yaw = yaw,

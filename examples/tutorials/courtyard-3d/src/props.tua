@@ -1,4 +1,4 @@
-local function create(world)
+local function create(world: SceneWorld)
   local crate = require("generated.crate.model").load()
   local box = {
     center = { x = 3.8, y = 0.4, z = -1.7 },
@@ -9,7 +9,7 @@ local function create(world)
   world:addBox(box)
   local pose = crate:fitBox(box)
 
-  local function draw(frame)
+  local function draw(frame: SceneFrame)
     crate:draw(frame, pose)
   end
 

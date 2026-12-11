@@ -9,7 +9,7 @@ type Motion = {
   grounded: boolean,
 }
 
-local function create(world)
+local function create(world: SceneWorld)
   local body: SceneCharacter = world:addCharacter({
     feet = { x = 1.5, y = 0, z = -4 },
     radius = 0.32,
@@ -54,7 +54,7 @@ local function create(world)
     state.velocity = { x = motion.displacement.x / dt, y = vy, z = motion.displacement.z / dt }
   end
 
-  local function draw(frame)
+  local function draw(frame: SceneFrame)
     frame:billboardAt(body:shape().feet, { facing = "upright" }, marker)
   end
 

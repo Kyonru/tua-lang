@@ -26,7 +26,7 @@ local function create()
     view.thirdPerson = not view.thirdPerson
   end
 
-  local function aim(world, body): boolean
+  local function aim(world: SceneWorld, body: SceneCharacter): boolean
     local feet = body:shape().feet
     local x, z = direction(1, 0)
     if view.thirdPerson then
