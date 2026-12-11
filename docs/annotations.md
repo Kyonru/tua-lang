@@ -31,7 +31,7 @@ Defines a named type alias.
 ---@class Name
 ```
 
-Describes a Lua table type; this does not create a native Tua class.
+Describes a Lua table shape; this does not create a runtime object.
 
 ## @field
 
@@ -111,7 +111,7 @@ Reports TL4068 for a direct call statement that discards the resolved function r
 ---@generic T
 ```
 
-An unbounded `---@generic T` on a documented function binds T in its `---@param`, `---@vararg`, and `---@return` types. Calls infer each use independently. Generic bounds and generic methods are unsupported in LuaDoc; use standard Luau generic functions and structural type aliases for typed modules. See [Generic Type Aliases](typing.md#generic-type-aliases).
+An unbounded `---@generic T` on a documented function binds T in its `---@param`, `---@vararg`, and `---@return` types. Calls infer each use independently. Generic bounds and generic methods are unsupported in LuaDoc; use standard Luau generic functions and structural type aliases for typed modules. See Generic Type Aliases in the Typing guide.
 
 ## @version
 
