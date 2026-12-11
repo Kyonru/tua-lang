@@ -3034,7 +3034,9 @@ mod tests {
         let warm = analyze(&mut session, 1, &host).unwrap();
         assert_eq!(warm.metrics.as_ref().unwrap().received_sources, 0);
 
-        host.analysis_source = Arc::from("--!strict\nreturn { bor = function(a: number, b: number): string return \"wrong\" end }");
+        host.analysis_source = Arc::from(
+            "--!strict\nreturn { bor = function(a: number, b: number): string return \"wrong\" end }",
+        );
         assert!(matches!(
             analyze(&mut session, 1, &host),
             Err(LuauError::Conflict { .. })

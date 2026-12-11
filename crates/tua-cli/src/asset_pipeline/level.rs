@@ -143,8 +143,12 @@ fn bake(
         });
     }
     module.push_str(match language {
-        ProjectLanguage::Legacy => " }\ntype Placements = Placement[]\nlocal groups: { [string]: Placements } = {\n",
-        ProjectLanguage::Luau => " }\ntype Placements = { Placement }\nlocal groups: { [string]: Placements? } = {\n",
+        ProjectLanguage::Legacy => {
+            " }\ntype Placements = Placement[]\nlocal groups: { [string]: Placements } = {\n"
+        }
+        ProjectLanguage::Luau => {
+            " }\ntype Placements = { Placement }\nlocal groups: { [string]: Placements? } = {\n"
+        }
     });
     report.push_str(&legend);
     writeln!(report, "Placements: {}", level.markers.len()).unwrap();

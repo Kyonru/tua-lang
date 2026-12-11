@@ -1846,7 +1846,7 @@ impl LspServer {
                     id,
                     -32603,
                     "Native call hierarchy operation mismatch".into(),
-                )
+                );
             }
         };
         if let Some(reason) = omission {
