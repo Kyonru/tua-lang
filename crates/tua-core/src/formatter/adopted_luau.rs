@@ -237,6 +237,25 @@ mod tests {
     }
 
     #[test]
+    fn adopted_formatter_nested_single_call_hugs_actual_multiline_table() {
+        let source = r#"local context = Dialogue.context({
+  facts = Save.shape(Save.record({ nickname = Save.optional(Save.string()), player = Save.record({ coins = Save.number(0) })})),
+  locals = Save.shape(Save.record({ visits = Save.number(0) })),
+})
+"#;
+        let options = FormatOptions::default();
+        let output = formatted(source, &options);
+        assert!(
+            output.contains("facts = Save.shape(Save.record({\n"),
+            "{output}"
+        );
+        assert!(output.contains("nickname = Save.optional(Save.string()),"));
+        let commented = source.replace("nickname =", "-- authored field\n nickname =");
+        let output = formatted(&commented, &options);
+        assert_eq!(output.matches("-- authored field").count(), 1, "{output}");
+    }
+
+    #[test]
     fn adopted_formatter_named_and_indexed_key_comments_survive() {
         let options = FormatOptions::default();
         for key in ["key", "[\"key\"]", "[lookup(\"key\")]"] {
@@ -273,6 +292,22 @@ mod tests {
         assert!(output.contains("-- after op\n  1"), "{output}");
         assert!(output.contains("-- before op\n  += 2"), "{output}");
         assert!(output.contains("-- leading rhs\n  3"), "{output}");
+    }
+
+    #[test]
+    fn adopted_formatter_unary_comment_boundaries_preserve_operand() {
+        let source = "local v = vec2(1, 2)\nlocal a = # -- length note\n v\nlocal b = - -- minus note\n -a\nlocal c = not\n -- boolean note\n false\nlocal d = # --[[ block note ]] v\nreturn a, b, c, d\n";
+        let output = formatted(source, &FormatOptions::default());
+        for comment in [
+            "-- length note",
+            "-- minus note",
+            "-- boolean note",
+            "--[[ block note ]]",
+        ] {
+            assert_eq!(output.matches(comment).count(), 1, "{output}");
+        }
+        assert!(output.contains("-- length note\n"), "{output}");
+        assert!(output.contains("-- minus note\n"), "{output}");
     }
 
     #[test]

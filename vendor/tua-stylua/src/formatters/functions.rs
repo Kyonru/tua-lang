@@ -335,6 +335,24 @@ fn function_args_multiline_heuristic(
             expression => {
                 current_state = current_state.record_standard_arg();
 
+                // A single nested call can hug a table that expands at its
+                // actual width. The infinite-width probe can otherwise
+                // expand the outer parens on pass one, then collapse them
+                // after the inner table has authored multiline trivia on
+                // pass two. Probe only this over-budget ordinary call,
+                // using simple heuristics to avoid recursive layout probes.
+                let bounded;
+                let argument = if arguments.len() == 1
+                    && matches!(original, Expression::FunctionCall(_))
+                    && singleline_shape.take_first_line(argument).over_budget()
+                {
+                    bounded =
+                        format_expression(ctx, original, singleline_shape.with_simple_heuristics());
+                    &bounded
+                } else {
+                    expression
+                };
+
                 // TODO: BACKWARDS COMPATABILITY - THIS CODEPATH WAS ONLY FOLLOWED THROUGH WHEN
                 // IT WASN'T PARENTHESES / UNOP, AND THE PATHS MERGED WHEN REMOVING EXPRESSION::VALUE
                 // WE SHOULD SEE IF THIS IS ACTUALLY NECESSARY

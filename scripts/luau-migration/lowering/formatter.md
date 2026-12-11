@@ -200,3 +200,34 @@ same API from the actual adopted document/config snapshot and test
 range/on-type/protocol/installed-editor behavior. Full example
 formatting and grammar-lag audit remain part of M6/M7, not proved by
 these focused controls.
+
+### Shared nested-call width regression
+
+A compact `Save.shape(Save.record({...}))` argument could initially hang the
+outer parentheses because the infinite-width heuristic hid the inner table's
+actual line breaks, then hug them on the second pass. The narrow shared
+StyLua actual-width probe applies only to one over-budget nested call
+argument, using existing simple heuristics rather than a second formatter.
+The adopted core regression and all 12 adopted formatter tests passed. The
+actual CLI path/stdin/CRLF/comment/full previously failing Dialogue read-view
+fixture idempotence report SHA-256 is
+`e13c1ddd141bce66487c2b9fb9edf812fc32764fbf941d76694ca010f7a86d0c`:
+
+```sh
+python3 scripts/luau-migration/lowering/formatter_nested_verify.py \
+  --tua target/release/tua \
+  --out internal/luau-migration-evidence/m5/formatter-nested-final
+```
+
+### Prefix-operator comment boundary regression
+
+The shared formatter previously compacted a unary operator's line-comment
+boundary and could corrupt the operand. Formatting now retains a real newline
+and operand indentation through the shared trivia handling, including
+comment-separated unary minus, `not` and `#`. The exact AST verification
+remains mandatory. All 13 adopted formatter tests passed, and the final
+workspace-linked CLI repeated nested-call fixture/path/stdin/CRLF/comment
+idempotence (`52e89764a56a8a7bd432de7b5be2668e10782d2f79aecdafe14095d7fb1936e4`).
+The actual vector-length diagnostic transport fixture also passed `fmt` and
+`fmt --check` with the previously failing hash/comment boundary
+(`5627dccdc12239e86005d56674d392c35e3160f7ce736f94306e6ae9359488bc`).
