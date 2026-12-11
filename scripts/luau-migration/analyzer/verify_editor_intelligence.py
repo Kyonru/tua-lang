@@ -138,6 +138,36 @@ local incomplete = choose("y",
         report["invalidOperation"] = session(bad)
         assert report["invalidOperation"]["status"] != "checked" and not report["invalidOperation"]["queries"], report["invalidOperation"]
 
+    # Actual upstream expression selection, not a token guessed from the
+    # hover text. Re-export and lexical shadow preserve distinct types;
+    # the authored Unicode prefix changes byte versus scalar columns.
+    hover_source = '''local relay = require("./relay")
+local mark = "🧪"; local observed = relay.create(1)
+local function shadow(relay: { create: (string) -> string })
+    return relay.create("text")
+end
+'''
+    with Session(library) as session:
+        report["hoverSelection"] = session(initial(
+            {"main.tua": hover_source,
+             "relay.luau": 'return require("./dep")\n',
+             "dep.luau": 'return { create = function(value: number): number return value end }\n'},
+            "main.tua",
+            [query(hover_source, "reexport", "local observed = relay.cre", len("local observed = relay.cre")),
+             query(hover_source, "shadow", "return relay.cre", len("return relay.cre"))],
+            edges=[{"from": "main.tua", "literal": "./relay", "to": "relay.luau"},
+                   {"from": "relay.luau", "literal": "./dep", "to": "dep.luau"}],
+        ))
+        selections = checked(report["hoverSelection"])
+        for label, line, expected in [("reexport", 1, "number"), ("shadow", 3, "string")]:
+            fact = selections[label]
+            assert expected in fact["type"], fact
+            assert ("string" if expected == "number" else "number") not in fact["type"], fact
+            selection = fact["hoverSelection"]
+            spelling = hover_source.encode().splitlines()[line]
+            column = spelling.index(b"create")
+            assert selection == {"start": [line, column], "end": [line, column + 6]}, fact
+
     signal_source = '''--!strict
 local bus = signal()
 bus:emit("score", 7)

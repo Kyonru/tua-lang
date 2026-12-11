@@ -302,6 +302,13 @@ pub struct LuauQueryResult {
     #[serde(rename = "type")]
     pub ty: Option<String>,
     pub binding: Option<LuauBinding>,
+    /// Exact authored identifier selection for an ordinary upstream hover.
+    #[serde(
+        rename = "hoverSelection",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub hover_selection: Option<LuauSpan>,
     pub completions: BTreeMap<String, Option<String>>,
     #[serde(
         rename = "completionMetadata",
@@ -338,6 +345,28 @@ pub struct LuauQueryResult {
 }
 
 impl LuauQueryResult {
+    /// The source spelling and span are presentation provenance attached to
+    /// the actual upstream type, never a reconstructed binding identity.
+    pub fn authored_hover_label<'a>(&self, source: &'a str) -> Option<(&'a str, SourceSpan)> {
+        let span = self.hover_selection?;
+        if span.start.0 != span.end.0 || span.start >= span.end {
+            return None;
+        }
+        let text = source
+            .split('\n')
+            .nth(span.start.0 as usize)?
+            .get(span.start.1 as usize..span.end.1 as usize)?;
+        let mut chars = text.chars();
+        if !chars
+            .next()
+            .is_some_and(|ch| ch == '_' || ch.is_alphabetic())
+            || !chars.all(|ch| ch == '_' || ch.is_alphanumeric())
+        {
+            return None;
+        }
+        Some((text, span.to_source_span(source)?))
+    }
+
     /// Preserve the upstream semantic priority groups, then rank equally
     /// qualified candidates using the shared actual lexical usage score.
     pub fn ordered_completions(&self) -> Vec<(&String, &Option<String>)> {

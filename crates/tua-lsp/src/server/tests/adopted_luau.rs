@@ -1880,3 +1880,50 @@ fn adopted_luau_require_paths_use_actual_native_context_and_confined_resolver() 
         .iter()
         .any(|item| item["label"] == "./player"));
 }
+
+#[test]
+fn adopted_luau_hover_names_exact_reexported_and_shadowed_member_with_utf16_range() {
+    let project = TempProject::new("adopted-hover-label");
+    project.write("tua.toml", CONFIG);
+    project.write(
+        "src/dep.tua",
+        "return { create = function(value: number): number\n  return value\nend }\n",
+    );
+    project.write("src/relay.luau", "return require(\"./dep\")\n");
+    let source = "local relay = require(\"./relay\")\nlocal mark = \"🧪\"; local observed = relay.create(1)\nlocal function shadow(relay: { create: (string) -> string })\n  return relay.create(\"text\")\nend\n";
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        hover_after(2, &uri, source, "local observed = relay.cre"),
+        hover_after(3, &uri, source, "return relay.cre"),
+    ]);
+    let imported = &response_with_id(&output, 2)["result"];
+    let shadowed = &response_with_id(&output, 3)["result"];
+    assert!(
+        imported["contents"]["value"]
+            .as_str()
+            .is_some_and(|label| label.contains("create:")
+                && label.contains("number")
+                && !label.contains("string")),
+        "{imported}"
+    );
+    assert!(
+        shadowed["contents"]["value"]
+            .as_str()
+            .is_some_and(|label| label.contains("create:")
+                && label.contains("string")
+                && !label.contains("number")),
+        "{shadowed}"
+    );
+    let line = source.lines().nth(1).unwrap();
+    let start = line[..line.find("create").unwrap()].encode_utf16().count();
+    assert_eq!(
+        imported["range"],
+        json!({
+            "start":{"line":1,"character":start},
+            "end":{"line":1,"character":start + "create".len()}
+        })
+    );
+}

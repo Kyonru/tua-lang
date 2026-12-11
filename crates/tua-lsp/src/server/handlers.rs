@@ -1214,7 +1214,14 @@ impl LspServer {
                                 "usageRankingLimited":query.usage_ranking_limited,"items":items}),
                         )
                     } else {
-                        let hover = query.ty.as_ref().or_else(|| query.binding.as_ref().map(|binding| &binding.ty)).map(|ty| json!({"contents":{"kind":"markdown","value":format!("```luau\n{ty}\n```")}}));
+                        let hover = query.ty.as_ref().or_else(|| query.binding.as_ref().map(|binding| &binding.ty)).map(|ty| {
+                            if let Some((label, span)) = query.authored_hover_label(document.source) {
+                                json!({"contents":{"kind":"markdown","value":format!("```luau\n{label}: {ty}\n```")},
+                                    "range": lsp_range_for_source(document.source, span)})
+                            } else {
+                                json!({"contents":{"kind":"markdown","value":format!("```luau\n{ty}\n```")}})
+                            }
+                        });
                         response(id, hover.unwrap_or(Value::Null))
                     }
                 }

@@ -638,6 +638,23 @@ pub(super) fn validate_and_remap(
             expected.position,
             source,
         )?;
+        if let Some(selection) = query.hover_selection {
+            let cursor = LuauBytePosition::from_source_position(source, expected.position)
+                .ok_or_else(|| transport("invalid native hover cursor"))?;
+            if expected.complete
+                || expected.operation.is_some()
+                || query.ty.is_none()
+                || selection.start > cursor
+                || cursor > selection.end
+                || query.authored_hover_label(source).is_none()
+                || input
+                    .source_overrides
+                    .iter()
+                    .any(|entry| entry.module == input.entry)
+            {
+                return Err(transport("invalid exact authored hover selection"));
+            }
+        }
         if let Some(field) = &query.schema_field {
             if expected.complete
                 || !matches!(

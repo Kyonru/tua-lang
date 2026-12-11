@@ -2462,10 +2462,34 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         // must not return arbitrary generated LuaCATS body bindings.
         if (!modelFacts)
         {
-            if (auto type = findTypeAtPosition(*module, *source, position))
-                result["type"] = editorTypeLabel(*type);
+            // Use exactly the expression/type pairing from upstream
+            // findTypeAtPosition. The selected identifier is presentation
+            // provenance, not a new type lookup or inferred name.
+            auto expr = findExprAtPosition(*source, position);
+            std::optional<Location> hoverSelection;
+            if (expr)
+                if (auto type = module->astTypes.find(expr))
+                {
+                    result["type"] = editorTypeLabel(*type);
+                    if (auto member = expr->as<AstExprIndexName>(); member && member->indexLocation.containsClosed(position))
+                        hoverSelection = member->indexLocation;
+                    else if ((expr->is<AstExprLocal>() || expr->is<AstExprGlobal>()) && expr->location.containsClosed(position))
+                        hoverSelection = expr->location;
+                }
             if (auto binding = findBindingAtPosition(*module, *source, position))
                 result["binding"] = {{"type", editorTypeLabel(binding->typeId)}, {"span", span(binding->location)}};
+            if (production && roles.value(entry, "authored") == "authored" &&
+                !query.value("complete", false) && !query.contains("operation") && hoverSelection)
+            {
+                const auto mapped = projection.modules.find(entry);
+                if (projection.applied && mapped != projection.modules.end())
+                {
+                    if (auto exact = tua_editor::exactProjectedSpan(mapped->second, *hoverSelection))
+                        result["hoverSelection"] = *exact;
+                }
+                else
+                    result["hoverSelection"] = span(*hoverSelection);
+            }
             if (poolGraphAvailable && roles.value(entry, "authored") == "authored" &&
                 !query.value("complete", false) && !cancellation->requested() &&
                 (!query.contains("operation") || query.value("operation", "") == "definition"))
