@@ -2256,3 +2256,41 @@ to the intentionally ignored `internal/luau-migration-evidence/` directory.
   unsuccessful/over-budget samples and report stable budgets unchanged.
   Do not use protocol results as visible-editor timing or claim M8
   retirement from these discovery/resource gates alone.
+
+#### Exact release08 domain requalification and remaining broad gates
+
+The final ordinary-definition coordinator memo change does not replace domain
+cursor facts. Repeated all domain controls against immutable
+m7/release08-binary/tua SHA
+1d1d28ef70e8af5c1c4957a394b6531d22b5d5dbee013560e2d13ce098e0e819:
+CLI Dialogue contract tests 5/5 PASS (cli-dialogue-contracts.log SHA
+663b2e50cc0f66809842b282d643e522af43ef7d0f5b0475cab0cc1b2b3eda79);
+actual DSL LSP/API/MCP overlay/navigation PASS (editor/report.json SHA
+45f7c43a7a18f871f4816cdf5a6f3a256fc7e2e0f2de770479d1b9ee72f3df71);
+authored-output malformed/direct/transitive/API/watch/collision ownership PASS
+(output/report.json SHA
+9542c3145bca470beb8d3ad2dde45a2a75ac3070e8a7d04ca658698b7fe642b6);
+Readonly all ten actual stock PUC5.1/LuaJIT CLI+runtime+fmt PASS
+(readonly/report.json SHA
+dc097a7087f99a820e34246ae2c901b75d25582a135c092ce6161851925dcf3d),
+under m7/dialogue-final-release-08/. Exact native07 shared ABI remains unchanged.
+
+The earlier whole-workspace make verify/ci run is **not** qualified: the
+final06 run in m7/make-verify-ci-06.log had shader mock/host tool failures,
+the subsequently fixed scalar-map CLI regression, and a failing all-targets
+clippy gate. Do not waive the failures or claim the latest source/artifact
+has a passing broad gate. Core clippy at that run reported ten issues:
+a moved Dialogue doc comment, the cached Dialogue type complexity, host
+analysis and type-import boundary too-many-arguments, unnecessary lazy
+bool.then in file rename, filter_map bool.then in require completion,
+nested TypeImports conditional and needless signal-slot reference in
+session.rs, cached VFS snapshot type complexity, and nested init-path
+guard in module_path_index.rs. A narrow **unapplied/uncompiled** mechanical
+patch for eight of these (avoiding general semantic changes and lint
+suppression) is kept at m7/domain-stage/core-clippy-mechanical.patch SHA
+b198878effd625b5c4931496304681648482ed836487b86c8c27260e75aad797;
+its patch context check alone passed. The two request-boundary signatures
+still need a small typed options/request refactor or justified narrow
+lint policy. CLI/LSP all-target lint remained unqualified after Core
+failed. Re-run exact broad tests, lint, host and performance gates
+after any final source correction before M8 retirement.
