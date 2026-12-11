@@ -28,7 +28,8 @@ pub fn run_command(
             .map_err(CliError::from_config_error),
         CommandName::Actions => crate::github_actions::init_game_workflow(cwd.as_ref()),
         CommandName::Build => {
-            let loaded = load_legacy_config(&cwd)?;
+            let loaded =
+                tua_core::load_config_from_dir(&cwd).map_err(CliError::from_config_error)?;
 
             run_build_with_cache(
                 cwd,

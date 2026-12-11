@@ -97,6 +97,28 @@ pub(crate) fn discover_project_files(
         !workspace.is_type_library_path(&file.path)
             && (include_tests || workspace.is_production_path(&file.path))
     });
+    if workspace.config().language == tua_core::ProjectLanguage::Luau {
+        // In-place generated files are not authored inputs. Admit edited
+        // artifacts as files so collision planning cannot overwrite them.
+        use tua_core::project_model::output_ownership::{ProjectOutputOwnership, MANIFEST};
+        if let Some(ownership) = ProjectOutputOwnership::load(workspace).map_err(|error| {
+            io_diagnostic(&workspace.primary_output_root().join(MANIFEST), error)
+        })? {
+            let manifest = ownership.manifest_path();
+            let mut admitted = Vec::with_capacity(files.len());
+            for file in files {
+                if file.path == manifest
+                    || ownership
+                        .is_owned_unchanged(&file.path)
+                        .map_err(|error| io_diagnostic(&file.path, error))?
+                {
+                    continue;
+                }
+                admitted.push(file);
+            }
+            files = admitted;
+        }
+    }
     files.sort_by(|a, b| a.path.cmp(&b.path));
     files.dedup_by(|a, b| a.path == b.path);
     Ok(files)

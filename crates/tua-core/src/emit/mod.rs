@@ -19,6 +19,8 @@ use crate::{
 mod builtin_calls;
 mod dialogue;
 pub use dialogue::emit_dialogue_source;
+#[cfg(feature = "luau-migration-spike")]
+pub mod adopted;
 pub(crate) mod lowering;
 pub mod luau;
 mod vec2_fusion;

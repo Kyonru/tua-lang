@@ -1,7 +1,7 @@
 //! Explicit project-mode dispatch to the shared upstream semantic adapter.
 //! No legacy parser/type snapshot or project runtime is invoked here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::diagnostics::sorted_diagnostics;
@@ -38,21 +38,14 @@ pub(super) fn run_luau_check(
     })?;
     let mut host = AnalysisHost::with_config(workspace.config().clone());
     host.set_source_roots(workspace.source_roots().iter().cloned());
-    host.set_output_roots(workspace.output_roots().iter().cloned());
+    host.set_output_roots(workspace.analysis_output_roots());
     host.set_module_path_workspaces([workspace.module_path_workspace()]);
     host.set_type_libraries(workspace.type_libraries().iter().cloned());
-    let mut entries = Vec::new();
+    let mut entries = BTreeMap::new();
     let mut diagnostics = load_type_libraries(&mut host, &workspace);
-    // In-place builds have an existing ownership/digest policy that must
-    // exclude unchanged generated artifacts before collision planning.
-    // M3 wires the same core plan after that ownership exclusion.
-    let overlaps = workspace.source_roots().iter().any(|source| {
-        workspace
-            .output_roots()
-            .iter()
-            .any(|output| source.starts_with(output) || output.starts_with(source))
-    });
-    if !overlaps {
+    // Discovery excludes only recorded unchanged generated outputs, even
+    // in-place. Authored or edited Lua and sidecars still collide.
+    {
         let plan = workspace
             .plan_luau_outputs(sources.iter().map(|source| source.path.clone()), [])
             .map_err(CliError::usage)?;
@@ -80,6 +73,18 @@ pub(super) fn run_luau_check(
             }
         }
     }
+    // Output collision is a hard project fact. Do not force the upstream
+    // source resolver to select an ambiguous module and lose this actionable
+    // diagnostic before checking.
+    if diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == DiagnosticSeverity::Error)
+    {
+        return Err(CliError::from_diagnostics(
+            "Luau project output planning failed",
+            sorted_diagnostics(diagnostics),
+        ));
+    }
     for source in &sources {
         let role = workspace.source_classification(&source.path);
         let kind = match role {
@@ -91,10 +96,10 @@ pub(super) fn run_luau_check(
         };
         match read_source_file(&source.path) {
             Ok(text) => {
-                host.set_file_with_kind(&source.path, text, kind);
                 if role.is_typed() {
-                    entries.push(source.path.clone());
+                    entries.insert(source.path.clone(), text.clone());
                 }
+                host.set_file_with_kind(&source.path, text, kind);
             }
             Err(diagnostic) => diagnostics.push(diagnostic),
         }
@@ -136,11 +141,35 @@ pub(super) fn run_luau_check(
     // The Core session is retained across entries: upstream checks each
     // dependency closure only as it becomes needed. This is not a separate
     // per-file engine process or another project-wide solver pass.
-    for entry in &entries {
+    let mut analyses = Vec::new();
+    let mut global_writes = BTreeSet::new();
+    for (entry, source) in &entries {
         let analysis = host
             .luau_project_analysis(&workspace, entry, &[], &definitions, &effective, None)
             .map_err(|error| CliError::usage(error.to_string()))?;
         diagnostics.extend(host.luau_project_diagnostics(&analysis, &workspace));
+        global_writes.extend(
+            analysis
+                .analysis
+                .global_uses
+                .iter()
+                .filter(|usage| usage.write && !usage.type_only)
+                .map(|usage| usage.name.clone()),
+        );
+        if workspace.source_classification(entry) == ProjectSourceKind::Typed {
+            analyses.push((entry, source, analysis));
+        }
+    }
+    for (path, source, analysis) in analyses {
+        if let Err(errors) = tua_core::emit::adopted::emit_luau_project_module(
+            path,
+            source,
+            &workspace,
+            &analysis,
+            &global_writes,
+        ) {
+            diagnostics.extend(errors);
+        }
     }
     let mut diagnostics = sorted_diagnostics(diagnostics);
     diagnostics.dedup();

@@ -1,85 +1,16 @@
 //! Persist only outputs owned by successful, non-overlapping builds.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
-use std::io::{self, Read};
-use std::path::{Component, Path, PathBuf};
+use std::io;
+use std::path::{Path, PathBuf};
 
 use super::{io_diagnostic, OutputGuard};
 use tua_core::Diagnostic;
 
-pub(crate) const MANIFEST: &str = ".tua-build-manifest.json";
-// A null fingerprint includes a user-provided runtime in packages without
-// claiming ownership or making it eligible for stale-file deletion.
-pub(super) type Manifest = BTreeMap<String, Option<u64>>;
-
-pub(crate) fn load(root: &Path) -> io::Result<Manifest> {
-    let path = root.join(MANIFEST);
-    tua_core::path_security::reject_symlink_path(root, &path).map_err(io::Error::other)?;
-    let file = match fs::File::open(&path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Manifest::new()),
-        Err(error) => return Err(error),
-    };
-    let mut bytes = Vec::new();
-    file.take(4 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
-    if bytes.len() > 4 * 1024 * 1024 {
-        return Err(io::Error::other("build manifest too large"));
-    }
-    let manifest: Manifest = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-    for name in manifest.keys() {
-        owned_path(root, name)?;
-    }
-    Ok(manifest)
-}
-
-fn owned_path(root: &Path, name: &str) -> io::Result<PathBuf> {
-    if name.is_empty()
-        || name.contains('\\')
-        || name == MANIFEST
-        || Path::new(name)
-            .components()
-            .any(|part| !matches!(part, Component::Normal(_)))
-    {
-        return Err(io::Error::other("unsafe build manifest path"));
-    }
-    let path = root.join(name);
-    tua_core::path_security::reject_symlink_path(root, &path).map_err(io::Error::other)?;
-    Ok(path)
-}
-
-fn fingerprint(path: &Path) -> io::Result<u64> {
-    let mut file = fs::File::open(path)?;
-    let mut hash = 0xcbf29ce484222325u64;
-    let mut buffer = [0u8; 8192];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            return Ok(hash);
-        }
-        for byte in &buffer[..read] {
-            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
-        }
-    }
-}
-
-/// An output can be refreshed only while it still matches a previous build's
-/// fingerprint. A project override or a manually edited output is left alone.
-pub(super) fn is_owned_unchanged(
-    root: &Path,
-    path: &Path,
-    previous: &Manifest,
-) -> io::Result<bool> {
-    let name = path
-        .strip_prefix(root)
-        .map_err(io::Error::other)?
-        .to_string_lossy()
-        .replace('\\', "/");
-    let Some(Some(expected)) = previous.get(&name) else {
-        return Ok(false);
-    };
-    let path = owned_path(root, &name)?;
-    Ok(fingerprint(&path)? == *expected)
-}
+use tua_core::project_model::output_ownership::{fingerprint, owned_path};
+pub(crate) use tua_core::project_model::output_ownership::{
+    is_owned_unchanged, load, Manifest, MANIFEST,
+};
 
 /// Remove only unchanged output whose ownership was recorded by a build.
 pub(super) fn remove_owned(root: &Path, path: &Path) -> io::Result<()> {

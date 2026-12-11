@@ -33,6 +33,8 @@ pub(crate) struct ShaderDependency {
 }
 
 mod cache;
+#[cfg(feature = "luau-migration-spike")]
+mod luau;
 pub(crate) mod ownership;
 mod watch;
 
@@ -110,6 +112,12 @@ pub(crate) fn run_build_with_cache(
     }
     let cwd = cwd.as_ref();
     let workspace = ProjectWorkspace::from_loaded(cwd, loaded.clone());
+    #[cfg(not(feature = "luau-migration-spike"))]
+    if workspace.config().language == tua_core::ProjectLanguage::Luau {
+        return Err(CliError::usage(
+            "This executable was built without the pinned Luau engine",
+        ));
+    }
     OutputGuard::new(&workspace).map_err(|diagnostic| {
         CliError::from_diagnostics("unsafe build output path", vec![diagnostic])
     })?;
@@ -277,6 +285,33 @@ fn build_project_files(
     let out_dir = workspace.primary_output_root().to_path_buf();
     let in_place = paths_same_location(&source_dir, &out_dir);
     let mut diagnostics = initial_diagnostics;
+    let adopted = workspace.config().language == tua_core::ProjectLanguage::Luau;
+    #[cfg(not(feature = "luau-migration-spike"))]
+    if adopted {
+        diagnostics.push(
+            Diagnostic::error(
+                workspace.config_path(),
+                1,
+                1,
+                "This executable was built without the pinned Luau engine",
+            )
+            .with_code(DiagnosticCode::CONFIG_PARSE),
+        );
+        return BuildOutcome {
+            diagnostics,
+            ..BuildOutcome::default()
+        };
+    }
+    if adopted {
+        let paths = source_files.iter().map(|source| source.path.clone());
+        preflight_luau_outputs(&workspace, &output_guard, paths, [], &mut diagnostics);
+        if has_errors(&diagnostics) {
+            return BuildOutcome {
+                diagnostics,
+                ..BuildOutcome::default()
+            };
+        }
+    }
     let mut units = Vec::new();
     let tua_output_owners = tua_output_owners_for_paths(
         &workspace,
@@ -312,6 +347,12 @@ fn build_project_files(
 
     for source_file in source_files {
         let source_path = source_file.path;
+        if adopted
+            && workspace.source_classification(&source_path)
+                == tua_core::ProjectSourceKind::Configuration
+        {
+            continue;
+        }
         let output_path = output_path_for_asset(&workspace, &source_path);
 
         if source_file.kind == SourceKind::Asset {
@@ -363,9 +404,17 @@ fn build_project_files(
         });
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    let mut native = if adopted {
+        Some(luau::prepare(&workspace, &units, &mut diagnostics))
+    } else {
+        None
+    };
     let fresh_snapshot;
-    let snapshot = if let Some(snapshot) = existing_snapshot {
-        snapshot
+    let snapshot = if adopted {
+        None
+    } else if let Some(snapshot) = existing_snapshot {
+        Some(snapshot)
     } else {
         let mut host = AnalysisHost::with_config(workspace.config().clone());
         host.set_source_roots(workspace.source_roots().iter().cloned());
@@ -404,35 +453,48 @@ fn build_project_files(
         }
 
         fresh_snapshot = tua_core::module_index::with_build_module_exports(|| host.snapshot());
-        &fresh_snapshot
+        Some(&fresh_snapshot)
     };
-    tua_core::module_index::with_build_module_exports(|| {
-        for unit in &mut units {
-            let SourceUnit::Tua {
-                source_path,
-                emit_candidate,
-                ..
-            } = unit
-            else {
-                continue;
-            };
+    if let Some(snapshot) = snapshot {
+        tua_core::module_index::with_build_module_exports(|| {
+            for unit in &mut units {
+                let SourceUnit::Tua {
+                    source_path,
+                    emit_candidate,
+                    ..
+                } = unit
+                else {
+                    continue;
+                };
 
-            let mut source_diagnostics = snapshot.pipeline_diagnostics(source_path);
-            if !source_diagnostics.is_empty() {
-                let has_non_emittable_error = source_diagnostics
-                    .iter()
-                    .any(|diagnostic| !can_emit_after_diagnostic(diagnostic));
+                let mut source_diagnostics = snapshot.pipeline_diagnostics(source_path);
+                if !source_diagnostics.is_empty() {
+                    let has_non_emittable_error = source_diagnostics
+                        .iter()
+                        .any(|diagnostic| !can_emit_after_diagnostic(diagnostic));
 
-                if has_non_emittable_error {
-                    *emit_candidate = false;
+                    if has_non_emittable_error {
+                        *emit_candidate = false;
+                    }
+
+                    diagnostics.append(&mut source_diagnostics);
                 }
-
-                diagnostics.append(&mut source_diagnostics);
             }
-        }
-    });
+        });
 
-    remove_colliding_outputs(&output_guard, &tua_output_collisions, &mut diagnostics);
+        remove_colliding_outputs(&output_guard, &tua_output_collisions, &mut diagnostics);
+    }
+    if adopted
+        && diagnostics.iter().any(|diagnostic| {
+            diagnostic.severity == DiagnosticSeverity::Error
+                && diagnostic.code != Some(DiagnosticCode::TYPE_UPSTREAM_LUAU)
+        })
+    {
+        return BuildOutcome {
+            diagnostics,
+            ..BuildOutcome::default()
+        };
+    }
 
     if has_errors(&diagnostics) && !emit_on_error {
         return BuildOutcome {
@@ -440,6 +502,68 @@ fn build_project_files(
             diagnostics,
             ..BuildOutcome::default()
         };
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    if let Some(prepared) = native.as_ref() {
+        let mut required = BTreeSet::new();
+        for emission in prepared.emissions.values() {
+            collect_required_bundled_runtimes(&emission.lua.code, &mut required);
+        }
+        let mut paths = Vec::new();
+        for unit in &units {
+            match unit {
+                SourceUnit::Tua { source_path, .. } => paths.push(source_path.clone()),
+                SourceUnit::Asset {
+                    source_path,
+                    lua_source,
+                    ..
+                } => {
+                    paths.push(source_path.clone());
+                    if let Some(source) = lua_source {
+                        collect_required_bundled_runtimes(source, &mut required);
+                    }
+                }
+            }
+        }
+        let authored_outputs = workspace
+            .plan_luau_outputs(paths.clone(), [])
+            .map(|plan| plan.outputs)
+            .unwrap_or_default();
+        let mut reservations = Vec::new();
+        for runtime in BUNDLED_RUNTIMES
+            .iter()
+            .filter(|runtime| required.contains(runtime.module))
+        {
+            let output = out_dir.join(runtime.file_name);
+            // A project-provided exact runtime path is an intentional
+            // existing helper replacement; case/spelling collisions are not.
+            if !authored_outputs.iter().any(|entry| entry.output == output) {
+                reservations.push(tua_core::PlannedLuauOutput {
+                    source: workspace
+                        .root()
+                        .join("@bundled-runtime")
+                        .join(runtime.file_name),
+                    output,
+                });
+            }
+        }
+        preflight_luau_outputs(
+            &workspace,
+            &output_guard,
+            paths,
+            reservations,
+            &mut diagnostics,
+        );
+        if diagnostics.iter().any(|diagnostic| {
+            diagnostic.severity == DiagnosticSeverity::Error
+                && diagnostic.code != Some(DiagnosticCode::TYPE_UPSTREAM_LUAU)
+        }) {
+            return BuildOutcome {
+                diagnostics,
+                ..BuildOutcome::default()
+            };
+        }
     }
 
     let mut emitted = 0usize;
@@ -459,7 +583,28 @@ fn build_project_files(
         } => Some((source_path.as_path(), source.as_str())),
         _ => None,
     });
-    let unused_models = unused_model_roots(&workspace, snapshot, sources);
+    let unused_models = if let Some(snapshot) = snapshot {
+        unused_model_roots(&workspace, snapshot, sources)
+    } else {
+        // Native module resolution already knows actual runtime identities.
+        #[cfg(feature = "luau-migration-spike")]
+        {
+            let required = &native
+                .as_ref()
+                .expect("adopted emission preparation")
+                .runtime_require_paths;
+            workspace
+                .config()
+                .asset_pipelines
+                .iter()
+                .filter(|pipeline| pipeline.builtin.as_deref() == Some("scene3d-model"))
+                .map(|pipeline| workspace.root().join(&pipeline.output))
+                .filter(|root| !required.contains(&root.join("model.lua")))
+                .collect()
+        }
+        #[cfg(not(feature = "luau-migration-spike"))]
+        BTreeSet::new()
+    };
     let mut package_exclusions = BTreeSet::new();
     let in_place_models = in_place && has_model_pipelines(workspace.config());
     for unit in units {
@@ -472,7 +617,14 @@ fn build_project_files(
                 if emit_on_error && !emit_candidate {
                     continue;
                 }
-                if tua_core::is_tua_declaration_path(&source_path, &workspace.config().extension) {
+                if workspace.source_classification(&source_path)
+                    == tua_core::ProjectSourceKind::Declaration
+                {
+                    if adopted {
+                        // Only prior recorded owned outputs may be removed by
+                        // reconciliation. Never delete an authored Lua sibling.
+                        continue;
+                    }
                     remove_declaration_outputs(
                         &output_guard,
                         &workspace,
@@ -482,7 +634,51 @@ fn build_project_files(
                     continue;
                 }
 
-                let environment = snapshot.project_type_environment(&source_path);
+                #[cfg(feature = "luau-migration-spike")]
+                if adopted
+                    && workspace.source_classification(&source_path)
+                        == tua_core::ProjectSourceKind::Typed
+                {
+                    let Some(emission) = native
+                        .as_mut()
+                        .expect("adopted emission preparation")
+                        .emissions
+                        .remove(&source_path)
+                    else {
+                        continue;
+                    };
+                    collect_required_bundled_runtimes(
+                        &emission.lua.code,
+                        &mut required_bundled_runtimes,
+                    );
+                    for output_path in output_paths_for_tua_source(&workspace, &source_path) {
+                        match write_output(&output_guard, &output_path, emission.lua.code.clone()) {
+                            Ok(()) => {
+                                emitted += 1;
+                                owned_outputs.insert(output_path.clone());
+                                if workspace.config().emit_maps {
+                                    if let Err(error) = crate::source_map::write_luau_source_map(
+                                        output_guard.root(),
+                                        cwd,
+                                        &source_path,
+                                        &output_path,
+                                        &emission,
+                                    ) {
+                                        diagnostics.push(error);
+                                    } else {
+                                        owned_outputs.insert(source_map_path_for(&output_path));
+                                        owned_outputs
+                                            .insert(debugger_source_map_path_for(&output_path));
+                                    }
+                                }
+                            }
+                            Err(error) => diagnostics.push(error),
+                        }
+                    }
+                    continue;
+                }
+                let environment =
+                    snapshot.and_then(|snapshot| snapshot.project_type_environment(&source_path));
                 let emission = if source_path
                     .extension()
                     .is_some_and(|extension| extension == "tdialogue")
@@ -641,7 +837,7 @@ fn build_project_files(
         .source_roots()
         .iter()
         .any(|source| out_dir.starts_with(source) || source.starts_with(&out_dir));
-    if !overlaps_source && !has_errors(&diagnostics) {
+    if (adopted || !overlaps_source) && !has_errors(&diagnostics) {
         if let Err(error) = ownership::reconcile(&out_dir, &owned_outputs, &existing_runtimes) {
             diagnostics.push(error);
         }
@@ -652,6 +848,94 @@ fn build_project_files(
         diagnostics,
         package_exclusions,
         ..BuildOutcome::default()
+    }
+}
+
+fn preflight_luau_outputs(
+    workspace: &ProjectWorkspace,
+    guard: &OutputGuard,
+    sources: impl IntoIterator<Item = PathBuf>,
+    reservations: impl IntoIterator<Item = tua_core::PlannedLuauOutput>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let plan = match workspace.plan_luau_outputs(sources, reservations) {
+        Ok(plan) => plan,
+        Err(error) => {
+            diagnostics.push(
+                Diagnostic::error(workspace.config_path(), 1, 1, error)
+                    .with_code(DiagnosticCode::EMIT_OUTPUT_COLLISION),
+            );
+            return;
+        }
+    };
+    for conflict in plan.conflicts {
+        diagnostics.push(
+            Diagnostic::error(
+                conflict
+                    .sources
+                    .first()
+                    .map(PathBuf::as_path)
+                    .unwrap_or(workspace.config_path()),
+                1,
+                1,
+                format!(
+                    "Conflicting Luau output paths: {}; sources: {}",
+                    conflict
+                        .outputs
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    conflict
+                        .sources
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            )
+            .with_code(DiagnosticCode::EMIT_OUTPUT_COLLISION),
+        );
+    }
+    let out = workspace.primary_output_root();
+    let previous = match ownership::load(out) {
+        Ok(previous) => previous,
+        Err(error) => {
+            diagnostics.push(io_diagnostic(&out.join(ownership::MANIFEST), error));
+            return;
+        }
+    };
+    for artifact in plan.outputs {
+        if let Err(error) = guard.check(&artifact.output) {
+            diagnostics.push(error);
+            continue;
+        }
+        if artifact.output.is_dir() {
+            diagnostics.push(
+                Diagnostic::error(&artifact.output, 1, 1, "Output path is a directory")
+                    .with_code(DiagnosticCode::EMIT_OUTPUT_COLLISION),
+            );
+        }
+        if artifact.source == artifact.output || !artifact.output.exists() {
+            continue;
+        }
+        let overlapping = workspace
+            .source_roots()
+            .iter()
+            .any(|root| artifact.output.starts_with(root));
+        if overlapping
+            && !ownership::is_owned_unchanged(out, &artifact.output, &previous).unwrap_or(false)
+        {
+            diagnostics.push(
+                Diagnostic::error(
+                    &artifact.output,
+                    1,
+                    1,
+                    "Output would overwrite an unowned or edited source file",
+                )
+                .with_code(DiagnosticCode::EMIT_OUTPUT_COLLISION),
+            );
+        }
     }
 }
 

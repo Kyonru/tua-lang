@@ -1,0 +1,153 @@
+//! Adopted project semantic and emission preparation. Retains the same host
+//! across all entries and prepares every target artifact before any write.
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+use tua_core::analysis::luau_definitions::{generate_project_definitions, project_luau_settings};
+use tua_core::analysis::luau_project_config::effective_luau_config;
+use tua_core::emit::adopted::emit_luau_project_module;
+use tua_core::emit::luau::LuauEmission;
+use tua_core::{
+    AnalysisHost, AnalysisSourceKind, Diagnostic, DiagnosticCode, ProjectSourceKind,
+    ProjectWorkspace,
+};
+
+use super::SourceUnit;
+use crate::source::load_type_libraries;
+
+#[derive(Default)]
+pub(super) struct Prepared {
+    pub emissions: BTreeMap<PathBuf, LuauEmission>,
+    pub runtime_require_paths: BTreeSet<PathBuf>,
+}
+
+pub(super) fn prepare(
+    workspace: &ProjectWorkspace,
+    units: &[SourceUnit],
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Prepared {
+    let mut result = Prepared::default();
+    let mut host = AnalysisHost::with_config(workspace.config().clone());
+    host.set_source_roots(workspace.source_roots().iter().cloned());
+    host.set_output_roots(workspace.analysis_output_roots());
+    host.set_asset_roots(workspace.asset_roots());
+    host.set_module_path_workspaces([workspace.module_path_workspace()]);
+    diagnostics.extend(load_type_libraries(&mut host, workspace));
+
+    let mut entries = Vec::new();
+    for unit in units {
+        match unit {
+            SourceUnit::Tua {
+                source_path,
+                source,
+                ..
+            } if workspace.source_classification(source_path).is_typed() => {
+                host.set_file_with_kind(source_path, source.clone(), AnalysisSourceKind::Tua);
+                entries.push((source_path, source.as_str()));
+            }
+            SourceUnit::Asset {
+                source_path,
+                lua_source: Some(source),
+                ..
+            } => {
+                host.set_file_with_kind(source_path, source.clone(), AnalysisSourceKind::Lua);
+            }
+            _ => {}
+        }
+    }
+    let definitions = match generate_project_definitions(workspace.config()) {
+        Ok(definitions) => definitions,
+        Err(error) => {
+            diagnostics.push(config_error(workspace, error));
+            return result;
+        }
+    };
+    let settings = project_luau_settings(workspace.config());
+    let paths = host.file_paths();
+    let config_sources = match workspace.luau_config_sources(&paths, &BTreeMap::new()) {
+        Ok(sources) => sources,
+        Err(error) => {
+            diagnostics.push(error);
+            return result;
+        }
+    };
+    let effective = match effective_luau_config(workspace, &config_sources, &paths, &settings) {
+        Ok(config) => config,
+        Err(error) => {
+            diagnostics.push(config_error(workspace, error.to_string()));
+            return result;
+        }
+    };
+    for issue in &effective.diagnostics {
+        let mut error = Diagnostic::error(&issue.path, 1, 1, &issue.message)
+            .with_code(DiagnosticCode::CONFIG_PARSE);
+        if let Some(span) = issue.span.and_then(|span| {
+            config_sources
+                .get(&issue.path)
+                .and_then(|source| span.to_source_span(source))
+        }) {
+            error = error.with_range(
+                span.start.line,
+                span.start.column,
+                span.end.line,
+                span.end.column,
+            );
+        }
+        diagnostics.push(error);
+    }
+    if !effective.diagnostics.is_empty() {
+        return result;
+    }
+    let mut checked = Vec::new();
+    let mut global_writes = BTreeSet::new();
+    for (path, source) in entries {
+        let analysis = match host.luau_project_analysis(
+            workspace,
+            path,
+            &[],
+            &definitions,
+            &effective,
+            None,
+        ) {
+            Ok(analysis) => analysis,
+            Err(error) => {
+                diagnostics.push(config_error(workspace, error.to_string()));
+                continue;
+            }
+        };
+        diagnostics.extend(host.luau_project_diagnostics(&analysis, workspace));
+        global_writes.extend(
+            analysis
+                .analysis
+                .global_uses
+                .iter()
+                .filter(|usage| usage.write && !usage.type_only)
+                .map(|usage| usage.name.clone()),
+        );
+        result.runtime_require_paths.extend(
+            analysis
+                .requires
+                .iter()
+                .filter(|require| !require.type_only)
+                .filter_map(|require| require.module.runtime_path.clone()),
+        );
+        if workspace.source_classification(path) == ProjectSourceKind::Typed {
+            checked.push((path, source, analysis));
+        }
+    }
+
+    for (path, source, analysis) in checked {
+        match emit_luau_project_module(path, source, workspace, &analysis, &global_writes) {
+            Ok(emission) => {
+                result.emissions.insert(path.clone(), emission);
+            }
+            Err(errors) => diagnostics.extend(errors),
+        }
+    }
+    result
+}
+
+fn config_error(workspace: &ProjectWorkspace, message: String) -> Diagnostic {
+    Diagnostic::error(workspace.config_path(), 1, 1, message)
+        .with_code(DiagnosticCode::CONFIG_PARSE)
+}

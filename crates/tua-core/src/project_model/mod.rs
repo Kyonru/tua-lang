@@ -9,6 +9,7 @@ use crate::vfs::{
 };
 
 mod luau_output;
+pub mod output_ownership;
 mod source_kind;
 mod target_capabilities;
 

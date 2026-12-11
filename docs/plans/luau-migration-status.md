@@ -29,17 +29,29 @@ legacy deletion is authorized by a partial spike.
 - Evidence root (ignored): `internal/luau-migration-evidence/`. In the
   tables below paths are relative to that root. Do not commit private/bulky
   logs, binaries, assets or downloaded sources. Retain them for comparison.
-- **Resume:** M1 conditional go and M2 actual opt-in project checking now
-  verified on macOS arm64. M0 quiet representative/real-game baselines
-  complete. Continue M2 remaining host native modules/target environment,
-  complete shared semantics/config/source identity; independent M3 native
-  AST operation extraction and Rust provenance application verified in
-  separate commits; connect existing project build, stock target validation
-  and formatter next. The explicit project marker selects one upstream
-  retained engine for `tua check`, while unsupported IDE/API/MCP operations fail closed
-  until their migrated paths are ready. Unmarked projects remain legacy.
-  No production cutover or legacy deletion. All original M3–M8 and
-  domain/host performance gates remain mandatory.
+- **Resume (M2/M3/M4 parallel independent slices):** M0 frozen baseline
+  and M1 conditional go remain unchanged. Explicit adopted projects use
+  one retained upstream Frontend for actual CLI check, native stock
+  modules, and standard LSP first route; legacy projects stay on their
+  existing path during transition. Native source-backed emission, exact
+  debugger maps, nested canonical require composition, stock helper
+  restrictions and standard Luau formatter tested. Actual release CLI
+  build/stock runtime smoke passed separate-output positive, canonical
+  aliases/singleton, helper inclusion, type erasure, repeat deterministic,
+  target negatives and collision preservation; first in-place run
+  exposed blanket VFS output exclusion (fixed via shared output-only root
+  policy, shared manifest refactor; integrated actual re-test now passes). M2 remaining
+  complete game definitions/precision, M3 full emission/ownership and
+  target gates, M4 native navigation/signature/references/all editor
+  features and actual API/MCP, M5 entire domain GP corpus, M6 all
+  examples/docs/tutorials, M7/M8 hosts/release/performance/retirement
+  remain mandatory. No production cutover or legacy deletion.
+  Next: retain immutable M0 baseline and actual M3 native/check/build/format
+  and M4 protocol evidence; continue integrated target facts, code navigation
+  and game-domain parity. Continue independent source-backed
+  game-catalog and contextual native-hook work; do not treat
+  annotation-free object-pool/BT/ShaderScan gaps as acceptable typing
+  fallbacks. All adopted paths remain opt-in, no research env required.
 
 ## Milestone state
 
@@ -49,7 +61,7 @@ legacy deletion is authorized by a partial spike.
 | M1 | M0 | conditional go (bounded feasibility) | [Decision](luau-migration-architecture.md); retain source-backed lowering and qualified formatter, one upstream engine with trusted domain extensions |
 | M2 | M1 conditional go | in progress | Project source kinds, marker, resolver, host declarations and typed facts |
 | M3 | M1, M2 | in progress (independent slices) | Target legality, actual project emission, maps, output ownership, formatter |
-| M4 | M1, M2 | pending | All shared semantic queries, overlay/cancellation, editor and performance |
+| M4 | M1, M2 | in progress (first actual LSP route) | All shared semantic queries, overlay/cancellation, editor and performance |
 | M5 | M3, M4 | pending | Game-domain/tool and native parity |
 | M6 | M2–M5 | pending | Full migration corpus, tutorials, docs, generators, rollback tooling |
 | M7 | M3–M6 | pending | Preview artifacts, all supported hosts, final default and migration marker |
@@ -311,6 +323,114 @@ been routed to the upstream engine; there is no legacy fallback.
   signal projection boundary; fixed and direct native recheck passed.
   Final core and actual protocol tests pending. No false claim of complete
   M4.
+- **M3 target and formatter**: branch-sensitive lexical library provenance
+  catches alias-chain, conditional alias and computed unsupported stock
+  access under nocheck; local shadows and definite reassignment retain
+  ordinary Lua behavior, stock LuaJIT table.move allowed. Actual native
+  recovery/target report `m3/recovery-target-final.json` SHA
+  `facbdf7218c8e291ab25f89ff369cba6af8e00a9dfa3b40e1c5baa788bd0f997`
+  (`40ed4697`). Native raw quoted/long-bracket string compatibility
+  includes exact standalone CR vs stock runtime difference, CRLF retained;
+  final 14 positive, 12 negative three-VM differential and expanded frame
+  map `m3/native-operations-verify-07/report.json` (`8fab78ba`).
+  Shared formatter explicit pinned Luau mode, narrow comment/escape/raw
+  payload corrections (not a second language formatter); 114/114 actual
+  feature core tests, 11 adopted and 103 existing legacy/Lua/dialogue,
+  actual original/format/lowered VM runtime equivalence. Previous release
+  CLI 21 actual format checks pass, final expanded CLI corpus re-test
+  pending integrated rebuild (`d2382aa2`). See
+  [formatter qualification](../../scripts/luau-migration/lowering/formatter.md).
+- **M4 first real LSP path** (`8a1b94ff`): per-workspace marker dispatch,
+  standard hover/completion/diagnostics/format, real imported member
+  inference, dependency dirty overlay/close restore, incomplete upstream
+  completion, .luaurc alias/invalid overlays and close, mixed roots,
+  original UTF16/CRLF coordinates, scheduler cancellation and stale
+  dependency results, no legacy parse/typeenv/warm for adopted file.
+  Actual LSP focused 6/6 test report
+  `m4/lsp/feature-second.log` SHA
+  `7d665e5d12705059de736a858acf716a412cd28486923dfb94a4e515672f837f`;
+  full feature LSP 538/538 pass from proper crate cwd
+  `m4/lsp/feature-full-crate-cwd.log`. Earlier direct run from repository
+  cwd was stopped due configless fixtures scanning large ignored evidence
+  directory, not a regression; proper cargo-equivalent cwd pass.
+  Native core editor recovery and virtual source tests also pass.
+  Shared in-place manifest read-only utility and actual LSP ownership
+  regression underway. Navigation, signature, references, full
+  language intelligence, exact game previews, editor UI and performance
+  gate not yet qualified.
+- Current M2/M5 work in flight: trusted runtime LuaDoc AST declaration
+  generator cached per module, no legacy project solver; precise
+  ordinary Camera/Rot/Log/PGM/AudioDesign/Shove/Scene3D/BoundedQueue
+  catalogs and qualified native Tween numeric-values rule with actual
+  alias/group/after/shadow/negative controls; explicit bundle interfaces
+  retain canonical runtime keys and project override precedence.
+  ShaderScan preload contextual callbacks proven, ordinary module
+  not yet qualified until annotation-free on_compiled and uniform facts.
+  Core implicit brinevector/signal constructors qualified; raw explicit
+  callable table module shape and SignalIndex explicit factory
+  propagation pending; do not expose narrower function-only fallback.
+  Worker researching bounded native dependency ordering for annotation-free
+  ObjectPool create→reset/dispose; ordinary generics and early expected
+  argument hook alone insufficient; no broad upstream flag change.
+- Current M3 optional LuaCATS metadata: same pinned AST, optional
+  source-backed annotations and exact Luau documentation comments for
+  unrepresentable forms (typeof/readonly/generic packs); no approximate
+  new type metadata or runtime execution. Direct C ABI plan generates
+  alias/typed local/generic and multi-return function comments; Rust
+  exact composition, actual CLI and stock runtime tests pending.
+- **M3 actual adopted build/check path verified:** final static feature
+  release binary `m3/project-build-final/tua-luau-build` SHA
+  `625a19a2cf99079a2d6da6c895d1677e39042cb79a287409c5e387143aab2dc5`.
+  Existing asset/build/output/cache pipeline uses upstream core facts,
+  native source operations, exact both-format maps, no legacy workspace
+  type snapshot. Actual mixed suffix build and canonical require alias
+  singleton, nested if/continue/interpolation/cast/standard iteration,
+  type-only dependency erasure, exact helper use, plain Lua bytes,
+  optional LuaCATS comments (representable metadata, explicit original
+  Luau comments for typeof/generic pack/read-write forms), both PUC
+  Lua5.1 and stock LÖVE-linked JIT runtime traces, second deterministic
+  build, hard target syntax/aliases/generalized iteration/floor/native
+  availability errors under nocheck/emit-on-error leave output unchanged,
+  output collision no overwrite, in-place first/repeat build and edited
+  generated output preservation, actual stock native module runtime
+  require keys and no synthetic runtime file. Report
+  `m3/project-build-final/project-build.json` SHA
+  `8eb49c7ad8493df847e0e7093b719a7767ec4b48c49aad7cb5685ae266105a80`.
+  Shared read-only output ownership captures exact content fingerprints
+  for both build and editor; artifact overlay collision LSP test found
+  early native resolver transport error instead of the already-planned
+  collision, addressed by fail-fast planner reporting, re-test pending.
+  Core LuaCATS emission actual FFI test passed. Final actual adopted
+  formatter CLI 39/39 checks (both suffixes, custom extension, M1
+  corpus+idempotence, stdin/range and runtime-preserving comment/escape
+  policy) report `m3/formatter-cli-final/report.json` SHA
+  `430b87cb1bde8ce0efca4d3e8dde7df3c76e55037259be86375ca048b4276be3`.
+  Remaining full target dynamic binding/host helper breadth, watch/test/
+  package/dev, maps/profiler actual installed host/tooling and
+  comprehensive migrated corpus gates; not full M3 yet.
+- **M4 actual adopted API/MCP first route** (`b3623ad1`): 68 API and
+  9 MCP persistent stdio requests with actual native shared analysis,
+  dirty dependency/close/explicit refresh, .luaurc overlays, incomplete
+  completion, strict diagnostics, capability-gated source/format preview,
+  confined paths/symlinks/bounds, no user type functions or runtime
+  importer execution, marker stability, explicit unimplemented tools
+  not advertised as legacy native substitutes. Report
+  `m4/api-01/report.json` SHA
+  `d0f078c52bc30ab6f267548c24960e95a31a88feb9991ebcff0435f797ae71ff`.
+  Full model contract/graph/code actions, signature/navigation and
+  shared emission-target diagnostics pending.
+- **M5 ordered contextual proof (research, not cutover):** actual
+  ObjectPool factory return fully solved at early context hook, but
+  reset/dispose AST bodies already generalized without explicit
+  dependency ordering. Isolated narrow pinned solver extension releases
+  only trusted eager argument-region edges, defers selected sibling
+  callback constraints, then binds real factory return TypeId. Actual
+  inline/method-created/cross-module alias/reset/dispose context and
+  negative overlay precise. Exact same 88 untouched pinned upstream
+  test objects linked baseline/patched: BOTH 4481/4481 cases and
+  29347/29347 assertions pass. `m2/game-catalogs/pool-order` and
+  `upstream-tests`. Header/patch hardening and production integration
+  pending; no broad flags or second type solver.
 - Disk housekeeping for ongoing native/test builds: removed 80 stale
   rebuildable Cargo incremental cache directories older than seven days
   (only Tua compiler-generated cached object state; no source, binaries,
@@ -717,6 +837,14 @@ They are potential risks, not observed failures.
 | R.18 | Scope/schedule vs real qualification | M1.08 (bounded spike, no artificial go), M7/M8 gates |
 
 ## Commit and evidence log
+
+- M3 optional LuaCATS annotation source projection `f4aa3da9` (unsigned).
+- M2 generated ordinary game catalogs and resolved native Tween hook `374488f9` (unsigned).
+- M4 adopted API/MCP shared native first route `b3623ad1` (unsigned).
+
+- M4 actual standard per-project LSP opt-in route `8a1b94ff` (unsigned, requested identity).
+- M3 shared pinned standard Luau formatter `d2382aa2`, target aliases `40ed4697`, raw-string CR `8fab78ba` (unsigned).
+- M2 measured native module definitions and native recovery `c956cca4` (unsigned, requested identity).
 
 - M3 canonical host operation composition `04c75355`, string-escape runtime fix `ff561e93` (unsigned, requested identity).
 - M3 exact Rust renderer and debugger maps `f375a261` (unsigned, requested identity).

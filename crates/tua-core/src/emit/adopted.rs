@@ -1,0 +1,265 @@
+//! Adopted Luau target lowering. All project/module/binding facts come from
+//! the same owned upstream analysis result; this module never re-resolves
+//! names or invokes the legacy type engine.
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
+use std::path::Path;
+
+use crate::analysis::luau_definitions::qualified_game_runtime;
+use crate::analysis::luau_project::LuauProjectAnalysis;
+use crate::analysis::luau_spike::{LuauSpan, LuauStatus};
+use crate::source_text::byte_for_position;
+use crate::{Diagnostic, DiagnosticCode, ProjectTarget, ProjectWorkspace, SourceSpan};
+
+use super::luau::{
+    apply_luau_plan_with_host_operations, extract_luau_operation_plan_with_annotations,
+    LuauEmission, LuauEmissionPart, LuauLoweringOperation, LuauOperationKind, LuauPlanStatus,
+    LuauRequirementKind, LuauStandardRuntimeHelper,
+};
+
+fn diagnostic(path: &Path, span: Option<SourceSpan>, message: impl Into<String>) -> Diagnostic {
+    let span = span.unwrap_or(SourceSpan {
+        start: crate::SourcePosition { line: 1, column: 1 },
+        end: crate::SourcePosition { line: 1, column: 1 },
+    });
+    Diagnostic::error(path, span.start.line, span.start.column, message)
+        .with_range(
+            span.start.line,
+            span.start.column,
+            span.end.line,
+            span.end.column,
+        )
+        .with_code(DiagnosticCode::EMIT_UNSUPPORTED_SYNTAX)
+}
+
+fn byte_range(source: &str, span: LuauSpan) -> Option<Range<usize>> {
+    let span = span.to_source_span(source)?;
+    Some(byte_for_position(source, span.start)?..byte_for_position(source, span.end)?)
+}
+
+fn quote_lua(value: &str) -> String {
+    let mut output = String::from("\"");
+    for byte in value.bytes() {
+        use std::fmt::Write;
+        match byte {
+            b'"' => output.push_str("\\\""),
+            b'\\' => output.push_str("\\\\"),
+            32..=126 => output.push(char::from(byte)),
+            _ => write!(output, "\\{byte:03}").expect("write to string"),
+        }
+    }
+    output.push('"');
+    output
+}
+
+/// The same qualification table drives generated native definitions,
+/// explicit runtime interfaces and automatic host import injection.
+fn helper_runtime(workspace: &ProjectWorkspace, name: &str) -> Option<&'static str> {
+    qualified_game_runtime(workspace.config(), name)
+}
+
+fn known_game_helper(name: &str) -> bool {
+    [
+        crate::vector::CONSTRUCTOR_NAME,
+        crate::signal::CONSTRUCTOR_NAME,
+        crate::store::CONSTRUCTOR_NAME,
+        crate::ecs::MODULE_NAME,
+        crate::ecs::PREFERRED_MODULE_NAME,
+        crate::object_pool::CONSTRUCTOR_NAME,
+        crate::state_machine::CONSTRUCTOR_NAME,
+        crate::input::CONSTRUCTOR_NAME,
+        crate::audio::CONSTRUCTOR_NAME,
+        crate::save::MODULE_NAME,
+        crate::i18n::MODULE_NAME,
+    ]
+    .contains(&name)
+        || crate::builtin_module::MODULES
+            .iter()
+            .any(|module| module.name == name)
+}
+
+/// Extract and qualify the source-backed target plan for this exact checked
+/// module. Standard iterator support requires a real upstream function TypeId
+/// (or a stock iterator identity in nocheck); generalized table iteration
+/// never silently becomes Lua 5.1's incompatible generic for.
+pub fn emit_luau_project_module(
+    path: &Path,
+    source: &str,
+    workspace: &ProjectWorkspace,
+    analysis: &LuauProjectAnalysis,
+    project_global_writes: &BTreeSet<String>,
+) -> Result<LuauEmission, Vec<Diagnostic>> {
+    if analysis.analysis.entry != path || analysis.analysis.status != LuauStatus::Checked {
+        return Err(vec![diagnostic(
+            path,
+            None,
+            "No qualified upstream facts for this authored module",
+        )]);
+    }
+    let plan = extract_luau_operation_plan_with_annotations(
+        source,
+        workspace.config().emit.annotation_mode == crate::AnnotationMode::Luacats,
+    )
+    .map_err(|error| vec![diagnostic(path, None, error.to_string())])?;
+    if plan.status != LuauPlanStatus::Checked {
+        let mut diagnostics = plan
+            .diagnostics
+            .iter()
+            .map(|error| diagnostic(path, error.source_span, &error.message))
+            .collect::<Vec<_>>();
+        if diagnostics.is_empty() {
+            diagnostics.push(diagnostic(
+                path,
+                None,
+                plan.message
+                    .as_deref()
+                    .unwrap_or("Luau target plan rejected"),
+            ));
+        }
+        return Err(diagnostics);
+    }
+
+    let target = ProjectTarget::parse(&workspace.config().target);
+    let capabilities = target
+        .luau_runtime_capabilities()
+        .ok_or_else(|| vec![diagnostic(path, None, "Unqualified runtime target")])?;
+    let mut approved = Vec::new();
+    let mut errors = Vec::new();
+    for requirement in &plan.requirements {
+        let valid = match requirement.kind {
+            LuauRequirementKind::GenericForIterator => {
+                analysis.analysis.iterator_uses.iter().any(|fact| {
+                    byte_range(source, fact.use_span).as_ref() == Some(&requirement.range)
+                        && (fact.qualified
+                            || (!fact.builtin.is_empty() && capabilities.has_global(&fact.builtin)))
+                        && (fact.builtin.is_empty()
+                            || !project_global_writes.contains(&fact.builtin))
+                })
+            }
+            LuauRequirementKind::StandardRuntimeHelper => match requirement.helper {
+                Some(LuauStandardRuntimeHelper::ToString) => {
+                    capabilities.has_global("tostring")
+                        && !project_global_writes.contains("tostring")
+                }
+                Some(LuauStandardRuntimeHelper::MathFloor) => {
+                    capabilities.has_member("math", "floor")
+                        && !project_global_writes.contains("math")
+                }
+                None => false,
+            },
+        };
+        if valid {
+            approved.push(requirement.clone());
+        } else {
+            errors.push(diagnostic(path, Some(requirement.source_span), match requirement.kind {
+                LuauRequirementKind::GenericForIterator => "Generalized iteration requires an explicit, qualified Lua iterator function or pairs/ipairs",
+                LuauRequirementKind::StandardRuntimeHelper => "Lowering requires an unchanged stock standard runtime helper",
+            }));
+        }
+    }
+
+    let mut host = Vec::new();
+    // Preserve normal runtime requires, including a binding used only by a
+    // type alias. Only a require inside erased type syntax has no effect.
+    for require in analysis
+        .requires
+        .iter()
+        .filter(|require| require.importer == path && !require.type_only)
+    {
+        if require.literal == require.module.canonical_runtime_key {
+            continue;
+        }
+        if require.module.runtime_path.is_none() || project_global_writes.contains("require") {
+            errors.push(diagnostic(
+                path,
+                require.span.to_source_span(source),
+                "Cannot qualify the canonical runtime require",
+            ));
+            continue;
+        }
+        let Some(range) = byte_range(source, require.span) else {
+            errors.push(diagnostic(
+                path,
+                None,
+                "Require literal has no authored source range",
+            ));
+            continue;
+        };
+        host.push(LuauLoweringOperation {
+            kind: LuauOperationKind::CanonicalRequire,
+            range: range.clone(),
+            segments: vec![LuauEmissionPart::Generated {
+                text: quote_lua(&require.module.canonical_runtime_key),
+                anchor: Some(range),
+                kind: LuauOperationKind::CanonicalRequire,
+            }],
+        });
+    }
+
+    let mut helpers = BTreeMap::new();
+    for usage in analysis
+        .analysis
+        .global_uses
+        .iter()
+        .filter(|usage| !usage.type_only && known_game_helper(&usage.name))
+    {
+        let Some(runtime) = helper_runtime(workspace, &usage.name) else {
+            errors.push(diagnostic(
+                path,
+                usage.use_span.to_source_span(source),
+                format!(
+                    "Game helper {} is disabled or not yet qualified for the adopted Luau target",
+                    usage.name
+                ),
+            ));
+            continue;
+        };
+        if project_global_writes.contains(&usage.name) || project_global_writes.contains("require")
+        {
+            errors.push(diagnostic(
+                path,
+                usage.use_span.to_source_span(source),
+                format!(
+                    "Cannot inject host helper {} with a reassigned runtime binding",
+                    usage.name
+                ),
+            ));
+            continue;
+        }
+        if let Some(range) = byte_range(source, usage.use_span) {
+            helpers
+                .entry(usage.name.as_str())
+                .or_insert((runtime, range));
+        } else {
+            errors.push(diagnostic(path, None, "Host helper has no authored range"));
+        }
+    }
+    for (name, (runtime, range)) in helpers {
+        host.push(LuauLoweringOperation {
+            kind: LuauOperationKind::HostImport,
+            range: 0..0,
+            segments: vec![LuauEmissionPart::Generated {
+                text: format!("local {name} = require({})\n", quote_lua(runtime)),
+                anchor: Some(range),
+                kind: LuauOperationKind::HostImport,
+            }],
+        });
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let emission = apply_luau_plan_with_host_operations(source, &plan, &approved, &host)
+        .map_err(|error| vec![diagnostic(path, None, error.to_string())])?;
+    // Full Moon is used only as the existing Lua 5.1 output validator, not
+    // as an authoring grammar or another Luau compiler/type checker.
+    full_moon::parse_fallible(&emission.lua.code, full_moon::ast::LuaVersion::lua51())
+        .into_result()
+        .map_err(|errors| {
+            vec![diagnostic(
+                path,
+                None,
+                format!("Generated output is not Lua 5.1: {errors:?}"),
+            )]
+        })?;
+    Ok(emission)
+}
