@@ -22,6 +22,7 @@
 #include "store_magic.hpp"
 #include "love_magic.hpp"
 #include "host_environment.hpp"
+#include "game_magic.hpp"
 #include "session_delta.hpp"
 #include "../domains/signal_index.hpp"
 
@@ -957,7 +958,7 @@ std::set<std::string> selectNativeDomains(const Json& request, const std::string
         for (const auto& item : request.at("nativeDomains"))
         {
             auto domain = item.get<std::string>();
-            if ((domain != "ecs" && domain != "store" && domain != "love") || !domains.insert(domain).second)
+            if ((domain != "ecs" && domain != "store" && domain != "love" && domain != "game") || !domains.insert(domain).second)
                 throw std::runtime_error("Invalid or duplicate native domain: " + domain);
         }
     }
@@ -1079,6 +1080,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     const bool nativeEcs = nativeDomains.count("ecs") != 0;
     const bool nativeStore = nativeDomains.count("store") != 0;
     const bool nativeLove = nativeDomains.count("love") != 0;
+    const bool nativeGame = nativeDomains.count("game") != 0;
     request["definitions"] = definitions;
     validateInput("authored:@host", "@host", definitions, true);
     for (const auto& [module, source] : resolver.sources)
@@ -1226,6 +1228,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         }
         unfreeze(frontend.globals.globalTypes);
         session.loveClearNative = nativeLove && tua_love::registerHooks(frontend.globals, frontend.builtinTypes);
+        if (nativeGame)
+            tua_game::registerHooks(frontend.globals);
         if (environment.is_null())
             restrictGlobals(frontend.globals);
         else
@@ -1269,12 +1273,14 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     const bool production = productionRequest(request);
     if (production)
         metrics["attributedDiagnostics"] = 0;
-    if (production || nativeEcs || session.loveClearNative)
+    if (production || nativeEcs || session.loveClearNative || nativeGame)
     {
         if (nativeEcs)
             metrics["restoredNativeExpectations"] = Json::object();
         if (session.loveClearNative)
             metrics["checkedLoveClearCalls"] = Json::object();
+        if (nativeGame)
+            metrics["checkedGameCalls"] = Json::object();
         for (const auto& id : metrics.at("checkedModules"))
         {
             if (cancellation->requested())
@@ -1292,6 +1298,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 metrics["restoredNativeExpectations"][name] = tua_ecs_spike::restoreExpectedTypes(*checkedSource, *checkedModule);
             if (session.loveClearNative)
                 metrics["checkedLoveClearCalls"][name] = tua_love::checkOverloadedCalls(*checkedSource, *checkedModule, frontend.builtinTypes);
+            if (nativeGame)
+                metrics["checkedGameCalls"][name] = tua_game::checkNativeCalls(*checkedSource, *checkedModule, frontend.builtinTypes);
             if (production)
             {
                 // TypeChecker2 can construct ExtraInformation{Available

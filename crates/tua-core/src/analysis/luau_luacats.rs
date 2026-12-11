@@ -1507,7 +1507,11 @@ fn returns_type(returns: Vec<String>) -> String {
     }
 }
 
-fn render_type(ty: &TuaType, receiver: Option<&str>, depth: usize) -> Result<String, String> {
+pub(crate) fn render_type(
+    ty: &TuaType,
+    receiver: Option<&str>,
+    depth: usize,
+) -> Result<String, String> {
     if depth > MAX_DEPTH {
         return Err("LuaCATS type nesting exceeds bound".into());
     }
@@ -1982,6 +1986,157 @@ fn project_interface(
         annotations: parsed.lua_doc_annotations,
         annotation_diagnostics: parsed.lua_doc_diagnostics,
     })
+}
+
+/// Build an analysis-only host declaration from a trusted bundled runtime's
+/// LuaDoc API. Unlike project LuaCATS interfaces, complete authored class
+/// declarations are the intended catalog regardless of implementation-private
+/// fields and metatable assembly. The ordinary project adapter never uses this
+/// trusted mode. Public returned fields still require source-backed contracts.
+pub(crate) fn project_builtin_luacats_definitions(
+    path: &Path,
+    source: &str,
+    globals: &[&str],
+    root_class: Option<&str>,
+    ignored_root_fields: &[&str],
+) -> Result<String, LuaCatsIssue> {
+    let docs = crate::parse_lua_doc_annotations_with_options(
+        path,
+        source,
+        LuaDocParseOptions {
+            diagnostics_enabled: true,
+        },
+    );
+    let raw = crate::parse_raw_lua_source(path, source).map_err(LuaCatsIssue::Parse)?;
+    let parsed = ParsedSource::from_raw_and_typed(
+        raw,
+        crate::TypedSourceModel {
+            lua_doc_annotations: docs.annotations,
+            lua_doc_diagnostics: docs.diagnostics,
+            ..crate::TypedSourceModel::default()
+        },
+    );
+    let mut extractor = Extractor::new(&parsed, source);
+    // Collect declarations and source-backed top-level bindings. No body
+    // type inference, environment construction or project solver is used.
+    extractor.collect_declarations()?;
+    for statement in parsed.ast.nodes().stmts() {
+        extractor.statement(statement)?;
+    }
+    let returned = if let Some(name) = root_class {
+        let id = *extractor.classes.get(name).ok_or_else(|| {
+            extractor.unsupported(None, format!("missing trusted LuaDoc module class {name}"))
+        })?;
+        Value::Record(id)
+    } else {
+        let Some(LastStmt::Return(returned)) = parsed.ast.nodes().last_stmt() else {
+            return Err(extractor.unsupported(None, "runtime lacks its declared return"));
+        };
+        let expression = returned.returns().iter().next().ok_or_else(|| {
+            extractor.unsupported(None, "runtime lacks its declared return value")
+        })?;
+        let docs = extractor.leading(returned);
+        extractor.attached_value(Some(expression), &docs, returned, 0)?
+    };
+    // A documented class is the public interface, not its implementation
+    // table. Include only authoritative fields (including overload sets).
+    for record in &mut extractor.records {
+        if record.exported {
+            record.fields.retain(|_, field| field.explicit);
+            record.dynamic = None;
+        }
+    }
+    // Rot's generic choice/shuffle are deliberately annotated as ordinary
+    // generic free functions in the same runtime; its field comments are
+    // only the legacy dynamic method approximation.
+    if globals == ["Rot"] {
+        let id = extractor.classes["RotRng"];
+        for (name, function) in [("choice", "rngChoice"), ("shuffle", "rngShuffle")] {
+            let value = extractor.locals.get(function).cloned().ok_or_else(|| {
+                extractor.unsupported(
+                    None,
+                    format!("missing Rot generic implementation {function}"),
+                )
+            })?;
+            if !matches!(value, Value::Function(_)) {
+                return Err(
+                    extractor.unsupported(None, format!("Rot {function} lacks generic contract"))
+                );
+            }
+            extractor.records[id]
+                .fields
+                .get_mut(name)
+                .expect("declared Rot method")
+                .value = value;
+        }
+    }
+    // The runtime LuaDoc's dictionary shorthand omitted the absent
+    // shader lookup. The documented contract explicitly allows nil until
+    // the first successful compile. Preserve that known boundary.
+    if globals == ["ShaderScan"] {
+        let id = extractor.classes["ShaderScanInstance"];
+        let Some(Property {
+            value: Value::Types(types),
+            ..
+        }) = extractor.records[id].fields.get_mut("s")
+        else {
+            return Err(extractor.unsupported(None, "missing ShaderScan lookup contract"));
+        };
+        let [contract] = types.as_mut_slice() else {
+            return Err(extractor.unsupported(None, "unexpected ShaderScan lookup overload"));
+        };
+        let TuaType::Dictionary { value, .. } = &mut contract.ty else {
+            return Err(extractor.unsupported(None, "unexpected ShaderScan lookup dictionary"));
+        };
+        if **value != TuaType::Named("Shader".to_owned()) {
+            return Err(extractor.unsupported(None, "ShaderScan lookup catalog changed"));
+        }
+        **value = TuaType::Union(vec![
+            TuaType::Named("Shader".into()),
+            TuaType::Named("nil".into()),
+        ]);
+    }
+    if let Value::Record(id) = &returned {
+        for name in ignored_root_fields {
+            if extractor.records[*id].fields.remove(*name).is_none() {
+                return Err(extractor.unsupported(
+                    None,
+                    format!("missing reviewed private runtime export {name}"),
+                ));
+            }
+        }
+    }
+    let mut writer = Writer::default();
+    let namespace = globals
+        .first()
+        .copied()
+        .ok_or_else(|| extractor.unsupported(None, "missing builtin module global"))?;
+    writer.text(&format!("-- {} runtime LuaDoc contracts\n", namespace));
+    for alias in &extractor.aliases {
+        writer.text(&format!("export type {} = ", alias.name));
+        writer
+            .type_contract(&alias.ty, None, LuaCatsOriginKind::Type, &alias.name, false)
+            .map_err(|reason| extractor.unsupported(Some(alias.ty.source.clone()), reason))?;
+        writer.text("\n\n");
+    }
+    for id in reachable_records(&extractor, &returned) {
+        writer.record(&extractor, &extractor.records[id])?;
+    }
+    for name in globals {
+        if !identifier(name) {
+            return Err(extractor.unsupported(None, "invalid built-in global name"));
+        }
+        writer.text(&format!("declare {name}: "));
+        writer.value(&extractor, &returned, None, name)?;
+        writer.text("\n");
+    }
+    writer.text("\n");
+    // Synthetic record names are scoped by module to avoid cross-catalog
+    // collisions. Authored type names may not use the reserved prefix.
+    Ok(writer.source.replace(
+        &format!("{GENERATED_PREFIX}Record"),
+        &format!("__TuaBuiltin{namespace}Record"),
+    ))
 }
 
 #[cfg(test)]

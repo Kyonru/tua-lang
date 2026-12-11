@@ -547,6 +547,7 @@ pub enum LuauNativeDomain {
     Ecs,
     Store,
     Love,
+    Game,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]

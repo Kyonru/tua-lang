@@ -11,6 +11,7 @@ use crate::{
     ResolvedLuauModule, VfsSnapshot,
 };
 
+use super::luau_definitions::qualified_game_runtime_modules;
 use super::luau_host_modules::{generate_luau_host_modules, LuauHostModules, LuauHostNativeHook};
 use super::luau_project_config::EffectiveLuauConfig;
 use super::luau_sources::SourceCatalog;
@@ -22,14 +23,22 @@ use super::luau_spike::{
     LuauStatus,
 };
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LuauRequireOrigin {
+    Authored,
+    StockHost,
+    BundledRuntime,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LuauResolvedRequire {
     pub importer: PathBuf,
     pub literal: String,
     pub span: LuauSpan,
     pub type_only: bool,
-    /// Stock native module, no authored runtime file and no emitted copy.
-    pub host_module: bool,
+    /// Distinguish real authored modules, native stock runtime keys, and
+    /// bundled helper interfaces. None of the virtual IDs is emitted.
+    pub origin: LuauRequireOrigin,
     pub module: ResolvedLuauModule,
 }
 
@@ -191,7 +200,7 @@ impl LuauProjectAnalysis {
             .filter(|requirement| !requirement.type_only)
         {
             let message = match &requirement.module.runtime_path {
-                None if requirement.host_module => None,
+                None if requirement.origin != LuauRequireOrigin::Authored => None,
                 None => Some(format!("Runtime require {:?} refers to an analysis-only module; use a real runtime module or an explicit shared type declaration", requirement.literal)),
                 Some(path) if runtime_keys.get(path.as_path()).is_some_and(|keys| keys.len() > 1) => Some(format!(
                     "Module {:?} has conflicting Lua runtime require keys; use a consistent key {:?}",
@@ -386,6 +395,18 @@ impl ProjectSession {
             .as_ref()
             .is_none_or(|resolved| resolved.revision != request.revision)
         {
+            let game_modules = qualified_game_runtime_modules(request.workspace.config())
+                .into_iter()
+                .filter(|module| module.explicit_qualified)
+                .map(|module| (module.canonical_runtime_key, module))
+                .collect::<BTreeMap<_, _>>();
+            if self
+                .resolution
+                .as_ref()
+                .is_some_and(|resolved| resolved.workspace_config != *request.workspace.config())
+            {
+                self.source_requires.clear();
+            }
             let mut plan = self.source_catalog.prepare(
                 request.snapshot,
                 request.workspace,
@@ -500,6 +521,7 @@ impl ProjectSession {
                             &plan.declarations,
                         );
                         let stock = host_catalog.modules.get(&site.literal);
+                        let bundled = game_modules.get(site.literal.as_str());
                         let resolved = match authored {
                             Ok(module)
                                 if stock.is_some()
@@ -512,7 +534,7 @@ impl ProjectSession {
                                 })
                             }
                             Ok(module) if admitted.contains(&module.analysis_path) => {
-                                Ok((module, false))
+                                Ok((module, LuauRequireOrigin::Authored))
                             }
                             Err(LuauModuleResolutionError::Missing) if stock.is_some() => {
                                 let host = stock.expect("known stock module");
@@ -523,7 +545,19 @@ impl ProjectSession {
                                         canonical_runtime_key: host.canonical_runtime_key.clone(),
                                         authored_runtime_key: host.canonical_runtime_key.clone(),
                                     },
-                                    true,
+                                    LuauRequireOrigin::StockHost,
+                                ))
+                            }
+                            Err(LuauModuleResolutionError::Missing) if bundled.is_some() => {
+                                let runtime = bundled.expect("qualified bundled module");
+                                Ok((
+                                    ResolvedLuauModule {
+                                        analysis_path: runtime.analysis_path.clone(),
+                                        runtime_path: None,
+                                        canonical_runtime_key: runtime.canonical_runtime_key.into(),
+                                        authored_runtime_key: runtime.canonical_runtime_key.into(),
+                                    },
+                                    LuauRequireOrigin::BundledRuntime,
                                 ))
                             }
                             Err(LuauModuleResolutionError::Missing)
@@ -545,16 +579,14 @@ impl ProjectSession {
                             }
                         };
                         match resolved {
-                            Ok((module, host_module)) => {
-                                cached.requires.push(LuauResolvedRequire {
-                                    importer: importer.clone(),
-                                    literal: site.literal,
-                                    span: site.span,
-                                    type_only: site.type_only,
-                                    host_module,
-                                    module,
-                                })
-                            }
+                            Ok((module, origin)) => cached.requires.push(LuauResolvedRequire {
+                                importer: importer.clone(),
+                                literal: site.literal,
+                                span: site.span,
+                                type_only: site.type_only,
+                                origin,
+                                module,
+                            }),
                             Err(kind) => cached.issues.push(LuauRequireIssue {
                                 importer: importer.clone(),
                                 literal: site.literal,
@@ -597,6 +629,10 @@ impl ProjectSession {
                         module: module.analysis_path.clone(),
                         analysis_source: Arc::from(module.analysis_source.as_str()),
                     })
+                    .chain(game_modules.values().map(|module| LuauHostModuleSource {
+                        module: module.analysis_path.clone(),
+                        analysis_source: Arc::from(module.analysis_source.as_str()),
+                    }))
                     .collect(),
                 luacats_interfaces: Arc::new(plan.projections),
                 edges: edges.into_iter().collect(),

@@ -477,6 +477,413 @@ fn generate_signal(source: &mut String) -> Result<(), String> {
     Ok(())
 }
 
+/// Static host modules use their bundled LuaDoc as the authoritative API.
+/// Project edits never run the legacy runtime or project semantic solver.
+/// A per-process immutable cache also avoids reparsing these trusted
+/// bundled contracts when editor snapshots change.
+#[derive(Clone, Copy)]
+struct GameModuleCatalog {
+    global: &'static str,
+    aliases: &'static [&'static str],
+    root_class: Option<&'static str>,
+    ignored_private_exports: &'static [&'static str],
+    requires_love: bool,
+    experimental_scene: bool,
+    qualified: bool,
+}
+
+const GAME_MODULE_CATALOGS: &[GameModuleCatalog] = &[
+    GameModuleCatalog {
+        global: "Tween",
+        aliases: &["Tween", "tween"],
+        root_class: None,
+        ignored_private_exports: &[],
+        requires_love: false,
+        experimental_scene: false,
+        qualified: true,
+    },
+    GameModuleCatalog {
+        global: "Camera",
+        aliases: &["Camera"],
+        root_class: None,
+        ignored_private_exports: &[],
+        requires_love: false,
+        experimental_scene: false,
+        qualified: true,
+    },
+    GameModuleCatalog {
+        global: "Rot",
+        aliases: &["Rot"],
+        root_class: Some("Rot"),
+        ignored_private_exports: &[],
+        requires_love: false,
+        experimental_scene: false,
+        qualified: true,
+    },
+    GameModuleCatalog {
+        global: "Log",
+        aliases: &["Log"],
+        root_class: Some("TuaLogger"),
+        ignored_private_exports: &[],
+        requires_love: false,
+        experimental_scene: false,
+        qualified: true,
+    },
+    GameModuleCatalog {
+        global: "PGM",
+        aliases: &["PGM"],
+        root_class: None,
+        ignored_private_exports: &[],
+        requires_love: false,
+        experimental_scene: false,
+        qualified: true,
+    },
+    GameModuleCatalog {
+        global: "AudioDesign",
+        aliases: &["AudioDesign"],
+        root_class: Some("AudioDesignModule"),
+        ignored_private_exports: &[],
+        requires_love: true,
+        experimental_scene: false,
+        qualified: true,
+    },
+    GameModuleCatalog {
+        global: "ShaderScan",
+        aliases: &["ShaderScan"],
+        root_class: None,
+        ignored_private_exports: &[],
+        requires_love: true,
+        experimental_scene: false,
+        qualified: false,
+    },
+    GameModuleCatalog {
+        global: "Shove",
+        aliases: &["Shove"],
+        root_class: None,
+        ignored_private_exports: &[],
+        requires_love: true,
+        experimental_scene: false,
+        qualified: true,
+    },
+    GameModuleCatalog {
+        global: "Scene3D",
+        aliases: &["Scene3D"],
+        root_class: None,
+        ignored_private_exports: &["_meshFormat", "_fitModelBox"],
+        requires_love: true,
+        experimental_scene: true,
+        qualified: true,
+    },
+];
+
+// This small trusted bundled Tua declaration has a native Luau artifact.
+// The drift test below generates it from the existing contract AST; the
+// production checker need not parse the obsolete Tua syntax.
+const BOUNDED_QUEUE_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tuaboundedqueue.contract.d.luau");
+
+fn game_module_definitions(catalog: GameModuleCatalog) -> Result<String, String> {
+    use super::luau_luacats::project_builtin_luacats_definitions;
+    use std::path::Path;
+    let module = crate::builtin_module::module(catalog.global)
+        .ok_or_else(|| format!("unknown builtin helper {}", catalog.global))?;
+    project_builtin_luacats_definitions(
+        Path::new(module.runtime).with_extension("lua").as_path(),
+        module.source,
+        catalog.aliases,
+        catalog.root_class,
+        catalog.ignored_private_exports,
+    )
+    .map_err(|issue| format!("{} static LuaDoc contract: {issue:?}", catalog.global))
+}
+
+fn game_catalogs() -> &'static BTreeMap<&'static str, Result<String, String>> {
+    static CATALOGS: std::sync::OnceLock<BTreeMap<&'static str, Result<String, String>>> =
+        std::sync::OnceLock::new();
+    CATALOGS.get_or_init(|| {
+        GAME_MODULE_CATALOGS
+            .iter()
+            .map(|catalog| (catalog.global, game_module_definitions(*catalog)))
+            .collect()
+    })
+}
+
+fn enabled_game_catalog(catalog: &GameModuleCatalog, config: &crate::ProjectConfig) -> bool {
+    catalog.qualified
+        && (!catalog.requires_love
+            || crate::ProjectTarget::parse(&config.target)
+                .love_version
+                .is_some())
+        && (!catalog.experimental_scene || config.scene3d.enabled)
+}
+
+/// An analysis-only interface for a built-in bundled runtime. Explicit
+/// authored require and the preferred implicit global share this type, but
+/// runtime packaging keeps the canonical key and honors project overrides.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LuauGameRuntimeModule {
+    pub canonical_runtime_key: &'static str,
+    pub analysis_path: std::path::PathBuf,
+    pub analysis_source: String,
+    pub global_names: &'static [&'static str],
+    /// Actual require returns the full documented module contract. False
+    /// means only the implicit callable/global authoring contract is proven;
+    /// never publish the narrower virtual source as an explicit import.
+    pub explicit_qualified: bool,
+}
+
+fn game_runtime_interface(
+    key: &'static str,
+    names: &'static [&'static str],
+    explicit_qualified: bool,
+) -> LuauGameRuntimeModule {
+    LuauGameRuntimeModule {
+        canonical_runtime_key: key,
+        analysis_path: std::path::PathBuf::from(format!("@tua-host-modules/{key}.luau")),
+        // typeof is the upstream type operator, not a runtime global
+        // read. This stub is never emitted or executed.
+        analysis_source: format!("--!strict\nlocal function __TuaGameModule(): typeof({})\n  error(\"analysis-only bundled runtime interface\")\nend\nreturn __TuaGameModule()\n", names[0]),
+        global_names: names,
+        explicit_qualified,
+    }
+}
+
+pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<LuauGameRuntimeModule> {
+    let mut modules = vec![
+        game_runtime_interface(
+            crate::vector::RUNTIME_MODULE,
+            &[crate::vector::CONSTRUCTOR_NAME],
+            false,
+        ),
+        game_runtime_interface(
+            crate::signal::RUNTIME_MODULE,
+            &[crate::signal::CONSTRUCTOR_NAME],
+            false,
+        ),
+        game_runtime_interface(
+            crate::store::RUNTIME_MODULE,
+            &[crate::store::CONSTRUCTOR_NAME],
+            true,
+        ),
+    ];
+    if config.ecs.enabled {
+        modules.push(game_runtime_interface(
+            crate::ecs::RUNTIME_MODULE,
+            &[crate::ecs::PREFERRED_MODULE_NAME, crate::ecs::MODULE_NAME],
+            true,
+        ));
+    }
+    modules.push(game_runtime_interface(
+        crate::builtin_module::BOUNDED_QUEUE.runtime,
+        &[crate::builtin_module::BOUNDED_QUEUE.name],
+        true,
+    ));
+    modules.extend(
+        GAME_MODULE_CATALOGS
+            .iter()
+            .filter(|catalog| enabled_game_catalog(catalog, config))
+            .map(|catalog| {
+                let module =
+                    crate::builtin_module::module(catalog.global).expect("trusted bundled runtime");
+                game_runtime_interface(module.runtime, catalog.aliases, true)
+            }),
+    );
+    modules
+}
+
+/// Single qualification gate for automatic host import injection and
+/// explicit runtime module resolution. A recognized but unqualified
+/// game-domain helper is never treated as an arbitrary dynamic fallback.
+pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Option<&'static str> {
+    match global {
+        crate::vector::CONSTRUCTOR_NAME => Some(crate::vector::RUNTIME_MODULE),
+        crate::signal::CONSTRUCTOR_NAME => Some(crate::signal::RUNTIME_MODULE),
+        crate::store::CONSTRUCTOR_NAME => Some(crate::store::RUNTIME_MODULE),
+        "BoundedQueue" => Some(crate::builtin_module::BOUNDED_QUEUE.runtime),
+        crate::ecs::PREFERRED_MODULE_NAME | crate::ecs::MODULE_NAME if config.ecs.enabled => {
+            Some(crate::ecs::RUNTIME_MODULE)
+        }
+        _ => GAME_MODULE_CATALOGS
+            .iter()
+            .find(|catalog| {
+                enabled_game_catalog(catalog, config) && catalog.aliases.contains(&global)
+            })
+            .and_then(|catalog| crate::builtin_module::module(catalog.global))
+            .map(|module| module.runtime),
+    }
+}
+
+fn append_qualified_game_definitions(
+    source: &mut String,
+    config: &crate::ProjectConfig,
+) -> Result<(), String> {
+    source.push_str(BOUNDED_QUEUE_DEFINITION);
+    source.push('\n');
+    for catalog in GAME_MODULE_CATALOGS
+        .iter()
+        .filter(|catalog| enabled_game_catalog(catalog, config))
+    {
+        source.push_str(
+            game_catalogs()[catalog.global]
+                .as_ref()
+                .map_err(Clone::clone)?,
+        );
+    }
+    Ok(())
+}
+
+// Test/build-time migration only: the legacy declaration parser is reused
+// for an immutable trusted contract artifact, never for authored Luau or
+// editor snapshots. Remove this drift check when the original Tua
+// declaration is retired in M7.
+#[cfg(test)]
+fn native_contract_type(ty: &crate::TuaType) -> Result<String, String> {
+    use crate::TuaType;
+    fn void_callbacks(ty: &mut TuaType) {
+        match ty {
+            TuaType::Function {
+                parameters,
+                returns,
+            } => {
+                for parameter in parameters {
+                    void_callbacks(&mut parameter.ty);
+                }
+                if matches!(returns.as_slice(), [TuaType::Named(name)] if name == "nil") {
+                    returns.clear();
+                } else {
+                    for value in returns {
+                        void_callbacks(value);
+                    }
+                }
+            }
+            TuaType::Applied { arguments, .. }
+            | TuaType::Union(arguments)
+            | TuaType::Tuple(arguments) => {
+                for argument in arguments {
+                    void_callbacks(argument);
+                }
+            }
+            TuaType::Array(element) => void_callbacks(element),
+            TuaType::Dictionary { key, value } => {
+                void_callbacks(key);
+                void_callbacks(value);
+            }
+            TuaType::Table(fields) => {
+                for field in fields {
+                    void_callbacks(&mut field.ty);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut ty = ty.clone();
+    void_callbacks(&mut ty);
+    super::luau_luacats::render_type(&ty, None, 0)
+}
+
+#[cfg(test)]
+fn native_contract_function(function: &crate::FunctionAnnotation) -> Result<String, String> {
+    let generics = if function.generic_parameters.is_empty() {
+        String::new()
+    } else {
+        if function
+            .generic_parameters
+            .iter()
+            .any(|parameter| parameter.protocol_bound.is_some())
+        {
+            return Err("vendor contract uses unsupported generic protocol constraint".into());
+        }
+        format!(
+            "<{}>",
+            function
+                .generic_parameters
+                .iter()
+                .map(|parameter| parameter.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let parameters = function
+        .signature_parameters
+        .iter()
+        .enumerate()
+        .map(|(index, parameter)| {
+            let ty = native_contract_type(
+                parameter
+                    .ty
+                    .as_ref()
+                    .ok_or("untyped vendor contract parameter")?,
+            )?;
+            Ok(if index >= function.required_parameter_count {
+                format!("{}: ({ty})?", parameter.name)
+            } else {
+                format!("{}: {ty}", parameter.name)
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let ret = function
+        .return_type
+        .as_ref()
+        .ok_or("missing vendor contract return")?;
+    let returns = if matches!(ret, crate::TuaType::Named(name) if name == "nil") {
+        "()".into()
+    } else {
+        native_contract_type(ret)?
+    };
+    Ok(format!(
+        "{generics}({}) -> {returns}",
+        parameters.join(", ")
+    ))
+}
+
+#[cfg(test)]
+#[test]
+fn luau_game_catalog_bounded_queue_artifact_has_no_contract_drift() {
+    let old = crate::parse_tua_source(
+        "tuaboundedqueue.contract.tua",
+        include_str!("../../../../vendor/runtime/tuaboundedqueue.contract.tua"),
+    )
+    .unwrap();
+    let constructor = old
+        .function_annotations
+        .iter()
+        .find(|function| function.name.as_deref() == Some("new"))
+        .unwrap();
+    let generated = format!("-- Generated from tuaboundedqueue.contract.tua; analysis only.\ndeclare BoundedQueue: {{\n  new: {},\n}}\n", native_contract_function(constructor).unwrap());
+    assert_eq!(generated, BOUNDED_QUEUE_DEFINITION);
+}
+
+#[cfg(test)]
+#[test]
+fn luau_game_catalog_source_contracts() {
+    let mut failed = Vec::new();
+    for catalog in GAME_MODULE_CATALOGS {
+        let generated = &game_catalogs()[catalog.global];
+        match generated {
+            Ok(source) => {
+                assert_eq!(
+                    source,
+                    &game_module_definitions(*catalog).unwrap(),
+                    "nondeterministic {}",
+                    catalog.global
+                );
+                for alias in catalog.aliases {
+                    assert!(source.contains(&format!("declare {alias}: ")), "{source}");
+                }
+                if let Some(dir) = std::env::var_os("TUA_LUAU_GAME_DEFINITIONS_EVIDENCE") {
+                    std::fs::write(
+                        std::path::Path::new(&dir).join(format!("{}.d.luau", catalog.global)),
+                        source,
+                    )
+                    .unwrap();
+                }
+            }
+            Err(reason) => failed.push(reason.clone()),
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
 // Typed handles and the receiver/list-dependent callback slots are part of
 // the trusted native ECS extension interface. They must be attached to the
 // resolved function TypeIds, not to a name spelling in the editor.
@@ -537,13 +944,14 @@ pub fn generate_project_definitions(config: &crate::ProjectConfig) -> Result<Str
     if config.ecs.enabled {
         source.push_str(ECS_NATIVE_CONTRACT);
     }
+    append_qualified_game_definitions(&mut source, config)?;
     Ok(source)
 }
 
 #[cfg(feature = "luau-migration-spike")]
 pub fn project_luau_settings(config: &crate::ProjectConfig) -> super::luau_spike::LuauSettings {
     use super::luau_spike::{LuauDomainProjection, LuauNativeDomain, LuauSettings};
-    let mut native_domains = BTreeSet::from([LuauNativeDomain::Store]);
+    let mut native_domains = BTreeSet::from([LuauNativeDomain::Store, LuauNativeDomain::Game]);
     if config.ecs.enabled {
         native_domains.insert(LuauNativeDomain::Ecs);
     }
