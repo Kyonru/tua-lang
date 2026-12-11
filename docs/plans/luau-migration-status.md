@@ -29,6 +29,10 @@ legacy deletion is authorized by a partial spike.
 - Evidence root (ignored): `internal/luau-migration-evidence/`. In the
   tables below paths are relative to that root. Do not commit private/bulky
   logs, binaries, assets or downloaded sources. Retain them for comparison.
+- **Latest resume:** see [broad local verification and resumed regression
+  work](#broad-local-verification-and-resumed-regression-work) at the end of
+  this file. M7 qualification remains open; do not change the default or
+  retire legacy consumers before the actual host/performance gates close.
 - **Resume (M2/M3/M4 parallel independent slices):** M0 frozen baseline
   and M1 conditional go remain unchanged. Explicit adopted projects use
   one retained upstream Frontend for actual CLI check, native stock
@@ -2753,3 +2757,119 @@ gate. Quiet tests remain required on a genuinely quiet host; the small
 warm inlay budget miss and visible-widget failure must be resolved and
 requalified, not waived. M7/M8 still open; no legacy retirement or default
 cutover.
+### Broad local verification and resumed regression work
+
+The release11 native workspace suite completed **3,315 passing tests across
+35 Rust targets, zero failures and three ignored**. This includes 176 CLI
+integration, 2,354 core and 576 LSP tests, with actual stock LÖVE enabled,
+the exact staged CLI, and the stock-LÖVE-linked LuaJIT test launcher.
+`make verify` passed its constituents. Combined `make -k verify ci-check`
+returned 2 on four independent CI targets; do not mark aggregate CI green.
+Exact log `m7/make-verify-ci-11.log` SHA
+`0f1e7fdc55b8184b9387bc5956daa76404e5775eadaa206c6c5516df54809e6f`.
+Cached dependency audit returned success with warnings; not a new fetch.
+
+- Arena checkpoint 08's auxiliary profiling reference outside the normal
+  source root still contained a legacy default parameter. Converted it in
+  `013d20b6` without changing nil versus false behavior. All eight
+  checkpoints passed clean copies and emitted runtime tests; actual reference
+  and candidate checked/formatted/built separately and matched 3,600 mixed
+  steps on **each** stock PUC Lua 5.1 and LÖVE-linked LuaJIT.
+  `m7/arena-tutorials-check-11b/qualification.json` SHA
+  `131f2b6685baa0171b5b4731d33cbd7944ee136174783789bdae1128f6c145ff`,
+  `m7/arena-reference-differential-11b.log` SHA
+  `bfc0e02300792d98a92c9f048b49fa1ca5ad21689693b8a62a319921ac5858a2`.
+- Existing example profile smoke assumed comment-only edits always trigger
+  a fresh diagnostics push, unresolved generated inputs were available in
+  clean copies, and arbitrary textual matches were renameable. Retained
+  coalescing and native semantic accuracy; actual profiler now supplies
+  generated asset inputs outside timing with explicit scoped CLI `check`,
+  profiles true changed diagnostics and authored binding targets, and handles
+  both typed suffixes. Commit `dbfd82aa`. All 22 actual example profiles
+  pass (`m7/profile-examples-smoke-11e.json`, SHA
+  `71c59159ce29bb39d5f1521fe39bfd8f696d5e1a59eeffdf42db6094cdf859a4`),
+  independent mixed-suffix, rename and two fresh edits pass
+  (`m7/profile-mixed-suffix-11e.log`). These smoke changes do not replace or
+  relax the frozen matched/visible performance gates.
+- Both transition inline-evaluation smoke targets passed after restoring
+  shared AssetIndex availability in the non-native build. Exact
+  `m7/inline-legacy-smoke-11c.log`, SHA
+  `7bf2e6ae06c941bcf0e113a8e3a06195fbe2c5f465a6d015dd350bdf52dd68f9`.
+  This is transition coverage, not evidence that adopted opt-in project/
+  statistical inline corpus has been replaced.
+- Remaining output-only stock-target distinction: narrow native12
+  feasibility separates deferred stock runtime capabilities of disconnected
+  raw output utilities from global hard preflight. Native retained entry
+  switch, compile legality and non-execution controls passed, exact
+  `m7/recovery-target-native-12.json` SHA
+  `2f1754da262b1f296aacc87119bc5f8e9cd3c4ac4b300003f4f789546ccd5184`.
+  Actual CLI/API/LSP/watch/build integration passed `0f1b8212`; the
+  direct/transitive target rejection applies under nocheck and emit-on-error.
+  Unsaved repair/restoration, exact source diagnostic, case-varied reserved
+  path negatives and last-good output all passed (`m7/authored-output-release12b/report.json`,
+  SHA `0100ce317887eba1192fc5b5b2db30464ad1816f4066c40f2ba49b4779564708`). Reserved
+  bundled runtime replacement paths are never eligible, so existing unowned
+  old runtime overrides that fail target validation are not silently ignored.
+- Native release12b archive+VSIX local smoke and exact 52-project, 971-file
+  format/check/build and stock syntax requalification passed. Canonical
+  report `m7/canonical-final-12b/report.json` SHA
+  `ecd37f4a0e9ee055454b46998afa2cbf79d94ca84ccb17b4e16717d066f3b763`.
+  Binary SHA `a988307a67ac1a31dd8b49955de4a413f5138fd2bfc17adda61e82be64376d49`,
+  archive `154ffe99253d434308cad5cc9fab56a0dc55e2fcada385920565cc395a461b82`,
+  VSIX `d60221b8711fbe7d701a0d2e6c8d781d37feb92cbc3037d2aa8b3a93c5f78c1d`
+  at `m7/preview-arm64-12b/`. Native all-target Clippy (warnings denied)
+  passed `m7/clippy-native-12b.log`. Legacy-only workspace check and all nine
+  source-map tests passed (`m7/{check-legacy,source-map-legacy}-12b.log`);
+  rollback build and optional offline test flags committed `9474dd79`.
+- Actual offline GUI gallery reproduced a real adopted Module Graph
+  error after a specialized exported sprite sheet (`m7/gallery-release12b/`).
+  Workspace, State Machine and Sprite rendered; Module Graph reported an
+  invalid location. Exact standard source/stock host fixture reproduced in
+  native LSP with and without an active config projection: copied host
+  property coordinates are not valid authored ranges in the sprite module.
+  Retain the actual TypeId/member names, omit only unqualified source
+  locations. Native13 source/range correction `62d63965`: actual ordinary
+  and config-projected specialized sprite exports, imported/re-exported
+  member types, original exact authored navigation and API/MCP/LSP overlay
+  controls all pass. `m7/module-graph-release13/report.json` SHA
+  `7668dd97c886ddc231d4aca5cf5dfee1a7d08f783412db54d3bf3617c9c4a048`.
+- Gallery caught a second fixture-only incompatibility: its old injected
+  `t.window.visible` is not a stock LÖVE configuration field in the pinned
+  host contract. Keep stock window configuration and change only the
+  disposable save identity. Exact offline GUI capture now passes all five
+  surfaces including a real stock LÖVE-backed live inspector. Visually
+  reviewed PNGs and verified manifest committed `876195e4`;
+  `m7/gallery-release13-verified/capture.json` SHA
+  `e1e19b4794faf4958598f90ac76b1b11d5cb7c418f1b548b3163806070ff2015`.
+  The earlier failed captures and their diagnostic evidence are preserved.
+- Final local macOS ARM64 release13 preview with refreshed gallery is at
+  `m7/preview-arm64-13-verified/`. Exact binary SHA
+  `694ef44e66ab5ac8e37e76b651d0280368ddb4843521a6b90a27694e56bd3d0e`;
+  archive `6f70305ebe4cde805974c9c19ec52b47e3c3f1ce224f604f15775b772d522262`,
+  VSIX `4db138191ebd191650b61f7878bc2e02cc93ba5f5e3537591af586391d62d2b5`.
+  Exact extracted smoke passed with its original timeouts on unchanged
+  retry; first extracted `--version` timed out on the loaded host and is
+  retained separately. Exact packaged installation passed mixed suffixes,
+  contextual ECS, authored graph navigation, formatting and overlay refresh
+  (`m7/adopted-installed-graphs-release13.log`, SHA
+  `38d6708a9f77fec20302477dd5f25b03ae8a6f4d97b184cc72ebac848c3ab3ac`).
+  Real stock LÖVE runtime with package launch and mapped inspector/profiler
+  origin passes (53 frames, 15 samples; `m7/adopted-runtime-host-release13.log`
+  SHA `d5349c310c7371dc87a4453ace2bfe450b7ed7eb726019e65780590b9a376227`).
+  All 52 clean canonical projects passed again (`m7/canonical-final-13/report.json`,
+  SHA `b6b98f3bbd6d32c90e4643670efd63632d0e8e70eb5a4143e10ef762bef2f06e`).
+  Full final local test and CI replay is running `m7/make-verify-ci-13.log`.
+
+**Cutover remains gated.** No quiet-host numerical or visible release
+qualification, Linux/Windows/Intel macOS native artifact qualification, or
+M8 retirement is implied by these results. Port opt-in project retrieval
+and statistical lexical inputs in `inline_completion/project_corpus.rs` and
+`inline_completion/statistical.rs` to retained Luau source identities and
+local binding facts before enabling that adopted route; keep the existing
+legacy-only path until it is proven. For the conservative Starfall pool
+diagnostic, prove collection-transfer ownership with actual typed pool and
+lexical collection identity instead of spelling-based suppression. Exact
+release11 visible timeout and inlay miss remain outstanding; re-test the
+final implementation on a truly quiet host, not a looser harness. Host
+observation after release12b still showed the system background service
+busy; no processes were suspended or signaled and no remote jobs were run.
