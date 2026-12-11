@@ -371,6 +371,7 @@ pub struct LuauSessionHealth {
     pub entry: PathBuf,
     pub status: LuauStatus,
     pub resolved_modules_recomputed: usize,
+    pub usage_facts_included: bool,
     pub metrics: Option<LuauMetrics>,
 }
 
@@ -452,6 +453,7 @@ pub(super) struct ProjectRequest<'a> {
     pub definitions: &'a str,
     pub config: &'a EffectiveLuauConfig,
     pub allow_incomplete: bool,
+    pub include_usage_facts: bool,
 }
 
 impl ProjectSession {
@@ -1106,6 +1108,7 @@ impl ProjectSession {
                 queries: request.queries,
             },
             &prepared.identity,
+            request.include_usage_facts,
             cancellation,
         )?;
         // Preserve the existing replaceable BrineVector runtime contract.
@@ -1172,6 +1175,7 @@ impl ProjectSession {
             entry: request.entry.to_path_buf(),
             status: analysis.status,
             resolved_modules_recomputed,
+            usage_facts_included: analysis.usage_facts_included,
             metrics: analysis.metrics.clone(),
         });
         Ok(LuauProjectAnalysis {

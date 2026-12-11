@@ -26,6 +26,32 @@ one. A different VFS lineage requires a clean native session. An owned
 usage and binding facts across subsequent edits. No borrowed native arena
 pointer or untyped `serde_json::Value` crosses the public Rust semantic API.
 
+The production host retains one immutable VFS snapshot for the exact current
+revision, COW source-version-map identity and VFS options. The classified
+resolution, generated host settings and definitions belong to that same
+identity. A crate-private prepared-input token permits an empty host delta
+only when that exact qualified resolution and immutable source identity are
+retained; public lower-level callers still run the complete consistency
+validation. A new revision or conflicting source/settings cannot publish
+facts from the prior token.
+
+The native transaction separately increments its content generation only when
+a changed input snapshot has been accepted. One bounded prepared request and
+preflight fact set may be reused for that exact content generation and
+recovery mode. A real source projection keeps the original entry identity;
+an unapplied projection can check another classified entry directly in the
+same retained resolver/Frontend. Authored query coordinates are remapped only
+once per actual request. The normal cancellable upstream check and all actual
+domain/editor operations still run; already clean modules are not checked
+again. Cancellation after input publication but before analysis cannot reuse
+an older prepared generation. Reset/rebuild or rejected preflight invalidates
+the retained preparation. Metrics distinguish `hostInputsReused`,
+`preparedSnapshotReused`, `preparedEntryChanged`, transferred/validated and
+actually checked module counts. These describe work, never substitute for
+semantic evidence. LSP `tua/cacheStats.nativeLuau` reports the latest
+completed session revision/status and actual metrics, or explicit busy
+while a native request owns the session; it does not invoke analysis.
+
 One cloneable `LuauCancellation` owns one native atomic cancellation token
 for the request lifecycle. Cancellation does not require a polling thread per
 request; a scheduling owner can cancel while the native call is in progress.
@@ -79,6 +105,22 @@ settings and collections may be empty):
   remain in the accepted source snapshot.
 - Query IDs are unique within the request. Positions are zero-based line and
   UTF-8 byte columns, converted from Tua source positions at the boundary.
+- The default full request returns the entry-wide value/type/global/iterator
+  uses, import bindings and imports. An explicit editor-only request may
+  select `includeUsageFacts: false` for nonempty `allowIncomplete: true`
+  cursor queries: hover/completion (no operation), definition, type-definition,
+  signature, document-symbols, folding-ranges, selection-range or inlay-hints.
+  The native boundary rejects any other operation combination with this
+  selection. It still returns actual checked query results, diagnostics and
+  all qualified domain/asset/shader/loader facts. No whole entry occurrence
+  traversal is needed for these operations. The response explicitly marks
+  `usageFactsIncluded: false` and omits the six inventory fields; an omitted
+  request flag retains the historical full response. This selection is not a
+  settings delta. Rust validates both the requested shape and returned fields.
+  Lowering, diagnostics, semantic tokens, code actions, static inspector and
+  model/project graph requests always retain their full required facts. The
+  API hover's source-binding provenance also uses the full response. LSP and
+  API completion share the explicit minimal cursor path, not another engine.
 
 The transaction validates limits and source/edge consistency before accepting
 the new revision. It publishes the authored input identity independently of
@@ -86,8 +128,9 @@ solver success: syntax-invalid edits belong to the new revision even though
 their status is `preflight-rejected`. A pre-publication cancellation does not
 advance accepted identity. Responses identify `version`, requested
 `revision`, `acceptedRevision` (null before an accepted initial snapshot),
-`status`, diagnostics and queries. Checked responses carry usage and import
-facts, and metrics expose transferred source/edge counts separately from
+`status`, diagnostics and queries. Checked full responses carry usage and import
+facts (the narrow editor selection is explicit above), and metrics expose
+transferred source/edge counts separately from
 validated and solver-checked modules. Stale or conflicting transactions do not
 mutate accepted input. Transport/adapter errors reset the Rust session; the
 next analysis sends a full classified snapshot.
@@ -467,3 +510,11 @@ refactors and domain-specific assists remain separate parity work.
 Reproduce the positive, capture/side-effect, disabled-policy, warm and
 updated-diagnostic controls with
 `verify_editor_code_actions.py --library <prepared-shared-library> --output <report>`.
+
+Reproduce exact retained preparation and cursor-response shape parity with
+`verify_prepared_snapshot.py --library <prepared-shared-library> --output <report>`
+and `verify_minimal_cursor.py --library <prepared-shared-library> --output <report>`.
+The deterministic standalone `verify_delta_generation.cpp` exercises
+cancellation exactly after publication and before the analysis callable,
+using the pinned JSON headers. Actual performance remains the matched
+production protocol and visible-editor gates under `../performance/`.

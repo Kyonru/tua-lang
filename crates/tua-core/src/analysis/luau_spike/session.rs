@@ -428,6 +428,10 @@ pub struct LuauMetrics {
     /// snapshot; all requested upstream cursor operations still ran.
     #[serde(default)]
     pub prepared_snapshot_reused: bool,
+    /// Root-free validated input may check a different entry without
+    /// preparing the same source snapshot again.
+    #[serde(default)]
+    pub prepared_entry_changed: bool,
     /// Host resolved-input token reused the validated empty delta envelope.
     #[serde(skip_deserializing, default)]
     pub host_inputs_reused: bool,
@@ -583,6 +587,9 @@ pub struct LuauAnalysis {
     pub diagnostics: Vec<LuauDiagnostic>,
     pub projection_diagnostics: Vec<LuauProjectionDiagnostic>,
     pub queries: Vec<LuauQueryResult>,
+    /// False only for an explicitly requested minimal editor result, or
+    /// when analysis did not return a checked entry. Never lowering facts.
+    pub usage_facts_included: bool,
     pub value_uses: Vec<LuauValueUse>,
     pub global_uses: Vec<LuauGlobalUse>,
     pub math_helpers: Vec<LuauMathHelperUse>,
@@ -641,6 +648,8 @@ struct WireAnalysis {
     diagnostics: Vec<LuauDiagnostic>,
     #[serde(default)]
     queries: Vec<LuauQueryResult>,
+    #[serde(default = "included_by_default")]
+    usage_facts_included: bool,
     #[serde(default)]
     value_uses: Vec<LuauValueUse>,
     #[serde(default)]
@@ -855,6 +864,25 @@ pub struct LuauQuery {
     pub options: Option<LuauEditorOptions>,
 }
 
+impl LuauQuery {
+    /// These native operations do not consume entry-wide occurrence/erasure
+    /// facts. Domain cursor, loader and checked type details still return.
+    pub fn supports_minimal_response(&self) -> bool {
+        matches!(
+            self.operation,
+            None | Some(
+                LuauEditorOperation::Definition
+                    | LuauEditorOperation::TypeDefinition
+                    | LuauEditorOperation::Signature
+                    | LuauEditorOperation::DocumentSymbols
+                    | LuauEditorOperation::FoldingRanges
+                    | LuauEditorOperation::SelectionRange
+                    | LuauEditorOperation::InlayHints
+            )
+        )
+    }
+}
+
 /// Trusted built-in module interface, separate from the authored VFS. No
 /// filesystem lookup or user module code is involved in its generation.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -971,6 +999,8 @@ struct WireDelta<'a> {
     base_revision: Option<u64>,
     entry: &'a Path,
     allow_incomplete: bool,
+    #[serde(skip_serializing_if = "included_by_default_ref")]
+    include_usage_facts: bool,
     source_changes: BTreeMap<&'a Path, WireSource<'a>>,
     removed_sources: Vec<&'a Path>,
     edge_changes: Vec<WireEdge<'a>>,
@@ -1209,7 +1239,7 @@ impl LuauSession {
         input: LuauProjectInput<'_>,
         cancellation: Option<&LuauCancellation>,
     ) -> Result<LuauAnalysis, LuauError> {
-        self.analyze_impl(input, None, cancellation)
+        self.analyze_impl(input, None, true, cancellation)
     }
 
     /// Only ProjectSession's already qualified revision-owned inputs possess
@@ -1219,18 +1249,32 @@ impl LuauSession {
         &mut self,
         input: LuauProjectInput<'_>,
         identity: &Arc<()>,
+        include_usage_facts: bool,
         cancellation: Option<&LuauCancellation>,
     ) -> Result<LuauAnalysis, LuauError> {
-        self.analyze_impl(input, Some(identity), cancellation)
+        self.analyze_impl(input, Some(identity), include_usage_facts, cancellation)
     }
 
     fn analyze_impl(
         &mut self,
         input: LuauProjectInput<'_>,
         identity: Option<&Arc<()>>,
+        include_usage_facts: bool,
         cancellation: Option<&LuauCancellation>,
     ) -> Result<LuauAnalysis, LuauError> {
         check_cancelled(cancellation)?;
+        if !include_usage_facts
+            && (!input.allow_incomplete
+                || input.queries.is_empty()
+                || !input
+                    .queries
+                    .iter()
+                    .all(LuauQuery::supports_minimal_response))
+        {
+            return Err(invalid(
+                "Minimal cursor response is not qualified for this request",
+            ));
+        }
         if let Some(old) = &self.committed {
             if input
                 .snapshot
@@ -1286,7 +1330,13 @@ impl LuauSession {
             }
         }
         check_cancelled(cancellation)?;
-        let request = make_delta(&input, self.committed.as_deref(), &next, reused)?;
+        let request = make_delta(
+            &input,
+            self.committed.as_deref(),
+            &next,
+            reused,
+            include_usage_facts,
+        )?;
         let request = serde_json::to_vec(&request).map_err(|error| transport(error.to_string()))?;
         if request.len() > MAX_DELTA_BYTES {
             return Err(invalid("serialized source delta exceeds 32 MiB"));
@@ -1358,6 +1408,22 @@ impl LuauSession {
         // receives its response. Never publish completed facts for that request.
         if cancellation.is_cancelled() || result.status == LuauStatus::Cancelled {
             return Err(LuauError::Cancelled);
+        }
+
+        if result.status == LuauStatus::Checked
+            && (result.usage_facts_included != include_usage_facts
+                || (!include_usage_facts
+                    && (!result.value_uses.is_empty()
+                        || !result.type_uses.is_empty()
+                        || !result.global_uses.is_empty()
+                        || !result.import_bindings.is_empty()
+                        || !result.iterator_uses.is_empty()
+                        || !result.imports.is_empty())))
+        {
+            self.reset();
+            return Err(transport(
+                "Native cursor response did not honor requested usage fact shape",
+            ));
         }
 
         // Never publish generated stub uses as authored runtime/erasure facts.
@@ -1445,6 +1511,8 @@ impl LuauSession {
             diagnostics: result.diagnostics,
             projection_diagnostics,
             queries: result.queries,
+            usage_facts_included: result.status == LuauStatus::Checked
+                && result.usage_facts_included,
             value_uses: result.value_uses,
             global_uses: result.global_uses,
             math_helpers: result.math_helpers,
@@ -1473,6 +1541,13 @@ impl LuauSession {
             metrics: result.metrics,
         })
     }
+}
+
+fn included_by_default() -> bool {
+    true
+}
+fn included_by_default_ref(value: &bool) -> bool {
+    *value
 }
 
 fn check_cancelled(cancellation: Option<&LuauCancellation>) -> Result<(), LuauError> {
@@ -1881,6 +1956,7 @@ fn make_delta<'a>(
     prior: Option<&'a Committed>,
     next: &'a Committed,
     reused: bool,
+    include_usage_facts: bool,
 ) -> Result<WireDelta<'a>, LuauError> {
     let source = input
         .snapshot
@@ -1942,6 +2018,7 @@ fn make_delta<'a>(
             base_revision: Some(input.revision),
             entry: input.entry,
             allow_incomplete: input.allow_incomplete,
+            include_usage_facts,
             source_changes: BTreeMap::new(),
             removed_sources: Vec::new(),
             edge_changes: Vec::new(),
@@ -2013,6 +2090,7 @@ fn make_delta<'a>(
         base_revision: prior.map(|state| state.stamp.revision),
         entry: input.entry,
         allow_incomplete: input.allow_incomplete,
+        include_usage_facts,
         source_changes,
         removed_sources,
         edge_changes,

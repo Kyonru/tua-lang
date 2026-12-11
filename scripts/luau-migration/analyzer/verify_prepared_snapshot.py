@@ -53,7 +53,8 @@ return hp, name
     # Modules must return a single value for Luau's require. The entry uses
     # a normal table return; this fixture is checker-only, not game execution.
     main = main.replace("return hp, name", "return {hp = hp, name = name}")
-    sources = {"main.tua": main, "actor.luau": dependency}
+    disconnected = 'local score = 9\nreturn {value = score}\n'
+    sources = {"main.tua": main, "actor.luau": dependency, "other.luau": disconnected}
     edges = [{"from": "main.tua", "literal": "./actor", "to": "actor.luau"}]
     q1 = query(main, "health", "actor.hp", len("actor.hp") - 1)
     q2 = query(main, "name", "actor.name", len("actor.name") - 1)
@@ -75,18 +76,35 @@ return hp, name
             report[f"varied{i}"] = row
         assert report["varied2"]["queries"][0]["type"] == "string"
         assert report["varied3"]["queries"][0]["completions"] == {"hp": "number", "name": "string"}
-        # Switching entry may change original/projection provenance. It must
-        # never reuse the previous entry's prepared coordinate transformation.
+        # A root-free prepared snapshot can retain the one resolver across
+        # actual entry switches, including an unchecked disconnected module.
         other = native(request(1, 1, "actor.luau", []))
-        assert other["status"] == "checked" and not other["metrics"].get("preparedSnapshotReused"), other
+        reused(other)
+        assert other["metrics"]["preparedEntryChanged"] is True, other
+        with Session(library) as fresh:
+            fresh_request = copy.deepcopy(first)
+            fresh_request.update(entry="actor.luau", queries=[])
+            same_semantics(other, fresh(fresh_request))
         report["entryChange"] = other
-        # Accepted new revision with no input bytes changed is still exact;
-        # entry identity must be prepared once, not assumed from old facts.
+        other_query = query(disconnected, "other", "value = score", len("value = sco"))
+        cancelled = native(request(1, 1, "other.luau", [other_query]), pre_cancel=True)
+        assert cancelled["status"] == "cancelled" and cancelled["acceptedRevision"] == 1
+        other = native(request(1, 1, "other.luau", [other_query]))
+        assert other["status"] == "checked" and other["queries"][0]["type"] == "number", other
+        assert other["metrics"]["preparedSnapshotReused"] and other["metrics"]["preparedEntryChanged"], other
+        assert other["metrics"]["checkedModules"] == ["other.luau"], other["metrics"]
+        assert other["metrics"]["validatedModules"] == 0 and not other["metrics"]["frontendRebuilt"], other
+        with Session(library) as fresh:
+            fresh_request = copy.deepcopy(first)
+            fresh_request.update(entry="other.luau", queries=[other_query])
+            same_semantics(other, fresh(fresh_request))
+        report["disconnectedEntry"] = other
         back = native(request(2, 1, "main.tua", [q1]))
-        assert back["status"] == "checked" and not back["metrics"].get("preparedSnapshotReused"), back
+        reused(back)
+        assert back["metrics"]["preparedEntryChanged"], back
         reused(native(request(2, 2, "main.tua", [q2])))
         changed = request(3, 2, "main.tua", [q1])
-        changed["sourceChanges"]["actor.luau"] = {"version": 3, "text": 'return {hp = "seven", name = "Ada"}\n'}
+        changed["sourceChanges"]["actor.luau"] = {"version": 4, "text": 'return {hp = "seven", name = "Ada"}\n'}
         cancelled = native(changed, pre_cancel=True)
         assert cancelled["status"] == "cancelled" and cancelled["acceptedRevision"] == 2, cancelled
         row = native(changed)
@@ -100,6 +118,31 @@ return hp, name
         row = native(configured)
         assert row["status"] == "checked" and not row["metrics"].get("preparedSnapshotReused"), row
         report["settingsChange"] = row
+
+    # Production Love projects select signals-index even without any
+    # recognized domain roots. Its no-projection result may reuse the exact
+    # validated input across entries, without pretending to rescan the new
+    # entry's projection statistics.
+    with Session(library) as native:
+        root_free = copy.deepcopy(first)
+        root_free["domainProjection"] = "signals-index"
+        row = native(root_free)
+        assert row["status"] == "checked" and row["domainProjection"] is False, row
+        cross = native(request(1, 1, "other.luau", [other_query]))
+        assert cross["status"] == "checked" and cross["domainProjection"] is False, cross
+        assert cross["metrics"]["preparedEntryChanged"] is True, cross
+        assert cross["metrics"]["checkedModules"] == ["other.luau"], cross
+        with Session(library) as fresh:
+            fresh_request = copy.deepcopy(root_free)
+            fresh_request.update(entry="other.luau", queries=[other_query])
+            fresh = fresh(fresh_request)
+            # Only observational projection preparation sizes differ because
+            # the validated root-free generation was not rescanned.
+            for item in (cross, fresh):
+                for key in ("originalBytes", "projectedBytes"):
+                    item.get("domainProjectionStats", {}).pop(key, None)
+            same_semantics(cross, fresh)
+        report["rootFreeSignalsEntry"] = cross
 
     incomplete = "local actor = {hp = 7}\nlocal value = actor.\n"
     cursor = query(incomplete, "recover", "actor.", len("actor."))
@@ -129,7 +172,7 @@ end)
 """
     s1 = query(signal_source, "signature", 'bus:on("score", ', len('bus:on("score", '), "signature")
     s2 = query(signal_source, "payload", "number = delta", len("number = delta") - 1)
-    first = initial({"main.tua": signal_source}, "main.tua", [s1],
+    first = initial({"main.tua": signal_source, "other.luau": disconnected}, "main.tua", [s1],
                     definitions="declare function signal(): {}\n", projection="signals-index")
     with Session(library) as native:
         report["signalFirst"] = native(first)
@@ -145,6 +188,13 @@ end)
         restored = native(request(1, 1, "main.tua", [s1]))
         reused(restored)
         same_semantics(restored, report["signalFirst"])
+        other = native(request(1, 1, "other.luau", [other_query]))
+        assert other["status"] == "checked" and other["queries"][0]["type"] == "number", other
+        assert not other["metrics"].get("preparedSnapshotReused"), other["metrics"]
+        report["projectedEntrySwitch"] = other
+        back = native(request(1, 1, "main.tua", [s1]))
+        assert not back["metrics"].get("preparedSnapshotReused"), back["metrics"]
+        same_semantics(back, report["signalFirst"])
     return report
 
 

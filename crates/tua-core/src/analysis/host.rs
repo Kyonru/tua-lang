@@ -878,6 +878,7 @@ impl AnalysisHost {
             config,
             cancellation,
             false,
+            true,
         )
     }
 
@@ -902,6 +903,32 @@ impl AnalysisHost {
             config,
             cancellation,
             true,
+            true,
+        )
+    }
+
+    /// Narrow read-only cursor/document facts without the entry-wide
+    /// usage and import/erasure inventory. Domain capture, diagnostics,
+    /// source mapping and actual upstream queries are unchanged.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_editor_cursor_analysis(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        queries: &[super::luau_spike::LuauQuery],
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<super::luau_project::LuauProjectAnalysis, super::luau_spike::LuauError> {
+        self.luau_project_analysis_impl(
+            workspace,
+            path,
+            queries,
+            definitions,
+            config,
+            cancellation,
+            true,
+            false,
         )
     }
 
@@ -915,6 +942,7 @@ impl AnalysisHost {
         config: &super::luau_project_config::EffectiveLuauConfig,
         cancellation: Option<&super::luau_spike::LuauCancellation>,
         allow_incomplete: bool,
+        include_usage_facts: bool,
     ) -> Result<super::luau_project::LuauProjectAnalysis, super::luau_spike::LuauError> {
         use super::luau_project::ProjectRequest;
         use super::luau_spike::LuauError;
@@ -941,6 +969,7 @@ impl AnalysisHost {
                     definitions,
                     config,
                     allow_incomplete,
+                    include_usage_facts,
                 },
                 cancellation,
             )
@@ -978,20 +1007,29 @@ impl AnalysisHost {
     pub fn luau_session_health(
         &self,
     ) -> Result<
-        BTreeMap<PathBuf, super::luau_project::LuauSessionHealth>,
+        Option<BTreeMap<PathBuf, super::luau_project::LuauSessionHealth>>,
         super::luau_spike::LuauError,
     > {
-        let projects = self.luau_projects.lock().map_err(|_| {
-            super::luau_spike::LuauError::Transport("Luau project session lock poisoned".into())
-        })?;
-        Ok(projects
-            .iter()
-            .filter_map(|(root, session)| {
-                session
-                    .health()
-                    .map(|health| (root.clone(), health.clone()))
-            })
-            .collect())
+        use std::sync::TryLockError;
+        let projects = match self.luau_projects.try_lock() {
+            Ok(projects) => projects,
+            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::Poisoned(_)) => {
+                return Err(super::luau_spike::LuauError::Transport(
+                    "Luau project session lock poisoned".into(),
+                ))
+            }
+        };
+        Ok(Some(
+            projects
+                .iter()
+                .filter_map(|(root, session)| {
+                    session
+                        .health()
+                        .map(|health| (root.clone(), health.clone()))
+                })
+                .collect(),
+        ))
     }
 
     #[cfg(feature = "luau-migration-spike")]

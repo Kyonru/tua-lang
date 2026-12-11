@@ -335,9 +335,13 @@ impl AnalysisHost {
         #[cfg(feature = "luau-migration-spike")]
         {
             return match self.core.luau_session_health() {
-                Ok(sessions) => serde_json::json!({
+                Ok(Some(sessions)) => serde_json::json!({
                     "revision": self.core.revision(),
                     "sessions": sessions,
+                }),
+                Ok(None) => serde_json::json!({
+                    "revision": self.core.revision(),
+                    "busy": true,
                 }),
                 Err(error) => serde_json::json!({
                     "revision": self.core.revision(),
@@ -833,14 +837,29 @@ impl AnalysisHost {
             .effective
             .as_ref()
             .map_err(|error| LuauError::InvalidInput(error.clone()))?;
-        let result = self.core.luau_editor_analysis(
-            workspace,
-            path,
-            queries,
-            definitions,
-            effective,
-            Some(cancellation),
-        )?;
+        let minimal = !queries.is_empty()
+            && queries
+                .iter()
+                .all(tua_core::analysis::luau_spike::LuauQuery::supports_minimal_response);
+        let result = if minimal {
+            self.core.luau_editor_cursor_analysis(
+                workspace,
+                path,
+                queries,
+                definitions,
+                effective,
+                Some(cancellation),
+            )?
+        } else {
+            self.core.luau_editor_analysis(
+                workspace,
+                path,
+                queries,
+                definitions,
+                effective,
+                Some(cancellation),
+            )?
+        };
         // A diagnostic/query already ran the one retained Frontend. The
         // native boundary supplies all clean actually checked loader facts;
         // idle asset qualification visits only dirty disconnected candidates

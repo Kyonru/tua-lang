@@ -165,7 +165,17 @@ impl AdoptedInputs {
             .effective
             .as_ref()
             .ok_or_else(|| ApiError::internal("missing captured Luau configuration"))?;
-        let result = if recovery {
+        // API hover returns source-owned binding origins, which require
+        // complete entry usage/import facts. Completion does not consume
+        // them and shares the explicit minimum-response native path.
+        let minimal = recovery
+            && !queries.is_empty()
+            && queries
+                .iter()
+                .all(|query| query.complete && query.supports_minimal_response());
+        let result = if minimal {
+            host.luau_editor_cursor_analysis(workspace, path, queries, definitions, config, None)
+        } else if recovery {
             host.luau_editor_analysis(workspace, path, queries, definitions, config, None)
         } else {
             host.luau_project_analysis(workspace, path, queries, definitions, config, None)

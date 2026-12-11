@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -377,7 +378,8 @@ inline Json materialize(const DeltaSession& session, const Json& request)
         {"definitions", session.definitions}, {"strictness", session.strictness}, {"moduleStrictness", session.moduleStrictness},
         {"diagnosticPolicy", session.diagnosticPolicy}, {"moduleDiagnosticPolicies", session.moduleDiagnosticPolicies},
         {"nativeDomains", session.nativeDomains}, {"domainProjection", session.domainProjection}, {"hostEnvironment", session.hostEnvironment}, {"shaderAssets", session.shaderAssets}, {"i18nCatalog", session.i18nCatalog},
-        {"queries", request.at("queries")}, {"allowIncomplete", request.value("allowIncomplete", false)}, {"metrics", true}};
+        {"queries", request.at("queries")}, {"allowIncomplete", request.value("allowIncomplete", false)},
+        {"includeUsageFacts", request.value("includeUsageFacts", true)}, {"metrics", true}};
 }
 
 // The transaction publishes input identity independently of solver success:
@@ -403,6 +405,21 @@ Json applyDelta(DeltaSession& session, const char* input, size_t length, Cancell
         if (cancelled())
             return outcome(session, revision, "cancelled");
         validateQueries(request.at("queries"));
+        if (!request.value("includeUsageFacts", true))
+        {
+            // Narrow cursor response selection is not a settings mutation.
+            // Full lowering, diagnostics, model, graph and semantic-token
+            // requests can never omit their usage/provenance surface.
+            const auto& queries = request.at("queries");
+            if (!request.value("allowIncomplete", false) || queries.empty() ||
+                std::any_of(queries.begin(), queries.end(), [](const Json& query) {
+                    const auto operation = query.value("operation", std::string{});
+                    return operation != "" && operation != "definition" && operation != "type-definition" &&
+                        operation != "signature" && operation != "document-symbols" &&
+                        operation != "folding-ranges" && operation != "selection-range" && operation != "inlay-hints";
+                }))
+                throw std::runtime_error("Minimal cursor response is not qualified for this request");
+        }
         const auto entry = identifier(request.at("entry"));
         const bool initial = !session.revision;
         const bool changes = !request.at("sourceChanges").empty() || !request.at("removedSources").empty() || !request.at("edgeChanges").empty()

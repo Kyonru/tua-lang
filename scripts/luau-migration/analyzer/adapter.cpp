@@ -2349,17 +2349,26 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             }
         }
     }
-    UsageFacts usage{*module, *source, session.resolver, productionRequest(request)};
-    source->root->visit(&usage);
-    response["valueUses"] = std::move(usage.values);
-    response["typeUses"] = std::move(usage.types);
-    if (productionRequest(request))
+    // Ordinary cursor/document operations already use the checked upstream
+    // AST and domain facts. Do not walk/serialize every entry occurrence for
+    // those explicit request shapes. Full facts remain mandatory for build,
+    // diagnostics, model, graph, code actions and semantic tokens.
+    if (!production || request.value("includeUsageFacts", true))
     {
-        response["globalUses"] = std::move(usage.globals);
-        response["iteratorUses"] = std::move(usage.iterators);
-        response["importBindings"] = std::move(usage.imports);
+        UsageFacts usage{*module, *source, session.resolver, production};
+        source->root->visit(&usage);
+        response["valueUses"] = std::move(usage.values);
+        response["typeUses"] = std::move(usage.types);
+        if (production)
+        {
+            response["globalUses"] = std::move(usage.globals);
+            response["iteratorUses"] = std::move(usage.iterators);
+            response["importBindings"] = std::move(usage.imports);
+        }
+        response["imports"] = module->getModuleScope()->importedModules;
     }
-    response["imports"] = module->getModuleScope()->importedModules;
+    else
+        response["usageFactsIncluded"] = false;
     if (signalFactsRequested && !cancellation->requested())
         response.update(session.signalEditor.facts(frontend, session.signalIndex, session.projection, entry,
             [&](const auto& key) { return session.signalContracts.editorContract(key); },
@@ -2720,14 +2729,22 @@ extern "C" char* tua_luau_session_apply(void* session, const char* input, size_t
             state.delta, input, length,
             [&] { return cancellation->requested(); },
             [&](const tua_luau_boundary::DeltaSession& retained, const Json& delta) {
+                // A real projection's coordinate/provenance map owns its
+                // original entry. Root-free snapshots have no such mapping:
+                // every classified source was preflight-validated and the
+                // same retained resolver can check a different entry.
+                const bool sameEntry = state.preparedReady &&
+                    state.preparedRequest.at("entry") == delta.at("entry");
                 const bool reuse = state.preparedReady && state.frontend &&
                     state.preparedGeneration == retained.contentGeneration &&
-                    state.preparedRequest.at("entry") == delta.at("entry") &&
+                    (sameEntry || !state.projection.applied) &&
                     state.preparedRequest.value("allowIncomplete", false) == delta.value("allowIncomplete", false);
                 if (reuse)
                 {
                     state.preparedRequest["revision"] = *retained.revision;
+                    state.preparedRequest["entry"] = delta.at("entry");
                     state.preparedRequest["queries"] = delta.at("queries");
+                    state.preparedRequest["includeUsageFacts"] = delta.value("includeUsageFacts", true);
                     remapProjectionQueries(state.preparedRequest, state.projection);
                 }
                 else
@@ -2737,7 +2754,10 @@ extern "C" char* tua_luau_session_apply(void* session, const char* input, size_t
                     state.preparedRequest = tua_luau_boundary::materialize(retained, delta);
                     state.preparedGeneration = retained.contentGeneration;
                 }
-                return analyze(state, state.preparedRequest, cancellation, reuse);
+                auto result = analyze(state, state.preparedRequest, cancellation, reuse);
+                if (reuse && !sameEntry)
+                    result["metrics"]["preparedEntryChanged"] = true;
+                return result;
             });
         if (response.at("status") == "adapter-error")
             state.resetFrontend();
