@@ -107,3 +107,77 @@ Player.move(player)
     // neutral, so the actual prior equally frequent use ranks first.
     assert_eq!(labels(&output, 2), ["makePlayer", "move"]);
 }
+
+#[test]
+fn adopted_luau_native_health_reports_actual_retained_varied_cursor_and_edit() {
+    let project = TempProject::new("adopted-native-prepared-health");
+    project.write("tua.toml", CONFIG);
+    let source = r#"local player = {hp = 7, name = "Ada"}
+local observed = player.hp
+local label = player.name
+return observed
+"#;
+    project.write("src/main.tua", source);
+    let main = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_root(1, project.uri()));
+    server.send_without_drain(did_open(&main, source));
+    server.send_without_drain(hover_request(2, &main, source, "player.hp"));
+    server.send_without_drain(completion_request(
+        3,
+        &main,
+        source,
+        "local label = player.",
+    ));
+    server.send_without_drain(
+        json!({"jsonrpc":"2.0","id":4,"method":"tua/cacheStats","params":null}),
+    );
+    assert!(labels(server.output(), 3).contains(&"name".into()));
+    let reply = response_with_id(server.output(), 4);
+    let native = &reply["result"]["nativeLuau"];
+    let sessions = native["sessions"]
+        .as_object()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert_eq!(sessions.len(), 1);
+    let session = sessions.values().next().unwrap();
+    assert_eq!(session["revision"], native["revision"]);
+    assert_eq!(session["status"], "checked");
+    assert_eq!(
+        session["metrics"]["preparedSnapshotReused"], true,
+        "{session}"
+    );
+    assert_eq!(session["metrics"]["hostInputsReused"], true, "{session}");
+    assert_eq!(session["metrics"]["checkedModules"], json!([]));
+    assert_eq!(session["metrics"]["validatedModules"], 0);
+    assert!(session["metrics"]["retainedModules"].as_u64().unwrap() > 0);
+    let old_revision = native["revision"].as_u64().unwrap();
+
+    let edited = source.replace("name", "score");
+    server.send_without_drain(did_change(&main, &edited, 2));
+    server.send_without_drain(completion_request(
+        5,
+        &main,
+        &edited,
+        "local label = player.",
+    ));
+    server.send_without_drain(
+        json!({"jsonrpc":"2.0","id":6,"method":"tua/cacheStats","params":null}),
+    );
+    let mut changed_labels = labels(server.output(), 5);
+    changed_labels.sort();
+    assert_eq!(changed_labels, ["hp", "score"]);
+    let reply = response_with_id(server.output(), 6);
+    let native = &reply["result"]["nativeLuau"];
+    assert!(native["revision"].as_u64().unwrap() > old_revision);
+    let session = native["sessions"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap();
+    assert_eq!(session["revision"], native["revision"]);
+    // A background diagnostic may have already prepared this exact new
+    // revision. The semantic proof is the new field and revision, not a
+    // requirement that an interactive request redundantly validate it.
+    assert_eq!(session["status"], "checked");
+}

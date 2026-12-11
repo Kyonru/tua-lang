@@ -918,7 +918,7 @@ impl AnalysisHost {
     ) -> Result<super::luau_project::LuauProjectAnalysis, super::luau_spike::LuauError> {
         use super::luau_project::ProjectRequest;
         use super::luau_spike::LuauError;
-        let vfs = self.vfs.snapshot();
+        let vfs = self.luau_vfs_snapshot()?;
         let modules = self.module_path_index(&vfs);
         let mut projects = self
             .luau_projects
@@ -944,6 +944,54 @@ impl AnalysisHost {
                 },
                 cancellation,
             )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn luau_vfs_snapshot(&self) -> Result<Arc<VfsSnapshot>, super::luau_spike::LuauError> {
+        use super::luau_spike::LuauError;
+        let versions = self.vfs.source_identity();
+        let mut cache = self
+            .luau_vfs_snapshot
+            .lock()
+            .map_err(|_| LuauError::Transport("Luau VFS snapshot cache lock poisoned".into()))?;
+        if let Some((_, snapshot)) = cache.as_ref().filter(|(revision, snapshot)| {
+            *revision == self.revision
+                && Arc::ptr_eq(snapshot.source_identity(), &versions)
+                && snapshot.options() == self.vfs.options()
+        }) {
+            return Ok(Arc::clone(snapshot));
+        }
+        let snapshot = Arc::new(self.vfs.snapshot());
+        // An older detached request must never displace a newer host cache.
+        if cache
+            .as_ref()
+            .is_none_or(|(revision, _)| *revision <= self.revision)
+        {
+            *cache = Some((self.revision, Arc::clone(&snapshot)));
+        }
+        Ok(snapshot)
+    }
+
+    /// Read-only health from actual completed native requests. No parsing,
+    /// type-checking or legacy semantic warm-up is triggered by this call.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_session_health(
+        &self,
+    ) -> Result<
+        BTreeMap<PathBuf, super::luau_project::LuauSessionHealth>,
+        super::luau_spike::LuauError,
+    > {
+        let projects = self.luau_projects.lock().map_err(|_| {
+            super::luau_spike::LuauError::Transport("Luau project session lock poisoned".into())
+        })?;
+        Ok(projects
+            .iter()
+            .filter_map(|(root, session)| {
+                session
+                    .health()
+                    .map(|health| (root.clone(), health.clone()))
+            })
+            .collect())
     }
 
     #[cfg(feature = "luau-migration-spike")]
@@ -1287,6 +1335,7 @@ impl AnalysisHost {
         {
             detached.luau_spike_session = Arc::new(Mutex::new(Default::default()));
             detached.luau_projects = Arc::new(Mutex::new(Default::default()));
+            detached.luau_vfs_snapshot = Arc::new(Mutex::new(None));
         }
         // Keep the VFS clone intact: its source-version allocator is shared by
         // one VFS lineage, so coordinator and ephemeral edits cannot assign

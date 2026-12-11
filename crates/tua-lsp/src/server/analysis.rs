@@ -330,6 +330,25 @@ impl AnalysisHost {
         self.core.cache_stats()
     }
 
+    /// Latest completed native session fact, not synthetic legacy warm counts.
+    pub(super) fn luau_session_health(&self) -> serde_json::Value {
+        #[cfg(feature = "luau-migration-spike")]
+        {
+            return match self.core.luau_session_health() {
+                Ok(sessions) => serde_json::json!({
+                    "revision": self.core.revision(),
+                    "sessions": sessions,
+                }),
+                Err(error) => serde_json::json!({
+                    "revision": self.core.revision(),
+                    "error": error.to_string(),
+                }),
+            };
+        }
+        #[cfg(not(feature = "luau-migration-spike"))]
+        serde_json::Value::Null
+    }
+
     pub(super) fn file_paths(&self) -> Vec<PathBuf> {
         self.core.file_paths()
     }

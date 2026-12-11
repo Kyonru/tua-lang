@@ -29,9 +29,9 @@ use super::luau_sources::SourceCatalog;
 use super::luau_spike::{
     LuauAnalysis, LuauAnalysisSourceOverride, LuauBustedEnvironment, LuauCancellation,
     LuauDiagnostic, LuauDiagnosticOrigin, LuauDiagnosticSeverity, LuauError, LuauHostEnvironment,
-    LuauHostModuleSource, LuauModuleEdge, LuauProjectInput, LuauProjectionDiagnostic, LuauQuery,
-    LuauRequireIssue, LuauRequireIssueKind, LuauRequireScanStatus, LuauSession, LuauSpan,
-    LuauStatus,
+    LuauHostModuleSource, LuauMetrics, LuauModuleEdge, LuauProjectInput, LuauProjectionDiagnostic,
+    LuauQuery, LuauRequireIssue, LuauRequireIssueKind, LuauRequireScanStatus, LuauSession,
+    LuauSettings, LuauSpan, LuauStatus,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -364,9 +364,30 @@ impl LuauProjectAnalysis {
     }
 }
 
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauSessionHealth {
+    pub revision: u64,
+    pub entry: PathBuf,
+    pub status: LuauStatus,
+    pub resolved_modules_recomputed: usize,
+    pub metrics: Option<LuauMetrics>,
+}
+
+#[derive(Debug)]
+struct PreparedHostInput {
+    revision: u64,
+    identity: Arc<()>,
+    definitions: String,
+    settings: LuauSettings,
+}
+
 #[derive(Debug)]
 struct ResolvedRevision {
     revision: u64,
+    source_identity: Arc<BTreeMap<PathBuf, crate::vfs::VfsSourceVersion>>,
+    snapshot_options: crate::vfs::VfsOptions,
+    definitions_input: Arc<str>,
     config: EffectiveLuauConfig,
     workspace_config: crate::ProjectConfig,
     module_path_revision: u64,
@@ -413,6 +434,8 @@ pub(super) struct ProjectSession {
     i18n_catalog: super::luau_i18n::LuauI18nCatalogCache,
     host_catalog: Option<(String, LuauHostModules)>,
     member_usage: member_usage::MemberUsageIndex,
+    prepared_host: Option<PreparedHostInput>,
+    health: Option<LuauSessionHealth>,
     scan_revision: Option<u64>,
 }
 
@@ -432,6 +455,10 @@ pub(super) struct ProjectRequest<'a> {
 }
 
 impl ProjectSession {
+    pub(super) fn health(&self) -> Option<&LuauSessionHealth> {
+        self.health.as_ref()
+    }
+
     pub(super) fn localization_catalog(
         &mut self,
         revision: u64,
@@ -618,7 +645,12 @@ impl ProjectSession {
         }
         if self.resolution.as_ref().is_some_and(|resolved| {
             resolved.revision == request.revision
-                && (resolved.config != *request.config
+                && (!Arc::ptr_eq(
+                    &resolved.source_identity,
+                    request.snapshot.source_identity(),
+                ) || resolved.snapshot_options != *request.snapshot.options()
+                    || resolved.definitions_input.as_ref() != request.definitions
+                    || resolved.config != *request.config
                     || resolved.workspace_config != *request.workspace.config()
                     || resolved.module_path_revision != request.module_path_revision
                     || resolved.shader_asset_generation != request.asset_index_generation)
@@ -892,6 +924,9 @@ impl ProjectSession {
             }
             self.resolution = Some(ResolvedRevision {
                 revision: request.revision,
+                source_identity: Arc::clone(request.snapshot.source_identity()),
+                snapshot_options: request.snapshot.options().clone(),
+                definitions_input: Arc::from(request.definitions),
                 config: request.config.clone(),
                 workspace_config: request.workspace.config().clone(),
                 module_path_revision: request.module_path_revision,
@@ -942,102 +977,120 @@ impl ProjectSession {
                 "Dialogue editor queries require authored domain cursor facts".into(),
             ));
         }
-        let admitted = resolved.sources.iter().collect::<BTreeSet<_>>();
-        let mut settings = request.config.settings.clone();
-        settings.shader_assets = resolved.shader_assets.clone();
-        settings.i18n_catalog = resolved
-            .i18n_catalog
+        if self
+            .prepared_host
             .as_ref()
-            .map(|catalog| Arc::clone(&catalog.wire));
-        let test_root = request.workspace.test_source_root();
-        let test_modules = resolved
-            .sources
-            .iter()
-            .filter(|path| {
-                !request.workspace.is_type_library_path(path)
-                    && !resolved
-                        .overrides
-                        .iter()
-                        .any(|source| source.module == **path)
-                    && (request.workspace.is_spec_path(path)
-                        || test_root
-                            .as_ref()
-                            .is_some_and(|root| path.starts_with(root)))
-                    && matches!(
-                        request.workspace.source_classification(path),
-                        ProjectSourceKind::Typed | ProjectSourceKind::Lua
-                    )
-            })
-            .cloned()
-            .collect::<BTreeSet<_>>();
-        let test_environment = if test_modules.is_empty() {
-            None
-        } else {
-            Some(LuauBustedEnvironment {
-                modules: test_modules,
-                definitions: super::luau_definitions::generate_busted_definitions()
-                    .map_err(LuauError::InvalidInput)?,
-            })
-        };
-        let mut members: BTreeMap<String, BTreeSet<String>> = capabilities
-            .members
-            .iter()
-            .map(|(name, members)| (name.clone(), members.keys().cloned().collect()))
-            .collect();
-        // These exact Tua helpers are separately qualified and lowered;
-        // the measured stock Lua capability manifest stays unchanged.
-        members
-            .entry("math".into())
-            .or_default()
-            .extend(crate::game_math::qualified_helper_names().map(str::to_owned));
-        settings.host_environment = Some(LuauHostEnvironment {
-            globals: capabilities.globals.keys().cloned().collect(),
-            members,
-            unavailable_globals: [
-                "buffer",
-                "vector",
-                "bit32",
-                "typeof",
-                "utf8",
-                "bit",
-                "jit",
-                "love",
-                "game",
-                "workspace",
-                "Instance",
-                "Enum",
-                "Vector3",
-                "CFrame",
-                "task",
-                "shared",
-                "script",
-                "warn",
-            ]
-            .into_iter()
-            .filter(|name| !capabilities.has_global(name))
-            .map(str::to_owned)
-            .collect(),
-            augmentations: host_catalog
-                .augmentations
+            .is_none_or(|prepared| prepared.revision != request.revision)
+        {
+            let admitted = resolved.sources.iter().collect::<BTreeSet<_>>();
+            let mut settings = request.config.settings.clone();
+            settings.shader_assets = resolved.shader_assets.clone();
+            settings.i18n_catalog = resolved
+                .i18n_catalog
+                .as_ref()
+                .map(|catalog| Arc::clone(&catalog.wire));
+            let test_root = request.workspace.test_source_root();
+            let test_modules = resolved
+                .sources
                 .iter()
-                .map(|entry| (entry.global.clone(), entry.alias.clone()))
+                .filter(|path| {
+                    !request.workspace.is_type_library_path(path)
+                        && !resolved
+                            .overrides
+                            .iter()
+                            .any(|source| source.module == **path)
+                        && (request.workspace.is_spec_path(path)
+                            || test_root
+                                .as_ref()
+                                .is_some_and(|root| path.starts_with(root)))
+                        && matches!(
+                            request.workspace.source_classification(path),
+                            ProjectSourceKind::Typed | ProjectSourceKind::Lua
+                        )
+                })
+                .cloned()
+                .collect::<BTreeSet<_>>();
+            let test_environment = if test_modules.is_empty() {
+                None
+            } else {
+                Some(LuauBustedEnvironment {
+                    modules: test_modules,
+                    definitions: super::luau_definitions::generate_busted_definitions()
+                        .map_err(LuauError::InvalidInput)?,
+                })
+            };
+            let mut members: BTreeMap<String, BTreeSet<String>> = capabilities
+                .members
+                .iter()
+                .map(|(name, members)| (name.clone(), members.keys().cloned().collect()))
+                .collect();
+            // These exact Tua helpers are separately qualified and lowered;
+            // the measured stock Lua capability manifest stays unchanged.
+            members
+                .entry("math".into())
+                .or_default()
+                .extend(crate::game_math::qualified_helper_names().map(str::to_owned));
+            settings.host_environment = Some(LuauHostEnvironment {
+                globals: capabilities.globals.keys().cloned().collect(),
+                members,
+                unavailable_globals: [
+                    "buffer",
+                    "vector",
+                    "bit32",
+                    "typeof",
+                    "utf8",
+                    "bit",
+                    "jit",
+                    "love",
+                    "game",
+                    "workspace",
+                    "Instance",
+                    "Enum",
+                    "Vector3",
+                    "CFrame",
+                    "task",
+                    "shared",
+                    "script",
+                    "warn",
+                ]
+                .into_iter()
+                .filter(|name| !capabilities.has_global(name))
+                .map(str::to_owned)
                 .collect(),
-            fresh_table_alias: host_catalog
-                .modules
-                .values()
-                .find(|module| module.required_native_hook == Some(LuauHostNativeHook::FreshTable))
-                .map(|module| module.type_alias.clone()),
-            test_environment,
-        });
-        // Actual catalog definitions remain trusted, not VFS files.
-        let definitions = format!("{}\n{}", request.definitions, host_catalog.definitions);
-        settings
-            .module_strictness
-            .retain(|path, _| admitted.contains(path));
-        settings
-            .module_diagnostic_policies
-            .retain(|path, _| admitted.contains(path));
-        let mut analysis = self.native.analyze(
+                augmentations: host_catalog
+                    .augmentations
+                    .iter()
+                    .map(|entry| (entry.global.clone(), entry.alias.clone()))
+                    .collect(),
+                fresh_table_alias: host_catalog
+                    .modules
+                    .values()
+                    .find(|module| {
+                        module.required_native_hook == Some(LuauHostNativeHook::FreshTable)
+                    })
+                    .map(|module| module.type_alias.clone()),
+                test_environment,
+            });
+            // Actual catalog definitions remain trusted, not VFS files.
+            let definitions = format!("{}\n{}", request.definitions, host_catalog.definitions);
+            settings
+                .module_strictness
+                .retain(|path, _| admitted.contains(path));
+            settings
+                .module_diagnostic_policies
+                .retain(|path, _| admitted.contains(path));
+            self.prepared_host = Some(PreparedHostInput {
+                revision: request.revision,
+                identity: Arc::new(()),
+                definitions,
+                settings,
+            });
+        }
+        let prepared = self.prepared_host.as_ref().expect("qualified host inputs");
+        // If the native request fails/cancels after changing its frontend,
+        // health must not advertise the prior state as current.
+        self.health = None;
+        let mut analysis = self.native.analyze_resolved(
             LuauProjectInput {
                 revision: request.revision,
                 snapshot: request.snapshot,
@@ -1047,11 +1100,12 @@ impl ProjectSession {
                 allow_incomplete: request.allow_incomplete,
                 edges: &resolved.edges,
                 unresolved_requires: &resolved.issues,
-                definitions: &definitions,
-                settings: &settings,
+                definitions: &prepared.definitions,
+                settings: &prepared.settings,
                 entry: request.entry,
                 queries: request.queries,
             },
+            &prepared.identity,
             cancellation,
         )?;
         if analysis.status == LuauStatus::Checked {
@@ -1085,6 +1139,13 @@ impl ProjectSession {
                 analysis.projection_diagnostics.push(diagnostic.clone());
             }
         }
+        self.health = Some(LuauSessionHealth {
+            revision: request.revision,
+            entry: request.entry.to_path_buf(),
+            status: analysis.status,
+            resolved_modules_recomputed,
+            metrics: analysis.metrics.clone(),
+        });
         Ok(LuauProjectAnalysis {
             analysis,
             requires: Arc::clone(&resolved.requires),

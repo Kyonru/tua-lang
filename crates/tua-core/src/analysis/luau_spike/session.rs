@@ -422,6 +422,13 @@ pub struct LuauMetrics {
     pub dirty_modules: Vec<PathBuf>,
     pub checked_modules: Vec<PathBuf>,
     pub retained_modules: usize,
+    /// An unchanged exact input generation reused the validated native
+    /// snapshot; all requested upstream cursor operations still ran.
+    #[serde(default)]
+    pub prepared_snapshot_reused: bool,
+    /// Host resolved-input token reused the validated empty delta envelope.
+    #[serde(skip_deserializing, default)]
+    pub host_inputs_reused: bool,
     #[serde(default)]
     pub editor_signal_modules: Vec<PathBuf>,
     #[serde(default)]
@@ -872,6 +879,7 @@ pub struct LuauProjectInput<'a> {
 #[derive(Debug)]
 struct Committed {
     stamp: LuauSnapshotStamp,
+    source_identity: Arc<BTreeMap<PathBuf, VfsSourceVersion>>,
     lineage: VfsLineageId,
     modules: BTreeMap<PathBuf, AnalysisModule>,
     max_analysis_version: u64,
@@ -999,7 +1007,8 @@ struct ScanCacheEntry {
 #[derive(Debug, Default)]
 pub struct LuauSession {
     native: NativeSession,
-    committed: Option<Committed>,
+    committed: Option<Arc<Committed>>,
+    committed_identity: Option<Arc<()>>,
     require_cache: BTreeMap<PathBuf, ScanCacheEntry>,
 }
 
@@ -1013,6 +1022,7 @@ impl LuauSession {
     pub fn reset(&mut self) {
         self.native = NativeSession::default();
         self.committed = None;
+        self.committed_identity = None;
         self.require_cache.clear();
     }
 
@@ -1193,6 +1203,27 @@ impl LuauSession {
         input: LuauProjectInput<'_>,
         cancellation: Option<&LuauCancellation>,
     ) -> Result<LuauAnalysis, LuauError> {
+        self.analyze_impl(input, None, cancellation)
+    }
+
+    /// Only ProjectSession's already qualified revision-owned inputs possess
+    /// this identity. The public low-level ABI retains full conflict checks
+    /// and callers cannot assert a fast path using a raw revision number.
+    pub(crate) fn analyze_resolved(
+        &mut self,
+        input: LuauProjectInput<'_>,
+        identity: &Arc<()>,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<LuauAnalysis, LuauError> {
+        self.analyze_impl(input, Some(identity), cancellation)
+    }
+
+    fn analyze_impl(
+        &mut self,
+        input: LuauProjectInput<'_>,
+        identity: Option<&Arc<()>>,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<LuauAnalysis, LuauError> {
         check_cancelled(cancellation)?;
         if let Some(old) = &self.committed {
             if input
@@ -1207,7 +1238,24 @@ impl LuauSession {
                 });
             }
         }
-        let next = prepare_inputs(&input, self.committed.as_ref())?;
+        let reused = identity
+            .zip(self.committed_identity.as_ref())
+            .is_some_and(|(next, old)| Arc::ptr_eq(next, old))
+            && self.committed.as_ref().is_some_and(|old| {
+                old.stamp.revision == input.revision
+                    && Arc::ptr_eq(&old.source_identity, input.snapshot.source_identity())
+            });
+        let next = if reused {
+            Arc::clone(self.committed.as_ref().expect("qualified retained inputs"))
+        } else {
+            Arc::new(prepare_inputs(&input, self.committed.as_deref())?)
+        };
+        let entry_module = next
+            .modules
+            .get(input.entry)
+            .filter(|module| module.role() != LuauAnalysisSourceRole::HostInterface)
+            .ok_or_else(|| invalid("unclassified entry"))?;
+        validate_query_admission(&input, entry_module.projection.is_some())?;
         if let Some(old) = &self.committed {
             if old.lineage != next.lineage {
                 // Independent VFS instances must not share native cached facts
@@ -1219,6 +1267,7 @@ impl LuauSession {
                     accepted_revision: old.stamp.revision,
                 });
             } else if input.revision == old.stamp.revision
+                && !reused
                 && (old.stamp != next.stamp
                     || old.modules != next.modules
                     || old.edges != next.edges
@@ -1231,7 +1280,7 @@ impl LuauSession {
             }
         }
         check_cancelled(cancellation)?;
-        let request = make_delta(&input, self.committed.as_ref(), &next)?;
+        let request = make_delta(&input, self.committed.as_deref(), &next, reused)?;
         let request = serde_json::to_vec(&request).map_err(|error| transport(error.to_string()))?;
         if request.len() > MAX_DELTA_BYTES {
             return Err(invalid("serialized source delta exceeds 32 MiB"));
@@ -1284,6 +1333,7 @@ impl LuauSession {
         let entry_role = next.modules[input.entry].role();
         if result.accepted_revision == Some(input.revision) {
             self.committed = Some(next);
+            self.committed_identity = identity.cloned();
         } else if result.accepted_revision != prior_revision {
             self.reset();
             return Err(transport("native accepted an unexpected base revision"));
@@ -1376,6 +1426,9 @@ impl LuauSession {
             }
         };
         check_cancelled(Some(cancellation))?;
+        if let Some(metrics) = &mut result.metrics {
+            metrics.host_inputs_reused = reused;
+        }
         Ok(LuauAnalysis {
             stamp,
             entry: input.entry.to_path_buf(),
@@ -1493,6 +1546,29 @@ fn source_versions(
     Ok(versions)
 }
 
+fn validate_query_admission(
+    input: &LuauProjectInput<'_>,
+    projected_entry: bool,
+) -> Result<(), LuauError> {
+    if projected_entry
+        && input.queries.iter().any(|query| {
+            query.complete
+                || !matches!(
+                    query.operation,
+                    Some(LuauEditorOperation::ModelFacts | LuauEditorOperation::AssetProject)
+                )
+        })
+    {
+        return Err(invalid(
+            "authored queries inside LuaCATS projected interfaces are not yet qualified",
+        ));
+    }
+    if input.queries.len() > MAX_QUERIES {
+        return Err(invalid("query count exceeds 64"));
+    }
+    Ok(())
+}
+
 fn prepare_inputs(
     input: &LuauProjectInput<'_>,
     prior: Option<&Committed>,
@@ -1534,27 +1610,11 @@ fn prepare_inputs(
     if raw_bytes > MAX_SNAPSHOT_BYTES {
         return Err(invalid("authored override snapshot exceeds 32 MiB"));
     }
-    if projections.contains_key(input.entry)
-        && input.queries.iter().any(|query| {
-            query.complete
-                || !matches!(
-                    query.operation,
-                    Some(LuauEditorOperation::ModelFacts | LuauEditorOperation::AssetProject)
-                )
-        })
-    {
-        return Err(invalid(
-            "authored queries inside LuaCATS projected interfaces are not yet qualified",
-        ));
-    }
     if input.definitions.len() > MAX_DEFINITION_BYTES {
         return Err(invalid("definition input exceeds 8 MiB"));
     }
     if input.edges.len() > MAX_EDGES {
         return Err(invalid("resolution edge count exceeds 131072"));
-    }
-    if input.queries.len() > MAX_QUERIES {
-        return Err(invalid("query count exceeds 64"));
     }
 
     let mut max_analysis_version = prior.map_or(0, |state| state.max_analysis_version);
@@ -1795,6 +1855,7 @@ fn prepare_inputs(
             revision: input.revision,
             source_versions: Arc::new(versions),
         },
+        source_identity: Arc::clone(input.snapshot.source_identity()),
         lineage,
         modules,
         max_analysis_version,
@@ -1811,56 +1872,8 @@ fn make_delta<'a>(
     input: &'a LuauProjectInput<'a>,
     prior: Option<&'a Committed>,
     next: &'a Committed,
+    reused: bool,
 ) -> Result<WireDelta<'a>, LuauError> {
-    let mut source_changes = BTreeMap::new();
-    let mut removed_sources = Vec::new();
-    let mut edge_changes = Vec::new();
-    for (path, module) in &next.modules {
-        let old = prior.and_then(|prior| prior.modules.get(path));
-        if old.is_some_and(|old| old.analysis_version == module.analysis_version) {
-            continue;
-        }
-        source_changes.insert(
-            path.as_path(),
-            WireSource {
-                version: module.analysis_version,
-                role: module.role(),
-                text: module
-                    .text(input.snapshot, path)
-                    .ok_or_else(|| invalid("missing source text for changed analysis version"))?,
-            },
-        );
-    }
-    if let Some(prior) = prior {
-        for path in prior.modules.keys() {
-            if !next.modules.contains_key(path) {
-                removed_sources.push(path.as_path());
-            }
-        }
-        for (importer, literal) in prior.edges.keys() {
-            if !next
-                .edges
-                .contains_key(&(importer.clone(), literal.clone()))
-            {
-                edge_changes.push(WireEdge {
-                    from: importer,
-                    literal,
-                    to: None,
-                });
-            }
-        }
-    }
-    for ((importer, literal), target) in &next.edges {
-        if prior.and_then(|prior| prior.edges.get(&(importer.clone(), literal.clone())))
-            != Some(target)
-        {
-            edge_changes.push(WireEdge {
-                from: importer,
-                literal,
-                to: Some(target),
-            });
-        }
-    }
     let source = input
         .snapshot
         .source(input.entry)
@@ -1913,6 +1926,78 @@ fn make_delta<'a>(
                 .filter(|options| !options.type_import_candidates.is_empty())
                 .map(|options| options.type_import_candidates.as_slice()),
         });
+    }
+    if reused {
+        return Ok(WireDelta {
+            version: VERSION,
+            revision: input.revision,
+            base_revision: Some(input.revision),
+            entry: input.entry,
+            allow_incomplete: input.allow_incomplete,
+            source_changes: BTreeMap::new(),
+            removed_sources: Vec::new(),
+            edge_changes: Vec::new(),
+            definitions: None,
+            strictness: None,
+            module_strictness: None,
+            diagnostic_policy: None,
+            module_diagnostic_policies: None,
+            native_domains: None,
+            domain_projection: None,
+            host_environment: None,
+            shader_assets: None,
+            i18n_catalog: None,
+            queries,
+        });
+    }
+    let mut source_changes = BTreeMap::new();
+    let mut removed_sources = Vec::new();
+    let mut edge_changes = Vec::new();
+    for (path, module) in &next.modules {
+        let old = prior.and_then(|prior| prior.modules.get(path));
+        if old.is_some_and(|old| old.analysis_version == module.analysis_version) {
+            continue;
+        }
+        source_changes.insert(
+            path.as_path(),
+            WireSource {
+                version: module.analysis_version,
+                role: module.role(),
+                text: module
+                    .text(input.snapshot, path)
+                    .ok_or_else(|| invalid("missing source text for changed analysis version"))?,
+            },
+        );
+    }
+    if let Some(prior) = prior {
+        for path in prior.modules.keys() {
+            if !next.modules.contains_key(path) {
+                removed_sources.push(path.as_path());
+            }
+        }
+        for (importer, literal) in prior.edges.keys() {
+            if !next
+                .edges
+                .contains_key(&(importer.clone(), literal.clone()))
+            {
+                edge_changes.push(WireEdge {
+                    from: importer,
+                    literal,
+                    to: None,
+                });
+            }
+        }
+    }
+    for ((importer, literal), target) in &next.edges {
+        if prior.and_then(|prior| prior.edges.get(&(importer.clone(), literal.clone())))
+            != Some(target)
+        {
+            edge_changes.push(WireEdge {
+                from: importer,
+                literal,
+                to: Some(target),
+            });
+        }
     }
     Ok(WireDelta {
         version: VERSION,

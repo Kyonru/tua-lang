@@ -39,6 +39,9 @@ struct Source
 struct DeltaSession
 {
     std::optional<uint64_t> revision;
+    // Independent of client revision: cancellation after publication must
+    // never reuse a prepared analyzer snapshot from different input bytes.
+    uint64_t contentGeneration = 0;
     std::map<std::string, Source> sources;
     std::map<std::pair<std::string, std::string>, std::string> edges;
     std::string definitions;
@@ -415,6 +418,9 @@ Json applyDelta(DeltaSession& session, const char* input, size_t length, Cancell
                 throw std::runtime_error("Entry module absent from authored snapshot");
             if (cancelled())
                 return outcome(session, revision, "cancelled");
+            if (next.contentGeneration == UINT64_MAX)
+                throw std::runtime_error("Native content generation exhausted");
+            ++next.contentGeneration;
             next.revision = revision;
             session = std::move(next);
         }
@@ -429,7 +435,9 @@ Json applyDelta(DeltaSession& session, const char* input, size_t length, Cancell
 
         if (cancelled())
             return outcome(session, revision, "cancelled");
-        auto response = analyze(materialize(session, request));
+        // The retained analyzer may reuse qualified prepared state for a
+        // cursor-only request, so do not materialize the full snapshot here.
+        auto response = analyze(session, request);
         response["version"] = 2;
         response["revision"] = revision;
         response["acceptedRevision"] = revision;

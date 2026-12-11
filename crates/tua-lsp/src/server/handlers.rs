@@ -3911,6 +3911,7 @@ impl LspServer {
                     stats.inline_candidate_parses
                 )
             },
+            "nativeLuau": self.analysis.luau_session_health(),
             "workspaceWarm": {
                 "discovered": self.workspace_warm.files_discovered,
                 "warmed": self.workspace_warm.warmed.len(),

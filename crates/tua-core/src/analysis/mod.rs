@@ -196,6 +196,8 @@ pub struct AnalysisHost {
     luau_spike_session: Arc<Mutex<luau_spike::NativeSession>>,
     #[cfg(feature = "luau-migration-spike")]
     luau_projects: Arc<Mutex<BTreeMap<PathBuf, luau_project::ProjectSession>>>,
+    #[cfg(feature = "luau-migration-spike")]
+    luau_vfs_snapshot: Arc<Mutex<Option<(u64, Arc<VfsSnapshot>)>>>,
     shader_overlays: BTreeMap<PathBuf, String>,
     input_sizes: BTreeMap<PathBuf, usize>,
     input_errors: BTreeMap<PathBuf, Diagnostic>,

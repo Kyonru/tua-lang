@@ -1041,6 +1041,12 @@ struct Session
     bool shadersEnabled = false;
     bool i18nEnabled = false;
     tua_luau_boundary::DeltaSession delta;
+    // Only the latest exact input generation/entry/recovery mode is retained.
+    // The projected request is already bounded by the existing source limit.
+    Json preparedRequest;
+    Json preparedPreflight;
+    std::optional<uint64_t> preparedGeneration;
+    bool preparedReady = false;
     std::map<std::string, ValidatedSource> validated;
     Json projectionKey;
     Json projectedRequest;
@@ -1069,6 +1075,8 @@ struct Session
 
     void resetFrontend()
     {
+        preparedReady = false;
+        preparedPreflight = nullptr;
         signalContracts.reset();
         signalEditor.reset();
         shaderContracts.reset();
@@ -1144,6 +1152,21 @@ std::set<std::string> changedModules(const SnapshotResolver& previous, const Sna
     return changed;
 }
 
+void remapProjectionQueries(Json& request, const tua_domain_spike::ProjectionMapping& projection)
+{
+    if (!projection.applied)
+        return;
+    const auto& entry = projection.modules.at(projection.entry);
+    for (auto& query : request.at("queries"))
+    {
+        const Position original(query.at("line"), query.at("column"));
+        const Position projected = tua_domain_spike::positionAt(entry.projected,
+            entry.toProjected(tua_domain_spike::offset(entry.original, original)));
+        query["line"] = projected.line;
+        query["column"] = projected.column;
+    }
+}
+
 void adoptCachedProjection(Json& request, const Session& session)
 {
     // The projection owns only a conservative domain-connected subset. The
@@ -1168,17 +1191,7 @@ void adoptCachedProjection(Json& request, const Session& session)
         else if (it->second != target)
             throw std::runtime_error("Conflicting projected resolution edge");
     }
-    if (!session.projection.applied)
-        return;
-    const auto& entry = session.projection.modules.at(session.projection.entry);
-    for (auto& query : request.at("queries"))
-    {
-        const Position original(query.at("line"), query.at("column"));
-        const Position projected = tua_domain_spike::positionAt(entry.projected,
-            entry.toProjected(tua_domain_spike::offset(entry.original, original)));
-        query["line"] = projected.line;
-        query["column"] = projected.column;
-    }
+    remapProjectionQueries(request, session.projection);
 }
 
 // The source-backed prototype recognizes only lexical global domain roots
@@ -1304,7 +1317,8 @@ std::set<std::string> selectNativeDomains(const Json& request, const std::string
     return domains;
 }
 
-Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCancellationToken>& cancellation)
+Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCancellationToken>& cancellation,
+    bool reusePrepared = false)
 {
     if (request.at("version") != 1)
         throw std::runtime_error("Unsupported experiment ABI version");
@@ -1326,379 +1340,409 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         return response;
     }
 
-    // Preflight cache is keyed by exact immutable bytes and role. Store only
-    // current, valid inputs; deleted or malformed sources cannot retain a
-    // stale validation result. The analyzer never receives unchecked input.
-    const auto environment = request.value("hostEnvironment", Json(nullptr));
-    const bool allowIncomplete = productionRequest(request) && request.value("allowIncomplete", false);
-    const auto roles = request.value("sourceRoles", Json::object());
-    const auto editorRecoverable = [](const Json& item) {
-        return item.at("origin") == "syntax" ||
-            (item.at("origin") == "target" && item.value("code", std::string{}) == "EmptyRequireLiteral");
-    };
-    auto blockingPreflight = [&] {
-        return std::any_of(diagnostics.begin(), diagnostics.end(), [&](const Json& item) {
-            const auto module = item.at("module").get<std::string>();
-            return !allowIncomplete || !editorRecoverable(item)
-                || module == "@host" || roles.value(module, "authored") != "authored";
-        });
-    };
-    std::map<std::string, ValidatedSource> validated;
-    auto validateInput = [&](const std::string& key, const std::string& module, const std::string& text, bool definition) {
-        auto old = session.validated.find(key);
-        if (old != session.validated.end() && old->second.text == text && session.hostEnvironment == environment)
-        {
-            for (const auto& item : old->second.syntaxDiagnostics)
-                diagnostics.push_back(item);
-            validated.emplace(key, old->second);
-            return;
-        }
-        const auto before = diagnostics.size();
-        auto facts = validate(module, text, definition, diagnostics, environment);
-        metrics["validatedModules"] = metrics["validatedModules"].get<size_t>() + 1;
-        // Recovered facts are required by the trusted domain index. Keep
-        // their syntax diagnostics with their exact bytes, so a subsequent
-        // strict request never mistakes cached recovery for valid syntax.
-        bool recoverable = !definition;
-        for (size_t i = before; i < diagnostics.size(); ++i)
-        {
-            recoverable &= editorRecoverable(diagnostics[i]);
-            facts.syntaxDiagnostics.push_back(diagnostics[i]);
-        }
-        if (diagnostics.size() == before || recoverable)
-            validated.emplace(key, std::move(facts));
-    };
-
-    auto resolver = resolverFrom(request);
-    const auto authoredEdges = resolver.edges;
-    std::string definitions = request.at("definitions");
+    const bool production = productionRequest(request);
     const std::string mode = request.value("domainProjection", std::string{});
-    if (mode != "" && mode != "native-ecs" && mode != "native-context" &&
-        mode != "ecs-context" && mode != "signals-context" && mode != "signals-index")
-        throw std::runtime_error("Unknown domain projection mode");
-    const std::string strictness = request.value("strictness", "strict");
-    const Mode checkingMode = parseMode(strictness);
-    const auto moduleStrictness = request.value("moduleStrictness", std::map<std::string, std::string>{});
-    for (const auto& [name, mode] : moduleStrictness)
-    {
-        (void)name;
-        parseMode(mode);
-    }
-    const auto diagnosticPolicy = request.value("diagnosticPolicy", Json::object());
-    const auto moduleDiagnosticPolicies = request.value("moduleDiagnosticPolicies", Json::object());
-    const auto nativeDomains = selectNativeDomains(request, mode, definitions);
+    const Json emptyRoles = Json::object();
+    const Json& roles = request.contains("sourceRoles") ? request.at("sourceRoles") : emptyRoles;
+    const bool allowIncomplete = production && request.value("allowIncomplete", false);
+    std::string definitions = reusePrepared ? std::string{} : request.at("definitions").get<std::string>();
+    const auto nativeDomains = reusePrepared ? session.nativeDomains : selectNativeDomains(request, mode, definitions);
     const bool nativeEcs = nativeDomains.count("ecs") != 0;
     const bool nativeStore = nativeDomains.count("store") != 0;
     const bool nativeLove = nativeDomains.count("love") != 0;
     const bool nativeGame = nativeDomains.count("game") != 0;
-    const bool production = productionRequest(request);
-    const auto shaderAssets = request.value("shaderAssets", Json(nullptr));
+    const Json nullCatalog;
+    const Json& shaderAssets = request.contains("shaderAssets") ? request.at("shaderAssets") : nullCatalog;
     const bool nativeShaders = nativeLove && !shaderAssets.is_null();
-    const auto i18nCatalog = request.value("i18nCatalog", Json(nullptr));
+    const Json& i18nCatalog = request.contains("i18nCatalog") ? request.at("i18nCatalog") : nullCatalog;
     const bool nativeI18n = nativeGame && !i18nCatalog.is_null();
-    request["definitions"] = definitions;
-    validateInput("authored:@host", "@host", definitions, true);
-    const auto testEnvironment = environment.is_null() ? Json(nullptr) : environment.value("testEnvironment", Json(nullptr));
-    if (!testEnvironment.is_null())
-        validateInput("test:@host", "@host", testEnvironment.at("definitions").get<std::string>(), true);
-    for (const auto& [module, source] : resolver.sources)
-        validateInput("authored:" + module, module, source, false);
-    if (blockingPreflight())
-    {
-        session.validated = std::move(validated);
-        response["status"] = "preflight-rejected";
-        return response;
-    }
-
-    if (productionRequest(request))
-    {
-        std::set<std::string> writes;
-        Json inlineIgnoreComments = Json::object();
-        for (const auto& [module, _] : resolver.sources)
-            if (roles.value(module, "authored") == "authored")
-            {
-                const auto& facts = validated.at("authored:" + module);
-                writes.insert(facts.globalWrites.begin(), facts.globalWrites.end());
-                if (!facts.inlineIgnoreComments.empty())
-                    inlineIgnoreComments[module] = facts.inlineIgnoreComments;
-            }
-        response["projectGlobalWrites"] = writes;
-        response["inlineIgnoreComments"] = std::move(inlineIgnoreComments);
-    }
-
-    // The trusted source-backed domain fixture prepass is not a second
-    // semantic engine. Cache exact inputs in the domain-connected subset.
-    // A disconnected ordinary edit cannot force another domain extraction.
-    // M2/M4 still need finer-grained per-domain invalidation within this
-    // conservative graph component, where multiple roots can share imports.
+    decltype(session.resolver.edges) authoredEdgesStorage;
+    const auto& authoredEdges = production ? session.delta.edges : authoredEdgesStorage;
+    std::set<std::string> changed;
+    FrontendOptions options;
+    options.retainFullTypeGraphs = true;
+    options.runLintChecks = production;
+    options.moduleTimeLimitSec = 2.0;
+    options.cancellationToken = cancellation;
     tua_domain_spike::ProjectionMapping projection;
-    if (mode == "ecs-context" || mode == "signals-context" || mode == "signals-index")
+    if (reusePrepared)
     {
-        Json key = projectionInput(request, resolver, validated, mode);
-        if (session.projectionKey == key)
-        {
-            projection = session.projection;
-            adoptCachedProjection(request, session);
-        }
-        else
-        {
-            Json projected = key;
-            projected["queries"] = request.at("queries");
-            tua_domain_spike::applyDomainProjection(projected, projection, &session.signalIndex);
-            session.projectionKey = std::move(key);
-            session.projectedRequest = {{"sources", projected["sources"]}, {"definitions", projected["definitions"]},
-                {"edges", projected["edges"]}};
-            session.projection = projection;
-            adoptCachedProjection(request, session);
-            metrics["projectionRecomputed"] = true;
-        }
+        // This path is reachable only through a validated, unchanged delta
+        // generation, with the same entry and incomplete-source mode.
+        // No resolver, preflight or domain synchronization is repeated.
+        diagnostics = session.preparedPreflight.at("diagnostics");
+        response["projectGlobalWrites"] = session.preparedPreflight.at("projectGlobalWrites");
+        response["inlineIgnoreComments"] = session.preparedPreflight.at("inlineIgnoreComments");
+        projection = session.projection;
+        metrics["preparedSnapshotReused"] = true;
     }
     else
     {
-        session.projectionKey = nullptr;
-        session.projectedRequest = nullptr;
-        session.projection = {};
-    }
-    if (mode != "signals-index")
-        session.signalIndex = {};
-    if (projection.applied)
-    {
-        const size_t limit = productionRequest(request) ? tua_luau_boundary::maxSnapshotBytes : maxRequestBytes;
-        if (request.dump().size() > limit)
-            throw std::runtime_error("Projected snapshot exceeds input bound");
-        auto projected = resolverFrom(request);
-        definitions = request.at("definitions").get<std::string>();
-        validateInput("projected:@host", "@host", definitions, true);
-        for (const auto& [module, source] : projected.sources)
+        // Preflight cache is keyed by exact immutable bytes and role. Store only
+        // current, valid inputs; deleted or malformed sources cannot retain a
+        // stale validation result. The analyzer never receives unchecked input.
+        const auto environment = request.value("hostEnvironment", Json(nullptr));
+        const auto editorRecoverable = [](const Json& item) {
+            return item.at("origin") == "syntax" ||
+                (item.at("origin") == "target" && item.value("code", std::string{}) == "EmptyRequireLiteral");
+        };
+        auto blockingPreflight = [&] {
+            return std::any_of(diagnostics.begin(), diagnostics.end(), [&](const Json& item) {
+                const auto module = item.at("module").get<std::string>();
+                return !allowIncomplete || !editorRecoverable(item)
+                    || module == "@host" || roles.value(module, "authored") != "authored";
+            });
+        };
+        std::map<std::string, ValidatedSource> validated;
+        auto validateInput = [&](const std::string& key, const std::string& module, const std::string& text, bool definition) {
+            auto old = session.validated.find(key);
+            if (old != session.validated.end() && old->second.text == text && session.hostEnvironment == environment)
+            {
+                for (const auto& item : old->second.syntaxDiagnostics)
+                    diagnostics.push_back(item);
+                validated.emplace(key, old->second);
+                return;
+            }
+            const auto before = diagnostics.size();
+            auto facts = validate(module, text, definition, diagnostics, environment);
+            metrics["validatedModules"] = metrics["validatedModules"].get<size_t>() + 1;
+            // Recovered facts are required by the trusted domain index. Keep
+            // their syntax diagnostics with their exact bytes, so a subsequent
+            // strict request never mistakes cached recovery for valid syntax.
+            bool recoverable = !definition;
+            for (size_t i = before; i < diagnostics.size(); ++i)
+            {
+                recoverable &= editorRecoverable(diagnostics[i]);
+                facts.syntaxDiagnostics.push_back(diagnostics[i]);
+            }
+            if (diagnostics.size() == before || recoverable)
+                validated.emplace(key, std::move(facts));
+        };
+
+        auto resolver = resolverFrom(request);
+        if (!production)
+            authoredEdgesStorage = resolver.edges;
+
+        if (mode != "" && mode != "native-ecs" && mode != "native-context" &&
+            mode != "ecs-context" && mode != "signals-context" && mode != "signals-index")
+            throw std::runtime_error("Unknown domain projection mode");
+        const std::string strictness = request.value("strictness", "strict");
+        const Mode checkingMode = parseMode(strictness);
+        const auto moduleStrictness = request.value("moduleStrictness", std::map<std::string, std::string>{});
+        for (const auto& [name, mode] : moduleStrictness)
         {
-            auto original = resolver.sources.find(module);
-            if (original == resolver.sources.end() || original->second != source)
-                validateInput("projected:" + module, module, source, false);
+            (void)name;
+            parseMode(mode);
         }
-        resolver = std::move(projected);
+        const auto diagnosticPolicy = request.value("diagnosticPolicy", Json::object());
+        const auto moduleDiagnosticPolicies = request.value("moduleDiagnosticPolicies", Json::object());
+        request["definitions"] = definitions;
+        validateInput("authored:@host", "@host", definitions, true);
+        const auto testEnvironment = environment.is_null() ? Json(nullptr) : environment.value("testEnvironment", Json(nullptr));
+        if (!testEnvironment.is_null())
+            validateInput("test:@host", "@host", testEnvironment.at("definitions").get<std::string>(), true);
+        for (const auto& [module, source] : resolver.sources)
+            validateInput("authored:" + module, module, source, false);
         if (blockingPreflight())
         {
             session.validated = std::move(validated);
             response["status"] = "preflight-rejected";
-            tua_domain_spike::remapDomainProjection(response, projection);
             return response;
         }
-    }
-    session.validated = std::move(validated);
-    if (cancellation->requested())
-    {
-        response["status"] = "cancelled";
-        return response;
-    }
 
-    if (mode == "signals-index" && projection.stats.contains("unqualifiedEvents") &&
-        !projection.stats.at("unqualifiedEvents").empty())
-    {
-        response["status"] = "domain-unqualified";
-        tua_domain_spike::remapDomainProjection(response, projection);
-        return response;
-    }
+        if (productionRequest(request))
+        {
+            std::set<std::string> writes;
+            Json inlineIgnoreComments = Json::object();
+            for (const auto& [module, _] : resolver.sources)
+                if (roles.value(module, "authored") == "authored")
+                {
+                    const auto& facts = validated.at("authored:" + module);
+                    writes.insert(facts.globalWrites.begin(), facts.globalWrites.end());
+                    if (!facts.inlineIgnoreComments.empty())
+                        inlineIgnoreComments[module] = facts.inlineIgnoreComments;
+                }
+            response["projectGlobalWrites"] = writes;
+            response["inlineIgnoreComments"] = std::move(inlineIgnoreComments);
+        }
 
-    FrontendOptions options;
-    options.retainFullTypeGraphs = true;
-    options.runLintChecks = productionRequest(request);
-    options.moduleTimeLimitSec = 2.0;
-    options.cancellationToken = cancellation;
-    auto changed = changedModules(session.resolver, resolver);
-    // Removing a source drops the whole old arena in this bounded prototype,
-    // ensuring arbitrarily many rename/delete edits do not retain modules.
-    // Ordinary source edits dirty only the upstream dependency closure.
-    bool removed = std::any_of(session.resolver.sources.begin(), session.resolver.sources.end(),
-        [&](const auto& item) { return !resolver.sources.count(item.first); });
-    const bool rebuild = !session.frontend || removed || session.definitions != definitions || session.mode != mode ||
-        session.strictness != strictness || session.moduleStrictness != moduleStrictness ||
-        session.nativeDomains != nativeDomains || session.hostEnvironment != environment ||
-        session.diagnosticPolicy != diagnosticPolicy || session.moduleDiagnosticPolicies != moduleDiagnosticPolicies ||
-        session.shadersEnabled != nativeShaders || session.i18nEnabled != nativeI18n;
-    if (rebuild)
-    {
-        session.resetFrontend();
-        session.resolver = std::move(resolver);
-        session.config.defaultConfig.mode = checkingMode;
-        applyDiagnosticPolicy(session.config.defaultConfig, diagnosticPolicy);
-        session.diagnosticPolicy = diagnosticPolicy;
-        session.moduleDiagnosticPolicies = moduleDiagnosticPolicies;
-        session.definitions = definitions;
-        session.mode = mode;
-        session.strictness = strictness;
-        session.moduleStrictness = moduleStrictness;
-        session.config.modules.clear();
-        for (const auto& [name, mode] : moduleStrictness)
+        // The trusted source-backed domain fixture prepass is not a second
+        // semantic engine. Cache exact inputs in the domain-connected subset.
+        // A disconnected ordinary edit cannot force another domain extraction.
+        // M2/M4 still need finer-grained per-domain invalidation within this
+        // conservative graph component, where multiple roots can share imports.
+        if (mode == "ecs-context" || mode == "signals-context" || mode == "signals-index")
         {
-            Config config = session.config.defaultConfig;
-            config.mode = parseMode(mode);
-            session.config.modules.emplace(name, std::move(config));
+            Json key = projectionInput(request, resolver, validated, mode);
+            if (session.projectionKey == key)
+            {
+                projection = session.projection;
+                adoptCachedProjection(request, session);
+            }
+            else
+            {
+                Json projected = key;
+                projected["queries"] = request.at("queries");
+                tua_domain_spike::applyDomainProjection(projected, projection, &session.signalIndex);
+                session.projectionKey = std::move(key);
+                session.projectedRequest = {{"sources", projected["sources"]}, {"definitions", projected["definitions"]},
+                    {"edges", projected["edges"]}};
+                session.projection = projection;
+                adoptCachedProjection(request, session);
+                metrics["projectionRecomputed"] = true;
+            }
         }
-        for (const auto& [name, policy] : moduleDiagnosticPolicies.items())
-        {
-            auto [it, _] = session.config.modules.try_emplace(name, session.config.defaultConfig);
-            applyDiagnosticPolicy(it->second, policy);
-        }
-        session.nativeDomains = nativeDomains;
-        session.hostEnvironment = environment;
-        session.shadersEnabled = nativeShaders;
-        session.i18nEnabled = nativeI18n;
-        session.frontend = std::make_unique<Frontend>(&session.resolver, &session.config, options);
-        auto& frontend = *session.frontend;
-        registerBuiltinGlobals(frontend, frontend.globals);
-        tua_host::restrictStockGlobals(frontend.globals, environment);
-        unfreeze(frontend.globals.globalTypes);
-        tua_readonly::registerTypeFunction(frontend.globals);
-        if (mode == "signals-index")
-            tua_domain_spike::registerSignalConsensus(frontend.globals);
-        if (nativeLove)
-            tua_love::registerCatalogTypes(frontend.globals, frontend.builtinTypes);
-        auto loaded = frontend.loadDefinitionFile(frontend.globals, frontend.globals.globalScope, definitions, "@host", true);
-        if (!loaded.success)
-        {
-            if (loaded.module)
-                for (const auto& error : loaded.module->errors)
-                    diagnostics.push_back(diagnostic("@host", "definition", error.location, toString(error)));
-            session.resetFrontend();
-            response["status"] = "definition-rejected";
-            tua_domain_spike::remapDomainProjection(response, projection);
-            return response;
-        }
-        if (nativeEcs)
-        {
-            unfreeze(frontend.globals.globalTypes);
-            tua_ecs_spike::registerHooks(frontend.globals);
-        }
-        if (nativeStore)
-        {
-            unfreeze(frontend.globals.globalTypes);
-            tua_store::registerHooks(frontend.globals);
-        }
-        unfreeze(frontend.globals.globalTypes);
-        tua_readonly::registerIteratorHooks(frontend.globals);
-        session.loveClearNative = nativeLove && tua_love::registerHooks(frontend.globals, frontend.builtinTypes);
-        if (nativeLove && production)
-            tua_assets::registerHooks(frontend.globals);
-        if (nativeGame)
-        {
-            tua_game::registerHooks(frontend.globals);
-            session.gameMathAvailable = production && tua_game_math::registerBindings(frontend.globals);
-            tua_pool::registerHook(frontend.globals);
-            tua_save::registerHooks(frontend.globals);
-            tua_dialogue::registerHooks(frontend.globals);
-            tua_state_machine::registerHooks(frontend.globals);
-            tua_behavior::registerHooks(frontend.globals);
-            tua_input::registerHooks(frontend.globals);
-            tua_audio::registerHooks(frontend.globals, frontend.builtinTypes);
-            tua_sprite::registerHooks(frontend.globals, frontend.builtinTypes);
-        }
-        if (environment.is_null())
-            restrictGlobals(frontend.globals);
         else
-            tua_host::registerAugmentations(frontend.globals, environment);
-        if (!testEnvironment.is_null())
         {
-            auto scope = frontend.addEnvironment("tua-busted");
+            session.projectionKey = nullptr;
+            session.projectedRequest = nullptr;
+            session.projection = {};
+        }
+        if (mode != "signals-index")
+            session.signalIndex = {};
+        if (projection.applied)
+        {
+            const size_t limit = productionRequest(request) ? tua_luau_boundary::maxSnapshotBytes : maxRequestBytes;
+            if (request.dump().size() > limit)
+                throw std::runtime_error("Projected snapshot exceeds input bound");
+            auto projected = resolverFrom(request);
+            definitions = request.at("definitions").get<std::string>();
+            validateInput("projected:@host", "@host", definitions, true);
+            for (const auto& [module, source] : projected.sources)
+            {
+                auto original = resolver.sources.find(module);
+                if (original == resolver.sources.end() || original->second != source)
+                    validateInput("projected:" + module, module, source, false);
+            }
+            resolver = std::move(projected);
+            if (blockingPreflight())
+            {
+                session.validated = std::move(validated);
+                response["status"] = "preflight-rejected";
+                tua_domain_spike::remapDomainProjection(response, projection);
+                return response;
+            }
+        }
+        session.validated = std::move(validated);
+        if (cancellation->requested())
+        {
+            response["status"] = "cancelled";
+            return response;
+        }
+
+        if (mode == "signals-index" && projection.stats.contains("unqualifiedEvents") &&
+            !projection.stats.at("unqualifiedEvents").empty())
+        {
+            response["status"] = "domain-unqualified";
+            tua_domain_spike::remapDomainProjection(response, projection);
+            return response;
+        }
+
+        changed = changedModules(session.resolver, resolver);
+        // Removing a source drops the whole old arena in this bounded prototype,
+        // ensuring arbitrarily many rename/delete edits do not retain modules.
+        // Ordinary source edits dirty only the upstream dependency closure.
+        bool removed = std::any_of(session.resolver.sources.begin(), session.resolver.sources.end(),
+            [&](const auto& item) { return !resolver.sources.count(item.first); });
+        const bool rebuild = !session.frontend || removed || session.definitions != definitions || session.mode != mode ||
+            session.strictness != strictness || session.moduleStrictness != moduleStrictness ||
+            session.nativeDomains != nativeDomains || session.hostEnvironment != environment ||
+            session.diagnosticPolicy != diagnosticPolicy || session.moduleDiagnosticPolicies != moduleDiagnosticPolicies ||
+            session.shadersEnabled != nativeShaders || session.i18nEnabled != nativeI18n;
+        if (rebuild)
+        {
+            session.resetFrontend();
+            session.resolver = std::move(resolver);
+            session.config.defaultConfig.mode = checkingMode;
+            applyDiagnosticPolicy(session.config.defaultConfig, diagnosticPolicy);
+            session.diagnosticPolicy = diagnosticPolicy;
+            session.moduleDiagnosticPolicies = moduleDiagnosticPolicies;
+            session.definitions = definitions;
+            session.mode = mode;
+            session.strictness = strictness;
+            session.moduleStrictness = moduleStrictness;
+            session.config.modules.clear();
+            for (const auto& [name, mode] : moduleStrictness)
+            {
+                Config config = session.config.defaultConfig;
+                config.mode = parseMode(mode);
+                session.config.modules.emplace(name, std::move(config));
+            }
+            for (const auto& [name, policy] : moduleDiagnosticPolicies.items())
+            {
+                auto [it, _] = session.config.modules.try_emplace(name, session.config.defaultConfig);
+                applyDiagnosticPolicy(it->second, policy);
+            }
+            session.nativeDomains = nativeDomains;
+            session.hostEnvironment = environment;
+            session.shadersEnabled = nativeShaders;
+            session.i18nEnabled = nativeI18n;
+            session.frontend = std::make_unique<Frontend>(&session.resolver, &session.config, options);
+            auto& frontend = *session.frontend;
+            registerBuiltinGlobals(frontend, frontend.globals);
+            tua_host::restrictStockGlobals(frontend.globals, environment);
             unfreeze(frontend.globals.globalTypes);
-            const auto loaded = frontend.loadDefinitionFile(frontend.globals, scope,
-                testEnvironment.at("definitions").get<std::string>(), "@host-tests", true);
-            freeze(frontend.globals.globalTypes);
+            tua_readonly::registerTypeFunction(frontend.globals);
+            if (mode == "signals-index")
+                tua_domain_spike::registerSignalConsensus(frontend.globals);
+            if (nativeLove)
+                tua_love::registerCatalogTypes(frontend.globals, frontend.builtinTypes);
+            auto loaded = frontend.loadDefinitionFile(frontend.globals, frontend.globals.globalScope, definitions, "@host", true);
             if (!loaded.success)
             {
                 if (loaded.module)
                     for (const auto& error : loaded.module->errors)
-                        diagnostics.push_back(diagnostic("@host", "definition", error.location,
-                            "Busted definitions: " + toString(error)));
+                        diagnostics.push_back(diagnostic("@host", "definition", error.location, toString(error)));
                 session.resetFrontend();
                 response["status"] = "definition-rejected";
                 tua_domain_spike::remapDomainProjection(response, projection);
                 return response;
             }
-        }
-        // A globals allow-list describes dynamic *unknown* host names; never
-        // replace the precise generated or upstream types of existing APIs.
-        auto preserveKnown = [&](Config& config, const ScopePtr& scope) {
-            config.globals.erase(std::remove_if(config.globals.begin(), config.globals.end(), [&](const std::string& name) {
-                return scope->lookup(frontend.globals.globalNames.names->getOrAdd(name.c_str())).has_value();
-            }), config.globals.end());
-        };
-        preserveKnown(session.config.defaultConfig, frontend.globals.globalScope);
-        for (auto& [name, config] : session.config.modules)
-            preserveKnown(config, session.resolver.testModules.count(name)
-                ? frontend.getEnvironmentScope("tua-busted") : frontend.globals.globalScope);
-        for (const auto& name : session.resolver.testModules)
-            if (!session.config.modules.count(name))
+            if (nativeEcs)
             {
-                auto config = session.config.defaultConfig;
-                preserveKnown(config, frontend.getEnvironmentScope("tua-busted"));
-                session.config.modules.emplace(name, std::move(config));
+                unfreeze(frontend.globals.globalTypes);
+                tua_ecs_spike::registerHooks(frontend.globals);
             }
-    }
-    else
-    {
-        // Existing resolver object stays at the same address; update only its
-        // immutable source values and explicit edges, then dirty changed IDs.
-        session.resolver = std::move(resolver);
-        for (const auto& module : changed)
-            session.frontend->markDirty(module);
+            if (nativeStore)
+            {
+                unfreeze(frontend.globals.globalTypes);
+                tua_store::registerHooks(frontend.globals);
+            }
+            unfreeze(frontend.globals.globalTypes);
+            tua_readonly::registerIteratorHooks(frontend.globals);
+            session.loveClearNative = nativeLove && tua_love::registerHooks(frontend.globals, frontend.builtinTypes);
+            if (nativeLove && production)
+                tua_assets::registerHooks(frontend.globals);
+            if (nativeGame)
+            {
+                tua_game::registerHooks(frontend.globals);
+                session.gameMathAvailable = production && tua_game_math::registerBindings(frontend.globals);
+                tua_pool::registerHook(frontend.globals);
+                tua_save::registerHooks(frontend.globals);
+                tua_dialogue::registerHooks(frontend.globals);
+                tua_state_machine::registerHooks(frontend.globals);
+                tua_behavior::registerHooks(frontend.globals);
+                tua_input::registerHooks(frontend.globals);
+                tua_audio::registerHooks(frontend.globals, frontend.builtinTypes);
+                tua_sprite::registerHooks(frontend.globals, frontend.builtinTypes);
+            }
+            if (environment.is_null())
+                restrictGlobals(frontend.globals);
+            else
+                tua_host::registerAugmentations(frontend.globals, environment);
+            if (!testEnvironment.is_null())
+            {
+                auto scope = frontend.addEnvironment("tua-busted");
+                unfreeze(frontend.globals.globalTypes);
+                const auto loaded = frontend.loadDefinitionFile(frontend.globals, scope,
+                    testEnvironment.at("definitions").get<std::string>(), "@host-tests", true);
+                freeze(frontend.globals.globalTypes);
+                if (!loaded.success)
+                {
+                    if (loaded.module)
+                        for (const auto& error : loaded.module->errors)
+                            diagnostics.push_back(diagnostic("@host", "definition", error.location,
+                                "Busted definitions: " + toString(error)));
+                    session.resetFrontend();
+                    response["status"] = "definition-rejected";
+                    tua_domain_spike::remapDomainProjection(response, projection);
+                    return response;
+                }
+            }
+            // A globals allow-list describes dynamic *unknown* host names; never
+            // replace the precise generated or upstream types of existing APIs.
+            auto preserveKnown = [&](Config& config, const ScopePtr& scope) {
+                config.globals.erase(std::remove_if(config.globals.begin(), config.globals.end(), [&](const std::string& name) {
+                    return scope->lookup(frontend.globals.globalNames.names->getOrAdd(name.c_str())).has_value();
+                }), config.globals.end());
+            };
+            preserveKnown(session.config.defaultConfig, frontend.globals.globalScope);
+            for (auto& [name, config] : session.config.modules)
+                preserveKnown(config, session.resolver.testModules.count(name)
+                    ? frontend.getEnvironmentScope("tua-busted") : frontend.globals.globalScope);
+            for (const auto& name : session.resolver.testModules)
+                if (!session.config.modules.count(name))
+                {
+                    auto config = session.config.defaultConfig;
+                    preserveKnown(config, frontend.getEnvironmentScope("tua-busted"));
+                    session.config.modules.emplace(name, std::move(config));
+                }
+        }
+        else
+        {
+            // Existing resolver object stays at the same address; update only its
+            // immutable source values and explicit edges, then dirty changed IDs.
+            session.resolver = std::move(resolver);
+            for (const auto& module : changed)
+                session.frontend->markDirty(module);
+        }
+        auto& frontend = *session.frontend;
+        if (mode == "signals-index")
+        {
+            const auto signalDirty = session.signalContracts.synchronize(
+                session.signalIndex, session.projection, authoredEdges, changed, rebuild);
+            for (const auto& module : signalDirty)
+                if (session.resolver.sources.count(module))
+                {
+                    frontend.markDirty(module);
+                    changed.insert(module);
+                }
+            if (production)
+                session.signalEditor.synchronize(session.signalIndex, changed, rebuild);
+            if (rebuild)
+            {
+                unfreeze(frontend.globals.globalTypes);
+                session.signalContracts.attach(frontend);
+                freeze(frontend.globals.globalTypes);
+            }
+        }
+        if (nativeShaders)
+        {
+            const auto assetDirty = session.shaderContracts.synchronize(shaderAssets, session.projection);
+            for (const auto& module : assetDirty)
+                if (session.resolver.sources.count(module))
+                {
+                    frontend.markDirty(module);
+                    changed.insert(module);
+                }
+            if (rebuild)
+            {
+                unfreeze(frontend.globals.globalTypes);
+                session.shaderContracts.attach(frontend);
+                freeze(frontend.globals.globalTypes);
+            }
+            metrics["shaderAssetDirtyModules"] = assetDirty;
+        }
+        if (nativeI18n)
+        {
+            const auto dirty = session.i18nCatalog.synchronize(i18nCatalog);
+            session.i18nCatalog.synchronizeSources(session.resolver.sources, roles, authoredEdges, changed, session.projection);
+            for (const auto& module : dirty)
+                if (session.resolver.sources.count(module))
+                {
+                    frontend.markDirty(module);
+                    changed.insert(module);
+                }
+            if (rebuild)
+            {
+                unfreeze(frontend.globals.globalTypes);
+                session.i18nCatalog.attach(frontend);
+                freeze(frontend.globals.globalTypes);
+            }
+            metrics["i18nCatalogDirtyModules"] = dirty;
+        }
+        metrics["frontendRebuilt"] = rebuild;
+        metrics["dirtyModules"] = changed;
+        if (production)
+        {
+            session.preparedPreflight = {
+                {"diagnostics", diagnostics},
+                {"projectGlobalWrites", response.at("projectGlobalWrites")},
+                {"inlineIgnoreComments", response.at("inlineIgnoreComments")}};
+            session.preparedReady = true;
+        }
     }
     auto& frontend = *session.frontend;
-    if (mode == "signals-index")
-    {
-        const auto signalDirty = session.signalContracts.synchronize(
-            session.signalIndex, session.projection, authoredEdges, changed, rebuild);
-        for (const auto& module : signalDirty)
-            if (session.resolver.sources.count(module))
-            {
-                frontend.markDirty(module);
-                changed.insert(module);
-            }
-        if (production)
-            session.signalEditor.synchronize(session.signalIndex, changed, rebuild);
-        if (rebuild)
-        {
-            unfreeze(frontend.globals.globalTypes);
-            session.signalContracts.attach(frontend);
-            freeze(frontend.globals.globalTypes);
-        }
-    }
-    if (nativeShaders)
-    {
-        const auto assetDirty = session.shaderContracts.synchronize(shaderAssets, session.projection);
-        for (const auto& module : assetDirty)
-            if (session.resolver.sources.count(module))
-            {
-                frontend.markDirty(module);
-                changed.insert(module);
-            }
-        if (rebuild)
-        {
-            unfreeze(frontend.globals.globalTypes);
-            session.shaderContracts.attach(frontend);
-            freeze(frontend.globals.globalTypes);
-        }
-        metrics["shaderAssetDirtyModules"] = assetDirty;
-    }
-    if (nativeI18n)
-    {
-        const auto dirty = session.i18nCatalog.synchronize(i18nCatalog);
-        session.i18nCatalog.synchronizeSources(session.resolver.sources, roles, authoredEdges, changed, session.projection);
-        for (const auto& module : dirty)
-            if (session.resolver.sources.count(module))
-            {
-                frontend.markDirty(module);
-                changed.insert(module);
-            }
-        if (rebuild)
-        {
-            unfreeze(frontend.globals.globalTypes);
-            session.i18nCatalog.attach(frontend);
-            freeze(frontend.globals.globalTypes);
-        }
-        metrics["i18nCatalogDirtyModules"] = dirty;
-    }
-    metrics["frontendRebuilt"] = rebuild;
-    metrics["dirtyModules"] = changed;
     frontend.options.cancellationToken = cancellation;
     const std::string entry = request.at("entry");
     if (!session.resolver.sources.count(entry))
@@ -2502,7 +2546,7 @@ std::string call(Session& session, const char* input, size_t length, const std::
         if (session.delta.revision)
             throw std::runtime_error("Cannot mix v1 and v2 session requests");
         const bool includeMetrics = request.value("metrics", false);
-        auto response = analyze(session, std::move(request), cancellation);
+        auto response = analyze(session, request, cancellation);
         if (!includeMetrics)
             response.erase("metrics");
         return response.dump();
@@ -2581,7 +2625,26 @@ extern "C" char* tua_luau_session_apply(void* session, const char* input, size_t
         const auto response = tua_luau_boundary::applyDelta(
             state.delta, input, length,
             [&] { return cancellation->requested(); },
-            [&](Json full) { return analyze(state, std::move(full), cancellation); });
+            [&](const tua_luau_boundary::DeltaSession& retained, const Json& delta) {
+                const bool reuse = state.preparedReady && state.frontend &&
+                    state.preparedGeneration == retained.contentGeneration &&
+                    state.preparedRequest.at("entry") == delta.at("entry") &&
+                    state.preparedRequest.value("allowIncomplete", false) == delta.value("allowIncomplete", false);
+                if (reuse)
+                {
+                    state.preparedRequest["revision"] = *retained.revision;
+                    state.preparedRequest["queries"] = delta.at("queries");
+                    remapProjectionQueries(state.preparedRequest, state.projection);
+                }
+                else
+                {
+                    state.preparedReady = false;
+                    state.preparedPreflight = nullptr;
+                    state.preparedRequest = tua_luau_boundary::materialize(retained, delta);
+                    state.preparedGeneration = retained.contentGeneration;
+                }
+                return analyze(state, state.preparedRequest, cancellation, reuse);
+            });
         if (response.at("status") == "adapter-error")
             state.resetFrontend();
         auto bytes = response.dump();
