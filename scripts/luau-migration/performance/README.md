@@ -327,7 +327,10 @@ domain-specialized lists, errors, cancelled requests and stale responses
 are not stored. This is an LSP presentation cache, not another analyzer;
 `tua/cacheStats.nativeCompletionCache` reports its actual hits, misses,
 entries and approximate bytes separately from completed native Frontend
-health. Representative warm-up explicitly proves a genuinely retained
+health. A separate, equivalently bounded `nativeDefinitionCache` accepts
+only the ordinary native definition producer's nonempty, non-omitted
+authored locations. Source-specialized Signal, asset, shader and builtin
+schema navigation, nulls and partially resolved requests are never stored. Representative warm-up explicitly proves a genuinely retained
 upstream hover check even when completion presentation is memoized.
 
 Run the real stdio LSP memo verification with the production binary:
@@ -340,6 +343,7 @@ node scripts/luau-migration/performance/verify_completion_memo.js \
 
 This checks identical repeated results, forty genuinely distinct cursor
 misses, capacity eviction, changed dependency types and members, an
-authored overlay, and distinct trigger context. Raw repeated and varied
+authored overlay, distinct trigger context, and exact authored definition
+locations before and after a dependency's declaration moves. Raw repeated and varied
 round-trip samples are explicitly discovery evidence, not a replacement for
 the matched quiet M0 comparisons.

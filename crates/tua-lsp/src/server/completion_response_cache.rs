@@ -1,4 +1,4 @@
-//! Cache only already-published, complete native completion presentation
+//! Cache only already-published, qualified native editor presentation
 //! results. No additional semantic facts are produced here; a new source,
 //! dependency, policy or cursor must go through the retained upstream checker.
 use std::collections::VecDeque;
@@ -52,14 +52,14 @@ struct Entry {
 }
 
 #[derive(Default)]
-pub(super) struct NativeCompletionCache {
+pub(super) struct NativeResponseCache {
     policy: Option<Policy>,
     epoch: u64,
     entries: VecDeque<Entry>,
     stats: CacheStats,
 }
 
-impl NativeCompletionCache {
+impl NativeResponseCache {
     fn clear(&mut self) {
         self.entries.clear();
         self.stats.entries = 0;
@@ -123,9 +123,7 @@ impl NativeCompletionCache {
     }
 
     pub(super) fn store(&mut self, server: &LspServer, key: RequestKey, result: &Value) {
-        self.sync_policy(server);
-        if key.epoch != self.epoch
-            || result.get("isIncomplete").and_then(Value::as_bool) != Some(false)
+        if result.get("isIncomplete").and_then(Value::as_bool) != Some(false)
             || result.get("usageRankingLimited").and_then(Value::as_bool) != Some(false)
             || !result.get("items").is_some_and(Value::is_array)
         {
@@ -133,6 +131,32 @@ impl NativeCompletionCache {
             // marker. Domain-specialized or incomplete/limited lists may
             // gain more project facts as another module is checked.
             // Never memoize those, errors or stale policy.
+            return;
+        }
+        self.store_qualified(server, key, result);
+    }
+
+    /// Caller is the scheduler after actual ordinary checked native
+    /// definition publication, with the producer's explicit qualification.
+    /// Domain navigation, null and omitted targets are never admitted.
+    pub(super) fn store_definition(&mut self, server: &LspServer, key: RequestKey, result: &Value) {
+        let location = |value: &Value| {
+            value.get("uri").and_then(Value::as_str).is_some()
+                && value.get("range").is_some_and(Value::is_object)
+        };
+        if !location(result)
+            && !result
+                .as_array()
+                .is_some_and(|items| !items.is_empty() && items.iter().all(location))
+        {
+            return;
+        }
+        self.store_qualified(server, key, result);
+    }
+
+    fn store_qualified(&mut self, server: &LspServer, key: RequestKey, result: &Value) {
+        self.sync_policy(server);
+        if key.epoch != self.epoch {
             return;
         }
         let weight = approximate_json_bytes(&key.params)
@@ -191,7 +215,7 @@ mod tests {
     #[test]
     fn presentation_memo_bounds_and_rejects_unqualified_lists() {
         let server = LspServer::default();
-        let mut cache = NativeCompletionCache::default();
+        let mut cache = NativeResponseCache::default();
         for cursor in 0..40 {
             let key = cache.key(&server, &json!({"cursor": cursor}), 1, 1);
             cache.store(

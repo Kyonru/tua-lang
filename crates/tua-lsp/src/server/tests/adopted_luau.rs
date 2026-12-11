@@ -2135,3 +2135,75 @@ fn adopted_luau_inlay_coordinates_preserve_unicode_and_crlf_in_dense_document() 
         "{hints:?}"
     );
 }
+
+#[test]
+fn adopted_luau_definition_memo_retains_only_qualified_authored_locations() {
+    let project = TempProject::new("adopted-definition-memo");
+    project.write("tua.toml", CONFIG);
+    project.write("src/dep.tua", "return { hp = 1 }\n");
+    let source = "local dep = require(\"./dep\")\nlocal value = dep.hp\nlocal plain = 17\n";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let dependency = project.uri_for("src/dep.tua");
+    let mut server = LspServer::default();
+    server.handle_message(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.handle_message(did_open(&uri, source));
+    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
+    let fresh = |scheduler: &mut RequestScheduler, server: &mut LspServer, message: Value| {
+        assert!(scheduler.dispatch(server, message, Some(1)).is_empty());
+        let ServerEvent::RequestFinished(result) =
+            event_rx.recv_timeout(Duration::from_secs(10)).unwrap()
+        else {
+            panic!("expected native definition worker");
+        };
+        scheduler.finish(server, *result)
+    };
+    let request = |id| definition_request(id, &uri, source, "dep.hp", 5);
+    let initial = fresh(&mut scheduler, &mut server, request(2));
+    let before = response_with_id(&initial, 2)["result"].clone();
+    assert_eq!(before["uri"], dependency);
+    assert_eq!(before["range"]["start"]["line"], 0);
+    assert_eq!(
+        serde_json::to_value(scheduler.native_definition_cache_stats()).unwrap()["entries"],
+        1
+    );
+    let hit = scheduler.dispatch(&mut server, request(3), Some(1));
+    assert_eq!(response_with_id(&hit, 3)["result"], before);
+    assert_eq!(
+        serde_json::to_value(scheduler.native_definition_cache_stats()).unwrap()["hits"],
+        1
+    );
+
+    // A changed dependency location invalidates the presentation rather
+    // than replaying a source coordinate owned by the previous revision.
+    server.handle_message(did_open(&dependency, "-- moved\n\nreturn { hp = 1 }\n"));
+    scheduler.cancel_stale_native_requests(server.analysis.revision());
+    assert_eq!(
+        serde_json::to_value(scheduler.native_definition_cache_stats()).unwrap()["entries"],
+        0
+    );
+    let updated = fresh(&mut scheduler, &mut server, request(4));
+    let after = &response_with_id(&updated, 4)["result"];
+    assert_eq!(after["uri"], dependency);
+    assert_eq!(after["range"]["start"]["line"], 2);
+    assert_ne!(after, &before);
+    let repeated = scheduler.dispatch(&mut server, request(5), Some(1));
+    assert_eq!(response_with_id(&repeated, 5)["result"], *after);
+
+    // A non-location answer never becomes a cached "complete definition".
+    let absent = fresh(
+        &mut scheduler,
+        &mut server,
+        definition_request(6, &uri, source, "= 17", 3),
+    );
+    let absent = response_with_id(&absent, 6);
+    assert!(
+        absent["result"].is_null() || absent.get("error").is_some(),
+        "{absent}"
+    );
+    assert_eq!(
+        serde_json::to_value(scheduler.native_definition_cache_stats()).unwrap()["entries"],
+        1
+    );
+}

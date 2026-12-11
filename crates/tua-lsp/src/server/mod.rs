@@ -560,6 +560,7 @@ struct SchedulerHealthState {
     coordinator_queue_depth: usize,
     in_flight_jobs: usize,
     native_completion: completion_response_cache::CacheStats,
+    native_definition: completion_response_cache::CacheStats,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1148,6 +1149,7 @@ impl LspServer {
             coordinator_queue_depth,
             in_flight_jobs: scheduler.in_flight_count(),
             native_completion: scheduler.native_completion_cache_stats(),
+            native_definition: scheduler.native_definition_cache_stats(),
         };
     }
 

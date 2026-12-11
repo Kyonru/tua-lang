@@ -14,8 +14,7 @@ use serde_json::Value;
 
 use super::analysis::AnalysisHost;
 use super::completion_response_cache::{
-    CacheStats as NativeCompletionCacheStats, NativeCompletionCache,
-    RequestKey as CompletionCacheKey,
+    CacheStats as NativeResponseCacheStats, NativeResponseCache, RequestKey as NativeResponseKey,
 };
 use super::handlers::{LocalInlineCompletionWork, RequestTrace};
 use super::protocol::{error_response, response};
@@ -70,7 +69,8 @@ pub(super) struct RequestScheduler {
     speculative_priority_until: Option<Instant>,
     received_input: SharedReceivedInputState,
     next_job_id: u64,
-    native_completion_cache: NativeCompletionCache,
+    native_completion_cache: NativeResponseCache,
+    native_definition_cache: NativeResponseCache,
 }
 
 pub(super) struct WorkerResult {
@@ -126,6 +126,7 @@ struct WorkspaceWarmResult {
 /// token. No polling thread or second project analysis is involved.
 pub(super) struct RequestCancellation {
     flag: AtomicBool,
+    native_definition_qualified: AtomicBool,
     #[cfg(feature = "luau-migration-spike")]
     pub(super) luau: Option<tua_core::analysis::luau_spike::LuauCancellation>,
 }
@@ -136,11 +137,18 @@ impl RequestCancellation {
         let _ = adopted;
         Self {
             flag: AtomicBool::new(false),
+            native_definition_qualified: AtomicBool::new(false),
             #[cfg(feature = "luau-migration-spike")]
             luau: adopted
                 .then(tua_core::analysis::luau_spike::LuauCancellation::new)
                 .and_then(Result::ok),
         }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn qualify_native_definition_memo(&self) {
+        self.native_definition_qualified
+            .store(true, Ordering::Release);
     }
 
     fn cancel(&self) {
@@ -172,9 +180,15 @@ struct WorkerJob {
     corpus_work: Option<PatternCorpusWork>,
 }
 
+#[derive(Clone, Copy)]
+enum NativePresentationKind {
+    Completion,
+    Definition,
+}
+
 struct InFlightJob {
     native_revision: Option<u64>,
-    native_completion_key: Option<CompletionCacheKey>,
+    native_presentation_key: Option<(NativePresentationKind, NativeResponseKey)>,
     non_interactive: bool,
     uri: Option<String>,
     generation: Option<u64>,
@@ -239,7 +253,8 @@ impl RequestScheduler {
             speculative_priority_until: None,
             received_input,
             next_job_id: 0,
-            native_completion_cache: NativeCompletionCache::default(),
+            native_completion_cache: NativeResponseCache::default(),
+            native_definition_cache: NativeResponseCache::default(),
         }
     }
 
@@ -348,12 +363,17 @@ impl RequestScheduler {
             return outbound;
         }
 
-        // Only already-published completions at the exact current document
-        // generation and revision can bypass a worker. All source-changing
-        // input still goes through ordinary scheduler freshness/cancellation.
-        let native_completion_key = if cfg!(feature = "luau-migration-spike")
+        // Only already-published native presentation results at the exact
+        // current document generation/revision may bypass a worker. The
+        // ordinary definition producer explicitly qualifies source identity.
+        let presentation_kind = match method.as_str() {
+            "textDocument/completion" => Some(NativePresentationKind::Completion),
+            "textDocument/definition" => Some(NativePresentationKind::Definition),
+            _ => None,
+        };
+        let native_presentation_key = if cfg!(feature = "luau-migration-spike")
             && adopted
-            && method == "textDocument/completion"
+            && presentation_kind.is_some()
             && !server.input_backlog_active
         {
             uri.as_deref()
@@ -367,19 +387,25 @@ impl RequestScheduler {
                     {
                         return None;
                     }
-                    Some(self.native_completion_cache.key(
-                        server,
-                        message.get("params")?,
-                        generation,
-                        version,
+                    let kind = presentation_kind?;
+                    let cache = match kind {
+                        NativePresentationKind::Completion => &mut self.native_completion_cache,
+                        NativePresentationKind::Definition => &mut self.native_definition_cache,
+                    };
+                    Some((
+                        kind,
+                        cache.key(server, message.get("params")?, generation, version),
                     ))
                 })
         } else {
             None
         };
-        if let Some(result) = native_completion_key
+        if let Some(result) = native_presentation_key
             .as_ref()
-            .and_then(|key| self.native_completion_cache.get(key))
+            .and_then(|(kind, key)| match kind {
+                NativePresentationKind::Completion => self.native_completion_cache.get(key),
+                NativePresentationKind::Definition => self.native_definition_cache.get(key),
+            })
         {
             let response = response(id, result);
             outbound.extend(server.finish_request_trace(trace, &response));
@@ -475,7 +501,7 @@ impl RequestScheduler {
         };
         let in_flight = InFlightJob {
             native_revision: adopted.then(|| server.analysis.revision()),
-            native_completion_key,
+            native_presentation_key,
             non_interactive,
             uri,
             generation,
@@ -578,7 +604,7 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
-                native_completion_key: None,
+                native_presentation_key: None,
                 native_revision: adopted.then(|| server.analysis.revision()),
                 non_interactive: true,
                 uri: Some(uri.clone()),
@@ -633,7 +659,7 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
-                native_completion_key: None,
+                native_presentation_key: None,
                 native_revision: None,
                 non_interactive: true,
                 uri: Some(uri.clone()),
@@ -681,7 +707,7 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
-                native_completion_key: None,
+                native_presentation_key: None,
                 native_revision: None,
                 non_interactive: true,
                 uri: None,
@@ -737,7 +763,7 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
-                native_completion_key: None,
+                native_presentation_key: None,
                 native_revision: None,
                 non_interactive: true,
                 uri: None,
@@ -775,6 +801,7 @@ impl RequestScheduler {
 
     pub(super) fn cancel_stale_native_requests(&mut self, revision: u64) {
         self.native_completion_cache.invalidate_revision(revision);
+        self.native_definition_cache.invalidate_revision(revision);
         for job in self.jobs.values() {
             if job.native_revision.is_some_and(|old| old != revision) {
                 job.cancelled.cancel();
@@ -1043,7 +1070,7 @@ impl RequestScheduler {
             return outbound;
         }
 
-        let mut native_completion_key = job.native_completion_key;
+        let mut native_presentation_key = job.native_presentation_key;
         for waiter in job.waiters {
             self.request_jobs.remove(&request_id_key(&waiter.id));
             if waiter.cancelled {
@@ -1067,11 +1094,25 @@ impl RequestScheduler {
             }
 
             if !job.cancelled.load(Ordering::Acquire) {
-                if let Some((key, completed)) = native_completion_key
+                if let Some(((kind, key), completed)) = native_presentation_key
                     .take()
                     .zip(result.response.get("result"))
                 {
-                    self.native_completion_cache.store(server, key, completed);
+                    match kind {
+                        NativePresentationKind::Completion => {
+                            self.native_completion_cache.store(server, key, completed)
+                        }
+                        NativePresentationKind::Definition
+                            if job
+                                .cancelled
+                                .native_definition_qualified
+                                .load(Ordering::Acquire) =>
+                        {
+                            self.native_definition_cache
+                                .store_definition(server, key, completed)
+                        }
+                        NativePresentationKind::Definition => {}
+                    }
                 }
             }
             let mut response = result.response.clone();
@@ -1087,8 +1128,12 @@ impl RequestScheduler {
         !self.jobs.is_empty() || !self.deferred.is_empty()
     }
 
-    pub(super) fn native_completion_cache_stats(&self) -> NativeCompletionCacheStats {
+    pub(super) fn native_completion_cache_stats(&self) -> NativeResponseCacheStats {
         self.native_completion_cache.stats()
+    }
+
+    pub(super) fn native_definition_cache_stats(&self) -> NativeResponseCacheStats {
+        self.native_definition_cache.stats()
     }
 
     pub(super) fn in_flight_count(&self) -> usize {

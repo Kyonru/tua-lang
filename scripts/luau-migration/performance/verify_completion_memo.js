@@ -47,12 +47,15 @@ async function main() {
   async function health() {
     const response = await client.request("tua/cacheStats", null);
     const memo = response.nativeCompletionCache;
-    assert(memo, "missing actual native completion memo counters");
-    assert(memo.entries <= 32 && memo.approximateBytes <= 1024 * 1024, JSON.stringify(memo));
+    const definition = response.nativeDefinitionCache;
+    assert(memo && definition, "missing actual native presentation memo counters");
+    for (const cache of [memo, definition]) {
+      assert(cache.entries <= 32 && cache.approximateBytes <= 1024 * 1024, JSON.stringify(cache));
+    }
     for (const key of ["parse", "hir", "scope", "typeEnvironment"]) {
       assert.equal(Number(response[key].hits) + Number(response[key].misses), 0);
     }
-    return { memo, native: response.nativeLuau };
+    return { memo, definition, native: response.nativeLuau };
   }
   async function query(text, index, expected, triggerKind = 1) {
     const start = performance.now();
@@ -142,6 +145,45 @@ async function main() {
     const alternateRepeat = await query(editedSource, 0, "string", 2);
     assert.deepEqual(alternateRepeat.result, alternate.result);
     report.operations.sourceEdit = { firstMs: sourceEdit.ms, afterSource, afterAlternate, final: await health() };
+    // The separate definition presentation cache retains only ordinary,
+    // actual checked authored locations, not a domain-specialized guess.
+    async function definition(cursor) {
+      const start = performance.now();
+      const result = await client.request("textDocument/definition", {
+        textDocument: { uri: mainUri },
+        position: positionAfter(editedSource, `local row${cursor} = player.h`),
+      });
+      assert.equal(result.uri, depUri);
+      return { result, ms: performance.now() - start };
+    }
+    const firstDefinition = await definition(0);
+    assert.equal(firstDefinition.result.range.start.line, 0);
+    const beforeDefinitions = await health();
+    const repeatedDefinitions = [];
+    for (let index = 0; index < 20; index++) {
+      const value = await definition(0);
+      assert.deepEqual(value.result, firstDefinition.result);
+      repeatedDefinitions.push(value.ms);
+    }
+    const afterDefinitions = await health();
+    assert(afterDefinitions.definition.hits >= beforeDefinitions.definition.hits + 19);
+    const variedDefinition = await definition(1);
+    assert.deepEqual(variedDefinition.result, firstDefinition.result);
+    const afterVariedDefinition = await health();
+    assert(afterVariedDefinition.definition.misses >= afterDefinitions.definition.misses + 1);
+    client.notify("textDocument/didChange", {
+      textDocument: { uri: depUri, version: 2 },
+      contentChanges: [{ text: "-- new declaration position\n\n" + after }],
+    });
+    const movedDefinition = await definition(0);
+    assert.equal(movedDefinition.result.range.start.line, 2);
+    const afterMove = await health();
+    assert(afterMove.definition.entries <= 1);
+    report.operations.definition = {
+      repeatedSamplesMs: repeatedDefinitions, repeatedStats: statsForValues(repeatedDefinitions),
+      variedMs: variedDefinition.ms, movedMs: movedDefinition.ms,
+      beforeDefinitions, afterDefinitions, afterVariedDefinition, afterMove,
+    };
     assert.equal(fs.readFileSync(mainPath, "utf8"), source);
     assert.equal(fs.readFileSync(depPath, "utf8"), before);
     report.status = "passed";
@@ -156,7 +198,7 @@ async function main() {
     client.notify("exit", null);
     await done;
   }
-  console.log("PASS actual exact completion memo, varied misses, LRU eviction, dependency and source overlays");
+  console.log("PASS actual exact completion/definition memo, varied misses, LRU eviction, dependency and source overlays");
 }
 
 main().catch((error) => {

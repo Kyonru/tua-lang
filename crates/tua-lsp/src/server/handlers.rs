@@ -1187,6 +1187,18 @@ impl LspServer {
                         }
                     }
                     if let Some(details) = query.details.as_ref() {
+                        // This final ordinary native branch is distinct
+                        // from Signal, shader, asset and builtin-schema
+                        // navigation above. Only complete actual authored
+                        // locations qualify exact definition presentation.
+                        if request == RequestKind::Definition
+                            && matches!(details,
+                                tua_core::analysis::luau_spike::LuauQueryDetails::Definition {
+                                    locations, omitted_targets
+                                } if !locations.is_empty() && omitted_targets.is_empty())
+                        {
+                            tokens.qualify_native_definition_memo();
+                        }
                         return self.adopted_details_response(id, details, document.source);
                     }
                     if complete {
@@ -4152,6 +4164,7 @@ impl LspServer {
             "dependentInvalidations": stats.dependent_invalidations
         });
         result["nativeCompletionCache"] = json!(self.scheduler_health.native_completion);
+        result["nativeDefinitionCache"] = json!(self.scheduler_health.native_definition);
         result
     }
 
@@ -4286,6 +4299,7 @@ impl LspServer {
             "latency": latency
         });
         result["nativeCompletionCache"] = json!(self.scheduler_health.native_completion);
+        result["nativeDefinitionCache"] = json!(self.scheduler_health.native_definition);
         result
     }
 
