@@ -1456,3 +1456,109 @@ print(_clash)
         .unwrap();
     assert!(!edits.is_empty() && edits.iter().all(|edit| edit["newText"] == "_"));
 }
+
+#[test]
+fn adopted_luau_lazy_reference_lenses_use_actual_function_value_origins() {
+    let project = TempProject::new("adopted-native-reference-lenses");
+    let dependency = r#"--!strict
+export type Actor = { hp: number }
+local function attack(amount: number): number
+    return amount
+end
+local fake: typeof(attack) = function(amount)
+    return amount + 1
+end
+local alias = attack
+local function unrelated(): number
+    return 0
+end
+local Actor = { move = attack }
+local copied: typeof(Actor) = { move = fake }
+return { attack = attack, fake = fake, alias = alias, Actor = Actor, copied = copied }
+"#;
+    let source = r#"--!strict
+local dep = require("./dep")
+local actor: dep.Actor = { hp = 1 }
+local marker = "🧪"
+return dep.attack(1) + dep.fake(2) + dep.alias(3) + dep.Actor.move(4) + dep.copied.move(actor.hp)
+"#
+    .replace('\n', "\r\n");
+    project.write("tua.toml", CONFIG);
+    project.write("src/dep.tua", dependency);
+    project.write("src/main.luau", &source);
+    let dep_uri = project.uri_for("src/dep.tua");
+    let uri = project.uri_for("src/main.luau");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&dep_uri, dependency));
+    server.send_without_drain(code_lens_request(2, &dep_uri));
+    assert_eq!(
+        code_lens_names(code_lens_result(server.output(), 2)),
+        vec!["Actor", "attack", "fake"]
+    );
+    let attack = code_lens_with_name(server.output(), 2, "attack");
+    let fake = code_lens_with_name(server.output(), 2, "fake");
+    let alias = code_lens_with_name(server.output(), 2, "Actor");
+    assert!(attack.get("command").is_none());
+    assert_eq!(range_text(dependency, &attack["range"]), "attack");
+    server.send_without_drain(code_lens_resolve_request(3, attack.clone()));
+    server.send_without_drain(references_request(
+        4,
+        &dep_uri,
+        dependency,
+        "attack(amount",
+        0,
+        false,
+    ));
+    server.send_without_drain(code_lens_resolve_request(5, fake));
+    server.send_without_drain(code_lens_resolve_request(6, alias));
+    for (id, expected) in [
+        (3, vec!["attack", "alias", "move"]),
+        (5, vec!["fake", "move"]),
+    ] {
+        let reply = response_with_id(server.output(), id);
+        let locations = reply["result"]["command"]["arguments"][1]
+            .as_array()
+            .unwrap_or_else(|| panic!("{reply}"));
+        let actual = locations
+            .iter()
+            .filter(|location| location["uri"] == uri)
+            .map(|location| range_text(&source, &location["range"]))
+            .collect::<Vec<_>>();
+        assert_eq!(actual, expected);
+        assert_eq!(
+            reply["result"]["command"]["command"],
+            "tua.hover.references"
+        );
+    }
+    assert_eq!(
+        response_with_id(server.output(), 3)["result"]["command"]["arguments"][1],
+        response_with_id(server.output(), 4)["result"]
+    );
+    assert_eq!(
+        response_with_id(server.output(), 6)["result"]["command"]["title"],
+        "1 reference"
+    );
+    let changed = dependency.replace("{ move = fake }", "{ move = attack }");
+    server.send_without_drain(did_change(&dep_uri, &changed, 2));
+    server.send_without_drain(code_lens_resolve_request(7, attack));
+    assert_eq!(
+        response_with_id(server.output(), 7)["error"]["code"],
+        -32801
+    );
+    server.send_without_drain(code_lens_request(8, &dep_uri));
+    let attack = code_lens_with_name(server.output(), 8, "attack");
+    server.send_without_drain(code_lens_resolve_request(9, attack));
+    let reply = response_with_id(server.output(), 9);
+    let locations = reply["result"]["command"]["arguments"][1]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert_eq!(
+        locations
+            .iter()
+            .filter(|location| location["uri"] == uri)
+            .map(|location| range_text(&source, &location["range"]))
+            .collect::<Vec<_>>(),
+        vec!["attack", "alias", "move", "move"]
+    );
+}

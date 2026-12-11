@@ -79,7 +79,341 @@ inline TypeId expressionType(const Module& module, const AstExpr* expression)
     return nullptr;
 }
 
-inline std::set<FunctionIdentity> selectedFunctions(const Module& module, const SourceModule& source, Position position)
+// FunctionDefinition is type metadata, not necessarily a runtime value
+// identity: `local other: typeof(original) = function() ... end` retains
+// original's *type* definition. Qualify static value origins from the actual
+// immutable lexical binding or checked property declaration AST.
+using FunctionOriginLocation = std::pair<Position, Position>;
+using FunctionPropertyOrigin = std::tuple<ModuleName, Position, Position>;
+
+inline FunctionOriginLocation originLocation(const Location& location)
+{
+    return {location.begin, location.end};
+}
+inline FunctionPropertyOrigin propertyOriginKey(const PropertyOrigin& origin)
+{
+    return {origin.module, origin.declaration.begin, origin.declaration.end};
+}
+
+struct FunctionValueIndex : AstVisitor
+{
+    const Module& module;
+    const SourceModule& source;
+    const std::shared_ptr<FrontendCancellationToken>& cancellation;
+    size_t& visits;
+    std::map<const AstLocal*, AstExpr*> locals;
+    std::set<const AstLocal*> mutatedLocals;
+    std::map<std::string, AstExpr*> globals;
+    std::map<std::string, size_t> globalWrites;
+    std::map<FunctionOriginLocation, AstExpr*> members;
+    std::set<FunctionPropertyOrigin> mutatedProperties;
+
+    FunctionValueIndex(const Module& module, const SourceModule& source,
+        const std::shared_ptr<FrontendCancellationToken>& cancellation, size_t& visits)
+        : module(module), source(source), cancellation(cancellation), visits(visits)
+    {
+    }
+    bool step()
+    {
+        if (++visits > 1000000)
+            throw std::runtime_error("Static function origin AST visit bound exceeded");
+        return !cancellation->requested();
+    }
+    bool visit(AstNode*) override { return step(); }
+    bool visit(AstType*) override { return false; }
+    bool visit(AstTypePack*) override { return false; }
+
+    bool visit(AstStatLocal* node) override
+    {
+        for (size_t i = 0; i < std::min(node->vars.size, node->values.size); ++i)
+            locals.emplace(node->vars.data[i], node->values.data[i]);
+        return step();
+    }
+    bool visit(AstStatLocalFunction* node) override
+    {
+        locals.emplace(node->name, node->func);
+        return step();
+    }
+    bool visit(AstExprTable* node) override
+    {
+        for (const auto& item : node->items)
+            if (auto key = item.key ? item.key->as<AstExprConstantString>() : nullptr)
+                members.emplace(originLocation(key->location), item.value);
+        return step();
+    }
+
+    void propertyWrite(AstExpr* receiver, const Name& name, const Location& selection,
+        const Location& whole, AstExpr* value)
+    {
+        if (value)
+        {
+            members.emplace(originLocation(selection), value);
+            members.emplace(originLocation(whole), value);
+        }
+        if (auto type = module.astTypes.find(receiver))
+        {
+            const auto origins = propertyOrigins(*type, name);
+            for (const auto& origin : origins.locations)
+                if (origin.module != source.name || (origin.declaration != selection && origin.declaration != whole))
+                    mutatedProperties.insert(propertyOriginKey(origin));
+        }
+    }
+
+    void write(AstExpr* target, AstExpr* value)
+    {
+        if (auto local = target->as<AstExprLocal>())
+            mutatedLocals.insert(local->local);
+        else if (auto global = target->as<AstExprGlobal>(); global && global->name.value)
+        {
+            ++globalWrites[global->name.value];
+            if (value)
+                globals.emplace(global->name.value, value);
+        }
+        else if (auto member = target->as<AstExprIndexName>(); member && member->index.value)
+            propertyWrite(member->expr, member->index.value, member->indexLocation, member->location, value);
+        else if (auto member = target->as<AstExprIndexExpr>())
+        {
+            if (auto literal = member->index->as<AstExprConstantString>())
+                propertyWrite(member->expr, Name(literal->value.data, literal->value.size),
+                    literal->location, member->location, value);
+            else if (auto type = module.astTypes.find(member->expr))
+            {
+                // A computed write may update any member of this actual
+                // checked table. Do not certify a static function origin.
+                if (const auto table = get<TableType>(follow(*type)))
+                    for (const auto& [name, _] : table->props)
+                        for (const auto& origin : propertyOrigins(*type, name).locations)
+                            mutatedProperties.insert(propertyOriginKey(origin));
+            }
+        }
+    }
+
+    bool visit(AstStatAssign* node) override
+    {
+        for (size_t i = 0; i < node->vars.size; ++i)
+            write(node->vars.data[i], i < node->values.size ? node->values.data[i] : nullptr);
+        return step();
+    }
+    bool visit(AstStatCompoundAssign* node) override
+    {
+        write(node->var, nullptr);
+        return step();
+    }
+    bool visit(AstStatFunction* node) override
+    {
+        write(node->name, node->func);
+        return step();
+    }
+};
+
+struct FunctionValueProvenance
+{
+    Frontend& frontend;
+    const Json& request;
+    const std::shared_ptr<FrontendCancellationToken>& cancellation;
+    std::map<ModuleName, std::unique_ptr<FunctionValueIndex>> indices;
+    std::map<std::pair<ModuleName, const AstExpr*>, std::optional<FunctionIdentity>> expressionOrigins;
+    size_t visits = 0;
+
+    bool authored(const ModuleName& name) const
+    {
+        return request.at("sources").contains(name) &&
+            (!request.contains("sourceRoles") || request.at("sourceRoles").value(name, "authored") == "authored");
+    }
+
+    FunctionValueIndex* index(const ModuleName& name)
+    {
+        if (cancellation->requested() || !authored(name))
+            return nullptr;
+        if (auto found = indices.find(name); found != indices.end())
+            return found->second.get();
+        auto module = frontend.moduleResolver.getModule(name);
+        auto source = frontend.getSourceModule(name);
+        if (!module || !source || !source->root)
+            return nullptr;
+        auto result = std::make_unique<FunctionValueIndex>(*module, *source, cancellation, visits);
+        source->root->visit(result.get());
+        return indices.emplace(name, std::move(result)).first->second.get();
+    }
+
+    std::optional<FunctionIdentity> local(const ModuleName& module, const AstLocal* local, size_t depth = 0)
+    {
+        const auto facts = index(module);
+        if (!facts || !local || facts->mutatedLocals.count(local) || depth > 64)
+            return std::nullopt;
+        auto origin = facts->locals.find(local);
+        // A parameter is not a statically known function value, even when
+        // its annotation/context happens to name a concrete function type.
+        return origin == facts->locals.end() ? std::nullopt : expression(module, origin->second, depth + 1);
+    }
+
+    using ValueOrigin = std::pair<ModuleName, const AstExpr*>;
+
+    std::optional<ValueOrigin> propertyValueOrigin(const ModuleName& module, TypeId receiver,
+        const Name& name, size_t depth)
+    {
+        const auto facts = index(module);
+        if (!facts || depth > 64)
+            return std::nullopt;
+        const auto origins = propertyOrigins(receiver, name);
+        if (origins.unresolved || origins.locations.size() != 1)
+            return std::nullopt;
+        const auto& origin = origins.locations.front();
+        const auto owner = index(origin.module);
+        const auto key = propertyOriginKey(origin);
+        if (!owner || owner->mutatedProperties.count(key) || facts->mutatedProperties.count(key))
+            return std::nullopt;
+        const auto value = owner->members.find(originLocation(origin.declaration));
+        // A property declared only in type syntax supplies a function
+        // shape, not evidence of the actual authored member value.
+        return value == owner->members.end() ? std::nullopt :
+            std::optional<ValueOrigin>(ValueOrigin{origin.module, value->second});
+    }
+
+    // A known immutable literal receiver may have its own actual field
+    // value even when its type copied another record's property metadata.
+    // Follow only exact lexical/property declaration origins; never execute
+    // a call or infer a dynamic table shape.
+    std::pair<bool, std::optional<ValueOrigin>> literalMember(const ModuleName& module,
+        const AstExpr* receiver, const Name& name, size_t depth)
+    {
+        if (!receiver || depth > 64)
+            return {true, std::nullopt};
+        const auto facts = index(module);
+        if (!facts)
+            return {true, std::nullopt};
+        if (auto local = receiver->as<AstExprLocal>())
+        {
+            if (facts->mutatedLocals.count(local->local))
+                return {true, std::nullopt};
+            auto origin = facts->locals.find(local->local);
+            if (origin != facts->locals.end())
+                return literalMember(module, origin->second, name, depth + 1);
+        }
+        if (auto group = receiver->as<AstExprGroup>())
+            return literalMember(module, group->expr, name, depth + 1);
+        if (auto cast = receiver->as<AstExprTypeAssertion>())
+            return literalMember(module, cast->expr, name, depth + 1);
+        // The receiver itself can be an imported/nested property whose
+        // declaration points to the actual table value, not its annotation.
+        if (auto member = receiver->as<AstExprIndexName>(); member && member->index.value)
+            if (auto origin = memberOrigin(module, member->expr, member->index.value, depth + 1))
+                return literalMember(origin->first, origin->second, name, depth + 1);
+        if (auto member = receiver->as<AstExprIndexExpr>())
+            if (auto key = member->index->as<AstExprConstantString>())
+                if (auto origin = memberOrigin(module, member->expr, Name(key->value.data, key->value.size), depth + 1))
+                    return literalMember(origin->first, origin->second, name, depth + 1);
+        if (auto table = receiver->as<AstExprTable>())
+        {
+            const AstExpr* value = nullptr;
+            bool computed = false;
+            for (const auto& item : table->items)
+                if (item.key)
+                {
+                    if (auto key = item.key->as<AstExprConstantString>())
+                    {
+                        if (name == std::string(key->value.data, key->value.size))
+                        {
+                            if (value)
+                                return {true, std::nullopt};
+                            value = item.value;
+                        }
+                    }
+                    else
+                        computed = true;
+                }
+            if (computed)
+                return {true, std::nullopt};
+            if (value)
+                return {true, ValueOrigin{module, value}};
+            // Named methods may be defined later by an actual source
+            // property assignment; use that checked declaration origin.
+        }
+        return {false, std::nullopt};
+    }
+
+    std::optional<ValueOrigin> memberOrigin(const ModuleName& module, const AstExpr* receiver,
+        const Name& name, size_t depth = 0)
+    {
+        const auto facts = index(module);
+        if (!facts || depth > 64)
+            return std::nullopt;
+        auto receiverType = facts->module.astTypes.find(receiver);
+        if (!receiverType)
+            return std::nullopt;
+        const auto origins = propertyOrigins(*receiverType, name);
+        for (const auto& origin : origins.locations)
+        {
+            const auto owner = index(origin.module);
+            const auto key = propertyOriginKey(origin);
+            if (facts->mutatedProperties.count(key) || (owner && owner->mutatedProperties.count(key)))
+                return std::nullopt;
+        }
+        if (auto literal = literalMember(module, receiver, name, depth + 1); literal.first)
+            return literal.second;
+        return propertyValueOrigin(module, *receiverType, name, depth + 1);
+    }
+
+    std::optional<FunctionIdentity> property(const ModuleName& module, const AstExpr* receiver,
+        const Name& name, size_t depth)
+    {
+        if (auto origin = memberOrigin(module, receiver, name, depth + 1))
+            return expression(origin->first, origin->second, depth + 1);
+        return std::nullopt;
+    }
+
+    std::optional<FunctionIdentity> expression(const ModuleName& name, const AstExpr* expr, size_t depth = 0)
+    {
+        if (!expr || depth > 64 || cancellation->requested())
+            return std::nullopt;
+        const auto key = std::make_pair(name, expr);
+        if (auto found = expressionOrigins.find(key); found != expressionOrigins.end())
+            return found->second;
+        if (expressionOrigins.size() >= 131072)
+            throw std::runtime_error("Static function origin cache exceeds bound");
+        // In-progress sentinel makes a cyclic alias unqualified rather than
+        // recursively borrowing another expression's type identity.
+        auto inserted = expressionOrigins.emplace(key, std::nullopt).first;
+        inserted->second = computeExpression(name, expr, depth);
+        return inserted->second;
+    }
+
+    std::optional<FunctionIdentity> computeExpression(const ModuleName& name, const AstExpr* expr, size_t depth)
+    {
+        if (!expr || depth > 64)
+            return std::nullopt;
+        const auto facts = index(name);
+        if (!facts)
+            return std::nullopt;
+        if (expr->is<AstExprFunction>())
+        {
+            const auto identity = functionIdentity(expressionType(facts->module, expr));
+            return identity && identity->module == name && identity->definition == expr->location ? identity : std::nullopt;
+        }
+        if (auto value = expr->as<AstExprLocal>())
+            return local(name, value->local, depth + 1);
+        if (auto group = expr->as<AstExprGroup>())
+            return expression(name, group->expr, depth + 1);
+        if (auto cast = expr->as<AstExprTypeAssertion>())
+            return expression(name, cast->expr, depth + 1);
+        if (auto value = expr->as<AstExprGlobal>(); value && value->name.value)
+        {
+            const auto writes = facts->globalWrites.find(value->name.value);
+            const auto origin = facts->globals.find(value->name.value);
+            return writes != facts->globalWrites.end() && writes->second == 1 && origin != facts->globals.end() ?
+                expression(name, origin->second, depth + 1) : std::nullopt;
+        }
+        if (auto member = expr->as<AstExprIndexName>(); member && member->index.value)
+            return property(name, member->expr, member->index.value, depth + 1);
+        if (auto member = expr->as<AstExprIndexExpr>())
+            if (auto literal = member->index->as<AstExprConstantString>())
+                return property(name, member->expr, Name(literal->value.data, literal->value.size), depth + 1);
+        return std::nullopt;
+    }
+};
+
+inline std::set<FunctionIdentity> selectedFunctions(const Module& module, const SourceModule& source, Position position,
+    FunctionValueProvenance& provenance)
 {
     // Resolve declaration selections directly from actual AST owners. In
     // particular, an initializer function may have a zero-width upstream
@@ -109,19 +443,20 @@ inline std::set<FunctionIdentity> selectedFunctions(const Module& module, const 
             return functionIdentities(expressionType(module, function));
     }
     auto selected = findExprOrLocalAtPosition(source, position);
+    std::optional<FunctionIdentity> identity;
     if (auto local = selected.getLocal())
-        if (auto scope = findScopeAtPosition(module, position))
-            return functionIdentities(scope->lookup(local).value_or(nullptr));
-    if (auto expression = selected.getExpr())
-        return functionIdentities(expressionType(module, expression));
-    return {};
+        identity = provenance.local(source.name, local);
+    else if (auto expression = selected.getExpr())
+        identity = provenance.expression(source.name, expression);
+    return identity ? std::set<FunctionIdentity>{*identity} : std::set<FunctionIdentity>{};
 }
 
-inline std::set<ModuleName> callHierarchyCheckTargets(const Module& module, const SourceModule& source,
-    Position position, const Json& request)
+inline std::set<ModuleName> callHierarchyCheckTargets(Frontend& frontend, const Module& module, const SourceModule& source,
+    Position position, const Json& request, const std::shared_ptr<FrontendCancellationToken>& cancellation)
 {
+    FunctionValueProvenance provenance{frontend, request, cancellation};
     std::set<ModuleName> targets;
-    for (const auto& function : selectedFunctions(module, source, position))
+    for (const auto& function : selectedFunctions(module, source, position, provenance))
         if (request.at("sources").contains(function.module) &&
             (!request.contains("sourceRoles") || request.at("sourceRoles").value(function.module, "authored") == "authored"))
         {
@@ -159,19 +494,21 @@ struct HierarchyVisitor : AstVisitor
     const SourceModule& source;
     const DocumentSourceView& structural;
     const IndexedEditorSource& indexed;
+    FunctionValueProvenance& provenance;
     const std::shared_ptr<FrontendCancellationToken>& cancellation;
     size_t& totalVisits;
     size_t& totalSites;
+    bool collectCalls;
     std::map<const AstExprFunction*, HierarchyName> pendingNames;
     std::map<FunctionIdentity, Json> items;
     std::vector<std::optional<FunctionIdentity>> callers;
     std::vector<StaticCall> calls;
 
     HierarchyVisitor(const Module& module, const SourceModule& source, const DocumentSourceView& structural,
-        const IndexedEditorSource& indexed, const std::shared_ptr<FrontendCancellationToken>& cancellation,
-        size_t& totalVisits, size_t& totalSites)
-        : module(module), source(source), structural(structural), indexed(indexed), cancellation(cancellation),
-          totalVisits(totalVisits), totalSites(totalSites)
+        const IndexedEditorSource& indexed, FunctionValueProvenance& provenance,
+        const std::shared_ptr<FrontendCancellationToken>& cancellation, size_t& totalVisits, size_t& totalSites, bool collectCalls)
+        : module(module), source(source), structural(structural), indexed(indexed), provenance(provenance), cancellation(cancellation),
+          totalVisits(totalVisits), totalSites(totalSites), collectCalls(collectCalls)
     {
     }
 
@@ -326,25 +663,16 @@ struct HierarchyVisitor : AstVisitor
     {
         if (!step())
             return false;
-        if (callers.empty() || !callers.back())
+        if (!collectCalls || callers.empty() || !callers.back())
             return true;
-        // Use the actual overload selected by upstream when available.
-        // Otherwise only one qualified unspecialized definition is an edge.
-        std::set<FunctionIdentity> targets;
-        if (auto selected = module.astOverloadResolvedTypes.find(call))
-            targets = functionIdentities(*selected);
-        if (targets.empty())
-        {
-            if (auto original = module.astOriginalCallTypes.find(call->func))
-                targets = functionIdentities(*original);
-            else
-                targets = functionIdentities(expressionType(module, call->func));
-        }
-        if (targets.size() == 1)
+        // Actual checked function body identity must be qualified by the
+        // value's authored binding/property declaration, not a copied type
+        // annotation's FunctionDefinition metadata.
+        if (auto target = provenance.expression(source.name, call->func))
             if (auto actual = callLocation(call->func))
             {
                 site();
-                calls.push_back({*targets.begin(), *callers.back(), *actual});
+                calls.push_back({*target, *callers.back(), *actual});
             }
         return true;
     }
@@ -364,6 +692,15 @@ struct HierarchyCollector
     const std::shared_ptr<FrontendCancellationToken>& cancellation;
     std::map<ModuleName, HierarchyFacts> modules;
     size_t visits = 0, sites = 0;
+    FunctionValueProvenance provenance;
+    bool collectCalls;
+
+    HierarchyCollector(Frontend& frontend, const Json& request, const tua_domain_spike::ProjectionMapping& projection,
+        const std::shared_ptr<FrontendCancellationToken>& cancellation, bool collectCalls = true)
+        : frontend(frontend), request(request), projection(projection), cancellation(cancellation),
+          provenance{frontend, request, cancellation}, collectCalls(collectCalls)
+    {
+    }
 
     bool isAuthored(const ModuleName& name) const
     {
@@ -385,7 +722,7 @@ struct HierarchyCollector
         auto mapped = projection.modules.find(name);
         const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
         DocumentSourceView view{text, mapping};
-        HierarchyVisitor visitor{*module, *source, view, *view.index, cancellation, visits, sites};
+        HierarchyVisitor visitor{*module, *source, view, *view.index, provenance, cancellation, visits, sites, collectCalls};
         source->root->visit(&visitor);
         return &modules.emplace(name, HierarchyFacts{std::move(visitor.items), std::move(visitor.calls)}).first->second;
     }
@@ -405,8 +742,8 @@ inline Json callHierarchyDetails(Frontend& frontend, const Module& module, const
     const tua_domain_spike::ProjectionMapping& projection, const std::shared_ptr<FrontendCancellationToken>& cancellation,
     const Json& request)
 {
-    const auto functions = selectedFunctions(module, source, position);
-    HierarchyCollector collector{frontend, request, projection, cancellation};
+    HierarchyCollector collector{frontend, request, projection, cancellation, operation != "call-hierarchy-prepare"};
+    const auto functions = selectedFunctions(module, source, position, collector.provenance);
     if (operation == "call-hierarchy-prepare")
     {
         Json items = Json::array();

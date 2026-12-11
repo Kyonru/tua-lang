@@ -179,6 +179,7 @@ pub(super) fn retain_adopted_capabilities(result: &mut Value) {
                     | "callHierarchyProvider"
                     | "documentLinkProvider"
                     | "codeActionProvider"
+                    | "codeLensProvider"
                     | "foldingRangeProvider"
                     | "selectionRangeProvider"
                     | "inlayHintProvider"

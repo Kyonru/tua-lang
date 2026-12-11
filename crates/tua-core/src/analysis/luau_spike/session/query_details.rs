@@ -12,6 +12,13 @@ mod call_hierarchy_details;
 mod code_action_details;
 use code_action_details::validate_code_actions;
 pub use code_action_details::*;
+#[path = "code_lens_details.rs"]
+mod code_lens_details;
+use code_lens_details::validate_code_lenses;
+pub use code_lens_details::*;
+#[path = "reference_category_details.rs"]
+mod reference_category_details;
+pub use reference_category_details::*;
 #[path = "semantic_details.rs"]
 mod semantic_details;
 use super::{
@@ -51,6 +58,7 @@ pub enum LuauEditorOperation {
     CallHierarchyIncoming,
     CallHierarchyOutgoing,
     CodeActions,
+    CodeLenses,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -149,6 +157,8 @@ pub enum LuauQueryDetails {
         locations: Vec<LuauEditorLocation>,
         #[serde(rename = "omittedTargets", default)]
         omitted_targets: Vec<LuauOmittedEditorLocation>,
+        #[serde(default)]
+        category: Option<LuauReferenceCategory>,
     },
     PrepareRename {
         target: Option<LuauEditorLocation>,
@@ -193,6 +203,9 @@ pub enum LuauQueryDetails {
         calls: Vec<LuauCallHierarchyEdge>,
         omission: Option<String>,
     },
+    CodeLenses {
+        lenses: Vec<LuauCodeLensFact>,
+    },
     CodeActions {
         actions: Vec<LuauCodeAction>,
         omission: Option<String>,
@@ -225,6 +238,7 @@ impl LuauQueryDetails {
             Self::CallHierarchyIncoming { .. } => LuauEditorOperation::CallHierarchyIncoming,
             Self::CallHierarchyOutgoing { .. } => LuauEditorOperation::CallHierarchyOutgoing,
             Self::CodeActions { .. } => LuauEditorOperation::CodeActions,
+            Self::CodeLenses { .. } => LuauEditorOperation::CodeLenses,
         }
     }
 }
@@ -517,6 +531,7 @@ pub(super) fn validate_and_remap(
                 | LuauQueryDetails::References {
                     locations,
                     omitted_targets,
+                    ..
                 },
             ) => remap_locations(locations, omitted_targets, input, stamp)?,
             Some(LuauQueryDetails::Signature {
@@ -598,6 +613,7 @@ pub(super) fn validate_and_remap(
                 input,
                 stamp,
             )?,
+            Some(LuauQueryDetails::CodeLenses { lenses }) => validate_code_lenses(lenses, source)?,
             Some(LuauQueryDetails::CodeActions { actions, omission }) => {
                 validate_code_actions(actions, omission.as_deref(), source)?
             }

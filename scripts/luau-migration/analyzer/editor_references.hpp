@@ -48,6 +48,34 @@ inline std::optional<LexicalTarget> lexicalTarget(const SourceModule& source, Po
     return std::nullopt;
 }
 
+// Classify the actual lexical declaration, never its inferred type's
+// spelling: a callback parameter remains a parameter even if callable.
+inline std::optional<std::string> lexicalReferenceCategory(const SourceModule& source, Position position, const Json& facts)
+{
+    const auto target = lexicalTarget(source, position, facts);
+    if (!target)
+        return std::nullopt;
+    auto ancestry = findAstAncestryOfPosition(source, target->binding.begin, true);
+    for (auto it = ancestry.rbegin(); it != ancestry.rend(); ++it)
+    {
+        if (auto declaration = (*it)->as<AstStatLocalFunction>(); declaration &&
+            declaration->name->location == target->binding)
+            return "function";
+        if (auto declaration = (*it)->as<AstStatLocal>())
+            for (size_t index = 0; index < declaration->vars.size; ++index)
+                if (declaration->vars.data[index]->location == target->binding)
+                    return index < declaration->values.size && declaration->values.data[index]->is<AstExprFunction>() ?
+                        "function" : "local";
+        if (auto function = (*it)->as<AstExprFunction>())
+            for (auto argument : function->args)
+                if (argument->location == target->binding)
+                    return "parameter";
+    }
+    // lexicalTarget already proved this is an upstream AstLocal/import
+    // binding, including loop variables and ordinary block locals.
+    return "local";
+}
+
 inline bool generatedSpan(const tua_domain_spike::ProjectionMapping& projection, const ModuleName& entry, const Location& location)
 {
     if (!projection.applied)

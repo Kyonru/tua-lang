@@ -36,6 +36,7 @@
 #include "editor_semantic.hpp"
 #include "editor_highlights.hpp"
 #include "editor_call_hierarchy.hpp"
+#include "editor_function_references.hpp"
 #include "editor_code_actions.hpp"
 #include "love_conf_projection.hpp"
 #include "test_discovery.hpp"
@@ -1608,7 +1609,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 const Position position(query.at("line"), query.at("column"));
                 if (operation == "call-hierarchy-incoming")
                 {
-                    auto callers = tua_editor::callHierarchyCheckTargets(*entryModule, *entrySource, position, request);
+                    auto callers = tua_editor::callHierarchyCheckTargets(frontend, *entryModule, *entrySource, position, request, cancellation);
                     referenceTargets.insert(callers.begin(), callers.end());
                 }
                 else
@@ -1617,6 +1618,11 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                     auto properties = tua_editor::propertyReferenceCheckTargets(*entryModule, *entrySource, entry, position, request);
                     referenceTargets.insert(aliases.begin(), aliases.end());
                     referenceTargets.insert(properties.begin(), properties.end());
+                    if (operation == "references")
+                    {
+                        auto functions = tua_editor::functionReferenceCheckTargets(frontend, *entryModule, *entrySource, position, request, cancellation);
+                        referenceTargets.insert(functions.begin(), functions.end());
+                    }
                 }
                 if (referenceTargets.size() > tua_editor::maxReferenceModules)
                     throw std::runtime_error("Aggregate editor reverse-reference scope exceeds bound");
@@ -1880,17 +1886,37 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             if (operation == "references" || operation == "prepare-rename" || operation == "rename")
             {
                 std::optional<Json> details;
-                if (!tua_editor::lexicalTarget(*source, position, response))
+                std::optional<std::string> category;
+                if (operation == "references")
+                {
+                    details = tua_editor::exportedFunctionReferences(frontend, *module, *source, entry, position,
+                        projection, cancellation, request, query);
+                    if (details)
+                        category = "function";
+                }
+                if (!details && !tua_editor::lexicalTarget(*source, position, response))
                 {
                     details = tua_editor::typeReferenceDetails(frontend, *module, *source, entry, position,
                         operation, projection, cancellation, request, query);
+                    if (details)
+                        category = "type-alias";
                     if (!details)
+                    {
                         details = tua_editor::propertyReferenceDetails(*module, *source, entry, position,
                             operation, projection, cancellation, request, query, frontend);
+                        if (details)
+                            category = "table-field";
+                    }
                 }
-                result["details"] = details ? std::move(*details) :
-                    tua_editor::lexicalReferenceDetails(*source, entry, position,
+                if (!details)
+                {
+                    details = tua_editor::lexicalReferenceDetails(*source, entry, position,
                         operation, projection, cancellation, request, response, query);
+                    category = tua_editor::lexicalReferenceCategory(*source, position, response);
+                }
+                if (operation == "references" && category)
+                    (*details)["category"] = *category;
+                result["details"] = std::move(*details);
             }
             else if (operation == "document-symbols" || operation == "folding-ranges" ||
                 operation == "selection-range" || operation == "inlay-hints")
@@ -1906,6 +1932,9 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 operation == "call-hierarchy-outgoing")
                 result["details"] = tua_editor::callHierarchyDetails(frontend, *module, *source, entry,
                     position, operation, projection, cancellation, request);
+            else if (operation == "code-lenses")
+                result["details"] = tua_editor::codeLensDetails(frontend, *module, *source, entry,
+                    projection, cancellation, request);
             else if (operation == "code-actions")
                 result["details"] = tua_editor::codeActionDetails(*module, *source, entry, projection,
                     cancellation, request, response, session.config.getConfig(entry, {}).typeErrors);

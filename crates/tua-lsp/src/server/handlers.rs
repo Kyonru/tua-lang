@@ -356,6 +356,16 @@ impl LspServer {
             .get("params")
             .and_then(|params| request_document_uri(params, method));
         let adopted_uri = request_uri.filter(|uri| self.analysis.is_luau_path(&path_from_uri(uri)));
+        if request == RequestKind::CodeLensResolve
+            && message.pointer("/params/data/nativeLens").is_some()
+            && adopted_uri.is_none()
+        {
+            return error_response(
+                id,
+                -32801,
+                "Native code lens workspace is no longer present".into(),
+            );
+        }
         if let Some(uri) = adopted_uri {
             // Tua's own configuration syntax is not the adopted language.
             // The config editor is a separate TOML feature, not a legacy type engine.
@@ -634,6 +644,7 @@ impl LspServer {
                     self.adopted_hierarchy_followup(message, request, tokens)
                 }
                 RequestKind::DocumentLink => self.adopted_document_links(message, tokens),
+                RequestKind::CodeLensResolve => self.adopted_code_lens_resolve(message, tokens),
                 RequestKind::CodeAction => self.adopted_code_actions_response(message, tokens),
                 RequestKind::Formatting => {
                     response(id, self.formatting_response(message).unwrap_or(Value::Null))
@@ -654,9 +665,8 @@ impl LspServer {
                 | RequestKind::InlayHint
                 | RequestKind::SemanticTokensFull
                 | RequestKind::SemanticTokensDelta
-                | RequestKind::SemanticTokensRange => {
-                    self.adopted_document_response(message, request, tokens)
-                }
+                | RequestKind::SemanticTokensRange
+                | RequestKind::CodeLens => self.adopted_document_response(message, request, tokens),
                 RequestKind::Hover
                 | RequestKind::Completion
                 | RequestKind::Definition
@@ -948,6 +958,7 @@ impl LspServer {
             RequestKind::FoldingRange => LuauEditorOperation::FoldingRanges,
             RequestKind::SelectionRange => LuauEditorOperation::SelectionRange,
             RequestKind::InlayHint => LuauEditorOperation::InlayHints,
+            RequestKind::CodeLens => LuauEditorOperation::CodeLenses,
             RequestKind::SemanticTokensFull
             | RequestKind::SemanticTokensDelta
             | RequestKind::SemanticTokensRange => LuauEditorOperation::SemanticTokens,
@@ -1110,10 +1121,179 @@ impl LspServer {
                         },
                     )
                 }
+                Some(LuauQueryDetails::CodeLenses { lenses }) => {
+                    use tua_core::analysis::luau_spike::LuauCodeLensKind;
+                    let mut result = Vec::with_capacity(lenses.len());
+                    for lens in lenses {
+                        let Some(span) = lens.span.to_source_span(document.source) else {
+                            return error_response(
+                                id,
+                                -32603,
+                                "Invalid native code lens span".into(),
+                            );
+                        };
+                        result.push(json!({
+                            "range": lsp_range_for_source(document.source, span),
+                            "data": {
+                                "kind": "references",
+                                "symbolKind": match lens.kind {
+                                    LuauCodeLensKind::ExportedFunction => "exportedFunction",
+                                    LuauCodeLensKind::TypeAlias => "typeAlias",
+                                },
+                                "uri": document.uri,
+                                "position": lsp_position_for_source(document.source, span.start),
+                                "name": lens.name,
+                                "tuaNativeRevision": self.analysis.revision(),
+                                "nativeLens": lens
+                            }
+                        }));
+                    }
+                    response(id, json!(result))
+                }
                 Some(details) => self.adopted_details_response(id, details, document.source),
                 None => error_response(id, -32603, "Missing native document result".into()),
             }
         }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_code_lens_resolve(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{
+            LuauCodeLensFact, LuauCodeLensKind, LuauEditorOperation, LuauEditorOptions, LuauQuery,
+            LuauQueryDetails, LuauReferenceCategory, LuauStatus,
+        };
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(mut lens) = message.get("params").cloned() else {
+            return error_response(id, -32602, "Expected a native code lens".into());
+        };
+        if lens
+            .pointer("/data/tuaNativeRevision")
+            .and_then(Value::as_u64)
+            != Some(self.analysis.revision())
+        {
+            return error_response(
+                id,
+                -32801,
+                "Native code lens is stale; request a new lens".into(),
+            );
+        }
+        let Some(uri) = lens
+            .pointer("/data/uri")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+        else {
+            return error_response(id, -32602, "Missing native code lens document".into());
+        };
+        let path = path_from_uri(&uri);
+        let Some(fact) = lens
+            .pointer("/data/nativeLens")
+            .cloned()
+            .and_then(|fact| serde_json::from_value::<LuauCodeLensFact>(fact).ok())
+        else {
+            return error_response(id, -32602, "Missing native code lens declaration".into());
+        };
+        let Some(source) = self.analysis.luau_source_text(&path) else {
+            return error_response(
+                id,
+                -32801,
+                "Native code lens source is no longer present".into(),
+            );
+        };
+        let Some(span) = fact.span.to_source_span(source) else {
+            return error_response(
+                id,
+                -32602,
+                "Invalid native code lens declaration span".into(),
+            );
+        };
+        if fact.span.start >= fact.span.end
+            || lens["range"] != lsp_range_for_source(source, span)
+            || lens.pointer("/data/position") != Some(&lsp_position_for_source(source, span.start))
+        {
+            return error_response(
+                id,
+                -32602,
+                "Native code lens identity does not match its range".into(),
+            );
+        }
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native Luau cancellation".into());
+        };
+        let analysis = match self.analysis.luau_analysis(
+            &path,
+            &[LuauQuery {
+                id: "lens-references".into(),
+                position: span.start,
+                complete: false,
+                operation: Some(LuauEditorOperation::References),
+                options: Some(LuauEditorOptions {
+                    include_declaration: Some(false),
+                    ..Default::default()
+                }),
+            }],
+            cancellation,
+        ) {
+            Ok(analysis) => analysis,
+            Err(error) => return adopted_error(id, error),
+        };
+        if analysis.analysis.status != LuauStatus::Checked {
+            return error_response(
+                id,
+                -32803,
+                format!(
+                    "Native code lens references are unqualified: {:?}",
+                    analysis.analysis.status
+                ),
+            );
+        }
+        let Some(LuauQueryDetails::References {
+            locations,
+            omitted_targets,
+            category,
+        }) = analysis
+            .analysis
+            .queries
+            .first()
+            .and_then(|query| query.details.as_ref())
+        else {
+            return error_response(id, -32603, "Missing native code lens references".into());
+        };
+        if let Some(omitted) = omitted_targets.first() {
+            return error_response(id, -32803, omitted.reason.clone());
+        }
+        let expected = match fact.kind {
+            LuauCodeLensKind::ExportedFunction => LuauReferenceCategory::Function,
+            LuauCodeLensKind::TypeAlias => LuauReferenceCategory::TypeAlias,
+        };
+        if *category != Some(expected) {
+            return error_response(
+                id,
+                -32803,
+                "Native code lens no longer identifies a qualified declaration".into(),
+            );
+        }
+        let locations = match locations
+            .iter()
+            .map(|location| self.adopted_location(location))
+            .collect::<Result<Vec<_>, _>>()
+        {
+            Ok(locations) => locations,
+            Err(error) => return error_response(id, -32603, error),
+        };
+        let title = match locations.len() {
+            1 => "1 reference".to_owned(),
+            count => format!("{count} references"),
+        };
+        lens["command"] = json!({
+            "title": title,
+            "command": "tua.hover.references",
+            "arguments": [{"uri": uri, "position": lsp_position_for_source(source, span.start)}, locations]
+        });
+        response(id, lens)
     }
 
     #[cfg(feature = "luau-migration-spike")]
@@ -1498,6 +1678,7 @@ impl LspServer {
             LuauQueryDetails::References {
                 locations,
                 omitted_targets,
+                ..
             } => {
                 if let Some(omission) = omitted_targets.first() {
                     // LSP's Location[] has no incomplete qualifier. Never
@@ -1614,6 +1795,11 @@ impl LspServer {
                     Err(error) => error_response(id, -32603, error),
                 }
             }
+            LuauQueryDetails::CodeLenses { .. } => error_response(
+                id,
+                -32603,
+                "Native code lenses require a document identity".into(),
+            ),
             LuauQueryDetails::CallHierarchyIncoming { .. }
             | LuauQueryDetails::CallHierarchyOutgoing { .. } => error_response(
                 id,
@@ -4741,13 +4927,14 @@ fn adopted_error(id: Value, error: tua_core::analysis::luau_spike::LuauError) ->
 }
 
 pub(super) fn request_document_uri<'a>(params: &'a Value, method: &str) -> Option<&'a str> {
-    document_uri(params).or_else(|| {
-        matches!(
-            method,
-            "callHierarchy/incomingCalls" | "callHierarchy/outgoingCalls"
-        )
-        .then(|| params.pointer("/item/uri").and_then(Value::as_str))
-        .flatten()
+    document_uri(params).or_else(|| match method {
+        "callHierarchy/incomingCalls" | "callHierarchy/outgoingCalls" => {
+            params.pointer("/item/uri").and_then(Value::as_str)
+        }
+        "codeLens/resolve" if params.pointer("/data/nativeLens").is_some() => {
+            params.pointer("/data/uri").and_then(Value::as_str)
+        }
+        _ => None,
     })
 }
 
