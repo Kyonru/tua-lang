@@ -71,6 +71,14 @@ const diagnosticsP95BudgetMs = numberEnv(
   10000,
 );
 const baselineOnly = booleanEnv("TUA_REPRESENTATIVE_BASELINE_ONLY", false);
+const fixtureLanguage = process.env.TUA_REPRESENTATIVE_LANGUAGE || (baselineOnly ? "legacy" : "luau");
+if (!["legacy", "luau"].includes(fixtureLanguage)) {
+  throw new Error("TUA_REPRESENTATIVE_LANGUAGE must be luau or legacy");
+}
+if (baselineOnly && fixtureLanguage !== "legacy") {
+  throw new Error("baseline compatibility must use the explicit legacy fixtures");
+}
+const adopted = fixtureLanguage === "luau";
 const diagnosticsOnly = booleanEnv("TUA_REPRESENTATIVE_DIAGNOSTICS_ONLY", false);
 const inlineStatistical = booleanEnv("TUA_REPRESENTATIVE_INLINE_STATISTICAL", false);
 // The client's local request timeout. When set, contended request age above it
@@ -81,7 +89,7 @@ const inlineDeliveryP95BudgetMs = optionalNumberEnv(
 const minimumReturnedAtMostOneParseRate = 0.5;
 
 (async () => {
-  const manifest = generateRepresentativeFixtures(fixtureRoot, fixtureNames);
+  const manifest = generateRepresentativeFixtures(fixtureRoot, fixtureNames, { language: fixtureLanguage });
   const fixtures = [];
 
   console.log("# Tua representative LSP profile");
@@ -90,6 +98,7 @@ const minimumReturnedAtMostOneParseRate = 0.5;
     `mode: ${diagnosticsOnly ? "diagnostics-only" : "full"}` +
       `${baselineOnly ? " (baseline compatibility)" : ""}`,
   );
+  console.log(`language: ${fixtureLanguage}`);
   console.log(`fixtures: ${fixtureNames.join(", ")}`);
   console.log(
     `cold: ${coldRepeat}, warm: ${warmRepeat}, contention: ${contentionRepeat}, ` +
@@ -109,12 +118,17 @@ const minimumReturnedAtMostOneParseRate = 0.5;
     let result;
     try {
       result = await profileFixture(root, fixture);
+    } catch (error) {
+      // Preserve an explicit failed workload in the report; a timeout or
+      // unsupported operation can never disappear as an empty passing set.
+      result = { ...fixture, failure: { message: error.message, stack: error.stack } };
     } finally {
       clearInterval(heartbeat);
     }
 
     fixtures.push(result);
-    printFixture(result);
+    if (result.failure) console.error(`${fixture.name}: ${result.failure.message}`);
+    else printFixture(result);
   }
 
   const report = {
@@ -132,6 +146,7 @@ const minimumReturnedAtMostOneParseRate = 0.5;
       requestTimeoutMs,
       workspaceWarmTimeoutMs,
       profileEnabled: !diagnosticsOnly,
+      fixtureLanguage,
       inlineStatistical,
     },
     thresholds: {
@@ -245,7 +260,9 @@ async function profileFixture(root, fixture) {
     }
 
     memory.setPhase("workspaceWarm");
-    workspaceWarm = await waitForWorkspaceWarm(session.client);
+    workspaceWarm = adopted
+      ? await waitForNativeRetainedEntry(session.client, session.main, root, fixture)
+      : await waitForWorkspaceWarm(session.client);
 
     memory.setPhase("warmRequests");
     for (let round = 0; round < warmRepeat; round += 1) {
@@ -261,7 +278,7 @@ async function profileFixture(root, fixture) {
     contention = await profileContention(session.client, session.main);
     memory.setPhase("final");
     validationFailures.contentionCompletion += contention.validationFailures;
-    cacheStats = await session.client.request("tua/cacheStats", null);
+    cacheStats = await currentCacheStats(session.client);
     health = baselineOnly ? null : await session.client.request("tua/health", null);
     inlineProfile = baselineOnly ? null : inlineProfileStats(session.client.stderr);
   } finally {
@@ -297,6 +314,14 @@ async function profileFixture(root, fixture) {
         },
       ]),
     ),
+    rawSamples: {
+      cold: coldValues,
+      warm: warmValues,
+      completionAfterChange: contention.completionRequestAges,
+      background: contention.backgroundRequestAges,
+      inline: contention.inlineRequestAges,
+      diagnosticsAfterChange: contention.diagnosticsRequestAges,
+    },
     requestAge: {
       completionAfterChange: statsForValues(contention.completionRequestAges),
       inlineAfterChange: baselineOnly
@@ -310,6 +335,7 @@ async function profileFixture(root, fixture) {
       hitRates: cacheHitRates(cacheStats),
       raw: cacheStats,
     },
+    ...(adopted ? { nativeLuau: cacheStats.nativeLuau } : {}),
     inlineCompletion: baselineOnly
       ? null
       : {
@@ -385,10 +411,83 @@ async function waitForWorkspaceWarm(client) {
   };
 }
 
+async function waitForNativeRetainedEntry(client, main, root, fixture) {
+  // Native analysis lazily retains only the actual requested dependency
+  // closure. Do not invoke a legacy whole-project warm-up to fabricate the
+  // old snapshotReady counters, or accept zero/missing metrics as readiness.
+  const started = process.hrtime.bigint();
+  const deadline = Date.now() + workspaceWarmTimeoutMs;
+  let polls = 0;
+  let state = null;
+  const completion = representativeRequestPlan(main).find((item) => item.label === "completion");
+  do {
+    const sample = await timedRequest(client, completion);
+    if (!validNativeCompletion(sample.result)) {
+      throw new Error(`${fixture.name}: no actual typed native completion at retained-entry probe`);
+    }
+    const stats = await client.request("tua/cacheStats", null);
+    polls += 1;
+    const native = stats.nativeLuau;
+    if (!native || native.error) {
+      throw new Error(`${fixture.name}: adopted server omitted actual native health: ${JSON.stringify(native)}`);
+    }
+    if (native.busy) {
+      await delay(25);
+      continue;
+    }
+    state = native.sessions?.[root] || Object.values(native.sessions || {}).find((session) => session.entry === main.path);
+    const metrics = state?.metrics;
+    // All ordinary project fixtures import every provider module. Graph
+    // fixtures may intentionally have disconnected type-only components.
+    const minimumRetained = fixture.kind === "project" || fixture.kind === "single"
+      ? fixture.sourceFileCount : 1;
+    if (state?.revision === native.revision && state.entry === main.path && state.status === "checked"
+        && metrics?.preparedSnapshotReused && metrics?.hostInputsReused
+        && metrics.retainedModules >= minimumRetained && metrics.validatedModules === 0
+        && metrics.checkedModules.length === 0 && !metrics.frontendRebuilt) {
+      return {
+        completed: true,
+        strategy: "retained-native-entry-closure",
+        elapsedMs: elapsedMs(started, process.hrtime.bigint()),
+        polls, state,
+      };
+    }
+    await delay(25);
+  } while (Date.now() < deadline);
+  return {
+    completed: false,
+    strategy: "retained-native-entry-closure",
+    elapsedMs: elapsedMs(started, process.hrtime.bigint()),
+    polls, state,
+  };
+}
+
+function validNativeCompletion(result) {
+  const label = completionItems(result).find((item) => item.label === "label");
+  return Boolean(label && label.detail === "string" && label.data?.tuaNativeCompletion === true);
+}
+
+function endPosition(text) {
+  const lines = text.split("\n");
+  return { line: lines.length - 1, character: lines[lines.length - 1].length };
+}
+
+async function currentCacheStats(client) {
+  const deadline = Date.now() + requestTimeoutMs;
+  do {
+    const stats = await client.request("tua/cacheStats", null);
+    if (!adopted || !stats.nativeLuau?.busy) return stats;
+    await delay(25);
+  } while (Date.now() < deadline);
+  throw new Error("native session health remained busy");
+}
+
 async function openSession(root) {
+  const env = { ...process.env };
+  delete env.TUA_LUAU_MIGRATION_SPIKE;
   const client = new LspClient(command, root, {
     env: {
-      ...process.env,
+      ...env,
       // Cross-version diagnostics comparisons must not make the candidate pay
       // for inline-only profile spans that do not exist in the baseline.
       TUA_PROFILE: diagnosticsOnly ? "0" : process.env.TUA_PROFILE || "1",
@@ -454,13 +553,14 @@ async function openSession(root) {
 
 async function closeSession(client) {
   await client.request("shutdown", null);
+  const done = client.done();
   client.notify("exit", null);
-  await client.done();
+  await done;
 }
 
 function representativeRequestPlan(main) {
   const textDocument = { uri: main.uri };
-  const lineCount = main.text.split("\n").length + 1;
+  const end = endPosition(main.text);
 
   return [
     {
@@ -495,7 +595,9 @@ function representativeRequestPlan(main) {
         textDocument,
         range: {
           start: { line: 0, character: 0 },
-          end: { line: lineCount, character: 0 },
+          // Exact EOF is the same whole-document range as M0's oversized
+          // request, without relying on a server-specific clamp.
+          end,
         },
       },
     },
@@ -537,23 +639,23 @@ async function profileContention(client, main) {
 
   for (let round = 0; round < contentionRepeat; round += 1) {
     const background = [];
-    const sourceLines = currentText.split("\n").length;
     const preEditBackground = Math.min(backgroundBurst, 8);
 
-    const startBackground = (index, lineCount, sentBeforeChange) => {
-      const startLine = index % Math.max(1, Math.min(lineCount - 1, backgroundBurst));
+    const startBackground = (index, source, sentBeforeChange) => {
+      const end = endPosition(source);
+      const startLine = index % Math.max(1, Math.min(end.line, backgroundBurst));
       const handle = client.startRequest("textDocument/inlayHint", {
         textDocument: { uri: main.uri },
         range: {
           start: { line: startLine, character: 0 },
-          end: { line: lineCount + 1, character: 0 },
+          end,
         },
       });
 
       background.push({ response: observeRequest(handle), sentBeforeChange });
     };
     for (let index = 0; index < preEditBackground; index += 1) {
-      startBackground(index, sourceLines, true);
+      startBackground(index, currentText, true);
     }
 
     await delay(contentionDelayMs);
@@ -608,9 +710,8 @@ async function profileContention(client, main) {
         context: { triggerKind: 1 },
       }),
     );
-    const changedSourceLines = currentText.split("\n").length;
     for (let index = preEditBackground; index < backgroundBurst; index += 1) {
-      startBackground(index, changedSourceLines, false);
+      startBackground(index, currentText, false);
     }
     backgroundRequests += background.length;
     const [fresh, inlineResult, diagnosticsAge] = await Promise.all([
@@ -620,7 +721,8 @@ async function profileContention(client, main) {
     ]);
     diagnosticsRequestAges.push(diagnosticsAge);
     const items = completionItems(fresh.message.result);
-    const freshCompletion = !fresh.message.error && items.some((item) => item.label === "label");
+    const freshCompletion = !fresh.message.error && items.some((item) => item.label === "label"
+      && (!adopted || (item.detail === "string" && item.data?.tuaNativeCompletion === true)));
 
     completionRequestAges.push(fresh.ageMs);
     freshCompletionCount += Number(freshCompletion);
@@ -821,7 +923,8 @@ function validationFailureCounts() {
 function validResult(label, result) {
   switch (label) {
     case "completion":
-      return completionItems(result).some((item) => item.label === "label");
+      return adopted ? validNativeCompletion(result)
+        : completionItems(result).some((item) => item.label === "label");
     case "hover":
       return Boolean(result && result.contents);
     case "definition":
@@ -877,9 +980,27 @@ function regressionChecks(report) {
   };
 
   for (const fixture of report.fixtures) {
+    if (fixture.failure) {
+      fail("general", `${fixture.name}: workload failed: ${fixture.failure.message}`);
+      continue;
+    }
     const warmCompletionP95 = fixture.latency.completion.warm.p95Ms;
     const contentionCompletionP95 = fixture.requestAge.completionAfterChange.p95Ms;
     const diagnosticsP95 = fixture.diagnostics.firstPublishAfterChange.p95Ms;
+
+    if (adopted) {
+      const native = fixture.nativeLuau;
+      if (!native || native.error || !Object.values(native.sessions || {}).some((session) =>
+        session.revision === native.revision && session.status === "checked" && session.metrics?.retainedModules > 0)) {
+        fail("general", `${fixture.name}: no actual completed current native session health`);
+      }
+      for (const legacy of ["parse", "hir", "scope", "typeEnvironment"]) {
+        const raw = fixture.cache.raw[legacy];
+        if (Number(raw?.hits || 0) + Number(raw?.misses || 0) !== 0) {
+          fail("general", `${fixture.name}: adopted editor queried legacy ${legacy} engine`);
+        }
+      }
+    }
 
     if (fixture.memory.samples === 0 || fixture.memory.peakMiB > report.thresholds.memoryBudgetMiB) {
       fail("general", `${fixture.name}: memory measurement missing or exceeds ${report.thresholds.memoryBudgetMiB} MiB (${fixture.memory.peakMiB.toFixed(1)} MiB)`);
@@ -1028,6 +1149,9 @@ function regressionChecks(report) {
     }
     if (fixture.contention.invalidDocumentCompletionCount === 0) {
       fail("general", `${fixture.name}: temporarily-invalid contention round was not exercised`);
+    }
+    if (adopted && fixture.contention.invalidDocumentCompletionSuccesses !== fixture.contention.invalidDocumentCompletionCount) {
+      fail("general", `${fixture.name}: recovered editor completion lost actual typed candidates on the temporarily-invalid document`);
     }
     if (fixture.contention.validDocumentCompletionCount === 0) {
       fail("general", `${fixture.name}: no valid-document contention completion was checked`);

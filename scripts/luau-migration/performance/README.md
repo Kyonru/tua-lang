@@ -156,3 +156,154 @@ excludes disconnected ordinary source subtrees and verifies that an ordinary
 edit no longer recomputes the domain projection. The above measured results
 are intentionally preserved for the original adapter; they do not claim
 performance numbers for the refined implementation.
+
+## Production matched real-game and visible-editor gates
+
+The M0 experiment's real-game protocol harness is retained as
+`real_games.js`. It keeps its original three source anchors, five fresh
+completion and hover servers each, one warmup and twenty repeated
+completion and hover requests, twenty distinct diagnostic overlay versions,
+and one warmup plus five timed CLI check, uncached build and cached build
+processes. The candidate uses the actual upstream type diagnostic code
+`TL1100` at the authored invalid binding; the legacy reference uses
+`TL1003`. No file is modified by an editor request. Assets and build
+artifacts are prepared in a disposable project copy.
+
+Run on the **same quiet macOS host** as the frozen baseline, with no
+concurrent builds, native tests or graphical replays. The argument
+`--conditions quiet` is the caller's scheduling attestation; use
+`discovery` for nonquiet troubleshooting. It does not measure UI paint.
+The report contains raw samples, source and binary digests, fixture
+manifests, sampled RSS and failure records. Comparison reports the
+unchanged M0 budget (+5% warm p95 and representative CLI median), cold
+and CLI p95 separately, and RSS. A budget review returns exit code 2;
+a workload failure returns exit code 1. Never interpret an incomplete
+sample set or a discovery run as a passed acceptance gate.
+
+```sh
+evidence=internal/luau-migration-evidence
+mkdir -p "$evidence/m7"
+node --test scripts/luau-migration/performance/real_games.test.js
+node scripts/luau-migration/performance/real_games.js \
+  --tua target/release/tua --projects examples --language luau \
+  --revision "$(git rev-parse HEAD)" --conditions quiet \
+  --baseline "$evidence/m0/projects/real-game-profile-quiet.json" \
+  --out "$evidence/m7/real-games-final"
+```
+
+For a matched frozen binary repeat, use `--language legacy`,
+`--tua "$evidence/m0/tua-baseline"`, the M0 project tree under
+`$evidence/m0/projects/tree/examples`, its recorded revision, and a **new**
+output directory. Do not overwrite the M0 raw evidence.
+
+`visible_editor.js` measures **real VS Code command-trigger-to-visible
+DOM widget latency**, using the actual staged extension and packaged bin/tua,
+not an LSP simulation or a mock server. It uses the M0 Windward Run actual
+member completion/hover positions, one warmup and twenty samples per
+operation, the same explicit command, 75ms delay between attempts, 10ms
+DOM poll interval, and verifies an actual expected completion label and
+hover token in the visible widget. It saves actual screenshots separately.
+This includes extension-host and renderer scheduling; it is **not** physical
+keyboard/pointer-to-paint latency. Tua's automatic/model suggestions are
+disabled for the matched workflow. Use an installed VS Code executable
+(`VSCODE_EXECUTABLE_PATH` may select it); the runner does not download a
+different editor, access an existing user profile, or make model requests.
+
+M0's original UI measurement was provisional, so repeat it in a quiet
+window before comparing the candidate. Both runs must use the same editor
+version and matching settings, source anchors and sample counts. The
+staged extension path can be the local VSIX's extracted `extension/`
+directory or the frozen release staging directory with its packaged
+compiler and compiled JS entrypoint. This command is a local test only;
+installation/package smoke and actual UI timings are distinct gates.
+
+```sh
+node scripts/luau-migration/performance/visible_editor.js \
+  --extension "$evidence/m0/extension-stage/editors/vscode" \
+  --projects "$evidence/m0/projects/tree/examples" \
+  --revision 5938117f43834a2d7b745471a11bf7281868ee33 \
+  --conditions quiet --out "$evidence/m7/visible-legacy"
+node scripts/luau-migration/performance/visible_editor.js \
+  --extension /path/to/candidate/staged/extension \
+  --projects examples --revision "$(git rev-parse HEAD)" \
+  --conditions quiet --baseline "$evidence/m7/visible-legacy/report.json" \
+  --out "$evidence/m7/visible-adopted"
+```
+
+The `--project` flag selects either other real-game fixture for additional
+visible-editor coverage; M0's measured UI comparison is specifically Windward
+Run. Keep all output directories distinct and all failures/timeouts in the
+ledger. Protocol-only performance is never a substitute for these checks.
+
+## Representative production profile and long-session retention
+
+The shared representative generator now selects actual adopted Luau by
+default. A frozen legacy comparison must explicitly set
+`TUA_REPRESENTATIVE_LANGUAGE=legacy` (baseline compatibility mode does
+this automatically). Ordinary project-100 source bytes are identical.
+The original 1000-module main used 999 simultaneously active local
+require bindings; Luau's compiler rejects that past the 200-local
+limit, as does stock Lua. The adopted generator preserves all 999
+bindings and literal require edges, partitioned into seven ordinary
+lexical scopes (14 extra delimiter lines). Single-file volume fixtures
+likewise scope filler locals while preserving their 1000/5000-line
+budgets. Cyclic declaration fixtures use standard .d.luau module
+imports/aliases; cyclic graphs remain analysis workloads, not a promise
+that cyclic runtime require calls can execute successfully.
+
+The existing profile keeps cold/warm/contended workloads, checks a real
+native typed completion, and obtains readiness from actual retained
+native check metrics instead of waking a second legacy project engine.
+It preserves inline and diagnostic gates; an unavailable native operation
+fails rather than being silently skipped. Its full-document range ends
+at actual EOF (equivalent to the legacy clamped range). Use the M0
+matched sampling and the unchanged absolute ceilings; the final
+comparison also checks the +5% warm p95 target.
+
+```sh
+evidence=internal/luau-migration-evidence
+TUA_REPRESENTATIVE_LANGUAGE=luau \
+TUA_REPRESENTATIVE_FIXTURES=project-100,project-1000 \
+TUA_REPRESENTATIVE_COLD_REPEAT=5 TUA_REPRESENTATIVE_WARM_REPEAT=20 \
+TUA_REPRESENTATIVE_CONTENTION_REPEAT=20 TUA_REPRESENTATIVE_BACKGROUND_BURST=32 \
+TUA_REPRESENTATIVE_CONTENTION_DELAY_MS=10 TUA_LSP_REQUEST_TIMEOUT_MS=60000 \
+TUA_REPRESENTATIVE_WARM_TIMEOUT_MS=120000 \
+TUA_REPRESENTATIVE_COMPLETION_P95_BUDGET_MS=1500 \
+TUA_REPRESENTATIVE_WARM_COMPLETION_P95_BUDGET_MS=250 \
+TUA_REPRESENTATIVE_MEMORY_BUDGET_MIB=4096 \
+TUA_REPRESENTATIVE_FIXTURE_ROOT="$evidence/m7/representative-fixtures" \
+TUA_REPRESENTATIVE_PROFILE_OUT="$evidence/m7/representative-final.json" \
+node editors/vscode/scripts/lsp-representative-profile.js target/release/tua
+python3 scripts/luau-migration/performance/compare_representative.py \
+  --baseline "$evidence/m0/representative-quiet.json" \
+  --candidate "$evidence/m7/representative-final.json" \
+  --output "$evidence/m7/representative-comparison.json"
+```
+
+The final comparison enforces the stricter 1024 MiB ceiling on the
+100-module workload independently from the 4 GiB 1000-module ceiling.
+
+A separate `retained_editor_soak.js` keeps a **production LSP**
+server alive for at least 600 seconds and 114 edit cycles. It alternates
+actual cross-module Signal payload types, verifies the upstream contextual
+callback hover and exact typed completion after each unsaved overlay,
+waits for a unique fresh diagnostic location, checks that repeated
+varied requests reuse the exact retained input/Frontend, and actually
+opens/queries/closes new unsaved module identities every tenth cycle.
+It records checked/validated/retained module counts and samples process
+RSS. Static retained count must return to the initial count after churn;
+the RSS ceiling is 1024 MiB, last-12 vs first-12 median growth must not
+exceed max(32 MiB, 10% of the initial median). RSS is an external
+allocator/high-water observation, not mathematical proof of no leak.
+Use `--conditions resource-only` if quiet scheduling is unavailable;
+the result then cannot be used to claim latency thresholds.
+
+```sh
+node scripts/luau-migration/performance/retained_editor_soak.js \
+  --tua target/release/tua --conditions quiet \
+  --out "$evidence/m7/retained-editor-final"
+```
+
+A short `--discovery-seconds` run exercises the fixture without claiming
+the ten-minute gate. Actual RSS requires host permission for `ps`; a
+missing sample fails explicitly rather than becoming a zero-memory pass.
