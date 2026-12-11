@@ -2207,6 +2207,10 @@ pub(crate) fn project_builtin_luacats_definitions(
         for name in [
             "SceneMeshPose",
             "SceneModelBox",
+            // world() and Fields.new() copy/read the authored options;
+            // absent optional fields retain precise runtime defaults.
+            "SceneWorldOptions",
+            "SceneParticleFieldOptions",
             "SceneSolidPlacement",
             "SceneMaterial",
             "SceneStackPose",

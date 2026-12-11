@@ -2815,6 +2815,18 @@ local box = {
   yaw = 0,
 }
 local world = Scene3D.world()
+local emptyWorld = Scene3D.world({})
+local daylightWorld = Scene3D.world({ lighting = "daylight" })
+local provided: SceneWorldOptions = { particleLimit = 16 }
+local typedWorld = Scene3D.world(provided)
+provided.particleLimit = 32
+local field = world:addParticleField({
+  position = { x = 0, y = 0, z = 0 },
+  count = 3,
+  lifetime = 1,
+  size = 1,
+})
+field:setPosition({ x = 1, y = 0, z = 0 })
 world:addBox(box)
 local function draw(model: SceneStaticModel, frame: SceneFrame)
   local pose = model:fitBox(box)
@@ -2839,7 +2851,9 @@ return canvas, canvasWithSettings, pixels, typedPixels, vsync, draw
             .replace("print(dt * 60)", "local wrong: string = dt")
             .replace("\"rgba8\"", "\"not-a-pixel-format\"")
             .replace("color = { 1, 0, 0 }", "color = { false, 0, 0 }")
-            .replace("pose.yaw = 1", "pose.yaw = false");
+            .replace("pose.yaw = 1", "pose.yaw = false")
+            .replace("lighting = \"daylight\"", "lighting = \"invalid\"")
+            .replace("count = 3", "count = false");
         host.set_file(&main, invalid_source);
         let invalid = host
             .luau_project_analysis(&workspace, &main, &[], &definitions, &effective, None)
@@ -2852,7 +2866,7 @@ return canvas, canvasWithSettings, pixels, typedPixels, vsync, draw
                 .iter()
                 .filter(|error| error.origin == LuauDiagnosticOrigin::Type)
                 .count()
-                >= 4,
+                >= 6,
             "{:?}",
             invalid.analysis.diagnostics
         );

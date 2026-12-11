@@ -67,7 +67,11 @@ fn game_scale_fixture_checks_builds_and_runs_without_steady_update_garbage() {
 #[test]
 fn polymorphism_example_checks_and_dispatches_across_modules() {
     let temp = TempDir::new("polymorphism-example");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        format!("language = \"luau\"\n{DEFAULT_CONFIG_TEXT}"),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("src/polymorphism")).unwrap();
     for (path, source) in [
         (

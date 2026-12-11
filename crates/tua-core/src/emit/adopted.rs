@@ -468,10 +468,17 @@ fn qualify_luau_target(
             errors.push(diagnostic(
                 path,
                 usage.use_span.to_source_span(source),
-                format!(
-                    "Game helper {} is disabled or not yet qualified for the adopted Luau target",
-                    usage.name
-                ),
+                if usage.name == crate::builtin_module::SCENE3D.name
+                    && !workspace.config().scene3d.enabled
+                {
+                    "Game helper Scene3D is disabled; enable [scene3d] with enabled = true in tua.toml"
+                        .to_owned()
+                } else {
+                    format!(
+                        "Game helper {} is disabled or not yet qualified for the adopted Luau target",
+                        usage.name
+                    )
+                },
             ));
             continue;
         };

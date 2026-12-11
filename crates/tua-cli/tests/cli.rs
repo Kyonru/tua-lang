@@ -509,14 +509,40 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
         .join("build/tuascene3d_heightfield.lua")
         .exists());
 
+    fs::write(
+        &main,
+        "local Scene3D = { value = 42 }\nassert(Scene3D.value == 42)\n",
+    )
+    .unwrap();
+    let shadowed = build();
+    assert!(
+        shadowed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&shadowed.stderr)
+    );
+    assert!(!String::from_utf8_lossy(&shadowed.stderr).contains("[scene3d]"));
+    assert!(!temp.path().join("build/tuascene3d.lua").exists());
+
     support::copy_dir_all(
         &support::example_root("scene3d").join("src"),
         &temp.path().join("src"),
     )
     .unwrap();
-    let disabled = build();
-    assert!(!disabled.status.success());
-    assert!(String::from_utf8_lossy(&disabled.stderr).contains("[scene3d]"));
+    for disabled in [
+        tua()
+            .arg("check")
+            .current_dir(temp.path())
+            .output()
+            .unwrap(),
+        build(),
+    ] {
+        assert!(!disabled.status.success());
+        assert!(
+            String::from_utf8_lossy(&disabled.stderr).contains("[scene3d]"),
+            "disabled Scene3D needs actionable config guidance: {:?}",
+            disabled
+        );
+    }
     assert!(!temp.path().join("build/tuascene3d.lua").exists());
     assert!(!temp.path().join("build/tuascene3d_ramp_sweep.lua").exists());
     assert!(!temp
@@ -528,7 +554,7 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
         .join("build/tuascene3d_heightfield.lua")
         .exists());
 
-    let enabled = format!("{DEFAULT_CONFIG_TEXT}\n[scene3d]\nenabled = true\n");
+    let enabled = format!("{config}\n[scene3d]\nenabled = true\n");
     fs::write(temp.path().join(CONFIG_FILE), enabled).unwrap();
     let output = build();
     assert!(
@@ -649,13 +675,18 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
         )
         .unwrap();
         assert!(build().status.success());
+        // An emitted file belongs to the build manifest. Run the same
+        // depth oracle against a disposable copy rather than overwriting
+        // the project's owned output and creating a deliberate collision.
+        let runtime = TempDir::new("scene3d-depth-runtime");
+        support::copy_dir_all(&output_dir, runtime.path()).unwrap();
         fs::write(
-            output_dir.join("main.lua"),
+            runtime.path().join("main.lua"),
             include_str!("fixtures/scene3d_depth.lua"),
         )
         .unwrap();
         let child = Command::new(love)
-            .arg(&output_dir)
+            .arg(runtime.path())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -689,7 +720,14 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
     .unwrap();
     let invalid_bounds = build();
     assert!(!invalid_bounds.status.success());
-    assert!(String::from_utf8_lossy(&invalid_bounds.stderr).contains("radius"));
+    let stderr = String::from_utf8_lossy(&invalid_bounds.stderr);
+    // The upstream diagnostic points at the offending radius argument
+    // itself rather than reporting the LuaDoc parameter name.
+    assert!(
+        stderr.contains("main.tua:2:42 error TL1100")
+            && stderr.contains("Type 'string' could not be converted into 'number'"),
+        "sphereVisible radius must reject a string at the authored argument: {stderr}"
+    );
 }
 
 #[test]
@@ -1516,7 +1554,11 @@ fn protocol_polymorphic_dispatch_preserves_runtime_receiver_identity() {
         return;
     };
     let temp = TempDir::new("protocol-dispatch-runtime");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        format!("language = \"luau\"\n{DEFAULT_CONFIG_TEXT}"),
+    )
+    .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
     let source = include_str!("../../../examples/features/src/protocols.tua");
     let main = temp.path().join("src/main.tua");
@@ -1535,7 +1577,7 @@ fn protocol_polymorphic_dispatch_preserves_runtime_receiver_identity() {
     );
     let emitted = fs::read_to_string(temp.path().join("build/main.lua")).expect("read emitted Lua");
     assert!(!emitted.contains("Updatable") && !emitted.contains("implements"));
-    assert!(emitted.contains("item:update(dt)"));
+    assert!(emitted.contains("item.update(dt)"));
 
     let runtime = Command::new(&lua)
         .arg(temp.path().join("build/main.lua"))
@@ -1550,7 +1592,7 @@ fn protocol_polymorphic_dispatch_preserves_runtime_receiver_identity() {
 
     let invalid = source.replace(
         "return { items = items, updateAll = updateAll }",
-        "final class Incomplete implements Updatable {\n}\nreturn { items = items, updateAll = updateAll }",
+        "local incomplete: Updatable = {}\nreturn { items = items, updateAll = updateAll }",
     );
     fs::write(&main, invalid).expect("write missing-method negative case");
     let check = tua()
@@ -1560,13 +1602,15 @@ fn protocol_polymorphic_dispatch_preserves_runtime_receiver_identity() {
         .expect("check missing-method negative case");
     assert!(
         !check.status.success(),
-        "a nonconforming class was accepted"
+        "a nonconforming value was accepted"
     );
     let stderr = String::from_utf8_lossy(&check.stderr);
     assert!(
-        stderr.contains("Incomplete")
-            && stderr.contains("missing method `update`")
-            && stderr.contains("missing method `progress`"),
+        stderr.contains("error TL1100")
+            && stderr.contains("Updatable")
+            && stderr.contains("missing fields")
+            && stderr.contains("'update'")
+            && stderr.contains("'progress'"),
         "both missing protocol obligations should be reported:\n{stderr}"
     );
 }
