@@ -63,7 +63,7 @@ legacy deletion is authorized by a partial spike.
 | M3 | M1, M2 | in progress (independent slices) | Target legality, actual project emission, maps, output ownership, formatter |
 | M4 | M1, M2 | in progress (first actual LSP route) | All shared semantic queries, overlay/cancellation, editor and performance |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
-| M6 | M2–M5 | in progress (7 canonical project adoptions) | Full migration corpus, tutorials, docs, generators, rollback tooling |
+| M6 | M2–M5 | in progress (13 canonical project adoptions) | Full migration corpus, tutorials, docs, generators, rollback tooling |
 | M7 | M3–M6 | pending | Preview artifacts, all supported hosts, final default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
@@ -919,6 +919,74 @@ been routed to the upstream engine; there is no legacy fallback.
   Next: graph query, native type-only autoimport, sprite domain and
   source-owned runtime ordering, remaining domain/asset tooling.
 
+- Audio Workbench `36eb986f`: explicit retained graph targets use source
+  candidate/reverse closure, actual checked constructor and source ownership,
+  warm zero captures/checks, changed provider recapture, deletion no stale
+  graph. Actual graph native and LSP transports PASS (including Unicode
+  UTF-16 ranges/overlay close restore/stable IDs); core converter 2/2,
+  a Rust test's old byte-only range helper corrected for UTF-16, rerun
+  combined suite pending. No static inspection on ordinary warm requests.
+- Erased type-only autoimport `38b2b441`: real upstream unknown-type
+  diagnostic and exact checked returned property/export alias identity,
+  reject wrong/generic/cyclic/private candidates, bounded candidate-only
+  checks; actual API/MCP same read-only previews, LSP edit, actual
+  fmt/fmt-check/check/build and PUC5.1/LÖVE-linked LuaJIT demonstrate
+  no runtime type require or side effect. Report
+  m4/type-autoimport/transports-runtime-final/report.json SHA
+  d01eae90eda195f57fd28b1a990221f287906eb69c88f5434d45577e870a8f45.
+  Later corpus found a **genuine upstream generic inference bug** for
+  arrays of types derived via standard `index<typeof(require(...))>`
+  (and plain typeof): direct indexing/identity precise, `first<T>({T})`,
+  pairs/ipairs yield unknown. Reproduced in pinned upstream independently
+  and downloaded 0.749; no broad upgrade. Isolated narrow Unifier2
+  candidate preserves actual unresolved TypeId bounds for actual call
+  generic substitutions while keeping normal deferred unification,
+  actual reproducer passes and combined pinned 88-unit-source relink
+  (with next LÖVE context solver) passes all 4481/29347. Broad negatives,
+  pin integration and actual type-only corpus requalification pending.
+- Signal actual type mismatch rendering `40391b28` preserves native
+  error origin/code/reason/range while resolving only exact synthetic
+  alias token from actual checked producer TypeFun. Full production
+  graph/root-free/direct/cross negative native regression PASS on
+  dylib 132d3e7a, report SHA
+  6945eb27eec85521b4a1107bae5923d781aed3898445d7b77702a71a74654d55.
+- Sixth exact narrow pinned solver stage `c606aa7d`: upstream
+  PushFunctionTypeConstraint already contextualizes standard function
+  statements but declines optional property functions. Reuse the
+  existing trusted assignment marker on actual generated LÖVE callback
+  types; keep reads/writes nullable. Isolated actual unannotated
+  `function love.update(dt)` and alias keypress parameters now number
+  and exact string union instead of unknown; wrong body annotation
+  rejected, unmarked same-name ordinary/shadow controls byte-identical.
+  Exact materializer, patch SHA
+  9b66219182b8ffd4e0c0337eb0b1e24297b7b6204f5b82d5f4ee5ec10ac3a18f,
+  final solver SHA
+  5c2b74a17786741c173ea476fdce8a57c6d3a89d3263d45f4891484ec0a798ff.
+  Actual prior-stage comparison report SHA
+  14ef70314c5074988db8fb606823e32c530d89731e6868d7625da85deb841182,
+  full upstream 4481/4481 tests, 29347 assertions PASS, log
+  m5/love-callback-context/upstream-tests.log SHA
+  51e030f8cc8714a22f2a522fc14f489a6ba48601ef105ae0693070eca1e02195.
+  Production smoke next; no general solver fork.
+- Sprite constructor runtime `198ab7ba`: source-ordered config wrapper
+  preserves replaceable anim8/tuasprite runtime contracts, actual PUC5.1 and
+  LÖVE-linked LuaJIT deterministic assertion harness PASS (frame selection,
+  borders, offsets, origins, trim, markers, explicit onLoop, default order,
+  nested order, shared arrays, independent mutable playback state).
+  Native isolated actual Sprite constructor inference proof: precise
+  animation and marker singleton selectors, heterogeneous nested child
+  players through imports, onLoop and marker callbacks, source-owned
+  key order, completion/signature/definition origins, sole-use local
+  config, exact static negative diagnostics and nocheck unqualified
+  target. 25 retained-session fixture cases report SHA
+  8e630c6f6b81c2ee343aac97668b17e5e339744cac76f9d1ed16d00745096f3d.
+  Integrating production definitions, retained facts, exact source token
+  emitter operations and runtime injection in current build. Broad
+  existential view and static preview/asset/name editor facts not yet
+  fully qualified; keep existing legacy tooling.
+  Native current a8b1e182db496522808a092c424765269a805455b1395d6977ab12680c83f7bf,
+  Rust core/LSP lib test link passed; release/test execution ongoing.
+
 ## M6 independent conversion checkpoint
 
 - [Standalone conversion planner](../../scripts/luau-migration/conversion.md):
@@ -1035,6 +1103,46 @@ been routed to the upstream engine; there is no legacy fallback.
   API/MCP stay non-executing). Implement language-aware generator and
   cache identity, format built-in generated source before publication;
   proceed with independent standard scenes. Not a corpus cutover.
+- Canonical Bridge exercise `f7fad391` and Shove `51684d5e`,
+  source already standard, actual fmt/fmt-check/check/build and stock
+  graphical 10-frame seeded replays with exact picking/viewport assertions.
+  Repro fixtures tracked under lowering/fixtures/adopted-replays, provenance
+  SHA 8ce4124982175b53cdf646a242f7a49dfbbc3c4ee144bbb388714c5b5b59e44c
+  and 4ae5366aee95c4763b74230861d5b066dfb31e848f225b5e8b1fef79ca430a24.
+- Language-aware generator/cache/explicit CLI check lifecycle `49f4b864`:
+  adopted builtin audio/level produce standard typed facades, preserve raw
+  Lua asset data and report values, exact adopted language/formatter cache
+  identity; shared formatter before staged publication, no ownership bypass.
+  Original CLI explicit check executes configured importer before discovery;
+  lint/LSP/API/MCP remain nonexecuting. Actual durable
+  `verify_pipeline_lifecycle.py` negative no execution and positive check/
+  input change/legacy→standard/nested source/formatter cache and real
+  harbor PNG/PGM/LDtk generated actual PUC5.1 and LÖVE-linked LuaJIT PASS.
+  m6/pipeline-lifecycle-02/report.json SHA
+  4d3e52529f88e95781b68ab7be570b1bac82851a1c94fa5166d7778be3f67539.
+  Authored Level canonical marker `2ddbb156`; actual clean
+  check/fmt/fmt-check/build/repeated cache no generated drift,
+  m6/authored-level-final-01/verify.log SHA
+  1eb8c163ec65b6bcff82b0456079a2eff7d29b3890c17b137018c9ed8cd9cb07.
+  Audio example `a3ccd7f8` actual clean generated catalog and stock LÖVE
+  source playback/control/drawing PASS, data Lua body/audio index exact
+  baseline; tracked ignored old output ownership conflict is preserved
+  rather than overwritten, qualified clean source build.
+- Scene3D Yard `cf0d62f5`: ordinary module helper parameters explicitly
+  use existing SceneWorld/ScenePoint domain contracts; actual check/build/
+  fmt and 12-frame stock LÖVE replay with gate blocker/open target,
+  courier reroute vs direct, lift/rider and one-shot pickup assertions
+  PASS. Initial replay harness omitted mandatory verify callback, fixed
+  and reran. Provenance m6/third-stage/yard-replay-02/provenance.json SHA
+  1c9d6f78b9d55f591e29e5d01a288b6f08d26113e3665710148cfe3971ca9d86.
+  Starfall `dfb76cde`: two declared types colocated with their only
+  consumer (removed empty runtime type-only module); literal format
+  keeps standard native checker and exact smoke text. No casts added.
+  Actual 6 typed fmt/fmt-check/check, 12 output files, existing
+  stock graphical `--smoke` exit0 log SHA
+  832042cf778a3b50bf8cff606701bda5aa78ea2ed9a8c919e30853855939f5c8.
+  Third-stage remaining Scene3D, sprite-backed tutorials, I18n/dialogue,
+  Features and benchmarks still require full migration/runtime gates.
 
 ## Acceptance traceability
 
