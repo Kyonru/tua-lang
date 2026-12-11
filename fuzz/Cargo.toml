@@ -7,6 +7,11 @@ edition = "2021"
 [package.metadata]
 cargo-fuzz = true
 
+[features]
+# The explicit transition still retains legacy targets; an adopted campaign
+# exercises the actual native source pipeline and retained boundary.
+luau-migration-spike = ["tua-core/luau-migration-spike", "tua-lsp/luau-migration-spike"]
+
 [dependencies]
 libfuzzer-sys = "0.4"
 tua-core = { path = "../crates/tua-core" }
