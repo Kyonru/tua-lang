@@ -81,12 +81,45 @@ def verify_recovery(library):
         return {"recovered": recovered, "strict": rejected, "blocked": blocked}
 
 
+def verify_stock_dot_recovery(library):
+    root = Path(__file__).resolve().parents[3]
+    capabilities = json.loads((root / "config/luau-target-capabilities.json").read_text())["targets"]["luajit"]
+    environment = {
+        "globals": list(capabilities["globals"]),
+        "members": {name: list(members) for name, members in capabilities["members"].items()},
+        "unavailableGlobals": [], "augmentations": {}, "freshTableAlias": None,
+    }
+    source = "local values = table.\nreturn 1\n"
+    request = initial(source, allowIncomplete=True, hostEnvironment=environment)
+    request["queries"] = [{"id": "partial", "line": 0, "column": len("local values = table."),
+                           "complete": True}]
+    with Session(library) as session:
+        recovered = session(request)
+        assert recovered["status"] == "checked", recovered
+        assert {"concat", "insert", "remove", "sort"} <= set(recovered["queries"][0]["completions"])
+        assert any(item["origin"] == "syntax" for item in recovered["diagnostics"]), recovered
+        strict = delta(1, 1)
+        strict.update(allowIncomplete=False, queries=[])
+        rejected = session(strict)
+        assert rejected["status"] == "preflight-rejected", rejected
+        # A real member remains forbidden even when another expression is incomplete.
+        invalid = delta(2, 1)
+        invalid.update(allowIncomplete=True, queries=[], sourceChanges={
+            "main.tua": {"version": 2, "text": "local x = table.clone({})\n" + source},
+        })
+        target = session(invalid)
+        assert target["status"] == "preflight-rejected", target
+        assert any("table.clone" in item["message"] for item in target["diagnostics"]), target
+        return {"recovered": recovered, "strict": rejected, "target": target}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--library", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    report = {"target": verify_target(args.library), "recovery": verify_recovery(args.library)}
+    report = {"target": verify_target(args.library), "recovery": verify_recovery(args.library),
+              "stockDotRecovery": verify_stock_dot_recovery(args.library)}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(f"PASS {args.output}: {hashlib.sha256(args.output.read_bytes()).hexdigest()}")

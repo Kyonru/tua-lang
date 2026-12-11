@@ -666,7 +666,12 @@ struct Preflight : AstVisitor
 
     bool visit(AstExprIndexName* node) override
     {
-        validateTableMember(node->expr, node->index.value, node->indexLocation);
+        // The pinned parser creates a zero-width synthetic name after an
+        // incomplete dot. Its syntax diagnostic remains mandatory for build,
+        // but the synthetic placeholder is not an authored runtime member.
+        if (node->indexLocation.begin != node->indexLocation.end ||
+            std::string_view(node->index.value) != kParseNameError)
+            validateTableMember(node->expr, node->index.value, node->indexLocation);
         return true;
     }
 
