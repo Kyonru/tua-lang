@@ -441,6 +441,7 @@ struct ResolvedRevision {
     scan_diagnostics: Vec<LuauDiagnostic>,
     projection_diagnostics: Vec<LuauProjectionDiagnostic>,
     requires: Arc<Vec<LuauResolvedRequire>>,
+    require_write: bool,
 }
 
 #[derive(Debug)]
@@ -454,6 +455,7 @@ struct CachedRequires {
     issues: Vec<LuauRequireIssue>,
     diagnostics: Vec<LuauDiagnostic>,
     projection_diagnostics: Vec<LuauProjectionDiagnostic>,
+    require_write: bool,
 }
 
 #[derive(Debug, Default)]
@@ -489,6 +491,32 @@ pub(super) struct ProjectRequest<'a> {
 }
 
 impl ProjectSession {
+    /// Speculative inline retrieval may use the current resolved dependency
+    /// set without parsing or checking on the request path.
+    pub(super) fn inline_pattern_targets(
+        &self,
+        revision: u64,
+        path: &Path,
+        version: crate::vfs::VfsSourceVersion,
+        limit: usize,
+    ) -> Option<BTreeSet<PathBuf>> {
+        let resolved = self.resolution.as_ref()?;
+        let cached = self.source_requires.get(path)?;
+        if resolved.revision != revision || resolved.require_write || cached.version != version {
+            return None;
+        }
+        let mut targets = BTreeSet::new();
+        for requirement in &cached.requires {
+            if requirement.origin == LuauRequireOrigin::Authored && !requirement.type_only {
+                targets.insert(requirement.module.analysis_path.clone());
+                if targets.len() > limit {
+                    return None;
+                }
+            }
+        }
+        Some(targets)
+    }
+
     pub(super) fn health(&self) -> Option<&LuauSessionHealth> {
         self.health.as_ref()
     }
@@ -842,6 +870,7 @@ impl ProjectSession {
             let mut requires = Vec::new();
             let mut scan_diagnostics = Vec::new();
             let mut projection_diagnostics = Vec::new();
+            let mut require_write = false;
             self.source_requires
                 .retain(|path, _| admitted.contains(path));
             let has_love = target.love_version.is_some();
@@ -925,6 +954,7 @@ impl ProjectSession {
                         issues: Vec::new(),
                         diagnostics: scan.diagnostics,
                         projection_diagnostics: scan.projection_diagnostics,
+                        require_write: scan.require_write,
                     };
                     // The pinned recovery parser may still identify complete
                     // literal require nodes in a partially typed source. Use
@@ -1049,6 +1079,7 @@ impl ProjectSession {
                 issues.extend(cached.issues.iter().cloned());
                 scan_diagnostics.extend(cached.diagnostics.iter().cloned());
                 projection_diagnostics.extend(cached.projection_diagnostics.iter().cloned());
+                require_write |= cached.require_write;
             }
             self.resolution = Some(ResolvedRevision {
                 revision: request.revision,
@@ -1097,6 +1128,7 @@ impl ProjectSession {
                 scan_diagnostics,
                 projection_diagnostics,
                 requires: Arc::new(requires),
+                require_write,
             });
         }
         let host_catalog = &self

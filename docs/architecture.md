@@ -505,6 +505,16 @@ parsing, then gives the worker a bounded priority window for returning it. An
 already-completed workspace warm-up may wait for that window, but edits,
 cancellation, menu completion, and ordinary completed requests do not.
 
+Opt-in project retrieval for Luau projects uses required-module identities
+from the retained native resolver. The corpus worker indexes original source
+lines and refreshes only the changed files. The optional statistical source
+also captures lexical spans from the pinned Luau parser on that worker.
+These spans keep local names private to the active buffer. An edit can reuse
+known lexical spans within the unchanged prefix while the worker catches up.
+Files with incomplete syntax can supply active-buffer spans, and only
+completely parsed sources train the model. Neither source runs a type check
+on the speculative request path.
+
 VS Code
 owns the single debounced inline provider and tries deterministic results before
 the optional Ollama path. After its 65 ms debounce, the provider bounds the

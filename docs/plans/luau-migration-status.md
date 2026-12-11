@@ -2893,11 +2893,7 @@ Cached dependency audit returned success with warnings; not a new fetch.
 
 **Cutover remains gated.** No quiet-host numerical or visible release
 qualification, Linux/Windows/Intel macOS native artifact qualification, or
-M8 retirement is implied by these results. Port opt-in project retrieval
-and statistical lexical inputs in `inline_completion/project_corpus.rs` and
-`inline_completion/statistical.rs` to retained Luau source identities and
-local binding facts before enabling that adopted route; keep the existing
-legacy-only path until it is proven. Exact
+M8 retirement is implied by these results. Exact
 release11 visible timeout and inlay miss remain outstanding; re-test the
 final implementation on a truly quiet host, not a looser harness. Host
 observation after release12b still showed the system background service
@@ -2944,3 +2940,36 @@ jobs were run.
   `898c1a77f6066b292434601c2e288860bed64a545ae9ffdfb71b7048e0352e66`.
   This focused protocol result leaves the matched performance and
   installed-editor gates open.
+- Release15 also met every frozen representative protocol threshold on
+  both the 100- and 1000-module workloads. Matching sample counts were
+  five cold, twenty warm and twenty contention rounds. Warm inlay p95
+  was 0.24 ms and 11.30 ms, respectively, with zero stale results or
+  validation failures. The managed sandbox blocked the first process
+  sampler attempt. The successful local retry recorded unrelated
+  FSEvents load at 117% CPU, so this is discovery evidence. The
+  quiet comparison and visible editor gates remain open.
+  `m7/representative15-discovery-retry/comparison.json`, SHA
+  `103c2607fa12ffd945dfa9bbea1c5114191ec1990ef40a45acdddabe4b26186f`.
+
+### Opt-in adopted inline sources (2026-12-11)
+
+- Exact project retrieval now consumes current authored require targets
+  from the retained Luau resolver. Its background corpus keeps bounded
+  original-source patterns and follows overlay, close, save and disk
+  revisions. The LSP proof covers a `.luaurc` alias retarget across
+  `.tua` and `.luau`, an unrelated module, and stale and refreshed
+  evidence after an unsaved provider edit.
+- The statistical corpus now captures local declaration and use sites
+  directly from pinned Luau AST byte spans on the opt-in worker. It
+  retains source-versioned scope facts for the active document, trains
+  on complete files, and reuses only the unchanged prefix of older
+  scope facts. Model tables and source facts share the bounded corpus
+  budget. Routine speculation and corpus updates run no legacy
+  semantic analysis or duplicate project type check.
+- Both adopted sources retain their explicit opt-ins. The native scope
+  fixture covers Unicode, CRLF, namespace aliases, callback parameters,
+  loops, parser recovery, and raw zero rejection
+  (`m7/inline-lexical-scan-final17.log`). Actual LSP tests cover both
+  opt-in routes (`m7/lsp-inline-final17-suite.log`), and the core
+  adopted suite verifies native candidate validation, cancellation
+  and stale training evidence. Documentation and formatter checks pass.

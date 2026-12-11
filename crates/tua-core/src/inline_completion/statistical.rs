@@ -66,6 +66,7 @@ pub(crate) struct StatisticalFileTable {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct StatisticalScopeFacts {
     local_spans: Arc<BTreeSet<(usize, usize, usize, usize)>>,
+    native_spans: Option<Arc<Vec<[usize; 2]>>>,
     valid_through_offset: usize,
 }
 
@@ -73,12 +74,26 @@ impl StatisticalScopeFacts {
     pub(crate) fn from_parsed_scope(parsed: &ParsedSource, scope: &ScopeMap) -> Self {
         Self {
             local_spans: Arc::new(local_identifier_spans(parsed, scope)),
+            native_spans: None,
             valid_through_offset: usize::MAX,
         }
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    pub(crate) fn from_native_scope(locals: Vec<[usize; 2]>, valid_through: usize) -> Self {
+        Self {
+            native_spans: Some(Arc::new(locals)),
+            valid_through_offset: valid_through,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn is_native(&self) -> bool {
+        self.native_spans.is_some()
+    }
+
     pub(crate) fn restricted_to_common_prefix(mut self, bytes: usize) -> Self {
-        self.valid_through_offset = bytes;
+        self.valid_through_offset = self.valid_through_offset.min(bytes);
         self
     }
 
@@ -86,6 +101,9 @@ impl StatisticalScopeFacts {
         size_of::<Self>()
             + self.local_spans.len()
                 * (size_of::<(usize, usize, usize, usize)>() + 3 * size_of::<usize>())
+            + self.native_spans.as_ref().map_or(0, |spans| {
+                size_of::<Vec<[usize; 2]>>() + spans.capacity() * size_of::<[usize; 2]>()
+            })
     }
 }
 
@@ -109,12 +127,14 @@ struct Beam {
 
 impl StatisticalFileTable {
     pub(crate) fn build(parsed: &ParsedSource, scope: &ScopeMap) -> Option<Self> {
-        let tokens = tokenize(
+        Self::build_from_source(
             &parsed.source,
             &StatisticalScopeFacts::from_parsed_scope(parsed, scope),
-            0,
-            0,
-        )?;
+        )
+    }
+
+    pub(crate) fn build_from_source(source: &str, scope: &StatisticalScopeFacts) -> Option<Self> {
+        let tokens = tokenize(source, scope, 0, 0)?;
         let mut counts = BTreeMap::<Vec<ModelToken>, BTreeMap<ModelToken, u32>>::new();
         let mut approximate_bytes = size_of::<Self>();
         'tokens: for next_index in 1..tokens.len() {
@@ -394,25 +414,28 @@ fn tokenize(
             TokenType::InterpolatedString { .. } => result.push(RawToken::UnknownString),
             TokenType::Number { text } => result.push(RawToken::Number(text.to_string())),
             TokenType::Identifier { identifier } => {
-                let mut span = SourceSpan::from_range(token.start_position(), token.end_position());
-                span.start.line += base_line;
-                span.end.line += base_line;
                 let member = matches!(result.last(), Some(RawToken::Symbol(symbol)) if symbol == "." || symbol == ":");
-                let beyond_cached_scope = base_offset.saturating_add(token.end_position().bytes())
-                    > scope.valid_through_offset;
-                result.push(
-                    if !member
-                        && (beyond_cached_scope || scope.local_spans.contains(&span_key(span)))
-                    {
-                        // Unknown bare identifiers from the changed suffix are
-                        // slots, never concrete project vocabulary. That keeps
-                        // cold and forward-typing queries useful without ever
-                        // inventing another file's local name.
-                        RawToken::SlotIdentifier(identifier.to_string())
-                    } else {
-                        RawToken::ConcreteIdentifier(identifier.to_string())
-                    },
-                );
+                let end = base_offset.saturating_add(token.end_position().bytes());
+                let beyond_cached_scope = end > scope.valid_through_offset;
+                let local = if let Some(spans) = &scope.native_spans {
+                    let start = base_offset.saturating_add(token.start_position().bytes());
+                    spans.binary_search(&[start, end]).is_ok()
+                } else {
+                    let mut span =
+                        SourceSpan::from_range(token.start_position(), token.end_position());
+                    span.start.line += base_line;
+                    span.end.line += base_line;
+                    scope.local_spans.contains(&span_key(span))
+                };
+                result.push(if !member && (beyond_cached_scope || local) {
+                    // Unknown bare identifiers from the changed suffix are
+                    // slots, never concrete project vocabulary. That keeps
+                    // cold and forward-typing queries useful without ever
+                    // inventing another file's local name.
+                    RawToken::SlotIdentifier(identifier.to_string())
+                } else {
+                    RawToken::ConcreteIdentifier(identifier.to_string())
+                });
             }
             TokenType::Symbol { .. } => result.push(RawToken::Symbol(token.to_string())),
             _ => return None,

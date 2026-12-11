@@ -3119,6 +3119,41 @@ extern "C" char* tua_luau_scan_requires(const char* input, size_t length)
     catch (...) { return nullptr; }
 }
 
+extern "C" char* tua_luau_scan_inline_scope(const char* input, size_t length)
+{
+    constexpr size_t maxInlineSourceBytes = 128 * 1024;
+    if (!input || length > maxInlineSourceBytes || tua_source_text::rawZero({input, length}))
+        return nullptr;
+    try
+    {
+        Allocator allocator;
+        AstNameTable names(allocator);
+        const auto parsed = Parser::parse(input, length, names, allocator);
+        if (!parsed.root)
+            return nullptr;
+        const std::string source(input, length);
+        tua_editor::InlineLexicalSpans visitor(source);
+        parsed.root->visit(&visitor);
+        size_t validThrough = length;
+        for (const auto& error : parsed.errors)
+            if (const auto position = visitor.view.index->authored.offset(error.getLocation().begin))
+                validThrough = std::min(validThrough, *position);
+            else
+                return nullptr;
+        visitor.spans.erase(std::remove_if(visitor.spans.begin(), visitor.spans.end(), [validThrough](const auto& span) {
+            return span.second > validThrough;
+        }), visitor.spans.end());
+        std::sort(visitor.spans.begin(), visitor.spans.end());
+        visitor.spans.erase(std::unique(visitor.spans.begin(), visitor.spans.end()), visitor.spans.end());
+        const auto bytes = Json{{"complete", parsed.errors.empty()}, {"validThrough", validThrough},
+            {"locals", visitor.spans}}.dump();
+        auto output = std::make_unique<char[]>(bytes.size() + 1);
+        std::memcpy(output.get(), bytes.c_str(), bytes.size() + 1);
+        return output.release();
+    }
+    catch (...) { return nullptr; }
+}
+
 extern "C" char* tua_luau_spike_analyze(const char* input, size_t length, void* handle)
 {
     // One-shot reference path for simple contract tests. The shared core and

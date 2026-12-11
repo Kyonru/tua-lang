@@ -2856,7 +2856,9 @@ impl LspServer {
         if self.analysis.is_luau_path(&path_from_uri(&uri)) {
             self.bump_document_generation(&uri, version);
             self.clear_semantic_token_results(&uri);
-            self.queue_adopted_open_diagnostics(Instant::now());
+            let now = Instant::now();
+            self.queue_pattern_corpus_path(path_from_uri(&uri), now);
+            self.queue_adopted_open_diagnostics(now);
             return None;
         }
         self.queue_workspace_warm_path(
@@ -2908,7 +2910,9 @@ impl LspServer {
             // Prior full token data is only a bounded LSP delta base,
             // never a semantic answer for this new revision. Retain it
             // across edits; the native scheduler still rejects stale facts.
-            self.queue_adopted_open_diagnostics(Instant::now());
+            let now = Instant::now();
+            self.queue_pattern_corpus_path(path_from_uri(&uri), now);
+            self.queue_adopted_open_diagnostics(now);
             return None;
         }
         self.queue_workspace_warm_path(
@@ -2952,9 +2956,7 @@ impl LspServer {
                 &self.workspace_folders,
                 &self.settings,
             );
-            if !self.analysis.is_luau_path(&path_from_uri(&uri)) {
-                self.queue_pattern_corpus_path(path_from_uri(&uri), Instant::now());
-            }
+            self.queue_pattern_corpus_path(path_from_uri(&uri), Instant::now());
             self.bump_document_generation(&uri, version);
         }
 
@@ -3000,9 +3002,7 @@ impl LspServer {
             return None;
         }
         let adopted = self.analysis.is_luau_path(&path);
-        if !adopted {
-            self.queue_pattern_corpus_path(path, Instant::now());
-        }
+        self.queue_pattern_corpus_path(path, Instant::now());
         self.pending_slow_diagnostics.remove(&uri);
         self.pending_fast_diagnostics.remove(&uri);
         self.pending_pull_fast_diagnostics.remove(&uri);

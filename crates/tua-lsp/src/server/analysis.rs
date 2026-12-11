@@ -1350,7 +1350,8 @@ impl AnalysisHost {
             return false;
         };
 
-        workspace.config().language == tua_core::ProjectLanguage::Legacy
+        (workspace.config().language == tua_core::ProjectLanguage::Legacy
+            || cfg!(feature = "luau-migration-spike"))
             && workspace
                 .source_roots()
                 .iter()

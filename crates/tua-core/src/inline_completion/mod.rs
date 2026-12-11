@@ -4,6 +4,7 @@
 //! and offline evaluator. Phase 1 exposes the measured current-file backend as
 //! a host-level query that never builds semantic analysis or a snapshot.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -134,6 +135,7 @@ impl PreparedInlineCompletion {
                 generation: project.generation,
                 eligibility_epoch: project.eligibility_epoch,
                 limits: project.limits,
+                native_targets: project.native_targets.as_ref(),
             }),
             options,
             budget,
@@ -220,6 +222,7 @@ pub(crate) struct ProjectCompletionInput<'a> {
     generation: u64,
     eligibility_epoch: u64,
     limits: PatternCorpusLimits,
+    native_targets: Option<&'a BTreeSet<PathBuf>>,
 }
 
 pub(crate) struct PreparedProjectCompletion {
@@ -229,6 +232,7 @@ pub(crate) struct PreparedProjectCompletion {
     pub generation: u64,
     pub eligibility_epoch: u64,
     pub limits: PatternCorpusLimits,
+    pub native_targets: Option<BTreeSet<PathBuf>>,
 }
 
 #[derive(Debug, Default)]
@@ -400,6 +404,9 @@ pub(crate) fn complete(
             if !options.project || !policy::PROJECT_CONTEXTS.contains(&context) {
                 return None;
             }
+            if input.adopted && project.native_targets.is_none() {
+                return None;
+            }
             if prefix
                 .chars()
                 .filter(|character| !character.is_whitespace())
@@ -426,6 +433,7 @@ pub(crate) fn complete(
                     budget: *budget,
                     cancelled,
                 },
+                project.native_targets,
                 policy::PROJECT_MIN_SUPPORT,
                 policy::PROJECT_MIN_FULL_PREFIX_SUPPORT,
                 |path| versions.get(path),
@@ -462,6 +470,7 @@ pub(crate) fn complete(
                 input.source,
                 offset,
                 scope,
+                project.native_targets,
                 *budget,
                 cancelled,
                 |path| versions.get(path),

@@ -17,6 +17,77 @@ struct LexicalTarget
     Location selection;
 };
 
+// Inline corpus workers need source byte intervals that belong to locals.
+// The parser already distinguishes local uses from free names, so extracting
+// these intervals requires neither a scope reconstruction nor type checking.
+struct InlineLexicalSpans final : DocumentTraversal
+{
+    static constexpr size_t maxSpans = 8192;
+    std::vector<std::pair<size_t, size_t>> spans;
+
+    explicit InlineLexicalSpans(const std::string& source) : DocumentTraversal(DocumentSourceView(source, nullptr), nullptr) {}
+
+    void record(Location location)
+    {
+        const auto begin = view.index->authored.offset(location.begin);
+        const auto end = view.index->authored.offset(location.end);
+        if (begin && end && *begin < *end)
+        {
+            if (spans.size() == maxSpans)
+                throw std::runtime_error("Inline lexical span bound exceeded");
+            spans.emplace_back(*begin, *end);
+        }
+    }
+
+    bool visit(AstExprLocal* value) override
+    {
+        record(value->location);
+        return step();
+    }
+
+    bool visit(AstStatLocal* declaration) override
+    {
+        for (const auto local : declaration->vars)
+            record(local->location);
+        return step();
+    }
+
+    bool visit(AstStatLocalFunction* declaration) override
+    {
+        record(declaration->name->location);
+        return step();
+    }
+
+    bool visit(AstExprFunction* function) override
+    {
+        for (const auto parameter : function->args)
+            record(parameter->location);
+        return step();
+    }
+
+    bool visit(AstStatFor* loop) override
+    {
+        record(loop->var->location);
+        return step();
+    }
+
+    bool visit(AstStatForIn* loop) override
+    {
+        for (const auto local : loop->vars)
+            record(local->location);
+        return step();
+    }
+
+    bool visit(AstTypeReference* type) override
+    {
+        // Namespace prefixes are import aliases. Keep their names private to
+        // the active document just as for uses of the same alias in values.
+        if (type->prefixLocation)
+            record(*type->prefixLocation);
+        return step();
+    }
+};
+
 inline Location readEditorSpan(const Json& value)
 {
     const auto& start = value.at("start");

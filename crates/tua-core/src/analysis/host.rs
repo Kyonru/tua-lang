@@ -2470,6 +2470,27 @@ impl AnalysisHost {
         self.prepare_local_inline_completion_with_sources(path, include_project, false)
     }
 
+    fn native_inline_pattern_targets(&self, _path: &Path) -> Option<BTreeSet<PathBuf>> {
+        #[cfg(not(feature = "luau-migration-spike"))]
+        return None;
+        #[cfg(feature = "luau-migration-spike")]
+        {
+            let path = _path;
+            let version = self.vfs.source_version(path)?;
+            let projects = self.luau_projects.try_lock().ok()?;
+            let (_, project) = projects
+                .iter()
+                .filter(|(root, _)| path.starts_with(root))
+                .max_by_key(|(root, _)| root.components().count())?;
+            project.inline_pattern_targets(
+                self.revision,
+                path,
+                version,
+                self.project_pattern_limits.max_related_targets,
+            )
+        }
+    }
+
     pub fn prepare_local_inline_completion_with_sources(
         &self,
         path: impl AsRef<Path>,
@@ -2496,10 +2517,32 @@ impl AnalysisHost {
         };
         counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
-        // Source-local inline completion does not need semantic analysis.
-        // The experimental project corpus still has legacy lexical-scope
-        // producers; do not consult them in adopted projects.
-        let project = (!adopted && (include_project || include_statistical)).then(|| {
+        // Adopted retrieval consumes the current native dependency set.
+        // A speculative request never acquires the checker or scans source.
+        let native_targets = (adopted && (include_project || include_statistical))
+            .then(|| self.native_inline_pattern_targets(&path))
+            .flatten();
+        let statistical_scope = if !include_statistical {
+            None
+        } else if adopted {
+            if self.inline_statistical_enabled
+                && kind == AnalysisSourceKind::Tua
+                && source.len() <= crate::inline_completion::statistical::MAX_SOURCE_BYTES
+            {
+                self.vfs.source_version(&path).and_then(|version| {
+                    self.project_pattern_corpus
+                        .native_statistical_scope(&path, &source, version)
+                })
+            } else {
+                None
+            }
+        } else {
+            self.peek_current_statistical_scope(&path)
+        };
+        let project = ((!adopted && (include_project || include_statistical))
+            || native_targets.is_some()
+            || statistical_scope.is_some())
+        .then(|| {
             // Capture the live epoch before any immutable project value. A
             // concurrent generation change or clear after this point makes
             // the prepared request stale instead of blessing the old corpus
@@ -2512,11 +2555,9 @@ impl AnalysisHost {
                 generation: self.project_pattern_eligibility.generation(),
                 eligibility_epoch,
                 limits: self.project_pattern_limits,
+                native_targets,
             }
         });
-        let statistical_scope = (!adopted && include_statistical)
-            .then(|| self.peek_current_statistical_scope(&path))
-            .flatten();
         let include_ecs = self.config_for_path(&path).ecs.enabled;
         Some(crate::PreparedInlineCompletion {
             path,
@@ -2561,7 +2602,9 @@ impl AnalysisHost {
         let path = normalize_path(path.as_ref());
         let kind = analysis_source_kind(self.vfs.kind(&path)?);
         let include_exact = self.project_pattern_exact_enabled.unwrap_or(true);
-        if !include_exact && (!self.inline_statistical_enabled || kind != AnalysisSourceKind::Tua) {
+        let adopted = self.config_for_path(&path).language == crate::ProjectLanguage::Luau;
+        let include_statistical = self.inline_statistical_enabled;
+        if !include_exact && (!include_statistical || kind != AnalysisSourceKind::Tua) {
             return None;
         }
         Some(crate::PatternCorpusBuildInput::new(
@@ -2570,7 +2613,8 @@ impl AnalysisHost {
             kind,
             self.vfs.source_version(&path)?,
             include_exact,
-            self.inline_statistical_enabled,
+            include_statistical,
+            adopted,
         ))
     }
 
@@ -2830,25 +2874,32 @@ impl AnalysisHost {
         let Some(source) = self.vfs.source(&path) else {
             return Vec::new();
         };
-        self.project_pattern_corpus.query(
-            crate::inline_completion::PatternCorpusQuery {
-                generation: self.project_pattern_eligibility.generation(),
-                active_path: &path,
-                active_source: source,
-                prefix,
-                active_line,
-                max_results,
-                max_active_source_bytes: self.project_pattern_limits.max_active_source_bytes,
-                max_query_patterns: self.project_pattern_limits.max_query_patterns,
-                max_query_prefix_bytes: self.project_pattern_limits.max_query_prefix_bytes,
-                max_related_targets: self.project_pattern_limits.max_related_targets,
-                rank_same_directory: self.project_pattern_limits.rank_same_directory,
-                rest_of_project_only: false,
-                budget: *budget,
-                cancelled,
-            },
-            |candidate| self.vfs.source_version(candidate),
-        )
+        let request = crate::inline_completion::PatternCorpusQuery {
+            generation: self.project_pattern_eligibility.generation(),
+            active_path: &path,
+            active_source: source,
+            prefix,
+            active_line,
+            max_results,
+            max_active_source_bytes: self.project_pattern_limits.max_active_source_bytes,
+            max_query_patterns: self.project_pattern_limits.max_query_patterns,
+            max_query_prefix_bytes: self.project_pattern_limits.max_query_prefix_bytes,
+            max_related_targets: self.project_pattern_limits.max_related_targets,
+            rank_same_directory: self.project_pattern_limits.rank_same_directory,
+            rest_of_project_only: false,
+            budget: *budget,
+            cancelled,
+        };
+        let current = |candidate: &Path| self.vfs.source_version(candidate);
+        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
+            let Some(targets) = self.native_inline_pattern_targets(&path) else {
+                return Vec::new();
+            };
+            self.project_pattern_corpus
+                .query_with_targets(request, Some(&targets), current)
+        } else {
+            self.project_pattern_corpus.query(request, current)
+        }
     }
 
     pub fn project_declared_love_callbacks(&self) -> BTreeSet<String> {

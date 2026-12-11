@@ -619,6 +619,7 @@ fn project_completion_rechecks_the_same_version_epoch_after_validation() {
                 generation: project.generation,
                 eligibility_epoch: project.eligibility_epoch,
                 limits: project.limits,
+                native_targets: project.native_targets.as_ref(),
             }),
             &options,
             &InlineCompletionBudget::unlimited(),
@@ -764,6 +765,7 @@ fn statistical_project_completion_uses_cached_scope_and_rejects_stale_evidence()
             &prepared.source,
             prepared.source.len(),
             prepared.statistical_scope.as_ref().unwrap(),
+            None,
             InlineCompletionBudget::unlimited(),
             &AtomicBool::new(false),
             |path| versions.get(path),
@@ -851,6 +853,81 @@ fn statistical_project_completion_uses_cached_scope_and_rejects_stale_evidence()
         .unwrap()
         .statistical_scope
         .is_none());
+}
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn adopted_statistical_inline_uses_native_local_spans_and_fresh_training_files() {
+    let mut host = AnalysisHost::new();
+    host.set_config(crate::ProjectConfig {
+        language: crate::ProjectLanguage::Luau,
+        ..Default::default()
+    });
+    host.set_inline_project_enabled(false);
+    host.set_inline_statistical_enabled(true);
+    host.set_project_pattern_eligibility_generation(7);
+    for (path, local) in [("train/a.tua", "position"), ("train/b.luau", "velocity")] {
+        let source = format!(
+            "local {local} = if true then 0 else 1\n{}",
+            format!("{local} = 1\n").repeat(40)
+        );
+        host.set_file(path, &source);
+    }
+    let active = "active/main.luau";
+    let good = "local icon = \"🧪\"; local point = 0\r\npoint =1";
+    let incomplete = good.trim_end_matches('1');
+    host.set_file(active, good);
+    let publish = |host: &mut AnalysisHost, path| {
+        let outcome = host
+            .prepare_project_pattern_file(path)
+            .unwrap()
+            .build(&ProjectModel::default(), RetrievalLimits::default());
+        assert_eq!(
+            host.adopt_project_pattern_batch(7, [PatternCorpusBatchEntry::File(outcome)])
+                .adopted,
+            1
+        );
+    };
+    for path in ["train/a.tua", "train/b.luau", active] {
+        publish(&mut host, path);
+    }
+    host.set_file(active, incomplete);
+    let options = InlineCompletionOptions {
+        semantic: false,
+        current_file: false,
+        project: false,
+        statistical: true,
+    };
+    let position = SourcePosition { line: 2, column: 8 };
+    let prepare = |host: &AnalysisHost| {
+        host.prepare_local_inline_completion_with_sources(active, false, true)
+            .unwrap()
+    };
+    let complete = |prepared: &crate::PreparedInlineCompletion| {
+        prepared.complete(
+            position,
+            &options,
+            &InlineCompletionBudget::unlimited(),
+            &AtomicBool::new(false),
+        )
+    };
+    for prepared in [prepare(&host), {
+        publish(&mut host, active);
+        prepare(&host)
+    }] {
+        assert!(prepared.statistical_scope.as_ref().unwrap().is_native());
+        let candidates = complete(&prepared);
+        assert_eq!(candidates.len(), 1, "{:?}", host.cache_stats());
+        assert_eq!(
+            candidates[0].source,
+            InlineCompletionSource::ProjectStatistical
+        );
+        assert_eq!(candidates[0].insert_text, " 1");
+    }
+    let prepared = prepare(&host);
+    host.set_file("train/b.luau", "return false\n");
+    assert!(complete(&prepared).is_empty());
+    assert_eq!(host.retained_statistical_scope_files(), 0);
 }
 
 #[test]

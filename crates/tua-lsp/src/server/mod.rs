@@ -758,7 +758,9 @@ impl LspServer {
 
     fn reset_pattern_corpus_queue(&mut self) {
         let generation = self.pattern_corpus.generation.saturating_add(1).max(1);
-        let enabled = self.analysis.has_legacy_projects()
+        let legacy = self.analysis.has_legacy_projects();
+        let adopted = cfg!(feature = "luau-migration-spike") && self.analysis.has_luau_projects();
+        let enabled = (legacy || adopted)
             && (self.settings.inline_project_enabled()
                 || self.settings.inline_statistical_enabled());
         self.analysis

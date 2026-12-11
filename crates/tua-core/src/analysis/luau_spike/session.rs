@@ -62,6 +62,7 @@ unsafe extern "C" {
         cancellation: *mut c_void,
     ) -> *mut c_char;
     fn tua_luau_scan_requires(input: *const c_char, length: usize) -> *mut c_char;
+    fn tua_luau_scan_inline_scope(input: *const c_char, length: usize) -> *mut c_char;
     fn tua_luau_parse_config(input: *const c_char, length: usize) -> *mut c_char;
 }
 
@@ -1648,6 +1649,33 @@ fn decode_response<T: serde::de::DeserializeOwned>(ptr: *mut c_char) -> Result<T
         return Err(transport("owned native result exceeds 64 MiB"));
     }
     serde_json::from_slice(bytes).map_err(|error| transport(error.to_string()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct InlineLexicalScope {
+    pub complete: bool,
+    pub valid_through: usize,
+    pub locals: Vec<[usize; 2]>,
+}
+
+pub(crate) fn scan_inline_scope(source: &str) -> Option<InlineLexicalScope> {
+    let response = unsafe { tua_luau_scan_inline_scope(source.as_ptr().cast(), source.len()) };
+    let scope: InlineLexicalScope = decode_response(response).ok()?;
+    if !source.is_char_boundary(scope.valid_through)
+        || (scope.complete && scope.valid_through != source.len())
+        || scope.locals.len() > 8192
+        || !scope.locals.windows(2).all(|pair| pair[0] < pair[1])
+        || !scope.locals.iter().all(|&[start, end]| {
+            start < end
+                && end <= scope.valid_through
+                && source.is_char_boundary(start)
+                && source.is_char_boundary(end)
+        })
+    {
+        return None;
+    }
+    Some(scope)
 }
 
 fn validate_id(value: &str) -> Result<(), LuauError> {
