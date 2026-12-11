@@ -685,6 +685,130 @@ impl AnalysisHost {
             )
     }
 
+    /// Additional quick fixes for an actual missing type diagnostic. The
+    /// parse-only export candidate index and explicit native contract check
+    /// share the retained project session; only checked export/return TypeId
+    /// identity can authorize a standard erased import.
+    #[cfg(feature = "luau-migration-spike")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn luau_type_import_actions(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        analysis: &super::luau_project::LuauProjectAnalysis,
+        selection: crate::SourceSpan,
+        diagnostics: &[crate::Diagnostic],
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<Vec<crate::CodeAction>, super::luau_spike::LuauError> {
+        use super::luau_spike::{
+            LuauEditorOperation, LuauEditorOptions, LuauError, LuauQuery, LuauQueryDetails,
+            LuauStatus,
+        };
+        let path = &analysis.analysis.entry;
+        let vfs = self.vfs.snapshot();
+        if !analysis.analysis.stamp.matches(self.revision, &vfs) {
+            return Err(LuauError::Stale {
+                revision: analysis.analysis.revision(),
+                accepted_revision: self.revision,
+            });
+        }
+        if analysis.analysis.status != LuauStatus::Checked
+            || !workspace.source_classification(path).is_typed()
+        {
+            return Ok(Vec::new());
+        }
+        let source = vfs
+            .source(path)
+            .ok_or_else(|| LuauError::InvalidInput("Missing authored type import source".into()))?;
+        let missing = analysis
+            .analysis
+            .queries
+            .iter()
+            .find_map(|query| match query.details.as_ref() {
+                Some(LuauQueryDetails::CodeActions {
+                    missing_types,
+                    omission: None,
+                    ..
+                }) => Some(missing_types),
+                _ => None,
+            })
+            .into_iter()
+            .flatten()
+            .filter(|fact| fact.applies(path, source, selection, diagnostics))
+            .collect::<Vec<_>>();
+        if missing.is_empty() {
+            return Ok(Vec::new());
+        }
+        let names = missing
+            .iter()
+            .map(|fact| fact.name.clone())
+            .collect::<std::collections::BTreeSet<_>>();
+        let modules = self.module_path_index(&vfs);
+        let targets = {
+            let mut projects = self
+                .luau_projects
+                .lock()
+                .map_err(|_| LuauError::Transport("Luau project session lock poisoned".into()))?;
+            projects
+                .get_mut(workspace.root())
+                .ok_or_else(|| {
+                    LuauError::InvalidInput("Missing current type import project session".into())
+                })?
+                .type_import_targets(
+                    self.revision,
+                    &vfs,
+                    workspace,
+                    &modules,
+                    path,
+                    &names,
+                    cancellation,
+                )?
+        };
+        if targets.is_empty() {
+            return Ok(Vec::new());
+        }
+        let result = self.luau_editor_analysis(
+            workspace,
+            path,
+            &[LuauQuery {
+                id: "type-import-contracts".into(),
+                position: crate::SourcePosition { line: 1, column: 1 },
+                complete: false,
+                operation: Some(LuauEditorOperation::TypeImports),
+                options: Some(LuauEditorOptions {
+                    type_import_candidates: targets
+                        .iter()
+                        .map(|target| target.candidate.clone())
+                        .collect(),
+                    ..Default::default()
+                }),
+            }],
+            definitions,
+            config,
+            cancellation,
+        )?;
+        if result.analysis.status != LuauStatus::Checked {
+            return Err(LuauError::Transport(format!(
+                "Native type import contracts are unqualified: {:?}",
+                result.analysis.status
+            )));
+        }
+        let Some(LuauQueryDetails::TypeImports { contracts }) = result
+            .analysis
+            .queries
+            .first()
+            .and_then(|query| query.details.as_ref())
+        else {
+            return Err(LuauError::Transport(
+                "Missing checked type import contracts".into(),
+            ));
+        };
+        Ok(super::luau_project::type_imports::compose(
+            path, source, &missing, &targets, contracts,
+        ))
+    }
+
     /// Project-wide upstream semantic query, with one retained session per
     /// configured workspace. The caller supplies trusted generated catalog
     /// definitions and effective project settings, never legacy type facts.

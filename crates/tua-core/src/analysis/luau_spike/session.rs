@@ -843,6 +843,11 @@ struct WireQuery<'a> {
     new_name: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     range: Option<LuauSpan>,
+    #[serde(
+        rename = "typeImportCandidates",
+        skip_serializing_if = "Option::is_none"
+    )]
+    type_import_candidates: Option<&'a [LuauTypeImportCandidate]>,
 }
 
 #[derive(Serialize)]
@@ -1658,6 +1663,22 @@ fn make_delta<'a>(
     for query in input.queries {
         validate_id(&query.id)?;
         LuauEditorOptions::validate(query.operation, query.options.as_ref())?;
+        if query.operation == Some(LuauEditorOperation::TypeImports) {
+            if query.complete
+                || query.options.as_ref().is_some_and(|options| {
+                    options.type_import_candidates.iter().any(|candidate| {
+                        candidate.module == input.entry
+                            || !input.source_paths.contains(&candidate.module)
+                            || input
+                                .source_overrides
+                                .iter()
+                                .any(|source| source.module == candidate.module)
+                    })
+                })
+            {
+                return Err(invalid("type import candidate outside authored snapshot"));
+            }
+        }
         if !ids.insert(query.id.as_str()) {
             return Err(invalid("duplicate query ID"));
         }
@@ -1679,6 +1700,11 @@ fn make_delta<'a>(
                 .as_ref()
                 .and_then(|options| options.new_name.as_deref()),
             range: query_details::editor_query_range(source, query.options.as_ref())?,
+            type_import_candidates: query
+                .options
+                .as_ref()
+                .filter(|options| !options.type_import_candidates.is_empty())
+                .map(|options| options.type_import_candidates.as_slice()),
         });
     }
     Ok(WireDelta {

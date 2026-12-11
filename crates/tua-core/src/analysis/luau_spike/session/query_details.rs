@@ -13,6 +13,12 @@ mod call_hierarchy_details;
 mod code_action_details;
 use code_action_details::validate_code_actions;
 pub use code_action_details::*;
+#[path = "type_import_details.rs"]
+mod type_import_details;
+pub use type_import_details::*;
+use type_import_details::{
+    valid_type_import_candidates, validate_missing_types, validate_type_import_contracts,
+};
 #[path = "code_lens_details.rs"]
 mod code_lens_details;
 use code_lens_details::validate_code_lenses;
@@ -63,6 +69,7 @@ pub enum LuauEditorOperation {
     CallHierarchyIncoming,
     CallHierarchyOutgoing,
     CodeActions,
+    TypeImports,
     SignalGraph,
     AudioGraph,
     CodeLenses,
@@ -74,6 +81,7 @@ pub struct LuauEditorOptions {
     pub include_declaration: Option<bool>,
     pub new_name: Option<String>,
     pub range: Option<SourceSpan>,
+    pub type_import_candidates: Vec<LuauTypeImportCandidate>,
 }
 
 impl LuauEditorOptions {
@@ -86,22 +94,33 @@ impl LuauEditorOptions {
             options.include_declaration.is_none()
                 && options.new_name.is_none()
                 && options.range.is_none()
+                && options.type_import_candidates.is_empty()
         });
         let valid = match operation {
             Some(References) => options.is_some_and(|options| {
                 options.include_declaration.is_some()
                     && options.new_name.is_none()
                     && options.range.is_none()
+                    && options.type_import_candidates.is_empty()
             }),
             Some(Rename) => options.is_some_and(|options| {
                 options.include_declaration.is_none()
                     && options.range.is_none()
+                    && options.type_import_candidates.is_empty()
                     && options.new_name.as_ref().is_some_and(|name| {
                         !name.is_empty() && name.len() <= 1024 && !name.contains('\0')
                     })
             }),
             Some(InlayHints | SemanticTokens) => options.is_none_or(|options| {
-                options.include_declaration.is_none() && options.new_name.is_none()
+                options.include_declaration.is_none()
+                    && options.new_name.is_none()
+                    && options.type_import_candidates.is_empty()
+            }),
+            Some(TypeImports) => options.is_some_and(|options| {
+                options.include_declaration.is_none()
+                    && options.new_name.is_none()
+                    && options.range.is_none()
+                    && valid_type_import_candidates(&options.type_import_candidates)
             }),
             _ => empty,
         };
@@ -229,6 +248,11 @@ pub enum LuauQueryDetails {
     CodeActions {
         actions: Vec<LuauCodeAction>,
         omission: Option<String>,
+        #[serde(rename = "missingTypes", default)]
+        missing_types: Vec<LuauMissingType>,
+    },
+    TypeImports {
+        contracts: Vec<LuauTypeImportCandidate>,
     },
     Signature {
         signatures: Vec<LuauSignature>,
@@ -258,6 +282,7 @@ impl LuauQueryDetails {
             Self::CallHierarchyIncoming { .. } => LuauEditorOperation::CallHierarchyIncoming,
             Self::CallHierarchyOutgoing { .. } => LuauEditorOperation::CallHierarchyOutgoing,
             Self::CodeActions { .. } => LuauEditorOperation::CodeActions,
+            Self::TypeImports { .. } => LuauEditorOperation::TypeImports,
             Self::SignalGraph {} => LuauEditorOperation::SignalGraph,
             Self::AudioGraph {} => LuauEditorOperation::AudioGraph,
             Self::CodeLenses { .. } => LuauEditorOperation::CodeLenses,
@@ -668,8 +693,25 @@ pub(super) fn validate_and_remap(
                 )?;
             }
 
-            Some(LuauQueryDetails::CodeActions { actions, omission }) => {
-                validate_code_actions(actions, omission.as_deref(), source)?
+            Some(LuauQueryDetails::CodeActions {
+                actions,
+                omission,
+                missing_types,
+            }) => {
+                validate_code_actions(actions, omission.as_deref(), source)?;
+                validate_missing_types(missing_types, omission.as_deref(), source)?;
+            }
+            Some(LuauQueryDetails::TypeImports { contracts }) => {
+                validate_type_import_contracts(
+                    contracts,
+                    &expected
+                        .options
+                        .as_ref()
+                        .expect("validated type import options")
+                        .type_import_candidates,
+                    input,
+                    stamp,
+                )?;
             }
             None => {}
         }

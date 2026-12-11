@@ -536,6 +536,40 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_type_import_actions(
+        &self,
+        analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
+        selection: SourceSpan,
+        diagnostics: &[Diagnostic],
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<Vec<tua_core::CodeAction>, tua_core::analysis::luau_spike::LuauError> {
+        use tua_core::analysis::luau_spike::LuauError;
+        let workspace = self
+            .luau_workspace_for_path(&analysis.analysis.entry)
+            .ok_or_else(|| LuauError::InvalidInput("Missing type import workspace".into()))?;
+        let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
+            LuauError::InvalidInput("Missing type import workspace inputs".into())
+        })?;
+        let definitions = inputs
+            .definitions
+            .as_ref()
+            .map_err(|error| LuauError::InvalidInput(error.clone()))?;
+        let effective = inputs
+            .effective
+            .as_ref()
+            .map_err(|error| LuauError::InvalidInput(error.clone()))?;
+        self.core.luau_type_import_actions(
+            workspace,
+            analysis,
+            selection,
+            diagnostics,
+            definitions,
+            effective,
+            Some(cancellation),
+        )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_asset_hover(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,

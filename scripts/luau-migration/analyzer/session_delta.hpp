@@ -100,7 +100,7 @@ inline void validateQueries(const Json& queries)
                 operation != "semantic-tokens" && operation != "document-highlights" &&
                 operation != "call-hierarchy-prepare" && operation != "call-hierarchy-incoming" &&
                 operation != "call-hierarchy-outgoing" && operation != "code-actions" && operation != "signal-graph" && operation != "audio-graph" &&
-                operation != "code-lenses" && operation != "model-facts")
+                operation != "code-lenses" && operation != "model-facts" && operation != "type-imports")
                 throw std::runtime_error("Unknown editor query operation");
             if (query.contains("range"))
             {
@@ -119,6 +119,22 @@ inline void validateQueries(const Json& queries)
                 if (readPosition(range.at("end")) < readPosition(range.at("start")))
                     throw std::runtime_error("Reversed editor query range");
             }
+            if (operation == "type-imports")
+            {
+                const auto& candidates = query.at("typeImportCandidates");
+                if (!candidates.is_array() || candidates.empty() || candidates.size() > 16 || query.at("complete").get<bool>())
+                    throw std::runtime_error("Invalid type import candidate bound");
+                std::set<std::pair<std::string, std::string>> unique;
+                for (const auto& candidate : candidates)
+                {
+                    const auto module = identifier(candidate.at("module"));
+                    const auto name = identifier(candidate.at("name"));
+                    if (name.size() > 1024 || !unique.emplace(module, name).second)
+                        throw std::runtime_error("Invalid type import candidate identity");
+                }
+            }
+            else if (query.contains("typeImportCandidates"))
+                throw std::runtime_error("Unexpected type import candidate options");
             if (operation == "references")
             {
                 if (!query.contains("includeDeclaration") || !query.at("includeDeclaration").is_boolean() || query.contains("newName"))
@@ -132,7 +148,7 @@ inline void validateQueries(const Json& queries)
             else if (query.contains("includeDeclaration") || query.contains("newName"))
                 throw std::runtime_error("Unexpected editor query options");
         }
-        else if (query.contains("includeDeclaration") || query.contains("newName") || query.contains("range"))
+        else if (query.contains("includeDeclaration") || query.contains("newName") || query.contains("range") || query.contains("typeImportCandidates"))
             throw std::runtime_error("Editor query options require an operation");
     }
 }

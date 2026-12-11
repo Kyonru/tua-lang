@@ -6,6 +6,7 @@
 // target deliberately does not sort runtime requires or delete call effects.
 #include "editor_source_index.hpp"
 #include "editor_references.hpp"
+#include "editor_type_imports.hpp"
 #include <Luau/LinterConfig.h>
 #include <Luau/Error.h>
 
@@ -319,6 +320,7 @@ inline Json codeActionDetails(const Module& module, const SourceModule& source, 
     if (typeErrorsEnabled)
         for (const auto& error : module.errors)
             collector.typeError(error);
-    return {{"kind", "code-actions"}, {"actions", std::move(collector.actions)}};
+    Json missing = typeErrorsEnabled ? missingTypeImports(module, source, view, facts, cancellation) : Json::array();
+    return {{"kind", "code-actions"}, {"actions", std::move(collector.actions)}, {"missingTypes", std::move(missing)}};
 }
 } // namespace tua_editor

@@ -743,8 +743,7 @@ impl LspServer {
                                     .and_then(Value::as_bool)
                                     .unwrap_or(false),
                             ),
-                            new_name: None,
-                            range: None,
+                            ..Default::default()
                         }),
                         RequestKind::Rename => {
                             let Some(name) = document.params.get("newName").and_then(Value::as_str)
@@ -756,9 +755,8 @@ impl LspServer {
                                 );
                             };
                             Some(LuauEditorOptions {
-                                include_declaration: None,
                                 new_name: Some(name.to_owned()),
-                                range: None,
+                                ..Default::default()
                             })
                         }
                         _ => None,
@@ -1614,7 +1612,9 @@ impl LspServer {
                 ),
             );
         }
-        let Some(LuauQueryDetails::CodeActions { actions, omission }) = analysis
+        let Some(LuauQueryDetails::CodeActions {
+            actions, omission, ..
+        }) = analysis
             .analysis
             .queries
             .first()
@@ -1626,17 +1626,29 @@ impl LspServer {
             return error_response(id, -32803, reason.clone());
         }
         let diagnostics = self.analysis.adopted_diagnostics_for_analysis(&analysis);
-        let actions = adopted_editor_code_actions(
+        let selection = SourceSpan {
+            start: range.start,
+            end: range.end,
+        };
+        let mut actions = adopted_editor_code_actions(
             actions,
             &document.path,
             document.source,
-            SourceSpan {
-                start: range.start,
-                end: range.end,
-            },
+            selection,
             &kinds,
             &diagnostics,
         );
+        if kinds.is_empty() || kinds.contains(&tua_core::AssistKind::QuickFix) {
+            match self.analysis.adopted_type_import_actions(
+                &analysis,
+                selection,
+                &diagnostics,
+                cancellation,
+            ) {
+                Ok(imports) => actions.extend(imports),
+                Err(error) => return adopted_error(id, error),
+            }
+        }
         let Some(items) = actions
             .into_iter()
             .map(|action| {
@@ -2040,6 +2052,11 @@ impl LspServer {
                 }
                 response(id, json!(result))
             }
+            LuauQueryDetails::TypeImports { .. } => error_response(
+                id,
+                -32603,
+                "Native type import contracts require the code action route".into(),
+            ),
             LuauQueryDetails::ModelFacts { .. } => error_response(
                 id,
                 -32603,

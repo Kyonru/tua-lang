@@ -1657,3 +1657,92 @@ register()
         true
     );
 }
+
+#[test]
+fn adopted_luau_type_only_autoimport_uses_checked_export_contract_not_guessed_shape() {
+    let project = TempProject::new("adopted-native-type-import");
+    project.write("tua.toml", CONFIG);
+    project.write(
+        "src/types.d.luau",
+        r#"--!strict
+export type Node = {id: number, peer: Node?}
+type TypeExports = {Node: Node}
+local function declaration(): TypeExports
+    error("analysis-only")
+end
+return declaration()
+"#,
+    );
+    project.write(
+        "src/wrong.d.tua",
+        r#"export type Node = {id: number}
+return {Node = {id = "not-the-exported-type"}}
+"#,
+    );
+    project.write(
+        "src/cycle.d.tua",
+        r#"type Main = typeof(require("./main"))
+export type Node = {id: number}
+type TypeExports = {Node: Node}
+local function declaration(): TypeExports
+    error("analysis-only")
+end
+return declaration()
+"#,
+    );
+    let source = "--!strict\r\n--- Local docs.\r\nlocal node: Node = {id = 7}\r\nreturn node\r\n";
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&uri, source));
+    let request = |id, source: &str, name: &str| {
+        json!({"jsonrpc":"2.0","id":id,"method":"textDocument/codeAction","params":{
+            "textDocument":{"uri":uri},
+            "range":{"start":lsp_position_with_offset(source,name,0),"end":lsp_position_with_offset(source,name,name.len())},
+            "context":{"diagnostics":[],"only":["quickfix"]}
+        }})
+    };
+    server.send_without_drain(request(2, source, "Node"));
+    let reply = response_with_id(server.output(), 2);
+    let imports = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"))
+        .iter()
+        .filter(|action| {
+            action["title"]
+                .as_str()
+                .is_some_and(|title| title.starts_with("Import type "))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(imports.len(), 1, "{reply}");
+    assert_eq!(imports[0]["title"], "Import type 'Node' from ./types");
+    let edit = &imports[0]["edit"]["changes"][uri.as_str()][0];
+    assert_eq!(edit["range"]["start"], json!({"line":1,"character":0}));
+    assert_eq!(edit["range"]["end"], edit["range"]["start"]);
+    let inserted = "type Node = index<typeof(require(\"./types\")), \"Node\">\r\n";
+    assert_eq!(edit["newText"], inserted);
+    let changed = source.replacen("--!strict\r\n", &format!("--!strict\r\n{inserted}"), 1);
+    server.send_without_drain(did_change(&uri, &changed, 2));
+    server.send_without_drain(pull(3, &uri));
+    let reply = response_with_id(server.output(), 3);
+    assert!(
+        !reply["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["message"]
+                .as_str()
+                .is_some_and(|msg| msg.contains("Unknown type") || msg.contains("TypeError"))),
+        "{reply}"
+    );
+    server.send_without_drain(request(4, &changed, "Node"));
+    let reply = response_with_id(server.output(), 4);
+    assert!(!reply["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|action| action["title"]
+            .as_str()
+            .is_some_and(|title| title.starts_with("Import type "))));
+}

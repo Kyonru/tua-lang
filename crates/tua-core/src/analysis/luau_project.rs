@@ -12,6 +12,7 @@ use crate::{
 };
 
 mod document_links;
+pub(super) mod type_imports;
 mod workspace_symbols;
 use workspace_symbols::workspace_symbol_facts;
 
@@ -462,6 +463,52 @@ impl ProjectSession {
         let (plan, scans) =
             self.prepare_source_scans(snapshot, workspace, modules, cancellation)?;
         workspace_symbol_facts(snapshot, workspace, &plan, &scans, query, cancellation)
+    }
+
+    /// Discover exact-name candidates from the same cached upstream AST
+    /// scans already used for the current project resolution. This step
+    /// does not type-check candidate modules; the explicit native operation
+    /// will check only the bounded returned set in the retained Frontend.
+    pub(super) fn type_import_targets(
+        &mut self,
+        revision: u64,
+        snapshot: &VfsSnapshot,
+        workspace: &ProjectWorkspace,
+        modules: &ModulePathIndex,
+        entry: &Path,
+        names: &BTreeSet<String>,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<Vec<type_imports::TypeImportTarget>, LuauError> {
+        let resolved = self
+            .resolution
+            .as_ref()
+            .filter(|resolved| resolved.revision == revision)
+            .ok_or_else(|| {
+                LuauError::InvalidInput("Missing current type import project resolution".into())
+            })?;
+        let host = &self
+            .host_catalog
+            .as_ref()
+            .ok_or_else(|| {
+                LuauError::InvalidInput("Missing current type import host catalog".into())
+            })?
+            .1;
+        let scans = self.native.require_sites_with_overrides(
+            snapshot,
+            &resolved.sources,
+            &resolved.overrides,
+            cancellation,
+        )?;
+        type_imports::candidate_targets(
+            entry,
+            names,
+            &scans,
+            resolved,
+            workspace,
+            modules,
+            host,
+            cancellation,
+        )
     }
 
     pub fn analyze(

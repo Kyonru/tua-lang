@@ -43,7 +43,9 @@ impl AdoptedInputs {
                 analysis.analysis.status
             )));
         }
-        let Some(LuauQueryDetails::CodeActions { actions, omission }) = analysis
+        let Some(LuauQueryDetails::CodeActions {
+            actions, omission, ..
+        }) = analysis
             .analysis
             .queries
             .first()
@@ -55,7 +57,7 @@ impl AdoptedInputs {
             return Err(ApiError::internal(reason.clone()));
         }
         let diagnostics = host.luau_project_diagnostics(&analysis, workspace);
-        let actions = adopted_editor_code_actions(
+        let mut actions = adopted_editor_code_actions(
             actions,
             path,
             source,
@@ -67,6 +69,26 @@ impl AdoptedInputs {
                 AssistKind::SourceFixAll,
             ],
             &diagnostics,
+        );
+        let definitions = self
+            .definitions
+            .as_ref()
+            .map_err(|error| ApiError::internal(error.clone()))?;
+        let config = self
+            .effective
+            .as_ref()
+            .ok_or_else(|| ApiError::internal("Missing effective type import config"))?;
+        actions.extend(
+            host.luau_type_import_actions(
+                workspace,
+                &analysis,
+                selection,
+                &diagnostics,
+                definitions,
+                config,
+                None,
+            )
+            .map_err(|error| ApiError::internal(error.to_string()))?,
         );
         Ok(json!({
             "analysisRevision": analysis.analysis.revision(),
@@ -260,8 +282,7 @@ impl AdoptedInputs {
                 operation: Some(LuauEditorOperation::References),
                 options: Some(LuauEditorOptions {
                     include_declaration: Some(include_declaration),
-                    new_name: None,
-                    range: None,
+                    ..Default::default()
                 }),
             }],
             true,

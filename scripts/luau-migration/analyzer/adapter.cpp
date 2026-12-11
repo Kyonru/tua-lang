@@ -1655,6 +1655,20 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             for (const auto& query : request.at("queries"))
             {
                 const auto operation = query.value("operation", std::string{});
+                if (operation == "type-imports")
+                {
+                    for (const auto& candidate : query.at("typeImportCandidates"))
+                    {
+                        const auto target = candidate.at("module").get<std::string>();
+                        if (target == entry || !request.at("sources").contains(target) ||
+                            request.value("sourceRoles", Json::object()).value(target, "authored") != "authored")
+                            throw std::runtime_error("Type import candidate is outside the authored project snapshot");
+                        referenceTargets.insert(target);
+                    }
+                    if (referenceTargets.size() > tua_editor::maxReferenceModules)
+                        throw std::runtime_error("Aggregate editor contract scope exceeds bound");
+                    continue;
+                }
                 if (signalQueries.count(query.at("id").get<std::string>()))
                     continue;
                 if (operation != "references" && operation != "rename" && operation != "call-hierarchy-incoming")
@@ -2042,6 +2056,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 result["details"] = {{"kind", "signal-graph"}};
             else if (operation == "audio-graph")
                 result["details"] = {{"kind", "audio-graph"}};
+            else if (operation == "type-imports")
+                result["details"] = tua_editor::typeImportContractDetails(frontend, query, request, cancellation);
             else if (operation == "code-actions")
                 result["details"] = tua_editor::codeActionDetails(*module, *source, entry, projection,
                     cancellation, request, response, session.config.getConfig(entry, {}).typeErrors);
