@@ -2134,3 +2134,125 @@ freshness with the new retained VFS implementation. The linked final06
 workspace's dedicated authored-output regression also passed. These domain
 gates do not certify the remaining representative performance, host-wide
 test and final installed distribution/retirement gates.
+
+### M7 retained editor and real-host performance checkpoint (2026-12-11)
+
+This checkpoint records measured evidence only. It does **not** mark M7 or
+M8 complete, and does not retire the legacy routes. Paths below are relative
+to the intentionally ignored `internal/luau-migration-evidence/` directory.
+
+- `7b04d284`: exact ordered inlay deduplication (201/2001 hints over 12
+  varied ranges, zero fresh checked modules); native discovery median
+  100-module .941→.625ms, 1000-module 45.814→6.630ms.
+  `m7/entry-retention-draft/inlay-final.json`, SHA-256
+  `3d7f88c24932f800cd9fea825c5681a40b5eb851c327268a7a21468f66a2dff3`.
+- `70272481`: generated precise read-only Scene3D world/particle-field
+  input contracts, actionable disabled `[scene3d]` diagnostic, lexical
+  shadow control, migrated structural-polymorphism tests. Actual linked
+  native CLI integration tests all three passed (including installed
+  stock LÖVE depth readbacks and exact negative argument diagnostics),
+  `m7/copied-fixture-tests-release06.log`. The original standalone
+  actual runtime controls passed both the stock linked LuaJIT and Lua5.4.
+- `338c85dc`: actual installed host exposed unnamed upstream member
+  hover despite correct types; attach exact authored upstream AST member
+  selection, not a reconstructed semantic name. Native re-export,
+  shadow, UTF-8 and warm/navigation controls:
+  `m7/hover-selection-native-06.json`, SHA
+  `5e137c2fd7199adc6fc233a6b58d0cc4986688e2b9a54a39c234c6416b9fa146`.
+  Actual stdio hover label and UTF-16 range:
+  `m7/hover-label-transport-release06.json`, SHA
+  `844ac4abf6f52c3fd30bad31503b18fb4c077ccf4e5b8030cd349c3867e63e44`.
+- `41098b7d`: exact already-published ordinary native completion
+  presentation memo (32 entries/~1MiB; explicit independent health
+  counters; no new semantic facts), 5ms native diagnostic coalescing
+  through the same cancellable worker with revision/version publication
+  gates, actual offline visible-editor harness. Four linked focused LSP
+  tests passed: `m7/cache-coalesce-hover-focused-06.log`. Actual memo
+  repeated and varied cursor/eviction/dependency/source/trigger controls
+  passed using release06:
+  `m7/completion-memo-release06/report.json`, SHA
+  `0484533f7174e88df974198b4320493b41b89ede68a9fe9d2674c47e3d105274`.
+- Actual installed offline VS Code 1.142.0 discovery: baseline 20+20
+  visible widget samples, p95 completion 117.197ms / hover 15.801ms
+  (`m7/visible-legacy-sandbox-ready-discovery02/report.json`, SHA
+  `7dafd400d96b31c4cb8eeeb801e8589cc4992cb267d8e110ad003da25fafedd5`).
+  Candidate pre-label release05b actual hover widget contained type but
+  not the authored member; retained failure and screenshot in
+  `m7/visible-adopted-release05b-discovery/` (report SHA
+  `f7c93b2455f495aa61af046f1b8d921a8c856649e5817ff5a90e8d20e74bcc12`).
+  Corrected actual release06 built into staged extension, same host
+  and network isolation: 20+20 visible samples, p95 115.328ms/14.415ms
+  (-1.59%/-8.78%), same expected member token, source restored. Report
+  `m7/visible-adopted-release06-discovery/report.json`, SHA
+  `28d6c11c1e0af90ba2a448343570d726826c17a39852e0c024c8e19846105061`.
+  Both are explicitly **discovery**, not final quiet visible timing.
+- Actual release06 binary SHA
+  `d3565a3b66ac1e48aea3ab79b1b1cecace4ddfab418e49c9ded0ec3f293f0bff`.
+  **600.163s retained LSP resource-only soak passed**: 120 alternating
+  cross-module Signal payload edits and unique invalid overlays, 12
+  actual unsaved-module churn cycles, exactly 3 retained modules,
+  79.641MiB initial / 84.922MiB peak, first/last12 medians 80.750 /
+  84.875MiB (+4.125), zero failures or stale facts. Actual warm metrics
+  required zero validation/checked modules on every cycle; no legacy
+  semantic engine usage. `m7/retained-editor-final-release06/report.json`
+  SHA `1d72eb3ce96e41d9e6b1c21a5b7cb862b6940a60cbb7f7007c699eefee52b6a4`.
+  This is resource-only (concurrent qualification), not a latency result.
+- Full release06 **nonquiet discovery** matched frozen real-game
+  workload (5 fresh servers/CLI processes, 20 warm queries and unique
+  diagnostic overlays), no workload failures. Every warm completion,
+  hover and diagnostics p95 within frozen +5% M0 budget; CLI check and
+  uncached build medians improve strongly. Cached CLI build median
+  failed in all three projects (Salvage 96.913→122.677ms, Relay
+  106.415→146.946ms, Windward 109.578→150.306ms).
+  `m7/real-games-discovery-release06/report.json`, SHA
+  `44a8ab6a160e7030d95182848715d53b5fcb832cba362399793519e4bbe2d53d`.
+  Exact executable SHA-256 software cost identified, not a cache
+  correctness exemption.
+- `1ad55227`: full-byte executable fingerprints use actual platform
+  CommonCrypto streaming SHA-256 on macOS arm64, preserving portable
+  SHA-256 elsewhere; no mtime or cached-digest shortcut. Exact isolated
+  Rust 11 boundary vectors and actual compiler-byte digest passed,
+  `m7/cache-hash/rust-exact-proof.json`, SHA
+  `7f1e220fa861942bc9a20eba34f9e24d49b4d908a27be0adacfb43a9fb6e9710`.
+  Actual linked release07 cache-hit medians 32.764/55.655/56.238ms
+  respectively; all sixteen original cache integration tests plus
+  structured exact executable hash passed
+  (`m7/cache-hash/linked-integration-release07.log`,
+  `m7/cache-hash/cli-release07/report.json`).
+- `a80d1d4d`: immutable Arc-backed VFS disk/open maps and source bytes
+  preserve independent worker overlays and source versions; isolated
+  exact VFS tests 21/21
+  (`m7/cow-vfs/tests.log`, SHA
+  `c40fbdeb398559e7c56ad4b6590e500ba37d3a956575d108049e3c3b17edef3c`).
+  Single indexed authored-line pass for native byte→UTF-16 inlays,
+  actual Unicode+CRLF control passed
+  (`m7/cow-vfs/inlay-release07/report.json`).
+  Nonquiet representative 1000 inlay warm p95 37.75→12.07ms, both
+  representative workloads actually passed native health/dependency/
+  contention/inline controls with zero stale results
+  (`m7/representative-profile-discovery06.json`,
+  `m7/representative-profile-discovery07.json`), but ordinary repeated
+  definition p95 still over frozen budget (.82ms vs .27ms for 100;
+  8.20ms vs 2.26ms for 1000). Do not qualify final performance on these
+  shortened discovery workloads.
+- Release07 immutable artifact
+  `m7/release07-binary/tua`, SHA
+  `587db0796b7306728678dc17f22610eadecc38f8e67cad36c8c3e3ad0c0683bf`,
+  linked to `m7/native07/static`; final Dialogue native scalar-argument
+  fix and source/runtime proofs recorded in the adjacent domain
+  checkpoint. A narrow, separately bounded exact ordinary-definition
+  presentation memo is being qualified against this same native07
+  archive (not domain-specialized navigation, null/omitted locations or
+  new source revisions). Final release08 build log
+  `m7/final-release-08.log`; **pending** actual linked tests and measured
+  quiet gates. The older broad `make-verify-ci-06.log` run includes
+  known host shader/timeouts and earlier domain-negative failures; any
+  mixed-artifact continuation is not a final qualification.
+- Resume required: after exact final linked verifier and no concurrent
+  native/Rust/tests/renderers, run full matched representative
+  100/1000, frozen real-game protocol+CLI, same-host offline visible
+  baseline/candidate and retained resource soak using
+  `scripts/luau-migration/performance/README.md`. Preserve all raw
+  unsuccessful/over-budget samples and report stable budgets unchanged.
+  Do not use protocol results as visible-editor timing or claim M8
+  retirement from these discovery/resource gates alone.
