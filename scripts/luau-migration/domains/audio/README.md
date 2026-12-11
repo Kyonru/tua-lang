@@ -62,17 +62,17 @@ python3 scripts/luau-migration/domains/audio/verify.py \
   --evidence "$E" --cxx clang++
 ```
 
-The retained Frontend checks 12 actual authored Luau fixtures: configured
+The retained Frontend checks 13 actual authored Luau semantic fixtures: configured
 names, voice/status and snapshot types, precise on/once/subscribe bodies
 and expectations, 14 configuration/name/body negatives, seven invalid
 constructor/listener arity/operand controls, computed static records
-with and without owned literal values, explicitly dynamic typed options,
+with and without owned literal values, nested scalar-or-record fade values and an exact invalid curve control, explicitly dynamic typed options,
 a lexical shadow, and a computed beat/bar event union (nullable beat/bar,
 required position/state, no unrelated voice field). Editing the imported
 configuration changes the existing consumer's five precise
 cue/effect/bus/scene/layer diagnostics without losing event context.
 Raw results are in `report.json` and individual logs; the actual
-shared Tua formatter and `fmt --check` pass all 12 fixture files.
+shared Tua formatter and `fmt --check` pass all authored fixture files.
 
 This is the native semantic slice. Actual CLI/LSP/API/MCP, emitted
 stock LÖVE behavior, generated analysis catalog and Audio Workbench

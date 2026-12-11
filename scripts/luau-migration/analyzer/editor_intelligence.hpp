@@ -21,6 +21,7 @@
 
 #include "../domains/projection.hpp"
 #include "input_magic.hpp"
+#include "audio_magic.hpp"
 
 #include <algorithm>
 #include <set>
@@ -591,7 +592,9 @@ inline Json signatureHelp(Frontend& frontend, const Module& module, const Source
         return result;
     std::vector<TypeId> functions;
     std::set<TypeId> seen;
-    collectCallable(tua_input::editorSignature(module, *call).value_or(*callee), functions, seen);
+    const auto domainSignature = tua_audio::editorSignature(module, *call).value_or(
+        tua_input::editorSignature(module, *call).value_or(*callee));
+    collectCallable(domainSignature, functions, seen);
 
     auto rawCallee = module.astTypes.find(call->func);
     const bool isMetamethod = rawCallee && !get<FunctionType>(follow(*rawCallee)) &&

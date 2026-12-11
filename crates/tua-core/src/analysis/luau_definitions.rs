@@ -737,6 +737,10 @@ const INPUT_DEFINITION: &str = include_str!("../../../../vendor/runtime/baton.co
 const INPUT_JOYSTICK_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/baton-joystick.contract.d.luau");
 
+// Audio's ordinary runtime API plus the trusted constructor/event context.
+// The native extension derives configured names from actual upstream facts.
+const AUDIO_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuaaudio.contract.d.luau");
+
 fn generate_input_enum_definitions() -> Result<String, String> {
     let mut source = String::new();
     let mut suggestions =
@@ -980,6 +984,16 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
     );
     input.analysis_source = "--!strict\nlocal function __TuaGameModule(): BatonRuntime\n  error(\"analysis-only bundled runtime interface\")\nend\nreturn __TuaGameModule()\n".to_owned();
     modules.push(input);
+    if crate::ProjectTarget::parse(&config.target)
+        .love_version
+        .is_some()
+    {
+        modules.push(game_runtime_interface(
+            crate::audio::RUNTIME_MODULE,
+            &[crate::audio::CONSTRUCTOR_NAME],
+            true,
+        ));
+    }
     modules.push(game_runtime_interface(
         crate::builtin_module::BEHAVIOR_TREE.runtime,
         &[crate::builtin_module::BEHAVIOR_TREE.name],
@@ -1020,6 +1034,13 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         crate::save::MODULE_NAME => Some(crate::save::RUNTIME_MODULE),
         crate::state_machine::CONSTRUCTOR_NAME => Some(crate::state_machine::RUNTIME_MODULE),
         crate::input::CONSTRUCTOR_NAME => Some(crate::input::RUNTIME_MODULE),
+        crate::audio::CONSTRUCTOR_NAME
+            if crate::ProjectTarget::parse(&config.target)
+                .love_version
+                .is_some() =>
+        {
+            Some(crate::audio::RUNTIME_MODULE)
+        }
         "BehaviorTree" => Some(crate::builtin_module::BEHAVIOR_TREE.runtime),
         "BoundedQueue" => Some(crate::builtin_module::BOUNDED_QUEUE.runtime),
         crate::ecs::PREFERRED_MODULE_NAME | crate::ecs::MODULE_NAME if config.ecs.enabled => {
@@ -1049,6 +1070,13 @@ fn append_qualified_game_definitions(
     source.push_str(BEHAVIOR_DEFINITION);
     source.push('\n');
     append_input_definitions(source, config)?;
+    if crate::ProjectTarget::parse(&config.target)
+        .love_version
+        .is_some()
+    {
+        source.push_str(AUDIO_DEFINITION);
+        source.push('\n');
+    }
     for catalog in GAME_MODULE_CATALOGS
         .iter()
         .filter(|catalog| enabled_game_catalog(catalog, config))
@@ -1332,6 +1360,75 @@ fn luau_game_catalog_behavior_tree_artifact_matches_runtime_methods() {
                 && module.explicit_qualified
                 && module.analysis_source.contains("typeof(BehaviorTree)")
         }));
+}
+
+#[test]
+fn luau_game_catalog_audio_static_runtime_contract() {
+    for (alias, ty) in crate::audio::builtin_aliases() {
+        let crate::Type::Table(record) = ty else {
+            continue;
+        };
+        let prefix = format!("export type {alias} = {{");
+        let section = AUDIO_DEFINITION.split_once(&prefix).unwrap().1;
+        let fields = section
+            .split_once("\nexport type")
+            .map_or(section, |(before, _)| before);
+        for (name, _) in record
+            .fields()
+            .filter(|(name, _)| !name.starts_with("__tuaAudio"))
+        {
+            assert!(
+                fields.contains(&format!("{name}:")),
+                "Missing Audio contract field {alias}.{name}"
+            );
+        }
+    }
+    for method in [
+        "update",
+        "play",
+        "setBusVolume",
+        "setBusMuted",
+        "pauseBus",
+        "resumeBus",
+        "stopBus",
+        "setMusicState",
+        "setMusicLayer",
+        "setListenerPosition",
+        "setListenerVelocity",
+        "setListenerOrientation",
+        "on",
+        "once",
+        "off",
+        "subscribe",
+        "snapshot",
+        "requestAnalysis",
+    ] {
+        assert!(crate::audio::runtime_source().contains(&format!("function Audio:{method}(")));
+    }
+    let bare = crate::ProjectConfig {
+        target: "luajit".into(),
+        ..crate::ProjectConfig::default()
+    };
+    let love = crate::ProjectConfig {
+        target: "love11-luajit".into(),
+        ..crate::ProjectConfig::default()
+    };
+    assert_eq!(qualified_game_runtime(&bare, "audioSystem"), None);
+    assert!(!generate_project_definitions(&bare)
+        .unwrap()
+        .contains("declare function audioSystem("));
+    assert_eq!(
+        qualified_game_runtime(&love, "audioSystem"),
+        Some("tuaaudio")
+    );
+    assert!(generate_project_definitions(&love)
+        .unwrap()
+        .contains(AUDIO_DEFINITION));
+    assert!(qualified_game_runtime_modules(&love)
+        .iter()
+        .any(|module| module.canonical_runtime_key == "tuaaudio"
+            && module.explicit_qualified
+            && module.analysis_source.contains("typeof(audioSystem)")));
 }
 
 #[test]
@@ -2527,6 +2624,192 @@ input({ controls = { confirm = { "button:a" } }, joystick = 42 })
             "{:?}",
             invalid.analysis.diagnostics
         );
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn luau_game_catalog_audio_actual_context_and_overlay() {
+        use crate::analysis::luau_spike::{LuauQuery, LuauStatus};
+        use crate::{AnalysisHost, LoadedConfig, ProjectConfig, ProjectLanguage, ProjectWorkspace};
+        let root = std::path::PathBuf::from("fixture/native-audio");
+        let config = ProjectConfig {
+            language: ProjectLanguage::Luau,
+            target: "love11-luajit".into(),
+            ..ProjectConfig::default()
+        };
+        let workspace = ProjectWorkspace::from_loaded(
+            &root,
+            LoadedConfig {
+                path: root.join("tua.toml"),
+                found: true,
+                config: config.clone(),
+            },
+        );
+        let mut host = AnalysisHost::with_config(config.clone());
+        host.set_source_roots(workspace.source_roots().iter().cloned());
+        host.set_module_path_workspaces([workspace.module_path_workspace()]);
+        let main = root.join("src/main.tua");
+        let provider = root.join("src/factory.luau");
+        let definitions = generate_project_definitions(&config).unwrap();
+        let effective = crate::analysis::luau_project_config::effective_luau_config(
+            &workspace,
+            &BTreeMap::new(),
+            &[main.clone(), provider.clone()],
+            &project_luau_settings(&config),
+        )
+        .unwrap();
+        let query = |source: &str, id: &str, needle: &str, relative: usize| {
+            let offset = source.find(needle).unwrap() + relative;
+            let before = &source[..offset];
+            LuauQuery {
+                id: id.to_owned(),
+                complete: true,
+                operation: None,
+                options: None,
+                position: crate::SourcePosition {
+                    line: before.bytes().filter(|byte| *byte == b'\n').count() + 1,
+                    column: before.rsplit('\n').next().unwrap().chars().count() + 1,
+                },
+            }
+        };
+        let cross = include_str!(
+            "../../../../scripts/luau-migration/domains/audio/fixtures/cross-main.luau"
+        );
+        let explicit = |source: &str| {
+            source.replace(
+                "return audioSystem(",
+                "local create = require(\"tuaaudio\")\nreturn create(",
+            )
+        };
+        host.set_file(&main, cross);
+        host.set_file(
+            &provider,
+            explicit(include_str!(
+                "../../../../scripts/luau-migration/domains/audio/fixtures/factory.luau"
+            )),
+        );
+        let queries = [
+            query(cross, "event", "event.voice", 2),
+            query(cross, "cue", "\"jump\"", 2),
+            query(cross, "bus", "\"sfx\"", 2),
+        ];
+        let initial = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(initial.analysis.status, LuauStatus::Checked);
+        assert!(
+            initial.analysis.diagnostics.is_empty(),
+            "{:?}",
+            initial.analysis.diagnostics
+        );
+        assert_eq!(
+            initial.analysis.queries[0].ty.as_deref(),
+            Some("AudioVoiceStartedEvent")
+        );
+        assert!(initial
+            .requires
+            .iter()
+            .any(|edge| edge.module.canonical_runtime_key == "tuaaudio"));
+        assert!(
+            initial.analysis.queries[1]
+                .completions
+                .keys()
+                .any(|name| name.contains("jump")),
+            "{:?}",
+            initial.analysis.queries[1]
+        );
+        assert!(
+            initial.analysis.queries[2]
+                .completions
+                .keys()
+                .any(|name| name.contains("sfx")),
+            "{:?}",
+            initial.analysis.queries[2]
+        );
+
+        host.set_file(
+            &provider,
+            explicit(include_str!(
+                "../../../../scripts/luau-migration/domains/audio/fixtures/factory-edited.luau"
+            )),
+        );
+        let edited = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(
+            edited.analysis.diagnostics.len(),
+            5,
+            "{:?}",
+            edited.analysis.diagnostics
+        );
+        assert_eq!(
+            edited.analysis.queries[0].ty.as_deref(),
+            Some("AudioVoiceStartedEvent")
+        );
+        let metrics = edited.analysis.metrics.as_ref().unwrap();
+        assert!(!metrics.frontend_rebuilt, "{metrics:?}");
+        assert_eq!(metrics.received_sources, 1, "{metrics:?}");
+
+        for (source, expected) in [
+            (
+                include_str!("../../../../scripts/luau-migration/domains/audio/fixtures/main.luau"),
+                0,
+            ),
+            (
+                include_str!(
+                    "../../../../scripts/luau-migration/domains/audio/fixtures/negative.luau"
+                ),
+                14,
+            ),
+            (
+                include_str!(
+                    "../../../../scripts/luau-migration/domains/audio/fixtures/arity-negative.luau"
+                ),
+                7,
+            ),
+            (
+                include_str!(
+                    "../../../../scripts/luau-migration/domains/audio/fixtures/computed-options.luau"
+                ),
+                0,
+            ),
+            (
+                include_str!(
+                    "../../../../scripts/luau-migration/domains/audio/fixtures/computed-fade-negative.luau"
+                ),
+                1,
+            ),
+            (
+                include_str!(
+                    "../../../../scripts/luau-migration/domains/audio/fixtures/dynamic.luau"
+                ),
+                0,
+            ),
+            (
+                include_str!(
+                    "../../../../scripts/luau-migration/domains/audio/fixtures/union.luau"
+                ),
+                0,
+            ),
+            (
+                include_str!(
+                    "../../../../scripts/luau-migration/domains/audio/fixtures/union-negative.luau"
+                ),
+                4,
+            ),
+        ] {
+            host.set_file(&main, source);
+            let checked = host
+                .luau_project_analysis(&workspace, &main, &[], &definitions, &effective, None)
+                .unwrap();
+            assert_eq!(checked.analysis.status, LuauStatus::Checked);
+            assert_eq!(
+                checked.analysis.diagnostics.len(),
+                expected,
+                "{source}\n{:?}",
+                checked.analysis.diagnostics
+            );
+        }
     }
 
     #[cfg(feature = "luau-migration-spike")]

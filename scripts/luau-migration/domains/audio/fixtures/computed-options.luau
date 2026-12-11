@@ -8,6 +8,7 @@ local options = {
       source = love.audio.newSource("jump.wav", "static"),
       bus = "sfx",
       overflow = "reject",
+      fadeIn = { duration = 0.25, curve = "smoothstep" },
     },
   },
   effects = { cave = { type = "reverb" } },

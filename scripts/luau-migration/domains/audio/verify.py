@@ -67,6 +67,7 @@ def main():
         "Audio event subscription requires a listener", "(AudioBeatEvent) -> ()"))
     fixture(("computed",), (2,), ('"jump"', '"master" | "sfx"'))
     fixture(("computed-options",), (0,))
+    fixture(("computed-fade-negative",), (1,), ('"wrong"', '"smoothstep"'))
     fixture(("dynamic",), (0,))
     fixture(("shadow",), (0,), ("restored=0",))
     precise = "expected ({ bar: number?, beat: number?, position: number, state: string }) -> ()"

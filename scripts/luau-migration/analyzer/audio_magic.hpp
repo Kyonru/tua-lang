@@ -353,6 +353,32 @@ inline TypeId makeSystem(TypeArena& arena, NotNull<BuiltinTypes> builtins, TypeI
     return result;
 }
 
+// Some documented options accept a scalar or one record (e.g. Fade).
+// For a real table operand, only that unique record alternative can match.
+// Do not choose between two competing record shapes or broad dynamic types.
+inline std::optional<TypeId> soleRecordAlternative(TypeId type)
+{
+    TypeId record = nullptr;
+    size_t budget = 32;
+    std::function<bool(TypeId)> visit = [&](TypeId candidate) {
+        if (!budget)
+            return false;
+        --budget;
+        candidate = follow(candidate);
+        if (get<TableType>(candidate))
+        {
+            if (record && record != candidate)
+                return false;
+            record = candidate;
+            return true;
+        }
+        if (const auto alternatives = get<UnionType>(candidate))
+            return std::all_of(alternatives->options.begin(), alternatives->options.end(), visit);
+        return get<PrimitiveType>(candidate) || get<SingletonType>(candidate) || get<NeverType>(candidate);
+    };
+    return visit(type) && record ? std::optional<TypeId>{record} : std::nullopt;
+}
+
 // Check the trusted options shape against upstream-resolved record facts.
 // Dictionary members and omitted optional properties are checked one by one
 // because the pinned structural indexer otherwise hides some invalid named
@@ -407,14 +433,11 @@ struct ConfigCheck
             context.typechecker->testIsSubtype(value, expected, location);
             return;
         }
-        // Remove the one nil alternative from an optional record only.
-        if (const auto alternatives = get<UnionType>(expected); alternatives && alternatives->options.size() == 2)
-            for (auto part : alternatives->options)
-                if (get<TableType>(follow(part)) && std::any_of(alternatives->options.begin(), alternatives->options.end(),
-                        [](TypeId type) { return isNil(follow(type)); }))
-                    expected = follow(part);
-        const auto target = get<TableType>(follow(expected));
         const auto record = get<TableType>(value);
+        if (record)
+            if (auto alternative = soleRecordAlternative(expected))
+                expected = *alternative;
+        const auto target = get<TableType>(follow(expected));
         if (!target || !record)
         {
             context.typechecker->testIsSubtype(value, expected, location);
@@ -619,11 +642,8 @@ inline size_t restoreExpectedTypes(const SourceModule& source, Module& module, N
             if (!table)
                 return;
             expected = follow(expected);
-            if (const auto alternatives = get<UnionType>(expected); alternatives && alternatives->options.size() == 2)
-                for (auto part : alternatives->options)
-                    if (get<TableType>(follow(part)) && std::any_of(alternatives->options.begin(), alternatives->options.end(),
-                            [](TypeId type) { return isNil(follow(type)); }))
-                        expected = follow(part);
+            if (auto alternative = soleRecordAlternative(expected))
+                expected = *alternative;
             if (const auto record = get<TableType>(expected))
                 for (const auto& item : table->items)
                 {

@@ -28,6 +28,7 @@
 #include "state_machine_magic.hpp"
 #include "behavior_magic.hpp"
 #include "input_magic.hpp"
+#include "audio_magic.hpp"
 #include "asset_magic.hpp"
 #include "editor_intelligence.hpp"
 #include "editor_references.hpp"
@@ -1466,6 +1467,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             tua_state_machine::registerHooks(frontend.globals);
             tua_behavior::registerHooks(frontend.globals);
             tua_input::registerHooks(frontend.globals);
+            tua_audio::registerHooks(frontend.globals, frontend.builtinTypes);
         }
         if (environment.is_null())
             restrictGlobals(frontend.globals);
@@ -1803,6 +1805,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 metrics["restoredStateMachineExpectations"][name] = tua_state_machine::restoreExpectedTypes(*checkedSource, *checkedModule);
                 tua_behavior::restoreExpectedTypes(*checkedSource, *checkedModule);
                 tua_input::restoreExpectedTypes(*checkedSource, *checkedModule);
+                tua_audio::restoreExpectedTypes(*checkedSource, *checkedModule, frontend.builtinTypes);
             }
             if (production)
             {
