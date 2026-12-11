@@ -56,6 +56,8 @@ candidates and must take precedence over generated bundled interfaces.
 | Shove | LÖVE-only viewport/layer/effect/profiler contracts | `shove` |
 | Scene3D | Ordinary runtime LuaDoc catalog, LÖVE and scene3d.enabled only | `tuascene3d` |
 | BoundedQueue | Generic payload, nullable pop, contextual drain callback | `tuaboundedqueue` |
+| ObjectPool | Factory-derived item shape, lifecycle callbacks and ordinary methods | `tuaobjectpool` |
+| Save | Schema-derived shape/snapshot, typed issues, historical migrations, Store selectors | `tuasave` |
 
 This table is an ordinary contract qualification, not a claim that the
 end-to-end examples, Scene3D assets, runtime inspector, or editor tools
@@ -92,6 +94,20 @@ runtime map until its known on_compiled assignment context and shader
 uniform domain precision are qualified; no permissive callback shim is
 installed to hide these gaps.
 
+ObjectPool's factory result and annotation-free sibling callback parameters
+use the trusted ordered-argument hook with actual upstream inferred return
+TypeIds. Save's native extension builds exact schema payloads from resolved
+descriptor TypeIds, including imported nested records, arrays, optional fields
+and authored singleton enum lists, and specializes ordinary generic snapshot
+interfaces. It also contextualizes migrations with historical schema types
+and Store bind selectors with state and snapshot types. The additional pinned
+required-operands extension preserves nested/independent operand ordering,
+without changing the ordinary unmarked solver path. The precise standalone
+proofs, negative cases, exact upstream regression suite and remaining runtime
+and editor gates are documented in
+[ObjectPool](../../scripts/luau-migration/domains/object_pool/README.md) and
+[Save](../../scripts/luau-migration/domains/save/README.md).
+
 ## Evidence
 
 The focused source generation test rendered all nine LuaDoc catalogs
@@ -111,10 +127,9 @@ the ignored `internal/luau-migration-evidence/m2/game-catalogs/`.
 
 ## Remaining specialized gates
 
-ObjectPool factory-derived lifecycle callbacks, BehaviorTree actor context
+BehaviorTree actor context
 through combinators, stateMachine event names/callbacks, Input control and
-pair names, AudioSystem configured names/handles/events, Save schemas and
-historical migration callbacks, I18n catalog-dependent keys/return values,
+pair names, AudioSystem configured names/handles/events, I18n catalog-dependent keys/return values,
 Dialogue context/actions/events and shader source/uniform propagation are
 domain contracts, not generic dynamic library fallbacks. Keep these gates
 explicit until the replacement supplies actual upstream checker types and

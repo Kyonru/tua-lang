@@ -24,6 +24,7 @@
 #include "host_environment.hpp"
 #include "game_magic.hpp"
 #include "pool_magic.hpp"
+#include "save_magic.hpp"
 #include "editor_intelligence.hpp"
 #include "editor_references.hpp"
 #include "love_conf_projection.hpp"
@@ -1259,6 +1260,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         {
             tua_game::registerHooks(frontend.globals);
             tua_pool::registerHook(frontend.globals);
+            tua_save::registerHooks(frontend.globals);
         }
         if (environment.is_null())
             restrictGlobals(frontend.globals);
