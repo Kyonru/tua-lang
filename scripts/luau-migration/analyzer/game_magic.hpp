@@ -3,6 +3,7 @@
 // Trusted game-library refinements, attached to actual generated TypeIds.
 // No second checker or inference from arbitrary source expressions.
 #include <Luau/GlobalTypes.h>
+#include <Luau/MagicFunctionContextualAssignment.h>
 #include "ecs_magic.hpp"
 
 #include <Luau/Normalize.h>
@@ -17,6 +18,17 @@ using namespace Luau;
 // whose actual typed values do not match the indexer's result type. Flux's
 // numeric-value record contract must not silently accept those fields.
 struct TweenValues final : tua_ecs_spike::NewSolverMagic
+{
+    bool infer(const MagicFunctionCallContext&) override
+    {
+        return false;
+    }
+};
+
+// The runtime callback is an optional property rather than a call slot.
+// Its actual resolved property write FunctionType supplies the context to
+// the assignment gate; unrelated properties with the same name do not.
+struct ShaderCompiled final : tua_ecs_spike::NewSolverMagic, MagicFunctionContextualAssignment
 {
     bool infer(const MagicFunctionCallContext&) override
     {
@@ -119,6 +131,29 @@ inline void registerHooks(GlobalTypes& globals)
         const auto job = globals.globalScope->lookupType("ShaderScanPreloadJob");
         if (!scanner || !job)
             throw std::runtime_error("Missing trusted ShaderScan preload contracts");
+        const auto table = get<TableType>(follow(scanner->type));
+        if (!table)
+            throw std::runtime_error("Missing trusted ShaderScan instance record");
+        const auto compiled = table->props.find("on_compiled");
+        if (compiled == table->props.end() || !compiled->second.writeTy)
+            throw std::runtime_error("Missing trusted ShaderScan compile callback");
+        const auto optionalCompiled = get<UnionType>(follow(*compiled->second.writeTy));
+        if (!optionalCompiled || optionalCompiled->options.size() != 2)
+            throw std::runtime_error("Invalid trusted ShaderScan optional compile callback");
+        size_t markers = 0;
+        for (auto part : optionalCompiled->options)
+            if (const auto callback = get<FunctionType>(follow(part)))
+            {
+                if (callback->magic || flatten(callback->argTypes).first.size() != 4)
+                    throw std::runtime_error("Invalid trusted ShaderScan compile callback signature");
+                attachMagicFunction(follow(part), std::make_shared<ShaderCompiled>());
+                ++markers;
+            }
+            else if (!isNil(follow(part)))
+                throw std::runtime_error("Invalid trusted ShaderScan compile callback alternative");
+        if (markers != 1)
+            throw std::runtime_error("Missing trusted ShaderScan compile callback signature");
+
         const auto method = requiredCallableMember(scanner->type, "preload");
         const auto fn = get<FunctionType>(follow(method));
         if (!fn || fn->magic)
