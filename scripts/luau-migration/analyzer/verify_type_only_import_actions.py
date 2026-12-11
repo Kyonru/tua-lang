@@ -16,7 +16,16 @@ MAIN = '''--!strict
 --- This doc belongs to the local definition.
 local node: Node = {id = 7}
 local user: User = {name = "Ada"}
-print(node.id, user.name)
+local nodes: {Node} = {node}
+local function first<T>(values: {T}): T
+    return values[1]
+end
+local firstNode = first(nodes)
+assert(firstNode.id == 7)
+for _, current in ipairs(nodes) do
+    assert(current.id == 7)
+end
+print(firstNode.id, user.name)
 '''.replace("\n", "\r\n")
 DECLARATION = '''--!strict
 export type Node = {id: number, peer: Node?}
@@ -141,6 +150,32 @@ def verify(tua, puc51, luajit, project):
     finally:
         client.close()
     (src / "main.tua").write_bytes(source.encode())
+    # Actual shared native type and completion facts after applying the
+    # erased import preview, without running the imported module.
+    cursor = locate(source, "firstNode.id")["start"]
+    cursor = {"line": cursor["line"], "character": cursor["character"] + len("firstNode.")}
+    params = {"path": "src/main.tua", "position": cursor}
+    for protocol in ("api", "mcp"):
+        evidence = project / ("qualified-" + protocol)
+        evidence.mkdir()
+        transport = ApiSession(tua, project, protocol, evidence)
+        try:
+            if protocol == "api":
+                transport.result("tua.api/initialize", {"capabilities": {"sourceContext": False}})
+                hover = transport.result("tua.api/hover", params)
+                completion = transport.result("tua.api/completion", params)
+            else:
+                transport.result("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
+                                 "clientInfo": {"name": "late-generic-test", "version": "1"}})
+                hover = transport.result("tools/call", {"name": "tua_hover", "arguments": params})["structuredContent"]
+                completion = transport.result("tools/call", {"name": "tua_completion", "arguments": params})["structuredContent"]
+            assert hover["type"] == "number", hover
+            assert any(item["label"] == "id" and item["type"] == "number" for item in completion["items"]), completion
+            report["qualified-" + protocol] = {"hover": hover, "completion": completion}
+            transport.close()
+        except BaseException:
+            transport.abort()
+            raise
     report["build"] = [run([tua, *args], project)
                        for args in (["fmt"], ["fmt", "--check"], ["check"], ["build"])]
     built = project / "build"

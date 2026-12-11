@@ -1746,3 +1746,79 @@ return declaration()
             .as_str()
             .is_some_and(|title| title.starts_with("Import type "))));
 }
+
+#[test]
+fn adopted_luau_erased_type_import_preserves_generic_array_and_iterator_precision() {
+    let project = TempProject::new("adopted-native-late-generic-bounds");
+    let dependency = r#"--!strict
+export type Meteor = {x: number, label: string}
+type TypeExports = {Meteor: Meteor}
+local function declaration(): TypeExports
+    error("analysis-only")
+end
+return declaration()
+"#;
+    let source = r#"--!strict
+type Meteor = index<typeof(require("./types")), "Meteor">
+local values: {Meteor} = {}
+local function first<T>(items: {T}): T
+    return items[1]
+end
+local selected = first(values)
+local x: number = selected.x
+for _, item in ipairs(values) do
+    local observed: number = item.x
+end
+return selected
+"#;
+    project.write("tua.toml", CONFIG);
+    project.write("src/types.d.luau", dependency);
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let dep_uri = project.uri_for("src/types.d.luau");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(did_open(&dep_uri, dependency));
+    server.send_without_drain(hover_after(2, &uri, source, "selected."));
+    assert_native_hover(server.output(), 2, "number");
+    server.send_without_drain(completion_request(3, &uri, source, "selected."));
+    let items = native_items(server.output(), 3);
+    assert!(items
+        .iter()
+        .any(|item| item["label"] == "x" && item["detail"] == "number"));
+    assert!(items
+        .iter()
+        .any(|item| item["label"] == "label" && item["detail"] == "string"));
+    server.send_without_drain(hover_after(4, &uri, source, "item."));
+    assert_native_hover(server.output(), 4, "number");
+    server.send_without_drain(pull(5, &uri));
+    let reply = response_with_id(server.output(), 5);
+    assert!(
+        !reply["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["severity"] == 1),
+        "{reply}"
+    );
+    let changed = dependency.replace("x: number", "x: string");
+    server.send_without_drain(did_change(&dep_uri, &changed, 2));
+    server.send_without_drain(hover_after(6, &uri, source, "selected."));
+    assert_native_hover(server.output(), 6, "string");
+    server.send_without_drain(pull(7, &uri));
+    let reply = response_with_id(server.output(), 7);
+    let errors = reply["result"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["severity"] == 1)
+        .collect::<Vec<_>>();
+    assert_eq!(errors.len(), 2, "{reply}");
+    assert!(
+        errors.iter().all(|item| item["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("string") && message.contains("number"))),
+        "{reply}"
+    );
+}
