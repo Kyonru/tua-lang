@@ -474,7 +474,10 @@ private:
                 // off/remove does not establish a schema; its callback
                 // still receives the established event's exact context.
                 const bool establishing = method != "off";
-                operation.annotatedCallback |= establishing && bool(callback->varargAnnotation);
+                // A partially annotated listener is not an establishing
+                // schema. Its remaining parameters receive the same
+                // contextual payload as a wholly unannotated listener.
+                operation.annotatedCallback = establishing && (!callback->vararg || bool(callback->varargAnnotation));
                 std::vector<std::string> payload;
                 bool known = establishing && !callback->vararg;
                 size_t index = 0;
@@ -483,7 +486,7 @@ private:
                     if (!arg->annotation)
                         operation.unannotatedCallbackParameters.emplace_back(arg->location.end, index);
                     ++index;
-                    operation.annotatedCallback |= establishing && bool(arg->annotation);
+                    operation.annotatedCallback &= bool(arg->annotation);
                     auto type = annotation(arg->annotation);
                     if (type.empty())
                         known = false;
@@ -625,7 +628,7 @@ public:
         // FunctionType; inferred aliases use the checked contract arena.
         std::string staticSchema;
     };
-    std::set<EventIdentity> capturedEvents;
+    std::set<EventIdentity> capturedEvents, capturedExplicitEvents;
     std::map<std::string, std::pair<std::string, std::string>> busDefinitions;
     std::map<std::string, std::vector<PackBinding>> packBindings;
     struct ParameterBinding
@@ -641,6 +644,7 @@ public:
     {
         ++projectionGeneration;
         capturedEvents.clear();
+        capturedExplicitEvents.clear();
         busDefinitions.clear();
         packBindings.clear();
         parameterBindings.clear();
@@ -1174,17 +1178,28 @@ private:
         if (!busNames.count(identity.first))
             return; // unresolved runtime alias was not a static bus constructor
         std::vector<const Operation*> explicitSites, producers;
+        bool dynamicExplicit = false;
         for (const auto* site : sites)
         {
             if (site->explicitPayload)
                 explicitSites.push_back(site);
             else if (site->annotatedCallback)
             {
-                unqualified(identity, *site, "explicit schema type cannot be represented by static definition projection");
-                return;
+                explicitSites.push_back(site);
+                dynamicExplicit = true;
             }
             if (site->method == "emit")
                 producers.push_back(site);
+        }
+        if (dynamicExplicit)
+        {
+            // Generic applications, function types and other concrete
+            // upstream-resolved annotations cannot be represented by the
+            // small source projection. Capture the actual checked argument
+            // pack instead; never print a type or guess from syntax.
+            cache.capturedExplicitEvents.insert(identity);
+            capturedEvent(identity, sites);
+            return;
         }
         if (!explicitSites.empty())
         {

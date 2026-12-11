@@ -11,6 +11,7 @@
 #include <Luau/Module.h>
 #include <Luau/Normalize.h>
 #include <Luau/Subtyping.h>
+#include <Luau/TxnLog.h>
 #include <Luau/TypeFunctionRuntime.h>
 #include <Luau/TypeUtils.h>
 #include <Luau/Unifier.h>
@@ -79,6 +80,48 @@ struct OwnedPack
 };
 using Pack = std::shared_ptr<OwnedPack>;
 
+inline Pack ownPack(std::vector<TypeId> head, std::optional<TypePackId> tail, NotNull<BuiltinTypes> builtins)
+{
+    if (head.size() > 64)
+        return {};
+    ClosedPack guard;
+    for (auto type : head)
+        guard.traverse(type);
+    if (tail)
+        guard.traverse(*tail);
+    if (!guard.closed)
+        return {};
+    auto owned = std::make_shared<OwnedPack>();
+    CloneState cloneState{builtins, {}, {}};
+    for (auto& type : head)
+        type = clone(type, owned->arena, cloneState);
+    if (tail)
+        tail = clone(*tail, owned->arena, cloneState);
+    owned->pack = owned->arena.addTypePack(std::move(head), tail);
+    ClosedPack clonedGuard;
+    clonedGuard.traverse(owned->pack);
+    if (!clonedGuard.closed)
+        return {};
+    freeze(owned->arena);
+    return owned;
+}
+
+inline Pack captureCallback(const Module& module, const AstExprFunction& callback, NotNull<BuiltinTypes> builtins)
+{
+    auto actual = module.astTypes.find(&callback);
+    auto function = actual ? get<FunctionType>(follow(*actual)) : nullptr;
+    if (!function)
+        return {};
+    auto [head, tail] = flatten(function->argTypes);
+    if (head.size() != callback.args.size)
+        return {};
+    if (!callback.vararg)
+        tail.reset(); // omit upstream's hidden variadic acceptance tail
+    else if (tail && get<VariadicTypePack>(follow(*tail)) && get<VariadicTypePack>(follow(*tail))->hidden)
+        return {};
+    return ownPack(std::move(head), tail, builtins);
+}
+
 inline Pack capturePack(const Module& module, const AstExprCall& call, NotNull<BuiltinTypes> builtins)
 {
     if (!call.self || call.args.size == 0)
@@ -113,28 +156,7 @@ inline Pack capturePack(const Module& module, const AstExprCall& call, NotNull<B
         else
             return {};
     }
-    if (head.size() > 64)
-        return {};
-    ClosedPack guard;
-    for (auto type : head)
-        guard.traverse(type);
-    if (tail)
-        guard.traverse(*tail);
-    if (!guard.closed)
-        return {};
-    auto owned = std::make_shared<OwnedPack>();
-    CloneState cloneState{builtins, {}, {}};
-    for (auto& type : head)
-        type = clone(type, owned->arena, cloneState);
-    if (tail)
-        tail = clone(*tail, owned->arena, cloneState);
-    owned->pack = owned->arena.addTypePack(std::move(head), tail);
-    ClosedPack clonedGuard;
-    clonedGuard.traverse(owned->pack);
-    if (!clonedGuard.closed)
-        return {};
-    freeze(owned->arena);
-    return owned;
+    return ownPack(std::move(head), tail, builtins);
 }
 
 // Complete checked packs use upstream mutual subtyping, never printed types.
@@ -166,13 +188,15 @@ inline std::optional<bool> equivalent(const Pack& left, const Pack& right, NotNu
     return forward.isSubtype && reverse.isSubtype;
 }
 
-struct EmitMarker final : tua_ecs_spike::NewSolverMagic
+struct EmitMarker : tua_ecs_spike::NewSolverMagic
 {
     bool infer(const MagicFunctionCallContext&) override { return false; }
 };
 
 struct Event
 {
+    bool explicitSchema = false;
+    std::map<SiteKey, Location> schemaSpans;
     std::vector<SiteKey> producers;
     std::set<std::string> consumers;
     std::set<std::string> modules;
@@ -201,7 +225,7 @@ class SignalContracts
     // Module pointer or AstNode survives capture.
     const ProjectionMapping* mapping = nullptr;
     size_t generation = 0;
-    std::map<SiteKey, EventKey> emitterSites, consumerSites;
+    std::map<SiteKey, EventKey> emitterSites, consumerSites, schemaSites;
     std::map<SiteKey, std::set<EventKey>> producerContexts;
     std::map<EventKey, Event> events;
     std::map<SiteKey, Pack> captured;
@@ -369,6 +393,91 @@ class SignalContracts
         }
     };
 
+    // Explicit schemas are establishing callback packs, not consensus of
+    // emitted values. The actual resolved emitter's ordinary variadic host
+    // declaration receives this exact checked schema in both phases.
+    struct Emitter final : signal_contract::EmitMarker, MagicFunctionExpectedArguments
+    {
+        SignalContracts& owner;
+        explicit Emitter(SignalContracts& owner) : owner(owner) {}
+        Pack contract(const ModuleName& module, const AstExprCall& call) const
+        {
+            auto site = owner.emitterSites.find(owner.originalSite(module, call.location));
+            if (site == owner.emitterSites.end() || !owner.events.at(site->second).explicitSchema)
+                return {};
+            auto actual = owner.contracts.find(site->second);
+            return actual == owner.contracts.end() ? Pack{} : actual->second;
+        }
+        void expectedArguments(NotNull<ConstraintSolver> solver, NotNull<const Constraint>,
+            const FunctionCheckConstraint& call, std::vector<TypeId>& expected) const override
+        {
+            if (!call.callSite || !call.callSite->self || call.callSite->args.size < 2 || expected.size() < 2 || call.callSite->args.size > 65)
+                return;
+            auto actual = contract(solver->module->name, *call.callSite);
+            if (!actual)
+                return;
+            CloneState cloneState{solver->builtinTypes, {}, {}};
+            auto pack = clone(actual->pack, *solver->arena, cloneState);
+            auto extended = extendTypePack(*solver->arena, solver->builtinTypes, pack, call.callSite->args.size - 1);
+            expected.resize(2);
+            for (size_t i = 0; i < extended.head.size(); ++i)
+            {
+                TypeId type = extended.head[i];
+                const AstExpr* expression = call.callSite->args.data[i + 1];
+                while (const auto* group = expression->as<AstExprGroup>())
+                    expression = group->expr;
+                if (expression->is<AstExprFunction>())
+                    if (const auto* optional = get<UnionType>(follow(type)))
+                    {
+                        // A literal lambda is non-nil. Select only an exact
+                        // optional function, retaining the whole union for
+                        // the actual specialized subtype validation below.
+                        TypeId nonNil = nullptr;
+                        for (auto part : optional->options)
+                            if (follow(part) != solver->builtinTypes->nilType)
+                            {
+                                if (nonNil)
+                                {
+                                    nonNil = nullptr;
+                                    break;
+                                }
+                                nonNil = part;
+                            }
+                        if (nonNil && get<FunctionType>(follow(nonNil)))
+                            type = nonNil;
+                    }
+                expected.push_back(type);
+            }
+        }
+        bool typeCheck(const MagicFunctionTypeCheckContext& context) override
+        {
+            auto actual = contract(context.typechecker->module->name, *context.callSite);
+            if (!actual)
+                return false;
+            auto& arena = context.typechecker->module->internalTypes;
+            CloneState cloneState{context.builtinTypes, {}, {}};
+            auto expected = clone(actual->pack, arena, cloneState);
+            auto [head, tail] = flatten(context.arguments);
+            if (head.size() < 2)
+                return false;
+            head.erase(head.begin(), head.begin() + 2);
+            const auto [minimum, maximum] = getParameterExtents(TxnLog::empty(), expected);
+            if (!tail && (head.size() < minimum || (maximum && head.size() > *maximum)))
+                context.typechecker->reportError(CountMismatch{minimum, maximum, head.size(), CountMismatch::Arg}, context.callSite->location);
+            else
+            {
+                if (!tail)
+                {
+                    const auto [fixed, _tail] = flatten(expected);
+                    while (head.size() < fixed.size())
+                        head.push_back(context.builtinTypes->nilType);
+                }
+                context.typechecker->testIsSubtype(arena.addTypePack(head, tail), expected, context.callSite->location);
+            }
+            return true;
+        }
+    };
+
     void prepareScope(Frontend& frontend, const ModuleName& module, const ScopePtr& scope)
     {
         auto found = bindings.find(module);
@@ -444,7 +553,31 @@ class SignalContracts
             bool visit(AstExprCall* call) override
             {
                 const auto key = state.originalSite(module.name, call->location);
-                if (state.emitterSites.count(key))
+                if (auto schema = state.schemaSites.find(key); schema != state.schemaSites.end())
+                {
+                    const auto resolved = module.astOriginalCallTypes.find(call->func);
+                    auto* function = resolved ? get<FunctionType>(follow(*resolved)) : nullptr;
+                    if (!function)
+                        if (const auto selected = module.astOverloadResolvedTypes.find(call))
+                            function = get<FunctionType>(follow(*selected));
+                    auto callback = call->args.size == 2 ? call->args.data[1]->as<AstExprFunction>() : nullptr;
+                    // Ordinary on/once is monomorphic; declare may resolve one intersection part.
+                    const auto* method = call->self ? call->func->as<AstExprIndexName>() : nullptr;
+                    auto matches = [&](const FunctionType* type) {
+                        const auto* magic = type && type->magic ? dynamic_cast<Consumer*>(type->magic.get()) : nullptr;
+                        return method && magic && magic->method == method->index.value;
+                    };
+                    bool resolvedConsumer = matches(function);
+                    if (!resolvedConsumer && resolved)
+                        if (auto intersection = get<IntersectionType>(follow(*resolved)))
+                            resolvedConsumer = !intersection->parts.empty() && std::all_of(intersection->parts.begin(), intersection->parts.end(), [&](TypeId type) {
+                                return matches(get<FunctionType>(follow(type)));
+                            });
+                    state.captured[key] = resolvedConsumer && callback ? signal_contract::captureCallback(module, *callback, builtins) : Pack{};
+                    state.pendingEvents.insert(schema->second);
+                    ++state.captures;
+                }
+                else if (state.emitterSites.count(key) && !state.events.at(state.emitterSites.at(key)).explicitSchema)
                 {
                     // Actual upstream-resolved host method identity is a
                     // mandatory gate; no method spelling is trusted alone.
@@ -561,7 +694,8 @@ public:
         parameterBindings = index.parameterBindings;
         busDefinitions = index.busDefinitions;
         std::map<EventKey, Event> nextEvents;
-        std::map<SiteKey, EventKey> nextEmitters, nextConsumers;
+        std::map<SiteKey, EventKey> nextEmitters, nextConsumers, nextSchemas;
+        std::map<SiteKey, EventKey> nextProducers;
         std::map<std::string, std::set<EventKey>> nextModuleEvents;
         for (const auto& [module, cached] : index.facts())
             for (const auto& operation : cached.facts.operations)
@@ -570,6 +704,7 @@ public:
                 if (!index.capturedEvents.count(event))
                     continue;
                 auto& group = nextEvents[event];
+                group.explicitSchema = index.capturedExplicitEvents.count(event);
                 const auto site = signal_contract::siteKey(module, operation.call);
                 if (group.anchorModule.empty())
                 {
@@ -578,7 +713,13 @@ public:
                 }
                 if (operation.method == "emit")
                 {
-                    group.producers.push_back(site);
+                    if (group.explicitSchema)
+                        group.consumers.insert(module);
+                    else
+                    {
+                        group.producers.push_back(site);
+                        nextProducers[site] = event;
+                    }
                     nextEmitters[site] = event;
                 }
                 else if (operation.method == "on" || operation.method == "once" || operation.method == "declare" ||
@@ -586,6 +727,13 @@ public:
                 {
                     group.consumers.insert(module);
                     nextConsumers[site] = event;
+                    if (group.explicitSchema && operation.annotatedCallback)
+                    {
+                        group.producers.push_back(site);
+                        group.schemaSpans[site] = operation.eventSpan;
+                        nextSchemas[site] = event;
+                        nextProducers[site] = event;
+                    }
                 }
                 else
                     continue;
@@ -630,12 +778,15 @@ public:
         std::set<EventKey> affected;
         for (auto it = captured.begin(); it != captured.end();)
         {
-            auto next = nextEmitters.find(it->first), prior = emitterSites.find(it->first);
-            if (next == nextEmitters.end() || prior == emitterSites.end() || next->second != prior->second ||
+            auto next = nextProducers.find(it->first);
+            auto prior = emitterSites.find(it->first);
+            auto priorSchema = schemaSites.find(it->first);
+            const auto previous = prior != emitterSites.end() ? &prior->second : priorSchema != schemaSites.end() ? &priorSchema->second : nullptr;
+            if (next == nextProducers.end() || !previous || next->second != *previous ||
                 changed.count(std::get<0>(it->first)))
             {
-                if (prior != emitterSites.end())
-                    affected.insert(prior->second);
+                if (previous)
+                    affected.insert(*previous);
                 it = captured.erase(it);
             }
             else
@@ -662,6 +813,7 @@ public:
         events = std::move(nextEvents);
         emitterSites = std::move(nextEmitters);
         consumerSites = std::move(nextConsumers);
+        schemaSites = std::move(nextSchemas);
         moduleEvents = std::move(nextModuleEvents);
         imports.clear();
         for (const auto& [edge, target] : authoredEdges)
@@ -750,7 +902,7 @@ public:
             };
             TypeId emitter = method("emit");
             if (installed.insert(emitter).second)
-                attachMagicFunction(emitter, std::make_shared<signal_contract::EmitMarker>());
+                attachMagicFunction(emitter, std::make_shared<Emitter>(*this));
             for (const char* name : {"on", "once", "register", "off", "remove", "listeners", "declare"})
             {
                 TypeId type = method(name);
@@ -871,7 +1023,15 @@ public:
         {
             const auto& event = events.at(key);
             if (conflicts.count(key) && converged)
-                responseProjection.stats["inferredConflicts"].push_back(signal_contract::eventLocation(key, event));
+            {
+                if (event.explicitSchema)
+                    for (const auto& [site, span] : event.schemaSpans)
+                        responseProjection.diagnostics.push_back({{"module", std::get<0>(site)}, {"origin", "domain"}, {"code", "TL5005"},
+                            {"span", {{"start", {span.begin.line, span.begin.column}}, {"end", {span.end.line, span.end.column}}}},
+                            {"message", "Conflicting static signal payload schema for " + signal_index::eventLabel(key.second)}});
+                else
+                    responseProjection.stats["inferredConflicts"].push_back(signal_contract::eventLocation(key, event));
+            }
             else if (!complete.count(key) || !converged)
             {
                 auto issue = signal_contract::eventLocation(key, event);

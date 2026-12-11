@@ -229,10 +229,9 @@ hover and field completion, unsaved producer overlay diagnostics,
 restoration and unchanged authored disk bytes. Executable SHA-256
 `f3739757daca04d814e85c28b2ae06260df65c300642dcdb3517f71a19cf22f0`.
 
-This is not the final GP.SIG checklist: static explicit annotation shapes
-that cannot be represented by the existing index, open/unresolved payload
-graphs, and source-linked event-name navigation/rename/Signal Graph
-presentation still require independent qualification. Existing domain
+This is not the final GP.SIG checklist: open/unresolved payload graphs and
+source-linked event-name navigation/rename/Signal Graph presentation still
+require independent qualification. Existing domain
 tooling must not be retired based only on these type-contract tests.
 
 The cross-module editor-reference qualification exposed a seeded **imported
@@ -252,3 +251,40 @@ full Signal verifier report SHA-256
 (`m5/signal-index-actor-final/`). The independent actual reverse reference
 fixture also recovered all five authored `hp` spans, including the
 cyclic callback use, and performed zero warm checks.
+
+### Closed explicit schemas from actual upstream callback annotations
+
+Static definitions remain the cheap path for representable literal and
+annotated schemas. Fully annotated callback signatures that depend on an
+imported generic application, function type, or explicit variadic tail now
+establish their actual checked upstream `FunctionType::argTypes` in the same
+retained contract owner. Hidden upstream variadic acceptance tails are not
+mistaken for authored payloads. Partially annotated callbacks do not create
+an explicit schema, and their unannotated parameters receive the existing
+emitter context. Actual resolved tagged methods (including the real declare
+intersection) are required before capture. Explicit schemas take precedence
+over emitted payloads. The actual emitter's trusted early-context hook
+supplies the exact expected payload types, including an unannotated lambda
+passed as an emitted value; the corresponding native type check verifies the
+whole actual payload pack and upstream parameter extents, not a completion
+approximation. Omitted optional parameters have the ordinary nil semantics.
+Contradictory explicit schemas report TL5005 on each authored event name,
+without choosing an arbitrary schema. All cloned pack ownership, bounded
+convergence, cancellation, and dirty propagation rules above remain shared.
+
+The isolated exact-header proof passed seven groups (ignored
+`m5/signal-explicit-proof/report.json`, SHA-256
+`879e0f35f3957c2e6e65dbf93d373a307d94765ce237012adb69e58d52598494`).
+The full actual v2 `verify_signal_index.py` then passed with artifact
+`effbdafa1dd39ee67169074ed0937a60a8de7fd2a98791af8c308ecd7950e36a`,
+report `14e9c32273b447f6ac0fdbeb3a8932add31f3f0905601dbdd3605a4fce341913`.
+The new reproducible controls cover a separate schema module sharing a bus
+with a listener and emitter, an imported `Box<number>` alias and function
+payload, listener field completion, contextual emission of an unannotated
+function, dependency type overlay/restore, warm and disconnected zero-check
+reuse, optional function values, authored variable tails, partial annotation,
+explicit schema without a producer, and exact negative pack/arity/conflict
+source diagnostics. No synthetic require or private occurrence escapes the
+owned v2 boundary. Open/unresolved/polymorphic payload graphs still cannot
+qualify as a precise closed pack; intentionally dynamic contracts remain a
+separate documented boundary, not a silent replacement.

@@ -139,6 +139,48 @@ return direct
         assert any(location["module"] == "sibling.luau" and location["span"]["start"][0] == 6
                    and source_bytes(signal_sources, location) == b"hp" for location in result["locations"]), result
 
+    # The imported Actor seed crosses an intra-file event SCC in a lazy
+    # reverse importer. The final checked callback property must keep its
+    # original Actor declaration identity, not a provisional invented shape.
+    cyclic_sources = dict(signal_sources)
+    cyclic_sources["sibling.luau"] = """--!strict
+local actor = require("./dep")
+local direct = actor.hp
+local bus = signal()
+bus:on("start", function(payload)
+    bus:emit("next", payload)
+end)
+bus:on("next", function(payload)
+    bus:emit("start", payload)
+    local observed: number = payload.hp
+    print(observed)
+end)
+bus:emit("start", actor)
+return direct
+"""
+    with Session(library) as session:
+        report["signalCycleInitial"] = session(initial(
+            cyclic_sources, "main.tua", [], definitions="declare function signal(): {}\n",
+            projection="signals-index", edges=edges,
+        ))
+        cycle_query = delta(1, 1)
+        cycle_query.update({
+            "entry": "main.tua", "allowIncomplete": True,
+            "queries": [reference(cyclic_sources["main.tua"], "cycleProperty", "actor.hp", 7, True)],
+        })
+        report["signalCycleReverse"] = session(cycle_query)
+        cycle = report["signalCycleReverse"]
+        result = checked(cycle)["cycleProperty"]["details"]
+        assert not result["omittedTargets"] and len(result["locations"]) == 5, result
+        assert set(cycle["metrics"]["checkedModules"]) == {"sibling.luau"}, cycle
+        assert not cycle["domainProjectionStats"]["unqualifiedEvents"], cycle
+        assert not cycle["domainProjectionStats"]["inferredConflicts"], cycle
+        assert any(location["module"] == "sibling.luau" and location["span"]["start"][0] == 9
+                   and source_bytes(cyclic_sources, location) == b"hp" for location in result["locations"]), result
+        report["signalCycleWarm"] = session(cycle_query)
+        assert checked(report["signalCycleWarm"]) == checked(cycle)
+        assert not report["signalCycleWarm"]["metrics"]["checkedModules"]
+
     return report
 
 

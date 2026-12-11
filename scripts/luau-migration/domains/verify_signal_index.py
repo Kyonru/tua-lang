@@ -704,6 +704,161 @@ end)
     return report
 
 
+def verify_explicit_contracts(library):
+    """Actual v2 explicit schema ownership, context, arity and edit controls."""
+    engine = Engine(library, False)
+    lib = ctypes.CDLL(str(library.resolve()))
+    engine.analyze = Engine.bind(
+        lib, "tua_luau_session_apply",
+        [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_void_p], ctypes.c_void_p,
+    )
+    report = {}
+
+    def initial(source, queries=(), modules=None, edges=()):
+        return {
+            "version": 2, "revision": 1, "baseRevision": None, "entry": "main.tua",
+            "queries": list(queries),
+            "sourceChanges": {name: {"version": 1, "text": authored}
+                              for name, authored in {"main.tua": source, **(modules or {})}.items()},
+            "removedSources": [], "edgeChanges": [
+                {"from": origin, "literal": literal, "to": target} for origin, literal, target in edges
+            ],
+            "definitions": "declare function signal(): {}\n", "strictness": "strict",
+            "moduleStrictness": {}, "domainProjection": "signals-index", "nativeDomains": [],
+        }
+
+    def delta(previous, source_changes=None):
+        revision = previous["revision"] + 1
+        return {"version": 2, "revision": revision, "baseRevision": revision - 1,
+                "entry": previous["entry"], "queries": previous["queries"],
+                "sourceChanges": {name: {"version": revision, "text": authored}
+                                  for name, authored in (source_changes or {}).items()},
+                "removedSources": [], "edgeChanges": []}
+
+    main = """local bus = require("bus")
+bus:on("hit", function(payload, run)
+  print(payload.value, run(payload.value))
+end)
+bus:emit("hit", { value = 1 }, function(n)
+  return tostring(n)
+end)
+"""
+    declaration = """local bus = require("bus")
+local Types = require("types")
+bus:declare("hit", function(payload: Types.Box<number>, run: (number) -> string)
+  print(payload.value, run(payload.value))
+end)
+"""
+    types = "export type Box<T> = { value: T }\nreturn true\n"
+    queries = [query(main, "payload", "print(payload.value", len("print(")),
+               query(main, "value", "print(payload.value", len("print(payload."), complete=True),
+               query(main, "run", "run(payload.value))", 0),
+               query(main, "emitter", "tostring(n)", len("tostring("))]
+    base = initial(main, queries, {"bus.luau": "return signal()\n", "types.luau": types,
+                                  "declaration.tua": declaration, "other.tua": "return 1\n"},
+                   [("main.tua", "bus", "bus.luau"), ("declaration.tua", "bus", "bus.luau"),
+                    ("declaration.tua", "types", "types.luau")])
+    expected = {"payload": "Box<number>", "value": "number", "run": "(number) -> string", "emitter": "number"}
+    with engine.session() as handle:
+        cold = call(engine, report, handle, "explicit-imported", base)
+        check_types(cold, expected)
+        assert "value" in result_queries(cold)["value"]["completions"], cold
+        assert cold["domainProjectionStats"]["syntheticEdges"] == 0, cold
+        warm = delta(base)
+        result = call(engine, report, handle, "explicit-warm", warm)
+        check_types(result, expected)
+        assert not result["metrics"]["checkedModules"], result
+        wrong = delta(warm, {"main.tua": main.replace("value = 1", 'value = "bad"')})
+        result = call(engine, report, handle, "explicit-wrong-emit", wrong)
+        assert result["status"] == "checked", result
+        assert any("Type pack" in d["message"] and d["module"] == "main.tua" and d["span"]["start"] == [4, 0]
+                   for d in result["diagnostics"]), result
+        restore = delta(wrong, {"main.tua": main})
+        check_types(call(engine, report, handle, "explicit-restored-emit", restore), expected)
+        changed = delta(restore, {"types.luau": types.replace("value: T", "value: string")})
+        result = call(engine, report, handle, "explicit-type-overlay", changed)
+        assert result["status"] == "checked" and result_queries(result)["value"]["type"] == "string", result
+        assert result["diagnostics"] and not result["metrics"]["frontendRebuilt"], result
+        restored = delta(changed, {"types.luau": types})
+        check_types(call(engine, report, handle, "explicit-restored-type", restored), expected)
+        unrelated = delta(restored, {"other.tua": "return 2\n"})
+        result = call(engine, report, handle, "explicit-unrelated", unrelated)
+        check_types(result, expected)
+        assert not result["metrics"]["checkedModules"], result
+        for field in ("globalUses", "valueUses", "typeUses"):
+            assert not any("__TuaM1Domain" in json.dumps(item) for item in result[field]), result
+
+    variants = {
+        "explicit-varargs": ("""local bus = signal()
+bus:declare("hit", function(prefix: string, ...: number)
+  print(prefix, ...)
+end)
+bus:on("hit", function(prefix, ...)
+  local first = ...
+  print(prefix, first)
+end)
+bus:emit("hit", "str")
+bus:emit("hit", "str", 1, 2, 3)
+""", [("prefix", "print(prefix, first)", len("print(")), ("first", "print(prefix, first)", len("print(prefix, "))],
+            {"prefix": "string", "first": "number"}),
+        "explicit-partial": ("""local bus = signal()
+bus:on("hit", function(value: number, label)
+  print(value, label)
+end)
+bus:emit("hit", 2, "label")
+""", [("label", "print(value, label)", len("print(value, "))], {"label": "string"}),
+        "explicit-optional": ("""local bus = signal()
+bus:declare("hit", function(fn: ((number) -> string)?) end)
+bus:emit("hit")
+bus:emit("hit", nil)
+bus:emit("hit", function(n)
+  return tostring(n)
+end)
+""", [("n", "tostring(n)", len("tostring("))], {"n": "number"}),
+        "explicit-without-emitter": ("""local bus = signal()
+bus:declare("hit", function(fn: (number) -> string) end)
+bus:on("hit", function(fn)
+  print(fn(1))
+end)
+""", [("fn", "print(fn(1))", len("print("))], {"fn": "(number) -> string"}),
+    }
+    for name, (source, positions, expected) in variants.items():
+        base = initial(source, [query(source, *position) for position in positions])
+        with engine.session() as handle:
+            check_types(call(engine, report, handle, name, base), expected)
+            result = call(engine, report, handle, name + "-warm", delta(base))
+            check_types(result, expected)
+            assert not result["metrics"]["checkedModules"], result
+
+    conflict = """local Types = require("types")
+local bus = signal()
+bus:declare("hit", function(payload: Types.Box<number>) end)
+bus:on("hit", function(payload: Types.Box<string>) end)
+bus:on("hit", function(payload)
+  print(payload)
+end)
+"""
+    base = initial(conflict, modules={"types.luau": types}, edges=[("main.tua", "types", "types.luau")])
+    with engine.session() as handle:
+        result = call(engine, report, handle, "explicit-conflict", base)
+        assert result["status"] == "checked", result
+        conflicts = [item for item in result["diagnostics"] if item.get("code") == "TL5005"]
+        assert {tuple(item["span"]["start"]) for item in conflicts} == {(2, 12), (3, 7)}, result
+        assert len(result["diagnostics"]) == 2, result
+    wrong = """local bus = signal()
+bus:declare("hit", function(prefix: string, ...: number) end)
+bus:emit("hit", "str", 1, "bad")
+bus:emit("hit")
+"""
+    with engine.session() as handle:
+        result = call(engine, report, handle, "explicit-wrong-variadics", initial(wrong))
+        assert result["status"] == "checked", result
+        assert len(result["diagnostics"]) == 2, result
+        assert any("Type pack" in item["message"] for item in result["diagnostics"]), result
+        assert any("Argument count mismatch" in item["message"] for item in result["diagnostics"]), result
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--library", required=True, type=Path)
@@ -717,6 +872,7 @@ def main():
         "local": verify_local(engine),
         "capturedContracts": verify_captured_contracts(engine),
         "v2": verify_v2(args.library),
+        "explicitContracts": verify_explicit_contracts(args.library),
     }
     evidence = args.out / "signal-index-report.json"
     evidence.write_text(json.dumps(report, indent=2) + "\n")
