@@ -146,13 +146,14 @@ larger formatter corpus and dialogue emitted-semantics corpus.
   printed `15.5` (not claimed portable to typed Luau/Lua 5.1).
   Runtime report SHA-256:
   `18810badecfc19ed16fe2b02a633a61df57c9ccc5bbfb32faf6521ed239a1ae2`.
-- Before the two additional vendor regressions were fixed, the actual
-  release feature CLI route passed 21 project/file/stdin/dialect/config
-  and confinement checks at `m3/formatter-cli-01/report.json`, SHA
-  `123df4ba4e6e987a36271ac363b5caa39add886b2a7802993947909ac8b026fe`.
-  The extended final CLI harness adds eight M1 corpus/idempotence
-  checks and a custom-extension control; rerun against the final
-  linked CLI before declaring integration done.
+- The final linked release feature CLI passed all 39 project/file/
+  stdin/dialect/config/confinement checks, including the eight M1
+  standard-source corpus/idempotence checks and a custom-extension
+  control. Exact executable:
+  `m3/project-build-final/tua-luau-build`, SHA-256
+  `625a19a2cf99079a2d6da6c895d1677e39042cb79a287409c5e387143aab2dc5`.
+  Report: `m3/formatter-cli-final/report.json`, SHA-256
+  `430b87cb1bde8ce0efca4d3e8dde7df3c76e55037259be86375ca048b4276be3`.
 
 This is not a claim of final M3 or installed-editor parity.
 

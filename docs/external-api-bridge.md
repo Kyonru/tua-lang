@@ -50,6 +50,41 @@ The session supports:
 Send `tua.api/shutdown` to end the session. Paths may be workspace-relative or
 absolute but cannot escape the selected workspace.
 
+### Opt-in standard Luau projects during migration
+
+For a project explicitly selecting `language = "luau"`, a native-enabled
+migration build uses the retained upstream Luau analysis session, not the
+legacy Tua semantic snapshot. The initialize response adds
+`capabilities.language = "luau"` and `capabilities.supportedMethods`.
+The current adopted slice supports project summary, explicit refresh, overlays,
+strict upstream typed-source diagnostics, format preview and these position
+queries:
+
+| Method | Result |
+| --- | --- |
+| `tua.api/hover` | Actual upstream type at `path` and `position`; binding range only when backed by a resolved authored identity |
+| `tua.api/completion` | Actual upstream completion labels and available types at `path` and `position`, including recovery of incomplete expressions |
+
+API positions use zero-based lines and Unicode-scalar columns (not LSP UTF-16
+columns). These semantic queries do not return source excerpts. Format preview
+still requires `sourceContext`, and uses the same adopted formatter as the CLI
+and editor.
+
+During the staged migration, `diagnostics` declares
+`coverage: "upstream-typed"`: the upstream checker and resolved project
+inputs are authoritative, while the final emission-only target and remaining
+game-domain diagnostics are still qualified through the build/check and domain
+migration gates. Unmigrated methods, including legacy language-contract and
+model-completion context, symbols, module graph, references and domain queries,
+return an explicit `-32011` error rather than a legacy or fabricated result.
+Source-bearing unavailable methods still enforce their capability first.
+This temporary availability list is not the final cutover contract.
+
+Adopted source and `.luaurc` overlays stay in memory. A clear restores
+the last captured disk version, not an implicit new disk read. Explicit
+`refresh` captures new disk sources/configuration and reapplies the overlays;
+restart the session after changing the project's language marker.
+
 ## MCP
 
 Start the MCP adapter over the same internal session:
@@ -74,6 +109,12 @@ tua_format_preview        tua_code_actions
 Tool results contain compact text plus `structuredContent`. The MCP process
 does not call a model, execute project Lua, open a socket, authenticate remote
 clients, or apply edits.
+
+In the opt-in Luau migration slice, `tools/list` reports only the migrated
+tools: project summary, refresh, diagnostics, format preview, `tua_hover`
+and `tua_completion`. A direct call to an unmigrated tool returns an error;
+it does not expose legacy analysis for adopted source. Source-bearing
+MCP tools remain explicit tool calls.
 
 ### Agents using the VS Code extension
 
@@ -122,12 +163,18 @@ through the editor agent's debug-context tool.
 
 - The API and MCP servers read only configured source roots and type libraries,
   honor ignored paths, and never start from `tua lsp`.
+- Adopted API loading rejects source/output roots escaping the selected
+  workspace and symlinks below admitted roots. Explicitly configured external
+  type libraries can contribute semantic inputs, but direct document queries
+  and source excerpts remain confined to the selected workspace.
 - There is no HTTP, TCP, pipe, cloud, telemetry, or workspace-writing mode.
 - Source excerpts require an explicit API capability. MCP source-returning
   tools are explicit tool calls by the parent client.
 - Overlays exist only in memory. `refresh` reloads disk and reapplies them.
 - Dynamic Lua behavior is never executed or guessed; unresolved facts remain
   dynamic or `any`.
+- Protocol request and response lines are bounded to 8 MiB; a response that
+  exceeds the bound returns an explicit error, not a truncated success.
 
 The machine-readable language contract is also available as
 [`llms.txt`](llms.txt).
