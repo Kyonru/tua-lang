@@ -183,6 +183,52 @@ def main():
         checked(report["final"], 6)
         assert report["final"]["imports"]["stats"] == renamed
         assert report["final"]["queries"] == first["queries"]
+    # Overload secondary diagnostics can omit moduleName in upstream. Scope
+    # them to the actual owning checked dependency, not the requested entry,
+    # and preserve ownership when a warm check reuses cached errors.
+    overload = delta(1, None)
+    overload_source = (
+        "--!strict\n"
+        "local function contract(): ((number) -> number) & ((string) -> string)\n"
+        '  error("analysis only")\n'
+        "end\n"
+        "local choose = contract()\n"
+        "return choose(true)\n"
+    )
+    overload.update({
+        "sourceChanges": {
+            MAIN: {"version": 1, "text": 'return require("./overload")\n'},
+            "overload.luau": {"version": 2, "text": overload_source},
+        },
+        "edgeChanges": [{"from": MAIN, "literal": "./overload", "to": "overload.luau"}],
+        "definitions": "",
+        "strictness": "strict",
+        "moduleStrictness": {},
+        "nativeDomains": [],
+        "domainProjection": "",
+        "queries": [],
+    })
+    with Session(args.library) as session:
+        report["overloadDependency"] = response = session(overload)
+        checked(response, 1, clean=False)
+        secondary = [
+            item for item in response["diagnostics"]
+            if "Available overloads" in item["message"]
+        ]
+        assert secondary, response
+        assert all(
+            item["module"] == "overload.luau" and item["severity"] == "info"
+            for item in secondary
+        ), response
+        assert response["metrics"]["attributedDiagnostics"] > 0
+        warm = delta(1, 1)
+        warm["queries"] = []
+        report["overloadDependencyWarm"] = response = session(warm)
+        checked(response, 1, clean=False)
+        assert response["diagnostics"] == report["overloadDependency"]["diagnostics"]
+        assert response["metrics"]["attributedDiagnostics"] == 0
+        assert not response["metrics"]["checkedModules"]
+
     # The production boundary must not inherit the 128-module M1 fixture
     # limit. One thousand actual reachable sources exercise the retained
     # graph and demonstrate that subsequent queries carry no source bytes.

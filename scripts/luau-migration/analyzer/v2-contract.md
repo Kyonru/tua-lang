@@ -16,8 +16,9 @@ analysis-only definitions, strictness, enabled trusted native domains, entry
 path and semantic queries. The native resolver never discovers project files,
 executes game code or evaluates user type functions.
 
-The session compares exact `VfsSourceVersion` values (including VFS lineage)
-and canonical edges, then sends only changed source bytes, deleted source IDs,
+The session compares exact `VfsSourceVersion` values (including VFS lineage),
+trusted analysis-interface identities and canonical edges, then sends only
+changed analysis source bytes, deleted source IDs,
 changed/deleted resolution edges and changed settings. A same-revision query
 cannot mutate the accepted snapshot; a stale revision cannot overwrite a newer
 one. A different VFS lineage requires a clean native session. An owned
@@ -51,7 +52,7 @@ settings and collections may be empty):
   "baseRevision": null,
   "entry": "src/main.tua",
   "sourceChanges": {
-    "src/main.tua": {"version": 42, "text": "return 7\n"}
+    "src/main.tua": {"version": 42, "role": "authored", "text": "return 7\n"}
   },
   "removedSources": [],
   "edgeChanges": [],
@@ -67,8 +68,12 @@ settings and collections may be empty):
 - A fresh V2 session requires a null base revision and all settings.
 - Later changes identify the exact accepted base revision and a newer
   revision. An unchanged query can reuse the accepted revision.
-- Source versions are positive and monotonic per module; a version cannot
-  be reused for different text. The VFS lineage is checked in Rust.
+- Native analysis-content versions are positive and monotonic per session;
+  a version cannot be reused for different text or source role. Authored
+  VFS identities remain separately checked and retained in Rust, including
+  original declaration sources used by an analysis-only interface. Wire
+  role is `authored` or `luacats-interface`; older V2 probe requests omit
+  the role and default to authored.
 - Edge deltas use `{"from":"src/main.tua","literal":"./module","to":"src/module.luau"}`.
   A null target removes an existing edge. Every retained edge endpoint must
   remain in the accepted source snapshot.
@@ -99,6 +104,8 @@ still apply.
 
 - Diagnostics carry distinct syntax, compiler, target, definition, upstream
   type or domain origin, module identity, range and severity.
+- Direct literal require scans mark `typeOnly` only for erased AST type
+  expression context (not a guess based on later namespace uses).
 - Local value uses carry the exact upstream AST declaration span. Globals are
   lexical global uses, not proof of the original host value in the presence of
   global reassignment. Uses inside erased type expressions are marked
@@ -109,7 +116,8 @@ still apply.
 - Import bindings carry the authored local binding, statement and require-call
   ranges, literal and canonical target for the supported import shape.
 - The Rust boundary validates authored usage spans and canonical source IDs.
-  Query binding locations do not yet universally identify the declaration
+  Diagnostic codes and explicit unqualified-domain reasons retain their
+  authored locations. Query binding locations do not yet universally identify the declaration
   module; navigation requires that additional qualification.
 
 The pure native `tua_luau_scan_requires` parses lexical require sites using
@@ -153,3 +161,105 @@ identity, complete target legality, native/CLI/LSP/API/MCP dispatch, stable
 navigation and production scheduling/performance remain subject to the M2–M8
 acceptance criteria. No legacy semantic authority may serve an opted-in
 project in parallel or mask a missing upstream feature.
+
+## Effective .luaurc configuration
+
+The M2 core's `analysis::luau_project_config::effective_luau_config` consumes
+only the caller's immutable map of canonical `.luaurc` paths and text. The
+upstream metadata parser owns syntax and values; no config Lua is executed.
+Collection and symlink rejection belong to the shared project workspace.
+CLI, editor and lowering must use the same captured configuration revision.
+
+Precedence, from lowest to highest: Tua's default analyzer check mode, inherited
+parent .luaurc explicit setting, nearest explicit child setting, then the
+upstream source directive (`--!strict`, `--!nonstrict`, `--!nocheck`). An
+alias-only config does not reset the inherited check mode. The Tua project
+language marker, runtime target, source/require/type-library roots, and target
+syntax/runtime checks cannot be overridden by .luaurc or nocheck. Unsupported
+settings that would change native defaults are configuration errors.
+
+Aliases are case-insensitive with ASCII normalization, retaining authored
+case and declaring config identity for tooling. A relative alias path is
+anchored to the directory of its declaring config, not the requiring file.
+Descendant alias declarations override the same inherited normalized name;
+inherited anchored targets remain unchanged. Alias chains resolve in the
+declaring layer's environment, with explicit unknown/cycle/depth errors.
+Invalid local aliases do not silently reveal replaced inherited aliases.
+Workspace and explicitly configured external roots are hard lexical boundaries;
+relative traversal cannot leave and re-enter them. Exact host absolute alias
+paths are accepted only if confined to these roots; such paths are
+project-local/nonportable. An alias is a lexical base, not a runtime module
+selection. The final require must resolve through the shared index to an
+admitted module; no ambient filesystem discovery or package search occurs.
+
+Config scope normally begins at the containing directory. Consistent with
+the pinned upstream editor's directory-module identity, `init.tua`,
+`init.luau` and `init.lua` begin at the parent's config scope, never crossing a
+configured boundary. The separate shared module resolver determines @self.
+
+The core rejects duplicate singleton configuration keys and case-insensitive
+alias keys within one file (the upstream metadata map otherwise overwrites
+them). A narrow lexical duplicate-key guard runs only after successful upstream
+configuration parse; it does not interpret values or supply alternative
+configuration semantics. Conflicting Tua-owned options, invalid paths,
+unsupported settings, lexical escapes, unknown aliases and cycles have
+explicit configuration diagnostics. A malformed configuration remains an error
+even when parent facts are retained to support useful editing. Resource bounds
+are 4,096 config files and source paths, 1 MiB per config, 8 MiB combined config
+text, 1,024 aliases per layer, 65,536 materialized effective alias entries,
+64 alias-chain depth, and 4,096 bytes per alias path.
+
+Focused core verification:
+
+```sh
+TUA_LUAU_SPIKE_NATIVE=<absolute-static-only-library-directory> \
+  cargo test -p tua-core --lib --features luau-migration-spike luau_project_config_
+```
+
+## Analysis-only imported interfaces
+
+`LuauAnalysisSourceOverride` identifies the admitted native module, its
+original authored path and exact VFS source version, owned generated
+analysis source and a bounded list of original/generated UTF-8 byte ranges
+(`LuauProjectionOrigin`). This supports LuaCATS and explicitly qualified
+static interfaces for LuaJIT source contracts while preserving the actual
+plain Lua runtime file. Generated interface text is never emitted or run.
+
+The original authored stamp includes the separate declaration path when
+it differs from the module ID. Native analysis-content versions are allocated
+independently: regenerated interface text sends a delta even if the original
+VFS source is unchanged; moving an authored origin without changing its
+generated semantic text advances the VFS stamp but does not resend or
+recheck the module. A same-revision mutation remains a conflict.
+
+The shared upstream require scanner uses the exact analysis source selected
+for that module. M2 imported-interface projections must not introduce require
+edges; an unqualified generated dependency is rejected explicitly. Runtime
+identity and plain Lua authored source stay with the shared project resolver.
+The importer is checked by Luau against the real generated type contract.
+
+Native diagnostic spans on generated interfaces map through the smallest
+unique enclosing source-backed origin. Overlapping nested ranges are allowed,
+but equal-size ambiguous origins do not fabricate a choice. Type syntax can
+change length between the authored annotation and generated interface: map the
+whole original range, never interpolate character offsets. Unmapped generated
+glue errors are retained as explicit `LuauProjectionDiagnostic` with the
+analysis module, original path, generated byte span, origin/code/message and
+explanatory reason, not masqueraded as an authored diagnostic location.
+
+M2 does not claim editor queries inside projected interface bodies; such
+queries fail explicitly. Entry checking without an authored body query is
+supported; its generated uses/import bindings are not published as runtime
+erasure facts. The typed result distinguishes the entry role. M4 qualifies
+source-backed navigation, Lua body/annotation queries and incremental
+projection graph extensions. The imported native check/completion and
+origin/overlay tests do not substitute for those host gates.
+
+Upstream secondary overload information can omit its module name. The
+production adapter assigns missing names only from the actual freshly checked
+module's retained error list, after upstream checking; never infer the owner
+from the requested entry. ExtraInformation is reported as informational
+severity alongside its actual primary type error. Warm queries reuse the
+retained attribution. The ABI transaction suite verifies this in an imported
+dependency and repeats the same error on an unchanged request. V1 experiment
+response shapes remain unchanged.

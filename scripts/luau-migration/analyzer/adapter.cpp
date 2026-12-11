@@ -974,10 +974,14 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         response["status"] = "timeout";
         return response;
     }
-    // Upstream has finished its final ExpectedTypeVisitor pass. Re-attach
-    // exact native expectations only in the just-checked modules; warm
-    // queries reuse the retained metadata, with no project-wide reanalysis.
-    if (nativeEcs || session.loveClearNative)
+    // Upstream has finished its final checker pass. Re-attach exact native
+    // expectations only in freshly checked modules; also retain diagnostic
+    // ownership for upstream secondary errors that omit moduleName.
+    // Warm queries reuse these retained facts without another graph walk.
+    const bool production = productionRequest(request);
+    if (production)
+        metrics["attributedDiagnostics"] = 0;
+    if (production || nativeEcs || session.loveClearNative)
     {
         if (nativeEcs)
             metrics["restoredNativeExpectations"] = Json::object();
@@ -1000,6 +1004,19 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 metrics["restoredNativeExpectations"][name] = tua_ecs_spike::restoreExpectedTypes(*checkedSource, *checkedModule);
             if (session.loveClearNative)
                 metrics["checkedLoveClearCalls"][name] = tua_love::checkOverloadedCalls(*checkedSource, *checkedModule, frontend.builtinTypes);
+            if (production)
+            {
+                // TypeChecker2 can construct ExtraInformation{Available
+                // overloads...} without moduleName. The owning Module's
+                // error list is authoritative; never guess the requested
+                // entry or attribute an error from some other module.
+                for (auto& error : checkedModule->errors)
+                    if (error.moduleName.empty())
+                    {
+                        error.moduleName = checkedSource->name;
+                        metrics["attributedDiagnostics"] = metrics["attributedDiagnostics"].get<size_t>() + 1;
+                    }
+            }
         }
     }
     // Frontend::check returns only newly checked modules on a dirty build.
@@ -1009,7 +1026,12 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     if (!accumulated)
         throw std::runtime_error("Missing accumulated upstream check result");
     for (const auto& error : accumulated->errors)
-        diagnostics.push_back(diagnostic(error.moduleName, "type", error.location, toString(error)));
+    {
+        auto item = diagnostic(error.moduleName, "type", error.location, toString(error));
+        if (production && get<ExtraInformation>(error))
+            item["severity"] = "info";
+        diagnostics.push_back(std::move(item));
+    }
     metrics["retainedModules"] = frontend.sourceModules.size();
 
     auto module = frontend.moduleResolver.getModule(entry);

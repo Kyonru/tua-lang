@@ -197,16 +197,44 @@ been routed to the upstream engine; there is no legacy fallback.
   LÖVE positives pass; conservative multi-any pack limits recorded.
   Native scanner now marks actual erased typeof require sites, and v2
   source roles distinguish analysis-only LuaCATS projected interfaces.
-  Pending final feature tests, real CLI project-mode harness, generated
+  Final combined feature core tests 44/44 and LuaCATS 21/21 pass
+  (`m2/project-model/combined-final-tests.log`,
+  `combined-final-luacats.log`), including actual full generated catalog
+  and native game-domain controls. Pending real CLI project-mode harness, generated
   target capability completeness, source override/provenance and declaration
   library identity wiring.
 - LuaCATS production-core source interface generator in development
   (`analysis/luau_luacats.rs`), focused 18 default tests passed including
   actual Feel/Hump and exact declaration/annotation anchors; actual native
-  interface/projection boundary and source plan wired for combined feature
-  tests; source-only @meta runtime identity, exact owned source override
+  interface/projection boundary and source plan combined feature tests pass; source-only @meta runtime identity, exact owned source override
   mapping and static LuaJIT projection after upstream syntax rejection.
-  Remaining supported contracts still required. Do not claim complete LuaCATS or M2 yet.
+  Remaining supported contracts still required.
+- Final LuaCATS source override uses original VFS source versions, explicit
+  analysis-only role, content-versioned deltas and exact source-backed
+  generated spans; rich annotation/origin metadata retained in shared core.
+  Actual generated Feel/HUMP and static LuaJIT interface plus negative calls
+  passed. One real upstream secondary overload diagnostic had empty module
+  ID; native repair assigns actual owning checked Module, not guessed entry.
+  Final nested dependency and warm ownership regression report
+  `m2/attribution-regressions/delta.json` SHA
+  `b04b81fcb90015bbf3e7682bf001bd53c2ad5e3604eca97d090e9a25dc93f3d3`,
+  final static adapter `f8b83c0e734eaa4db5e6335c13d188352fd213f324bec9591e242c7a99a374ba`.
+  Prerequisite actual LuaCATS suite `m2/luacats-interface/native-tests.log`
+  SHA `166923d620db182f6949dc824d11ddd619d15aa97ae1039db4d646193e9a1dbd`.
+  Native M1/M2 regressions all pass. Effective .luaurc actual 6/6 tests
+  (nearest aliases/mode, confinement, duplicate keys, native directives,
+  config marker/target override rejection).
+- [Actual target capability manifest](luau-target-capabilities.md) commit
+  `2dbda805`: stock PUC Lua5.1.5, LuaJIT and actual LÖVE 11.5 probe
+  generated exact digest `1f597bcf791016118a78c7fcba8adbae47b47de533853b7537aec0979458b6e2`;
+  formatted repeat byte-identical, Lua5.1 parse passed. Native require-only
+  modules (including LOVE utf8, LuaJIT table.clear/new) distinguished from
+  globals. Core manifest loader/tests and actual target enforcement/host
+  module interfaces in progress.
+- M3 independent groundwork begun while M2 integration tests run:
+  upstream CST/AST source-backed operation extraction and Rust exact
+  provenance application; pending source/target/runtime/map proof and
+  actual build integration. M3 remains pending until M2 qualified. Do not claim complete LuaCATS or M2 yet.
 
 ## Acceptance traceability
 
@@ -609,6 +637,8 @@ They are potential risks, not observed failures.
 
 ## Commit and evidence log
 
+- Stock target capability evidence commit `2dbda805` (unsigned, requested identity).
+- Native LÖVE checked variadic/primitive host extension commit `4a1b9f68` (unsigned, requested identity).
 - M2 Rust owned revisioned semantic delta boundary commit `d4846c74` (unsigned, requested identity).
 - M2 pinned native context/domain/transaction integration commit `5fa5a922` (unsigned, requested identity).
 - M1 conditional architecture decision/no-execution correction commit `290db5fb` (unsigned, requested identity).
