@@ -53,6 +53,7 @@ struct DeltaSession
     Json nativeDomains = Json::array();
     std::string domainProjection;
     Json hostEnvironment = nullptr;
+    std::set<std::string> runtimeOutputModules;
     Json shaderAssets = nullptr;
     Json i18nCatalog = nullptr;
 };
@@ -243,6 +244,20 @@ inline void updateSettings(DeltaSession& next, const Json& request, bool initial
             throw std::runtime_error("Invalid host environment");
         next.hostEnvironment = env;
     }
+    if (request.contains("runtimeOutputModules"))
+    {
+        const auto& output = request.at("runtimeOutputModules");
+        if (!output.is_array() || output.size() > maxSources)
+            throw std::runtime_error("Invalid runtime output module scope");
+        next.runtimeOutputModules.clear();
+        for (const auto& item : output)
+            if (!next.runtimeOutputModules.insert(identifier(item)).second)
+                throw std::runtime_error("Duplicate runtime output module");
+    }
+    for (const auto& module : next.runtimeOutputModules)
+        if (module.size() <= 4 || module.compare(module.size() - 4, 4, ".lua") != 0 ||
+            !next.sources.count(module) || next.sources.at(module).role != "authored")
+            throw std::runtime_error("Runtime output scope references ineligible source");
     if (request.contains("shaderAssets"))
     {
         const auto& assets = request.at("shaderAssets");
@@ -345,6 +360,8 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
         + next.i18nCatalog.dump().size();
     for (const auto& [module, source] : next.sources)
         bytes += module.size() + source.role.size() + source.text->size();
+    for (const auto& module : next.runtimeOutputModules)
+        bytes += module.size() + 8;
     for (const auto& [key, target] : next.edges)
     {
         if (!next.sources.count(key.first) || !next.sources.count(target))
@@ -379,6 +396,7 @@ inline Json materialize(const DeltaSession& session, const Json& request)
         {"definitions", session.definitions}, {"strictness", session.strictness}, {"moduleStrictness", session.moduleStrictness},
         {"diagnosticPolicy", session.diagnosticPolicy}, {"moduleDiagnosticPolicies", session.moduleDiagnosticPolicies},
         {"nativeDomains", session.nativeDomains}, {"domainProjection", session.domainProjection}, {"hostEnvironment", session.hostEnvironment}, {"shaderAssets", session.shaderAssets}, {"i18nCatalog", session.i18nCatalog},
+        {"runtimeOutputModules", session.runtimeOutputModules},
         {"queries", request.at("queries")}, {"allowIncomplete", request.value("allowIncomplete", false)},
         {"includeUsageFacts", request.value("includeUsageFacts", true)}, {"metrics", true}};
 }
@@ -424,7 +442,7 @@ Json applyDelta(DeltaSession& session, const char* input, size_t length, Cancell
         const auto entry = identifier(request.at("entry"));
         const bool initial = !session.revision;
         const bool changes = !request.at("sourceChanges").empty() || !request.at("removedSources").empty() || !request.at("edgeChanges").empty()
-            || request.contains("definitions") || request.contains("strictness") || request.contains("moduleStrictness") || request.contains("nativeDomains") || request.contains("domainProjection") || request.contains("hostEnvironment") || request.contains("diagnosticPolicy") || request.contains("moduleDiagnosticPolicies") || request.contains("shaderAssets") || request.contains("i18nCatalog");
+            || request.contains("definitions") || request.contains("strictness") || request.contains("moduleStrictness") || request.contains("nativeDomains") || request.contains("domainProjection") || request.contains("hostEnvironment") || request.contains("runtimeOutputModules") || request.contains("diagnosticPolicy") || request.contains("moduleDiagnosticPolicies") || request.contains("shaderAssets") || request.contains("i18nCatalog");
         if (!initial && revision == *session.revision && changes)
             return outcome(session, revision, "conflict");
 

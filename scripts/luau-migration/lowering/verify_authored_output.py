@@ -89,10 +89,26 @@ def main():
     scratch_source = "return { unfinished =\n"
     scratch.write_text(scratch_source)
     scratch_bridge.write_text('return require("scratch")\n')
+    foreign, foreign_bridge = built / "foreign.lua", built / "foreign_bridge.lua"
+    foreign_source = "return table.freeze({ value = 4 })\n"
+    foreign.write_text(foreign_source)
+    foreign_bridge.write_text('return require("foreign")\n')
     source = main.read_text()
-    for command in (["fmt", "--check", "game/oracle.lua", "game/bridge.lua", "game/scratch_bridge.lua"],
+    for command in (["fmt", "--check", "game/oracle.lua", "game/bridge.lua", "game/scratch_bridge.lua",
+                     "game/foreign.lua", "game/foreign_bridge.lua"],
                     ["check"], ["build"]):
         commands.append(run(tua, project, command))
+    # Helper runtime replacements can be selected without a literal require,
+    # so even an otherwise disconnected reserved output is never deferred.
+    for name in ("tuaecs.lua", "TuaECS.lua"):
+        replacement = built / name
+        assert not replacement.exists()
+        replacement.write_text(foreign_source)
+        result = run(tua, project, ["check"], None)
+        assert f"{name}:1" in result["stderr"] and "table.freeze" in result["stderr"], result
+        assert replacement.read_text() == foreign_source and emitted.read_bytes() == before
+        commands.append(result)
+        replacement.unlink()
     for module in ("oracle", "bridge"):
         main.write_text(f'return require("{module}")\n')
         for command in (["check"], ["build"]):
@@ -107,6 +123,13 @@ def main():
             assert "scratch.lua:2:1" in result["stderr"], result
             commands.append(result)
             assert emitted.read_bytes() == before and scratch.read_text() == scratch_source
+    for module in ("foreign", "foreign_bridge"):
+        main.write_text(f'--!nocheck\nreturn require("{module}")\n')
+        for command in (["check"], ["build"], ["build", "--emit-on-error"]):
+            result = run(tua, project, command, None)
+            assert "foreign.lua:1" in result["stderr"] and "table.freeze" in result["stderr"], result
+            commands.append(result)
+            assert emitted.read_bytes() == before and foreign.read_text() == foreign_source
     main.write_text(source)
     commands.extend(run(tua, project, command) for command in (["check"], ["build"]))
     assert oracle.read_text() == oracle_source and bridge.read_text() == bridge_source
@@ -131,6 +154,16 @@ def main():
         api.result("tua.api/clearOverlay", {"path": "src/main.tua"})
         api.result("tua.api/clearOverlay", {"path": "game/scratch.lua"})
         assert api.result("tua.api/diagnostics", {})["diagnostics"] == []
+        api.result("tua.api/setOverlay", {"path": "src/main.tua", "source": 'return require("foreign_bridge")\n'})
+        target = api.result("tua.api/diagnostics", {})["diagnostics"]
+        assert any(diag["severity"] == "error" and diag["path"].endswith("foreign.lua")
+                   and "table.freeze" in diag["message"] for diag in target), target
+        api.result("tua.api/setOverlay", {"path": "game/foreign.lua", "source": "return { value = 4 }\n"})
+        assert api.result("tua.api/diagnostics", {})["diagnostics"] == []
+        api.result("tua.api/clearOverlay", {"path": "src/main.tua"})
+        api.result("tua.api/clearOverlay", {"path": "game/foreign.lua"})
+        assert api.result("tua.api/diagnostics", {})["diagnostics"] == []
+        assert foreign.read_text() == foreign_source
         api.result("tua.api/setOverlay", {"path": "game/host.lua", "source": CHANGED})
         assert any(diag["severity"] == "error" for diag in api.result("tua.api/diagnostics", {})["diagnostics"])
         api.error("tua.api/setOverlay", {"path": "game/main.lua", "source": "return 42"}, -32602)

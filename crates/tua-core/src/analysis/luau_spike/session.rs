@@ -898,6 +898,11 @@ pub struct LuauSettings {
     pub native_domains: BTreeSet<LuauNativeDomain>,
     pub domain_projection: LuauDomainProjection,
     pub host_environment: Option<LuauHostEnvironment>,
+    /// Admitted ordinary Lua authored only in otherwise excluded output
+    /// roots. Runtime target capabilities are required when such a module
+    /// is the requested entry or is reachable from it.
+    #[doc(hidden)]
+    pub runtime_output_modules: BTreeSet<PathBuf>,
     /// Independently revisioned asset metadata; does not rebuild the upstream
     /// Frontend on uniform/include edits.
     pub shader_assets: Option<Arc<LuauShaderAssets>>,
@@ -1071,6 +1076,8 @@ struct WireDelta<'a> {
     domain_projection: Option<LuauDomainProjection>,
     #[serde(skip_serializing_if = "Option::is_none")]
     host_environment: Option<&'a Option<LuauHostEnvironment>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    runtime_output_modules: Option<&'a BTreeSet<PathBuf>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     shader_assets: Option<Option<&'a LuauShaderAssets>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1969,6 +1976,21 @@ fn prepare_inputs(
         }
         bytes = bytes.saturating_add(validate_path(path)?.len() + 16);
     }
+    for path in &input.settings.runtime_output_modules {
+        if !input
+            .snapshot
+            .options()
+            .authored_output_paths
+            .contains(path)
+            || input.snapshot.file(path).map(|file| file.kind()) != Some(VfsSourceKind::Lua)
+            || !modules
+                .get(path)
+                .is_some_and(|module| module.role() == LuauAnalysisSourceRole::Authored)
+        {
+            return Err(invalid("runtime output scope references ineligible source"));
+        }
+        bytes = bytes.saturating_add(validate_path(path)?.len() + 8);
+    }
     let mut edges = BTreeMap::new();
     for edge in input.edges {
         let importer = validate_path(&edge.importer)?;
@@ -2108,6 +2130,7 @@ fn make_delta<'a>(
             native_domains: None,
             domain_projection: None,
             host_environment: None,
+            runtime_output_modules: None,
             shader_assets: None,
             i18n_catalog: None,
             queries,
@@ -2198,6 +2221,12 @@ fn make_delta<'a>(
         host_environment: prior
             .is_none_or(|old| old.settings.host_environment != input.settings.host_environment)
             .then_some(&input.settings.host_environment),
+        runtime_output_modules: prior
+            .map_or_else(
+                || !input.settings.runtime_output_modules.is_empty(),
+                |old| old.settings.runtime_output_modules != input.settings.runtime_output_modules,
+            )
+            .then_some(&input.settings.runtime_output_modules),
         shader_assets: prior
             .is_none_or(|old| old.settings.shader_assets != input.settings.shader_assets)
             .then_some(input.settings.shader_assets.as_deref()),

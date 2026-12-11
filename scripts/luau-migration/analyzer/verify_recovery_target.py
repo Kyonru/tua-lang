@@ -161,6 +161,49 @@ def verify_source_text(library):
         return {"scan": scan, "rejected": rejected, "lowering": lowering, "escaped": plan}
 
 
+def verify_runtime_output_scope(library):
+    foreign = "output/foreign.lua"
+    unavailable = "return table.freeze({})\n"
+    request = initial("return 1\n", runtimeOutputModules=[foreign])
+    request["sourceChanges"][foreign] = {"version": 2, "text": unavailable}
+    with Session(library) as session:
+        disconnected = session(request)
+        assert disconnected["status"] == "checked", disconnected
+        assert any(item["module"] == foreign and item.get("code") == "RuntimeCapability"
+                   for item in disconnected["diagnostics"]), disconnected
+        cursor = delta(1, 1)
+        cursor["queries"] = []
+        warm = session(cursor)
+        assert warm["status"] == "checked" and warm["metrics"]["validatedModules"] == 0, warm
+        direct = session(dict(cursor, entry=foreign))
+        assert direct["status"] == "preflight-rejected", direct
+        assert any(item["module"] == foreign and item.get("code") == "RuntimeCapability"
+                   for item in direct["diagnostics"]), direct
+        restored = session(cursor)
+        assert restored["status"] == "checked" and not restored["metrics"]["frontendRebuilt"], restored
+
+        compiler = delta(2, 1)
+        arguments = ", ".join(str(index) for index in range(260))
+        compiler.update(queries=[], sourceChanges={foreign: {
+            "version": 3, "text": f"return table.freeze({{{arguments}}}), {arguments}\n",
+        }})
+        illegal = session(compiler)
+        assert illegal["status"] == "preflight-rejected", illegal
+        assert any(item["module"] == foreign and item["origin"] == "compiler"
+                   for item in illegal["diagnostics"]), illegal
+
+        non_executing = delta(3, 2)
+        non_executing.update(queries=[], sourceChanges={foreign: {
+            "version": 4, "text": "type function NeverRun() return types.number end\n" + unavailable,
+        }})
+        blocked = session(non_executing)
+        assert blocked["status"] == "preflight-rejected", blocked
+        assert any(item["module"] == foreign and "type functions" in item["message"]
+                   for item in blocked["diagnostics"]), blocked
+        return {"disconnected": disconnected, "warm": warm, "direct": direct,
+                "restored": restored, "illegal": illegal, "nonExecuting": blocked}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--library", required=True, type=Path)
@@ -169,7 +212,8 @@ def main():
     report = {"target": verify_target(args.library), "recovery": verify_recovery(args.library),
               "stockDotRecovery": verify_stock_dot_recovery(args.library),
               "fatalParse": verify_fatal_parse(args.library),
-              "sourceText": verify_source_text(args.library)}
+              "sourceText": verify_source_text(args.library),
+              "runtimeOutputScope": verify_runtime_output_scope(args.library)}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(f"PASS {args.output}: {hashlib.sha256(args.output.read_bytes()).hexdigest()}")

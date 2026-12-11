@@ -134,6 +134,7 @@ impl LuauProjectAnalysis {
             if self
                 .disconnected_output_modules
                 .contains(&diagnostic.module)
+                && self.analysis.status == LuauStatus::Checked
             {
                 continue;
             }
@@ -1144,6 +1145,40 @@ impl ProjectSession {
             let admitted = resolved.sources.iter().collect::<BTreeSet<_>>();
             let mut settings = request.config.settings.clone();
             settings.shader_assets = resolved.shader_assets.clone();
+            // Bundled-runtime replacements can be selected implicitly by
+            // checked helper usage, without an authored literal require.
+            // Such occupied paths must never be classified as utilities.
+            let authored_outputs = &request.snapshot.options().authored_output_paths;
+            let runtime_outputs = if authored_outputs.is_empty() {
+                BTreeSet::new()
+            } else {
+                request
+                    .workspace
+                    .output_roots()
+                    .iter()
+                    .flat_map(|root| {
+                        crate::bundled_runtime::RUNTIMES.iter().map(|runtime| {
+                            root.join(runtime.file_name)
+                                .to_string_lossy()
+                                .to_ascii_lowercase()
+                        })
+                    })
+                    .collect::<BTreeSet<_>>()
+            };
+            settings.runtime_output_modules = authored_outputs
+                .iter()
+                .filter(|path| {
+                    admitted.contains(path)
+                        && !runtime_outputs.contains(&path.to_string_lossy().to_ascii_lowercase())
+                        && request.snapshot.file(path).map(|file| file.kind())
+                            == Some(crate::VfsSourceKind::Lua)
+                        && !resolved
+                            .overrides
+                            .iter()
+                            .any(|source| source.module == **path)
+                })
+                .cloned()
+                .collect();
             settings.i18n_catalog = resolved
                 .i18n_catalog
                 .as_ref()

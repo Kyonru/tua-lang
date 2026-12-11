@@ -398,6 +398,18 @@ Json scanRequires(const char* input, size_t length)
 
 }
 
+Json runtimeCapabilityDiagnostic(const std::string& module, const Location& where, std::string message)
+{
+    auto fact = diagnostic(module, "target", where, std::move(message));
+    fact["code"] = "RuntimeCapability";
+    return fact;
+}
+
+bool isRuntimeCapabilityDiagnostic(const Json& fact)
+{
+    return fact.at("origin") == "target" && fact.value("code", std::string{}) == "RuntimeCapability";
+}
+
 struct Preflight : AstVisitor
 {
     const std::string& module;
@@ -462,7 +474,7 @@ struct Preflight : AstVisitor
         assetRoot |= tua_assets::potentialAssetRoot(name);
         if (environment.is_null() ? (name == "buffer" || name == "vector" || name == "bit32" || name == "typeof")
             : unavailable.count(std::string(name)) != 0)
-            diagnostics.push_back(diagnostic(module, "target", node->location, "Unavailable runtime global: " + std::string(name)));
+            diagnostics.push_back(runtimeCapabilityDiagnostic(module, node->location, "Unavailable runtime global: " + std::string(name)));
         return true;
     }
 
@@ -674,7 +686,7 @@ struct Preflight : AstVisitor
                 const bool missing = root == "_G" ? unavailable.count(std::string(name)) != 0
                     : !members.at(root).count(std::string(name));
                 if (missing)
-                    diagnostics.push_back(diagnostic(module, "target", location,
+                    diagnostics.push_back(runtimeCapabilityDiagnostic(module, location,
                         "Unavailable runtime member: " + root + "." + std::string(name)));
             }
             return;
@@ -683,7 +695,7 @@ struct Preflight : AstVisitor
         if (!global || std::string_view(global->name.value) != "table")
             return;
         if (name == "freeze" || name == "isfrozen" || name == "clone" || name == "clear" || name == "create" || name == "find")
-            diagnostics.push_back(diagnostic(module, "target", location, "Unavailable runtime table member: " + std::string(name)));
+            diagnostics.push_back(runtimeCapabilityDiagnostic(module, location, "Unavailable runtime table member: " + std::string(name)));
     }
 
     bool visit(AstExprCall* node) override
@@ -709,7 +721,7 @@ struct Preflight : AstVisitor
         if (const auto literal = node->index->as<AstExprConstantString>())
             validateTableMember(node->expr, {literal->value.data, literal->value.size}, node->index->location);
         else if (!environment.is_null() && !library(node->expr).empty())
-            diagnostics.push_back(diagnostic(module, "target", node->index->location,
+            diagnostics.push_back(runtimeCapabilityDiagnostic(module, node->index->location,
                 "Computed stock library member is not statically qualified for the target"));
         return true;
     }
@@ -782,7 +794,12 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     }
     if (!definition && source.find("love") != std::string::npos && source.find("conf") != std::string::npos)
         validated.loveConfigEdits = tua_love_conf::collect(source, result.root);
-    if (!result.errors.empty() || diagnostics.size() != before || definition)
+    // Runtime availability is independent of compiler legality. A retained
+    // disconnected-output capability diagnostic never skips this check.
+    if (!result.errors.empty() || definition ||
+        std::any_of(diagnostics.begin() + before, diagnostics.end(), [](const Json& fact) {
+            return !isRuntimeCapabilityDiagnostic(fact);
+        }))
         return validated;
 
     // Compilation verifies non-type semantic legality (but never loads or
@@ -832,6 +849,29 @@ public:
         return ModuleInfo{it->second};
     }
 };
+
+std::set<std::string> unreachableRuntimeOutputs(const Json& request, const SnapshotResolver& resolver)
+{
+    auto unreachable = request.value("runtimeOutputModules", std::set<std::string>{});
+    if (unreachable.empty())
+        return unreachable;
+    // Use only the exact admitted edges already owned by the shared host.
+    // No source scans, guessed spellings or project-wide semantic analysis.
+    std::set<std::string> visited;
+    std::vector<std::string> pending{request.at("entry").get<std::string>()};
+    while (!pending.empty() && !unreachable.empty())
+    {
+        auto module = std::move(pending.back());
+        pending.pop_back();
+        if (!visited.insert(module).second)
+            continue;
+        unreachable.erase(module);
+        for (auto edge = resolver.edges.lower_bound({module, {}});
+            edge != resolver.edges.end() && edge->first.first == module; ++edge)
+            pending.push_back(edge->second);
+    }
+    return unreachable;
+}
 
 // Use the upstream global scope/type table (the LSP has a similar
 // disabledGlobals facility). This demonstrates typed environment control,
@@ -1451,12 +1491,23 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             return (item.at("origin") == "syntax" && item.value("code", std::string{}) != "FatalParse") ||
                 (item.at("origin") == "target" && item.value("code", std::string{}) == "EmptyRequireLiteral");
         };
+        auto resolver = resolverFrom(request);
+        const auto unreachableOutputs = production ? unreachableRuntimeOutputs(request, resolver) : std::set<std::string>{};
+        bool runtimeOutputEntryBound = false;
         auto blockingPreflight = [&] {
-            return std::any_of(diagnostics.begin(), diagnostics.end(), [&](const Json& item) {
+            bool blocked = false;
+            for (const auto& item : diagnostics)
+            {
                 const auto module = item.at("module").get<std::string>();
-                return !allowIncomplete || !editorRecoverable(item)
+                if (isRuntimeCapabilityDiagnostic(item) && unreachableOutputs.count(module))
+                {
+                    runtimeOutputEntryBound = true;
+                    continue;
+                }
+                blocked |= !allowIncomplete || !editorRecoverable(item)
                     || module == "@host" || roles.value(module, "authored") != "authored";
-            });
+            }
+            return blocked;
         };
         std::map<std::string, ValidatedSource> validated;
         auto validateInput = [&](const std::string& key, const std::string& module, const std::string& text, bool definition) {
@@ -1477,14 +1528,13 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             bool recoverable = !definition;
             for (size_t i = before; i < diagnostics.size(); ++i)
             {
-                recoverable &= editorRecoverable(diagnostics[i]);
+                recoverable &= editorRecoverable(diagnostics[i]) || isRuntimeCapabilityDiagnostic(diagnostics[i]);
                 facts.syntaxDiagnostics.push_back(diagnostics[i]);
             }
             if (diagnostics.size() == before || recoverable)
                 validated.emplace(key, std::move(facts));
         };
 
-        auto resolver = resolverFrom(request);
         if (!production)
             authoredEdgesStorage = resolver.edges;
 
@@ -1806,7 +1856,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             session.preparedPreflight = {
                 {"diagnostics", diagnostics},
                 {"projectGlobalWrites", response.at("projectGlobalWrites")},
-                {"inlineIgnoreComments", response.at("inlineIgnoreComments")}};
+                {"inlineIgnoreComments", response.at("inlineIgnoreComments")},
+                {"runtimeOutputEntryBound", runtimeOutputEntryBound}};
             session.preparedReady = true;
         }
     }
@@ -2989,7 +3040,8 @@ extern "C" char* tua_luau_session_apply(void* session, const char* input, size_t
                     state.preparedRequest.at("entry") == delta.at("entry");
                 const bool reuse = state.preparedReady && state.frontend &&
                     state.preparedGeneration == retained.contentGeneration &&
-                    (sameEntry || !state.projection.applied) &&
+                    (sameEntry || (!state.projection.applied &&
+                        !state.preparedPreflight.value("runtimeOutputEntryBound", false))) &&
                     state.preparedRequest.value("allowIncomplete", false) == delta.value("allowIncomplete", false);
                 if (reuse)
                 {

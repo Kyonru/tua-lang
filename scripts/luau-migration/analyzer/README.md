@@ -173,6 +173,18 @@ sources. This is conservative: a shared dependency can join multiple domain
 roots, and any edit inside the selected component still recomputes its
 projection. Production needs per-domain identity/dependency invalidation.
 
+The retained production boundary carries the shared core's admitted raw
+output-only Lua module identities separately from typed sources and
+generated files. It checks syntax, compiler legality and the prohibition
+on authored type-function execution regardless of reachability. Only an
+explicit stock runtime-capability diagnostic for an output utility that
+is disconnected from the entry is non-blocking. Exact direct/transitive
+edges or selecting that utility as the entry make the same cached fact
+blocking. Paths occupied by bundled runtime replacements are never
+eligible: those can be selected by implicit helper use without a literal
+require. This policy does not validate dynamic runtime dependencies or
+change which outputs Tua owns.
+
 `performance/verify_projection_cache.py` asserts both ECS and Signals:
 on a disconnected ordinary subtree edit, one source is validated, zero
 modules checked, no projection recomputed or frontend rebuilt; the
