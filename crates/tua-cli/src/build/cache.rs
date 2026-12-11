@@ -79,7 +79,7 @@ impl BuildCache {
         let mut identity = Sha256::new();
         // Hash the executable itself: local development binaries can have the
         // same package version and still contain different compiler/runtimes.
-        identity.update(fingerprint(&std::env::current_exe()?)?);
+        identity.update(crate::build_info::executable_hash()?);
         identity.update(format!("{workspace:?}\n{pipeline_diagnostics:?}"));
         let record = Record {
             version: VERSION,
