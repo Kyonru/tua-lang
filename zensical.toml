@@ -15,6 +15,7 @@ nav = [
   { "Getting Started" = [
     { "Installation" = "installation.md" },
     { "Quickstart" = "quickstart.md" },
+    { "Migrate to Luau" = "luau-migration.md" },
     { "Lua Basics" = "lua-basics.md" },
     { "Learn Tua" = "learn.md" },
     { "Configuration" = "configuration.md" },

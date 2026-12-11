@@ -187,6 +187,30 @@ The report SHA is
 `aeb1b0af3a574f855a0973ea0e19bddcf3ba795e29ca1bf0778d46dcf3099841`
 (`m1/deps/incremental-build/projection-cache.json`).
 
+## Explicit native preview
+
+The M1 experiments above remain preserved as feasibility controls. Adopted
+projects now use the native integration below for actual CLI checking and
+portable emission and shared editor/API/MCP queries. The separate legacy
+engine is selected only for unmigrated projects during the gated transition.
+
+For a new development machine, prepare the exact archives with
+`prepare_deps.py --deps PATH --fetch`; without `--fetch` the command only
+verifies existing archives. The native build verifies source bytes and
+applies the recorded narrow upstream patches. The resulting static-only
+library directory is passed to Cargo with `TUA_LUAU_SPIKE_NATIVE` and
+`--features luau-migration-spike`. It is not required after building the CLI.
+
+For a local non-publishing preview, `scripts/package_release.py archive
+--native-deps PATH ...` includes the pinned notices, target-filtered compiled
+CycloneDX SBOM, lockfile, and native patch digests. Stage the same notices
+with `scripts/native_distribution.py` and the MPL formatter sources with
+`scripts/formatter_sources.py` in the corresponding platform VSIX.
+`scripts/smoke_release.py --luau` compares identical native notice and
+binary bytes and checks an actual mixed-suffix standard project in each
+extracted artifact. The manual non-publishing qualification workflow
+preserves the four development host targets; unexecuted hosts remain open.
+
 ## M2 native integration path
 
 The M2 adapter retains the M1 fixture modes and the original digest-checked
