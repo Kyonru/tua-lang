@@ -54,13 +54,22 @@ Missing or unexpected approvals are errors. The low-level
 host operations and renderer tests; production native plans must use the
 qualification gate.
 
-`apply_luau_plan_with_host_operations` combines already disjoint native and
-host operations in original source order, preserving declared same-offset
-insertion order. A host transformation that intentionally consumes a
-region with native operations must be composed explicitly by its
-source-backed planner before rendering; overlapping edits are never silently
-ignored. The renderer preserves exact copied trivia/comments, performs no
-implicit trim or newline normalization, and produces the planned bytes.
+`apply_luau_plan_with_host_operations` composes independently disjoint native
+and host operation sets by exact original-range containment. A host child
+inside a native syntax recipe is applied only in a source-copy fragment that
+preserves its entire interval. Canonical require rewrites can also replace
+an already-converted static string literal at its exact generated anchor
+(e.g. an escaped string within an if expression). Only an explicitly
+approved canonical literal identity rewrite may replay through deliberate
+duplicate copies; runtime edits, insertions, partial/lost fragments and
+other overlaps are rejected. A qualified type-only simple statement erasure
+owns the containing trivia recipe and may consume contained type/cast/static
+literal transformations, but not unrelated runtime operations. Same-offset
+insertions retain declared order; an insertion at a copied fragment boundary
+belongs to the following copied fragment. The flattened operations are
+validated again before rendering. The renderer preserves exact copied
+trivia/comments, performs no implicit trim or newline normalization, and
+produces the planned bytes.
 
 Limits: 1 MiB authored source; 32 MiB encoded plan; 131,072 top-level
 operations/requirements/diagnostics; 262,144 replacement segments;
@@ -123,3 +132,22 @@ The native differential VM tests and runtime fixture evidence are separate
 from these mapping tests. This foundation does not alone establish M3's
 full target compatibility matrix, host binding/require/helper qualification,
 runtime emission manifest and source map debugger/stepping/profiler gates.
+
+The nested host composition fixture `fixtures/native-host-composition-plan.json`
+captures actual pinned operations for an if expression containing an escaped
+literal require and a complex indexed compound assignment whose key calls
+require. The core test composes three resolved canonical literal edits into
+those exact original ranges, checks the emitted bytes and reverse anchors,
+and validates Lua 5.1 syntax. Reproduce runtime behavior on the frozen hosts:
+
+```sh
+python3 scripts/luau-migration/lowering/verify_host_composition.py \
+  --lua51 <PUC-Lua-5.1-binary> \
+  --luajit <LuaJIT-or-stock-LOVE-linked-runner> \
+  --out internal/luau-migration-evidence/m3/host-composition/new-run
+```
+
+The chosen conditional module loads once, the unchosen module never loads,
+the complex compound key require evaluates once, and resulting values match
+the explicit runtime contract (7 and 6). These inert fixtures qualify the
+composition mechanism, not arbitrary application require resolution.

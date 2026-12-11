@@ -18,6 +18,9 @@ use crate::SourceSpan;
 
 use super::{LoweringKind, LuaEmission, LuaLineProvenance};
 
+mod compose;
+pub use compose::compose_luau_operations;
+
 const PLAN_VERSION: u32 = 1;
 const MAX_SOURCE_BYTES: usize = 1024 * 1024;
 const MAX_PLAN_BYTES: usize = 32 * 1024 * 1024;
@@ -223,6 +226,23 @@ pub enum LuauLoweringError {
         kind: LuauOperationKind,
     },
     InvalidPrelude,
+    NestedOperationSplit {
+        parent: Range<usize>,
+        child: Range<usize>,
+        copy: Range<usize>,
+    },
+    NestedOperationLost {
+        parent: Range<usize>,
+        child: Range<usize>,
+    },
+    NestedOperationDuplicated {
+        parent: Range<usize>,
+        child: Range<usize>,
+    },
+    NestedErasureConflict {
+        parent: Range<usize>,
+        child: Range<usize>,
+    },
 }
 
 impl fmt::Display for LuauLoweringError {
@@ -286,6 +306,18 @@ impl fmt::Display for LuauLoweringError {
             Self::InvalidPrelude => {
                 f.write_str("unmapped runtime prelude must be an insertion at module start")
             }
+            Self::NestedOperationSplit { parent, child, copy } => write!(
+                f, "nested lowering {child:?} is split by source copy {copy:?} in {parent:?}"
+            ),
+            Self::NestedOperationLost { parent, child } => write!(
+                f, "nested lowering {child:?} has no unique source-copy location in {parent:?}"
+            ),
+            Self::NestedOperationDuplicated { parent, child } => write!(
+                f, "nested lowering {child:?} would be duplicated by {parent:?}"
+            ),
+            Self::NestedErasureConflict { parent, child } => write!(
+                f, "type-only import erasure {parent:?} cannot consume unqualified operation {child:?}"
+            ),
         }
     }
 }
@@ -904,8 +936,8 @@ fn validate_operations(
 
 /// Apply checked native operations with exact semantic target qualifications.
 /// A requirement is approved by the shared upstream facts owner, never by
-/// this text renderer. Additional Tua host operations must be disjoint or
-/// explicitly composed by their syntax-backed planner before submission.
+/// this text renderer. Additional Tua host operations are composed through
+/// exact original-range source copies; ambiguous overlap remains an error.
 pub fn apply_luau_plan(
     source: &str,
     plan: &LuauOperationPlan,
@@ -950,11 +982,7 @@ pub fn apply_luau_plan_with_host_operations(
     if host.is_empty() {
         return apply_luau_operations(source, &plan.operations);
     }
-    let mut operations = plan.operations.clone();
-    operations.extend_from_slice(host);
-    // Stable order for same-offset insertions, native module prelude before
-    // host insertions. Overlapping nonempty edits still fail validation.
-    operations.sort_by_key(|operation| (operation.range.start, operation.range.end));
+    let operations = compose_luau_operations(source, &plan.operations, host)?;
     apply_luau_operations(source, &operations)
 }
 
