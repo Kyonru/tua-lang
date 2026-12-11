@@ -59,6 +59,7 @@
 #include "../domains/shader/shader_contract.hpp"
 #include "i18n_magic.hpp"
 #include "dialogue_document.hpp"
+#include "readonly_library.hpp"
 
 #include <cstring>
 #include <iostream>
@@ -1618,6 +1619,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             }
             unfreeze(frontend.globals.globalTypes);
             tua_readonly::registerIteratorHooks(frontend.globals);
+            tua_readonly::registerReaderHooks(frontend.globals);
             session.loveClearNative = nativeLove && tua_love::registerHooks(frontend.globals, frontend.builtinTypes);
             if (nativeLove && production)
                 tua_assets::registerHooks(frontend.globals);

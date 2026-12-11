@@ -2,7 +2,7 @@
 #include <Luau/FileResolver.h>
 #include <Luau/Frontend.h>
 #include <Luau/ToString.h>
-#include "../../analyzer/readonly_magic.hpp"
+#include "../../analyzer/readonly_library.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -60,6 +60,7 @@ int main(int argc, char** argv)
     unfreeze(frontend.globals.globalTypes);
     tua_readonly::registerTypeFunction(frontend.globals);
     tua_readonly::registerIteratorHooks(frontend.globals);
+    tua_readonly::registerReaderHooks(frontend.globals);
     freeze(frontend.globals.globalTypes);
     auto result = frontend.check("main.luau", options);
     for (const auto& [name, _] : resolver.sources)

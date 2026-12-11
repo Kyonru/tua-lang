@@ -71,6 +71,9 @@ def main():
     fixture("assign", 3, fragments=("is read-only",))
     fixture("deep-negative", 19, fragments=("Read-only view cannot be mutated", "could not be converted"))
     fixture("alias-negative", 1, fragments=("reserved",))
+    fixture("library", 0)
+    fixture("library-shadow", 0)
+    fixture("library-negative", 8, fragments=("is read-only", "Read-only view cannot be mutated"))
     fixture("import", 0, ("factory",))
     fixture("import-negative", 3, ("factory",), ("is read-only", "Read-only view cannot be mutated"))
     # The exact upstream UnitTest suite is re-linked against production

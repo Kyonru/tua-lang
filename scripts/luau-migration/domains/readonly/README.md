@@ -57,6 +57,9 @@ before the normal Luau.Analysis target substitutes these translation units.
 The same 88 upstream UnitTest translation units were linked against the
 prior production baseline and all three readonly-marked changes:
 **4481/4481 tests, 29347/29347 assertions, zero failures or skips** in both.
+The same exact units were also linked against the final cumulative production
+static archive with all contextual and borrowed-view patches; that aggregate
+passed the identical 4481/29347 counts (unit-production.log).
 Actual native fixtures prove deep typed iteration, source and re-exported
 module interfaces, generic first/identity, nested and compound writes,
 unsafe mutable generic escapes, reassigned declared borrowed views,
@@ -84,9 +87,14 @@ after a write/escape edit, and identical warm diagnostics. The production
 fixture omits Luau-only `table.clear` on stock targets; the upstream isolated
 control qualifies its mutator guard separately.
 
-Current follow-up: the frozen legacy baseline also admits legitimate
-readonly `table.concat`, `rawget`, and `table.move` with a distinct mutable
-destination; the pinned ordinary mutable generic function signatures need
-targeted borrowed-reader support for this behavior. Do not claim those
-additional read calls qualified until their native hooks and negatives have
-been checked.
+The resolved stock reader hooks additionally preserve the frozen legacy
+baseline's legitimate readonly `table.concat`, `rawget`, `unpack` and
+`table.move` with a distinct mutable destination. Concatenation validates
+actual string/number elements and ordinary arguments. Raw reads retain
+nullable actual element/member types, and unpack retains the actual borrowed
+element pack. A move into a mutable collection checks the read-only nested
+element against that destination's element type, preventing mutable alias
+escape; moving without a distinct writable destination remains a mutation.
+These hooks delegate all ordinary/nonborrowed calls to the original upstream
+function. They run only for resolved stock binding identities; target
+availability remains the measured runtime policy's responsibility.

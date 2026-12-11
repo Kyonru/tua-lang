@@ -41,7 +41,7 @@ def main():
         assert all(item["module"] == "main.luau" for item in edit["diagnostics"]), edit
         evidence["warmEdit"] = warm_edit = session(delta(2,2) | {"entry": "main.luau", "queries": []})
         assert warm_edit["diagnostics"] == edit["diagnostics"] and not warm_edit["metrics"]["checkedModules"], warm_edit
-    for name, wanted in (("generic", 0), ("generic-leak", 2), ("assign", 3), ("deep-negative", 17), ("alias-negative", 1)):
+    for name, wanted in (("generic", 0), ("generic-leak", 2), ("assign", 3), ("deep-negative", 17), ("alias-negative", 1), ("library", 0), ("library-shadow", 0), ("library-negative", 8)):
         with Session(args.library) as session:
             # table.clear is intentionally unavailable on the stock
             # production target. The isolated upstream test covers it.
