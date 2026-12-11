@@ -6,11 +6,15 @@ use super::document_details::{
     validate_document_symbols, validate_folding_ranges, validate_inlay_hints,
     validate_selection_ranges, LuauDocumentSymbol, LuauFoldingRange, LuauInlayHint,
 };
+#[path = "semantic_details.rs"]
+mod semantic_details;
 use super::{
     transport, LuauBytePosition, LuauError, LuauProjectInput, LuauQueryResult, LuauSnapshotStamp,
     LuauSpan, LuauStatus,
 };
 use crate::SourceSpan;
+pub use semantic_details::*;
+use semantic_details::{validate_document_highlights, validate_semantic_tokens};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -33,6 +37,8 @@ pub enum LuauEditorOperation {
     FoldingRanges,
     SelectionRange,
     InlayHints,
+    SemanticTokens,
+    DocumentHighlights,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -66,7 +72,7 @@ impl LuauEditorOptions {
                         !name.is_empty() && name.len() <= 1024 && !name.contains('\0')
                     })
             }),
-            Some(InlayHints) => options.is_none_or(|options| {
+            Some(InlayHints | SemanticTokens) => options.is_none_or(|options| {
                 options.include_declaration.is_none() && options.new_name.is_none()
             }),
             _ => empty,
@@ -155,6 +161,13 @@ pub enum LuauQueryDetails {
     InlayHints {
         hints: Vec<LuauInlayHint>,
     },
+    SemanticTokens {
+        tokens: Vec<LuauSemanticToken>,
+    },
+    DocumentHighlights {
+        highlights: Vec<LuauDocumentHighlight>,
+        omission: Option<String>,
+    },
     Signature {
         signatures: Vec<LuauSignature>,
         #[serde(rename = "activeSignature")]
@@ -177,6 +190,8 @@ impl LuauQueryDetails {
             Self::FoldingRanges { .. } => LuauEditorOperation::FoldingRanges,
             Self::SelectionRange { .. } => LuauEditorOperation::SelectionRange,
             Self::InlayHints { .. } => LuauEditorOperation::InlayHints,
+            Self::SemanticTokens { .. } => LuauEditorOperation::SemanticTokens,
+            Self::DocumentHighlights { .. } => LuauEditorOperation::DocumentHighlights,
         }
     }
 }
@@ -518,6 +533,15 @@ pub(super) fn validate_and_remap(
                 editor_query_range(source, expected.options.as_ref())?,
                 source,
             )?,
+            Some(LuauQueryDetails::SemanticTokens { tokens }) => validate_semantic_tokens(
+                tokens,
+                editor_query_range(source, expected.options.as_ref())?,
+                source,
+            )?,
+            Some(LuauQueryDetails::DocumentHighlights {
+                highlights,
+                omission,
+            }) => validate_document_highlights(highlights, omission.as_deref(), source)?,
             None => {}
         }
     }

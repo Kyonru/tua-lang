@@ -104,6 +104,7 @@ struct Operation
     Location call;
     Location receiver;
     Location throughOpen;
+    Location methodName;
     Position statement;
     bool moduleScope = false;
     bool inlineCallback = false;
@@ -440,7 +441,7 @@ private:
             return; // non-parenthesized/dynamic operations remain unqualified
         Operation operation{module, bus, method, *event, call->args.data[0]->location,
             call->location, member->expr->location, Location(member->opPosition, positionAt(source, afterOpen)),
-            statement, moduleScope};
+            member->indexLocation, statement, moduleScope};
         operation.argumentCount = call->args.size;
         if (call->args.size > 1)
         {
@@ -957,6 +958,7 @@ private:
         auto& source = mapping.modules.at(operation.module);
         insert(operation.module, operation.receiver.begin, function + "(");
         source.replace(operation.throughOpen, ", ");
+        mapping.editorMethods[operation.module].emplace(function, operation.methodName);
     }
 
     struct Signature

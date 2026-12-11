@@ -31,6 +31,8 @@
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
 #include "editor_document.hpp"
+#include "editor_semantic.hpp"
+#include "editor_highlights.hpp"
 #include "love_conf_projection.hpp"
 #include "test_discovery.hpp"
 #include "session_delta.hpp"
@@ -1790,6 +1792,12 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 operation == "selection-range" || operation == "inlay-hints")
                 result["details"] = tua_editor::documentDetails(*module, *source, entry, position,
                     operation, projection, cancellation, request, query);
+            else if (operation == "semantic-tokens")
+                result["details"] = tua_editor::semanticTokensDetails(*module, *source, entry,
+                    projection, cancellation, request, query, response, frontend.globals.globalScope);
+            else if (operation == "document-highlights")
+                result["details"] = tua_editor::documentHighlightsDetails(frontend, *module, *source, entry,
+                    position, projection, cancellation, request, response);
             else
                 result["details"] = tua_editor::details(frontend, *module, *source, entry, position,
                     operation, projection, cancellation, request);

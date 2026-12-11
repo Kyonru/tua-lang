@@ -393,3 +393,25 @@ Reproduce checked/source-scan outline agreement, exact selection,
 range-limited inlay hints, domain-projected contextual callback hints and
 warm zero-module-check reuse with
 `verify_editor_document.py --library <prepared-shared-library> --output <report>`.
+
+The `semantic-tokens` detail operation returns sorted, disjoint authored
+single-line `tokens: [{span, kind, modifiers}]` (bounded to 65,536).
+An optional authored UTF-8 range limits the result. Token kind and modifier
+facts use pinned upstream AST name locations, lexical identities, checked
+function/property types and host bindings, not source spelling heuristics;
+synthetic optional/array type tokens are omitted. A trusted Signal selector
+carries its exact original method token provenance, so a checked generated
+call can restore authored method coloring without exposing generated names.
+Dense coordinate conversion uses indexed UTF-8 lines and copied projection
+intervals. The LSP full/delta/range encoding uses the shared UTF-16
+serializer and bounded prior full-result cache; edits retain the previous
+data only as a delta base, never as a semantic response to a new revision.
+
+`document-highlights` uses the same local/import namespace, upstream type
+alias and property declaration identity as navigation, plus actual AST
+assignment/declaration occurrences for read/write classification. It does
+not check reverse importers. Unknown or ambiguous identities are not
+guessed from names; qualified failures are explicit. Reproduce exact
+source spans, synthetic-token filtering, property modifications/reads,
+Signal method provenance, range limits and warm reuse with
+`verify_editor_semantic.py --library <prepared-shared-library> --output <report>`.

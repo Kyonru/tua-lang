@@ -95,11 +95,12 @@ inline void validateQueries(const Json& queries)
             const std::string operation = identifier(query.at("operation"));
             if (operation != "definition" && operation != "type-definition" && operation != "signature" &&
                 operation != "references" && operation != "prepare-rename" && operation != "rename" &&
-                operation != "document-symbols" && operation != "folding-ranges" && operation != "selection-range" && operation != "inlay-hints")
+                operation != "document-symbols" && operation != "folding-ranges" && operation != "selection-range" && operation != "inlay-hints" &&
+                operation != "semantic-tokens" && operation != "document-highlights")
                 throw std::runtime_error("Unknown editor query operation");
             if (query.contains("range"))
             {
-                if (operation != "inlay-hints")
+                if (operation != "inlay-hints" && operation != "semantic-tokens")
                     throw std::runtime_error("Unexpected editor query range");
                 const Json& range = query.at("range");
                 const auto readPosition = [](const Json& value) {

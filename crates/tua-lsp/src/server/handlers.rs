@@ -644,7 +644,10 @@ impl LspServer {
                 RequestKind::DocumentSymbol
                 | RequestKind::FoldingRange
                 | RequestKind::SelectionRange
-                | RequestKind::InlayHint => {
+                | RequestKind::InlayHint
+                | RequestKind::SemanticTokensFull
+                | RequestKind::SemanticTokensDelta
+                | RequestKind::SemanticTokensRange => {
                     self.adopted_document_response(message, request, tokens)
                 }
                 RequestKind::Hover
@@ -654,7 +657,8 @@ impl LspServer {
                 | RequestKind::SignatureHelp
                 | RequestKind::References
                 | RequestKind::PrepareRename
-                | RequestKind::Rename => {
+                | RequestKind::Rename
+                | RequestKind::DocumentHighlight => {
                     let Some(document) = self.document_request(message) else {
                         return error_response(id, -32602, "Expected open text document".into());
                     };
@@ -676,6 +680,9 @@ impl LspServer {
                         RequestKind::References => Some(LuauEditorOperation::References),
                         RequestKind::PrepareRename => Some(LuauEditorOperation::PrepareRename),
                         RequestKind::Rename => Some(LuauEditorOperation::Rename),
+                        RequestKind::DocumentHighlight => {
+                            Some(LuauEditorOperation::DocumentHighlights)
+                        }
                         _ => None,
                     };
                     let options = match request {
@@ -790,6 +797,9 @@ impl LspServer {
             RequestKind::FoldingRange => LuauEditorOperation::FoldingRanges,
             RequestKind::SelectionRange => LuauEditorOperation::SelectionRange,
             RequestKind::InlayHint => LuauEditorOperation::InlayHints,
+            RequestKind::SemanticTokensFull
+            | RequestKind::SemanticTokensDelta
+            | RequestKind::SemanticTokensRange => LuauEditorOperation::SemanticTokens,
             _ => unreachable!("not an adopted document operation"),
         };
         let mut options = None;
@@ -812,13 +822,15 @@ impl LspServer {
             }
             positions
         } else {
-            if operation == LuauEditorOperation::InlayHints {
+            if operation == LuauEditorOperation::InlayHints
+                || request == RequestKind::SemanticTokensRange
+            {
                 let Some(range) = document
                     .params
                     .get("range")
                     .and_then(|range| source_range_for_source(document.source, range))
                 else {
-                    return error_response(id, -32602, "Expected inlay hint range".into());
+                    return error_response(id, -32602, "Expected native editor query range".into());
                 };
                 options = Some(LuauEditorOptions {
                     range: Some(SourceSpan {
@@ -904,6 +916,49 @@ impl LspServer {
                 .first()
                 .and_then(|query| query.details.as_ref())
             {
+                Some(LuauQueryDetails::SemanticTokens { tokens }) => {
+                    let Some(tokens) =
+                        tua_core::analysis::luau_spike::LuauSemanticToken::to_core_tokens(
+                            tokens,
+                            document.source,
+                        )
+                    else {
+                        return error_response(
+                            id,
+                            -32603,
+                            "Invalid native semantic token coordinates".into(),
+                        );
+                    };
+                    let data = lsp_semantic_token_data_from_core(tokens, document.source);
+                    if request == RequestKind::SemanticTokensRange {
+                        return response(id, lsp_semantic_tokens(data, None));
+                    }
+                    let previous_data = if request == RequestKind::SemanticTokensDelta {
+                        document
+                            .params
+                            .get("previousResultId")
+                            .and_then(Value::as_str)
+                            .and_then(|result_id| {
+                                self.semantic_tokens
+                                    .lock()
+                                    .expect("semantic tokens lock poisoned")
+                                    .results
+                                    .get(result_id)
+                                    .filter(|entry| entry.uri == document.uri)
+                                    .map(|entry| entry.data.clone())
+                            })
+                    } else {
+                        None
+                    };
+                    let result_id = self.store_semantic_token_result(document.uri, &data);
+                    response(
+                        id,
+                        match previous_data {
+                            Some(previous) => lsp_semantic_token_delta(&previous, data, &result_id),
+                            None => lsp_semantic_tokens(data, Some(&result_id)),
+                        },
+                    )
+                }
                 Some(details) => self.adopted_details_response(id, details, document.source),
                 None => error_response(id, -32603, "Missing native document result".into()),
             }
@@ -1067,6 +1122,36 @@ impl LspServer {
                 }
                 response(id, json!(result))
             }
+            LuauQueryDetails::DocumentHighlights {
+                highlights,
+                omission,
+            } => {
+                use tua_core::analysis::luau_spike::LuauHighlightKind;
+                if let Some(reason) = omission {
+                    return error_response(id, -32803, reason.clone());
+                }
+                let mut result = Vec::new();
+                for highlight in highlights {
+                    let Some(span) = highlight.span.to_source_span(source) else {
+                        return error_response(
+                            id,
+                            -32603,
+                            "Invalid native highlight coordinates".into(),
+                        );
+                    };
+                    result.push(json!({"range":lsp_range_for_source(source, span), "kind":match highlight.kind {
+                        LuauHighlightKind::Text => 1,
+                        LuauHighlightKind::Read => 2,
+                        LuauHighlightKind::Write => 3,
+                    }}));
+                }
+                response(id, json!(result))
+            }
+            LuauQueryDetails::SemanticTokens { .. } => error_response(
+                id,
+                -32603,
+                "Semantic tokens require a document token request".into(),
+            ),
             LuauQueryDetails::SelectionRange { .. } => error_response(
                 id,
                 -32603,
@@ -1503,7 +1588,9 @@ impl LspServer {
         }
         if self.analysis.is_luau_path(&path_from_uri(&uri)) {
             self.bump_document_generation(&uri, version);
-            self.clear_semantic_token_results(&uri);
+            // Prior full token data is only a bounded LSP delta base,
+            // never a semantic answer for this new revision. Retain it
+            // across edits; the native scheduler still rejects stale facts.
             self.queue_adopted_open_diagnostics(Instant::now());
             return None;
         }

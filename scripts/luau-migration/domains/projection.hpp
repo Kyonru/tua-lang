@@ -158,6 +158,10 @@ struct ProjectionMapping
     // M2 index-generated cross-module type dependencies must never escape
     // as authored imports, occurrences, or runtime module edges.
     bool sourceAwareSignalIndex = false;
+    // Source-backed trusted selector names for editor tokens. A generated
+    // callable can represent an authored method whose token was erased by
+    // the projection. The upstream checked callable still qualifies it.
+    std::map<std::string, std::map<std::string, Location>> editorMethods;
 };
 
 inline std::optional<std::string> literal(AstExpr* expression)

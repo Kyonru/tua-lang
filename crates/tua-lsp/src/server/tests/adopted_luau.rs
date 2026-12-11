@@ -1028,3 +1028,123 @@ fn adopted_luau_workspace_symbols_use_cached_ast_and_unsaved_module_declarations
     let reply = response_with_id(server.output(), 6);
     assert_eq!(reply["result"][0]["name"], "playerDamage", "{reply}");
 }
+
+#[test]
+fn adopted_luau_semantic_tokens_and_document_highlights_use_checked_ast_and_types() {
+    let project = TempProject::new("adopted-semantic-highlights");
+    project.write("tua.toml", CONFIG);
+    let source = r#"--!strict
+type Actor<T> = { hp: T, nested: { value: number }, optional: string? }
+local actor: Actor<number> = { hp = 1, nested = { value = 2 } }
+local function damage(amount: number): number
+    local health = actor.hp
+    actor.hp += amount
+    actor["hp"] = actor.hp - 1
+    local value = actor.nested.value
+    print(health, value)
+    return actor.hp
+end
+local result = damage(2)
+local array: { number } = { result }
+return array
+"#;
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(semantic_tokens_request(2, &uri));
+    let reply = response_with_id(server.output(), 2);
+    let tokens = decoded_semantic_tokens(source, reply);
+    assert_semantic_token(&tokens, "Actor", 0, true);
+    assert_semantic_token(&tokens, "damage", 1, true);
+    assert_semantic_token(&tokens, "amount", 3, true);
+    assert!(tokens
+        .iter()
+        .any(|token| token.text == "hp" && token.token_type == 4 && token.modification));
+    assert!(tokens
+        .iter()
+        .any(|token| token.text == "print" && token.token_type == 1 && token.default_library));
+    assert!(tokens
+        .iter()
+        .all(|token| !token.text.contains('<') && !token.text.contains('?')));
+    server.send_without_drain(request_after(
+        3,
+        "textDocument/documentHighlight",
+        &uri,
+        source,
+        "actor.h",
+    ));
+    let reply = response_with_id(server.output(), 3);
+    let highlights = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert_eq!(highlights.len(), 7);
+    assert!(highlights
+        .iter()
+        .all(|item| range_text(source, &item["range"]) == "hp"));
+    assert_eq!(
+        highlights.iter().filter(|item| item["kind"] == 3).count(),
+        4
+    );
+    assert_eq!(
+        highlights.iter().filter(|item| item["kind"] == 2).count(),
+        3
+    );
+    let first = response_with_id(server.output(), 2)["result"].clone();
+    let before_data = semantic_token_data(&first);
+    let result_id = semantic_tokens_result_id(&first);
+    let changed = source.replace(
+        "local value = actor.nested.value",
+        "local marker = \"🧪\"; local value = actor.nested.value",
+    );
+    server.send_without_drain(did_change(&uri, &changed, 2));
+    server.send_without_drain(semantic_tokens_delta_request(4, &uri, &result_id));
+    server.send_without_drain(semantic_tokens_request(5, &uri));
+    server.send_without_drain(semantic_tokens_range_request(
+        6,
+        &uri,
+        lsp_position_of(&changed, "value = actor"),
+        lsp_position_after(&changed, "local marker = \"🧪\"; local value"),
+    ));
+    let delta = &response_with_id(server.output(), 4)["result"];
+    assert_eq!(
+        apply_semantic_token_edits(before_data, semantic_token_edits(delta)),
+        semantic_token_data(&response_with_id(server.output(), 5)["result"])
+    );
+    let data = semantic_token_data(&response_with_id(server.output(), 6)["result"]);
+    assert_eq!(data.len(), 5);
+    assert_eq!(
+        data[1],
+        lsp_position_of(&changed, "value = actor")["character"]
+    );
+    assert_eq!(data[2], 5);
+}
+
+#[test]
+fn adopted_luau_signal_semantic_tokens_recover_exact_authored_method_names() {
+    let project = TempProject::new("adopted-signal-semantic-tokens");
+    project.write("tua.toml", CONFIG);
+    let source = r#"--!strict
+local bus = signal()
+bus:emit("score", 7)
+bus:on("score", function(delta)
+    local value = delta
+    print(value)
+end)
+"#;
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        semantic_tokens_request(2, &uri),
+    ]);
+    let tokens = decoded_semantic_tokens(source, response_with_id(&output, 2));
+    assert_semantic_token(&tokens, "emit", 5, false);
+    assert_semantic_token(&tokens, "on", 5, false);
+    assert_semantic_token(&tokens, "delta", 3, true);
+    assert!(tokens
+        .iter()
+        .all(|token| !token.text.starts_with("__TuaM1Domain")));
+}
