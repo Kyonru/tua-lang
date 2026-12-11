@@ -74,13 +74,25 @@ pub(super) fn format_layout(
         call_parentheses: CallParenType::Input,
         ..Config::default()
     };
-    let mut output = stylua_lib::format_code(source, config, range, OutputVerification::Full)
-        .map_err(|error| {
-            vec![
-                Diagnostic::error(path, 1, 1, format!("cannot safely format source: {error}"))
-                    .with_code(DiagnosticCode::SYNTAX_PARSE),
-            ]
-        })?;
+    // A layout dependency rejecting a syntax recovery case must never
+    // terminate an editor or write a partial result. Upstream Luau still
+    // owns syntax; this boundary only converts unexpected layout failures
+    // into an explicit formatter diagnostic.
+    let formatted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        stylua_lib::format_code(source, config, range, OutputVerification::Full)
+    }))
+    .map_err(|_| {
+        vec![
+            Diagnostic::error(path, 1, 1, "Formatter could not safely lay out this source")
+                .with_code(DiagnosticCode::SYNTAX_PARSE),
+        ]
+    })?;
+    let mut output = formatted.map_err(|error| {
+        vec![
+            Diagnostic::error(path, 1, 1, format!("cannot safely format source: {error}"))
+                .with_code(DiagnosticCode::SYNTAX_PARSE),
+        ]
+    })?;
     if !options.final_newline {
         output.truncate(output.trim_end_matches(['\r', '\n']).len());
     }
@@ -91,7 +103,10 @@ pub(super) fn format_layout(
 /// format, even when line wrapping elsewhere happens to keep the line count.
 pub(super) fn equivalent_sources(source: &str, edited: &str, language: ParsedLanguage) -> bool {
     preserves_payloads(source, edited, payload_version(language))
-        && stylua_lib::verify_code(source, edited, syntax(language)).is_ok()
+        && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            stylua_lib::verify_code(source, edited, syntax(language)).is_ok()
+        }))
+        .unwrap_or(false)
 }
 
 fn syntax(language: ParsedLanguage) -> stylua_lib::LuaVersion {

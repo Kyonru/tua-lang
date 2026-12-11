@@ -3305,6 +3305,12 @@ fn parse_type_suffix(
         };
 
         let Ok(current_token) = state.current() else {
+            // Lexer recovery may exhaust the stream directly after a simple
+            // type. This is the same completed suffix as the non-operator
+            // token branch below, not a union or intersection.
+            if types.is_empty() && leading.is_none() {
+                return ParserResult::Value(type_info);
+            }
             types.push(Pair::End(type_info));
             break;
         };

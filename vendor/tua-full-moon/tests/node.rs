@@ -56,3 +56,18 @@ fn surrounding_trivia_of_single_token_preserves_both_sides() {
     assert_eq!(leading, token.leading_trivia().collect::<Vec<_>>());
     assert_eq!(trailing, token.trailing_trivia().collect::<Vec<_>>());
 }
+
+#[cfg(feature = "luau")]
+#[test]
+fn recovered_type_suffix_does_not_panic_at_lexer_end() {
+    use full_moon::{parse_fallible, LuaVersion};
+
+    for source in ["local value: number", "local value: number\u{a7}"] {
+        let result = parse_fallible(source, LuaVersion::luau()).into_result();
+        if source.ends_with('\u{a7}') {
+            assert!(result.is_err());
+        } else {
+            assert!(result.is_ok());
+        }
+    }
+}

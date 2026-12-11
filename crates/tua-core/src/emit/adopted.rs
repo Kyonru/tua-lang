@@ -578,16 +578,33 @@ pub fn emit_luau_project_module(
     )?;
     let emission = apply_luau_plan_with_host_operations(source, &plan, &approved, &host)
         .map_err(|error| vec![diagnostic(path, None, error.to_string())])?;
+    validate_emitted_lua51(path, &emission.lua.code)?;
+    Ok(emission)
+}
+
+/// Pure validation shared by production emission and the source fuzz gate.
+/// This is the stock Lua 5.1 output parser, not the legacy Tua authoring
+/// parser or its unrelated semantic/lexical resource limits.
+#[doc(hidden)]
+pub fn validate_emitted_lua51(path: &Path, source: &str) -> Result<(), Vec<Diagnostic>> {
     // Full Moon is used only as the existing Lua 5.1 output validator, not
     // as an authoring grammar or another Luau compiler/type checker.
-    full_moon::parse_fallible(&emission.lua.code, full_moon::ast::LuaVersion::lua51())
-        .into_result()
-        .map_err(|errors| {
-            vec![diagnostic(
-                path,
-                None,
-                format!("Generated output is not Lua 5.1: {errors:?}"),
-            )]
-        })?;
-    Ok(emission)
+    let validated = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        full_moon::parse_fallible(source, full_moon::ast::LuaVersion::lua51()).into_result()
+    }))
+    .map_err(|_| {
+        vec![diagnostic(
+            path,
+            None,
+            "Could not safely validate generated Lua 5.1 output",
+        )]
+    })?;
+    validated.map_err(|errors| {
+        vec![diagnostic(
+            path,
+            None,
+            format!("Generated output is not Lua 5.1: {errors:?}"),
+        )]
+    })?;
+    Ok(())
 }
