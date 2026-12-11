@@ -53,6 +53,105 @@ legacy deletion is authorized by a partial spike.
   annotation-free object-pool/BT/ShaderScan gaps as acceptable typing
   fallbacks. All adopted paths remain opt-in, no research env required.
 
+### Current resume checkpoint (M5/M6 integration, before M7 cutover)
+
+All 52 maintained projects in the frozen M0 inventory now have committed
+standard-Luau source and explicit project selection. This is **corpus
+adoption**, not a declaration that M6/M7 or the full GP/editor matrix passed.
+The last eight were committed in `42ac7f44` (context/reveal/rich),
+`f43cc87f` (audio/checkpoint/durable/showcase), and `a6a356b1` (feature
+tour). Raw Lua dialogue verification files were formatted separately in
+`b29e1b76`. All 52 were actually checked/built during staged qualification.
+The latest independent prior release build and test binary use the exact
+readonly native adapter; current combined fusion/readonly readers/domain
+registry/warm-retention build is being qualified. Do not restart completed
+milestones or switch branches.
+
+- Readonly: exact marker-specific native patches and trusted type function
+  `8e7ff633`, deep borrow/read-only dictionaries/iterators/generic escapes,
+  cross-module/reassignment/mutation controls, real optional dialogue read
+  views and Save backend contract. Exact pinned upstream 88-source suite
+  (4481 cases, 29347 assertions) passes independently on baseline and
+  candidate; `m6/readonly-proof/final/report.json` SHA
+  `12f7915d4a8f2280a57cf08394d5042ef5924505399fd4fa4dc0a74f0d17ede3`.
+  Actual adapter `m6/readonly-proof/actual-adapter.json` SHA
+  `b8ecaf951f6df6c48d7197bf30189fe513cc5bd1154fda589f807bc3f987e53f`.
+  Actual linked Dialogue positive, negative, projected source, character and
+  read-view fixtures `m6/dialogue-readonly-proof/final-static/report.json`
+  SHA `ad7fd1b43f0de865bdd324335d5b7717c96bbeb05f27db90e5e590f99a087639`.
+- Actual core 2346 pass / 1 ignored and LSP 568 pass (readonly/rank build),
+  logs `m5/readonly-core-full.log` SHA
+  `035fb22db4f3442ac4169f459addd6b3f9fa8a75ff541d27ca93875f2a600050`,
+  `m5/readonly-lsp-full.log` SHA
+  `d267d46fe974fc535503ef76a5881565827e76d084e416a057c04a757dfbf328`.
+  Native authored member ranking `da5623b6`: actual shared API/MCP/LSP
+  order and original completion-ranking smoke pass; bounded occurrence
+  index rejects shadow/non-member, excludes current cursor, preserves
+  native expected-type and deprecation groups, incremental cache retry.
+- Actual context/reveal/rich main entry assertions both PUC Lua 5.1 and
+  stock-LÖVE-linked LuaJIT pass; each check/build/fmt/fmt-check passes.
+  Advanced four check/build/fmt gates and native audio, showcase five
+  documented graphical routes, four-phase checkpoint and five-phase
+  durable persistence across processes (8 native runs) pass. After raw
+  formatting, 28 PUC/JIT headless runs and all 8 native runs repeat;
+  `m6/dialogue-other-native-02/report.json` SHA
+  `e152dc2e25ca59d7a2cac1380085bebdb7fc0e22dc8718038cfb30e7a56c275e`,
+  headless `m6/dialogue-other-headless-02/report.json` SHA
+  `5cb550b279d057b1cf7f6fb1ce8b31ef64bf68c3b57e4a85398597e0f4ecede6`,
+  explicit raw gate `m6/dialogue-raw-format-01/report.json` SHA
+  `879d72b1918549be9ca23bf2334155bc9163751815dff0eb46a0270593b8931b`.
+- Feature tour: 56 checked source files including generated terrace level,
+  123 emitted/copied files (113 Lua files PUC51 syntax verified), 35
+  headless modules on both stock VMs, `m6/third-stage/features-stock-headless-02.log`
+  SHA `7bffc89a2fea24e2fb247292f80f8905314ce4aa29744ebdf4be1ce32906bc16`.
+  Actual whole-tour stock LÖVE load with explicit temporary valid WAV/OGG/font
+  replacements and audio enabled (authored placeholders and conf preserved)
+  passed `m6/third-stage/features-stock-host-01/host.log` SHA
+  `55964ebcdb5f63a9ab0999150c092843fcaf5fd63d001e3eda0f2b3fc2210cb7`.
+  Equivalent original M0 fixture fails its inherited argumentless
+  `setfenv()` call in `legacy.lua` (SHA
+  `91f34c7a142792a5e4e1b2b2ee28a1912212427dedd805592d30816ddb320202`);
+  converted example now uses ordinary documented Lua interop. Explicit
+  raw Lua fmt gate passed for the two edited authored files. The checkout's
+  pre-existing ignored feature build contains unowned July 2026 runtime
+  overrides with `null` manifest ownership and older ECS/state-machine
+  bytes; adopted checks reject their unavailable `table.unpack` access.
+  Do not delete or overwrite those files. Fresh tracked-source copy at
+  `m6/feature-canonical-clean` successfully check/build/format-check;
+  clean-source build is the reproducible evidence, not local output cleanup.
+- Model contract `0107de2f`: standard generated docs/embedded contract and
+  actual native candidate context/validation with shared API/MCP/LSP,
+  source capability, stale revision, wrong type/unsupported target/Markdown
+  rejection, no source or build mutation; `m4/model-context-transport-02/report.json`
+  SHA `0940273afe9a37a7b62668d96fc5ceeb5106831ea2c4be0398e60af0cd9060de`.
+  Original adopted API/MCP suite also passes, SHA
+  `a1342caf00992d10c285372db61c04249aad12051146ecf3be7f40b738bcab09`.
+  Separate frozen legacy model contract applies only in explicit transition.
+- Core language/types/modules/prototypes, contributor guidance, README,
+  target/formatter/editor/tutorial docs migrated `5f905c03`. Docs build
+  clean `m6/docs-build-standard-03.log`, model/AI drift gates passed;
+  annotation guide source and generated resources `5dce9f5a`.
+  Editor suffix selectors, watcher, graph/console/debug location routing,
+  shared snippets and standard highlighting `22fdaaff`; extension
+  328/328 unit tests with authorized loopback inspector tests, standard
+  grammar 75-line fixture and activation smoke; actual installed VSIX and
+  visible editor replay still must be qualified with final native binary.
+  Original tuning replay reanchors the same love-full operations to migrated
+  authored lines; retired class-constructor comma case replaced by actual
+  repeated Sprite atlas record field. M0 original source/hash retained.
+- Current outstanding integration: actual Vec2 fusion/runtime counters and
+  nominal lint/quick fix; readonly reader operations; DSL contextual
+  completion, definition, refs/rename, preview and API/MCP; native retained
+  prepared-request latency and bounded health; native syntax-validated
+  deterministic local inline (two focused core cases pass, LSP/real replay
+  pending, opt-in project/statistical corpus separate). Latest native shared
+  archive SHA `bdbc7ed7faaa6887c5f96cc7951a9d7a220d500e7e14cbba2c8c0f81c8e41a97`.
+  Current combined core/LSP link completed successfully after resolving
+  DTO adapter paths, release build ongoing. Final broad tests, release
+  preview, actual hosts and matched visible timing remain mandatory.
+  Keep legacy infrastructure until measured equivalence and complete
+  retirement prerequisites. No remote workflow dispatch or publication.
+
 ## Milestone state
 
 | ID | Prerequisites | Status | Gate / next action |
@@ -63,7 +162,7 @@ legacy deletion is authorized by a partial spike.
 | M3 | M1, M2 | in progress (independent slices) | Target legality, actual project emission, maps, output ownership, formatter |
 | M4 | M1, M2 | in progress (first actual LSP route) | All shared semantic queries, overlay/cancellation, editor and performance |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
-| M6 | M2–M5 | in progress (44 canonical project adoptions) | Full migration corpus, tutorials, docs, generators, rollback tooling |
+| M6 | M2–M5 | in progress (52/52 canonical project adoptions; final gates pending) | Full migration corpus, tutorials, docs, generators, rollback tooling |
 | M7 | M3–M6 | pending | Preview artifacts, all supported hosts, final default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
