@@ -1,0 +1,1530 @@
+//! Versioned native semantic inputs and owned results for opted-in projects.
+//!
+//! Keep the explicit M1 probe's whole-snapshot ABI separate. Production callers
+//! supply the common project's source classification and resolved require edges;
+//! this boundary never parses or analyzes a project with Tua's legacy engine.
+
+use super::{Cancellation, NativeSession, OwnedResponse};
+use crate::source_text::{byte_for_column, line_at};
+use crate::vfs::{normalize_path, VfsLineageId, VfsSnapshot, VfsSourceKind, VfsSourceVersion};
+use crate::{SourcePosition, SourceSpan};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::{c_char, c_void, CStr};
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::ptr::NonNull;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+const VERSION: u32 = 2;
+const MAX_SOURCES: usize = 4096;
+const MAX_EDGES: usize = 131_072;
+const MAX_QUERIES: usize = 64;
+const MAX_SOURCE_BYTES: usize = 1024 * 1024;
+const MAX_DEFINITION_BYTES: usize = 8 * 1024 * 1024;
+const MAX_SNAPSHOT_BYTES: usize = 32 * 1024 * 1024;
+const MAX_DELTA_BYTES: usize = 32 * 1024 * 1024;
+const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_IDENTIFIER_BYTES: usize = 4096;
+
+unsafe extern "C" {
+    fn tua_luau_session_apply(
+        session: *mut c_void,
+        input: *const c_char,
+        length: usize,
+        cancellation: *mut c_void,
+    ) -> *mut c_char;
+    fn tua_luau_scan_requires(input: *const c_char, length: usize) -> *mut c_char;
+    fn tua_luau_parse_config(input: *const c_char, length: usize) -> *mut c_char;
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum LuauError {
+    InvalidInput(String),
+    Transport(String),
+    Cancelled,
+    Stale {
+        revision: u64,
+        accepted_revision: u64,
+    },
+    Conflict {
+        revision: u64,
+    },
+}
+
+impl fmt::Display for LuauError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidInput(message) => write!(f, "invalid Luau input: {message}"),
+            Self::Transport(message) => write!(f, "Luau native boundary: {message}"),
+            Self::Cancelled => f.write_str("Luau request cancelled"),
+            Self::Stale {
+                revision,
+                accepted_revision,
+            } => write!(
+                f,
+                "Luau revision {revision} is older than accepted revision {accepted_revision}"
+            ),
+            Self::Conflict { revision } => {
+                write!(f, "conflicting Luau inputs for revision {revision}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for LuauError {}
+
+fn invalid(message: impl Into<String>) -> LuauError {
+    LuauError::InvalidInput(message.into())
+}
+
+fn transport(message: impl Into<String>) -> LuauError {
+    LuauError::Transport(message.into())
+}
+
+/// A single request-lifecycle token. Clones refer to the same atomic upstream
+/// cancellation state. Cancellation is sticky; use a new token for a new job.
+#[derive(Clone)]
+pub struct LuauCancellation(Arc<CancellationState>);
+
+struct CancellationState {
+    native: Cancellation,
+    requested: AtomicBool,
+}
+
+impl fmt::Debug for LuauCancellation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LuauCancellation")
+            .field("requested", &self.is_cancelled())
+            .finish()
+    }
+}
+
+impl LuauCancellation {
+    pub fn new() -> Result<Self, LuauError> {
+        Ok(Self(Arc::new(CancellationState {
+            native: Cancellation::new().map_err(transport)?,
+            requested: AtomicBool::new(false),
+        })))
+    }
+
+    pub fn cancel(&self) {
+        self.0.requested.store(true, Ordering::Release);
+        self.0.native.cancel();
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.requested.load(Ordering::Acquire)
+    }
+}
+
+/// Upstream positions are zero-based line and UTF-8 byte column pairs. Do not
+/// send them directly as Tua scalar or LSP UTF-16 positions.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct LuauBytePosition(pub u32, pub u32);
+
+impl LuauBytePosition {
+    pub fn to_source_position(self, source: &str) -> Option<SourcePosition> {
+        let line = self.0 as usize + 1;
+        let text = line_at(source, line)?;
+        let prefix = text.get(..self.1 as usize)?;
+        Some(SourcePosition {
+            line,
+            column: prefix.chars().count() + 1,
+        })
+    }
+
+    pub fn from_source_position(source: &str, position: SourcePosition) -> Option<Self> {
+        let line = line_at(source, position.line)?;
+        if position.column == 0 || position.column > line.chars().count() + 1 {
+            return None;
+        }
+        Some(Self(
+            u32::try_from(position.line.checked_sub(1)?).ok()?,
+            u32::try_from(byte_for_column(line, position.column)).ok()?,
+        ))
+    }
+}
+
+// Validate many AST facts in one linear line-index pass. Repeatedly calling
+// line_at for every local use would rescan large source files quadratically.
+struct AuthoredLines<'a>(Vec<&'a str>);
+
+impl<'a> AuthoredLines<'a> {
+    fn new(source: &'a str) -> Self {
+        Self(
+            source
+                .split('\n')
+                .map(|line| line.strip_suffix('\r').unwrap_or(line))
+                .collect(),
+        )
+    }
+
+    fn contains(&self, span: LuauSpan) -> bool {
+        let valid = |LuauBytePosition(line, byte): LuauBytePosition| {
+            self.0
+                .get(line as usize)
+                .is_some_and(|line| line.is_char_boundary(byte as usize))
+        };
+        span.start <= span.end && valid(span.start) && valid(span.end)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct LuauSpan {
+    pub start: LuauBytePosition,
+    pub end: LuauBytePosition,
+}
+
+impl LuauSpan {
+    pub fn to_source_span(self, source: &str) -> Option<SourceSpan> {
+        if self.end < self.start {
+            return None;
+        }
+        Some(SourceSpan {
+            start: self.start.to_source_position(source)?,
+            end: self.end.to_source_position(source)?,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LuauDiagnosticOrigin {
+    Syntax,
+    Compiler,
+    Target,
+    Definition,
+    Type,
+    Domain,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LuauDiagnosticSeverity {
+    #[default]
+    Error,
+    Warning,
+    Info,
+    Hint,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauDiagnostic {
+    pub module: PathBuf,
+    pub origin: LuauDiagnosticOrigin,
+    pub span: LuauSpan,
+    pub message: String,
+    #[serde(default)]
+    pub severity: LuauDiagnosticSeverity,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LuauStatus {
+    Checked,
+    PreflightRejected,
+    DefinitionRejected,
+    Cancelled,
+    Timeout,
+    Stale,
+    Conflict,
+    AdapterError,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauBinding {
+    #[serde(rename = "type")]
+    pub ty: String,
+    pub span: LuauSpan,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauQueryResult {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub ty: Option<String>,
+    pub binding: Option<LuauBinding>,
+    pub completions: BTreeMap<String, Option<String>>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauValueUse {
+    pub name: String,
+    #[serde(rename = "use")]
+    pub use_span: LuauSpan,
+    pub binding: LuauSpan,
+    /// Uses inside erased typeof type syntax are not runtime reads.
+    #[serde(rename = "typeOnly", default)]
+    pub type_only: bool,
+}
+
+/// A lexical AST global reference. This is not proof that a dynamically
+/// assigned global is the original host definition; lowering must distinguish
+/// runtime binding/assignment semantics before injecting helpers.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauGlobalUse {
+    pub name: String,
+    #[serde(rename = "use")]
+    pub use_span: LuauSpan,
+    #[serde(rename = "typeOnly", default)]
+    pub type_only: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauTypeUse {
+    pub namespace: String,
+    pub name: String,
+    #[serde(rename = "use")]
+    pub use_span: LuauSpan,
+    /// None means upstream scope identity could not be determined safely.
+    /// Consumers must not infer a declaration from namespace spelling alone.
+    #[serde(default)]
+    pub binding: Option<LuauSpan>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauImportBinding {
+    pub name: String,
+    pub binding: LuauSpan,
+    pub statement: LuauSpan,
+    #[serde(rename = "require")]
+    pub require_span: LuauSpan,
+    pub literal: String,
+    pub target: PathBuf,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauMetrics {
+    pub validated_modules: usize,
+    pub projection_recomputed: bool,
+    pub frontend_rebuilt: bool,
+    pub dirty_modules: Vec<PathBuf>,
+    pub checked_modules: Vec<PathBuf>,
+    pub retained_modules: usize,
+    #[serde(default)]
+    pub received_sources: usize,
+    #[serde(default)]
+    pub removed_sources: usize,
+    #[serde(default)]
+    pub received_edges: usize,
+    #[serde(default)]
+    pub received_bytes: usize,
+}
+
+/// An actual literal require site identified by the upstream parser. Resolving
+/// its string to a canonical project module is exclusively a host responsibility.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauRequireSite {
+    pub literal: String,
+    pub span: LuauSpan,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LuauRequireScanStatus {
+    Checked,
+    SyntaxRejected,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauRequireScan {
+    version: u32,
+    pub status: LuauRequireScanStatus,
+    pub requires: Vec<LuauRequireSite>,
+    #[serde(default)]
+    pub diagnostics: Vec<LuauDiagnostic>,
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct LuauModuleEdge {
+    pub importer: PathBuf,
+    pub literal: String,
+    pub target: PathBuf,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum LuauRequireIssueKind {
+    Missing,
+    OutsideWorkspace,
+    InvalidSpecifier,
+    Ambiguous { candidates: Vec<PathBuf> },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LuauRequireIssue {
+    pub importer: PathBuf,
+    pub literal: String,
+    pub span: LuauSpan,
+    pub kind: LuauRequireIssueKind,
+}
+
+/// Source identity for an immutable analysis outcome. Version includes VFS
+/// lineage, so comparing a path's numeric revision alone is insufficient.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LuauSnapshotStamp {
+    pub revision: u64,
+    source_versions: Arc<BTreeMap<PathBuf, VfsSourceVersion>>,
+}
+
+impl LuauSnapshotStamp {
+    pub fn source_version(&self, path: &Path) -> Option<VfsSourceVersion> {
+        self.source_versions.get(path).copied()
+    }
+
+    pub fn source_versions(&self) -> &BTreeMap<PathBuf, VfsSourceVersion> {
+        &self.source_versions
+    }
+
+    pub fn matches(&self, revision: u64, snapshot: &VfsSnapshot) -> bool {
+        revision == self.revision
+            && self
+                .source_versions
+                .iter()
+                .all(|(path, version)| snapshot.source_version(path) == Some(*version))
+    }
+}
+
+/// This owns only extracted facts, never references into upstream arenas or a
+/// general-purpose JSON object. Keeping a prior result is safe across edits.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LuauAnalysis {
+    pub stamp: LuauSnapshotStamp,
+    pub entry: PathBuf,
+    pub status: LuauStatus,
+    pub accepted_revision: Option<u64>,
+    pub diagnostics: Vec<LuauDiagnostic>,
+    pub queries: Vec<LuauQueryResult>,
+    pub value_uses: Vec<LuauValueUse>,
+    pub global_uses: Vec<LuauGlobalUse>,
+    pub type_uses: Vec<LuauTypeUse>,
+    pub import_bindings: Vec<LuauImportBinding>,
+    pub imports: BTreeMap<String, PathBuf>,
+    pub unresolved_requires: Vec<LuauRequireIssue>,
+    pub metrics: Option<LuauMetrics>,
+}
+
+impl LuauAnalysis {
+    pub fn revision(&self) -> u64 {
+        self.stamp.revision
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireAnalysis {
+    version: u32,
+    revision: u64,
+    accepted_revision: Option<u64>,
+    status: LuauStatus,
+    #[serde(default)]
+    diagnostics: Vec<LuauDiagnostic>,
+    #[serde(default)]
+    queries: Vec<LuauQueryResult>,
+    #[serde(default)]
+    value_uses: Vec<LuauValueUse>,
+    #[serde(default)]
+    global_uses: Vec<LuauGlobalUse>,
+    #[serde(default)]
+    type_uses: Vec<LuauTypeUse>,
+    #[serde(default)]
+    import_bindings: Vec<LuauImportBinding>,
+    #[serde(default)]
+    imports: BTreeMap<String, PathBuf>,
+    metrics: Option<LuauMetrics>,
+    message: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LuauStrictness {
+    #[default]
+    Strict,
+    Nonstrict,
+    Nocheck,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LuauConfigStatus {
+    Checked,
+    ConfigRejected,
+}
+
+/// Pure upstream .luaurc metadata parse. Paths stay relative to the config
+/// file; the shared project resolver applies workspace confinement and aliases.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauConfig {
+    version: u32,
+    pub status: LuauConfigStatus,
+    pub aliases: BTreeMap<String, String>,
+    pub alias_original_case: BTreeMap<String, String>,
+    pub mode: Option<LuauStrictness>,
+    #[serde(default)]
+    pub errors: Vec<String>,
+    pub unsupported_settings: Vec<String>,
+}
+
+pub fn parse_config(source: &str) -> Result<LuauConfig, LuauError> {
+    if source.len() > MAX_SOURCE_BYTES {
+        return Err(invalid("config exceeds 1 MiB"));
+    }
+    let ptr = unsafe { tua_luau_parse_config(source.as_ptr().cast(), source.len()) };
+    let result: LuauConfig = decode_response(ptr)?;
+    if result.version != VERSION {
+        return Err(transport("config response version mismatch"));
+    }
+    Ok(result)
+}
+
+/// Domain hooks are selected by trusted Tua code, not arbitrary user plug-ins.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LuauNativeDomain {
+    Ecs,
+    Store,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+pub enum LuauDomainProjection {
+    #[default]
+    #[serde(rename = "")]
+    None,
+    #[serde(rename = "signals-index")]
+    SignalsIndex,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct LuauSettings {
+    pub strictness: LuauStrictness,
+    pub module_strictness: BTreeMap<PathBuf, LuauStrictness>,
+    pub native_domains: BTreeSet<LuauNativeDomain>,
+    pub domain_projection: LuauDomainProjection,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LuauQuery {
+    pub id: String,
+    pub position: SourcePosition,
+    pub complete: bool,
+}
+
+/// Shared core supplies the complete classified/resolved inputs once per
+/// revision. Only changed source bytes and changed edges cross the native ABI.
+pub struct LuauProjectInput<'a> {
+    pub revision: u64,
+    pub snapshot: &'a VfsSnapshot,
+    pub source_paths: &'a [PathBuf],
+    pub edges: &'a [LuauModuleEdge],
+    pub unresolved_requires: &'a [LuauRequireIssue],
+    pub definitions: &'a str,
+    pub settings: &'a LuauSettings,
+    pub entry: &'a Path,
+    pub queries: &'a [LuauQuery],
+}
+
+#[derive(Debug)]
+struct Committed {
+    stamp: LuauSnapshotStamp,
+    lineage: VfsLineageId,
+    edges: BTreeMap<(PathBuf, String), PathBuf>,
+    definitions: Arc<str>,
+    settings: LuauSettings,
+}
+
+#[derive(Serialize)]
+struct WireSource<'a> {
+    version: u64,
+    text: &'a str,
+}
+
+#[derive(Serialize)]
+struct WireEdge<'a> {
+    from: &'a Path,
+    literal: &'a str,
+    to: Option<&'a Path>,
+}
+
+#[derive(Serialize)]
+struct WireQuery<'a> {
+    id: &'a str,
+    line: u32,
+    column: u32,
+    complete: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WireDelta<'a> {
+    version: u32,
+    revision: u64,
+    base_revision: Option<u64>,
+    entry: &'a Path,
+    source_changes: BTreeMap<&'a Path, WireSource<'a>>,
+    removed_sources: Vec<&'a Path>,
+    edge_changes: Vec<WireEdge<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    definitions: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    strictness: Option<LuauStrictness>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    module_strictness: Option<&'a BTreeMap<PathBuf, LuauStrictness>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    native_domains: Option<&'a BTreeSet<LuauNativeDomain>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    domain_projection: Option<LuauDomainProjection>,
+    queries: Vec<WireQuery<'a>>,
+}
+
+#[derive(Debug)]
+struct ScanCacheEntry {
+    version: VfsSourceVersion,
+    scan: LuauRequireScan,
+}
+
+/// A persistent native frontend for exactly one current VFS lineage. Owners
+/// serialize calls; an older retained snapshot cannot overwrite a newer one.
+#[derive(Debug, Default)]
+pub struct LuauSession {
+    native: NativeSession,
+    committed: Option<Committed>,
+    require_cache: BTreeMap<PathBuf, ScanCacheEntry>,
+}
+
+impl LuauSession {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Drop native arenas and accepted delta baseline. A subsequent call
+    /// reconstructs them from the next immutable input snapshot.
+    pub fn reset(&mut self) {
+        self.native = NativeSession::default();
+        self.committed = None;
+        self.require_cache.clear();
+    }
+
+    /// Parse changed source versions once, using only upstream Luau's AST.
+    /// Record unresolved literals even when they are not a recognized require
+    /// path. Native scanning never reads disk or invokes runtime code.
+    pub fn require_sites(
+        &mut self,
+        snapshot: &VfsSnapshot,
+        paths: &[PathBuf],
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<BTreeMap<PathBuf, LuauRequireScan>, LuauError> {
+        check_cancelled(cancellation)?;
+        let versions = source_versions(snapshot, paths)?;
+        self.require_cache
+            .retain(|path, entry| versions.get(path) == Some(&entry.version));
+        let mut result = BTreeMap::new();
+        let mut sites = 0usize;
+        for (path, version) in versions {
+            check_cancelled(cancellation)?;
+            if !self.require_cache.contains_key(&path) {
+                let source = snapshot
+                    .source(&path)
+                    .ok_or_else(|| invalid("missing source"))?;
+                let ptr = unsafe { tua_luau_scan_requires(source.as_ptr().cast(), source.len()) };
+                let mut scan: LuauRequireScan = decode_response(ptr)?;
+                if scan.version != VERSION {
+                    return Err(transport("require scan response version mismatch"));
+                }
+                for diagnostic in &mut scan.diagnostics {
+                    diagnostic.module = path.clone();
+                }
+                let lines = AuthoredLines::new(source);
+                if scan.requires.iter().any(|site| !lines.contains(site.span)) {
+                    return Err(transport("require scan returned an invalid authored span"));
+                }
+                self.require_cache
+                    .insert(path.clone(), ScanCacheEntry { version, scan });
+            }
+            let scan = self.require_cache[&path].scan.clone();
+            sites = sites.saturating_add(scan.requires.len());
+            if sites > MAX_EDGES {
+                self.require_cache.clear();
+                return Err(invalid("literal require site count exceeds 131072"));
+            }
+            result.insert(path, scan);
+        }
+        check_cancelled(cancellation)?;
+        Ok(result)
+    }
+
+    pub fn analyze(
+        &mut self,
+        input: LuauProjectInput<'_>,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<LuauAnalysis, LuauError> {
+        check_cancelled(cancellation)?;
+        let next = prepare_inputs(&input, self.committed.as_ref())?;
+        if let Some(old) = &self.committed {
+            if old.lineage != next.lineage {
+                // Independent VFS instances must not share native cached facts
+                // even if they happen to use identical paths and versions.
+                self.reset();
+            } else if input.revision < old.stamp.revision {
+                return Err(LuauError::Stale {
+                    revision: input.revision,
+                    accepted_revision: old.stamp.revision,
+                });
+            } else if input.revision == old.stamp.revision
+                && (old.stamp != next.stamp
+                    || old.edges != next.edges
+                    || old.definitions != next.definitions
+                    || old.settings != next.settings)
+            {
+                return Err(LuauError::Conflict {
+                    revision: input.revision,
+                });
+            }
+        }
+        check_cancelled(cancellation)?;
+        let request = make_delta(&input, self.committed.as_ref(), &next)?;
+        let request = serde_json::to_vec(&request).map_err(|error| transport(error.to_string()))?;
+        if request.len() > MAX_DELTA_BYTES {
+            return Err(invalid("serialized source delta exceeds 32 MiB"));
+        }
+        let local_cancel;
+        let cancellation = if let Some(cancellation) = cancellation {
+            cancellation
+        } else {
+            local_cancel = LuauCancellation::new()?;
+            &local_cancel
+        };
+        let handle = self.native.handle().map_err(transport)?;
+        let ptr = unsafe {
+            tua_luau_session_apply(
+                handle.as_ptr(),
+                request.as_ptr().cast(),
+                request.len(),
+                cancellation.0.native.0.as_ptr(),
+            )
+        };
+        let result: WireAnalysis = match decode_response(ptr) {
+            Ok(result) => result,
+            Err(error) => {
+                self.reset();
+                return Err(error);
+            }
+        };
+        let prior_revision = self.committed.as_ref().map(|old| old.stamp.revision);
+        if result.version != VERSION || result.revision != input.revision {
+            self.reset();
+            return Err(transport("semantic response revision/version mismatch"));
+        }
+        if result.status == LuauStatus::AdapterError {
+            self.reset();
+            return Err(transport(
+                result
+                    .message
+                    .unwrap_or_else(|| "adapter failed".to_owned()),
+            ));
+        }
+        if !matches!(
+            result.status,
+            LuauStatus::Cancelled | LuauStatus::Stale | LuauStatus::Conflict
+        ) && result.accepted_revision != Some(input.revision)
+        {
+            self.reset();
+            return Err(transport("native did not accept analyzed source revision"));
+        }
+        let stamp = next.stamp.clone();
+        if result.accepted_revision == Some(input.revision) {
+            self.committed = Some(next);
+        } else if result.accepted_revision != prior_revision {
+            self.reset();
+            return Err(transport("native accepted an unexpected base revision"));
+        }
+        if result.status == LuauStatus::Stale {
+            self.reset();
+            return Err(transport(
+                "native and host disagree on current source revision",
+            ));
+        }
+        if result.status == LuauStatus::Conflict {
+            self.reset();
+            return Err(transport("native rejected same-revision empty delta"));
+        }
+        // A user may cancel after the solver returns but before the Rust caller
+        // receives its response. Never publish completed facts for that request.
+        if cancellation.is_cancelled() || result.status == LuauStatus::Cancelled {
+            return Err(LuauError::Cancelled);
+        }
+
+        if let Err(error) = validate_result(&result, &input, &stamp) {
+            self.reset();
+            return Err(error);
+        }
+        check_cancelled(Some(cancellation))?;
+        Ok(LuauAnalysis {
+            stamp,
+            entry: input.entry.to_path_buf(),
+            status: result.status,
+            accepted_revision: result.accepted_revision,
+            diagnostics: result.diagnostics,
+            queries: result.queries,
+            value_uses: result.value_uses,
+            global_uses: result.global_uses,
+            type_uses: result.type_uses,
+            import_bindings: result.import_bindings,
+            imports: result.imports,
+            unresolved_requires: input.unresolved_requires.to_vec(),
+            metrics: result.metrics,
+        })
+    }
+}
+
+fn check_cancelled(cancellation: Option<&LuauCancellation>) -> Result<(), LuauError> {
+    if cancellation.is_some_and(LuauCancellation::is_cancelled) {
+        Err(LuauError::Cancelled)
+    } else {
+        Ok(())
+    }
+}
+
+fn decode_response<T: serde::de::DeserializeOwned>(ptr: *mut c_char) -> Result<T, LuauError> {
+    let response =
+        OwnedResponse(NonNull::new(ptr).ok_or_else(|| transport("no owned native result"))?);
+    // Native ABI promises a NUL-terminated owned UTF-8 buffer, capped before
+    // export. No native type pointer or borrowed source crosses this boundary.
+    let bytes = unsafe { CStr::from_ptr(response.0.as_ptr()) }.to_bytes();
+    if bytes.len() > MAX_RESPONSE_BYTES {
+        return Err(transport("owned native result exceeds 64 MiB"));
+    }
+    serde_json::from_slice(bytes).map_err(|error| transport(error.to_string()))
+}
+
+fn validate_id(value: &str) -> Result<(), LuauError> {
+    if value.is_empty() || value.contains('\0') || value.len() > MAX_IDENTIFIER_BYTES {
+        return Err(invalid("invalid module ID, require literal, or query ID"));
+    }
+    Ok(())
+}
+
+fn validate_path(path: &Path) -> Result<&str, LuauError> {
+    if normalize_path(path) != path || path == Path::new("@host") {
+        return Err(invalid("module IDs must use canonical VFS paths"));
+    }
+    let value = path
+        .to_str()
+        .ok_or_else(|| invalid("non-UTF-8 module ID"))?;
+    validate_id(value)?;
+    Ok(value)
+}
+
+fn source_versions(
+    snapshot: &VfsSnapshot,
+    source_paths: &[PathBuf],
+) -> Result<BTreeMap<PathBuf, VfsSourceVersion>, LuauError> {
+    if source_paths.len() > MAX_SOURCES {
+        return Err(invalid("source count exceeds 4096"));
+    }
+    let mut versions = BTreeMap::new();
+    let mut bytes = 0usize;
+    for path in source_paths {
+        let id = validate_path(path)?;
+        let file = snapshot
+            .file(path)
+            .ok_or_else(|| invalid(format!("missing classified source: {id}")))?;
+        if !matches!(file.kind(), VfsSourceKind::Tua | VfsSourceKind::Lua) {
+            return Err(invalid(format!(
+                "non-language source classified for Luau: {id}"
+            )));
+        }
+        if file.source().len() > MAX_SOURCE_BYTES {
+            return Err(invalid(format!("source exceeds 1 MiB: {id}")));
+        }
+        bytes = bytes.saturating_add(id.len() + file.source().len());
+        if bytes > MAX_SNAPSHOT_BYTES {
+            return Err(invalid("source snapshot exceeds 32 MiB"));
+        }
+        if versions.insert(path.clone(), file.version()).is_some() {
+            return Err(invalid(format!("duplicate source ID: {id}")));
+        }
+    }
+    Ok(versions)
+}
+
+fn prepare_inputs(
+    input: &LuauProjectInput<'_>,
+    prior: Option<&Committed>,
+) -> Result<Committed, LuauError> {
+    let versions = source_versions(input.snapshot, input.source_paths)?;
+    let entry = validate_path(input.entry)?;
+    let lineage = versions
+        .get(input.entry)
+        .ok_or_else(|| invalid(format!("unclassified entry: {entry}")))?
+        .lineage();
+    if versions
+        .values()
+        .any(|version| version.lineage() != lineage)
+    {
+        return Err(invalid("mixed VFS lineages"));
+    }
+    if input.definitions.len() > MAX_DEFINITION_BYTES {
+        return Err(invalid("definition input exceeds 8 MiB"));
+    }
+    if input.edges.len() > MAX_EDGES {
+        return Err(invalid("resolution edge count exceeds 131072"));
+    }
+    if input.queries.len() > MAX_QUERIES {
+        return Err(invalid("query count exceeds 64"));
+    }
+    let mut bytes = input.definitions.len()
+        + versions
+            .keys()
+            .map(|path| path.as_os_str().len() + input.snapshot.source(path).map_or(0, str::len))
+            .sum::<usize>();
+    for path in input.settings.module_strictness.keys() {
+        if !versions.contains_key(path) {
+            return Err(invalid("module strictness references unclassified source"));
+        }
+        bytes = bytes.saturating_add(validate_path(path)?.len() + 16);
+    }
+    let mut edges = BTreeMap::new();
+    for edge in input.edges {
+        let importer = validate_path(&edge.importer)?;
+        let target = validate_path(&edge.target)?;
+        validate_id(&edge.literal)?;
+        if !versions.contains_key(&edge.importer) || !versions.contains_key(&edge.target) {
+            return Err(invalid("resolution edge has unclassified endpoint"));
+        }
+        bytes = bytes.saturating_add(importer.len() + target.len() + edge.literal.len());
+        if edges
+            .insert(
+                (edge.importer.clone(), edge.literal.clone()),
+                edge.target.clone(),
+            )
+            .is_some()
+        {
+            return Err(invalid("duplicate or ambiguous resolved require edge"));
+        }
+    }
+    if bytes > MAX_SNAPSHOT_BYTES {
+        return Err(invalid("resolved source snapshot exceeds 32 MiB"));
+    }
+    for issue in input.unresolved_requires {
+        if !versions.contains_key(&issue.importer) {
+            return Err(invalid("unresolved require in unclassified source"));
+        }
+        if edges.contains_key(&(issue.importer.clone(), issue.literal.clone())) {
+            return Err(invalid("same require marked both resolved and unresolved"));
+        }
+    }
+    Ok(Committed {
+        stamp: LuauSnapshotStamp {
+            revision: input.revision,
+            source_versions: Arc::new(versions),
+        },
+        lineage,
+        edges,
+        definitions: prior
+            .filter(|old| old.definitions.as_ref() == input.definitions)
+            .map(|old| Arc::clone(&old.definitions))
+            .unwrap_or_else(|| Arc::from(input.definitions)),
+        settings: input.settings.clone(),
+    })
+}
+
+fn make_delta<'a>(
+    input: &'a LuauProjectInput<'a>,
+    prior: Option<&'a Committed>,
+    next: &'a Committed,
+) -> Result<WireDelta<'a>, LuauError> {
+    let versions = next.stamp.source_versions();
+    let mut source_changes = BTreeMap::new();
+    let mut removed_sources = Vec::new();
+    let mut edge_changes = Vec::new();
+    for (path, version) in versions {
+        let old = prior.and_then(|prior| prior.stamp.source_version(path));
+        if old == Some(*version) {
+            continue;
+        }
+        if old.is_some_and(|old| old.get() >= version.get()) {
+            return Err(invalid("source version regressed within one VFS lineage"));
+        }
+        source_changes.insert(
+            path.as_path(),
+            WireSource {
+                version: version.get(),
+                text: input
+                    .snapshot
+                    .source(path)
+                    .ok_or_else(|| invalid("missing source text for changed version"))?,
+            },
+        );
+    }
+    if let Some(prior) = prior {
+        for path in prior.stamp.source_versions().keys() {
+            if !versions.contains_key(path) {
+                removed_sources.push(path.as_path());
+            }
+        }
+        for (importer, literal) in prior.edges.keys() {
+            if !next
+                .edges
+                .contains_key(&(importer.clone(), literal.clone()))
+            {
+                edge_changes.push(WireEdge {
+                    from: importer,
+                    literal,
+                    to: None,
+                });
+            }
+        }
+    }
+    for ((importer, literal), target) in &next.edges {
+        if prior.and_then(|prior| prior.edges.get(&(importer.clone(), literal.clone())))
+            != Some(target)
+        {
+            edge_changes.push(WireEdge {
+                from: importer,
+                literal,
+                to: Some(target),
+            });
+        }
+    }
+    let source = input
+        .snapshot
+        .source(input.entry)
+        .ok_or_else(|| invalid("missing entry source"))?;
+    let mut queries = Vec::new();
+    let mut ids = BTreeSet::new();
+    for query in input.queries {
+        validate_id(&query.id)?;
+        if !ids.insert(query.id.as_str()) {
+            return Err(invalid("duplicate query ID"));
+        }
+        let LuauBytePosition(line, column) =
+            LuauBytePosition::from_source_position(source, query.position)
+                .ok_or_else(|| invalid("query position outside authored source"))?;
+        queries.push(WireQuery {
+            id: &query.id,
+            line,
+            column,
+            complete: query.complete,
+        });
+    }
+    Ok(WireDelta {
+        version: VERSION,
+        revision: input.revision,
+        base_revision: prior.map(|state| state.stamp.revision),
+        entry: input.entry,
+        source_changes,
+        removed_sources,
+        edge_changes,
+        definitions: prior
+            .is_none_or(|old| old.definitions.as_ref() != input.definitions)
+            .then_some(input.definitions),
+        strictness: prior
+            .is_none_or(|old| old.settings.strictness != input.settings.strictness)
+            .then_some(input.settings.strictness),
+        module_strictness: prior
+            .is_none_or(|old| old.settings.module_strictness != input.settings.module_strictness)
+            .then_some(&input.settings.module_strictness),
+        native_domains: prior
+            .is_none_or(|old| old.settings.native_domains != input.settings.native_domains)
+            .then_some(&input.settings.native_domains),
+        domain_projection: prior
+            .is_none_or(|old| old.settings.domain_projection != input.settings.domain_projection)
+            .then_some(input.settings.domain_projection),
+        queries,
+    })
+}
+
+fn validate_result(
+    result: &WireAnalysis,
+    input: &LuauProjectInput<'_>,
+    stamp: &LuauSnapshotStamp,
+) -> Result<(), LuauError> {
+    for path in result
+        .imports
+        .values()
+        .chain(result.import_bindings.iter().map(|binding| &binding.target))
+    {
+        if stamp.source_version(path).is_none() {
+            return Err(transport(
+                "native result named a module outside the input snapshot",
+            ));
+        }
+    }
+    let source = input
+        .snapshot
+        .source(input.entry)
+        .ok_or_else(|| transport("analyzed entry source disappeared"))?;
+    let lines = AuthoredLines::new(source);
+    let validate_span = |span: LuauSpan| {
+        if lines.contains(span) {
+            Ok(())
+        } else {
+            Err(transport(
+                "native usage fact has no valid authored source span",
+            ))
+        }
+    };
+    for value in &result.value_uses {
+        validate_span(value.use_span)?;
+        validate_span(value.binding)?;
+    }
+    for value in &result.global_uses {
+        validate_span(value.use_span)?;
+    }
+    for usage in &result.type_uses {
+        validate_span(usage.use_span)?;
+        if let Some(binding) = usage.binding {
+            validate_span(binding)?;
+        }
+    }
+    for binding in &result.import_bindings {
+        validate_span(binding.binding)?;
+        validate_span(binding.require_span)?;
+        validate_span(binding.statement)?;
+    }
+    for diagnostic in &result.diagnostics {
+        // Generated definition diagnostics have a reserved synthetic identity.
+        if diagnostic.module != Path::new("@host")
+            && stamp.source_version(&diagnostic.module).is_none()
+        {
+            return Err(transport(
+                "diagnostic named a module outside the input snapshot",
+            ));
+        }
+    }
+    if result.status == LuauStatus::Checked {
+        let expected = input
+            .queries
+            .iter()
+            .map(|query| query.id.as_str())
+            .collect::<BTreeSet<_>>();
+        let actual = result
+            .queries
+            .iter()
+            .map(|query| query.id.as_str())
+            .collect::<BTreeSet<_>>();
+        if result.queries.len() != expected.len() || actual != expected {
+            return Err(transport("query results do not match requested IDs"));
+        }
+    } else if !result.queries.is_empty() {
+        return Err(transport("failed analysis published query results"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vfs::VirtualFileSystem;
+
+    const MAIN: &str = "src/main.tua";
+    const DEP: &str = "src/stats.luau";
+    const SOURCE: &str = "--!strict\nlocal Types = require(\"./stats\")\nlocal record: Types.Record = { score = 7 }\nlocal Runtime = require(\"stats\")\nlocal observed = math.floor(Runtime.value.score)\nlocal function shadow(require: (string) -> number): number\n  return require(\"not-an-import\")\nend\nreturn observed\n";
+    const NUMBER: &str = "--!strict\nexport type Record = { score: number }\nlocal value: Record = { score = 5 }\nreturn { value = value }\n";
+    const STRING: &str = "--!strict\nexport type Record = { score: string }\nlocal value: Record = { score = \"five\" }\nreturn { value = value }\n";
+
+    fn fixture() -> VirtualFileSystem {
+        let mut vfs = VirtualFileSystem::default();
+        vfs.set_disk_file(MAIN, SOURCE, VfsSourceKind::Tua);
+        vfs.set_disk_file(DEP, NUMBER, VfsSourceKind::Tua);
+        vfs
+    }
+
+    fn paths(dep: &str) -> Vec<PathBuf> {
+        vec![MAIN.into(), dep.into()]
+    }
+
+    fn edges(dep: &str) -> Vec<LuauModuleEdge> {
+        ["./stats", "stats"]
+            .into_iter()
+            .map(|literal| LuauModuleEdge {
+                importer: MAIN.into(),
+                literal: literal.into(),
+                target: dep.into(),
+            })
+            .collect()
+    }
+
+    fn queries() -> Vec<LuauQuery> {
+        let text = SOURCE.lines().nth(4).unwrap();
+        let column = text.find("score").unwrap() + 2;
+        vec![LuauQuery {
+            id: "score".into(),
+            position: SourcePosition { line: 5, column },
+            complete: true,
+        }]
+    }
+
+    fn run(
+        session: &mut LuauSession,
+        revision: u64,
+        vfs: &VfsSnapshot,
+        dep: &str,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<LuauAnalysis, LuauError> {
+        session.analyze(
+            LuauProjectInput {
+                revision,
+                snapshot: vfs,
+                source_paths: &paths(dep),
+                edges: &edges(dep),
+                unresolved_requires: &[],
+                definitions: "",
+                settings: &LuauSettings::default(),
+                entry: Path::new(MAIN),
+                queries: &queries(),
+            },
+            cancellation,
+        )
+    }
+
+    #[test]
+    fn luau_session_delta_owned_facts_and_overlay_invalidation() {
+        let mut vfs = fixture();
+        let first_snapshot = vfs.snapshot();
+        let mut session = LuauSession::new();
+        let first = run(&mut session, 1, &first_snapshot, DEP, None).unwrap();
+        assert_eq!(first.status, LuauStatus::Checked, "{first:?}");
+        assert!(first.diagnostics.is_empty(), "{first:?}");
+        assert_eq!(first.queries[0].ty.as_deref(), Some("number"));
+        assert!(first.stamp.matches(1, &first_snapshot));
+        assert_eq!(first.metrics.as_ref().unwrap().received_sources, 2);
+        assert_eq!(first.metrics.as_ref().unwrap().received_edges, 2);
+        assert_eq!(first.imports.get("Types"), Some(&PathBuf::from(DEP)));
+        assert_eq!(first.imports.get("Runtime"), Some(&PathBuf::from(DEP)));
+        let type_import = first
+            .import_bindings
+            .iter()
+            .find(|binding| binding.name == "Types")
+            .expect("precise type-only require binding");
+        let runtime_import = first
+            .import_bindings
+            .iter()
+            .find(|binding| binding.name == "Runtime")
+            .expect("precise runtime require binding");
+        assert_ne!(type_import.binding, runtime_import.binding);
+        assert!(first.type_uses.iter().any(|use_fact| {
+            use_fact.namespace == "Types"
+                && use_fact.name == "Record"
+                && use_fact.binding == Some(type_import.binding)
+        }));
+        assert!(first.value_uses.iter().any(|use_fact| {
+            use_fact.name == "Runtime" && use_fact.binding == runtime_import.binding
+        }));
+        assert!(!first
+            .value_uses
+            .iter()
+            .any(|use_fact| use_fact.binding == type_import.binding));
+        assert!(first
+            .global_uses
+            .iter()
+            .any(|use_fact| use_fact.name == "math"));
+        assert_eq!(
+            first
+                .global_uses
+                .iter()
+                .filter(|use_fact| use_fact.name == "require")
+                .count(),
+            2
+        );
+
+        let warm = run(&mut session, 1, &first_snapshot, DEP, None).unwrap();
+        assert_eq!(warm.queries, first.queries);
+        assert_eq!(warm.import_bindings, first.import_bindings);
+        let metrics = warm.metrics.unwrap();
+        assert_eq!(metrics.received_sources, 0);
+        assert_eq!(metrics.received_edges, 0);
+        assert_eq!(metrics.validated_modules, 0);
+        assert!(metrics.checked_modules.is_empty());
+        assert!(!metrics.frontend_rebuilt);
+
+        vfs.open_file(DEP, STRING, VfsSourceKind::Tua);
+        let second_snapshot = vfs.snapshot();
+        let second = run(&mut session, 2, &second_snapshot, DEP, None).unwrap();
+        assert_eq!(second.status, LuauStatus::Checked, "{second:?}");
+        assert!(!second.diagnostics.is_empty(), "{second:?}");
+        assert_eq!(second.queries[0].ty.as_deref(), Some("string"));
+        assert_eq!(
+            second.stamp.source_version(Path::new(MAIN)),
+            first.stamp.source_version(Path::new(MAIN))
+        );
+        assert_ne!(
+            second.stamp.source_version(Path::new(DEP)),
+            first.stamp.source_version(Path::new(DEP))
+        );
+        assert!(!first.stamp.matches(2, &second_snapshot));
+        assert_eq!(first.queries[0].ty.as_deref(), Some("number"));
+        let metrics = second.metrics.unwrap();
+        assert_eq!(metrics.received_sources, 1);
+        assert_eq!(metrics.received_edges, 0);
+        assert_eq!(metrics.validated_modules, 1);
+        assert!(!metrics.frontend_rebuilt);
+        assert_eq!(metrics.dirty_modules, vec![PathBuf::from(DEP)]);
+        assert!(matches!(
+            run(&mut session, 1, &first_snapshot, DEP, None),
+            Err(LuauError::Stale { .. })
+        ));
+        assert!(matches!(
+            run(&mut session, 2, &first_snapshot, DEP, None),
+            Err(LuauError::Conflict { .. })
+        ));
+
+        let cancelled = LuauCancellation::new().unwrap();
+        let other = cancelled.clone();
+        std::thread::spawn(move || other.cancel()).join().unwrap();
+        assert!(matches!(
+            run(&mut session, 3, &second_snapshot, DEP, Some(&cancelled)),
+            Err(LuauError::Cancelled)
+        ));
+        vfs.close_file(DEP);
+        let restored = run(&mut session, 4, &vfs.snapshot(), DEP, None).unwrap();
+        assert!(restored.diagnostics.is_empty());
+        assert_eq!(restored.queries, first.queries);
+        assert_eq!(restored.import_bindings, first.import_bindings);
+    }
+
+    #[test]
+    fn luau_session_require_scan_uses_source_versions_and_lexical_identity() {
+        let mut vfs = fixture();
+        let mut session = LuauSession::new();
+        let snapshot = vfs.snapshot();
+        let scans = session.require_sites(&snapshot, &paths(DEP), None).unwrap();
+        let main = &scans[Path::new(MAIN)];
+        assert_eq!(main.status, LuauRequireScanStatus::Checked);
+        assert_eq!(
+            main.requires
+                .iter()
+                .map(|site| site.literal.as_str())
+                .collect::<Vec<_>>(),
+            vec!["./stats", "stats"]
+        );
+        assert!(main
+            .requires
+            .iter()
+            .all(|site| site.span.to_source_span(SOURCE).is_some()));
+        let versions = session
+            .require_cache
+            .iter()
+            .map(|(path, entry)| (path.clone(), entry.version))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(
+            scans,
+            session.require_sites(&snapshot, &paths(DEP), None).unwrap()
+        );
+
+        vfs.open_file(MAIN, "local incomplete = (\n", VfsSourceKind::Tua);
+        let invalid = session
+            .require_sites(&vfs.snapshot(), &paths(DEP), None)
+            .unwrap();
+        let main = &invalid[Path::new(MAIN)];
+        assert_eq!(main.status, LuauRequireScanStatus::SyntaxRejected);
+        assert!(main.requires.is_empty());
+        assert!(main
+            .diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.module == Path::new(MAIN)));
+        assert!(!main.diagnostics.is_empty());
+        assert_eq!(
+            session.require_cache[Path::new(DEP)].version,
+            versions[Path::new(DEP)]
+        );
+        assert_ne!(
+            session.require_cache[Path::new(MAIN)].version,
+            versions[Path::new(MAIN)]
+        );
+        vfs.close_file(MAIN);
+        assert_eq!(
+            session
+                .require_sites(&vfs.snapshot(), &paths(DEP), None)
+                .unwrap(),
+            scans
+        );
+    }
+
+    #[test]
+    fn luau_session_delta_recovers_invalid_input_and_replaces_module_identity() {
+        let mut vfs = fixture();
+        let mut session = LuauSession::new();
+        let original = run(&mut session, 1, &vfs.snapshot(), DEP, None).unwrap();
+        vfs.open_file(DEP, "local incomplete = (\n", VfsSourceKind::Tua);
+        let rejected = run(&mut session, 2, &vfs.snapshot(), DEP, None).unwrap();
+        assert_eq!(
+            rejected.status,
+            LuauStatus::PreflightRejected,
+            "{rejected:?}"
+        );
+        assert_eq!(rejected.accepted_revision, Some(2));
+        assert!(rejected.queries.is_empty());
+        assert!(!rejected.diagnostics.is_empty());
+        vfs.close_file(DEP);
+        let recovered = run(&mut session, 3, &vfs.snapshot(), DEP, None).unwrap();
+        assert_eq!(recovered.queries, original.queries);
+        assert_eq!(recovered.metrics.unwrap().received_sources, 1);
+
+        let new_dep = "src/renamed.luau";
+        vfs.remove_file(DEP);
+        vfs.set_disk_file(new_dep, NUMBER, VfsSourceKind::Tua);
+        let renamed = run(&mut session, 4, &vfs.snapshot(), new_dep, None).unwrap();
+        assert_eq!(renamed.queries, original.queries);
+        assert_eq!(renamed.imports["Runtime"], PathBuf::from(new_dep));
+        assert!(renamed.stamp.source_version(Path::new(DEP)).is_none());
+        let metrics = renamed.metrics.unwrap();
+        assert_eq!(metrics.received_sources, 1);
+        assert_eq!(metrics.removed_sources, 1);
+        assert_eq!(metrics.received_edges, 2);
+        assert!(metrics.frontend_rebuilt);
+        assert!(!metrics.checked_modules.contains(&PathBuf::from(DEP)));
+        assert!(metrics.retained_modules <= 2);
+    }
+
+    #[test]
+    fn luau_session_type_only_runtime_use_and_invalid_require_literal() {
+        let mut vfs = fixture();
+        let mut session = LuauSession::new();
+        vfs.open_file(
+            MAIN,
+            "--!strict\nlocal Types = require(\"./stats\")\ntype Record = typeof(Types.value)\nreturn 7\n",
+            VfsSourceKind::Tua,
+        );
+        let snapshot = vfs.snapshot();
+        let result = session
+            .analyze(
+                LuauProjectInput {
+                    revision: 1,
+                    snapshot: &snapshot,
+                    source_paths: &paths(DEP),
+                    edges: &edges(DEP)[..1],
+                    unresolved_requires: &[],
+                    definitions: "",
+                    settings: &LuauSettings::default(),
+                    entry: Path::new(MAIN),
+                    queries: &[],
+                },
+                None,
+            )
+            .unwrap();
+        assert!(result.diagnostics.is_empty(), "{result:?}");
+        assert_eq!(result.import_bindings.len(), 1);
+        let binding = result.import_bindings[0].binding;
+        assert!(result
+            .value_uses
+            .iter()
+            .any(|use_fact| { use_fact.binding == binding && use_fact.type_only }));
+        assert!(!result
+            .value_uses
+            .iter()
+            .any(|use_fact| { use_fact.binding == binding && !use_fact.type_only }));
+
+        vfs.open_file(
+            MAIN,
+            "local invalid = require(\"\\255\")\n",
+            VfsSourceKind::Tua,
+        );
+        let snapshot = vfs.snapshot();
+        let scan = session.require_sites(&snapshot, &paths(DEP), None).unwrap();
+        let main = &scan[Path::new(MAIN)];
+        assert_eq!(main.status, LuauRequireScanStatus::Checked);
+        assert!(main.requires.is_empty());
+        assert_eq!(main.diagnostics[0].origin, LuauDiagnosticOrigin::Target);
+        let result = session
+            .analyze(
+                LuauProjectInput {
+                    revision: 2,
+                    snapshot: &snapshot,
+                    source_paths: &paths(DEP),
+                    edges: &[],
+                    unresolved_requires: &[],
+                    definitions: "",
+                    settings: &LuauSettings::default(),
+                    entry: Path::new(MAIN),
+                    queries: &[],
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(result.status, LuauStatus::PreflightRejected);
+        assert!(result
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.origin == LuauDiagnosticOrigin::Target));
+    }
+
+    #[test]
+    fn luau_session_config_metadata_and_byte_positions() {
+        let config =
+            parse_config(r#"{"languageMode":"strict","aliases":{"Utils":"./utils"}}"#).unwrap();
+        assert_eq!(config.status, LuauConfigStatus::Checked, "{config:?}");
+        assert_eq!(config.mode, Some(LuauStrictness::Strict));
+        assert_eq!(config.aliases["utils"], "./utils");
+        assert_eq!(config.alias_original_case["utils"], "Utils");
+        assert!(config.unsupported_settings.is_empty());
+        let inherited = parse_config(r#"{"aliases":{"Utils":"./utils"}}"#).unwrap();
+        assert_eq!(inherited.mode, None);
+        assert_eq!(
+            parse_config("{").unwrap().status,
+            LuauConfigStatus::ConfigRejected
+        );
+        let source = "local s = \"🌳\"\r\nreturn s\r\n";
+        let pos = SourcePosition {
+            line: 1,
+            column: 13,
+        };
+        let byte_pos = LuauBytePosition::from_source_position(source, pos).unwrap();
+        assert_eq!(byte_pos.to_source_position(source), Some(pos));
+        assert!(LuauBytePosition(0, 12).to_source_position(source).is_none());
+        assert_eq!(
+            LuauBytePosition(2, 0).to_source_position(source),
+            Some(SourcePosition { line: 3, column: 1 })
+        );
+    }
+
+    #[test]
+    fn luau_session_settings_delta_preserves_explicit_source_directives() {
+        let mut vfs = VirtualFileSystem::default();
+        let main = PathBuf::from(MAIN);
+        vfs.set_disk_file(&main, "return missing_global\n", VfsSourceKind::Tua);
+        let mut session = LuauSession::new();
+        let mut settings = LuauSettings::default();
+        let snapshot = vfs.snapshot();
+        let mut analyze = |revision, settings: &LuauSettings, snapshot: &VfsSnapshot| {
+            session
+                .analyze(
+                    LuauProjectInput {
+                        revision,
+                        snapshot,
+                        source_paths: std::slice::from_ref(&main),
+                        edges: &[],
+                        unresolved_requires: &[],
+                        definitions: "",
+                        settings,
+                        entry: &main,
+                        queries: &[],
+                    },
+                    None,
+                )
+                .unwrap()
+        };
+        let strict = analyze(1, &settings, &snapshot);
+        assert!(!strict.diagnostics.is_empty(), "{strict:?}");
+        settings
+            .module_strictness
+            .insert(main.clone(), LuauStrictness::Nocheck);
+        let relaxed = analyze(2, &settings, &snapshot);
+        assert!(relaxed.diagnostics.is_empty(), "{relaxed:?}");
+        assert_eq!(relaxed.metrics.as_ref().unwrap().received_sources, 0);
+        assert!(relaxed.metrics.unwrap().frontend_rebuilt);
+        vfs.open_file(
+            &main,
+            "--!strict\nreturn missing_global\n",
+            VfsSourceKind::Tua,
+        );
+        let strict_directive = analyze(3, &settings, &vfs.snapshot());
+        assert!(
+            !strict_directive.diagnostics.is_empty(),
+            "{strict_directive:?}"
+        );
+    }
+}

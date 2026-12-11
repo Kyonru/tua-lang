@@ -1,8 +1,9 @@
-//! Shared M1 feasibility boundary; not a production Luau language mode.
+//! Shared upstream Luau native ABI and explicit M1 feasibility probe.
 //!
-//! Both explicit CLI and LSP spike operations consume an owned VFS revision
-//! through this adapter. No legacy type facts are passed to the native engine.
-//! Normal builds do not compile or link this module.
+//! The original whole-snapshot V1 probe stays reproducible. The V2 session
+//! module accepts classified, resolved VFS revisions and returns owned typed
+//! semantic facts for the opted-in language mode. No legacy type facts enter
+//! either native path. Packaging the pinned native library remains gated.
 
 use std::ffi::{c_char, c_void, CStr};
 use std::path::Path;
@@ -16,6 +17,9 @@ use super::VfsSnapshot;
 use crate::module_path_index::ModulePathIndex;
 use crate::vfs::{module_name_for_path, normalize_path, ModulePathSeparator, VfsSourceKind};
 use crate::SourcePosition;
+
+mod session;
+pub use session::*;
 
 const MAX_SOURCES: usize = 128;
 const MAX_BYTES: usize = 1024 * 1024;
@@ -41,6 +45,9 @@ struct Cancellation(NonNull<c_void>);
 // only concurrent operation is an atomic cancellation flag; the Rust owner
 // outlives the scoped polling thread and the native analyze call.
 unsafe impl Sync for Cancellation {}
+// Ownership may move to the last clone of a request token. Native shared_ptr
+// ownership and its atomic cancellation state have no thread affinity.
+unsafe impl Send for Cancellation {}
 
 impl Cancellation {
     fn new() -> Result<Self, String> {
