@@ -132,8 +132,11 @@ syntax/catalog facts and bounded upstream type queries, not a general solver.
 They need shared incremental ownership before production; no whole-project
 second analysis or rescanning unrelated assets on each keystroke. The
 retained native session uses exact bytes/edges to reuse parse validation and
-upstream `markDirty`, but the prototype's changed-domain snapshot projection
-still scans the bounded fixture inputs. Do not label that full incremental
+upstream `markDirty`. The subsequent connected-domain cache uses lexical
+root facts from preflight and both directions of explicit module edges;
+disconnected ordinary edits do not recompute the projection, while all
+sources still reach the one Frontend and undergo target checks. A relevant
+changed-domain snapshot still scans its bounded connected fixture inputs. Do not label that full incremental
 parity. Measure matched ordinary and domain-heavy workloads and inspect
 retained resources before final architecture selection.
 

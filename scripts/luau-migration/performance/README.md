@@ -112,8 +112,9 @@ soak use `--fixture ecs` or `--fixture signals` and a separate output folder.
 A long native soak is still not a representative editor workload. The final
 M8 editor, baseline regression, protocol and visible widget gates remain.
 
-The experimental ECS/Signals projection is bounded and reused unchanged, but
-any changed source still recomputes that fixture's domain projection. The
+In the original measured adapter, the experimental ECS/Signals projection
+is bounded and reused unchanged, but any changed source recomputes that
+fixture's domain projection. The
 `projectionRecomputes` metric intentionally exposes this; zero solver checks
 on an unreachable edit does not mean zero domain scan work. Production needs
 incremental domain facts keyed by resolved binding and source/dependency
@@ -149,3 +150,9 @@ the frontend on every tested cycle. The adapter warm overhead is real even
 though absolute p95 is below 1 ms on these small fixtures. These figures are
 not the required matched frozen Tua comparison, 1000-module protocol suite
 or visible editor latency.
+
+The subsequent domain-connected cache experiment (see analyzer README)
+excludes disconnected ordinary source subtrees and verifies that an ordinary
+edit no longer recomputes the domain projection. The above measured results
+are intentionally preserved for the original adapter; they do not claim
+performance numbers for the refined implementation.

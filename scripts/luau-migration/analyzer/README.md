@@ -106,7 +106,8 @@ not native pointers. The one `LuauSolverV2=true` flag is configured once,
 before constructing a Frontend. A retained session owns the Frontend, resolver, validation cache and
 projection mapping. Session destruction releases the native graph. A fresh
 request can reuse cached results; changed sources dirty upstream dependencies.
-Deletion and host-definition changes rebuild the bounded prototype arena. It distinguishes value references
+Deletion and host-definition changes rebuild the bounded prototype arena.
+The adapter distinguishes value references
 from type namespace occurrences and returns module-scope imported module IDs.
 For this proof, raw spans are zero-based upstream UTF-8 columns; Rust converts
 from requested source character columns. Full LSP range/encoding adaptation,
@@ -158,3 +159,30 @@ platform link, complete binding/type facts, target and game-domain proofs.
 Do not substitute a competing Luau LSP or invoke `luau-analyze` per file in
 production; upstream LSP's operations are a useful implementation reference.
 No production go decision is implied by the narrow vertical slice.
+
+## Domain-connected projection cache
+
+The preflight AST visitor now records lexical global roots for the selected
+ECS or Signals projection. The projection cache includes complete connected
+components of the explicit module graph containing these roots (both require
+directions matter for producer/listener facts), plus the entry for source
+mapping. Disconnected ordinary files remain in the same Frontend snapshot,
+but their edits cannot invalidate domain projection. Authored source
+validation, reserved-name checks, and target preflight still apply to all
+sources. This is conservative: a shared dependency can join multiple domain
+roots, and any edit inside the selected component still recomputes its
+projection. Production needs per-domain identity/dependency invalidation.
+
+`performance/verify_projection_cache.py` asserts both ECS and Signals:
+on a disconnected ordinary subtree edit, one source is validated, zero
+modules checked, no projection recomputed or frontend rebuilt; the
+subsequent domain edit scans only its connected component. An entry switch
+sees the changed ordinary source, and adding a real import edge includes
+the formerly disconnected subtree. Exact query/source identities survive.
+
+Repro: run the offline native build with
+`--adapter-out "$D/incremental-build"`, then use the new shared library
+with the cache verification and all existing native/shared CLI/LSP contracts.
+The report SHA is
+`aeb1b0af3a574f855a0973ea0e19bddcf3ba795e29ca1bf0778d46dcf3099841`
+(`m1/deps/incremental-build/projection-cache.json`).

@@ -54,6 +54,8 @@ struct Preflight : AstVisitor
 {
     const std::string& module;
     Json& diagnostics;
+    bool ecsRoot = false;
+    bool signalsRoot = false;
 
     Preflight(const std::string& module, Json& diagnostics)
         : module(module)
@@ -79,6 +81,10 @@ struct Preflight : AstVisitor
     bool visit(AstExprGlobal* node) override
     {
         const std::string_view name = node->name.value;
+        // Same lexical identities used by the trusted M1 domain extractor.
+        // A local replacement of these globals cannot introduce a domain.
+        ecsRoot |= name == "ECS";
+        signalsRoot |= name == "signal";
         if (name == "buffer" || name == "vector" || name == "bit32" || name == "typeof")
             diagnostics.push_back(diagnostic(module, "target", node->location, "Unavailable runtime global: " + std::string(name)));
         return true;
@@ -109,7 +115,14 @@ struct Preflight : AstVisitor
 
 // Check every input, even unreachable modules and definition files, before
 // constructing Frontend. Malformed syntax fails closed for this experiment.
-void validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics)
+struct ValidatedSource
+{
+    std::string text;
+    bool ecsRoot = false;
+    bool signalsRoot = false;
+};
+
+ValidatedSource validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics)
 {
     Allocator allocator;
     AstNameTable names(allocator);
@@ -119,13 +132,14 @@ void validate(const std::string& module, const std::string& source, bool definit
     for (const ParseError& error : result.errors)
         diagnostics.push_back(diagnostic(module, "syntax", error.getLocation(), error.getMessage()));
     if (!result.errors.empty())
-        return;
+        return {source};
 
     const size_t before = diagnostics.size();
     Preflight visitor(module, diagnostics);
     result.root->visit(&visitor);
+    ValidatedSource validated{source, visitor.ecsRoot, visitor.signalsRoot};
     if (diagnostics.size() != before || definition)
-        return;
+        return validated;
 
     // Compilation verifies non-type semantic legality (but never loads or
     // executes the resulting bytecode). The bytecode itself is discarded.
@@ -138,6 +152,7 @@ void validate(const std::string& module, const std::string& source, bool definit
     {
         diagnostics.push_back(diagnostic(module, "compiler", error.getLocation(), error.what()));
     }
+    return validated;
 }
 
 class SnapshotResolver : public FileResolver
@@ -220,7 +235,7 @@ struct Session
     NullConfigResolver config;
     std::string definitions;
     std::string mode;
-    std::map<std::string, std::string> validated;
+    std::map<std::string, ValidatedSource> validated;
     Json projectionKey;
     Json projectedRequest;
     tua_domain_spike::ProjectionMapping projection;
@@ -272,8 +287,10 @@ std::set<std::string> changedModules(const SnapshotResolver& previous, const Sna
 
 void adoptCachedProjection(Json& request, const Session& session)
 {
-    request["sources"] = session.projectedRequest.at("sources");
-    request["edges"] = session.projectedRequest.at("edges");
+    // The projection owns only a conservative domain-connected subset. The
+    // rest of the new snapshot must reach the same ordinary Frontend unchanged.
+    for (const auto& [module, source] : session.projectedRequest.at("sources").items())
+        request["sources"][module] = source;
     request["definitions"] = session.projectedRequest.at("definitions");
     if (!session.projection.applied)
         return;
@@ -286,6 +303,61 @@ void adoptCachedProjection(Json& request, const Session& session)
         query["line"] = projected.line;
         query["column"] = projected.column;
     }
+}
+
+// The source-backed prototype recognizes only lexical global domain roots
+// and values propagated over explicit module edges. Both directions of the
+// graph matter: e.g. an otherwise unreachable emitter can constrain listeners
+// importing the same bus. Keep entire connected components containing roots,
+// so imported schema aliases and nested re-exports are never dropped. This is
+// a conservative isolation bound, not a full per-event invalidation index.
+Json projectionInput(const Json& request, const SnapshotResolver& resolver,
+    const std::map<std::string, ValidatedSource>& validated, const std::string& mode)
+{
+    std::set<std::string> selected;
+    std::vector<std::string> pending;
+    std::map<std::string, std::vector<std::string>> adjacent;
+    for (const auto& [key, target] : resolver.edges)
+    {
+        if (resolver.sources.count(key.first) && resolver.sources.count(target))
+        {
+            adjacent[key.first].push_back(target);
+            adjacent[target].push_back(key.first);
+        }
+    }
+    auto add = [&](const std::string& module) {
+        if (selected.insert(module).second)
+            pending.push_back(module);
+    };
+    for (const auto& [module, source] : resolver.sources)
+    {
+        // Keep the prototype's reserved-name check for all authored sources,
+        // including disconnected modules omitted from domain extraction.
+        if (source.find(tua_domain_spike::prefix) != std::string::npos)
+            throw std::runtime_error("Authored source collides with reserved domain experiment names");
+        const auto& facts = validated.at("authored:" + module);
+        if ((mode == "ecs-context" && facts.ecsRoot) || (mode == "signals-context" && facts.signalsRoot))
+            add(module);
+    }
+    for (size_t i = 0; i < pending.size(); ++i)
+        for (const auto& neighbor : adjacent[pending[i]])
+            add(neighbor);
+
+    // The entry is also needed for exact query mapping. A root-free component
+    // has no recognized domain facts; include just this unchanged entry file.
+    const auto entry = request.at("entry").get<std::string>();
+    if (!resolver.sources.count(entry))
+        throw std::runtime_error("Entry source unavailable");
+    selected.insert(entry);
+    Json sources = Json::object();
+    for (const auto& module : selected)
+        sources[module] = resolver.sources.at(module);
+    Json edges = Json::array();
+    for (const auto& edge : request.at("edges"))
+        if (selected.count(edge.at("from").get<std::string>()) && selected.count(edge.at("to").get<std::string>()))
+            edges.push_back(edge);
+    return {{"domainProjection", mode}, {"entry", entry}, {"sources", std::move(sources)},
+        {"edges", std::move(edges)}, {"definitions", request.at("definitions")}};
 }
 
 Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCancellationToken>& cancellation)
@@ -313,19 +385,19 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     // Preflight cache is keyed by exact immutable bytes and role. Store only
     // current, valid inputs; deleted or malformed sources cannot retain a
     // stale validation result. The analyzer never receives unchecked input.
-    std::map<std::string, std::string> validated;
+    std::map<std::string, ValidatedSource> validated;
     auto validateInput = [&](const std::string& key, const std::string& module, const std::string& text, bool definition) {
         auto old = session.validated.find(key);
-        if (old != session.validated.end() && old->second == text)
+        if (old != session.validated.end() && old->second.text == text)
         {
-            validated.emplace(key, text);
+            validated.emplace(key, old->second);
             return;
         }
         const auto before = diagnostics.size();
-        validate(module, text, definition, diagnostics);
+        auto facts = validate(module, text, definition, diagnostics);
         metrics["validatedModules"] = metrics["validatedModules"].get<size_t>() + 1;
         if (diagnostics.size() == before)
-            validated.emplace(key, text);
+            validated.emplace(key, std::move(facts));
     };
 
     auto resolver = resolverFrom(request);
@@ -345,14 +417,14 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     }
 
     // The trusted source-backed domain fixture prepass is not a second
-    // semantic engine. Cache exact projection inputs between queries. A
-    // changed project still recomputes the bounded fixture domain scan; M2/M4
-    // must replace this with per-domain dependency invalidation before release.
+    // semantic engine. Cache exact inputs in the domain-connected subset.
+    // A disconnected ordinary edit cannot force another domain extraction.
+    // M2/M4 still need finer-grained per-domain invalidation within this
+    // conservative graph component, where multiple roots can share imports.
     tua_domain_spike::ProjectionMapping projection;
     if (mode == "ecs-context" || mode == "signals-context")
     {
-        Json key{{"mode", mode}, {"entry", request.at("entry")}, {"sources", request.at("sources")},
-            {"edges", request.at("edges")}, {"definitions", request.at("definitions")}};
+        Json key = projectionInput(request, resolver, validated, mode);
         if (session.projectionKey == key)
         {
             projection = session.projection;
@@ -360,10 +432,13 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         }
         else
         {
-            tua_domain_spike::applyDomainProjection(request, projection);
+            Json projected = key;
+            projected["queries"] = request.at("queries");
+            tua_domain_spike::applyDomainProjection(projected, projection);
             session.projectionKey = std::move(key);
-            session.projectedRequest = {{"sources", request["sources"]}, {"edges", request["edges"]}, {"definitions", request["definitions"]}};
+            session.projectedRequest = {{"sources", projected["sources"]}, {"definitions", projected["definitions"]}};
             session.projection = projection;
+            adoptCachedProjection(request, session);
             metrics["projectionRecomputed"] = true;
         }
     }

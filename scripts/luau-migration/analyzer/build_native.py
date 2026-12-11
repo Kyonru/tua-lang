@@ -45,6 +45,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deps", required=True, type=Path, help="Directory with the pinned archives")
     parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--adapter-out", type=Path, help="Separate output directory for a new adapter comparison")
     args = parser.parse_args()
     deps = args.deps.resolve()
     if platform.system() not in {"Darwin", "Linux"}:
@@ -73,8 +74,8 @@ def main():
     run("cmake", "--build", str(build), "--target", "Luau.LanguageServer.CLI",
         "Luau.Analyze.CLI", "Luau.Repl.CLI", "Luau.Compile.CLI", "-j", str(args.jobs))
 
-    adapter = deps / "adapter-build"
-    adapter.mkdir(exist_ok=True)
+    adapter = args.adapter_out.resolve() if args.adapter_out else deps / "adapter-build"
+    adapter.mkdir(parents=True, exist_ok=True)
     includes = [f"-I{luau / name / 'include'}" for name in ("Ast", "Common", "Analysis", "Compiler", "Config", "VM")]
     libraries = [str(build / "luau" / f"libLuau.{name}.a")
                  for name in ("Analysis", "Ast", "Config", "Compiler", "VM", "Common")]
