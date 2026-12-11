@@ -346,7 +346,21 @@ Json scanRequires(const char* input, size_t length)
     auto result = Parser::parse(input, length, names, allocator);
     Json diagnostics = Json::array();
     for (const auto& error : result.errors)
-        diagnostics.push_back(diagnostic("", "syntax", error.getLocation(), error.getMessage()));
+    {
+        auto fact = diagnostic("", "syntax", error.getLocation(), error.getMessage());
+        if (!result.root)
+            fact["code"] = "FatalParse";
+        diagnostics.push_back(std::move(fact));
+    }
+    // The pinned parser returns a null root after a fatal syntax error,
+    // including its own resource-limit rejection. There is no recovered AST
+    // to visit or to use as evidence for a require, symbol, or member.
+    if (!result.root)
+        return {{"version", 2}, {"status", "syntax-rejected"}, {"diagnostics", std::move(diagnostics)},
+            {"requires", Json::array()}, {"recoveredRequires", Json::array()},
+            {"rawStringLiterals", Json::array()}, {"memberUses", Json::array()},
+            {"symbols", Json::array()}, {"symbolsStatus", "unqualified"},
+            {"symbolsMessage", "Upstream parser did not return a recovered source tree"}};
     const std::string source(input, length);
     RequireScanner scanner(source);
     result.root->visit(&scanner);
@@ -713,7 +727,14 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     options.captureComments = !definition;
     ParseResult result = Parser::parse(source.data(), source.size(), names, allocator, options);
     for (const ParseError& error : result.errors)
-        diagnostics.push_back(diagnostic(module, "syntax", error.getLocation(), error.getMessage()));
+    {
+        auto fact = diagnostic(module, "syntax", error.getLocation(), error.getMessage());
+        if (!result.root)
+            fact["code"] = "FatalParse";
+        diagnostics.push_back(std::move(fact));
+    }
+    if (!result.root)
+        return ValidatedSource{source};
     // Even a recovered AST must pass the no-user-type-function and
     // hard-target preflight. Frontend uses the same pinned parser; a
     // parse error is never permission to evaluate authored type functions.
@@ -1314,6 +1335,8 @@ std::set<std::string> selectNativeDomains(const Json& request, const std::string
         ParseOptions options;
         options.allowDeclarationSyntax = true;
         auto result = Parser::parse(definitions.data(), definitions.size(), names, allocator, options);
+        if (!result.root)
+            throw std::runtime_error("Host declarations did not produce a source tree");
         std::set<std::string> existing;
         for (auto stat : result.root->body)
         {
@@ -1407,7 +1430,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         // stale validation result. The analyzer never receives unchecked input.
         const auto environment = request.value("hostEnvironment", Json(nullptr));
         const auto editorRecoverable = [](const Json& item) {
-            return item.at("origin") == "syntax" ||
+            return (item.at("origin") == "syntax" && item.value("code", std::string{}) != "FatalParse") ||
                 (item.at("origin") == "target" && item.value("code", std::string{}) == "EmptyRequireLiteral");
         };
         auto blockingPreflight = [&] {

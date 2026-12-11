@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from verify_delta import Session, delta
+from verify_native_m2 import read_owned
 
 
 def initial(source, **settings):
@@ -113,13 +114,41 @@ def verify_stock_dot_recovery(library):
         return {"recovered": recovered, "strict": rejected, "target": target}
 
 
+def verify_fatal_parse(library):
+    # Existing repository resource-limit fixture. Fatal syntax errors have no
+    # recovery tree, but must not lose their original diagnostic or corrupt
+    # the retained session when the author repairs the source.
+    root = Path(__file__).resolve().parents[3]
+    source = (root / "fuzz/seeds/source_pipeline/nesting.tua").read_text()
+    with Session(library) as session:
+        scan = read_owned(session.lib, "tua_luau_scan_requires", source)
+        assert scan["status"] == "syntax-rejected" and scan["diagnostics"], scan
+        assert not scan["requires"] and not scan["recoveredRequires"] and not scan["symbols"], scan
+        request = initial(source, allowIncomplete=True)
+        rejected = session(request)
+        assert rejected["status"] == "preflight-rejected", rejected
+        assert any(item.get("code") == "FatalParse" for item in rejected["diagnostics"]), rejected
+        repaired = delta(2, 1)
+        repaired.update(allowIncomplete=True, sourceChanges={
+            "main.tua": {"version": 2, "text": "local score = 1\nreturn score\n"},
+        }, queries=[])
+        # A rejection does not accept a different source revision into the
+        # retained boundary unless the transaction itself committed it.
+        accepted = rejected["acceptedRevision"]
+        repaired["baseRevision"] = accepted
+        result = session(repaired)
+        assert result["status"] == "checked", result
+        return {"scan": scan, "rejected": rejected, "repaired": result}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--library", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     report = {"target": verify_target(args.library), "recovery": verify_recovery(args.library),
-              "stockDotRecovery": verify_stock_dot_recovery(args.library)}
+              "stockDotRecovery": verify_stock_dot_recovery(args.library),
+              "fatalParse": verify_fatal_parse(args.library)}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(f"PASS {args.output}: {hashlib.sha256(args.output.read_bytes()).hexdigest()}")

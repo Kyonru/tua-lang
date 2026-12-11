@@ -499,7 +499,7 @@ private:
         Allocator allocator;
         AstNameTable names(allocator);
         ParseResult result = Parser::parse(source->second.original.data(), source->second.original.size(), names, allocator);
-        if (!result.errors.empty())
+        if (!result.root || !result.errors.empty())
             throw std::runtime_error("Domain projection requires a complete preflighted source");
         for (AstStat* stat : result.root->body)
         {

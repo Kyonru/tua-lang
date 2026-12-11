@@ -167,7 +167,7 @@ public:
         Allocator allocator;
         AstNameTable names(allocator);
         auto parsed = Parser::parse(source.data(), source.size(), names, allocator);
-        if (!parsed.errors.empty() && !allowIncomplete)
+        if (!parsed.root || (!parsed.errors.empty() && !allowIncomplete))
             throw std::runtime_error("Signal index requires validated complete source");
         block(parsed.root, true);
         // A synthetic type-only import still goes through upstream require
