@@ -867,6 +867,38 @@ been routed to the upstream engine; there is no legacy fallback.
   corpus verification pending. Do not claim Love Full passed or change
   tracked projects until tests and stock replay pass.
 
+- Qualified standard type-only arrangement: built-in Luau index over
+  typeof(require(...)) with a declaration-only returned TypeExports record.
+  Actual native recursive group and declaration re-export, erased runtime
+  side-effect module type query, normal require retains side effect, runtime
+  declaration require hard failure even nocheck. Actual fmt/fmt-check/
+  check/build and stock PUC5.1/LÖVE-linked LuaJIT both programs, no emitted
+  declaration file or synthetic runtime require. Repro
+  m6/type-only-final-02/report.json SHA
+  05eda155303779294972a1124851e4fc419f80b41fc9aad8828a43cf4c317221.
+  Migration pattern documented in scripts/luau-migration/conversion.md.
+  Cross-file recursive type imports that cannot solve natively must be
+  consolidated with reviewed source changes, not weakened.
+- Staged Love Tua used this type-only pattern and standard arrays,
+  retaining ECS/Store/Pool/StateMachine/Input/Feel/ordinary Lua imports.
+  Actual format/check/build 5 typed sources, 19 emitted/copied files,
+  no types.lua or runtime type require; stock graphical LÖVE original smoke
+  path exit 0. Evidence m6/love-tua-stage/check-01.log, build.log, stock-love.log.
+- Staged Love Full now uses standard inferred extensible local module
+  records, precise existing array/optional storage, shared typed Screen
+  record while preserving the intentional Lua global assignments in original
+  lifecycle order, and source-backed accurate LuaCATS annotations for its
+  existing plain Lua API boundaries. No new any types or gameplay changes.
+  Checked explicit plain Lua formatting for five changed runtime files
+  separately from all 6 typed sources, actual check and build PASS, original
+  stock graphical LÖVE smoke path with existing audio stub exit 0.
+  Evidence m6/love-full-stage/final-check-build.log, stock-love.log.
+  First generated-conf delimiter attempt exposed Luau's rejection of
+  standalone leading semicolon in first statement; fixed via previous
+  actual statement end/hasSemicolon and covered by regression (combined
+  final test next). These staged copies are source-reviewed, canonical
+  tracked example adoption still to follow.
+
 ## Acceptance traceability
 
 All rows below are **pending** for the migration. Baselines and exact test
@@ -942,7 +974,7 @@ actual result, evidence hash/path and candidate revision for any changed row.
 | MIG.02 | M6 | Erased enums, class fields/defaults/constructors/implicit self identity/init order |
 | MIG.03 | M6 | Inheritance/super/override/final/protocols/Self/generic bounds, preserved dispatch |
 | MIG.04 | M6 | Default args nil vs false, evaluation timing, runtime is checks |
-| MIG.05 | M1, M6 | Static imports, erased type imports/re-exports/declarations/side effects/cycles/type-only autoimport |
+| MIG.05 | M1, M6 | Standard erased typeof(require()) + built-in index, declaration record/re-export and recursive-group/side-effect controls verified; full source corpus and type-only autoimport remain open |
 | MIG.06 | M6 | Custom annotations/LuaDoc, domain comments, typed tests and dialogue expression source spans |
 | MIG.07 | M6, M7 | Mechanical planner qualified: pinned independent legacy parser, read-only reviewed edits, exact bytes, malformed/comment/class/manual and confinement controls, both stock runtimes; full manual/corpus conversion and final rollback qualification open |
 | MIG.08 | M6 | Every tracked project manifest incl all tutorial checkpoints, benchmarks, generated producers; check/build/fmt/runtime per project |

@@ -66,3 +66,59 @@ preservation of comments and explicit class manual review, and rejection of
 traversal and symlink manifests. It verifies that planning does not mutate
 input files. This fixture qualifies the mechanical scope, not the entire
 example or tutorial corpus.
+
+## Preserve erased type-only imports with standard syntax
+
+The pinned upstream analyzer supports the built-in Luau `index` type
+function applied to an erased `typeof(require(...))` expression. A
+declaration-only module can publish its named type contracts as an
+analysis-only record, without requiring any ordinary runtime file:
+
+```luau
+-- types.d.luau
+export type Position = { x: number, y: number }
+type TypeExports = { Position: Position }
+
+local function declaration(): TypeExports
+  error("analysis-only declaration")
+end
+
+return declaration()
+```
+
+```luau
+-- game.tua
+type Types = typeof(require("./types"))
+type Position = index<Types, "Position">
+
+local position: Position = { x = 7, y = 8 }
+print(position.x + position.y)
+```
+
+This is standard upstream syntax, not an invented type-import grammar.
+The declaration module is never emitted. The require is inside erased
+type syntax and therefore does not execute. Ordinary runtime requires,
+including bindings used exclusively in type expressions, retain their
+execution and order. Do not erase those based on use analysis.
+
+Where a value module already exports the actual intended type, use
+`typeof(require(...))` directly in a type expression. Where types are
+mutually recursive, consolidate their declarations when necessary so the
+native checker sees a real closed recursive group, rather than depending
+on a runtime cycle or an imprecise import. Do not introduce dummy emitted
+modules or runtime side effects to support type imports.
+
+Reproduce the accepted recursive/re-export/side-effect controls:
+
+```sh
+python3 scripts/luau-migration/lowering/verify_type_only_imports.py \
+  --tua target/release/tua \
+  --puc51 "$E/m0/projects/deps/lua-5.1.5/src/lua" \
+  --luajit "$E/m0/projects/luajit-runner" \
+  --out "$E/m6/type-only"
+```
+
+The fixture runs both generated programs on stock Lua 5.1 and
+LÖVE-linked LuaJIT. The erased type-only program does not execute the
+side-effecting module, while the ordinary require control does. A normal
+require of a declaration-only module is rejected even under `--!nocheck`.
