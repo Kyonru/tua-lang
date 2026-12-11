@@ -28,7 +28,7 @@ function registerRunActivity() {
   status.command = "tua.activity.show";
   logs.name = "Tua game logs";
   logs.text = "$(output) Game Logs";
-  logs.tooltip = "Open Tua Game Console · click a source location to jump to its .tua line";
+  logs.tooltip = "Open Tua Game Console · click a source location to jump to its typed source line";
   logs.command = "tua.console.open";
   const update = () => {
     void vscode.commands.executeCommand("setContext", "tua.hasActiveSession", store.sessions.some(session => session.active));

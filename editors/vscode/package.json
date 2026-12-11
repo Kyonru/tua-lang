@@ -50,6 +50,7 @@
     "onLanguage:tua",
     "workspaceContains:**/tua.toml",
     "workspaceContains:**/*.tua",
+    "workspaceContains:**/*.luau",
     "onLanguage:tdialogue"
   ],
   "scripts": {
@@ -2356,7 +2357,8 @@
           "Tua"
         ],
         "extensions": [
-          ".tua"
+          ".tua",
+          ".luau"
         ],
         "configuration": "./language-configuration.json",
         "icon": {

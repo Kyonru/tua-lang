@@ -12,7 +12,11 @@ function isTuaDocument(document) {
 
   const filename = document.fileName || document.uri?.fsPath || document.uri?.path || "";
 
-  return filename.endsWith(".tua");
+  return isTypedSourcePath(filename);
+}
+
+function isTypedSourcePath(filename) {
+  return typeof filename === "string" && /\.(?:tua|luau)$/.test(filename);
 }
 
 function isStaleDocumentResponse(response, document) {
@@ -22,4 +26,5 @@ function isStaleDocumentResponse(response, document) {
 module.exports = {
   isStaleDocumentResponse,
   isTuaDocument,
+  isTypedSourcePath,
 };

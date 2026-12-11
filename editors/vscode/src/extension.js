@@ -163,12 +163,12 @@ function integrationTestApi(context) {
 }
 
 async function registerProjectContext() {
-  const projectWatcher = vscode.workspace.createFileSystemWatcher("**/{tua.toml,*.tua}");
+  const projectWatcher = vscode.workspace.createFileSystemWatcher("**/{tua.toml,*.tua,*.luau}");
   const refresh = async () => {
     const config = await vscode.workspace.findFiles("**/tua.toml", undefined, 1);
     const sources = config.length
       ? []
-      : await vscode.workspace.findFiles("**/*.tua", undefined, 1);
+      : await vscode.workspace.findFiles("**/*.{tua,luau}", undefined, 1);
     await vscode.commands.executeCommand("setContext", "tua.hasProject", Boolean(config.length || sources.length));
   };
   const reveal = () =>

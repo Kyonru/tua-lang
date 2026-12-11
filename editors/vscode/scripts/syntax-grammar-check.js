@@ -119,6 +119,12 @@ async function main() {
   assertScope(tokenizedLines, "local text = [=[long text]=]", "long text", "string.quoted.other.multiline.tua");
   assertScope(tokenizedLines, "--[=[block comment]=]", "block comment", "comment.block.tua");
 
+  assertScope(tokenizedLines, "export type LuauPoint", "LuauPoint", "entity.name.type.alias.tua");
+  assertScope(tokenizedLines, "local luauCount = (1 :: number)", "::", "keyword.operator.type-assertion.tua");
+  assertScope(tokenizedLines, "local luauText = `Count:", "Count:", "string.quoted.other.interpolated.tua");
+  assertScope(tokenizedLines, "luauCount ^= 2", "^=", "keyword.operator.assignment.compound.tua");
+  assertScope(tokenizedLines, "  continue", "continue", "keyword.control.flow.tua");
+
   console.log(`validated Tua TextMate scopes (${tokenizedLines.length} fixture lines)`);
 }
 

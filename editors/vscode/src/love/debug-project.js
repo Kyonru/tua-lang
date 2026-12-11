@@ -339,7 +339,7 @@ async function buildAndPrepareLoveDebugProject({
 
   if (!hasDebuggerSourceMap(snapshot.outputDirectory)) {
     vscode.window.showWarningMessage(
-      "No Tua debugger source maps were emitted. Enable emit_maps in tua.toml to bind breakpoints in .tua files.",
+      "No Tua debugger source maps were emitted. Enable emit_maps in tua.toml to bind breakpoints in .tua or .luau files.",
     );
   }
 

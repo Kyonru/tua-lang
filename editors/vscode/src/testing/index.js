@@ -225,7 +225,7 @@ function registerTesting({ getServerCommand, execute = runProcess }) {
   // first opening the Testing view. Discovery never executes spec code.
   const discoverForDocument = document => {
     if (initialized || !vscode.workspace.isTrusted || document?.uri?.scheme !== "file") return;
-    if (!["tua", "lua"].includes(document.languageId) && !/\.(tua|lua)$/.test(document.uri.fsPath)) return;
+    if (!["tua", "lua"].includes(document.languageId) && !/\.(tua|luau|lua)$/.test(document.uri.fsPath)) return;
     if (!(vscode.workspace.workspaceFolders || []).some(folder => within(document.uri.fsPath, folder.uri.fsPath))) return;
     schedule(true);
   };

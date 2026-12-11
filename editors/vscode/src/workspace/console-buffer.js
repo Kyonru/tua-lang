@@ -36,7 +36,7 @@ class ConsoleBuffer {
 }
 
 function sourceLocation(text, cwd) {
-  const match = text.match(/(?:^|\s)((?:[A-Za-z]:[\\/]|\/|\.\.?\/|src\/)[^\n]*?\.tua):(\d+)(?::(\d+))?/);
+  const match = text.match(/(?:^|\s)((?:[A-Za-z]:[\\/]|\/|\.\.?\/|src\/)[^\n]*?\.(?:tua|luau)):(\d+)(?::(\d+))?/);
   if (!match) return undefined;
   return { path: projectSourcePath(path.resolve(cwd, match[1]), cwd), line: Math.max(0, Number(match[2]) - 1), character: Math.max(0, Number(match[3] || 1) - 1) };
 }

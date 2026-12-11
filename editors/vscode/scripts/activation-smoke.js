@@ -198,7 +198,7 @@ async function smokeSuccessfulActivation(mockServer, workspace, globalStorage) {
   const previousServerPath = process.env.TUA_SERVER_PATH;
   const sourceSentinel = "DO_NOT_COPY_TUA_SOURCE_CONTENT";
 
-  fs.writeFileSync(path.join(workspace, "private.tua"), `local secret = "${sourceSentinel}"\n`);
+  fs.writeFileSync(path.join(workspace, "private.luau"), `local secret = "${sourceSentinel}"\n`);
 
   process.env.TUA_SERVER_PATH = mockServer;
 
@@ -235,6 +235,7 @@ async function smokeSuccessfulActivation(mockServer, workspace, globalStorage) {
       [
         { scheme: "file", language: "tua" },
         { scheme: "file", pattern: "**/*.tua" },
+        { scheme: "file", pattern: "**/*.luau" },
         { scheme: "untitled", language: "tua" },
         { scheme: "file", pattern: "**/tua.toml" },
         { scheme: "file", language: "tdialogue" },
@@ -2527,8 +2528,8 @@ function createMockState(workspace, options = {}) {
         if (glob === "**/tua.toml" && fs.existsSync(path.join(workspace, "tua.toml"))) {
           return Promise.resolve([vscode.Uri.file(path.join(workspace, "tua.toml"))]);
         }
-        if (glob === "**/*.tua" && fs.existsSync(path.join(workspace, "private.tua"))) {
-          return Promise.resolve([vscode.Uri.file(path.join(workspace, "private.tua"))]);
+        if (glob === "**/*.{tua,luau}" && fs.existsSync(path.join(workspace, "private.luau"))) {
+          return Promise.resolve([vscode.Uri.file(path.join(workspace, "private.luau"))]);
         }
 
         return Promise.resolve([]);
