@@ -5,21 +5,16 @@ type Obstacle = {
   height: number,
 }
 
-type ObstaclesModule = {
-  list: Obstacle[],
-  spawn_timer: number,
-  spawn_interval: number,
-  speed: number,
-}
-
+local Screen = require("screen")
 local player = require("player")
 local utils = require("utils")
 local score = require("score")
 local sound = require("sound")
 local particles = require("particles")
 
-local obstacles: ObstaclesModule = {
-  list = {},
+local initialList: { Obstacle } = {}
+local obstacles = {
+  list = initialList,
   spawn_timer = 0,
   spawn_interval = 2,
   speed = 1,
@@ -27,7 +22,7 @@ local obstacles: ObstaclesModule = {
 local block = image "assets/block.png"
 
 function obstacles.load()
-  local empty: Obstacle[] = {}
+  local empty: { Obstacle } = {}
   obstacles.list = empty
   obstacles.spawn_timer = 0
   obstacles.spawn_interval = 2
@@ -39,10 +34,10 @@ function obstacles.update(dt: number)
   obstacles.spawn_timer += dt
   if obstacles.spawn_timer > obstacles.spawn_interval then
     obstacles.spawn_timer = 0
-    local obstacle_height: number = math.random(32, screen_height / 4)
-    local obstacle_y: number = math.random(0, screen_height - obstacle_height)
+    local obstacle_height: number = math.random(32, Screen.height / 4)
+    local obstacle_y: number = math.random(0, Screen.height - obstacle_height)
     table.insert(obstacles.list, {
-      x = screen_width,
+      x = Screen.width,
       y = obstacle_y,
       width = obstacle_height,
       height = obstacle_height,
@@ -74,7 +69,7 @@ function obstacles.update(dt: number)
       particles.create_block_explosion(
         wall.x + wall.width / 2,
         wall.y + wall.height / 2,
-        wall.width / screen_height
+        wall.width / Screen.height
       )
       sound.play_hurt()
       table.remove(obstacles.list, i)

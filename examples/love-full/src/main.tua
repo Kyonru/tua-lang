@@ -9,8 +9,8 @@ local friends = require("friends")
 
 local SMOKE: boolean = os.getenv("TUA_LOVE_FULL_SMOKE") == "1"
 
-screen_height = love.graphics.getHeight()
-screen_width = love.graphics.getWidth()
+local Screen = require("screen")
+Screen.capture()
 
 local clouds_front = love.graphics.newImage("assets/clouds/clouds_front.png")
 clouds_front:setFilter("linear", "nearest")
@@ -26,11 +26,11 @@ function love.load()
   sound.load()
   friends.load()
   background.load(2 / 255, 29 / 255, 53 / 255, 1)
-  background.create_infinite_parallax(clouds_back, screen_height / 1.75, 0.5)
-  background.create_infinite_parallax(clouds_front, screen_height / 2.4, 1)
+  background.create_infinite_parallax(clouds_back, Screen.height / 1.75, 0.5)
+  background.create_infinite_parallax(clouds_front, Screen.height / 2.4, 1)
 
   if SMOKE then
-    love.update(0.016)
+    assert(love.update)(0.016)
     love.event.quit(0)
   end
 end

@@ -1,12 +1,27 @@
+---@class Parallax
+---@field sprite Image
+---@field width number
+---@field height number
+---@field background_height number
+---@field x number
+---@field y number
+---@field inspectingColor number[]
+---@field speed number
+
 local inspect = require("inspect")
 
 local background = {}
 
+---@param r number
+---@param g number
+---@param b number
+---@param a number
 function background.load(r, g, b, a)
   background.list = {}
   love.graphics.setBackgroundColor(r, g, b, a)
 end
 
+---@param dt number
 function background.update(dt)
   for i = 1, #background.list do
     local parallax = background.list[i]
@@ -21,6 +36,7 @@ function background.draw()
   end
 end
 
+---@param parallax Parallax
 function background.draw_background(parallax)
   if parallax.x < -screen_width then
     parallax.x = screen_width - 1
@@ -48,6 +64,11 @@ function background.draw_background(parallax)
   end
 end
 
+---@param sprite Image
+---@param background_height number
+---@param speed number
+---@return Parallax
+---@return Parallax
 function background.create_infinite_parallax(sprite, background_height, speed)
   local parallax_1 = {
     sprite = sprite,

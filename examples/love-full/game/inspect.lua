@@ -10,9 +10,10 @@ function inspect.load()
   inspect.inspecting = false
 end
 
-function inspect.update(dt)
-end
+---@param dt number
+function inspect.update(dt) end
 
+---@param fn fun()
 function inspect.draw(fn)
   love.graphics.setCanvas(canvas)
   love.graphics.push("all")
@@ -30,6 +31,7 @@ function inspect.draw(fn)
   love.graphics.draw(canvas, x, y)
 end
 
+---@param key string
 function inspect.keypressed(key)
   if key == "i" then
     inspect.inspecting = not inspect.inspecting

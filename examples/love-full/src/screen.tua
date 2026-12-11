@@ -1,0 +1,12 @@
+-- Keep the original Lua globals for the existing plain Lua runtime modules.
+-- The typed modules share the same captured dimensions through this record.
+local Screen = { width = 0, height = 0 }
+
+function Screen.capture()
+  Screen.height = love.graphics.getHeight()
+  screen_height = Screen.height
+  Screen.width = love.graphics.getWidth()
+  screen_width = Screen.width
+end
+
+return Screen

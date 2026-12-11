@@ -1,16 +1,10 @@
-type ScoreModule = {
-  time: number,
-  score: number,
-  font?: any,
-  time_x: number,
-  time_y: number,
-  score_x: number,
-  score_y: number,
-}
+local Screen = require("screen")
 
-local score: ScoreModule = {
+local initialFont: Font? = nil
+local score = {
   time = 0,
   score = 0,
+  font = initialFont,
   time_x = 0,
   time_y = 16,
   score_x = 0,
@@ -20,11 +14,12 @@ local score: ScoreModule = {
 function score.load()
   score.time = 0
   score.score = 0
-  score.font = love.graphics.newFont("assets/sniglet.otf", 32)
-  score.time_x = screen_width - score.font:getWidth("0000")
+  local font = love.graphics.newFont("assets/sniglet.otf", 32)
+  score.font = font
+  score.time_x = Screen.width - font:getWidth("0000")
   score.time_y = 16
 
-  score.score_x = screen_width / 2 - score.font:getWidth("0000")
+  score.score_x = Screen.width / 2 - font:getWidth("0000")
   score.score_y = 16
 end
 
