@@ -1,6 +1,7 @@
 .DEFAULT_GOAL := help
 
 CARGO ?= cargo
+CARGO_AUDIT_FLAGS ?=
 RUST_MIN_STACK ?= 16777216
 NPM ?= npm
 NPX ?= npx
@@ -136,13 +137,13 @@ formatter-fork-check: ## Check plain Lua and Tua-enabled formatter fork builds.
 
 .PHONY: rust-audit
 rust-audit: ## Audit locked Rust dependencies against the RustSec advisory database.
-	$(CARGO) audit
+	$(CARGO) audit $(CARGO_AUDIT_FLAGS)
 
 .PHONY: verify
 verify: native-replay-tool-test fmt-check test clippy version-drift-check release-tool-test config-schema-drift-check llms-drift-check ai-tooling-check llm-language-eval-test feature-examples-check extension-check json-check diff-check ## Run the main local verification suite without modifying files.
 
 .PHONY: ci-check
-ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check extension-check json-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
+ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples-clean editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check extension-check json-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
 
 .PHONY: diff-check
 diff-check: ## Check the git diff for whitespace errors.
@@ -196,7 +197,7 @@ lsp-smoke: ## Initialize and shutdown the LSP server to prove it responds.
 .PHONY: lsp-features-smoke
 lsp-features-smoke: ## Exercise LSP correctness and latency against examples/features with the optimized server.
 	$(CARGO) build --release --package tua-cli $(TUA_NATIVE_FEATURES)
-	node editors/vscode/scripts/lsp-features-smoke.js $(RELEASE_TUA) examples/features
+	python3 scripts/qualify-examples-clean.py --tua "$(RELEASE_TUA)" --features-lsp
 
 .PHONY: editor-regression-smoke
 editor-regression-smoke: ## Gate typing freshness and closed/unopened module navigation through the real LSP server.
@@ -410,6 +411,11 @@ build-example: ## Build one example project. Override with EXAMPLE=examples/love
 
 .PHONY: build-examples
 build-examples: build-pause-input build-love-minimal build-love-full build-love-save build-love-tua build-audio-system build-features build-project-model build-starfall ## Compile all bundled examples.
+
+.PHONY: build-examples-clean
+build-examples-clean: ## Format-check, type-check and build bundled examples without overwriting local output.
+	$(CARGO) build --release --package tua-cli $(TUA_NATIVE_FEATURES)
+	python3 scripts/qualify-examples-clean.py --tua "$(RELEASE_TUA)"
 
 .PHONY: build-love-minimal
 build-love-minimal: ## Compile examples/love-minimal to Lua.
