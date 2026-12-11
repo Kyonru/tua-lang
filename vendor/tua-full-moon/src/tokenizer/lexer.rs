@@ -291,7 +291,7 @@ impl Lexer {
                 )
             }
 
-            initial @ (' ' | '\t' | '\r') => {
+            initial @ (' ' | '\t' | '\r' | '\x0b' | '\x0c') => {
                 let mut whitespace = String::new();
                 whitespace.push(initial);
 
@@ -304,7 +304,7 @@ impl Lexer {
                 };
 
                 while let Some(next) = self.source.current() {
-                    if next == ' ' || next == '\t' {
+                    if matches!(next, ' ' | '\t' | '\x0b' | '\x0c') {
                         end_position.bytes += next.len_utf8();
                         end_position.character += 1;
                         whitespace.push(self.source.next().expect("peeked, but no next"));
