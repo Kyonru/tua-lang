@@ -63,7 +63,7 @@ legacy deletion is authorized by a partial spike.
 | M3 | M1, M2 | in progress (independent slices) | Target legality, actual project emission, maps, output ownership, formatter |
 | M4 | M1, M2 | in progress (first actual LSP route) | All shared semantic queries, overlay/cancellation, editor and performance |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
-| M6 | M2–M5 | in progress (independent converter; no corpus cutover) | Full migration corpus, tutorials, docs, generators, rollback tooling |
+| M6 | M2–M5 | in progress (7 canonical project adoptions) | Full migration corpus, tutorials, docs, generators, rollback tooling |
 | M7 | M3–M6 | pending | Preview artifacts, all supported hosts, final default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
@@ -864,6 +864,61 @@ been routed to the upstream engine; there is no legacy fallback.
   final combined LSP adopted 24/24. Signal graph display/signature
   and integrated transport still being qualified; no retirement.
 
+## Combined M4/M5 implementation checkpoint (continued)
+
+- Signal graph and event intelligence `4f57f0e1`: exact checked bus/event
+  identity, disconnected event-module lazy checks, finite producer packs,
+  named and portable labels derived from actual types, exact signature
+  packs, retained original locations and incomplete-literal recovery.
+  Native archive cc4ec93915c615a243d016265a5990bcaabe98eeab7b92167babdb479f9adb1c,
+  graph/root-free/captured-signature report SHA
+  cd08d539c7a5356dc2a23c776629c57046dba3fe4a2bc02d3e6f174b083bb210.
+  Actual released adopted CLI, LSP, API, MCP transport: returnless script
+  producer, exact UTF-16 hover/definition/references/rename across imports,
+  isolated same-name buses, payload shape changes and reversions,
+  incomplete completion, explicit graph portable payload and lossless
+  event literal. Actual LSP response SHA
+  8bf467aaee52aee3f9b8ee79d167bf4ecd50a4ff98a231f89e12eb7ec18feb54,
+  API c848746a79623208dcdff84467f0db6a8d8853ddaaf37d43ef7e0c61a9742014,
+  MCP eb2cb87613af4c8dcc4c7b85802cd57d092307038264f2c744fb9e418812f449.
+  VS Code activation smoke and preview tests pass, installed UI still
+  separately required. Private diagnostic alias presentation fix pending.
+- Actual upstream completion metadata and stale-revision resolve
+  `d68b9807`: real callable/expected-type/deprecation/index/parenthesis
+  metadata and source-owned documentation; correct bracket/string insertion
+  and contextual generated callbacks. Native verifier PASS, live LSP
+  `m4/completion/protocol/report.json` PASS incl stale response rejection.
+  Initial Rust protocol test selected a declaration instead of call; corrected
+  unique CRLF call anchor. Full combined test rerun required.
+- Audio production native constructor and exact selector/context hooks
+  `65d21e31`: configured cue/bus/layer/scene/event unions, typed
+  subscription/voice/status/watch, precise computed event alternatives and
+  cross-provider overlay. Actual release 2-file fmt/check/build, seven outputs
+  with only required Audio dependencies, every emitted Lua parses PUC5.1.5;
+  actual stock headless LÖVE 11.5 procedural playback/voice priority/stealing,
+  stale handle, fades, scene transitions PASS, existing runtime suite on
+  emitted runtime PASS both PUC5.1 and LÖVE-linked LuaJIT. Evidence
+  m2/game-catalogs/audio/cli/{check-build,runtime-love,runtime-puc51,runtime-luajit}.log.
+  Source-owned Workbench graph capture and incremental explicit graph query
+  still in progress; no completion-only approximation.
+- API/MCP actual retained model facts, module graph, checked references
+  and read-only code actions `d65c3052`. Model facts use checked scope
+  bindings and return/exported type facts; LuaCATS projected interfaces
+  explicitly report interface coverage, not generated source bindings.
+  `verify_adopted.py` actual stdio overlay/capability/confinement PASS,
+  m4/api-model-facts-final-02 report SHA
+  aafd06a0475c3ef0b8015c46c33d313f68d66f12ef83f093ddd831d838292f07.
+  Raw Lua source dependency coverage, model completion contract and
+  remaining domain operations remain open.
+- Combined 06:25 actual release build with native feature completed in
+  2m27s. Test binaries from both crate workdirs: core 2333 pass, 1 ignored
+  (m5/audio-completion-signal-final-core.log SHA
+  750efb1c6510f457c943861323e41d22f0d9c51712fd75561c74259f82ae5b3d);
+  LSP 557 pass, 1 test-cursor fixture failure explained and corrected
+  above, live actual protocol passes. No claim that broad final gate passed.
+  Next: graph query, native type-only autoimport, sprite domain and
+  source-owned runtime ordering, remaining domain/asset tooling.
+
 ## M6 independent conversion checkpoint
 
 - [Standalone conversion planner](../../scripts/luau-migration/conversion.md):
@@ -942,6 +997,44 @@ been routed to the upstream engine; there is no legacy fallback.
   actual statement end/hasSemicolon and covered by regression (combined
   final test next). These staged copies are source-reviewed, canonical
   tracked example adoption still to follow.
+
+- Canonical first four now committed: minimal and project-model `823b6aef`,
+  Love Full `0559448e`, Love Tua `f37fbcb2`. A fresh source-only verification
+  of exact files with `verify_adopted_examples.py` ran actual fmt/fmt-check
+  (changed plain Lua files separately), check/build, Lua 5.1 parse and
+  original stock graphical LÖVE smokes, PUC5.1/LuaJIT mixed-module runtime.
+  m6/first-canonical-01/report.json SHA
+  04ec48b8a7b7bfb9f0130290dda927630456ca7992d7e53a741db9fd051fa9df.
+  This supersedes the earlier staged-only notes.
+- Pause Input canonical `1ecd4705`, Love Save `06d480d4` (raw Lua
+  mechanical format), `000dccc9` (nil-only defaults preserve false),
+  Unit Testing `07583581` (standard metatable type, normal require
+  reuses module type namespace). All 3 actual fmt/fmt-check/check/build
+  in isolated exact source copies. Pause Input stock LÖVE scenario
+  60 frames and flow scenario 130 frames (30fps/seed71) PASS, logs
+  m6/second-stage/{pause,flow}-replay.log SHA
+  3db831708f66908bc8caa0ecd705649647d6b52af70bee25e32f4325e099c436,
+  e152cdbc7f7150a261f62b9876f1fbde28febdef8ac981d85ea574abe36e0a5f.
+  Love Save explicit raw harness formatting and two independent stock
+  LÖVE processes PASS persistence, restart, autosave, UI isolation,
+  quit, migration, future version, corruption/recovery/reset/retry,
+  m6/second-stage/save-persistence-02.log SHA
+  0c99680ef18c4ac0830e96e8eaef88a1482f8b9492a846183174a5f5a78c8d6a;
+  130-frame replay PASS. Installed Busted actual `tua test` 3 successes,
+  zero failures/errors, m6/second-stage/unit-testing-test.log SHA
+  bdb06c19381dd14aa6b775955a23eb5e03243364e5c5dc9689124ed7d9a49b26.
+- Third staged source-only corpus: exact pinned mechanical source edits
+  applied only after input SHA and before-bytes verification, all
+  remaining non-dialogue examples except Features/Audio/Authored Level.
+  Actual check logs m6/third-stage/*.check.log identify real blockers:
+  missing spriteSheet (numerous arena/playable character tutorials),
+  legacy manual imports/defaults/nested types, Scene3D catalog overloads
+  and structural optional records, and missing generated model modules
+  when adopted check skips pipelines. Explicit CLI check must retain
+  configured pipeline execution per base plan (the analyzer and LSP,
+  API/MCP stay non-executing). Implement language-aware generator and
+  cache identity, format built-in generated source before publication;
+  proceed with independent standard scenes. Not a corpus cutover.
 
 ## Acceptance traceability
 
