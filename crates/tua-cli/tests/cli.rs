@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use tua_core::{CONFIG_FILE, DEFAULT_CONFIG_TEXT, DEFAULT_MAIN_TEXT};
 
 fn tua() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_tua"))
+    support::tua()
 }
 
 struct TempDir {
@@ -487,7 +487,8 @@ end
 fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
     let temp = TempDir::new("scene3d-box");
     fs::create_dir_all(temp.path().join("src")).unwrap();
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    let config = format!("language = \"luau\"\n{DEFAULT_CONFIG_TEXT}");
+    fs::write(temp.path().join(CONFIG_FILE), &config).unwrap();
     let main = temp.path().join("src/main.tua");
     let build = || {
         tua()
@@ -7642,7 +7643,7 @@ fn structured_version_identifies_the_actual_executable_without_a_project() {
         .is_some_and(|target| !target.is_empty()));
     let hash = format!(
         "{:x}",
-        Sha256::digest(fs::read(env!("CARGO_BIN_EXE_tua")).unwrap())
+        Sha256::digest(fs::read(support::tua_binary()).unwrap())
     );
     assert_eq!(info["executableSha256"], hash);
     let ordinary = tua().arg("--version").output().unwrap();

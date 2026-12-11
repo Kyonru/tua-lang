@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
+
+mod support;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -39,7 +41,7 @@ impl Project {
         fs::write(path, source).unwrap();
     }
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_tua"))
+        support::tua()
             .args(args)
             .current_dir(&self.0)
             .output()

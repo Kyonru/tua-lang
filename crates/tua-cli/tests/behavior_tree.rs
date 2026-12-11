@@ -74,7 +74,7 @@ local bad: any = "oops"
 assert(not pcall(function() BehaviorTree.new(BehaviorTree.action(function() return bad end)):instance(first):update(0) end))
 print("behavior-ok")
 "#).unwrap();
-    let build = Command::new(env!("CARGO_BIN_EXE_tua"))
+    let build = support::tua()
         .arg("build")
         .current_dir(&root)
         .output()
@@ -134,7 +134,7 @@ assert(collectgarbage("count") - before < 128,
         eprintln!("skipping emitted behavior-tree runtime checks: Lua is unavailable");
     }
     fs::write(root.join("src/main.tua"), "print(\"plain\")\n").unwrap();
-    let unused = Command::new(env!("CARGO_BIN_EXE_tua"))
+    let unused = support::tua()
         .arg("build")
         .current_dir(&root)
         .output()

@@ -10,8 +10,25 @@ use std::process::Output;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+/// Replay the same integration assertions against an explicitly selected
+/// staged/release CLI. Without an override Cargo's test binary is used.
+pub fn tua_binary() -> PathBuf {
+    match env::var_os("TUA_TEST_CLI") {
+        Some(value) => {
+            let path = PathBuf::from(value);
+            assert!(
+                path.is_absolute() && path.is_file(),
+                "TUA_TEST_CLI must be an absolute path to an existing CLI: {}",
+                path.display()
+            );
+            path
+        }
+        None => PathBuf::from(env!("CARGO_BIN_EXE_tua")),
+    }
+}
+
 pub fn tua() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_tua"))
+    Command::new(tua_binary())
 }
 
 pub struct TempDir {
@@ -50,6 +67,45 @@ pub fn example_root(name: &str) -> PathBuf {
 }
 
 pub fn copy_dir_all(source: &Path, destination: &Path) -> std::io::Result<()> {
+    // Example/benchmark fixtures are authored repository inputs, not a
+    // developer's ignored output tree. Copy current authored bytes at tracked
+    // paths (including authored files under a configured output directory).
+    // Exported source archives have no Git metadata and are already clean.
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()?;
+    let source = source.canonicalize()?;
+    if repo.join(".git").exists() && source.starts_with(&repo) {
+        let listed = Command::new("git")
+            .args(["ls-files", "-z", "--", "."])
+            .current_dir(&source)
+            .output()?;
+        if !listed.status.success() {
+            return Err(std::io::Error::other(
+                "could not list tracked fixture files",
+            ));
+        }
+        fs::create_dir_all(destination)?;
+        for entry in listed
+            .stdout
+            .split(|byte| *byte == 0)
+            .filter(|entry| !entry.is_empty())
+        {
+            let relative = std::str::from_utf8(entry).map_err(std::io::Error::other)?;
+            let from = source.join(relative);
+            if !fs::symlink_metadata(&from)?.file_type().is_file() {
+                return Err(std::io::Error::other("fixture must be a regular file"));
+            }
+            let to = destination.join(relative);
+            fs::create_dir_all(to.parent().expect("fixture parent"))?;
+            fs::copy(from, to)?;
+        }
+        return Ok(());
+    }
+    copy_regular_tree(&source, destination)
+}
+
+fn copy_regular_tree(source: &Path, destination: &Path) -> std::io::Result<()> {
     fs::create_dir_all(destination)?;
 
     for entry in fs::read_dir(source)? {
@@ -59,7 +115,7 @@ pub fn copy_dir_all(source: &Path, destination: &Path) -> std::io::Result<()> {
         let destination_path = destination.join(entry.file_name());
 
         if file_type.is_dir() {
-            copy_dir_all(&source_path, &destination_path)?;
+            copy_regular_tree(&source_path, &destination_path)?;
         } else if file_type.is_file() {
             fs::copy(&source_path, &destination_path)?;
         }

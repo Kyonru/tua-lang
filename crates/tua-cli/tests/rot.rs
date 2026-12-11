@@ -28,7 +28,7 @@ impl Project {
     }
 
     fn run(&self, command: &str) -> std::process::Output {
-        Command::new(env!("CARGO_BIN_EXE_tua"))
+        support::tua()
             .arg(command)
             .current_dir(self.path())
             .output()

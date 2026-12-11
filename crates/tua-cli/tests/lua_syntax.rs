@@ -184,7 +184,7 @@ fn emitted_lua_files(project: &Path, out: &str) -> Vec<PathBuf> {
     let out_dir = project.join(out);
     let mut sources = Vec::new();
 
-    discover_tua_files(&source_dir, &mut sources);
+    discover_typed_files(&source_dir, &mut sources);
 
     let mut emitted = sources
         .into_iter()
@@ -206,10 +206,26 @@ fn emitted_lua_files(project: &Path, out: &str) -> Vec<PathBuf> {
         );
     }
 
+    // Also validate every authored Lua copy and generated runtime/DSL module.
+    emitted.clear();
+    discover_output_lua(&out_dir, &mut emitted);
+    emitted.sort();
     emitted
 }
 
-fn discover_tua_files(dir: &Path, files: &mut Vec<PathBuf>) {
+fn discover_output_lua(dir: &Path, files: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).expect("read output directory") {
+        let entry = entry.expect("read output entry");
+        let path = entry.path();
+        if entry.file_type().expect("read output kind").is_dir() {
+            discover_output_lua(&path, files);
+        } else if path.extension().is_some_and(|extension| extension == "lua") {
+            files.push(path);
+        }
+    }
+}
+
+fn discover_typed_files(dir: &Path, files: &mut Vec<PathBuf>) {
     let entries = fs::read_dir(dir)
         .unwrap_or_else(|source| panic!("failed to read {}: {source}", dir.display()));
 
@@ -222,12 +238,16 @@ fn discover_tua_files(dir: &Path, files: &mut Vec<PathBuf>) {
         });
 
         if file_type.is_dir() {
-            discover_tua_files(&path, files);
+            discover_typed_files(&path, files);
         } else if file_type.is_file()
             && path
                 .extension()
                 .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| extension == "tua")
+                .is_some_and(|extension| matches!(extension, "tua" | "luau"))
+            && !path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.ends_with(".d.tua") || name.ends_with(".d.luau"))
         {
             files.push(path);
         }
