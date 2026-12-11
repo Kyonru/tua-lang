@@ -1,0 +1,57 @@
+--!strict
+local State = require("facade")
+local shared = State.game
+
+local stopScore = shared:watch("score", function(value, previous, state)
+  print(value + 1, previous + 2, state.playerName:upper())
+end)
+shared:watch("paused", function(paused, before, state)
+  print(not paused, not before, state.score + 1)
+end)
+shared:update(function(state)
+  state.score += 1
+end)
+stopScore()
+
+local trafficLight = stateMachine({
+  initial = "green",
+  events = {
+    { name = "warn", from = "green", to = "yellow" },
+    { name = "panic", from = "yellow", to = "red" },
+    { name = "clear", from = { "yellow", "red" }, to = "green" },
+  },
+  callbacks = {
+    onenterred = function(self, event, from, to)
+      print(self.current, event, from, to)
+      self:clear()
+      return true
+    end,
+  },
+})
+trafficLight:warn("pedestrian waiting")
+local canPanic, destination = trafficLight:can("panic")
+local current = trafficLight.current
+
+-- Ordinary local bindings with the same spelling must not be specialized.
+local function localMachine()
+  local stateMachine = function(options)
+    return options.initial
+  end
+  local shadow = stateMachine({ initial = 42 })
+  return shadow + 1
+end
+
+local function localStore()
+  local store = function(value)
+    return value
+  end
+  local shadow = store({ score = "local" })
+  return shadow.score:upper()
+end
+
+return {
+  shared = shared,
+  current = current,
+  canPanic = canPanic,
+  destination = destination,
+}
