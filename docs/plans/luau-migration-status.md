@@ -400,14 +400,14 @@ explicitly authorized non-publishing native test facilities.
 
 | ID | Target | Baseline | Final candidate / open qualification |
 | --- | --- | --- | --- |
-| HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | CLI release build passed, other gates pending | Exact local preview link/archive/installed VSIX and stock LÖVE functional checks pass (release13); quiet/visible gate open |
+| HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | Local release17 preview verified | Exact local link/archive/installed VSIX, stock LÖVE, quiet protocol and real games, and isolated visible editor gates passed. |
 | HOST.02 | `x86_64-apple-darwin`, darwin-x64 | pending (Intel host unavailable here) | native runner, artifacts and native tests |
 | HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | pending (Linux host unavailable here) | native runner, artifacts and native tests |
 | HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | pending (Windows host unavailable here) | native runner, artifacts and native tests |
 | GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | final candidate archive and actual stock launch pending |
 | GAME.02 | Windows desktop fused | pending | matching native LÖVE and actual package launch |
 | GAME.03 | macOS desktop fused | pending | matching native LÖVE and actual package launch |
-| GAME.04 | web standalone player | pending | Actual release13 deterministic assembly with pinned 2dengine 11.5 player passed; browser playback open |
+| GAME.04 | web standalone player | assembly passed, browser playback pending | Deterministic release17 assembly passed with the pinned 2dengine 11.5 player. |
 | GAME.05 | custom configured pipeline | pending | explicit invocation, failure/previous artifact preservation |
 
 ## M1 candidate evidence (not approved production dependencies)
@@ -2891,14 +2891,11 @@ Cached dependency audit returned success with warnings; not a new fetch.
   access was requested, and the local test server was stopped. Actual web
   playback is still a gate; no user approval for Chrome is needed.
 
-**Cutover remains gated.** No quiet-host numerical or visible release
-qualification, Linux/Windows/Intel macOS native artifact qualification, or
-M8 retirement is implied by these results. Exact
-release11 visible timeout and inlay miss remain outstanding; re-test the
-final implementation on a truly quiet host, not a looser harness. Host
-observation after release12b still showed the system background service
-busy; no unrelated processes were suspended or signaled and no remote
-jobs were run.
+**Release13 cutover status.** Quiet-host numerical and visible qualification
+remained open at this checkpoint. The release11 visible timeout and inlay
+miss required retesting with the frozen workload. Local release17 evidence
+below records that retest. Linux, Windows, and Intel macOS native artifact
+qualification and browser playback remain open.
 
 ### Starfall pool ownership parity (2026-12-11)
 
@@ -2973,3 +2970,113 @@ jobs were run.
   opt-in routes (`m7/lsp-inline-final17-suite.log`), and the core
   adopted suite verifies native candidate validation, cancellation
   and stale training evidence. Documentation and formatter checks pass.
+
+### ARM64 preview requalification (2026-12-11)
+
+- Release17 is the clean optimized build of
+  `7084f4d4dee031b21ceb26a8c3019e8c697c5130` with the pinned static native
+  libraries. The staged binary, archive, VSIX, checksums, native notices,
+  and link inventory are under `m7/preview-arm64-17/`.
+  Binary SHA `fd49ceedf14883838ec8a726610249d64d8fbaba6b9250df0e83ef7b63ba144d`.
+  Extracted archive and VSIX smoke passed the legacy and mixed-suffix
+  adopted fixtures with matching native notices and binaries.
+- Actual installed VS Code passed mixed suffixes, contextual ECS, authored
+  definition and graph navigation, formatting and fresh overlay/lifecycle
+  results (`m7/adopted-installed-graphs-release17.log`, SHA
+  `9a3646fc3dbd69b690340879eb82deebdad411c2b6b14e2dd9357e9e2c4406bb`).
+  Outbound networking was disabled and the profile was disposable.
+- Actual stock LÖVE passed runtime origins for Store and ECS, the
+  profiler and the standalone archive launch (56 frames, 16 samples,
+  `m7/adopted-runtime-host-release17-no-restore.log`, SHA
+  `7965115548f19d25bece521c08ccfaff9bc94a3924a183f0995e0fbc6baa3137`).
+  The first migration-owned instance stopped at AppKit's window restoration
+  prompt. A per-launch argument disabled window restoration for the retry
+  using the same stock executable.
+- All 52 canonical projects and 971 emitted Lua files passed again on the
+  staged build (`m7/canonical-final-17/report.json`, SHA
+  `e6f59bfb0bda2b51e07d06372d75e33e560a3428a8d0fcbffc1753a422a8c344`).
+  The exact stdio server verified both opt-in inline sources, alias
+  retargeting and stale evidence rejection with zero legacy semantic
+  cache activity (`m7/inline-release17-stdio.json`, SHA
+  `a10b3e9a5a8c7f4c384ffb8257d5f4721ca6acdc27d1b08441d78f3383582ae3`).
+  All 579 owning LSP tests passed. The native lexer boundary also
+  passed 1,000 inert inputs with 988 recovered responses and verified
+  the source size, span count and raw zero limits.
+- The staged CLI also passed the real stdio API/MCP/LSP module-graph,
+  snapshot, overlay, type explanation and read-only confinement controls.
+  `m7/transports-release17/report.json` SHA
+  `bcc35d4061a46dec33eec9324cfc8e8e0edb6cf8f11e1f13f70aff317c3e93c8`.
+- The diagnostic CI run used a debug CLI and missed the importer timeout
+  test's process wall-clock ceiling. The identical assertion, including
+  staging removal and the original timing limit, passed on release17.
+  The full combined `make -k verify ci-check` gate passed with exit 0
+  against the staged CLI. It ran 3,319 passing Rust tests across 35
+  targets with three ignored, all 329 extension tests, Clippy with
+  warnings denied, all Arena chapters, Features LSP smoke, and the
+  offline model and release checks. The cached advisory audit reported
+  four allowed yanked-package warnings.
+  `m7/make-verify-ci-staged17.log` SHA
+  `3ba9c1faab52f7d9945ab88ef1e7b6244ee8ef6026db3ffe3d013737b41129e7`.
+- The retained production LSP resource check passed 600.132 seconds,
+  120 edits, and 12 unsaved-module churn cycles. It returned to three
+  retained modules, with no stale results or failures. Peak RSS was
+  87.50 MiB, and the first-to-last sampled-band median grew 7.08 MiB.
+  This resource-only result is separate from quiet latency qualification
+  (`m7/retained-editor-release17/report.json`, SHA
+  `c0e93a241e6c90e7906f54f517a9e9df5849515c11f38f752dbfcded910062e3`).
+- Release17 also reproduced the pinned 2dengine LÖVE 11.5 web assembly.
+  The placed web payload and sibling `.love` have identical bytes.
+  Repeated packaging produced identical output, and the game archive
+  contains emitted Lua and runtime assets. Actual browser playback
+  remains an open gate (`m7/web-assembly-release17/report.json`, SHA
+  `174c8ea4353a976be1627463fbd059cd8ce69360612cc480c9f92dba464f5285`).
+
+### Matched local release17 timing (2026-12-11)
+
+- The original full discovery workload passed both representative sizes,
+  all three real games and the installed VS Code 20+20 visible samples on
+  both legacy and adopted stages. The timing values and original evidence
+  are preserved in `m7/discovery-release17/`. The adopted widget showed
+  all expected results throughout the same unmodified workload that timed
+  out on release11.
+- Two preflight-quiet attempts in the watched workspace encountered later
+  Spotlight, system media-analysis and existing VS Code activity. Treat
+  those timings as discovery even though the comparisons reported within
+  budget. Raw conditions, results and failed attestations are retained in
+  `m7/quiet-release17/` and `m7/quiet-release17-cpptools-paused/`.
+  The specifically authorized C++ tools PID 6226 was verified against its
+  exact start time, parent and binary, paused from 20:43:47 to 20:45:28 UTC,
+  and resumed successfully. Other running applications and system
+  services were left alone.
+- Generated workload files under a disposable directory outside the
+  watched workspace avoided the indexing load. The frozen representative
+  counts (five cold, twenty warm and twenty contention) passed both sizes
+  with zero stale results and zero validation failures. Warm inlay p95
+  was 0.212 ms at 100 modules and 9.765 ms at 1000. All three frozen
+  real-game samples passed the quiet comparison. Reports under
+  `m7/quiet-release17-outside-workspace/` include
+  `representative-comparison.json` SHA
+  `2d4228c7fe4a1b5f182fdefd67de36d6a11eed70551f394371e2ef9de3873016`
+  and `real-games/report.json` SHA
+  `8a2e7d635efd5cd4da0be0dd5cb9a641941cff89463fa2dea67ffeed46dc4eca`.
+- The first visible comparison in that run recorded a hover p95 miss
+  (16.529 versus 14.789 ms). The process log captured an active baseline
+  compiler after the baseline editor exited, overlapping candidate startup.
+  Both original reports are retained. The independent repeat kept the
+  same VS Code version, sources, trigger commands, waits, assertions, and
+  sample counts. It confirmed the baseline compiler had exited before
+  starting the adopted editor. Both ran 20 completion and 20 hover
+  samples with zero failures. Completion p95 was 121.705 → 125.189 ms
+  (+2.86%), and hover p95 was 14.745 → 15.164 ms (+2.84%). Both a priori
+  +5% gates passed. Raw reports, screenshots, process samples and exit
+  boundary are under `m7/quiet-release17-visible-drained/`. Baseline
+  report SHA `dfbf2a95d200e4f754db3e5100d3f70373cdd6c209c07b04603139912ffa42a7`,
+  candidate report SHA
+  `1d73519058c41ce61890917d70476d67da3672f854ee767423dafdeaca87c69d`.
+
+**M7/M8 cutover remains gated.** Local ARM64 functional and matched timing
+qualification passed. The next gates require native Linux x64, Windows x64
+and Intel macOS artifacts and installed hosts, plus actual standalone web
+playback. The manual qualification workflow was prepared earlier and
+remains undispatched. Default switch and legacy retirement follow those
+gates and the final M8 replay.
