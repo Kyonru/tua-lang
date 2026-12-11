@@ -16,6 +16,7 @@ const requestTimeoutMs = Number.parseInt(
   10,
 );
 const breakpointLine = 4;
+const legacyFixture = process.env.TUA_TEST_LEGACY === "1";
 
 async function main() {
   const startedAt = Date.now();
@@ -30,6 +31,16 @@ async function main() {
   try {
     const fixture = createFixture(tempRoot);
     buildFixture(tuaCommand, tempRoot);
+    // Match the extension's post-build debugger bootstrap. The installed
+    // adapter supplies lldebugger only at launch; it is not a project module.
+    const conf = path.join(fixture.buildDirectory, "conf.lua");
+    fs.writeFileSync(conf, [
+      'if os.getenv("LOCAL_LUA_DEBUGGER_VSCODE") == "1" then',
+      '  require("lldebugger").start()',
+      '  function love.errorhandler(message) error(message, 2) end',
+      'end',
+      fs.readFileSync(conf, "utf8"),
+    ].join("\n"));
     assertDebuggerMap(fixture);
 
     const adapterOutput = [];
@@ -98,6 +109,20 @@ async function main() {
     const threadId = threads.body?.threads?.[0]?.id;
     assert.ok(threadId, "the stopped LOVE runtime should expose a debug thread");
 
+    // A real watch request and step prove the emitted source map continues
+    // to identify authored expressions after portable Luau lowering.
+    const initial = await client.evaluateRequest({ frameId: mappedFrame.id, expression: "marker", context: "watch" });
+    assert.equal(initial.body.result, "41");
+    const stepped = client.waitForEvent("stopped", requestTimeoutMs);
+    await client.nextRequest({ threadId });
+    await stepped;
+    const nextStack = await client.stackTraceRequest({ threadId });
+    const nextFrame = nextStack.body.stackFrames[0];
+    assert(samePath(nextFrame.source?.path, fixture.sourcePath));
+    assert.equal(nextFrame.line, breakpointLine + 1);
+    const value = await client.evaluateRequest({ frameId: nextFrame.id, expression: "marker", context: "watch" });
+    assert.equal(value.body.result, "42");
+
     const terminated = client.waitForEvent("terminated", requestTimeoutMs);
     await client.continueRequest({ threadId });
     await terminated;
@@ -125,15 +150,17 @@ async function main() {
 function createFixture(root) {
   const sourceDirectory = path.join(root, "src");
   const buildDirectory = path.join(root, "build");
-  const sourcePath = path.join(sourceDirectory, "main.tua");
+  const sourceName = legacyFixture ? "main.tua" : "main.luau";
+  const sourcePath = path.join(sourceDirectory, sourceName);
 
   fs.mkdirSync(sourceDirectory, { recursive: true });
   fs.writeFileSync(
     path.join(root, "tua.toml"),
     [
+      ...(legacyFixture ? [] : ['language = "luau"']),
       'source = "src"',
       'out = "build"',
-      'main = "main.tua"',
+      `main = "${sourceName}"`,
       'target = "love11-luajit"',
       'extension = "tua"',
       "emit_maps = true",
@@ -146,7 +173,7 @@ function createFixture(root) {
       "local marker: number = 41",
       "",
       "function love.load()",
-      "  marker = marker + 1",
+      legacyFixture ? "  marker = marker + 1" : "  marker += 1",
       '  print("Tua Debug Console output probe")',
       "  if marker == 42 then",
       "    love.event.quit(0)",
@@ -158,7 +185,6 @@ function createFixture(root) {
   fs.writeFileSync(
     path.join(sourceDirectory, "conf.lua"),
     [
-      'if os.getenv("LOCAL_LUA_DEBUGGER_VSCODE") == "1" then require("lldebugger").start(); function love.errorhandler(message) error(message, 2) end end',
       "function love.conf(settings)",
       "  settings.window.width = 64",
       "  settings.window.height = 64",
@@ -197,7 +223,7 @@ function assertDebuggerMap(fixture) {
 
   const sourceMap = JSON.parse(fs.readFileSync(mapPath, "utf8"));
   assert.strictEqual(sourceMap.version, 3);
-  assert.ok(sourceMap.sources?.includes("src/main.tua"));
+  assert.ok(sourceMap.sources?.includes("src/" + path.basename(fixture.sourcePath)));
   assert.ok(sourceMap.mappings, "debugger source map should contain mappings");
 }
 

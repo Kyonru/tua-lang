@@ -1,0 +1,172 @@
+"use strict";
+
+// Actual native-emitted game, original authored source maps, opt-in
+// development launchers, and ordinary .love archive in a stock host.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawn, spawnSync } = require("node:child_process");
+const { ActivityStore } = require("../src/workspace/activity-store");
+const { InspectorSessions } = require("../src/inspector/sessions");
+const { RuntimeOrigins } = require("../src/inspector/origins");
+const { createProfileLauncher } = require("../src/profiler/launcher");
+// These path/report helpers are also used outside the extension host.
+const Module = require("node:module");
+const originalLoad = Module._load;
+Module._load = function (name, ...args) {
+  return name === "vscode" ? {} : originalLoad.call(this, name, ...args);
+};
+const { parseReport, buildProfileModel } = require("../src/profiler/model");
+const { loadSourceMapForGeneratedPath, loadSourceMapsFromDirectory } = require("../src/editor/source-maps");
+Module._load = originalLoad;
+
+const source = `local Position = ECS.component("Position", { x = "number", y = "number" })
+local world = ECS.world()
+world:add(world:create(), Position, { x = 2, y = 3 })
+local movement = ECS.system(world, { Position }, function(_, position, dt)
+  position.x += dt
+end)
+local game = store({ score = 0 })
+local elapsed = 0
+function love.update(dt)
+  movement:update(dt)
+  game:update(function(state)
+    state.score += 1
+  end)
+  local sum = 0
+  for i = 1, 400000 do
+    sum += i
+  end
+  assert(sum > 0)
+  elapsed += dt
+  if elapsed >= 1.6 then
+    assert(game:get().score > 1)
+    print("ADOPTED_RUNTIME_PASS")
+    love.event.quit()
+  end
+end
+jit.off(love.update, true)
+function love.draw()
+  love.graphics.print(tostring(game:get().score), 4, 4)
+end
+`;
+const conf = `function love.conf(t)
+  t.window.width = 160
+  t.window.height = 120
+  t.modules.audio = false
+end
+`;
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const lua = process.env.TUA_BIN || path.resolve(__dirname, "../../../target/release/tua");
+const love = process.env.TUA_LOVE || "/Applications/love.app/Contents/MacOS/love";
+
+function command(command, args, cwd) {
+  const result = spawnSync(command, args, { cwd, encoding: "utf8", timeout: 45000 });
+  assert.equal(result.status, 0, result.stderr || result.stdout || result.error?.message);
+  return result.stdout;
+}
+
+function launch(directory, root) {
+  let logs = "";
+  const child = spawn(love, [directory], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout.on("data", data => { logs += data; });
+  child.stderr.on("data", data => { logs += data; });
+  const finished = new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("exit", code => resolve({ code, logs }));
+  });
+  return { child, finished, logs: () => logs };
+}
+
+async function until(predicate, running, label) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    if (predicate()) return;
+    if (running.child.exitCode !== null) throw new Error(label + ": " + running.logs());
+    await sleep(40);
+  }
+  throw new Error(label + " timed out: " + running.logs());
+}
+
+async function main() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-adopted-runtime-"));
+  const activity = new ActivityStore();
+  const origins = new RuntimeOrigins(loadSourceMapForGeneratedPath);
+  const inspector = new InspectorSessions({
+    activity, enabled: () => true,
+    assetsDirectory: path.resolve(__dirname, "../assets/inspector"),
+    describeObject: (entry, item) => origins.describe(entry, item),
+    options: () => ({ updateInterval: 100 }),
+    reportError: message => { throw Error(message); },
+  });
+  let running, profile;
+  try {
+    const src = path.join(root, "src");
+    fs.mkdirSync(src);
+    const authored = path.join(src, "main.luau");
+    fs.writeFileSync(authored, source);
+    fs.writeFileSync(path.join(src, "conf.tua"), conf);
+    fs.writeFileSync(path.join(root, "tua.toml"),
+      'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.luau"\ntarget = "love11-luajit"\nemit_maps = true\n');
+    command(lua, ["fmt"], root);
+    command(lua, ["fmt", "--check"], root);
+    command(lua, ["check"], root);
+    command(lua, ["build"], root);
+    const build = path.join(root, "build");
+    const generated = path.join(build, "main.lua");
+    const original = fs.readFileSync(generated);
+    assert(!original.includes("position.x +="));
+
+    const session = activity.begin({ title: "Native", kind: "run", cwd: root });
+    const directory = await inspector.launch(session, build);
+    assert(directory);
+    running = launch(directory, root);
+    const entry = inspector.entries.get(session.id);
+    const object = (kind, name) => entry.snapshot?.objects.find(value => value.kind === kind && value.origin?.name === name);
+    await until(() => object("stores", "game")?.data?.state?.score > 0 && object("ecs", "world"), running, "mapped live objects");
+    for (const item of [object("stores", "game"), object("ecs", "world")]) {
+      assert.equal(fs.realpathSync(item.origin.path), fs.realpathSync(authored));
+      assert.equal(item.origin.generated, false);
+    }
+    let completed = await running.finished;
+    assert.equal(completed.code, 0, completed.logs);
+    assert.match(completed.logs, /ADOPTED_RUNTIME_PASS/);
+    activity.finish(session, completed.code);
+    assert(!fs.existsSync(directory));
+
+    profile = createProfileLauncher(build, path.resolve(__dirname, "../assets/profiler/shim.lua"), 0.5, ["ecs"]);
+    running = launch(profile.directory, root);
+    await until(() => fs.existsSync(profile.reportPath), running, "profile report");
+    const report = parseReport(fs.readFileSync(profile.reportPath, "utf8"));
+    const model = buildProfileModel(report, loadSourceMapsFromDirectory(build), build);
+    assert(report.sampleCount > 0);
+    assert(model.cpuProfile.nodes.some(node => node.callFrame.url.endsWith("/src/main.luau")));
+    assert(model.traces.some(trace => trace.kind === "ecs" && trace.source?.sourcePath.endsWith("/src/main.luau")));
+    completed = await running.finished;
+    assert.equal(completed.code, 0, completed.logs);
+    assert.deepEqual(fs.readFileSync(generated), original);
+    profile.dispose();
+    profile = undefined;
+
+    command(lua, ["package", "--target", "love", "--name", "adopted-host"], root);
+    const archives = fs.readdirSync(path.join(root, "dist")).filter(name => name.endsWith(".love"));
+    assert.equal(archives.length, 1);
+    const archive = path.join(root, "dist", archives[0]);
+    const members = command("unzip", ["-Z1", archive], root);
+    assert(members.includes("main.lua") && members.includes("tuaecs.lua") && members.includes("tuastore.lua"));
+    assert(!/\.(tua|luau|map)(?:$|\n)|inspector|profiler|tuahotreload/u.test(members));
+    const archiveOutput = command(love, [archive], root);
+    assert.match(archiveOutput, /ADOPTED_RUNTIME_PASS/);
+    console.log(JSON.stringify({ status: "pass", frames: report.frameCount, samples: report.sampleCount,
+      mappedRuntimeOrigins: ["game", "world"], archive: archives[0], sourceSuffix: ".luau" }));
+  } finally {
+    if (running?.child.exitCode === null) running.child.kill();
+    if (running) await running.finished.catch(() => {});
+    profile?.dispose();
+    inspector.dispose();
+    activity.dispose();
+    if (process.env.TUA_TEST_KEEP_TEMP === "1") console.log("Retained fixture:", root);
+    else fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });
