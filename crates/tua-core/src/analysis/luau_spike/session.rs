@@ -427,6 +427,8 @@ pub struct LuauRequireScan {
     pub recovered_requires: Vec<LuauRequireSite>,
     #[serde(default, rename = "rawStringLiterals")]
     pub raw_string_literals: Vec<LuauShaderRawLiteral>,
+    #[serde(rename = "requireWrite", default)]
+    pub require_write: bool,
     #[serde(default)]
     pub diagnostics: Vec<LuauDiagnostic>,
     #[serde(default)]

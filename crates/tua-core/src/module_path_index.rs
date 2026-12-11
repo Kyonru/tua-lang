@@ -5,6 +5,9 @@ use std::path::{Component, Path, PathBuf};
 use crate::project_model::{classify_source_path, ProjectLanguage, ProjectSourceKind};
 use crate::vfs::{module_name_for_path, normalize_path, ModulePathSeparator};
 
+#[cfg(feature = "luau-migration-spike")]
+mod relocation;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProjectModuleWorkspace {
     root: PathBuf,
@@ -199,6 +202,45 @@ impl ModulePathIndex {
         )
     }
 
+    /// Workspace ownership matches the project model: prefer containing
+    /// project roots, otherwise admit only the deepest uniquely owned
+    /// explicitly configured external source/declaration root.
+    fn workspace_for_luau_importer(&self, path: &Path) -> Option<&ModulePathWorkspace> {
+        if let Some(workspace) = self
+            .workspaces
+            .iter()
+            .filter(|workspace| path.starts_with(&workspace.root))
+            .max_by_key(|workspace| workspace.root.components().count())
+        {
+            return Some(workspace);
+        }
+        let mut selected = None;
+        let mut ambiguous = false;
+        for workspace in &self.workspaces {
+            let Some(depth) = workspace
+                .require_roots
+                .iter()
+                .chain(&workspace.declaration_roots)
+                .filter(|root| path.starts_with(root))
+                .map(|root| root.components().count())
+                .max()
+            else {
+                continue;
+            };
+            match selected {
+                Some((_, prior)) if prior > depth => {}
+                Some((_, prior)) if prior == depth => ambiguous = true,
+                _ => {
+                    selected = Some((workspace, depth));
+                    ambiguous = false;
+                }
+            }
+        }
+        (!ambiguous)
+            .then(|| selected.map(|(workspace, _)| workspace))
+            .flatten()
+    }
+
     /// Explicit source-derived declaration library namespace overlays are
     /// analysis-only and cannot replace an authored typed implementation.
     pub(crate) fn resolve_luau_requirement_with_declarations(
@@ -213,10 +255,7 @@ impl ModulePathIndex {
         use LuauModuleResolutionError as Error;
         let importer = normalize_path(importer);
         let workspace = self
-            .workspaces
-            .iter()
-            .filter(|workspace| importer.starts_with(&workspace.root))
-            .max_by_key(|workspace| workspace.root.components().count())
+            .workspace_for_luau_importer(&importer)
             .ok_or(Error::OutsideWorkspace)?;
         // Reject ambiguous platform separators and drive/absolute paths
         // before normalization, even when running on a Unix development host.

@@ -55,6 +55,10 @@ struct DocumentRequest<'a> {
 #[path = "handlers_i18n.rs"]
 mod i18n;
 
+#[cfg(feature = "luau-migration-spike")]
+#[path = "handlers_file_rename.rs"]
+mod file_rename;
+
 pub(super) struct RequestTrace {
     method: String,
     completion_context: Option<String>,
@@ -320,6 +324,7 @@ impl LspServer {
                 "workspace/symbol"
                     | "tua/signalGraph"
                     | "tua/audioGraph"
+                    | "workspace/willRenameFiles"
                     | "tua/localizationCatalog"
             ) && self.analysis.has_luau_projects());
         let tokens = super::scheduler::RequestCancellation::new(adopted);
@@ -451,6 +456,16 @@ impl LspServer {
         if request == RequestKind::SignalGraph && self.analysis.has_luau_projects() {
             #[cfg(feature = "luau-migration-spike")]
             return self.adopted_signal_graph_response(id, tokens);
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            );
+        }
+        if request == RequestKind::WillRenameFiles && self.analysis.has_luau_projects() {
+            #[cfg(feature = "luau-migration-spike")]
+            return self.adopted_file_rename_response(&message, tokens);
             #[cfg(not(feature = "luau-migration-spike"))]
             return error_response(
                 id,

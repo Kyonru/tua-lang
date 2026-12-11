@@ -11,6 +11,8 @@ use tua_core::{
 };
 
 #[cfg(feature = "luau-migration-spike")]
+mod adopted_file_rename;
+#[cfg(feature = "luau-migration-spike")]
 mod adopted_luau;
 mod assets;
 mod audio_graph;

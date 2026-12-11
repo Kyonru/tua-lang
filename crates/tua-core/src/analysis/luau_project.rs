@@ -12,6 +12,7 @@ use crate::{
 };
 
 mod document_links;
+mod file_rename;
 mod require_completion;
 pub(super) mod type_imports;
 mod workspace_symbols;

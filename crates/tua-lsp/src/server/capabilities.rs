@@ -191,9 +191,6 @@ pub(super) fn retain_adopted_capabilities(result: &mut Value) {
             )
         });
     }
-    result["capabilities"]["workspace"]
-        .as_object_mut()
-        .map(|workspace| workspace.remove("fileOperations"));
     result["capabilities"]["codeActionProvider"]["codeActionKinds"] = json!([
         "quickfix",
         "source.organizeImports",
@@ -201,11 +198,12 @@ pub(super) fn retain_adopted_capabilities(result: &mut Value) {
         "source.fixAll"
     ]);
     result["capabilities"]["completionProvider"]["resolveProvider"] = json!(true);
-    result["capabilities"]["completionProvider"]["triggerCharacters"] = json!([".", ":"]);
+    result["capabilities"]["completionProvider"]["triggerCharacters"] =
+        json!([".", ":", "\"", "'", "@", "/"]);
 }
 
 fn completion_trigger_characters() -> Vec<String> {
-    let mut characters = [":", ".", "\"", "'", "@", "-", "_"]
+    let mut characters = [":", ".", "\"", "'", "@", "/", "-", "_"]
         .into_iter()
         .map(str::to_owned)
         .collect::<Vec<_>>();

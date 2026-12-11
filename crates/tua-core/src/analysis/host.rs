@@ -656,6 +656,54 @@ impl AnalysisHost {
         )
     }
 
+    /// Preview static module-reference edits against a hypothetical relocated
+    /// module index. The checked project and VFS revision must still be current;
+    /// this method cannot run project code or apply edits.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_file_rename_edits(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        analysis: &super::luau_project::LuauProjectAnalysis,
+        pairs: &[(PathBuf, PathBuf)],
+        config_sources: &BTreeMap<PathBuf, String>,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<Vec<crate::TextEdit>, super::luau_spike::LuauError> {
+        use super::luau_spike::{LuauError, LuauStatus};
+        let vfs = self.vfs.snapshot();
+        if !analysis.analysis.stamp.matches(self.revision, &vfs) {
+            return Err(LuauError::Stale {
+                revision: analysis.analysis.revision(),
+                accepted_revision: self.revision,
+            });
+        }
+        if analysis.analysis.status != LuauStatus::Checked
+            || analysis.analysis.project_global_writes.contains("require")
+            || analysis.analysis.project_global_writes.contains("_G")
+        {
+            return Err(LuauError::InvalidInput(
+                "Module move requires a qualified stock loader and current native source graph"
+                    .into(),
+            ));
+        }
+        let modules = self.module_path_index(&vfs);
+        let mut projects = self
+            .luau_projects
+            .lock()
+            .map_err(|_| LuauError::Transport("Luau project session lock poisoned".into()))?;
+        projects
+            .get_mut(workspace.root())
+            .ok_or_else(|| LuauError::InvalidInput("Missing current module move project".into()))?
+            .file_rename_edits(
+                self.revision,
+                &vfs,
+                workspace,
+                &modules,
+                pairs,
+                config_sources,
+                cancellation,
+            )
+    }
+
     /// Parse-only workspace symbol facts from the same retained source
     /// scans as upstream require discovery, with no legacy semantic warm.
     #[cfg(feature = "luau-migration-spike")]

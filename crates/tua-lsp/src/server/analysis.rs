@@ -35,6 +35,10 @@ use super::completion_stats::{
 use super::configuration::{SourceKind, WorkspaceSettings};
 use super::uri::path_from_uri;
 
+#[cfg(feature = "luau-migration-spike")]
+#[path = "analysis_file_rename.rs"]
+mod file_rename;
+
 const MIN_AUTO_IMPORT_PREFIX_CHARS: usize = 2;
 
 #[derive(Clone, Default)]

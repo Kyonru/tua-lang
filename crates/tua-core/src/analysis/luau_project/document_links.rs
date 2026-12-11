@@ -8,7 +8,7 @@ use crate::{ModuleLink, SourceSpan};
 use std::ops::Range;
 use std::path::Path;
 
-fn literal_interior(source: &str) -> Option<Range<usize>> {
+pub(super) fn literal_interior(source: &str) -> Option<Range<usize>> {
     let bytes = source.as_bytes();
     let first = *bytes.first()?;
     if matches!(first, b'\'' | b'"') && bytes.len() >= 2 && bytes.last() == Some(&first) {

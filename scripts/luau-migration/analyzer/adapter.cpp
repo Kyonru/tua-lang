@@ -224,12 +224,51 @@ Json invalidRequireDiagnostic(const std::string& module, const LiteralRequire& r
     return result;
 }
 
+bool writesStaticRequire(AstExpr* variable)
+{
+    if (!variable)
+        return false;
+    if (const auto global = variable->as<AstExprGlobal>())
+        return global->name == "require" || global->name == "_G";
+    if (const auto member = variable->as<AstExprIndexName>())
+        if (const auto root = member->expr->as<AstExprGlobal>())
+            return root->name == "_G" && member->index == "require";
+    if (const auto member = variable->as<AstExprIndexExpr>())
+        if (const auto root = member->expr->as<AstExprGlobal>(); root && root->name == "_G")
+        {
+            const auto key = member->index->as<AstExprConstantString>();
+            return !key || std::string_view(key->value.data, key->value.size) == "require";
+        }
+    return false;
+}
+
 struct RequireScanner : AstVisitor
 {
     Json requires = Json::array();
     Json rawStringLiterals = Json::array();
     Json diagnostics = Json::array();
     size_t typeExpressionDepth = 0;
+    bool requireWrite = false;
+
+    bool visit(AstStatAssign* node) override
+    {
+        if (!typeExpressionDepth)
+            for (auto variable : node->vars)
+                requireWrite |= writesStaticRequire(variable);
+        return true;
+    }
+    bool visit(AstStatFunction* node) override
+    {
+        if (!typeExpressionDepth)
+            requireWrite |= writesStaticRequire(node->name);
+        return true;
+    }
+    bool visit(AstStatCompoundAssign* node) override
+    {
+        if (!typeExpressionDepth)
+            requireWrite |= writesStaticRequire(node->var);
+        return true;
+    }
 
     bool visit(AstType*) override { return true; }
 
@@ -293,7 +332,8 @@ Json scanRequires(const char* input, size_t length)
     auto recovered = result.errors.empty() ? Json::array() : std::move(scanner.requires);
     Json response = {{"version", 2}, {"status", result.errors.empty() ? "checked" : "syntax-rejected"},
         {"diagnostics", std::move(diagnostics)}, {"requires", result.errors.empty() ? std::move(scanner.requires) : Json::array()},
-        {"recoveredRequires", std::move(recovered)}, {"rawStringLiterals", std::move(scanner.rawStringLiterals)}};
+        {"recoveredRequires", std::move(recovered)}, {"rawStringLiterals", std::move(scanner.rawStringLiterals)},
+        {"requireWrite",scanner.requireWrite}};
     try
     {
         response["symbols"] = tua_editor::documentSymbols(result.root, std::string(input, length));

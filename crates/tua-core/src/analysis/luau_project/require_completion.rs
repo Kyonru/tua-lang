@@ -143,7 +143,7 @@ fn aliases<'a>(
     result
 }
 
-fn canonical_spelling(key: &str, prefix: &str) -> String {
+pub(super) fn canonical_spelling(key: &str, prefix: &str) -> String {
     if prefix.contains('/') {
         key.replace('.', "/")
     } else if prefix.contains('.') {

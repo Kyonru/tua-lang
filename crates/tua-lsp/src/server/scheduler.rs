@@ -269,6 +269,7 @@ impl RequestScheduler {
                 | "tua/signalGraph"
                 | "tua/audioGraph"
                 | "tua/assetInventory"
+                | "workspace/willRenameFiles"
                 | "tua/localizationCatalog"
         ) && server.analysis.has_luau_projects());
         let speculative = !adopted
