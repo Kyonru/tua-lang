@@ -202,6 +202,7 @@ class SignalContracts
     const ProjectionMapping* mapping = nullptr;
     size_t generation = 0;
     std::map<SiteKey, EventKey> emitterSites, consumerSites;
+    std::map<SiteKey, std::set<EventKey>> producerContexts;
     std::map<EventKey, Event> events;
     std::map<SiteKey, Pack> captured;
     std::map<EventKey, Pack> contracts;
@@ -450,7 +451,16 @@ class SignalContracts
                     const auto resolved = module.astOriginalCallTypes.find(call->func);
                     const auto* function = resolved ? get<FunctionType>(follow(*resolved)) : nullptr;
                     Pack pack;
-                    if (function && function->magic && dynamic_cast<signal_contract::EmitMarker*>(function->magic.get()))
+                    // A callback body can independently infer a structural
+                    // shape for an unconstrained parameter. It is *not*
+                    // an establishing event contract before the actual
+                    // incoming domain context is known (e.g. a seeded
+                    // imported Actor cycle with payload.hp in the body).
+                    bool ready = true;
+                    if (auto dependencies = state.producerContexts.find(key); dependencies != state.producerContexts.end())
+                        for (const auto& dependency : dependencies->second)
+                            ready &= state.contracts.count(dependency) != 0;
+                    if (ready && function && function->magic && dynamic_cast<signal_contract::EmitMarker*>(function->magic.get()))
                         pack = signal_contract::capturePack(module, *call, builtins);
                     state.captured[key] = std::move(pack);
                     state.pendingEvents.insert(state.emitterSites.at(key));
@@ -582,6 +592,40 @@ public:
                 group.modules.insert(module);
                 nextModuleEvents[module].insert(event);
             }
+        // Source-local lexical callback dependency intervals. AST call
+        // ranges are nested/disjoint, so an interval stack avoids comparing
+        // every producer with every listener in a large module. Only
+        // nonliteral establishing expressions need incoming context;
+        // explicit/literal payload seeds remain independent.
+        producerContexts.clear();
+        for (const auto& [module, cached] : index.facts())
+        {
+            using Operation = signal_index::Operation;
+            std::vector<const Operation*> ordered;
+            for (const auto& operation : cached.facts.operations)
+                if (index.capturedEvents.count({operation.bus, operation.event}))
+                    ordered.push_back(&operation);
+            std::sort(ordered.begin(), ordered.end(), [](const Operation* left, const Operation* right) {
+                return left->call.begin < right->call.begin ||
+                    (left->call.begin == right->call.begin && right->call.end < left->call.end);
+            });
+            std::vector<const Operation*> listeners;
+            for (const Operation* operation : ordered)
+            {
+                step();
+                while (!listeners.empty() && !listeners.back()->call.encloses(operation->call))
+                    listeners.pop_back();
+                if (operation->method == "emit" && !operation->knownPayload)
+                    for (const Operation* listener : listeners)
+                    {
+                        step();
+                        producerContexts[signal_contract::siteKey(module, operation->call)].insert({listener->bus, listener->event});
+                    }
+                if (operation->inlineCallback &&
+                    (operation->method == "on" || operation->method == "once" || operation->method == "declare"))
+                    listeners.push_back(operation);
+            }
+        }
         std::set<std::string> dirty;
         std::set<EventKey> affected;
         for (auto it = captured.begin(); it != captured.end();)

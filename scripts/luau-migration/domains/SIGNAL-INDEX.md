@@ -235,7 +235,20 @@ graphs, and source-linked event-name navigation/rename/Signal Graph
 presentation still require independent qualification. Existing domain
 tooling must not be retired based only on these type-contract tests.
 
-The later cross-module editor-reference qualification also exposed an
-unqualified seeded **imported Actor table** event cycle. The scalar-seeded
-cycle above is proven; this broader typed record SCC is an explicit
-remaining payload-ownership/closure control and must not be marked passed.
+The cross-module editor-reference qualification exposed a seeded **imported
+Actor table** SCC failure: before incoming event context was established,
+the listener body independently inferred a provisional structural
+`payload.hp` type and the nested producer incorrectly captured it as an
+establishing contract. A source-local bounded listener interval index now
+withholds a nonliteral nested producer's pack until its actual captured
+incoming contexts exist; independent explicit/literal payload seeds remain
+available. No authored AST pointer is retained. The integrated verifier
+passed the imported Actor seed, exact field context/completion, dependency
+edit, seed removal (unqualified, no provisional facts), restoration and
+warm zero-check controls. Exact native artifact SHA-256
+`a292bc86947d6964ae70be817432f2baa8211b03fa420ebb396f328540acc4b8`;
+full Signal verifier report SHA-256
+`c5f009a5dd5e087aaead23cdc9f83e6bb8518c47368afff8134a52c24fdc2421`
+(`m5/signal-index-actor-final/`). The independent actual reverse reference
+fixture also recovered all five authored `hp` spans, including the
+cyclic callback use, and performed zero warm checks.

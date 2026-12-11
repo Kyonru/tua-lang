@@ -567,6 +567,49 @@ end)
         check_types(call(engine, report, handle, "seed-cycle-string-restored", string_seed), {"value": "string"})
         restored = increment(string_seed, "main.tua", cycle)
         check_types(call(engine, report, handle, "seed-cycle-number-restored", restored), {"value": "number"})
+    # A body annotation can produce an ordinary inferred structural shape
+    # before its incoming Signal contract exists. Do not mistake that
+    # provisional callback inference for a conflicting establishing emitter
+    # against the actual imported record seed.
+    actor = "--!strict\nexport type Actor = { hp: number }\nlocal actor: Actor = { hp = 1 }\nreturn actor\n"
+    seeded = """local actor = require("./actor")
+local bus = signal()
+bus:emit("start", actor)
+bus:on("start", function(payload)
+  bus:emit("next", payload)
+end)
+bus:on("next", function(payload)
+  bus:emit("start", payload)
+  local observed: number = payload.hp
+  print(observed)
+end)
+"""
+    req = request("signals-index", {"actor.luau": actor, "main.tua": seeded}, "main.tua",
+        edges=[{"from": "main.tua", "literal": "./actor", "to": "actor.luau"}],
+        queries=[query(seeded, "payload", "payload.hp", 1),
+            query(seeded, "hp", "payload.hp", len("payload."), True)])
+    req["metrics"] = True
+    with engine.session() as handle:
+        cold = call(engine, report, handle, "seeded-imported-actor", req)
+        check_types(cold, {"payload": "Actor", "hp": "number"})
+        assert result_queries(cold)["hp"]["completions"]["hp"] == "number", cold
+        warm = copy.deepcopy(req)
+        warm["revision"] += 1
+        result = call(engine, report, handle, "seeded-imported-actor-warm", warm)
+        check_types(result, {"payload": "Actor", "hp": "number"})
+        assert not result["metrics"]["checkedModules"], result
+        changed = increment(warm, "actor.luau", actor.replace("hp: number", "hp: string").replace("hp = 1", 'hp = "bad"'))
+        result = call(engine, report, handle, "seeded-imported-actor-overlay", changed)
+        assert result["status"] == "checked", result
+        assert result_queries(result)["hp"]["type"] == "string", result
+        assert any("string" in item["message"] and "number" in item["message"] for item in result["diagnostics"]), result
+        restored = increment(changed, "actor.luau", actor)
+        check_types(call(engine, report, handle, "seeded-imported-actor-restored", restored), {"payload": "Actor", "hp": "number"})
+        removed = increment(restored, "main.tua", seeded.replace('bus:emit("start", actor)', "-- seed removed"))
+        result = call(engine, report, handle, "seeded-imported-actor-removed", removed)
+        assert result["status"] == "domain-unqualified" and not result["queries"], result
+        restored_seed = increment(removed, "main.tua", seeded)
+        check_types(call(engine, report, handle, "seeded-imported-actor-seed-restored", restored_seed), {"payload": "Actor", "hp": "number"})
     return report
 
 
