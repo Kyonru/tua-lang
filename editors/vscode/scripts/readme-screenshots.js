@@ -113,10 +113,11 @@ async function main() {
     fs.writeFileSync(path.join(project, "src/inspector_demo.tua"), 'local playerState = store({ health = 100, energy = 75, level = 3, weapon = "Pulse blaster" })\nreturn playerState\n');
     const mainFile = path.join(project, "src/main.tua");
     fs.writeFileSync(mainFile, 'require("inspector_demo")\n' + fs.readFileSync(mainFile, "utf8"));
-    // Only the disposable game's configuration is adjusted, including save identity.
+    // Give only the disposable game a separate save identity. Keep its real
+    // stock window configuration so the running game's renderer is available.
     const configFile = path.join(project, "src/conf.tua");
     const configSource = fs.readFileSync(configFile, "utf8");
-    const captureConf = configSource.replace('  t.identity = "starfall"', '  t.identity = "tua-readme-capture"\n  t.window.visible = false');
+    const captureConf = configSource.replace('  t.identity = "starfall"', '  t.identity = "tua-readme-capture"');
     if (captureConf === configSource) throw new Error("Starfall capture configuration anchor changed");
     fs.writeFileSync(configFile, captureConf);
     const user = path.join(temp, "user"); fs.mkdirSync(path.join(user, "User"), { recursive: true });
