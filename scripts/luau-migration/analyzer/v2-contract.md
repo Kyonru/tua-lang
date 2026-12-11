@@ -415,3 +415,30 @@ guessed from names; qualified failures are explicit. Reproduce exact
 source spans, synthetic-token filtering, property modifications/reads,
 Signal method provenance, range limits and warm reuse with
 `verify_editor_semantic.py --library <prepared-shared-library> --output <report>`.
+
+The static call hierarchy operations use actual upstream
+`FunctionDefinition` module/definition location identities and selected
+call overload facts. `call-hierarchy-prepare` returns authored function
+items; `call-hierarchy-incoming` and `call-hierarchy-outgoing` return the
+revalidated `selected` item plus `calls: [{item,fromRanges}]` (or an
+explicit omission). Named initializer functions and table-field callbacks
+use their real AST owner selection, even when upstream original-name
+metadata is zero-width. Anonymous authored callbacks select their actual
+`function` keyword. Dynamic/unqualified calls and generated/host/interface
+functions are not guessed static call edges. Incoming explicitly reuses the
+bounded reverse dependency check machinery; prepare/outgoing do not check
+importers. The LSP retains the original native item identity and revision,
+rejects stale follow-up items, and converts exact authored call-site ranges.
+
+Document links consume the shared resolved native require facts and module
+inventory. Only the authored literal's delimiters are removed from the
+link range (escaping/long-bracket spelling remains intact); type-only sites
+navigate to the actual analysis declaration and runtime sites to the
+authored runtime source. Shadowed or replaced loaders are not fabricated
+links. The indexed source-line/copied-interval view also serves document
+structure, preserving exact existing facts while avoiding repeated full
+source scans.
+
+Reproduce the call hierarchy, lazy reverse checks, exact initializer/method
+selections, overlay changes and projected Signal callback proof with
+`verify_editor_call_hierarchy.py --library <prepared-shared-library> --output <report>`.

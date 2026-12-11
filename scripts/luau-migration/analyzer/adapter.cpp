@@ -33,6 +33,7 @@
 #include "editor_document.hpp"
 #include "editor_semantic.hpp"
 #include "editor_highlights.hpp"
+#include "editor_call_hierarchy.hpp"
 #include "love_conf_projection.hpp"
 #include "test_discovery.hpp"
 #include "session_delta.hpp"
@@ -1585,13 +1586,21 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             for (const auto& query : request.at("queries"))
             {
                 const auto operation = query.value("operation", std::string{});
-                if (operation != "references" && operation != "rename")
+                if (operation != "references" && operation != "rename" && operation != "call-hierarchy-incoming")
                     continue;
                 const Position position(query.at("line"), query.at("column"));
-                auto aliases = tua_editor::typeReferenceCheckTargets(frontend, *entryModule, *entrySource, entry, position, request);
-                auto properties = tua_editor::propertyReferenceCheckTargets(*entryModule, *entrySource, entry, position, request);
-                referenceTargets.insert(aliases.begin(), aliases.end());
-                referenceTargets.insert(properties.begin(), properties.end());
+                if (operation == "call-hierarchy-incoming")
+                {
+                    auto callers = tua_editor::callHierarchyCheckTargets(*entryModule, *entrySource, position, request);
+                    referenceTargets.insert(callers.begin(), callers.end());
+                }
+                else
+                {
+                    auto aliases = tua_editor::typeReferenceCheckTargets(frontend, *entryModule, *entrySource, entry, position, request);
+                    auto properties = tua_editor::propertyReferenceCheckTargets(*entryModule, *entrySource, entry, position, request);
+                    referenceTargets.insert(aliases.begin(), aliases.end());
+                    referenceTargets.insert(properties.begin(), properties.end());
+                }
                 if (referenceTargets.size() > tua_editor::maxReferenceModules)
                     throw std::runtime_error("Aggregate editor reverse-reference scope exceeds bound");
             }
@@ -1863,6 +1872,10 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             else if (operation == "document-highlights")
                 result["details"] = tua_editor::documentHighlightsDetails(frontend, *module, *source, entry,
                     position, projection, cancellation, request, response);
+            else if (operation == "call-hierarchy-prepare" || operation == "call-hierarchy-incoming" ||
+                operation == "call-hierarchy-outgoing")
+                result["details"] = tua_editor::callHierarchyDetails(frontend, *module, *source, entry,
+                    position, operation, projection, cancellation, request);
             else
                 result["details"] = tua_editor::details(frontend, *module, *source, entry, position,
                     operation, projection, cancellation, request);

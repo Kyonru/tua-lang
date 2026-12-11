@@ -309,7 +309,7 @@ impl LspServer {
     ) -> Value {
         let adopted = message
             .get("params")
-            .and_then(document_uri)
+            .and_then(|params| request_document_uri(params, method))
             .is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
             || (method == "workspace/symbol" && self.analysis.has_luau_projects());
         let tokens = super::scheduler::RequestCancellation::new(adopted);
@@ -352,10 +352,10 @@ impl LspServer {
         {
             return error_response(id, -32601, "Research mode exposes only the upstream migration probe, not legacy semantic requests".into());
         }
-        let adopted_uri = message
+        let request_uri = message
             .get("params")
-            .and_then(document_uri)
-            .filter(|uri| self.analysis.is_luau_path(&path_from_uri(uri)));
+            .and_then(|params| request_document_uri(params, method));
+        let adopted_uri = request_uri.filter(|uri| self.analysis.is_luau_path(&path_from_uri(uri)));
         if let Some(uri) = adopted_uri {
             // Tua's own configuration syntax is not the adopted language.
             // The config editor is a separate TOML feature, not a legacy type engine.
@@ -386,8 +386,7 @@ impl LspServer {
                     | RequestKind::Health
                     | RequestKind::CompletionResolve
             )
-            && (message.get("params").and_then(document_uri).is_none()
-                || !self.analysis.has_legacy_projects())
+            && (request_uri.is_none() || !self.analysis.has_legacy_projects())
         {
             // Workspace-wide results must not silently omit adopted modules.
             return error_response(
@@ -628,6 +627,10 @@ impl LspServer {
             };
             match request {
                 RequestKind::Diagnostic => self.adopted_diagnostic_response(message, tokens, true),
+                RequestKind::IncomingCalls | RequestKind::OutgoingCalls => {
+                    self.adopted_hierarchy_followup(message, request, tokens)
+                }
+                RequestKind::DocumentLink => self.adopted_document_links(message, tokens),
                 RequestKind::Formatting => {
                     response(id, self.formatting_response(message).unwrap_or(Value::Null))
                 }
@@ -658,7 +661,8 @@ impl LspServer {
                 | RequestKind::References
                 | RequestKind::PrepareRename
                 | RequestKind::Rename
-                | RequestKind::DocumentHighlight => {
+                | RequestKind::DocumentHighlight
+                | RequestKind::PrepareCallHierarchy => {
                     let Some(document) = self.document_request(message) else {
                         return error_response(id, -32602, "Expected open text document".into());
                     };
@@ -682,6 +686,9 @@ impl LspServer {
                         RequestKind::Rename => Some(LuauEditorOperation::Rename),
                         RequestKind::DocumentHighlight => {
                             Some(LuauEditorOperation::DocumentHighlights)
+                        }
+                        RequestKind::PrepareCallHierarchy => {
+                            Some(LuauEditorOperation::CallHierarchyPrepare)
                         }
                         _ => None,
                     };
@@ -1055,6 +1062,235 @@ impl LspServer {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    fn adopted_document_links(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::LuauStatus;
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(document) = self.document_request(message) else {
+            return error_response(id, -32602, "Expected open text document".into());
+        };
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native Luau cancellation".into());
+        };
+        match self
+            .analysis
+            .luau_analysis(&document.path, &[], cancellation)
+        {
+            Ok(analysis) if analysis.analysis.status == LuauStatus::Checked => response(
+                id,
+                json!(analysis
+                    .document_links(&document.path, document.source)
+                    .into_iter()
+                    .map(|link| lsp_document_link_from_core(link, document.source))
+                    .collect::<Vec<_>>()),
+            ),
+            Ok(analysis) => error_response(
+                id,
+                -32803,
+                format!(
+                    "Native require links are unqualified: {:?}",
+                    analysis.analysis.status
+                ),
+            ),
+            Err(error) => adopted_error(id, error),
+        }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_hierarchy_item(
+        &self,
+        item: &tua_core::analysis::luau_spike::LuauCallHierarchyItem,
+    ) -> Result<Value, String> {
+        use tua_core::analysis::luau_spike::LuauCallHierarchyKind;
+        let source = self
+            .analysis
+            .luau_source_text(&item.module)
+            .ok_or_else(|| "Missing authored call hierarchy item source".to_owned())?;
+        let range = item
+            .range
+            .to_source_span(source)
+            .ok_or_else(|| "Invalid native call hierarchy item range".to_owned())?;
+        let selection = item
+            .selection_range
+            .to_source_span(source)
+            .ok_or_else(|| "Invalid native call hierarchy item selection".to_owned())?;
+        Ok(json!({
+            "name":item.name, "kind": match item.kind {
+                LuauCallHierarchyKind::Function => 12,
+                LuauCallHierarchyKind::Method => 6,
+            },
+            "uri":uri_from_path(&item.module),
+            "range":lsp_range_for_source(source, range),
+            "selectionRange":lsp_range_for_source(source, selection),
+            "data":{"tuaNativeRevision":self.analysis.revision(), "nativeItem":item}
+        }))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_hierarchy_followup(
+        &self,
+        message: &Value,
+        request: RequestKind,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{
+            LuauCallHierarchyItem, LuauEditorOperation, LuauQuery, LuauQueryDetails, LuauStatus,
+        };
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(item) = message.pointer("/params/item") else {
+            return error_response(id, -32602, "Expected native call hierarchy item".into());
+        };
+        let Some(revision) = item
+            .pointer("/data/tuaNativeRevision")
+            .and_then(Value::as_u64)
+        else {
+            return error_response(id, -32602, "Missing native call hierarchy revision".into());
+        };
+        if revision != self.analysis.revision() {
+            return error_response(
+                id,
+                -32801,
+                "Call hierarchy item is stale; prepare again".into(),
+            );
+        }
+        let Some(expected) = item
+            .pointer("/data/nativeItem")
+            .cloned()
+            .and_then(|item| serde_json::from_value::<LuauCallHierarchyItem>(item).ok())
+        else {
+            return error_response(id, -32602, "Missing native function identity".into());
+        };
+        if item
+            .get("uri")
+            .and_then(Value::as_str)
+            .map(path_from_uri)
+            .as_ref()
+            != Some(&expected.module)
+        {
+            return error_response(
+                id,
+                -32602,
+                "Call hierarchy item URI does not match its function identity".into(),
+            );
+        }
+        let Some(source) = self.analysis.luau_source_text(&expected.module) else {
+            return error_response(
+                id,
+                -32801,
+                "Call hierarchy item source is no longer present".into(),
+            );
+        };
+        let Some(position) = expected.selection_range.start.to_source_position(source) else {
+            return error_response(id, -32602, "Invalid native function selection".into());
+        };
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native Luau cancellation".into());
+        };
+        let incoming = request == RequestKind::IncomingCalls;
+        let analysis = match self.analysis.luau_analysis(
+            &expected.module,
+            &[LuauQuery {
+                id: "hierarchy".into(),
+                position,
+                complete: false,
+                operation: Some(if incoming {
+                    LuauEditorOperation::CallHierarchyIncoming
+                } else {
+                    LuauEditorOperation::CallHierarchyOutgoing
+                }),
+                options: None,
+            }],
+            cancellation,
+        ) {
+            Ok(analysis) => analysis,
+            Err(error) => return adopted_error(id, error),
+        };
+        if analysis.analysis.status != LuauStatus::Checked {
+            return error_response(
+                id,
+                -32803,
+                format!(
+                    "Native call hierarchy is unqualified: {:?}",
+                    analysis.analysis.status
+                ),
+            );
+        }
+        let Some(details) = analysis
+            .analysis
+            .queries
+            .first()
+            .and_then(|query| query.details.as_ref())
+        else {
+            return error_response(id, -32603, "Missing upstream call hierarchy result".into());
+        };
+        let (selected, calls, omission) = match details {
+            LuauQueryDetails::CallHierarchyIncoming {
+                selected,
+                calls,
+                omission,
+            } if incoming => (selected, calls, omission),
+            LuauQueryDetails::CallHierarchyOutgoing {
+                selected,
+                calls,
+                omission,
+            } if !incoming => (selected, calls, omission),
+            _ => {
+                return error_response(
+                    id,
+                    -32603,
+                    "Native call hierarchy operation mismatch".into(),
+                )
+            }
+        };
+        if let Some(reason) = omission {
+            return error_response(id, -32803, reason.clone());
+        }
+        if selected.as_ref() != Some(&expected) {
+            return error_response(
+                id,
+                -32801,
+                "Native function identity changed; prepare again".into(),
+            );
+        }
+        let mut result = Vec::new();
+        for call in calls {
+            let target = match self.adopted_hierarchy_item(&call.item) {
+                Ok(target) => target,
+                Err(error) => return error_response(id, -32603, error),
+            };
+            let call_source = if incoming {
+                let Some(caller) = self.analysis.luau_source_text(&call.item.module) else {
+                    return error_response(id, -32603, "Native caller source is absent".into());
+                };
+                caller
+            } else {
+                source
+            };
+            let Some(ranges) = call
+                .from_ranges
+                .iter()
+                .map(|range| {
+                    range
+                        .to_source_span(call_source)
+                        .map(|span| lsp_range_for_source(call_source, span))
+                })
+                .collect::<Option<Vec<_>>>()
+            else {
+                return error_response(id, -32603, "Invalid native call site ranges".into());
+            };
+            if incoming {
+                result.push(json!({"from":target,"fromRanges":ranges}));
+            } else {
+                result.push(json!({"to":target,"fromRanges":ranges}));
+            }
+        }
+        response(id, json!(result))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     fn adopted_location(
         &self,
         location: &tua_core::analysis::luau_spike::LuauEditorLocation,
@@ -1211,6 +1447,22 @@ impl LspServer {
                 }
                 response(id, json!(result))
             }
+            LuauQueryDetails::CallHierarchyPrepare { items } => {
+                match items
+                    .iter()
+                    .map(|item| self.adopted_hierarchy_item(item))
+                    .collect::<Result<Vec<_>, _>>()
+                {
+                    Ok(items) => response(id, json!(items)),
+                    Err(error) => error_response(id, -32603, error),
+                }
+            }
+            LuauQueryDetails::CallHierarchyIncoming { .. }
+            | LuauQueryDetails::CallHierarchyOutgoing { .. } => error_response(
+                id,
+                -32603,
+                "Call hierarchy followup requires function identity".into(),
+            ),
             LuauQueryDetails::DocumentHighlights {
                 highlights,
                 omission,
@@ -4329,6 +4581,17 @@ fn adopted_error(id: Value, error: tua_core::analysis::luau_spike::LuauError) ->
         LuauError::Transport(_) => -32603,
     };
     error_response(id, code, error.to_string())
+}
+
+pub(super) fn request_document_uri<'a>(params: &'a Value, method: &str) -> Option<&'a str> {
+    document_uri(params).or_else(|| {
+        matches!(
+            method,
+            "callHierarchy/incomingCalls" | "callHierarchy/outgoingCalls"
+        )
+        .then(|| params.pointer("/item/uri").and_then(Value::as_str))
+        .flatten()
+    })
 }
 
 fn document_uri(params: &Value) -> Option<&str> {

@@ -1148,3 +1148,157 @@ end)
         .iter()
         .all(|token| !token.text.starts_with("__TuaM1Domain")));
 }
+
+#[test]
+fn adopted_luau_call_hierarchy_uses_real_cross_module_function_identities_and_revisions() {
+    let project = TempProject::new("adopted-native-call-hierarchy");
+    project.write("tua.toml", CONFIG);
+    let dependency = r#"--!strict
+local function attack(value: number): number
+    return value
+end
+local function localCaller(): number
+    return attack(1)
+end
+local Actor = {}
+function Actor:move(value: number): number
+    return attack(value)
+end
+return { attack = attack, Actor = Actor, localCaller = localCaller }
+"#;
+    let source = r#"--!strict
+local dep = require("./dep")
+local function run(dynamic: any): number
+    dynamic.attack(99)
+    return dep.attack(2) + dep.Actor:move(3)
+end
+return run
+"#;
+    let sibling = r#"--!strict
+local dep = require("./dep")
+local function siblingCaller(): number
+    return dep.attack(3)
+end
+local other = { attack = function(value: number) return value end }
+local function unrelated(): number
+    return other.attack(9)
+end
+return {siblingCaller, unrelated}
+"#;
+    project.write("src/dep.tua", dependency);
+    project.write("src/main.luau", source);
+    project.write("src/sibling.luau", sibling);
+    let dep_uri = project.uri_for("src/dep.tua");
+    let uri = project.uri_for("src/main.luau");
+    let sibling_uri = project.uri_for("src/sibling.luau");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(prepare_call_hierarchy_request(
+        2,
+        &uri,
+        source,
+        "dep.attack(2)",
+        5,
+    ));
+    let attack = first_call_hierarchy_item(server.output(), 2);
+    assert_eq!(attack["name"], "attack");
+    assert_eq!(attack["uri"], dep_uri);
+    assert_eq!(range_text(dependency, &attack["selectionRange"]), "attack");
+    server.send_without_drain(call_hierarchy_incoming_request(3, attack.clone()));
+    let reply = response_with_id(server.output(), 3);
+    let calls = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    let names = call_hierarchy_from_names(calls);
+    assert!(names.contains(&"run"));
+    assert!(names.contains(&"localCaller"));
+    assert!(names.contains(&"Actor:move"));
+    assert!(names.contains(&"siblingCaller"));
+    assert_eq!(names.len(), 4);
+    assert_call_hierarchy_range_text(calls, "run", source, "attack");
+    assert_call_hierarchy_range_text(calls, "siblingCaller", sibling, "attack");
+    server.send_without_drain(prepare_call_hierarchy_request(
+        4,
+        &uri,
+        source,
+        "run(dynamic",
+        1,
+    ));
+    let run = first_call_hierarchy_item(server.output(), 4);
+    server.send_without_drain(call_hierarchy_outgoing_request(5, run));
+    let reply = response_with_id(server.output(), 5);
+    let outgoing = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert_eq!(
+        call_hierarchy_to_names(outgoing),
+        vec!["attack", "Actor:move"]
+    );
+    assert_call_hierarchy_outgoing_range_text(outgoing, "Actor:move", source, "move");
+
+    let changed = sibling.replace("siblingCaller", "changedCaller");
+    server.send_without_drain(did_open(&sibling_uri, &changed));
+    server.send_without_drain(call_hierarchy_incoming_request(6, attack));
+    let stale = response_with_id(server.output(), 6);
+    assert_eq!(stale["error"]["code"], -32801, "{stale}");
+    server.send_without_drain(prepare_call_hierarchy_request(
+        7,
+        &uri,
+        source,
+        "dep.attack(2)",
+        5,
+    ));
+    let attack = first_call_hierarchy_item(server.output(), 7);
+    server.send_without_drain(call_hierarchy_incoming_request(8, attack));
+    let reply = response_with_id(server.output(), 8);
+    let calls = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    let names = call_hierarchy_from_names(calls);
+    assert!(names.contains(&"changedCaller"));
+    assert!(!names.contains(&"siblingCaller"));
+}
+
+#[test]
+fn adopted_luau_document_links_use_exact_resolved_literals_and_lexical_require() {
+    let project = TempProject::new("adopted-native-document-links");
+    project.write("tua.toml", CONFIG);
+    project.write("src/player.tua", "return { hp = 1 }\n");
+    project.write("src/legacy.lua", "return { score = 2 }\n");
+    let source = r#"--!strict
+local player = require("./pl\x61yer")
+local legacy = require([=[./legacy]=])
+local missing = require("./missing")
+do
+    local function require(value: string): string
+        return value
+    end
+    local shadow = require("./player")
+    print(shadow)
+end
+return { player, legacy, missing }
+"#;
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        document_link_request(2, &uri),
+    ]);
+    let reply = response_with_id(&output, 2);
+    let links = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert_eq!(links.len(), 2, "{links:?}");
+    let player = links
+        .iter()
+        .find(|link| link["target"] == project.uri_for("src/player.tua"))
+        .unwrap();
+    let legacy = links
+        .iter()
+        .find(|link| link["target"] == project.uri_for("src/legacy.lua"))
+        .unwrap();
+    assert_eq!(range_text(source, &player["range"]), "./pl\\x61yer");
+    assert_eq!(range_text(source, &legacy["range"]), "./legacy");
+}

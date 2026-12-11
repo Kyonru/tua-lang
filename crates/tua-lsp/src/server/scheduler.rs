@@ -1500,9 +1500,8 @@ fn request_id_key(id: &Value) -> String {
 }
 
 fn document_uri(message: &Value) -> Option<&str> {
-    message
-        .get("params")?
-        .get("textDocument")?
-        .get("uri")?
-        .as_str()
+    super::handlers::request_document_uri(
+        message.get("params")?,
+        message.get("method").and_then(Value::as_str).unwrap_or(""),
+    )
 }

@@ -176,6 +176,8 @@ pub(super) fn retain_adopted_capabilities(result: &mut Value) {
                     | "workspaceSymbolProvider"
                     | "semanticTokensProvider"
                     | "documentHighlightProvider"
+                    | "callHierarchyProvider"
+                    | "documentLinkProvider"
                     | "foldingRangeProvider"
                     | "selectionRangeProvider"
                     | "inlayHintProvider"

@@ -3,7 +3,7 @@
 // Document structure and inferred hints from the pinned upstream AST/type
 // graph. The Luau-LSP cfa5c378 document symbols, folding and inlay visitors
 // are the design precedent. All public positions refer to authored source.
-#include "editor_intelligence.hpp"
+#include "editor_source_index.hpp"
 
 namespace tua_editor
 {
@@ -20,25 +20,18 @@ struct DocumentSourceView
 {
     const std::string& text;
     const tua_domain_spike::ProjectedSource* mapping;
+    const std::shared_ptr<const IndexedEditorSource> index;
+
+    DocumentSourceView(const std::string& text, const tua_domain_spike::ProjectedSource* mapping)
+        : text(text), mapping(mapping), index(std::make_shared<IndexedEditorSource>(text, mapping))
+    {
+    }
 
     std::optional<Json> selection(const Location& location) const
     {
-        if (!(location.begin < location.end))
-            return std::nullopt;
-        try
-        {
-            if (mapping)
-                return exactProjectedSpan(*mapping, location);
-            const auto begin = tua_domain_spike::offset(text, location.begin);
-            const auto end = tua_domain_spike::offset(text, location.end);
-            if (begin >= end || !tua_domain_spike::boundary(text, begin) || !tua_domain_spike::boundary(text, end))
-                return std::nullopt;
-            return span(location);
-        }
-        catch (const std::runtime_error&)
-        {
-            return std::nullopt;
-        }
+        if (auto exact = index->exact(location))
+            return span(*exact);
+        return std::nullopt;
     }
 
     // Structural enclosing spans can cross generated interior fragments,
@@ -46,90 +39,75 @@ struct DocumentSourceView
     // positions and the range must contain actual copied authored content.
     std::optional<Json> structure(const Location& location) const
     {
-        try
-        {
-            if (!(location.begin < location.end))
-                return std::nullopt;
-            if (!mapping)
-                return selection(location);
-            const size_t first = tua_domain_spike::offset(mapping->projected, location.begin);
-            const size_t last = tua_domain_spike::offset(mapping->projected, location.end);
-            bool copied = false;
-            size_t original = 0, projected = 0;
-            for (const auto& edit : mapping->edits)
-            {
-                const size_t begin = projected + edit.begin - original;
-                const size_t end = begin + edit.replacement.size();
-                if ((begin < first && first < end) || (begin < last && last < end))
-                    return std::nullopt;
-                copied |= std::max(first, projected) < std::min(last, begin);
-                original = edit.end;
-                projected = end;
-            }
-            copied |= std::max(first, projected) < std::min(last, mapping->projected.size());
-            if (!copied)
-                return std::nullopt;
-            auto mapped = mapping->remap(span(location));
-            const auto actual = editorSpanLocation(mapped);
-            return actual.begin < actual.end ? std::optional<Json>(std::move(mapped)) : std::nullopt;
-        }
-        catch (const std::runtime_error&)
-        {
+        if (!(location.begin < location.end))
             return std::nullopt;
+        if (!mapping)
+            return selection(location);
+        const auto firstOffset = index->analysis.offset(location.begin);
+        const auto lastOffset = index->analysis.offset(location.end);
+        if (!firstOffset || !lastOffset || *firstOffset >= *lastOffset)
+            return std::nullopt;
+        const size_t first = *firstOffset, last = *lastOffset;
+        bool copied = false;
+        size_t original = 0, projected = 0;
+        for (const auto& edit : mapping->edits)
+        {
+            const size_t begin = projected + edit.begin - original;
+            const size_t end = begin + edit.replacement.size();
+            if ((begin < first && first < end) || (begin < last && last < end))
+                return std::nullopt;
+            copied |= std::max(first, projected) < std::min(last, begin);
+            original = edit.end;
+            projected = end;
         }
+        copied |= std::max(first, projected) < std::min(last, mapping->projected.size());
+        if (!copied)
+            return std::nullopt;
+        const auto begin = index->authored.position(mapping->toOriginal(first, false));
+        const auto end = index->authored.position(mapping->toOriginal(last, true));
+        return begin && end && *begin < *end ?
+            std::optional<Json>(span(Location(*begin, *end))) : std::nullopt;
     }
 
     std::optional<Position> point(Position position) const
     {
-        try
-        {
-            const auto offset = tua_domain_spike::offset(text, position);
-            if (!tua_domain_spike::boundary(text, offset))
-                return std::nullopt;
-            if (!mapping)
-                return position;
-            size_t original = 0, projected = 0;
-            for (const auto& edit : mapping->edits)
-            {
-                const size_t begin = projected + edit.begin - original;
-                const size_t end = begin + edit.replacement.size();
-                if (begin < offset && offset < end)
-                    return std::nullopt;
-                original = edit.end;
-                projected = end;
-            }
-            return tua_domain_spike::positionAt(mapping->original, mapping->toOriginal(offset, false));
-        }
-        catch (const std::runtime_error&)
-        {
+        const auto offset = index->analysis.offset(position);
+        if (!offset)
             return std::nullopt;
+        if (!mapping)
+            return position;
+        size_t original = 0, projected = 0;
+        for (const auto& edit : mapping->edits)
+        {
+            const size_t begin = projected + edit.begin - original;
+            const size_t end = begin + edit.replacement.size();
+            if (begin < *offset && *offset < end)
+                return std::nullopt;
+            original = edit.end;
+            projected = end;
         }
+        return index->authored.position(mapping->toOriginal(*offset, false));
     }
 
     std::optional<Location> authoredToProjected(const Location& location) const
     {
+        const auto start = index->authored.offset(location.begin);
+        const auto end = index->authored.offset(location.end);
+        if (!start || !end || *end < *start)
+            throw std::runtime_error("Editor range is outside authored source");
         if (!mapping)
             return location;
-        const auto start = tua_domain_spike::offset(mapping->original, location.begin);
-        const auto end = tua_domain_spike::offset(mapping->original, location.end);
-        return Location(tua_domain_spike::positionAt(mapping->projected, mapping->toProjected(start)),
-            tua_domain_spike::positionAt(mapping->projected, mapping->toProjected(end)));
+        const auto first = index->analysis.position(mapping->toProjected(*start));
+        const auto last = index->analysis.position(mapping->toProjected(*end));
+        if (!first || !last)
+            throw std::runtime_error("Editor range has no valid projected boundary");
+        return Location(*first, *last);
     }
 
     std::string spelling(const Location& location) const
     {
-        try
-        {
-            const auto begin = tua_domain_spike::offset(text, location.begin);
-            const auto end = tua_domain_spike::offset(text, location.end);
-            if (end < begin || end - begin > maxLabelBytes)
-                return {};
-            return text.substr(begin, end - begin);
-        }
-        catch (const std::runtime_error&)
-        {
-            return {};
-        }
+        const auto spelling = index->spelling(location);
+        return spelling.size() <= maxLabelBytes ? std::string(spelling) : std::string{};
     }
 };
 

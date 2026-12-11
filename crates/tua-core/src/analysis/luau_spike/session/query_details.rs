@@ -6,6 +6,8 @@ use super::document_details::{
     validate_document_symbols, validate_folding_ranges, validate_inlay_hints,
     validate_selection_ranges, LuauDocumentSymbol, LuauFoldingRange, LuauInlayHint,
 };
+#[path = "call_hierarchy_details.rs"]
+mod call_hierarchy_details;
 #[path = "semantic_details.rs"]
 mod semantic_details;
 use super::{
@@ -13,6 +15,8 @@ use super::{
     LuauSpan, LuauStatus,
 };
 use crate::SourceSpan;
+pub use call_hierarchy_details::*;
+use call_hierarchy_details::{validate_hierarchy_edges, validate_prepare_items};
 pub use semantic_details::*;
 use semantic_details::{validate_document_highlights, validate_semantic_tokens};
 use serde::{Deserialize, Serialize};
@@ -39,6 +43,9 @@ pub enum LuauEditorOperation {
     InlayHints,
     SemanticTokens,
     DocumentHighlights,
+    CallHierarchyPrepare,
+    CallHierarchyIncoming,
+    CallHierarchyOutgoing,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -168,6 +175,19 @@ pub enum LuauQueryDetails {
         highlights: Vec<LuauDocumentHighlight>,
         omission: Option<String>,
     },
+    CallHierarchyPrepare {
+        items: Vec<LuauCallHierarchyItem>,
+    },
+    CallHierarchyIncoming {
+        selected: Option<LuauCallHierarchyItem>,
+        calls: Vec<LuauCallHierarchyEdge>,
+        omission: Option<String>,
+    },
+    CallHierarchyOutgoing {
+        selected: Option<LuauCallHierarchyItem>,
+        calls: Vec<LuauCallHierarchyEdge>,
+        omission: Option<String>,
+    },
     Signature {
         signatures: Vec<LuauSignature>,
         #[serde(rename = "activeSignature")]
@@ -192,6 +212,9 @@ impl LuauQueryDetails {
             Self::InlayHints { .. } => LuauEditorOperation::InlayHints,
             Self::SemanticTokens { .. } => LuauEditorOperation::SemanticTokens,
             Self::DocumentHighlights { .. } => LuauEditorOperation::DocumentHighlights,
+            Self::CallHierarchyPrepare { .. } => LuauEditorOperation::CallHierarchyPrepare,
+            Self::CallHierarchyIncoming { .. } => LuauEditorOperation::CallHierarchyIncoming,
+            Self::CallHierarchyOutgoing { .. } => LuauEditorOperation::CallHierarchyOutgoing,
         }
     }
 }
@@ -542,6 +565,29 @@ pub(super) fn validate_and_remap(
                 highlights,
                 omission,
             }) => validate_document_highlights(highlights, omission.as_deref(), source)?,
+            Some(LuauQueryDetails::CallHierarchyPrepare { items }) => {
+                validate_prepare_items(items, input, stamp)?
+            }
+            Some(
+                LuauQueryDetails::CallHierarchyIncoming {
+                    selected,
+                    calls,
+                    omission,
+                }
+                | LuauQueryDetails::CallHierarchyOutgoing {
+                    selected,
+                    calls,
+                    omission,
+                },
+            ) => validate_hierarchy_edges(
+                selected.as_ref(),
+                calls,
+                omission.as_deref(),
+                expected.operation == Some(LuauEditorOperation::CallHierarchyIncoming),
+                expected.position,
+                input,
+                stamp,
+            )?,
             None => {}
         }
     }

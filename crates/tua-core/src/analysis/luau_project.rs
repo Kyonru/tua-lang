@@ -11,6 +11,7 @@ use crate::{
     ResolvedLuauModule, VfsSnapshot,
 };
 
+mod document_links;
 mod workspace_symbols;
 use workspace_symbols::workspace_symbol_facts;
 
@@ -63,6 +64,11 @@ pub struct LuauProjectAnalysis {
 }
 
 impl LuauProjectAnalysis {
+    /// Exact links from the already-resolved authored require facts.
+    pub fn document_links(&self, path: &Path, source: &str) -> Vec<crate::ModuleLink> {
+        document_links::links_for_module(self, path, source)
+    }
+
     /// Convert upstream owned facts at the shared core boundary. Syntax,
     /// target and definition diagnostics remain hard failures independently
     /// of the ordinary source check mode.
