@@ -735,6 +735,95 @@ impl LspServer {
                         );
                         return error_response(id, -32603, message);
                     }
+                    // Source-owned shader contracts are selected by the
+                    // actual upstream receiver identity. Reuse the same
+                    // captured GLSL/include model as native diagnostics;
+                    // no legacy semantic snapshot or request-time asset IO.
+                    let shader = &analysis.shader_catalog;
+                    let sends = &analysis.analysis.shader_sends;
+                    match request {
+                        RequestKind::Hover => {
+                            if let Some(hover) = shader.hover(document.source, position, sends) {
+                                return response(id, lsp_hover_from_core(hover, document.source));
+                            }
+                        }
+                        RequestKind::Completion => {
+                            if let Some(completions) =
+                                shader.completions(document.source, position, sends)
+                            {
+                                let metadata = completions
+                                    .iter()
+                                    .map(|item| {
+                                        (
+                                            item.label.clone(),
+                                            (item.detail.clone(), item.documentation.clone()),
+                                        )
+                                    })
+                                    .collect::<std::collections::BTreeMap<_, _>>();
+                                let mut items = lsp_completion_array(
+                                    document.uri,
+                                    position,
+                                    document.source,
+                                    completions,
+                                    self.client_completion_label_details,
+                                    self.client_completion_snippets,
+                                );
+                                if let Some(items) = items.as_array_mut() {
+                                    for item in items {
+                                        let label = item
+                                            .get("label")
+                                            .and_then(Value::as_str)
+                                            .unwrap_or_default();
+                                        if let Some((detail, documentation)) = metadata.get(label) {
+                                            if let Some(detail) = detail {
+                                                item["detail"] = json!(detail);
+                                            }
+                                            if let Some(documentation) = documentation {
+                                                item["documentation"] = json!({"kind": "markdown", "value": documentation});
+                                            }
+                                        }
+                                        // These items are already resolved; do not
+                                        // route a later resolve through legacy data.
+                                        if let Some(object) = item.as_object_mut() {
+                                            object.remove("data");
+                                        }
+                                    }
+                                }
+                                return response(
+                                    id,
+                                    json!({"isIncomplete": false, "items": items}),
+                                );
+                            }
+                        }
+                        RequestKind::Definition => {
+                            let definitions = shader.definitions(document.source, position, sends);
+                            if !definitions.is_empty() {
+                                let locations = definitions.into_iter().filter_map(|definition| {
+                                    let range = if let Some(source) = self.analysis.luau_source_text(&definition.path) {
+                                        super::protocol::lsp_range_for_source(source, definition.span)
+                                    } else {
+                                        let position = |position: SourcePosition| {
+                                            let line = shader.definition_source_line(&definition.path, position.line)?;
+                                            let character: usize = line.chars().take(position.column.saturating_sub(1))
+                                                .map(char::len_utf16).sum();
+                                            Some(json!({"line": position.line.saturating_sub(1), "character": character}))
+                                        };
+                                        json!({"start": position(definition.span.start)?, "end": position(definition.span.end)?})
+                                    };
+                                    Some(json!({"uri": super::uri::uri_from_path(&definition.path), "range": range}))
+                                }).collect::<Vec<_>>();
+                                return response(
+                                    id,
+                                    match locations.len() {
+                                        0 => Value::Null,
+                                        1 => locations.into_iter().next().unwrap(),
+                                        _ => Value::Array(locations),
+                                    },
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
                     let Some(query) = analysis
                         .analysis
                         .queries
@@ -1237,7 +1326,8 @@ impl LspServer {
                     .or_default()
                     .push(lsp_diagnostic_from_core(diagnostic, source));
             }
-            let own = by_uri.remove(uri).unwrap_or_default();
+            let mut own = by_uri.remove(uri).unwrap_or_default();
+            own.extend(self.shader_diagnostics(uri));
             if pull {
                 let mut report = super::protocol::document_diagnostic_report(own);
                 if !by_uri.is_empty() {

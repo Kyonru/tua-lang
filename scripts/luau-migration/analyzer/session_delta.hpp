@@ -49,6 +49,7 @@ struct DeltaSession
     Json nativeDomains = Json::array();
     std::string domainProjection;
     Json hostEnvironment = nullptr;
+    Json shaderAssets = nullptr;
 };
 
 inline Json revisionValue(std::optional<uint64_t> revision)
@@ -217,6 +218,34 @@ inline void updateSettings(DeltaSession& next, const Json& request, bool initial
             throw std::runtime_error("Invalid host environment");
         next.hostEnvironment = env;
     }
+    if (request.contains("shaderAssets"))
+    {
+        const auto& assets = request.at("shaderAssets");
+        if (!assets.is_null() && (!assets.is_object() || assets.size() > 1024 ||
+            assets.dump().size() > maxSnapshotBytes / 2))
+            throw std::runtime_error("Invalid shader asset metadata");
+        if (!assets.is_null())
+            for (const auto& [literal, asset] : assets.items())
+            {
+                identifier(Json(literal));
+                identifier(asset.at("id"));
+                if (const auto site = asset.value("inlineSite", Json(nullptr)); !site.is_null())
+                {
+                    const auto name = identifier(site.at("module"));
+                    if (!next.sources.count(name) || next.sources.at(name).role != "authored" ||
+                        site.at("literal").get_ref<const std::string&>().size() > maxSourceBytes)
+                        throw std::runtime_error("Invalid shader inline source identity");
+                }
+            }
+        next.shaderAssets = assets;
+    }
+    // Removing an inline site must update its retained metadata in the same
+    // transaction, not leave a stale origin pointing into a removed module.
+    if (!next.shaderAssets.is_null())
+        for (const auto& [literal, asset] : next.shaderAssets.items())
+            if (const auto site = asset.value("inlineSite", Json(nullptr)); !site.is_null() &&
+                !next.sources.count(site.at("module").get<std::string>()))
+                throw std::runtime_error("Shader metadata references removed source");
     if (request.contains("domainProjection"))
     {
         next.domainProjection = request.at("domainProjection").get<std::string>();
@@ -279,7 +308,7 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
     if (next.sources.size() > maxSources || next.edges.size() > maxEdges)
         throw std::runtime_error("Snapshot collection exceeds bound");
     size_t bytes = next.definitions.size() + next.strictness.size() + next.domainProjection.size() + next.nativeDomains.dump().size() + next.moduleStrictness.dump().size() + next.hostEnvironment.dump().size()
-        + next.diagnosticPolicy.dump().size() + next.moduleDiagnosticPolicies.dump().size();
+        + next.diagnosticPolicy.dump().size() + next.moduleDiagnosticPolicies.dump().size() + next.shaderAssets.dump().size();
     for (const auto& [module, source] : next.sources)
         bytes += module.size() + source.role.size() + source.text->size();
     for (const auto& [key, target] : next.edges)
@@ -315,7 +344,7 @@ inline Json materialize(const DeltaSession& session, const Json& request)
         {"entry", request.at("entry")}, {"sources", std::move(sources)}, {"sourceRoles", std::move(sourceRoles)}, {"edges", std::move(edges)},
         {"definitions", session.definitions}, {"strictness", session.strictness}, {"moduleStrictness", session.moduleStrictness},
         {"diagnosticPolicy", session.diagnosticPolicy}, {"moduleDiagnosticPolicies", session.moduleDiagnosticPolicies},
-        {"nativeDomains", session.nativeDomains}, {"domainProjection", session.domainProjection}, {"hostEnvironment", session.hostEnvironment},
+        {"nativeDomains", session.nativeDomains}, {"domainProjection", session.domainProjection}, {"hostEnvironment", session.hostEnvironment}, {"shaderAssets", session.shaderAssets},
         {"queries", request.at("queries")}, {"allowIncomplete", request.value("allowIncomplete", false)}, {"metrics", true}};
 }
 
@@ -345,7 +374,7 @@ Json applyDelta(DeltaSession& session, const char* input, size_t length, Cancell
         const auto entry = identifier(request.at("entry"));
         const bool initial = !session.revision;
         const bool changes = !request.at("sourceChanges").empty() || !request.at("removedSources").empty() || !request.at("edgeChanges").empty()
-            || request.contains("definitions") || request.contains("strictness") || request.contains("moduleStrictness") || request.contains("nativeDomains") || request.contains("domainProjection") || request.contains("hostEnvironment") || request.contains("diagnosticPolicy") || request.contains("moduleDiagnosticPolicies");
+            || request.contains("definitions") || request.contains("strictness") || request.contains("moduleStrictness") || request.contains("nativeDomains") || request.contains("domainProjection") || request.contains("hostEnvironment") || request.contains("diagnosticPolicy") || request.contains("moduleDiagnosticPolicies") || request.contains("shaderAssets");
         if (!initial && revision == *session.revision && changes)
             return outcome(session, revision, "conflict");
 

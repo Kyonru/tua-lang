@@ -19,6 +19,7 @@ use crate::source::load_type_libraries_with_paths;
 pub(super) struct Prepared {
     pub emissions: BTreeMap<PathBuf, LuauEmission>,
     pub runtime_require_paths: BTreeSet<PathBuf>,
+    pub shader_dependencies: BTreeSet<super::ShaderDependency>,
 }
 
 pub(super) fn prepare(
@@ -29,6 +30,7 @@ pub(super) fn prepare(
 ) -> Prepared {
     let mut result = Prepared::default();
     let mut fresh;
+    let capture_assets = existing_host.is_none();
     let host = if let Some(host) = existing_host {
         host
     } else {
@@ -69,6 +71,9 @@ pub(super) fn prepare(
         if !admitted.contains(&path) {
             host.remove_file(path);
         }
+    }
+    if capture_assets && workspace.target().love_version.is_some() {
+        host.refresh_asset_index_from_disk();
     }
     let definitions = match generate_project_definitions(workspace.config()) {
         Ok(definitions) => definitions,
@@ -130,6 +135,26 @@ pub(super) fn prepare(
             }
         };
         diagnostics.extend(host.luau_project_semantic_diagnostics(&analysis, workspace));
+        for file in analysis
+            .shader_catalog
+            .referenced_shader_files(&analysis.analysis.shader_loaders)
+        {
+            if !file.starts_with(workspace.primary_source_root()) {
+                continue;
+            }
+            let shader = super::output_path_for_asset(workspace, &file);
+            let Ok(shader) = shader.strip_prefix(workspace.primary_output_root()) else {
+                continue;
+            };
+            for output in super::output_paths_for_tua_source(workspace, path) {
+                if let Ok(module) = output.strip_prefix(workspace.primary_output_root()) {
+                    result.shader_dependencies.insert(super::ShaderDependency {
+                        shader: shader.to_string_lossy().replace('\\', "/"),
+                        module: module.to_string_lossy().replace('\\', "/"),
+                    });
+                }
+            }
+        }
         result.runtime_require_paths.extend(
             analysis
                 .requires

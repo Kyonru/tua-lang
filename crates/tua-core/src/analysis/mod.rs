@@ -120,6 +120,8 @@ pub mod luau_project;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_project_config;
 #[cfg(feature = "luau-migration-spike")]
+pub mod luau_shader;
+#[cfg(feature = "luau-migration-spike")]
 mod luau_sources;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_spike;
@@ -189,6 +191,8 @@ pub struct AnalysisHost {
     require_path_separator: ModulePathSeparator,
     asset_roots: Vec<PathBuf>,
     asset_index: Option<asset::AssetIndex>,
+    // Globally unique asset capture identity, also safe across cloned hosts.
+    asset_index_generation: u64,
     builtin_catalogs: BuiltinCatalogs,
     cache: RefCell<AnalysisQueryCache>,
     last_good_files: RefCell<BTreeMap<PathBuf, AnalysisFile>>,

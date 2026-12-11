@@ -38,6 +38,7 @@
 #include "session_delta.hpp"
 #include "../domains/signal_index.hpp"
 #include "../domains/signal_contract.hpp"
+#include "../domains/shader/shader_contract.hpp"
 
 #include <cstring>
 #include <iostream>
@@ -195,6 +196,7 @@ bool validRequireLiteral(const std::string& value)
 struct RequireScanner : AstVisitor
 {
     Json requires = Json::array();
+    Json rawStringLiterals = Json::array();
     Json diagnostics = Json::array();
     size_t typeExpressionDepth = 0;
 
@@ -210,6 +212,20 @@ struct RequireScanner : AstVisitor
 
     bool visit(AstExprCall* node) override
     {
+        if (!typeExpressionDepth)
+            for (auto arg : node->args)
+                if (auto literal = arg->as<AstExprConstantString>(); literal && literal->quoteStyle == AstExprConstantString::QuoteStyle::QuotedRaw)
+                {
+                    std::string value(literal->value.data, literal->value.size);
+                    // Non-UTF8 raw bytes are valid Lua data but cannot be GLSL
+                    // source or JSON text. Never change their decoded value.
+                    try
+                    {
+                        (void)Json(value).dump();
+                        rawStringLiterals.push_back({{"literal", std::move(value)}, {"span", span(literal->location)}});
+                    }
+                    catch (const Json::type_error&) {}
+                }
         if (auto require = literalRequire(node))
         {
             auto value = literalValue(*require);
@@ -246,7 +262,7 @@ Json scanRequires(const char* input, size_t length)
     auto recovered = result.errors.empty() ? Json::array() : std::move(scanner.requires);
     Json response = {{"version", 2}, {"status", result.errors.empty() ? "checked" : "syntax-rejected"},
         {"diagnostics", std::move(diagnostics)}, {"requires", result.errors.empty() ? std::move(scanner.requires) : Json::array()},
-        {"recoveredRequires", std::move(recovered)}};
+        {"recoveredRequires", std::move(recovered)}, {"rawStringLiterals", std::move(scanner.rawStringLiterals)}};
     try
     {
         response["symbols"] = tua_editor::documentSymbols(result.root, std::string(input, length));
@@ -931,6 +947,7 @@ struct Session
     std::set<std::string> nativeDomains;
     Json hostEnvironment = nullptr;
     bool loveClearNative = false;
+    bool shadersEnabled = false;
     tua_luau_boundary::DeltaSession delta;
     std::map<std::string, ValidatedSource> validated;
     Json projectionKey;
@@ -940,11 +957,13 @@ struct Session
     std::optional<uint64_t> revision;
     std::unique_ptr<Frontend> frontend;
     // Retained contract arenas must be dropped before the upstream arena.
+    tua_shader::ShaderContracts shaderContracts;
     tua_domain_spike::SignalContracts signalContracts;
 
     void resetFrontend()
     {
         signalContracts.reset();
+        shaderContracts.reset();
         frontend.reset();
     }
 };
@@ -1246,6 +1265,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     const bool nativeStore = nativeDomains.count("store") != 0;
     const bool nativeLove = nativeDomains.count("love") != 0;
     const bool nativeGame = nativeDomains.count("game") != 0;
+    const auto shaderAssets = request.value("shaderAssets", Json(nullptr));
+    const bool nativeShaders = nativeLove && !shaderAssets.is_null();
     request["definitions"] = definitions;
     validateInput("authored:@host", "@host", definitions, true);
     const auto testEnvironment = environment.is_null() ? Json(nullptr) : environment.value("testEnvironment", Json(nullptr));
@@ -1363,7 +1384,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     const bool rebuild = !session.frontend || removed || session.definitions != definitions || session.mode != mode ||
         session.strictness != strictness || session.moduleStrictness != moduleStrictness ||
         session.nativeDomains != nativeDomains || session.hostEnvironment != environment ||
-        session.diagnosticPolicy != diagnosticPolicy || session.moduleDiagnosticPolicies != moduleDiagnosticPolicies;
+        session.diagnosticPolicy != diagnosticPolicy || session.moduleDiagnosticPolicies != moduleDiagnosticPolicies ||
+        session.shadersEnabled != nativeShaders;
     if (rebuild)
     {
         session.resetFrontend();
@@ -1390,6 +1412,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         }
         session.nativeDomains = nativeDomains;
         session.hostEnvironment = environment;
+        session.shadersEnabled = nativeShaders;
         session.frontend = std::make_unique<Frontend>(&session.resolver, &session.config, options);
         auto& frontend = *session.frontend;
         registerBuiltinGlobals(frontend, frontend.globals);
@@ -1498,14 +1521,33 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             freeze(frontend.globals.globalTypes);
         }
     }
+    if (nativeShaders)
+    {
+        const auto assetDirty = session.shaderContracts.synchronize(shaderAssets, session.projection);
+        for (const auto& module : assetDirty)
+            if (session.resolver.sources.count(module))
+            {
+                frontend.markDirty(module);
+                changed.insert(module);
+            }
+        if (rebuild)
+        {
+            unfreeze(frontend.globals.globalTypes);
+            session.shaderContracts.attach(frontend);
+            freeze(frontend.globals.globalTypes);
+        }
+        metrics["shaderAssetDirtyModules"] = assetDirty;
+    }
     metrics["frontendRebuilt"] = rebuild;
     metrics["dirtyModules"] = changed;
     frontend.options.cancellationToken = cancellation;
     const std::string entry = request.at("entry");
     if (!session.resolver.sources.count(entry))
         throw std::runtime_error("Entry source unavailable");
-    options.customModuleCheck = [&](const SourceModule& source, const Module&) {
+    options.customModuleCheck = [&](const SourceModule& source, const Module& module) {
         metrics["checkedModules"].push_back(source.name);
+        if (nativeShaders && !cancellation->requested())
+            session.shaderContracts.capture(source, module);
     };
     auto checked = mode == "signals-index"
         ? session.signalContracts.check(frontend, entry, options, projection, metrics)
@@ -1738,6 +1780,29 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         for (const auto& lint : accumulated->lintResult.warnings)
             addLint(lint, "warning");
     }
+    if (nativeShaders)
+    {
+        // Facts are retained per actually checked module and survive warm
+        // requests. Publish exact entry facts; callers check each admitted
+        // module in the common project inventory.
+        for (const auto& item : session.shaderContracts.diagnosticsFor({entry}))
+            diagnostics.push_back(item);
+        response["shaderSends"] = session.shaderContracts.sends(entry);
+        response["shaderLoaders"] = session.shaderContracts.loaders(entry);
+        if (production && request.at("queries").empty())
+        {
+            // Only retained, clean authored modules have current checked
+            // loader facts. This query never checks another module.
+            auto projectLoaders = Json::object();
+            for (const auto& [name, facts] : session.shaderContracts.retained)
+                if (roles.value(name, "authored") == "authored" && !frontend.isDirty(name)
+                    && !facts.loaders.empty())
+                    projectLoaders[name] = facts.loaders;
+            response["shaderProjectLoaders"] = std::move(projectLoaders);
+        }
+        metrics["shaderConstructorCalls"] = session.shaderContracts.calls;
+        metrics["shaderHandlesCreated"] = session.shaderContracts.created;
+    }
     metrics["retainedModules"] = frontend.sourceModules.size();
 
     auto module = frontend.moduleResolver.getModule(entry);
@@ -1816,9 +1881,33 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         response.erase("iteratorUses");
         response.erase("importBindings");
         response.erase("imports");
+        response.erase("shaderSends");
+        response.erase("shaderLoaders");
+        response.erase("shaderProjectLoaders");
         return response;
     }
     response["status"] = "checked";
+    if (nativeShaders && projection.applied)
+        if (auto found = projection.modules.find(entry); found != projection.modules.end())
+        {
+            for (auto& send : response.at("shaderSends"))
+                send["span"] = found->second.remap(send.at("span"));
+            for (auto& loader : response.at("shaderLoaders"))
+            {
+                loader["span"] = found->second.remap(loader.at("span"));
+                for (auto& literal : loader.at("literals"))
+                    literal["span"] = found->second.remap(literal.at("span"));
+            }
+        }
+    if (nativeShaders && projection.applied && response.contains("shaderProjectLoaders"))
+        for (auto& [name, loaders] : response.at("shaderProjectLoaders").items())
+            if (auto found = projection.modules.find(name); found != projection.modules.end())
+                for (auto& loader : loaders)
+                {
+                    loader["span"] = found->second.remap(loader.at("span"));
+                    for (auto& literal : loader.at("literals"))
+                        literal["span"] = found->second.remap(literal.at("span"));
+                }
     tua_domain_spike::remapDomainProjection(response, projection);
     // Solver and final checker may independently report exactly the same
     // trusted hook failure. Keep one identical final source-owned record;

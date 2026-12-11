@@ -203,6 +203,62 @@ fn qualify_luau_target(
         });
     }
 
+    let mut asset_helpers = BTreeMap::new();
+    for usage in analysis
+        .analysis
+        .global_uses
+        .iter()
+        .filter(|usage| !usage.type_only)
+    {
+        let Some(kind) = crate::asset::loader_kind(&usage.name) else {
+            continue;
+        };
+        // A user-authored global replacement is not an implicit loader.
+        // Upstream checks its normal function type; do not inject a wrapper.
+        if reassigned(&usage.name) {
+            continue;
+        }
+        if target.love_version.is_none() {
+            errors.push(diagnostic(
+                path,
+                usage.use_span.to_source_span(source),
+                format!("Asset helper {} requires a LÖVE target", usage.name),
+            ));
+            continue;
+        }
+        if let Some(range) = byte_range(source, usage.use_span) {
+            asset_helpers.entry(kind).or_insert(range);
+        } else {
+            errors.push(diagnostic(path, None, "Asset helper has no authored range"));
+        }
+    }
+    for (kind, range) in asset_helpers {
+        use crate::asset::AssetLoaderKind;
+        let params = kind.parameter_names().join(", ");
+        let mut arguments = params.clone();
+        match kind {
+            AssetLoaderKind::Sound => arguments.push_str(", \"static\""),
+            AssetLoaderKind::Music => arguments.push_str(", \"stream\""),
+            _ => {}
+        }
+        // The local function is a first-class ordinary Lua value. Resolve
+        // the LÖVE constructor when called (not at module load), preserving
+        // mocked/updated host bindings, evaluation order and single results.
+        host.push(LuauLoweringOperation {
+            kind: LuauOperationKind::HostImport,
+            range: 0..0,
+            segments: vec![LuauEmissionPart::Generated {
+                text: format!(
+                    "local function {}({params})\n  return {}({arguments})\nend\n",
+                    kind.name(),
+                    kind.emitted_callee()
+                ),
+                anchor: Some(range),
+                kind: LuauOperationKind::HostImport,
+            }],
+        });
+    }
+
     let mut helpers = BTreeMap::new();
     for usage in analysis
         .analysis

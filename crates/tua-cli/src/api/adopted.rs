@@ -278,6 +278,31 @@ impl AdoptedInputs {
             .find(|query| query.id == "api")
             .ok_or_else(|| ApiError::internal("missing upstream query result"))?;
         if complete {
+            if let Some(completions) = analysis.shader_catalog.completions(
+                source,
+                position,
+                &analysis.analysis.shader_sends,
+            ) {
+                let visible = analysis.shader_catalog.source_models_within(
+                    source,
+                    position,
+                    &analysis.analysis.shader_sends,
+                    workspace.root(),
+                );
+                let items = completions
+                    .into_iter()
+                    .map(|item| {
+                        json!({
+                            "label": item.label, "type": Value::Null, "detail": item.detail,
+                            "documentation": if visible { item.documentation } else { None }, "insertText": item.insert_text
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                return Ok(json!({
+                    "analysisRevision": analysis.analysis.revision(),
+                    "path": display_path(path), "items": items, "isIncomplete": false
+                }));
+            }
             // No synthesized kinds, source excerpts, completions or snippets.
             let items = query
                 .completions
@@ -291,6 +316,33 @@ impl AdoptedInputs {
                 "isIncomplete": false
             }))
         } else {
+            if let Some(hover) =
+                analysis
+                    .shader_catalog
+                    .hover(source, position, &analysis.analysis.shader_sends)
+            {
+                let definitions = analysis.shader_catalog.definitions(
+                    source,
+                    position,
+                    &analysis.analysis.shader_sends,
+                );
+                // Configured external type libraries are not direct API
+                // source-excerpt targets. A shader declaration outside
+                // the selected workspace is not exposed as documentation.
+                if definitions
+                    .iter()
+                    .all(|definition| definition.path.starts_with(workspace.root()))
+                {
+                    let definitions = definitions.into_iter().map(|definition| json!({
+                        "path": display_path(&definition.path), "range": span_json(definition.span)
+                    })).collect::<Vec<_>>();
+                    return Ok(json!({
+                        "analysisRevision": analysis.analysis.revision(), "path": display_path(path),
+                        "type": query.ty, "binding": Value::Null, "documentation": hover.contents,
+                        "range": hover.span.map(span_json), "definitions": definitions
+                    }));
+                }
+            }
             let binding = query.binding.as_ref().and_then(|binding| {
                 // The current wire binding contains a position but no
                 // origin module ID. Only a resolved local use/import
@@ -367,6 +419,7 @@ pub(super) fn refresh_workspace(
     host.set_config(workspace.config().clone());
     host.set_source_roots(workspace.source_roots().iter().cloned());
     host.set_output_roots(workspace.analysis_output_roots());
+    host.set_asset_roots(workspace.asset_roots());
     host.set_module_path_workspaces([workspace.module_path_workspace()]);
     host.set_type_libraries(workspace.type_libraries().iter().cloned());
     let mut bytes = 0usize;
@@ -436,7 +489,20 @@ pub(super) fn refresh_workspace(
         host.set_file_with_kind(&file.path, source, kind);
         indexed.insert(file.path);
     }
+    if workspace.target().love_version.is_some() {
+        host.refresh_asset_index_from_disk();
+    }
     Ok(indexed.into_iter().collect())
+}
+
+pub(super) fn is_shader_input(path: &Path) -> bool {
+    path.extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|extension| {
+            tua_core::AssetLoaderKind::Shader
+                .supported_extensions()
+                .contains(&extension.to_ascii_lowercase().as_str())
+        })
 }
 
 fn overlay_kind(
@@ -455,6 +521,16 @@ fn overlay_kind(
         .any(|root| path.starts_with(root))
         || workspace.is_type_library_path(path);
     if is_luaurc(path) && (admitted || path == workspace.root().join(".luaurc")) {
+        return Ok(None);
+    }
+    if workspace.target().love_version.is_some()
+        && is_shader_input(path)
+        && !path.starts_with(workspace.root().join(".tua"))
+        && !workspace
+            .analysis_output_roots()
+            .iter()
+            .any(|root| path.starts_with(root))
+    {
         return Ok(None);
     }
     if !admitted
@@ -506,6 +582,8 @@ pub(super) fn open_overlay(
             ));
         }
         host.open_document_with_kind(path, source, kind);
+    } else if is_shader_input(path) {
+        host.set_shader_source_overlay(path, Some(source.to_owned()));
     } else {
         host.invalidate_luau_project_inputs();
     }

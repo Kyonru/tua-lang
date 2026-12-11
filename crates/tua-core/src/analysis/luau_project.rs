@@ -17,6 +17,9 @@ use workspace_symbols::workspace_symbol_facts;
 use super::luau_definitions::qualified_game_runtime_modules;
 use super::luau_host_modules::{generate_luau_host_modules, LuauHostModules, LuauHostNativeHook};
 use super::luau_project_config::EffectiveLuauConfig;
+use super::luau_shader::{
+    LuauShaderAssets, LuauShaderCatalog, LuauShaderInlineInput, LuauShaderRawLiteral,
+};
 use super::luau_sources::SourceCatalog;
 use super::luau_spike::{
     LuauAnalysis, LuauAnalysisSourceOverride, LuauBustedEnvironment, LuauCancellation,
@@ -56,6 +59,7 @@ pub struct LuauProjectAnalysis {
     /// Rich source-backed LuaCATS interface facts retained for every
     /// consumer, not just the native projected source and byte map.
     pub luacats_interfaces: Arc<BTreeMap<PathBuf, Arc<super::luau_luacats::LuaCatsProjection>>>,
+    pub shader_catalog: Arc<LuauShaderCatalog>,
 }
 
 impl LuauProjectAnalysis {
@@ -80,6 +84,17 @@ impl LuauProjectAnalysis {
                 LuauDiagnosticOrigin::Lint => super::luau_diagnostic_policy::lint_code(
                     diagnostic.code.as_deref().unwrap_or("Unknown"),
                 ),
+                LuauDiagnosticOrigin::Asset => diagnostic
+                    .code
+                    .as_deref()
+                    .and_then(|code| code.strip_prefix("TL"))
+                    .and_then(|number| number.parse().ok())
+                    .and_then(DiagnosticCode::new)
+                    .filter(|code| {
+                        code.is_known()
+                            && code.category() == crate::DiagnosticCategory::LoweringEmission
+                    })
+                    .unwrap_or(DiagnosticCode::ASSET_SHADER_UNIFORM),
                 LuauDiagnosticOrigin::Domain => diagnostic
                     .code
                     .as_deref()
@@ -304,6 +319,10 @@ struct ResolvedRevision {
     overrides: Vec<LuauAnalysisSourceOverride>,
     host_modules: Vec<LuauHostModuleSource>,
     luacats_interfaces: Arc<BTreeMap<PathBuf, Arc<super::luau_luacats::LuaCatsProjection>>>,
+    shader_catalog: Arc<LuauShaderCatalog>,
+    shader_assets: Option<Arc<LuauShaderAssets>>,
+    shader_asset_generation: u64,
+    shader_inline_keys: BTreeMap<PathBuf, Vec<LuauShaderRawLiteral>>,
     edges: Vec<LuauModuleEdge>,
     issues: Vec<LuauRequireIssue>,
     scan_diagnostics: Vec<LuauDiagnostic>,
@@ -340,6 +359,8 @@ pub(super) struct ProjectRequest<'a> {
     pub snapshot: &'a VfsSnapshot,
     pub modules: &'a ModulePathIndex,
     pub workspace: &'a ProjectWorkspace,
+    pub asset_index: Option<&'a crate::asset::AssetIndex>,
+    pub asset_index_generation: u64,
     pub entry: &'a Path,
     pub queries: &'a [LuauQuery],
     pub definitions: &'a str,
@@ -461,7 +482,8 @@ impl ProjectSession {
             resolved.revision == request.revision
                 && (resolved.config != *request.config
                     || resolved.workspace_config != *request.workspace.config()
-                    || resolved.module_path_revision != request.module_path_revision)
+                    || resolved.module_path_revision != request.module_path_revision
+                    || resolved.shader_asset_generation != request.asset_index_generation)
         }) {
             return Err(LuauError::Conflict {
                 revision: request.revision,
@@ -524,6 +546,58 @@ impl ProjectSession {
             let mut projection_diagnostics = Vec::new();
             self.source_requires
                 .retain(|path, _| admitted.contains(path));
+            let has_love = target.love_version.is_some();
+            let shader_inline_keys = if has_love {
+                scans
+                    .iter()
+                    .filter(|(module, scan)| {
+                        !scan.raw_string_literals.is_empty()
+                            && !plan
+                                .overrides
+                                .iter()
+                                .any(|source| source.module == **module)
+                    })
+                    .map(|(module, scan)| (module.clone(), scan.raw_string_literals.clone()))
+                    .collect::<BTreeMap<_, _>>()
+            } else {
+                BTreeMap::new()
+            };
+            // Ordinary edits with unchanged raw GLSL sites and the same
+            // captured asset generation do not parse/project shader models.
+            let (shader_catalog, shader_assets) = if let Some(prior) =
+                self.resolution.as_ref().filter(|prior| {
+                    prior.workspace_config == *request.workspace.config()
+                        && prior.shader_asset_generation == request.asset_index_generation
+                        && prior.shader_inline_keys == shader_inline_keys
+                }) {
+                (
+                    Arc::clone(&prior.shader_catalog),
+                    prior.shader_assets.clone(),
+                )
+            } else if has_love {
+                let mut excluded = request.workspace.analysis_output_roots();
+                excluded.push(request.workspace.root().join(".tua"));
+                let dist = request.workspace.root().join("dist");
+                if !request.workspace.primary_source_root().starts_with(&dist) {
+                    excluded.push(dist);
+                }
+                let catalog = LuauShaderCatalog::build(
+                    request.asset_index,
+                    &excluded,
+                    shader_inline_keys.iter().filter_map(|(module, literals)| {
+                        Some(LuauShaderInlineInput {
+                            module,
+                            source: request.snapshot.source(module)?,
+                            literals,
+                        })
+                    }),
+                )
+                .map_err(LuauError::InvalidInput)?;
+                let wire = Some(Arc::new(catalog.wire.clone()));
+                (Arc::new(catalog), wire)
+            } else {
+                (Arc::new(LuauShaderCatalog::default()), None)
+            };
             for (importer, mut scan) in scans {
                 let version = request.snapshot.source_version(&importer).ok_or_else(|| {
                     LuauError::InvalidInput("Require source is not in snapshot".into())
@@ -696,6 +770,10 @@ impl ProjectSession {
                     }))
                     .collect(),
                 luacats_interfaces: Arc::new(plan.projections),
+                shader_catalog,
+                shader_assets,
+                shader_asset_generation: request.asset_index_generation,
+                shader_inline_keys,
                 edges: edges.into_iter().collect(),
                 issues,
                 scan_diagnostics,
@@ -711,6 +789,7 @@ impl ProjectSession {
         let resolved = self.resolution.as_ref().expect("resolved project revision");
         let admitted = resolved.sources.iter().collect::<BTreeSet<_>>();
         let mut settings = request.config.settings.clone();
+        settings.shader_assets = resolved.shader_assets.clone();
         let test_root = request.workspace.test_source_root();
         let test_modules = resolved
             .sources
@@ -824,6 +903,7 @@ impl ProjectSession {
             requires: Arc::clone(&resolved.requires),
             resolved_modules_recomputed,
             luacats_interfaces: Arc::clone(&resolved.luacats_interfaces),
+            shader_catalog: Arc::clone(&resolved.shader_catalog),
         })
     }
 }

@@ -649,6 +649,51 @@ been routed to the upstream engine; there is no legacy fallback.
   6c0a5debe6555de5b6dcff53b941a8d5e9d05142eadadd3da20a6d74de298d86).
   Semantic tokens/highlights next; full editor and visible UI gates open.
 
+### M5 shader and implicit asset runtime checkpoint
+
+- Native retained nominal Shader subclasses share actual LÖVE Shader
+  methods and source-owned uniform contract identity across aliases and
+  modules. Actual checks validate literal and supported dynamic patterns,
+  scalar/vector/matrix/array payload shape, color arity, entry point and
+  source-declaration spans, including inline raw strings. No general type
+  recheck for a retained request: shader metadata changes invalidate only
+  affected constructors/importers and do not rebuild the Frontend. The
+  bounded direct verification on final native dylib 6a24c8e4... passed
+  (m5/shader-native-final.json/report.json SHA
+  f986970871cdc7468f1c7019e6200e8563bbcd5899e963b2262b2d9f75670586).
+  Stock LÖVE controls verified explicit nil newShader second argument and
+  exact vec3/vec4 sendColor arity; keep narrow measured rules.
+- Captured AssetIndex owns baseline GLSL/include bytes, current overlays,
+  deepest confined roots, include source map/dependency changes. Clearing
+  one overlay never rereads unrelated disk or loses another overlay.
+  Rust catalog/index snapshots retain actual typed source-loader facts;
+  native query ownership prevents guessed calls/shadowed spellings.
+  Exact CLI/LSP/API/MCP shader checks, uniform completion/hover/definition,
+  simultaneous include/entry overlays and clearing independently, and
+  incomplete source recovery pass. Actual transport API JSONL SHA
+  0bee08387cdaa452ade1b7795b3307081959ee0f1f2a329bea4fff7eeec9ad21;
+  MCP 06261f22f7e1ab863ca812a64a35ea11abd949a18d98ac6332e91791e85adc6e;
+  LSP 3b65513bf223fd162c0f68f48d9799c7daaf9d7c8e3ed269f83a1b3cdca4870f.
+  Actual external stock LÖVE validator reports TL2016 at include line and
+  actual referencing loader; background LSP imported-unopened-loader/
+  overlay validator test passes. Current retained-checked project loader
+  map avoids a legacy or second solver. Disconnected never-checked modules
+  still require incremental same-Frontend indexing; no full shader gate
+  until that, complete ShaderScan and live reload/preview qualification.
+- All ten existing implicit asset helper declarations generated from
+  their authoritative runtime signatures, source-resolved local wrapper
+  insertion only if used, late host-member lookup, static sound vs
+  streaming music, shadowing and exact bytes. Actual CLI fmt/fmt-check/
+  check/build plus stock installed graphics/audio/font LÖVE, local shadow
+  control on LÖVE-linked LuaJIT. Real output 902x902 image, 320x180 canvas,
+  static and stream. Fixture uses valid existing repository audio/font
+  assets rather than Features metadata placeholders (first placeholder
+  launch did not qualify). Repro script verify_asset_helpers.py;
+  m5/asset-helpers-final/report.json SHA
+  09ffa4f4749ae7e00ca829714bc21c7bfabd7eedddb7868f3a6ca256d319a602.
+  General nonshader asset path intelligence and full domain inventory/
+  asset previews/references remain open.
+
 ## M6 independent conversion checkpoint
 
 - [Standalone conversion planner](../../scripts/luau-migration/conversion.md):
@@ -853,9 +898,9 @@ not just runtime output, declaration presence or completion item counts.
 | GP.AUDIO.02 | P1, same | Name-specific completion/relationships/voice and bus handles/event payloads |
 | GP.AUDIO.03 | P1, same | Asset metadata/analysis catalog typing/authored settings/Workbench links and isolated audition |
 | GP.AUDIO.04 | P1, same | Config/playback/voice/fade, procedural AudioDesign option/result types |
-| GP.GLSL.01 | P0, `assets.tua`, `shaders.tua`, `shader_preload.tua` | Uniform names/types/vector/matrix/array dimensions/spans from assets and inline strings |
+| GP.GLSL.01 | P0, `assets.tua`, `shaders.tua`, `shader_preload.tua` | Actual precise native file/inline names/types/vector/matrix/array spans qualified; full corpus and dynamic cases open |
 | GP.GLSL.02 | P0, same | send/sendColor checking/completion/hover/definition and optional uniforms |
-| GP.GLSL.03 | P0, same | Includes original paths/ranges, confined roots and shader/source overlays |
+| GP.GLSL.03 | P0, same | Actual incremental captured include/entry overlays, original paths/ranges and confined roots qualified; full inventory gate open |
 | GP.GLSL.04 | P0, same | Actual stock LÖVE-backed compiler diagnostics |
 | GP.GLSL.05 | P0, same | ShaderScan nullable handles/path checks/preload/hot reload/last-working recovery; preserve independent GLSL analysis |
 | GP.I18N.01 | P1, `localization.tua` | Catalog-derived keys/locale names completion |
@@ -905,7 +950,7 @@ not just runtime output, declaration presence or completion item counts.
 | --- | --- |
 | GP.RUN.01 | Implicit ECS/Tween/Camera/Scene3D/Rot/BehaviorTree and other module globals; no manual imports |
 | GP.RUN.02 | Factories vec2/store/signal/spriteSheet/objectPool/stateMachine/input/audioSystem and asset helpers |
-| GP.RUN.03 | Native asset lowering image/font/sound/music/shader/imageData/canvas/quad/spriteBatch/particles |
+| GP.RUN.03 | Actual standard-Luau source with all ten helpers emits only referenced wrappers and runs on stock LÖVE (see checkpoint); full project corpus open |
 | GP.RUN.04 | Reference/transitive helper inclusion only; ordinary Lua/LÖVE output no unused runtime |
 | GP.RUN.05 | Disabled domains expose and inject no unavailable APIs |
 | GP.RUN.06 | Project-compatible runtime replacements and explicit literal imports |
@@ -965,7 +1010,7 @@ correctness checks rather than matching diagnostic counts.
 | GP.DIAG.03 | Conservative pool lifecycle/ECS transfer hints |
 | GP.DIAG.04 | Asset path/format/source roots |
 | GP.DIAG.05 | Sprites frame/atlas/timing |
-| GP.DIAG.06 | Shader uniform names/types/includes/compilation |
+| GP.DIAG.06 | Actual native name/type/include and stock compiler TL2016 diagnostics, original GLSL/loader sites; full corpus/policy checks open |
 | GP.DIAG.07 | Save schema/migration signatures |
 | GP.DIAG.08 | Dialogue labels/reachability/context/contracts/conditions |
 | GP.DIAG.09 | Localization catalogs/missing translations/placeholders |

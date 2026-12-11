@@ -1,6 +1,9 @@
 use super::*;
 use full_moon::visitors::Visit;
 
+static NEXT_ASSET_INDEX_GENERATION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(1);
+
 #[derive(Default)]
 struct SelectedProjectFacts<'a> {
     parsed: Option<&'a ParsedSource>,
@@ -214,6 +217,8 @@ impl AnalysisHost {
         self.vfs.set_source_roots(roots);
         self.bump_module_path_revision();
         self.asset_index = None;
+        self.asset_index_generation =
+            NEXT_ASSET_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.invalidate_all_analysis();
         self.bump_revision();
     }
@@ -346,6 +351,8 @@ impl AnalysisHost {
 
         self.asset_roots = roots;
         self.asset_index = None;
+        self.asset_index_generation =
+            NEXT_ASSET_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.invalidate_all_analysis();
         self.bump_revision();
     }
@@ -359,8 +366,10 @@ impl AnalysisHost {
             self.shader_overlays.remove(&path);
         }
         if let Some(index) = &mut self.asset_index {
-            index.update_shader(&path, source);
+            index.update_shader_overlays(&self.shader_overlays, Some(&path));
         }
+        self.asset_index_generation =
+            NEXT_ASSET_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.cache.borrow_mut().invalidate_all();
         self.clear_query_caches();
         self.bump_revision();
@@ -370,15 +379,15 @@ impl AnalysisHost {
         let roots = analysis_asset_roots(self.source_roots(), &self.asset_roots).to_vec();
         let mut index =
             asset::AssetIndex::from_roots_with_previous(&roots, self.asset_index.as_ref());
-        for (path, source) in &self.shader_overlays {
-            index.update_shader(path, Some(source.clone()));
-        }
+        index.update_shader_overlays(&self.shader_overlays, None);
 
         if self.asset_index.as_ref() == Some(&index) {
             return;
         }
 
         self.asset_index = Some(index);
+        self.asset_index_generation =
+            NEXT_ASSET_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.cache.borrow_mut().invalidate_all();
         self.clear_query_caches();
         self.bump_revision();
@@ -721,6 +730,8 @@ impl AnalysisHost {
                     snapshot: &vfs,
                     modules: &modules,
                     workspace,
+                    asset_index: self.asset_index.as_ref(),
+                    asset_index_generation: self.asset_index_generation,
                     entry: path,
                     queries,
                     definitions,
@@ -747,7 +758,16 @@ impl AnalysisHost {
             )
             .with_code(crate::DiagnosticCode::CONFIG_PARSE)];
         }
-        let diagnostics = analysis.diagnostics(&snapshot, workspace.config_path());
+        let mut diagnostics = analysis.diagnostics(&snapshot, workspace.config_path());
+        if let Some(source) = snapshot.source(&analysis.analysis.entry) {
+            diagnostics.extend(analysis.shader_catalog.loader_diagnostics(
+                self.asset_index.as_ref(),
+                workspace,
+                &analysis.analysis.entry,
+                source,
+                &analysis.analysis.shader_loaders,
+            ));
+        }
         super::luau_diagnostic_policy::apply_project_policy(
             analysis,
             &snapshot,

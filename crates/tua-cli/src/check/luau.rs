@@ -20,6 +20,7 @@ pub(crate) fn run_luau_check(
     deny_warnings: bool,
     lint: bool,
     strict_lint: bool,
+    love: Option<&Path>,
 ) -> Result<String, CliError> {
     let workspace = ProjectWorkspace::from_loaded(cwd, loaded);
     // In this static operation, already-generated sources are inputs. Do not
@@ -41,6 +42,7 @@ pub(crate) fn run_luau_check(
     let mut host = AnalysisHost::with_config(workspace.config().clone());
     host.set_source_roots(workspace.source_roots().iter().cloned());
     host.set_output_roots(workspace.analysis_output_roots());
+    host.set_asset_roots(workspace.asset_roots());
     host.set_module_path_workspaces([workspace.module_path_workspace()]);
     host.set_type_libraries(workspace.type_libraries().iter().cloned());
     let mut entries = BTreeMap::new();
@@ -106,6 +108,9 @@ pub(crate) fn run_luau_check(
             Err(diagnostic) => diagnostics.push(diagnostic),
         }
     }
+    if workspace.target().love_version.is_some() {
+        host.refresh_asset_index_from_disk();
+    }
     let source_paths = host.file_paths();
     let definitions = generate_project_definitions(workspace.config()).map_err(CliError::usage)?;
     let mut settings = project_luau_settings(workspace.config());
@@ -155,11 +160,36 @@ pub(crate) fn run_luau_check(
     // dependency closure only as it becomes needed. This is not a separate
     // per-file engine process or another project-wide solver pass.
     let mut analyses = Vec::new();
+    let mut shader_requests: BTreeMap<_, tua_core::shader_validation::ShaderValidationRequest> =
+        BTreeMap::new();
     for (entry, source) in &entries {
         let analysis = host
             .luau_project_analysis(&workspace, entry, &[], &definitions, &effective, None)
             .map_err(|error| CliError::usage(error.to_string()))?;
         diagnostics.extend(host.luau_project_semantic_diagnostics(&analysis, &workspace));
+        if !lint {
+            for request in analysis
+                .shader_catalog
+                .validation_requests_for_module(
+                    entry,
+                    source,
+                    &analysis.analysis.shader_loaders,
+                    &workspace.config().shaders,
+                )
+                .map_err(CliError::usage)?
+            {
+                let key = (
+                    request.asset.path.clone(),
+                    request.source_origin.map(|pos| (pos.line, pos.column)),
+                    request.target,
+                );
+                if let Some(existing) = shader_requests.get_mut(&key) {
+                    existing.asset.references.extend(request.asset.references);
+                } else {
+                    shader_requests.insert(key, request);
+                }
+            }
+        }
         if workspace.source_classification(entry) == ProjectSourceKind::Typed
             && analysis.analysis.status == tua_core::analysis::luau_spike::LuauStatus::Checked
         {
@@ -171,6 +201,32 @@ pub(crate) fn run_luau_check(
             tua_core::emit::adopted::emit_luau_project_module(path, source, &workspace, &analysis)
         {
             diagnostics.extend(errors);
+        }
+    }
+    let mut note = String::new();
+    if !lint {
+        use tua_core::shader_validation::{
+            check_request_limits, validation_diagnostics, ShaderValidator,
+        };
+        let requests = shader_requests.into_values().collect::<Vec<_>>();
+        check_request_limits(&requests).map_err(CliError::usage)?;
+        match crate::shaders::ProjectShaderValidator::new(love).validate(&requests) {
+            Ok(outcomes) => diagnostics.extend(validation_diagnostics(&requests, &outcomes)),
+            Err(error)
+                if [
+                    crate::love::LOVE_NOT_FOUND,
+                    crate::shaders::NO_GLSLANG,
+                    crate::shaders::NO_VALIDATOR,
+                ]
+                .contains(&error.as_str()) =>
+            {
+                note = format!("note: shader compilation skipped: {error}\n");
+            }
+            Err(error) => {
+                return Err(CliError::usage(format!(
+                    "shader validation failed: {error}"
+                )))
+            }
         }
     }
     let mut diagnostics = sorted_diagnostics(diagnostics);
@@ -202,10 +258,10 @@ pub(crate) fn run_luau_check(
             diagnostics,
         ))
     } else if diagnostics.is_empty() {
-        Ok(format!("{verb} {} file(s)", entries.len()))
+        Ok(format!("{note}{verb} {} file(s)", entries.len()))
     } else {
         Ok(format!(
-            "{}\n{verb} {} file(s)",
+            "{note}{}\n{verb} {} file(s)",
             format_diagnostics_for_cli(&diagnostics),
             entries.len()
         ))

@@ -1263,6 +1263,33 @@ declare ECS: EcsModule
 declare ecs: EcsModule
 "#;
 
+fn generate_asset_helper_definitions(source: &mut String) -> Result<(), String> {
+    let substitutions = BTreeMap::new();
+    for kind in crate::asset::IMPLICIT_ASSET_LOADERS {
+        let types = kind.parameter_types();
+        let names = kind.parameter_names();
+        let mut params = Vec::new();
+        for (index, (name, ty)) in names.iter().zip(types.iter()).enumerate() {
+            let ty = static_type(ty, &substitutions)?;
+            let ty = if index >= kind.required_argument_count() {
+                format!("({ty})?")
+            } else {
+                ty
+            };
+            params.push(format!("{name}: {ty}"));
+        }
+        writeln!(
+            source,
+            "declare function {}({}): {}",
+            kind.name(),
+            params.join(", "),
+            kind.return_type_name()
+        )
+        .unwrap();
+    }
+    Ok(())
+}
+
 /// Shared host definitions for the first M2 native vertical slice. Other
 /// domain catalogs are added before their public parity gates can pass.
 pub fn generate_project_definitions(config: &crate::ProjectConfig) -> Result<String, String> {
@@ -1274,7 +1301,9 @@ pub fn generate_project_definitions(config: &crate::ProjectConfig) -> Result<Str
                 config.target
             ));
         }
-        generate_love_definitions()?.source
+        let mut source = generate_love_definitions()?.source;
+        generate_asset_helper_definitions(&mut source)?;
+        source
     } else {
         String::new()
     };

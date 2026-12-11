@@ -24,7 +24,7 @@ pub(crate) fn run_check(
 ) -> Result<String, CliError> {
     if loaded.config.language == tua_core::ProjectLanguage::Luau {
         #[cfg(feature = "luau-migration-spike")]
-        return luau::run_luau_check(cwd.as_ref(), loaded, deny_warnings, false, false);
+        return luau::run_luau_check(cwd.as_ref(), loaded, deny_warnings, false, false, love);
         #[cfg(not(feature = "luau-migration-spike"))]
         return Err(CliError::usage(
             "This build does not contain the upstream Luau analyzer; the adopted project cannot fall back to legacy Tua",

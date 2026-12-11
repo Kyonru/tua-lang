@@ -17,7 +17,7 @@ pub(crate) fn run_lint(
 
     if loaded.config.language == tua_core::ProjectLanguage::Luau {
         #[cfg(feature = "luau-migration-spike")]
-        return crate::check::luau::run_luau_check(cwd.as_ref(), loaded, false, true, strict);
+        return crate::check::luau::run_luau_check(cwd.as_ref(), loaded, false, true, strict, None);
         #[cfg(not(feature = "luau-migration-spike"))]
         return Err(CliError::usage(
             "This executable was built without the pinned Luau engine",

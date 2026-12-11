@@ -896,10 +896,18 @@ fn build_project_files(
         }
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    let shader_dependencies = native
+        .take()
+        .map(|result| result.shader_dependencies.into_iter().collect())
+        .unwrap_or_default();
+    #[cfg(not(feature = "luau-migration-spike"))]
+    let shader_dependencies = Vec::new();
     BuildOutcome {
         emitted,
         diagnostics,
         package_exclusions,
+        shader_dependencies,
         ..BuildOutcome::default()
     }
 }

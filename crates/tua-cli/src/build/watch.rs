@@ -55,6 +55,9 @@ impl WatchBuildSession {
             unused_models: BTreeSet::new(),
         };
         if session.workspace.config().language == tua_core::ProjectLanguage::Luau {
+            if session.workspace.target().love_version.is_some() {
+                session.host.refresh_asset_index_from_disk();
+            }
             let outcome = build_project_files(
                 &session.cwd,
                 session.loaded.clone(),
@@ -148,6 +151,13 @@ impl WatchBuildSession {
                 .any(|path| path.file_name().is_some_and(|name| name == ".luaurc"))
             {
                 self.host.invalidate_luau_project_inputs();
+            }
+            if self.workspace.target().love_version.is_some()
+                && changed.iter().chain(&deleted).any(|path| {
+                    self.workspace.source_classification(path) == tua_core::ProjectSourceKind::Other
+                })
+            {
+                self.host.refresh_asset_index_from_disk();
             }
             return build_project_after_pipelines(
                 &self.cwd,

@@ -46,6 +46,8 @@ pub(super) struct AnalysisHost {
     adopted_outputs: BTreeMap<PathBuf, Arc<Result<Option<ProjectOutputOwnership>, Diagnostic>>>,
     #[cfg(feature = "luau-migration-spike")]
     luau_inputs: BTreeMap<PathBuf, Arc<LuauEditorInputs>>,
+    #[cfg(feature = "luau-migration-spike")]
+    luau_shader_snapshots: Arc<std::sync::Mutex<BTreeMap<PathBuf, LuauShaderSnapshot>>>,
 }
 
 #[cfg(feature = "luau-migration-spike")]
@@ -57,6 +59,71 @@ struct LuauEditorInputs {
     effective: Result<tua_core::analysis::luau_project_config::EffectiveLuauConfig, String>,
     diagnostics: Vec<Diagnostic>,
     output_diagnostics: Vec<Diagnostic>,
+}
+
+#[cfg(feature = "luau-migration-spike")]
+struct LuauShaderSnapshot {
+    revision: u64,
+    complete: bool,
+    catalog: Arc<tua_core::analysis::luau_shader::LuauShaderCatalog>,
+    loaders: BTreeMap<PathBuf, Vec<tua_core::analysis::luau_shader::LuauShaderLoaderFact>>,
+}
+
+/// Immutable current-revision GLSL work from already checked native modules.
+/// It owns no general-purpose type graph and never reads a shader from disk.
+#[cfg(feature = "luau-migration-spike")]
+pub(super) struct AdoptedShaderBatch {
+    pub(super) requests: Vec<tua_core::shader_validation::ShaderValidationRequest>,
+    catalogs: Vec<Arc<tua_core::analysis::luau_shader::LuauShaderCatalog>>,
+    sources: BTreeMap<PathBuf, Arc<str>>,
+    configs: Vec<(PathBuf, tua_core::ProjectConfig)>,
+    settings: WorkspaceSettings,
+}
+
+#[cfg(feature = "luau-migration-spike")]
+impl AdoptedShaderBatch {
+    pub(super) fn owns(&self, path: &Path) -> bool {
+        self.configs.iter().any(|(root, _)| path.starts_with(root))
+    }
+
+    pub(super) fn diagnostic(&self, diagnostic: Diagnostic) -> Option<(String, serde_json::Value)> {
+        let (_, config) = self
+            .configs
+            .iter()
+            .filter(|(root, _)| diagnostic.file.starts_with(root))
+            .max_by_key(|(root, _)| root.components().count())?;
+        let mut diagnostics = self
+            .settings
+            .apply_project_config(config.clone())
+            .diagnostics
+            .apply_severity_policy(vec![diagnostic]);
+        let diagnostic = diagnostics.pop()?;
+        let uri = super::uri::uri_from_path(&diagnostic.file);
+        let source = self.sources.get(&diagnostic.file).map(AsRef::as_ref);
+        let mut value =
+            super::protocol::lsp_diagnostic_from_core(diagnostic.clone(), source.unwrap_or(""));
+        if source.is_none() {
+            let position = |line: usize, column: usize| {
+                let character = self
+                    .catalogs
+                    .iter()
+                    .find_map(|catalog| catalog.definition_source_line(&diagnostic.file, line))
+                    .map(|text| {
+                        text.chars()
+                            .take(column.saturating_sub(1))
+                            .map(char::len_utf16)
+                            .sum::<usize>()
+                    })
+                    .unwrap_or_else(|| column.saturating_sub(1));
+                serde_json::json!({"line": line.saturating_sub(1), "character": character})
+            };
+            value["range"] = serde_json::json!({
+                "start": position(diagnostic.line, diagnostic.column),
+                "end": position(diagnostic.end_line, diagnostic.end_column),
+            });
+        }
+        Some((uri, value))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -501,14 +568,154 @@ impl AnalysisHost {
             .effective
             .as_ref()
             .map_err(|error| LuauError::InvalidInput(error.clone()))?;
-        self.core.luau_editor_analysis(
+        let result = self.core.luau_editor_analysis(
             workspace,
             path,
             queries,
             definitions,
             effective,
             Some(cancellation),
-        )
+        )?;
+        // A diagnostic/query already ran the one retained Frontend. The
+        // native boundary supplies all clean actually checked loader facts;
+        // the idle shader compiler must not run another Lua analysis.
+        let revision = result.analysis.revision();
+        let checked = result.analysis.status == tua_core::analysis::luau_spike::LuauStatus::Checked;
+        let mut snapshots = self
+            .luau_shader_snapshots
+            .lock()
+            .map_err(|_| LuauError::Transport("shader validation snapshot lock poisoned".into()))?;
+        let root = workspace.root().to_path_buf();
+        if snapshots
+            .get(&root)
+            .is_none_or(|previous| previous.revision <= revision)
+        {
+            if queries.is_empty() {
+                let mut loaders = if checked {
+                    result.analysis.shader_project_loaders.clone()
+                } else {
+                    BTreeMap::new()
+                };
+                if checked {
+                    loaders.insert(path.to_path_buf(), result.analysis.shader_loaders.clone());
+                }
+                snapshots.insert(
+                    root,
+                    LuauShaderSnapshot {
+                        revision,
+                        complete: true,
+                        catalog: Arc::clone(&result.shader_catalog),
+                        loaders,
+                    },
+                );
+            } else if checked {
+                if let Some(previous) = snapshots
+                    .get_mut(&root)
+                    .filter(|previous| previous.revision == revision)
+                {
+                    previous
+                        .loaders
+                        .insert(path.to_path_buf(), result.analysis.shader_loaders.clone());
+                } else {
+                    snapshots.insert(
+                        root,
+                        LuauShaderSnapshot {
+                            revision,
+                            complete: false,
+                            catalog: Arc::clone(&result.shader_catalog),
+                            loaders: BTreeMap::from([(
+                                path.to_path_buf(),
+                                result.analysis.shader_loaders.clone(),
+                            )]),
+                        },
+                    );
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_shader_batch(
+        &self,
+        settings: &WorkspaceSettings,
+    ) -> Result<Option<AdoptedShaderBatch>, String> {
+        use tua_core::shader_validation::{check_request_limits, ShaderValidationRequest};
+        let snapshots = self
+            .luau_shader_snapshots
+            .lock()
+            .map_err(|_| "shader validation snapshot lock poisoned")?;
+        let mut batch = AdoptedShaderBatch {
+            requests: Vec::new(),
+            catalogs: Vec::new(),
+            sources: BTreeMap::new(),
+            configs: Vec::new(),
+            settings: settings.clone(),
+        };
+        for inputs in self.luau_inputs.values() {
+            let workspace = &inputs.workspace;
+            let config = workspace.config();
+            batch
+                .configs
+                .push((workspace.root().to_path_buf(), config.clone()));
+            if config.shaders.validate == tua_core::config::ShaderValidationMode::Off
+                || !inputs.diagnostics.is_empty()
+                || inputs.definitions.is_err()
+                || inputs.effective.is_err()
+            {
+                continue;
+            }
+            let Some(snapshot) = snapshots
+                .get(workspace.root())
+                .filter(|snapshot| snapshot.revision == self.revision() && snapshot.complete)
+            else {
+                // A queued adopted diagnostic will establish the same current
+                // solver state. Never publish an older or guessed model.
+                if self.documents.values().any(|document| {
+                    self.is_luau_typed_path(&document.path)
+                        && document.path.starts_with(workspace.root())
+                }) {
+                    return Ok(None);
+                }
+                continue;
+            };
+            batch.catalogs.push(Arc::clone(&snapshot.catalog));
+            for (module, loaders) in &snapshot.loaders {
+                let Some(source) = self.core.source_text(module) else {
+                    continue;
+                };
+                if loaders.is_empty() {
+                    continue;
+                }
+                batch.sources.insert(module.clone(), Arc::from(source));
+                for request in snapshot.catalog.validation_requests_for_module(
+                    module,
+                    source,
+                    loaders,
+                    &config.shaders,
+                )? {
+                    let equal = |old: &ShaderValidationRequest| {
+                        old.asset.path == request.asset.path
+                            && old.target == request.target
+                            && old.mode == request.mode
+                            && old.source == request.source
+                            && old.source_origin == request.source_origin
+                            && old.source_map == request.source_map
+                    };
+                    if let Some(old) = batch.requests.iter_mut().find(|old| equal(old)) {
+                        for reference in request.asset.references {
+                            if !old.asset.references.contains(&reference) {
+                                old.asset.references.push(reference);
+                            }
+                        }
+                    } else {
+                        batch.requests.push(request);
+                        check_request_limits(&batch.requests)?;
+                    }
+                }
+            }
+        }
+        Ok(Some(batch))
     }
 
     #[cfg(feature = "luau-migration-spike")]

@@ -26,8 +26,11 @@ pub(super) struct ShaderState {
 
 struct Job {
     generation: u64,
-    snapshot: AnalysisSnapshot,
+    legacy: Option<AnalysisSnapshot>,
     overlays: BTreeMap<PathBuf, String>,
+    #[cfg(feature = "luau-migration-spike")]
+    adopted: Option<super::analysis::AdoptedShaderBatch>,
+    error: Option<String>,
 }
 
 pub(super) struct ShaderResult {
@@ -56,7 +59,19 @@ impl ShaderWorker {
             let mut previous_outcomes = Vec::new();
             while let Ok(job) = receiver.recv() {
                 let result = (|| {
-                    let requests = job.snapshot.shader_requests(&job.overlays)?;
+                    if let Some(error) = &job.error {
+                        return Err(error.clone());
+                    }
+                    #[allow(unused_mut)]
+                    let mut requests = match &job.legacy {
+                        Some(snapshot) => snapshot.shader_requests(&job.overlays)?,
+                        None => Vec::new(),
+                    };
+                    #[cfg(feature = "luau-migration-spike")]
+                    if let Some(adopted) = &job.adopted {
+                        requests.extend(adopted.requests.iter().cloned());
+                    }
+                    tua_core::shader_validation::check_request_limits(&requests)?;
                     let inputs: Vec<_> = requests
                         .iter()
                         .map(|request| {
@@ -83,15 +98,27 @@ impl ShaderWorker {
                             outcomes
                         };
                     let mut diagnostics = BTreeMap::<String, Vec<Value>>::new();
-                    for diagnostic in job
-                        .snapshot
-                        .apply_shader_policy(validation_diagnostics(&requests, &outcomes))
-                    {
-                        let source = job.snapshot.source(&diagnostic.file).unwrap_or("");
-                        diagnostics
-                            .entry(uri_from_path(&diagnostic.file))
-                            .or_default()
-                            .push(lsp_diagnostic_from_core(diagnostic, source));
+                    for diagnostic in validation_diagnostics(&requests, &outcomes) {
+                        #[cfg(feature = "luau-migration-spike")]
+                        if let Some(adopted) = job
+                            .adopted
+                            .as_ref()
+                            .filter(|batch| batch.owns(&diagnostic.file))
+                        {
+                            if let Some((uri, value)) = adopted.diagnostic(diagnostic) {
+                                diagnostics.entry(uri).or_default().push(value);
+                            }
+                            continue;
+                        }
+                        if let Some(snapshot) = &job.legacy {
+                            for diagnostic in snapshot.apply_shader_policy(vec![diagnostic]) {
+                                let source = snapshot.source(&diagnostic.file).unwrap_or("");
+                                diagnostics
+                                    .entry(uri_from_path(&diagnostic.file))
+                                    .or_default()
+                                    .push(lsp_diagnostic_from_core(diagnostic, source));
+                            }
+                        }
                     }
                     Ok(diagnostics)
                 })();
@@ -138,10 +165,37 @@ impl ShaderWorker {
         {
             return;
         }
-        // Cloning the warmed snapshot and small shader overlays does no analysis or disk I/O.
-        let snapshot = server
-            .analysis
-            .snapshot(&server.workspace_folders, &server.settings);
+        // Adopted projects supply actual checked loader facts from the
+        // retained upstream session. No legacy snapshot or second Lua
+        // analysis is run to construct their GLSL validation work.
+        #[cfg(feature = "luau-migration-spike")]
+        let mut error = None;
+        #[cfg(not(feature = "luau-migration-spike"))]
+        let error = None;
+        #[cfg(feature = "luau-migration-spike")]
+        let adopted = if server.analysis.has_luau_projects() {
+            match server.analysis.adopted_shader_batch(&server.settings) {
+                Ok(Some(batch)) => Some(batch),
+                Ok(None) => {
+                    // The queued diagnostic has not yet published the
+                    // current revision's checked facts. Keep an idle gate,
+                    // never run or publish an older shader model.
+                    server.shaders.due = Some(now + DEBOUNCE);
+                    return;
+                }
+                Err(note) => {
+                    error = Some(note);
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let legacy = server.analysis.has_legacy_projects().then(|| {
+            server
+                .analysis
+                .snapshot(&server.workspace_folders, &server.settings)
+        });
         let overlays = server
             .analysis
             .open_uris()
@@ -161,8 +215,11 @@ impl ShaderWorker {
             .collect();
         let job = Job {
             generation: server.shaders.generation,
-            snapshot,
+            legacy,
             overlays,
+            #[cfg(feature = "luau-migration-spike")]
+            adopted,
+            error,
         };
         if self
             .sender

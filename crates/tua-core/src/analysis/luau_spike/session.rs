@@ -5,6 +5,9 @@
 //! this boundary never parses or analyzes a project with Tua's legacy engine.
 
 use super::{Cancellation, NativeSession, OwnedResponse};
+use crate::analysis::luau_shader::{
+    LuauShaderAssets, LuauShaderLoaderFact, LuauShaderRawLiteral, LuauShaderSendFact,
+};
 use crate::source_text::{byte_for_column, line_at};
 use crate::vfs::{normalize_path, VfsLineageId, VfsSnapshot, VfsSourceKind, VfsSourceVersion};
 use crate::{SourcePosition, SourceSpan};
@@ -228,6 +231,7 @@ pub enum LuauDiagnosticOrigin {
     Definition,
     Type,
     Lint,
+    Asset,
     Domain,
 }
 
@@ -389,6 +393,8 @@ pub struct LuauRequireScan {
     pub requires: Vec<LuauRequireSite>,
     #[serde(default, rename = "recoveredRequires")]
     pub recovered_requires: Vec<LuauRequireSite>,
+    #[serde(default, rename = "rawStringLiterals")]
+    pub raw_string_literals: Vec<LuauShaderRawLiteral>,
     #[serde(default)]
     pub diagnostics: Vec<LuauDiagnostic>,
     #[serde(default)]
@@ -490,6 +496,11 @@ pub struct LuauAnalysis {
     pub project_global_writes: BTreeSet<String>,
     /// Lexer-owned authored line comments potentially containing directives.
     pub inline_ignore_comments: BTreeMap<PathBuf, Vec<LuauSpan>>,
+    pub shader_sends: Vec<LuauShaderSendFact>,
+    pub shader_loaders: Vec<LuauShaderLoaderFact>,
+    /// Current facts of clean, retained authored modules on diagnostic
+    /// requests. Never triggers a further semantic check.
+    pub shader_project_loaders: BTreeMap<PathBuf, Vec<LuauShaderLoaderFact>>,
     pub iterator_uses: Vec<LuauIteratorUse>,
     pub type_uses: Vec<LuauTypeUse>,
     pub import_bindings: Vec<LuauImportBinding>,
@@ -524,6 +535,12 @@ struct WireAnalysis {
     project_global_writes: BTreeSet<String>,
     #[serde(default)]
     inline_ignore_comments: BTreeMap<PathBuf, Vec<LuauSpan>>,
+    #[serde(default)]
+    shader_sends: Vec<LuauShaderSendFact>,
+    #[serde(default)]
+    shader_loaders: Vec<LuauShaderLoaderFact>,
+    #[serde(default)]
+    shader_project_loaders: BTreeMap<PathBuf, Vec<LuauShaderLoaderFact>>,
     #[serde(default)]
     iterator_uses: Vec<LuauIteratorUse>,
     #[serde(default)]
@@ -681,6 +698,9 @@ pub struct LuauSettings {
     pub native_domains: BTreeSet<LuauNativeDomain>,
     pub domain_projection: LuauDomainProjection,
     pub host_environment: Option<LuauHostEnvironment>,
+    /// Independently revisioned asset metadata; does not rebuild the upstream
+    /// Frontend on uniform/include edits.
+    pub shader_assets: Option<Arc<LuauShaderAssets>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -822,6 +842,8 @@ struct WireDelta<'a> {
     domain_projection: Option<LuauDomainProjection>,
     #[serde(skip_serializing_if = "Option::is_none")]
     host_environment: Option<&'a Option<LuauHostEnvironment>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shader_assets: Option<Option<&'a LuauShaderAssets>>,
     queries: Vec<WireQuery<'a>>,
 }
 
@@ -919,7 +941,17 @@ impl LuauSession {
                 }
                 scan.recovered_requires
                     .retain(|site| lines.contains(site.span));
+                if scan.raw_string_literals.len() > MAX_EDGES
+                    || scan.raw_string_literals.iter().any(|literal| {
+                        literal.literal.len() > MAX_SOURCE_BYTES || !lines.contains(literal.span)
+                    })
+                {
+                    return Err(transport(
+                        "raw string scan returned an invalid authored fact",
+                    ));
+                }
                 if let Some(projection) = projection {
+                    scan.raw_string_literals.clear();
                     // M2's qualified LuaCATS projection is a module interface,
                     // never an implicit dependency or synthesized runtime load.
                     if !scan.requires.is_empty() {
@@ -1098,6 +1130,8 @@ impl LuauSession {
             result.global_uses.clear();
             result.iterator_uses.clear();
             result.type_uses.clear();
+            result.shader_sends.clear();
+            result.shader_loaders.clear();
         }
         for diagnostic in &mut result.diagnostics {
             if input
@@ -1137,6 +1171,9 @@ impl LuauSession {
             global_uses: result.global_uses,
             project_global_writes: result.project_global_writes,
             inline_ignore_comments: result.inline_ignore_comments,
+            shader_sends: result.shader_sends,
+            shader_loaders: result.shader_loaders,
+            shader_project_loaders: result.shader_project_loaders,
             iterator_uses: result.iterator_uses,
             type_uses: result.type_uses,
             import_bindings: result.import_bindings,
@@ -1376,6 +1413,47 @@ fn prepare_inputs(
         }
     }
 
+    if let Some(assets) = &input.settings.shader_assets {
+        if assets.len() > 1024 {
+            return Err(invalid("too many shader asset contracts"));
+        }
+        let mut uniforms = 0usize;
+        for (literal, asset) in assets.iter() {
+            validate_id(literal)?;
+            validate_id(&asset.id)?;
+            if let Some(site) = &asset.inline_site {
+                if !modules
+                    .get(&site.module)
+                    .is_some_and(|module| module.role() == LuauAnalysisSourceRole::Authored)
+                    || site.literal.len() > MAX_SOURCE_BYTES
+                    || input
+                        .snapshot
+                        .source(&site.module)
+                        .and_then(|source| site.span.to_source_span(source))
+                        .is_none()
+                {
+                    return Err(invalid("invalid inline shader source identity"));
+                }
+                bytes = bytes
+                    .saturating_add(site.literal.len() + validate_path(&site.module)?.len() + 32);
+            }
+            if let Some(items) = &asset.uniforms {
+                uniforms = uniforms.saturating_add(items.len());
+                for uniform in items {
+                    bytes = bytes.saturating_add(
+                        uniform.name.len()
+                            + uniform.glsl_type.len()
+                            + uniform.array_suffix.len()
+                            + 32,
+                    );
+                }
+            }
+            bytes = bytes.saturating_add(literal.len() + asset.id.len() + 32);
+        }
+        if uniforms > 16_384 {
+            return Err(invalid("too many shader uniforms"));
+        }
+    }
     let policies = std::iter::once(&input.settings.diagnostic_policy)
         .chain(input.settings.module_diagnostic_policies.values());
     for policy in policies {
@@ -1577,6 +1655,9 @@ fn make_delta<'a>(
         host_environment: prior
             .is_none_or(|old| old.settings.host_environment != input.settings.host_environment)
             .then_some(&input.settings.host_environment),
+        shader_assets: prior
+            .is_none_or(|old| old.settings.shader_assets != input.settings.shader_assets)
+            .then_some(input.settings.shader_assets.as_deref()),
         queries,
     })
 }
@@ -1653,6 +1734,71 @@ fn validate_result(
             ))
         }
     };
+    let shader_ids = input
+        .settings
+        .shader_assets
+        .iter()
+        .flat_map(|assets| assets.values().map(|asset| &asset.id))
+        .collect::<BTreeSet<_>>();
+    if result.shader_sends.len() > MAX_EDGES {
+        return Err(transport("too many shader send facts"));
+    }
+    if result.shader_loaders.len() > MAX_EDGES {
+        return Err(transport("too many shader loader facts"));
+    }
+    for loader in &result.shader_loaders {
+        validate_span(loader.span)?;
+        if loader.assets.iter().any(|id| !shader_ids.contains(id)) {
+            return Err(transport(
+                "shader loader references an unqualified asset identity",
+            ));
+        }
+        for literal in &loader.literals {
+            validate_span(literal.span)?;
+        }
+    }
+    let mut project_loader_count = 0usize;
+    for (path, loaders) in &result.shader_project_loaders {
+        if !input.queries.is_empty()
+            || !input.source_paths.contains(path)
+            || input
+                .source_overrides
+                .iter()
+                .any(|item| &item.module == path)
+        {
+            return Err(transport(
+                "shader project facts lack authored module identity",
+            ));
+        }
+        let source = input
+            .snapshot
+            .source(path)
+            .ok_or_else(|| transport("shader project facts named an absent source"))?;
+        let lines = AuthoredLines::new(source);
+        project_loader_count = project_loader_count.saturating_add(loaders.len());
+        if project_loader_count > MAX_EDGES {
+            return Err(transport("too many retained shader loader facts"));
+        }
+        for loader in loaders {
+            if !lines.contains(loader.span)
+                || loader.assets.iter().any(|id| !shader_ids.contains(id))
+                || loader
+                    .literals
+                    .iter()
+                    .any(|literal| !lines.contains(literal.span))
+            {
+                return Err(transport("invalid retained authored shader loader fact"));
+            }
+        }
+    }
+    for send in &result.shader_sends {
+        validate_span(send.span)?;
+        if send.assets.is_empty() || send.assets.iter().any(|id| !shader_ids.contains(id)) {
+            return Err(transport(
+                "shader send references an unqualified asset identity",
+            ));
+        }
+    }
     for value in &result.value_uses {
         validate_span(value.use_span)?;
         validate_span(value.binding)?;

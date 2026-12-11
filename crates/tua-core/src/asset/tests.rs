@@ -566,3 +566,153 @@ fn macro_uniform_names_and_types_defer_metadata() {
     }
     assert!(shader_uniforms("#define SCALE 2.0\nextern number alpha;\n").is_some());
 }
+
+#[test]
+fn shader_owned_multibuffer_overlays_restore_captured_disk_and_deepest_root() {
+    let temp = TempProject::new("shader-owned-overlays");
+    let main = temp.write(
+        "src/shaders/wave.glsl",
+        "#include \"shaders/lib/parameters.glsl\"\nextern number diskMain;\nvec4 effect() { return vec4(diskMain + diskInclude); }\n",
+    );
+    let include = temp.write(
+        "src/shaders/lib/parameters.glsl",
+        "extern number diskInclude;\n",
+    );
+    let empty = temp.write("src/shaders/lib/empty.glsl", "");
+    let unrelated = temp.write(
+        "src/shaders/unrelated.glsl",
+        "extern number untouched;\nvec4 effect() { return vec4(untouched); }\n",
+    );
+    let roots = [temp.path.clone(), temp.path.join("src")];
+    let mut index = AssetIndex::from_roots(&roots);
+    let names = |index: &AssetIndex, path: &Path| {
+        index
+            .shader(path)
+            .unwrap()
+            .uniforms
+            .as_ref()
+            .unwrap()
+            .names
+            .clone()
+    };
+    assert_eq!(
+        names(&index, &main),
+        BTreeSet::from(["diskInclude".into(), "diskMain".into()])
+    );
+    let unrelated_fingerprint = index.shader(&unrelated).unwrap().fingerprint;
+    let mut overlays = BTreeMap::new();
+    overlays.insert(
+        main.clone(),
+        "#include \"shaders/lib/parameters.glsl\"\n#include \"shaders/lib/empty.glsl\"\nextern number overlayMain;\nvec4 effect() { return vec4(overlayMain); }\n".into(),
+    );
+    index.update_shader_overlays(&overlays, Some(&main));
+    overlays.insert(include.clone(), "extern bool overlayInclude;\n".into());
+    index.update_shader_overlays(&overlays, Some(&include));
+    assert_eq!(
+        names(&index, &main),
+        BTreeSet::from(["overlayInclude".into(), "overlayMain".into()])
+    );
+    // Empty includes have no source-map lines, but their dependency identity
+    // still invalidates the establishing shader on an unsaved edit.
+    overlays.insert(empty.clone(), "extern vec4 emptyChanged;\n".into());
+    index.update_shader_overlays(&overlays, Some(&empty));
+    assert!(names(&index, &main).contains("emptyChanged"));
+
+    // Disk changed behind the retained snapshot. Closing one overlay must
+    // not read that new disk version or discard the other unsaved buffer.
+    fs::write(&include, "extern number refreshedInclude;\n").unwrap();
+    overlays.remove(&include);
+    index.update_shader_overlays(&overlays, Some(&include));
+    assert_eq!(
+        names(&index, &main),
+        BTreeSet::from([
+            "diskInclude".into(),
+            "emptyChanged".into(),
+            "overlayMain".into()
+        ])
+    );
+    assert_eq!(
+        index.shader(&unrelated).unwrap().fingerprint,
+        unrelated_fingerprint
+    );
+
+    let mut refreshed = AssetIndex::from_roots_with_previous(&roots, Some(&index));
+    refreshed.update_shader_overlays(&overlays, None);
+    assert_eq!(
+        names(&refreshed, &main),
+        BTreeSet::from([
+            "emptyChanged".into(),
+            "overlayMain".into(),
+            "refreshedInclude".into()
+        ])
+    );
+    assert!(refreshed
+        .shader(&main)
+        .unwrap()
+        .source_map
+        .as_ref()
+        .unwrap()
+        .iter()
+        .any(|location| location.path == include && location.line == 1));
+    overlays.clear();
+    refreshed.update_shader_overlays(&overlays, Some(&main));
+    assert_eq!(
+        names(&refreshed, &main),
+        BTreeSet::from(["diskMain".into(), "refreshedInclude".into()])
+    );
+}
+
+#[test]
+fn shader_owned_virtual_overlay_admission_and_removal() {
+    let temp = TempProject::new("shader-owned-virtual");
+    let main = temp.write(
+        "shaders/main.glsl",
+        "#include \"shaders/new.glsl\"\nvec4 effect() { return vec4(value); }\n",
+    );
+    let created = temp.path.join("shaders/new.glsl");
+    let mut index = AssetIndex::from_roots(std::slice::from_ref(&temp.path));
+    assert!(index.shader(&main).unwrap().include_error.is_some());
+    let mut overlays = BTreeMap::from([(created.clone(), "extern number value;\n".to_owned())]);
+    index.update_shader_overlays(&overlays, Some(&created));
+    assert!(index.shader(&created).is_some());
+    assert!(index
+        .shader(&main)
+        .unwrap()
+        .uniforms
+        .as_ref()
+        .unwrap()
+        .names
+        .contains("value"));
+    assert!(!created.exists());
+    overlays.clear();
+    index.update_shader_overlays(&overlays, Some(&created));
+    assert!(index.shader(&created).is_none());
+    assert!(index.shader(&main).unwrap().include_error.is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn shader_index_does_not_follow_symlinked_assets_or_includes() {
+    use std::os::unix::fs::symlink;
+    let temp = TempProject::new("shader-owned-confinement");
+    let foreign = TempProject::new("shader-private-foreign");
+    let private = foreign.write("secret.glsl", "extern number privateUniform;\n");
+    let main = temp.write(
+        "shaders/main.glsl",
+        "#include \"shaders/linked.glsl\"\nvec4 effect() { return vec4(1); }\n",
+    );
+    let linked = temp.path.join("shaders/linked.glsl");
+    symlink(&private, &linked).unwrap();
+    // A symlinked subtree is not traversed at asset snapshot capture.
+    symlink(&foreign.path, temp.path.join("outside")).unwrap();
+    let index = AssetIndex::from_roots(std::slice::from_ref(&temp.path));
+    assert!(index.shader(&linked).is_none());
+    assert!(index
+        .shader(&temp.path.join("outside/secret.glsl"))
+        .is_none());
+    assert!(index.shader(&main).unwrap().include_error.is_some());
+    assert!(!index
+        .shader_inputs
+        .values()
+        .any(|source| source.contains("privateUniform")));
+}

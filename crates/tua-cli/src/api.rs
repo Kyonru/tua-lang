@@ -347,6 +347,8 @@ impl ApiSession {
                     if self.overlays.remove(&path).is_some() {
                         if adopted::is_luaurc(&path) {
                             self.host.invalidate_luau_project_inputs();
+                        } else if adopted::is_shader_input(&path) {
+                            self.host.set_shader_source_overlay(&path, None);
                         } else {
                             self.host.close_document(&path);
                         }
