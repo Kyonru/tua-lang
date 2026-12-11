@@ -185,6 +185,14 @@ impl SourceKind {
         matches!(self, Self::Tua | Self::Dialogue)
     }
     pub(crate) fn for_path(path: &Path, extension: &str) -> Self {
+        #[cfg(feature = "luau-migration-spike")]
+        if path
+            .extension()
+            .and_then(|value| value.to_str())
+            .is_some_and(tua_core::analysis::luau_spike::typed_extension_for_spike)
+        {
+            return Self::Tua;
+        }
         if has_extension(path, "tdialogue") {
             Self::Dialogue
         } else if has_extension(path, extension) {

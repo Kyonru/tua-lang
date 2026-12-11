@@ -15,6 +15,7 @@ path = "src/lib.rs"
 
 [features]
 default = []
+luau-migration-spike = []
 test-fixture = ["dep:sha2"]
 
 [[example]]

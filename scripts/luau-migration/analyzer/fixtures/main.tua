@@ -1,0 +1,34 @@
+--!strict
+local Stats = require("./stats")
+local AlsoStats = require("stats")
+local Lua = require("legacy")
+local position = vec2(10, 20)
+local velocity = vec2(12, -4)
+local moved: Vec2 = position + velocity * 0.5
+local dx, dy = moved:split()
+local initial: Stats.Record = Stats.make()
+local alias: AlsoStats.Record = initial
+local score: SharedScore = { value = initial.score }
+local game = store({ score = score.value, paused = false })
+game:update(function(state)
+  state.score += 10
+end)
+local width, height = love.graphics.getDimensions()
+local point: ScenePoint = { x = dx, y = dy, z = 0 }
+local measure: number = Lua.measure()
+local field = game:get().score
+local function shadow(vec2: (number) -> string): string
+  return vec2(1)
+end
+local function update(dt: number)
+  position += velocity * dt
+end
+love.update = update
+return {
+  position = moved,
+  state = game:get(),
+  alias = alias,
+  field = field,
+  point = point,
+  screenArea = width * height,
+}

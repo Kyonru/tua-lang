@@ -88,6 +88,17 @@ struct OpenDocument {
 }
 
 impl AnalysisHost {
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn luau_migration_probe(
+        &self,
+        path: &Path,
+        position: SourcePosition,
+        cancelled: &AtomicBool,
+    ) -> Result<serde_json::Value, String> {
+        self.core
+            .luau_migration_probe(path, Some(position), Some(cancelled))
+    }
+
     fn read_source_input(&mut self, path: &Path) -> std::io::Result<String> {
         tua_core::input_limits::read_source(path).inspect_err(|error| {
             self.core.set_input_error(path, error.to_string());

@@ -10,6 +10,9 @@ homepage.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[features]
+luau-migration-spike = ["tua-core/luau-migration-spike", "tua-lsp/luau-migration-spike"]
+
 [dependencies]
 png = "0.17.16"
 notify = "8.2.0"

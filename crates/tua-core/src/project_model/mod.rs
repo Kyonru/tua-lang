@@ -404,6 +404,11 @@ impl ProjectWorkspace {
         let path = path.as_ref();
         let extension = path.extension().and_then(|extension| extension.to_str());
 
+        #[cfg(feature = "luau-migration-spike")]
+        if extension.is_some_and(crate::analysis::luau_spike::typed_extension_for_spike) {
+            return Some(VfsSourceKind::Tua);
+        }
+
         if extension == Some("tdialogue") {
             return Some(VfsSourceKind::Dialogue);
         }

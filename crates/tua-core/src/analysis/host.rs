@@ -568,6 +568,32 @@ impl AnalysisHost {
         self.bump_revision();
     }
 
+    /// M1 research query over the exact current VFS revision, without
+    /// invoking the legacy general-language checker for this query.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_migration_probe(
+        &self,
+        path: &Path,
+        position: Option<SourcePosition>,
+        cancelled: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<serde_json::Value, String> {
+        let vfs = self.vfs.snapshot();
+        let modules = self.module_path_index(&vfs);
+        let mut session = self
+            .luau_spike_session
+            .lock()
+            .map_err(|_| "Luau migration session lock poisoned".to_owned())?;
+        super::luau_spike::analyze_snapshot(
+            &mut session,
+            self.revision,
+            &vfs,
+            &modules,
+            path,
+            position,
+            cancelled,
+        )
+    }
+
     pub fn snapshot(&self) -> AnalysisSnapshot {
         let _profile = profile::span("analysis.snapshot");
         if let Some(cached) = self
@@ -813,6 +839,10 @@ impl AnalysisHost {
 
     pub(crate) fn detached_clone_for_ephemeral_analysis(&self) -> Self {
         let mut detached = self.clone();
+        #[cfg(feature = "luau-migration-spike")]
+        {
+            detached.luau_spike_session = Arc::new(Mutex::new(Default::default()));
+        }
         // Keep the VFS clone intact: its source-version allocator is shared by
         // one VFS lineage, so coordinator and ephemeral edits cannot assign
         // the same version to different effective sources.
