@@ -124,6 +124,48 @@ impl Generator {
                 }
                 LuaItemKind::Function => {
                     let functions = self.signatures(item)?;
+                    if path == ["love", "joystick"] && item.label == "getJoysticks" {
+                        // The stock API returns the connected Joystick
+                        // handles, not a generic map with unknown values.
+                        if functions.len() != 1
+                            || !functions[0].0.is_empty()
+                            || functions[0].1 != "TuaLoveCatalogTable"
+                        {
+                            return Err("Unexpected pinned getJoysticks catalog shape".into());
+                        }
+                        writeln!(source, "{indent}getJoysticks: (() -> {{ Joystick }}),").unwrap();
+                        continue;
+                    }
+                    if path == ["love", "keyboard"]
+                        && matches!(item.label, "isDown" | "isScancodeDown")
+                    {
+                        // A single scalar key is already the first case
+                        // of the variadic contract. Overlapping declared
+                        // overloads lose literal context on the pin.
+                        // Stock LÖVE 11.5 also accepts a key/scancode list
+                        // as the first argument (including a table
+                        // followed by additional valid keys).
+                        let (name, ty) = if item.label == "isDown" {
+                            ("key", "KeyConstant")
+                        } else {
+                            ("scancode", "Scancode")
+                        };
+                        if functions.is_empty()
+                            || functions.iter().any(|(_, returns)| returns != "boolean")
+                        {
+                            return Err(format!(
+                                "Unexpected pinned {} keyboard catalog shape",
+                                item.label
+                            ));
+                        }
+                        writeln!(
+                            source,
+                            "{indent}{}: (({name}: {ty} | {{ {ty} }}, ...{ty}) -> boolean),",
+                            item.label
+                        )
+                        .unwrap();
+                        continue;
+                    }
                     if path == ["love"] && item.label == "conf" {
                         // Use the existing precise host configuration
                         // catalog rather than the upstream generic table
@@ -691,6 +733,89 @@ const STATE_MACHINE_DEFINITION: &str =
 const BEHAVIOR_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuabehavior.contract.d.luau");
 
+const INPUT_DEFINITION: &str = include_str!("../../../../vendor/runtime/baton.contract.d.luau");
+const INPUT_JOYSTICK_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/baton-joystick.contract.d.luau");
+
+fn generate_input_enum_definitions() -> Result<String, String> {
+    let mut source = String::new();
+    let mut suggestions =
+        BTreeSet::from(["key:", "sc:", "axis:", "button:", "mouse:", "hat:"].map(str::to_owned));
+    for (catalog, alias, prefix) in [
+        ("KeyConstant", "TuaInputKey", "key"),
+        ("Scancode", "TuaInputScancode", "sc"),
+        ("GamepadAxis", "TuaInputAxis", "axis"),
+        ("GamepadButton", "TuaInputButton", "button"),
+        ("JoystickHat", "TuaInputHat", "hat"),
+    ] {
+        let values = crate::lua::enum_value_items(catalog, "")
+            .into_iter()
+            .map(|item| item.label)
+            .collect::<BTreeSet<_>>();
+        if values.is_empty() {
+            return Err(format!("Missing authoritative Baton source enum {catalog}"));
+        }
+        let alternatives = values
+            .iter()
+            .map(|value| serde_json::to_string(value).unwrap())
+            .collect::<Vec<_>>()
+            .join(" | ");
+        writeln!(source, "export type {alias} = {alternatives}").unwrap();
+        for value in values {
+            match prefix {
+                "axis" => {
+                    suggestions.insert(format!("axis:{value}+"));
+                    suggestions.insert(format!("axis:{value}-"));
+                }
+                "hat" => {
+                    suggestions.insert(format!("hat:1{value}"));
+                }
+                _ => {
+                    suggestions.insert(format!("{prefix}:{value}"));
+                }
+            }
+        }
+    }
+    suggestions.extend((1..=5).map(|button| format!("mouse:{button}")));
+    let suggestions = suggestions
+        .iter()
+        .map(|value| serde_json::to_string(value).unwrap())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    writeln!(
+        source,
+        "export type TuaInputSourceSuggestions = {suggestions}"
+    )
+    .unwrap();
+    Ok(source)
+}
+
+fn append_input_definitions(
+    source: &mut String,
+    config: &crate::ProjectConfig,
+) -> Result<(), String> {
+    // These immutable catalog strings are cached per process, not reparsed
+    // or rediscovered from authored input after every editor revision.
+    static ENUMS: std::sync::OnceLock<Result<String, String>> = std::sync::OnceLock::new();
+    source.push_str(
+        ENUMS
+            .get_or_init(generate_input_enum_definitions)
+            .as_ref()
+            .map_err(Clone::clone)?,
+    );
+    if crate::ProjectTarget::parse(&config.target)
+        .love_version
+        .is_some()
+    {
+        source.push_str("export type TuaInputJoystick = Joystick\n");
+    } else {
+        source.push_str(INPUT_JOYSTICK_DEFINITION);
+    }
+    source.push_str(INPUT_DEFINITION);
+    source.push('\n');
+    Ok(())
+}
+
 fn generate_object_pool_definition() -> Result<String, String> {
     // The methods and receiver come from the existing static library
     // catalog, not inferred authored project types. The factory result is
@@ -845,6 +970,13 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
     );
     state_machine.analysis_source = "--!strict\nlocal function __TuaGameModule(): StateMachineRuntime\n  error(\"analysis-only bundled runtime interface\")\nend\nreturn __TuaGameModule()\n".to_owned();
     modules.push(state_machine);
+    let mut input = game_runtime_interface(
+        crate::input::RUNTIME_MODULE,
+        &[crate::input::CONSTRUCTOR_NAME],
+        true,
+    );
+    input.analysis_source = "--!strict\nlocal function __TuaGameModule(): BatonRuntime\n  error(\"analysis-only bundled runtime interface\")\nend\nreturn __TuaGameModule()\n".to_owned();
+    modules.push(input);
     modules.push(game_runtime_interface(
         crate::builtin_module::BEHAVIOR_TREE.runtime,
         &[crate::builtin_module::BEHAVIOR_TREE.name],
@@ -884,6 +1016,7 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         crate::object_pool::CONSTRUCTOR_NAME => Some(crate::object_pool::RUNTIME_MODULE),
         crate::save::MODULE_NAME => Some(crate::save::RUNTIME_MODULE),
         crate::state_machine::CONSTRUCTOR_NAME => Some(crate::state_machine::RUNTIME_MODULE),
+        crate::input::CONSTRUCTOR_NAME => Some(crate::input::RUNTIME_MODULE),
         "BehaviorTree" => Some(crate::builtin_module::BEHAVIOR_TREE.runtime),
         "BoundedQueue" => Some(crate::builtin_module::BOUNDED_QUEUE.runtime),
         crate::ecs::PREFERRED_MODULE_NAME | crate::ecs::MODULE_NAME if config.ecs.enabled => {
@@ -912,6 +1045,7 @@ fn append_qualified_game_definitions(
     source.push('\n');
     source.push_str(BEHAVIOR_DEFINITION);
     source.push('\n');
+    append_input_definitions(source, config)?;
     for catalog in GAME_MODULE_CATALOGS
         .iter()
         .filter(|catalog| enabled_game_catalog(catalog, config))
@@ -1192,6 +1326,71 @@ fn luau_game_catalog_behavior_tree_artifact_matches_runtime_methods() {
                 && module.explicit_qualified
                 && module.analysis_source.contains("typeof(BehaviorTree)")
         }));
+}
+
+#[test]
+fn luau_game_catalog_input_source_enum_and_runtime_contract() {
+    for (alias, ty) in crate::input::builtin_aliases() {
+        let crate::Type::Table(record) = ty else {
+            continue;
+        };
+        let prefix = format!("export type {alias} = {{\n");
+        let section = INPUT_DEFINITION
+            .split_once(&prefix)
+            .unwrap()
+            .1
+            .split_once("\n}")
+            .unwrap()
+            .0;
+        let actual = section
+            .lines()
+            .map(|line| {
+                line.trim()
+                    .trim_start_matches("read ")
+                    .split_once(':')
+                    .unwrap()
+                    .0
+            })
+            .collect::<BTreeSet<_>>();
+        let expected = record
+            .fields()
+            .map(|(name, _)| name)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(actual, expected, "Input alias {alias}");
+    }
+    let enums = generate_input_enum_definitions().unwrap();
+    assert_eq!(enums, generate_input_enum_definitions().unwrap());
+    for value in [
+        "key:return",
+        "sc:w",
+        "axis:leftx-",
+        "button:a",
+        "mouse:5",
+        "hat:1u",
+    ] {
+        assert!(enums.contains(&format!("\"{value}\"")), "{value}");
+    }
+    let bare = crate::ProjectConfig {
+        target: "luajit".into(),
+        ..crate::ProjectConfig::default()
+    };
+    let love = crate::ProjectConfig {
+        target: "love11-luajit".into(),
+        ..crate::ProjectConfig::default()
+    };
+    let bare_definitions = generate_project_definitions(&bare).unwrap();
+    let love_definitions = generate_project_definitions(&love).unwrap();
+    assert!(bare_definitions.contains("export type TuaInputJoystick = {"));
+    assert!(love_definitions.contains("export type TuaInputJoystick = Joystick"));
+    assert!(love_definitions.contains("getJoysticks: (() -> { Joystick })"));
+    assert!(love_definitions
+        .contains("isDown: ((key: KeyConstant | { KeyConstant }, ...KeyConstant) -> boolean)"));
+    assert_eq!(qualified_game_runtime(&bare, "input"), Some("baton"));
+    assert!(qualified_game_runtime_modules(&bare).iter().any(|module| {
+        module.canonical_runtime_key == "baton"
+            && module.explicit_qualified
+            && module.analysis_source.contains("BatonRuntime")
+    }));
 }
 
 #[test]
@@ -2103,6 +2302,224 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
         assert_eq!(
             combination.analysis.queries[1].ty.as_deref(),
             Some("string")
+        );
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn luau_game_catalog_input_actual_names_packs_and_overlay() {
+        use crate::analysis::luau_spike::{
+            LuauEditorOperation, LuauQuery, LuauQueryDetails, LuauStatus,
+        };
+        use crate::{AnalysisHost, LoadedConfig, ProjectConfig, ProjectLanguage, ProjectWorkspace};
+        use std::path::PathBuf;
+
+        let root = PathBuf::from("fixture/native-input");
+        let config = ProjectConfig {
+            language: ProjectLanguage::Luau,
+            target: "luajit".into(),
+            ..ProjectConfig::default()
+        };
+        let workspace = ProjectWorkspace::from_loaded(
+            &root,
+            LoadedConfig {
+                path: root.join("tua.toml"),
+                found: true,
+                config: config.clone(),
+            },
+        );
+        let mut host = AnalysisHost::with_config(config.clone());
+        host.set_source_roots(workspace.source_roots().iter().cloned());
+        host.set_module_path_workspaces([workspace.module_path_workspace()]);
+        let main = root.join("src/main.tua");
+        let provider = root.join("src/bindings.luau");
+        let definitions = generate_project_definitions(&config).unwrap();
+        let effective = crate::analysis::luau_project_config::effective_luau_config(
+            &workspace,
+            &BTreeMap::new(),
+            &[main.clone(), provider.clone()],
+            &project_luau_settings(&config),
+        )
+        .unwrap();
+        let query = |source: &str, id: &str, needle: &str, relative: usize, operation| {
+            let offset = source.find(needle).unwrap() + relative;
+            let before = &source[..offset];
+            LuauQuery {
+                id: id.to_owned(),
+                complete: true,
+                operation,
+                options: None,
+                position: crate::SourcePosition {
+                    line: before.bytes().filter(|byte| *byte == b'\n').count() + 1,
+                    column: before.rsplit('\n').next().unwrap().chars().count() + 1,
+                },
+            }
+        };
+        let basic =
+            include_str!("../../../../scripts/luau-migration/domains/input/fixtures/basic.luau");
+        host.set_file(&main, basic);
+        host.set_file(&provider, "return {}\n");
+        let queries = [
+            query(basic, "source", "\"key:left\"", 5, None),
+            query(basic, "pair", "\"left\", \"right\"", 2, None),
+            query(
+                basic,
+                "signature",
+                "controls:get(\"move\")",
+                15,
+                Some(LuauEditorOperation::Signature),
+            ),
+        ];
+        let checked = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(checked.analysis.status, LuauStatus::Checked);
+        assert!(
+            checked.analysis.diagnostics.is_empty(),
+            "{:?}",
+            checked.analysis.diagnostics
+        );
+        let source = &checked.analysis.queries[0].completions;
+        assert!(
+            source.keys().any(|name| name.contains("key:right")),
+            "{source:?}"
+        );
+        let pair = &checked.analysis.queries[1].completions;
+        assert!(pair.keys().any(|name| name.contains("right")), "{pair:?}");
+        let Some(LuauQueryDetails::Signature { signatures, .. }) =
+            &checked.analysis.queries[2].details
+        else {
+            panic!(
+                "missing actual Input signatures: {:?}",
+                checked.analysis.queries[2]
+            );
+        };
+        assert_eq!(signatures.len(), 3, "{signatures:?}");
+        assert!(
+            signatures
+                .iter()
+                .any(|signature| signature.label.contains("number, number")),
+            "{signatures:?}"
+        );
+
+        let cross = include_str!(
+            "../../../../scripts/luau-migration/domains/input/fixtures/cross-main.luau"
+        );
+        host.set_file(&main, cross);
+        host.set_file(
+            &provider,
+            include_str!("../../../../scripts/luau-migration/domains/input/fixtures/bindings.luau"),
+        );
+        let queries = [query(cross, "y", "number = y", 9, None)];
+        let initial = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert!(
+            initial.analysis.diagnostics.is_empty(),
+            "{:?}",
+            initial.analysis.diagnostics
+        );
+        assert_eq!(initial.analysis.queries[0].ty.as_deref(), Some("number"));
+        assert!(initial
+            .requires
+            .iter()
+            .any(|edge| edge.module.canonical_runtime_key == "baton"));
+        host.set_file(
+            &provider,
+            include_str!(
+                "../../../../scripts/luau-migration/domains/input/fixtures/bindings-edited.luau"
+            ),
+        );
+        let edited = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(edited.analysis.status, LuauStatus::Checked);
+        assert_eq!(edited.analysis.queries[0].ty.as_deref(), Some("nil"));
+        assert_eq!(
+            edited.analysis.diagnostics.len(),
+            3,
+            "{:?}",
+            edited.analysis.diagnostics
+        );
+        let metrics = edited
+            .analysis
+            .metrics
+            .as_ref()
+            .expect("native session metrics");
+        assert!(!metrics.frontend_rebuilt, "{metrics:?}");
+        assert_eq!(metrics.received_sources, 1, "{metrics:?}");
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn luau_game_catalog_love_keyboard_and_input_joystick_actual_contracts() {
+        use crate::analysis::luau_spike::LuauStatus;
+        use crate::{AnalysisHost, LoadedConfig, ProjectConfig, ProjectLanguage, ProjectWorkspace};
+        let root = std::path::PathBuf::from("fixture/native-love-input");
+        let config = ProjectConfig {
+            language: ProjectLanguage::Luau,
+            target: "love11-luajit".into(),
+            ..ProjectConfig::default()
+        };
+        let workspace = ProjectWorkspace::from_loaded(
+            &root,
+            LoadedConfig {
+                path: root.join("tua.toml"),
+                found: true,
+                config: config.clone(),
+            },
+        );
+        let mut host = AnalysisHost::with_config(config.clone());
+        host.set_source_roots(workspace.source_roots().iter().cloned());
+        host.set_module_path_workspaces([workspace.module_path_workspace()]);
+        let main = root.join("src/main.tua");
+        let definitions = generate_project_definitions(&config).unwrap();
+        let effective = crate::analysis::luau_project_config::effective_luau_config(
+            &workspace,
+            &BTreeMap::new(),
+            &[main.clone()],
+            &project_luau_settings(&config),
+        )
+        .unwrap();
+        host.set_file(
+            &main,
+            r#"local first: boolean = love.keyboard.isDown("left")
+local multi: boolean = love.keyboard.isDown("left", "right", "space")
+local keys: boolean = love.keyboard.isDown({ "left", "right" })
+local scans: boolean = love.keyboard.isScancodeDown({ "w", "s" })
+local joysticks = love.joystick.getJoysticks()
+local controls = input({ controls = { confirm = { "button:a" } }, joystick = joysticks[1] })
+return first, multi, keys, scans, controls:get("confirm")
+"#,
+        );
+        let checked = host
+            .luau_project_analysis(&workspace, &main, &[], &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(checked.analysis.status, LuauStatus::Checked);
+        assert!(
+            checked.analysis.diagnostics.is_empty(),
+            "{:?}",
+            checked.analysis.diagnostics
+        );
+        host.set_file(
+            &main,
+            r#"love.keyboard.isDown("notARealKey")
+love.keyboard.isDown("left", "notARealKey")
+love.keyboard.isDown({ "left", "notARealKey" })
+love.keyboard.isDown(3)
+love.keyboard.isScancodeDown("notAScancode")
+input({ controls = { confirm = { "button:a" } }, joystick = 42 })
+"#,
+        );
+        let invalid = host
+            .luau_project_analysis(&workspace, &main, &[], &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(invalid.analysis.status, LuauStatus::Checked);
+        assert_eq!(
+            invalid.analysis.diagnostics.len(),
+            6,
+            "{:?}",
+            invalid.analysis.diagnostics
         );
     }
 

@@ -304,10 +304,10 @@ fn qualify_luau_target(
                 text: format!(
                     "local {name} = require({}){}\n",
                     quote_lua(runtime),
-                    if name == crate::state_machine::CONSTRUCTOR_NAME {
-                        ".create"
-                    } else {
-                        ""
+                    match name {
+                        crate::state_machine::CONSTRUCTOR_NAME => ".create",
+                        crate::input::CONSTRUCTOR_NAME => ".new",
+                        _ => "",
                     }
                 ),
                 anchor: Some(range),

@@ -20,6 +20,7 @@
 #include <Luau/Unifier.h>
 
 #include "../domains/projection.hpp"
+#include "input_magic.hpp"
 
 #include <algorithm>
 #include <set>
@@ -557,7 +558,7 @@ inline Json signatureHelp(Frontend& frontend, const Module& module, const Source
         return result;
     std::vector<TypeId> functions;
     std::set<TypeId> seen;
-    collectCallable(*callee, functions, seen);
+    collectCallable(tua_input::editorSignature(module, *call).value_or(*callee), functions, seen);
 
     auto rawCallee = module.astTypes.find(call->func);
     const bool isMetamethod = rawCallee && !get<FunctionType>(follow(*rawCallee)) &&

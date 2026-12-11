@@ -27,6 +27,7 @@
 #include "save_magic.hpp"
 #include "state_machine_magic.hpp"
 #include "behavior_magic.hpp"
+#include "input_magic.hpp"
 #include "editor_intelligence.hpp"
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
@@ -1453,6 +1454,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             tua_save::registerHooks(frontend.globals);
             tua_state_machine::registerHooks(frontend.globals);
             tua_behavior::registerHooks(frontend.globals);
+            tua_input::registerHooks(frontend.globals);
         }
         if (environment.is_null())
             restrictGlobals(frontend.globals);
@@ -1734,6 +1736,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 metrics["checkedGameCalls"][name] = tua_game::checkNativeCalls(*checkedSource, *checkedModule, frontend.builtinTypes);
                 metrics["restoredStateMachineExpectations"][name] = tua_state_machine::restoreExpectedTypes(*checkedSource, *checkedModule);
                 tua_behavior::restoreExpectedTypes(*checkedSource, *checkedModule);
+                tua_input::restoreExpectedTypes(*checkedSource, *checkedModule);
             }
             if (production)
             {

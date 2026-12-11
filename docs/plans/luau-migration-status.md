@@ -694,6 +694,68 @@ been routed to the upstream engine; there is no legacy fallback.
   General nonshader asset path intelligence and full domain inventory/
   asset previews/references remain open.
 
+### M5 Input and M4 native semantic editor checkpoints
+
+- Input isolated commit e4d94f7f: resolved native constructor and read
+  hooks specialize literal configuration control/pair names and actual
+  scalar, pair, mixed name result packs, without repetitive source
+  annotations. Source strings checked against generated authoritative
+  LÖVE catalog enums; typed generic Input for computed configurations.
+  Contextual completion uses actual expected types and real overload
+  signatures, cross-module overlay pair-to-scalar changes second result to
+  nil and reports bad name/arity/type at original sites. No additional
+  upstream patch. Report m2/game-catalogs/input/repro/report.json SHA
+  24488ecb56be79d6646c4414a537d8d70bcf376d44552a9eb451a994c96097a6.
+  Stock keyboard isDown/isScancodeDown canonical first-key/table/variadic
+  contracts eliminate ambiguous single-key overloads without widening enum
+  names. getJoysticks actual array of Joystick; bare Lua targets retain
+  precise structural joystick input contract. Core combined game tests
+  14/14 (m4/input-asset-hierarchy/game.log SHA
+  acf39c3c19e1e91a6d653e1497df445f0b7c172da1765b5287199cba66f0f348).
+  Real CLI format/check/build, canonical implicit input = require("baton").new
+  and explicit require sharing one baton.lua, PUC 5.1 parsing, polling
+  scalar/pair/raw axes/pressed/released/pointer/device assertions on PUC5.1
+  and LÖVE-linked LuaJIT with inert host mock; stock actual headless LÖVE 11.5
+  keyboard/mouse/joystick fixture passed. Evidence m2/game-catalogs/input/cli:
+  check-build.log SHA 1a4347d10be0a6bb0a87cd5293da4a9eb0af94d120a43675765a8e3b3704da0e,
+  runtime-lua.log SHA 0159af1db40595cb631844ddd4ff2ae94532c7d72cab70e0f4d0bdc2ca25d3b9,
+  runtime-love.log SHA 2158481e9be41988debf390b7f756d62b3d2feb3545d70eccccd4377d2519ce5.
+- M4 semantic tokens/highlights commit 29ed04d3 actual upstream AST/type
+  identities, exact scoped read/write refs, Unicode/CRLF and authored Signal
+  method-token mapping, semantic full/range/delta. Native report
+  m4/semantic-final.json SHA 4f4fcd0ad91d5e3460ca915993112f52ab26047c0e53ede8b4dc0f773c1721c4;
+  first delta control failed because old cache invalidation cleared the
+  previous full token set, fixed with bounded delta base and stale-job
+  rejection. Full LSP subsequent 552/552.
+- M4 call hierarchy/document links commit d927638e: actual function
+  definition identities and source owner for initializer/method/table
+  callback/import, lazy same-Frontend reverse edges, overlays and stale
+  item rejection, exact require string interior and real type/runtime
+  target, no generated bodies. Native m4/call-hierarchy/native-v2.json SHA
+  0c7152c8a5489bd7966bb9ec72aaf54ab291b31687116baab690453ce591bc99.
+  Shared indexed source view accelerates dense outline scanner with same
+  exact output hash: 109550 bytes, 3535 symbols, median 196.72 -> 14.49ms
+  (non-quiet microbenchmark, not UI); native indexed doc report SHA
+  83bdd216633fd094f5adeace228a257809016dbdacbad2e6799fdd2f7edc8b41.
+  Adopted LSP 21/21, doc links core 3/3; LSP log
+  m4/input-asset-hierarchy/lsp-adopted.log SHA
+  d6b4b66101a40291de42e57d30356ef7d883aa0c34c9d18da957868f780ab7bd.
+- M5 seeded imported Actor record-cycle Signal repair fab9c714:
+  do not capture a nested producer's body-derived provisional pack before
+  its dynamically captured listener's establishing contract is available;
+  independent literal/explicit typed seeds still establish SCC. Bounded
+  interval-based source-local dependencies, actual imported Actor hp
+  completion and number->string overlay mismatch/restoration, remove
+  seed explicit unqualified, restore, warm zero. Actual native verifier
+  m5/signal-index-actor-final/signal-index-report.json SHA
+  c5f009a5dd5e087aaead23cdc9f83e6bb8518c47368afff8134a52c24fdc2421.
+  Explicit imported/generic callback schema and editor graph further
+  in progress; not yet full GP.SIG gates.
+- Build disk pressure: removed only 100 stale reconstructible Cargo
+  incremental directories older than 14 days (current builds disable
+  incremental); no authored sources, baseline evidence or retained
+  qualification artifacts removed.
+
 ## M6 independent conversion checkpoint
 
 - [Standalone conversion planner](../../scripts/luau-migration/conversion.md):
