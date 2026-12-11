@@ -29,6 +29,7 @@
 #include "love_conf_projection.hpp"
 #include "session_delta.hpp"
 #include "../domains/signal_index.hpp"
+#include "../domains/signal_contract.hpp"
 
 #include <cstring>
 #include <iostream>
@@ -811,6 +812,14 @@ struct Session
     tua_domain_spike::SignalIndexCache signalIndex;
     std::optional<uint64_t> revision;
     std::unique_ptr<Frontend> frontend;
+    // Retained contract arenas must be dropped before the upstream arena.
+    tua_domain_spike::SignalContracts signalContracts;
+
+    void resetFrontend()
+    {
+        signalContracts.reset();
+        frontend.reset();
+    }
 };
 
 SnapshotResolver resolverFrom(const Json& request)
@@ -1080,6 +1089,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     };
 
     auto resolver = resolverFrom(request);
+    const auto authoredEdges = resolver.edges;
     std::string definitions = request.at("definitions");
     const std::string mode = request.value("domainProjection", std::string{});
     if (mode != "" && mode != "native-ecs" && mode != "native-context" &&
@@ -1186,7 +1196,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     options.retainFullTypeGraphs = true;
     options.moduleTimeLimitSec = 2.0;
     options.cancellationToken = cancellation;
-    const auto changed = changedModules(session.resolver, resolver);
+    auto changed = changedModules(session.resolver, resolver);
     // Removing a source drops the whole old arena in this bounded prototype,
     // ensuring arbitrarily many rename/delete edits do not retain modules.
     // Ordinary source edits dirty only the upstream dependency closure.
@@ -1197,7 +1207,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         session.nativeDomains != nativeDomains || session.hostEnvironment != environment;
     if (rebuild)
     {
-        session.frontend.reset();
+        session.resetFrontend();
         session.resolver = std::move(resolver);
         session.config.defaultConfig.mode = checkingMode;
         session.definitions = definitions;
@@ -1228,7 +1238,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             if (loaded.module)
                 for (const auto& error : loaded.module->errors)
                     diagnostics.push_back(diagnostic("@host", "definition", error.location, toString(error)));
-            session.frontend.reset();
+            session.resetFrontend();
             response["status"] = "definition-rejected";
             tua_domain_spike::remapDomainProjection(response, projection);
             return response;
@@ -1263,9 +1273,26 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         for (const auto& module : changed)
             session.frontend->markDirty(module);
     }
+    auto& frontend = *session.frontend;
+    if (mode == "signals-index")
+    {
+        const auto signalDirty = session.signalContracts.synchronize(
+            session.signalIndex, session.projection, authoredEdges, changed, rebuild);
+        for (const auto& module : signalDirty)
+            if (session.resolver.sources.count(module))
+            {
+                frontend.markDirty(module);
+                changed.insert(module);
+            }
+        if (rebuild)
+        {
+            unfreeze(frontend.globals.globalTypes);
+            session.signalContracts.attach(frontend);
+            freeze(frontend.globals.globalTypes);
+        }
+    }
     metrics["frontendRebuilt"] = rebuild;
     metrics["dirtyModules"] = changed;
-    auto& frontend = *session.frontend;
     frontend.options.cancellationToken = cancellation;
     const std::string entry = request.at("entry");
     if (!session.resolver.sources.count(entry))
@@ -1273,17 +1300,26 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     options.customModuleCheck = [&](const SourceModule& source, const Module&) {
         metrics["checkedModules"].push_back(source.name);
     };
-    auto checked = frontend.check(entry, options);
+    auto checked = mode == "signals-index"
+        ? session.signalContracts.check(frontend, entry, options, projection, metrics)
+        : frontend.check(entry, options);
     if (cancellation->requested())
     {
-        session.frontend.reset();
+        session.resetFrontend();
         response["status"] = "cancelled";
         return response;
     }
     if (!checked.timeoutHits.empty())
     {
-        session.frontend.reset();
+        session.resetFrontend();
         response["status"] = "timeout";
+        return response;
+    }
+    if (mode == "signals-index" && projection.stats.contains("unqualifiedEvents") &&
+        !projection.stats.at("unqualifiedEvents").empty())
+    {
+        response["status"] = "domain-unqualified";
+        tua_domain_spike::remapDomainProjection(response, projection);
         return response;
     }
     // Upstream has finished its final checker pass. Re-attach exact native
@@ -1301,15 +1337,15 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             metrics["checkedLoveClearCalls"] = Json::object();
         if (nativeGame)
             metrics["checkedGameCalls"] = Json::object();
-        for (const auto& id : metrics.at("checkedModules"))
+        const auto freshlyChecked = metrics.at("checkedModules").get<std::set<std::string>>();
+        for (const auto& name : freshlyChecked)
         {
             if (cancellation->requested())
             {
-                session.frontend.reset();
+                session.resetFrontend();
                 response["status"] = "cancelled";
                 return response;
             }
-            const auto name = id.get<std::string>();
             auto checkedModule = frontend.moduleResolver.getModule(name);
             const auto* checkedSource = frontend.getSourceModule(name);
             if (!checkedModule || !checkedSource)
@@ -1341,6 +1377,12 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     auto accumulated = frontend.getCheckResult(entry, true);
     if (!accumulated)
         throw std::runtime_error("Missing accumulated upstream check result");
+    if (metrics.contains("signalContractProducerModules"))
+        for (const auto& producer : metrics.at("signalContractProducerModules"))
+            if (const auto result = frontend.getCheckResult(producer.get<std::string>(), true))
+                for (const auto& error : result->errors)
+                    if (std::find(accumulated->errors.begin(), accumulated->errors.end(), error) == accumulated->errors.end())
+                        accumulated->errors.push_back(error);
     for (const auto& error : accumulated->errors)
     {
         auto item = diagnostic(error.moduleName, get<SyntaxError>(error) ? "syntax" : "type", error.location, toString(error));
@@ -1396,7 +1438,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     }
     if (cancellation->requested())
     {
-        session.frontend.reset();
+        session.resetFrontend();
         response["status"] = "cancelled";
         response["diagnostics"] = Json::array();
         response["queries"] = Json::array();
@@ -1410,6 +1452,15 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     }
     response["status"] = "checked";
     tua_domain_spike::remapDomainProjection(response, projection);
+    // Solver and final checker may independently report exactly the same
+    // trusted hook failure. Keep one identical final source-owned record;
+    // never suppress a different origin, range, severity, code or message.
+    std::set<std::string> seenDiagnostics;
+    Json uniqueDiagnostics = Json::array();
+    for (auto& item : diagnostics)
+        if (seenDiagnostics.insert(item.dump()).second)
+            uniqueDiagnostics.push_back(std::move(item));
+    diagnostics = std::move(uniqueDiagnostics);
     return response;
 }
 
@@ -1433,7 +1484,7 @@ std::string call(Session& session, const char* input, size_t length, const std::
     }
     catch (const std::exception& error)
     {
-        session.frontend.reset();
+        session.resetFrontend();
         return Json{{"version", 1}, {"status", "adapter-error"}, {"message", error.what()}}.dump();
     }
 }
@@ -1507,7 +1558,7 @@ extern "C" char* tua_luau_session_apply(void* session, const char* input, size_t
             [&] { return cancellation->requested(); },
             [&](Json full) { return analyze(state, std::move(full), cancellation); });
         if (response.at("status") == "adapter-error")
-            state.frontend.reset();
+            state.resetFrontend();
         auto bytes = response.dump();
         if (bytes.size() > tua_luau_boundary::maxResponseBytes)
             return nullptr;
@@ -1517,7 +1568,7 @@ extern "C" char* tua_luau_session_apply(void* session, const char* input, size_t
     }
     catch (...)
     {
-        state.frontend.reset();
+        state.resetFrontend();
         return nullptr;
     }
 }

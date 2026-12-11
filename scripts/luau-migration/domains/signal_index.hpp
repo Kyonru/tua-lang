@@ -109,6 +109,9 @@ struct Operation
     bool inlineCallback = false;
     bool annotatedCallback = false;
     bool tailPack = false;
+    std::optional<Position> unannotatedVarargAt;
+    size_t fixedCallbackParameters = 0;
+    std::vector<std::pair<Position, size_t>> unannotatedCallbackParameters;
     size_t argumentCount = 0;
     std::optional<std::vector<std::string>> explicitPayload;
     std::optional<std::vector<std::string>> knownPayload;
@@ -459,16 +462,27 @@ private:
             if (known)
                 operation.knownPayload = std::move(payload);
         }
-        else if ((method == "on" || method == "once" || method == "declare") && call->args.size == 2)
+        else if ((method == "on" || method == "once" || method == "declare" || method == "off") && call->args.size == 2)
         {
             if (auto callback = call->args.data[1]->as<AstExprFunction>())
             {
                 operation.inlineCallback = true;
+                operation.fixedCallbackParameters = callback->args.size;
+                if (callback->vararg && !callback->varargAnnotation)
+                    operation.unannotatedVarargAt = callback->varargLocation.end;
+                // off/remove does not establish a schema; its callback
+                // still receives the established event's exact context.
+                const bool establishing = method != "off";
+                operation.annotatedCallback |= establishing && bool(callback->varargAnnotation);
                 std::vector<std::string> payload;
-                bool known = !callback->vararg;
+                bool known = establishing && !callback->vararg;
+                size_t index = 0;
                 for (auto arg : callback->args)
                 {
-                    operation.annotatedCallback |= bool(arg->annotation);
+                    if (!arg->annotation)
+                        operation.unannotatedCallbackParameters.emplace_back(arg->location.end, index);
+                    ++index;
+                    operation.annotatedCallback |= establishing && bool(arg->annotation);
                     auto type = annotation(arg->annotation);
                     if (type.empty())
                         known = false;
@@ -600,6 +614,36 @@ public:
     size_t reused = 0;
     size_t moduleCycles = 0;
     std::set<std::string> scannedModules;
+    using EventIdentity = std::pair<std::string, std::string>;
+    struct PackBinding
+    {
+        EventIdentity event;
+        std::string name;
+        size_t fixedParameters;
+        // Static explicit schema aliases refer to a real generated host
+        // FunctionType; inferred aliases use the checked contract arena.
+        std::string staticSchema;
+    };
+    std::set<EventIdentity> capturedEvents;
+    std::map<std::string, std::pair<std::string, std::string>> busDefinitions;
+    std::map<std::string, std::vector<PackBinding>> packBindings;
+    struct ParameterBinding
+    {
+        EventIdentity event;
+        std::string name;
+        size_t parameter;
+    };
+    std::map<std::string, std::vector<ParameterBinding>> parameterBindings;
+    size_t projectionGeneration = 0;
+
+    void beginProjection()
+    {
+        ++projectionGeneration;
+        capturedEvents.clear();
+        busDefinitions.clear();
+        packBindings.clear();
+        parameterBindings.clear();
+    }
 
     void update(const Json& request)
     {
@@ -735,6 +779,7 @@ public:
                     insertions[module][at] += edit.at("text").get<std::string>();
                 }
         cache.update(request);
+        cache.beginProjection();
         size_t operations = 0;
         for (const auto& [module, record] : cache.facts())
         {
@@ -746,6 +791,7 @@ public:
                 const std::string name = prefix + "IndexedBus" + std::to_string(id);
                 busNames.emplace(constructor.id, name);
                 const std::string factory = prefix + "IndexedFactory" + std::to_string(id);
+                cache.busDefinitions[constructor.id] = {name, factory};
                 definitions += busDefinition(name);
                 // Keep the original constructor expression and its binding
                 // occurrence in the upstream AST. v2 lowering depends on
@@ -768,7 +814,7 @@ public:
             {"scannedModules", cache.scannedModules}, {"moduleCycles", cache.moduleCycles},
             {"originalBytes", originalBytes}, {"projectedBytes", originalBytes}, {"buses", busNames.size()},
             {"events", groups.size()}, {"sourceEdits", 0}, {"generatedDefinitionBytes", 0},
-            {"syntheticEdges", 0}, {"nonliteralEvents", 0}, {"inferredConflicts", Json::array()},
+            {"syntheticEdges", 0}, {"nonliteralEvents", 0}, {"capturedEvents", 0}, {"inferredConflicts", Json::array()},
             {"unqualifiedEvents", Json::array()},
         };
         mapping.stats["loveConfigEdits"] = loveConfigEdits;
@@ -787,6 +833,7 @@ public:
         for (const auto& [identity, sites] : groups)
             event(identity, sites, eventId++);
         mapping.stats["syntheticEdges"] = syntheticEdges.size();
+        mapping.stats["capturedEvents"] = cache.capturedEvents.size();
         for (const auto& [edge, target] : syntheticEdges)
             request["edges"].push_back({{"from", edge.first}, {"literal", edge.second}, {"to", target}});
         if (definitions.size() > definitionLimit)
@@ -966,6 +1013,36 @@ private:
         return result + ": " + signature.result + "\n  return {}\nend\n";
     }
 
+    void packBinding(const EventIdentity& identity, const Operation& site, const std::string& schema = {})
+    {
+        if (!site.unannotatedVarargAt)
+            return;
+        const auto at = *site.unannotatedVarargAt;
+        const std::string alias = prefix + "SignalContractPack" + std::to_string(at.line) + "_" + std::to_string(at.column);
+        insert(site.module, at, ": " + alias + "...");
+        cache.packBindings[site.module].push_back({identity, alias, site.fixedCallbackParameters, schema});
+    }
+
+    void capturedEvent(const EventIdentity& identity, const std::vector<const Operation*>& sites)
+    {
+        cache.capturedEvents.insert(identity);
+        for (const auto* site : sites)
+        {
+            packBinding(identity, *site);
+            // The pinned constraint generator cannot contextually type
+            // optional/intersection callback overloads before solving.
+            // Bind the actual concrete parameter TypeId at the authored
+            // unannotated parameter, not a printed/guessed type.
+            if (site->method == "declare" || site->method == "off")
+                for (const auto& [at, parameter] : site->unannotatedCallbackParameters)
+                {
+                    const std::string alias = prefix + "SignalContractParam" + std::to_string(at.line) + "_" + std::to_string(at.column);
+                    insert(site->module, at, ": " + alias);
+                    cache.parameterBindings[site->module].push_back({identity, alias, parameter});
+                }
+        }
+    }
+
     void nonliteral(const EventIdentity& identity, const std::vector<const Operation*>& sites,
         const std::vector<const Operation*>& producers, size_t id)
     {
@@ -973,7 +1050,7 @@ private:
         for (const auto* producer : producers)
             if (!producer->moduleScope || producer->tailPack)
             {
-                unqualified(identity, *producer, "nonliteral payload escapes lexical module scope or contains a result pack");
+                capturedEvent(identity, sites);
                 return;
             }
         // Plan the whole domain event's analysis edges atomically. A valid
@@ -1003,7 +1080,7 @@ private:
             {
                 for (const auto& added : insertedEdges)
                     graph[added.first].erase(added.second);
-                unqualified(identity, *site, "nonliteral Signal type dependency SCC requires an upstream domain contract strategy");
+                capturedEvent(identity, sites);
                 return;
             }
             if (graph[edge.first].insert(edge.second).second)
@@ -1118,12 +1195,27 @@ private:
                     conflict(identity, *site);
                 return; // legacy conflicting explicit declarations do not choose an arbitrary schema
             }
+            std::string schema;
+            if (std::any_of(sites.begin(), sites.end(), [](const auto* site) { return bool(site->unannotatedVarargAt); }))
+            {
+                schema = prefix + "SignalContractSchema" + std::to_string(id);
+                definitions += "export type " + schema + " = (" + join(payload, ", ") + ") -> ()\n";
+            }
             for (const auto* site : sites)
+            {
                 staticSite(*site, payload);
+                packBinding(identity, *site, schema);
+            }
             return;
         }
         if (producers.empty())
             return; // intentionally unresolved event, no establishing call
+        if (std::any_of(producers.begin(), producers.end(), [](const auto* site) { return site->tailPack; }) ||
+            std::any_of(sites.begin(), sites.end(), [](const auto* site) { return bool(site->unannotatedVarargAt); }))
+        {
+            capturedEvent(identity, sites);
+            return;
+        }
         std::optional<std::vector<std::string>> known;
         bool allKnown = true, contradictory = false;
         const size_t arity = producers.front()->arguments.size();

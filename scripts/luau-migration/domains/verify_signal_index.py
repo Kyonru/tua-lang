@@ -159,18 +159,19 @@ def verify_incremental(engine):
         diagnostics = [item for item in result["diagnostics"] if item.get("code") == "TL5005"]
         assert {item["module"] for item in diagnostics} == {"listeners.tua", target}, result
 
-        # Actual authored reverse require: synthetic capture would create a
-        # cycle. Explicitly report unqualified architecture, not invalid Lua
-        # or a supported permissive fallback, then recover.
+        # Actual authored reverse require: checked TypePack contracts avoid
+        # the synthetic cycle. Same upstream callback precision, no fake
+        # import edge, then restore the original acyclic strategy.
         cycle = increment(reverse_wrong, target, producer.replace(
             "--!strict\n", '--!strict\nlocal listeners = require("./listeners")\n',
         ))
         cycle["revision"] += 2
         cycle["edges"].append({"from": target, "literal": "./listeners", "to": "listeners.tua"})
-        blocked = call(engine, report, handle, "nonliteral-cycle", cycle)
-        assert blocked["status"] == "domain-unqualified", blocked
-        assert not blocked["diagnostics"], blocked
-        assert any("SCC" in item["reason"] for item in blocked["domainProjectionStats"]["unqualifiedEvents"]), blocked
+        captured = call(engine, report, handle, "nonliteral-cycle", cycle)
+        signal_assertions(captured)
+        assert captured["domainProjectionStats"]["capturedEvents"] == 1, captured
+        assert captured["domainProjectionStats"]["syntheticEdges"] == 0, captured
+        assert not captured["domainProjectionStats"]["unqualifiedEvents"], captured
         restored = copy.deepcopy(base)
         restored["revision"] = cycle["revision"] + 1
         signal_assertions(call(engine, report, handle, "cycle-restored", restored))
@@ -355,6 +356,220 @@ return true
     return report
 
 
+def verify_captured_contracts(engine):
+    # Actual production projection, retained Frontend, checked native
+    # TypePack capture and the exact original query/diagnostic coordinates.
+    report = {}
+    emitter = """--!strict
+local events = require("./events")
+local listener = require("./listener")
+
+local function payload()
+  return { hp = 7, name = "Ada" }, 4
+end
+
+local function send()
+  events:emit("hit", payload())
+end
+
+return send
+"""
+    listener = """--!strict
+local events = require("./events")
+events:on("hit", function(player, amount)
+  local total = player.hp + amount
+  print(player.name, total)
+end)
+return true
+"""
+    req = request("signals-index", {
+        "events.luau": "return signal()\n", "producer.tua": emitter,
+        "listener.luau": listener, "unrelated.tua": "return 1\n",
+    }, "listener.luau", edges=[
+        {"from": "producer.tua", "literal": "./events", "to": "events.luau"},
+        {"from": "producer.tua", "literal": "./listener", "to": "listener.luau"},
+        {"from": "listener.luau", "literal": "./events", "to": "events.luau"},
+    ], queries=[
+        query(listener, "player", "player.hp + amount", 1),
+        query(listener, "amount", "player.hp + amount", len("player.hp + a")),
+        query(listener, "fields", "player.name, total", len("player."), True),
+    ])
+    req["metrics"] = True
+    expected = {"player": "{ hp: number, name: string }", "amount": "number", "fields": "string"}
+    with engine.session() as handle:
+        cold = call(engine, report, handle, "captured-nested-reverse", req)
+        check_types(cold, expected)
+        assert cold["domainProjectionStats"]["capturedEvents"] == 1, cold
+        assert cold["domainProjectionStats"]["syntheticEdges"] == 0, cold
+        assert result_queries(cold)["fields"]["completions"] == {"hp": "number", "name": "string"}, cold
+        warm = copy.deepcopy(req)
+        warm["revision"] += 1
+        refreshed = call(engine, report, handle, "captured-warm", warm)
+        check_types(refreshed, expected)
+        assert not refreshed["metrics"]["checkedModules"], refreshed
+        bad = increment(warm, "producer.tua", emitter.replace("hp = 7", 'hp = "bad"'))
+        overlay = call(engine, report, handle, "captured-overlay", bad)
+        assert overlay["status"] == "checked", overlay
+        assert result_queries(overlay)["player"]["type"] == "{ hp: string, name: string }", overlay
+        begin = query(listener, "begin", "player.hp + amount")
+        end = query(listener, "end", "player.hp + amount", len("player.hp + amount"))
+        assert any(item["module"] == "listener.luau" and "Operator '+'" in item["message"] and
+            item["span"] == {"start": [begin["line"], begin["column"]], "end": [end["line"], end["column"]]}
+            for item in overlay["diagnostics"]), overlay
+        assert set(overlay["metrics"]["checkedModules"]) == {"producer.tua", "listener.luau"}, overlay
+        assert not overlay["metrics"]["frontendRebuilt"], overlay
+        restored = increment(bad, "producer.tua", emitter)
+        check_types(call(engine, report, handle, "captured-restored", restored), expected)
+        isolated = increment(restored, "unrelated.tua", "return 2\n")
+        unrelated = call(engine, report, handle, "captured-unrelated", isolated)
+        check_types(unrelated, expected)
+        assert not unrelated["metrics"]["checkedModules"], unrelated
+
+    variants = {
+        "finite-heterogeneous": ("""local events = signal()
+local function payload()
+  return { hp = 7 }, 5, "Ada"
+end
+events:emit("hit", payload())
+events:on("hit", function(...)
+  local player, amount, name = ...
+  print(player.hp, amount, name)
+end)
+""", "print(player.hp, amount, name)", {"player": "{ hp: number }", "amount": "number", "name": "string"}),
+        "fixed-variadic": ("""local events = signal()
+local function send(...: number)
+  events:emit("numbers", ...)
+end
+events:on("numbers", function(first, second)
+  print(first, second)
+end)
+""", "print(first, second)", {"first": "number", "second": "number"}),
+        "uniform-variadic": ("""local events = signal()
+local function send(...: number)
+  events:emit("numbers", "tag", ...)
+end
+events:on("numbers", function(tag, ...)
+  local first = ...
+  print(tag, first)
+end)
+""", "print(tag, first)", {"tag": "string", "first": "number"}),
+        "explicit-vararg": ("""local events = signal()
+events:declare("hit", function(player: { hp: number }, amount: number) end)
+events:on("hit", function(...)
+  local player, amount = ...
+  print(player.hp, amount)
+end)
+""", "print(player.hp, amount)", {"player": "{ hp: number }", "amount": "number"}),
+        "declare-context": ("""local events = signal()
+local function payload()
+  return 5, "Ada"
+end
+events:emit("hit", payload())
+events:declare("hit", function(amount, name)
+  print(amount, name)
+end)
+""", "print(amount, name)", {"amount": "number", "name": "string"}),
+        "off-context": ("""local events = signal()
+local function payload()
+  return 5, "Ada"
+end
+events:emit("hit", payload())
+events:off("hit", function(amount, name)
+  print(amount, name)
+end)
+""", "print(amount, name)", {"amount": "number", "name": "string"}),
+        "listeners-result": ("""local events = signal()
+local function payload()
+  return 5, "Ada"
+end
+events:emit("hit", payload())
+local listeners = events:listeners("hit")
+local callback = listeners[1]
+callback(5, "Ada")
+""", 'callback(5, "Ada")', {"callback": "(number, string) -> ()"}),
+    }
+    for label, (authored, marker, expected) in variants.items():
+        qs = [query(authored, name, marker, marker.index(name) + 1) for name in expected]
+        req = indexed_request(authored, qs)
+        with engine.session() as handle:
+            result = call(engine, report, handle, label, req)
+            check_types(result, expected)
+            assert result["domainProjectionStats"]["syntheticEdges"] == 0, result
+            req["revision"] += 1
+            warm = call(engine, report, handle, label + "-warm", req)
+            check_types(warm, expected)
+            assert not warm["metrics"]["checkedModules"], warm
+
+    # Exact callback result and off/listeners negatives, no duplicate
+    # diagnostic from trusted validation plus ordinary overload handling.
+    authored = """local events = signal()
+local function payload()
+  return 5, "Ada"
+end
+events:emit("hit", payload())
+local handler = events:on("hit", function(amount, name)
+  print(amount, name)
+end)
+handler("bad", 6)
+local wrong = function(amount: string, name: number) end
+events:off("hit", wrong)
+local callbacks = events:listeners("hit")
+callbacks[1]("bad", 6)
+"""
+    req = indexed_request(authored, [query(authored, "handler", 'handler("bad"', 1)])
+    with engine.session() as handle:
+        result = call(engine, report, handle, "captured-invalid-handlers", req)
+        assert result["status"] == "checked", result
+        assert result_queries(result)["handler"]["type"] == "(number, string) -> ()", result
+        errors = result["diagnostics"]
+        assert len(errors) == 5, result
+        assert len({(item["message"], json.dumps(item["span"])) for item in errors}) == 5, result
+
+    # Authored vararg site on the same UTF-8 line as the failing operator.
+    authored = 'local events = signal()\nlocal function payload()\n  return 5, "Ada"\nend\n' + \
+        'events:emit("💙", payload())\n' + \
+        'events:on("💙", function(...) local amount, name = ...; print(amount, name + 1) end)\n'
+    req = indexed_request(authored, [query(authored, "name", "name + 1", 1)])
+    with engine.session() as handle:
+        result = call(engine, report, handle, "utf8-exact-vararg-span", req)
+        assert result["status"] == "checked", result
+        assert result_queries(result)["name"]["type"] == "string", result
+        begin = query(authored, "begin", "name + 1")
+        end = query(authored, "end", "name + 1", len("name + 1"))
+        assert any(item["span"] == {"start": [begin["line"], begin["column"]], "end": [end["line"], end["column"]]}
+            and "Operator '+'" in item["message"] for item in result["diagnostics"]), result
+
+    cycle = """local events = signal()
+events:emit("start", 1)
+events:on("start", function(value)
+  events:emit("next", value)
+end)
+events:on("next", function(value)
+  events:emit("start", value)
+  print(value)
+end)
+"""
+    req = indexed_request(cycle, [query(cycle, "value", "print(value)", len("print(v"))])
+    with engine.session() as handle:
+        result = call(engine, report, handle, "seed-cycle", req)
+        check_types(result, {"value": "number"})
+        warm = copy.deepcopy(req)
+        warm["revision"] += 1
+        result = call(engine, report, handle, "seed-cycle-warm", warm)
+        check_types(result, {"value": "number"})
+        assert not result["metrics"]["checkedModules"], result
+        removed = increment(warm, "main.tua", cycle.replace('events:emit("start", 1)', "-- seed removed"))
+        result = call(engine, report, handle, "seed-cycle-removed", removed)
+        assert result["status"] == "domain-unqualified" and not result["queries"], result
+        assert len(result["domainProjectionStats"]["unqualifiedEvents"]) == 2, result
+        # Restore with a different seed, not a stale numeric contract.
+        string_seed = increment(removed, "main.tua", cycle.replace('events:emit("start", 1)', 'events:emit("start", "Ada")'))
+        check_types(call(engine, report, handle, "seed-cycle-string-restored", string_seed), {"value": "string"})
+        restored = increment(string_seed, "main.tua", cycle)
+        check_types(call(engine, report, handle, "seed-cycle-number-restored", restored), {"value": "number"})
+    return report
+
+
 def verify_v2(library):
     # The production ABI owns authored deltas, never synthetic edges.
     engine = Engine(library, False)
@@ -405,6 +620,44 @@ def verify_v2(library):
         for use in uses:
             line, col = use["use"]["start"]
             assert source.splitlines()[line][col:col+6] == "signal", use
+    # Dynamic contracts through the same v2 production source-delta
+    # boundary, including generated private pack identity filtering.
+    authored = """local events = signal()
+local function payload()
+  return { hp = 7 }, 5, "Ada"
+end
+events:emit("hit", payload())
+events:on("hit", function(...)
+  local player, amount, name = ...
+  print(player.hp, amount, name)
+end)
+"""
+    initial = {
+        "version": 2, "revision": 1, "baseRevision": None, "entry": "main.tua",
+        "queries": [
+            query(authored, "player", "player.hp, amount, name", 1),
+            query(authored, "amount", "player.hp, amount, name", len("player.hp, a")),
+        ],
+        "sourceChanges": {"main.tua": {"version": 1, "text": authored}},
+        "removedSources": [], "edgeChanges": [],
+        "definitions": "declare function signal(): {}\n", "strictness": "strict",
+        "moduleStrictness": {}, "domainProjection": "signals-index", "nativeDomains": [],
+    }
+    with engine.session() as handle:
+        result = call(engine, report, handle, "captured-v2", initial)
+        check_types(result, {"player": "{ hp: number }", "amount": "number"})
+        assert result["domainProjectionStats"]["capturedEvents"] == 1, result
+        assert result["domainProjectionStats"]["syntheticEdges"] == 0, result
+        for field in ("globalUses", "valueUses", "typeUses"):
+            assert all(item["use"]["start"] != item["use"]["end"] for item in result[field]), result
+            assert not any("__TuaM1Domain" in json.dumps(item) for item in result[field]), result
+        changed = authored.replace("hp = 7", 'hp = "bad"')
+        update = {"version": 2, "revision": 2, "baseRevision": 1, "entry": "main.tua",
+            "queries": initial["queries"], "sourceChanges": {"main.tua": {"version": 2, "text": changed}},
+            "removedSources": [], "edgeChanges": []}
+        result = call(engine, report, handle, "captured-v2-edit", update)
+        check_types(result, {"player": "{ hp: string }", "amount": "number"})
+        assert not result["metrics"]["frontendRebuilt"], result
     return report
 
 
@@ -419,6 +672,7 @@ def main():
         "incremental": verify_incremental(engine),
         "multiple": verify_multiple(engine),
         "local": verify_local(engine),
+        "capturedContracts": verify_captured_contracts(engine),
         "v2": verify_v2(args.library),
     }
     evidence = args.out / "signal-index-report.json"
