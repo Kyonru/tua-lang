@@ -1149,9 +1149,11 @@ private:
                 const std::string type = producer.knownPayload ? producer.knownPayload->at(arg) :
                     "typeof(" + sourceText(mapping.modules.at(producer.module).original, producer.arguments[arg]) + ")";
                 declarations += "export type " + alias + " = " + type + "\n";
+                mapping.editorTypes.emplace(alias, producer.module);
                 payload.push_back(std::move(alias));
             }
             std::string record = prefix + "IndexedPack" + std::to_string(id) + "_" + std::to_string(i);
+            mapping.editorTypes.emplace(record, producer.module);
             std::vector<std::string> fields;
             for (size_t arg = 0; arg < arity; ++arg)
                 fields.push_back("arg" + std::to_string(arg) + ": " + payload[arg]);

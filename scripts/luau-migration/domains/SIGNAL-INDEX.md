@@ -415,7 +415,11 @@ insertion, including duplicate names, true varargs, exact structural type
 and refusing unexpressible declaration insertion. All 254 extension JS
 syntax checks and 13 preview refresh/sidebar unit tests passed. These are
 protocol and mocked-client checks, not installed editor visible-latency
-qualification. Ordinary upstream diagnostic strings containing an internal
-projected alias still require presentation qualification; no claim of
-complete installed editor or migration retirement is inferred from these
-results.
+qualification. Ordinary upstream diagnostics now replace only exact internal projected
+alias tokens with their actual checked public type, preserving the
+upstream reason and source span. Same-module and imported TypeMismatch
+controls passed the complete native Signal editor verifier against archive
+`132d3e7ad29e6b7f22c0941dbb3dbca06cab2d7ced51e88533db6fb5a53a4707`
+(report SHA-256 `6945eb27eec85521b4a1107bae5923d781aed3898445d7b77702a71a74654d55`).
+No claim of complete installed editor or migration retirement is inferred
+from these results.

@@ -235,6 +235,43 @@ return true
     return report
 
 
+def diagnostic_labels(library):
+    local = """local bus = signal()
+local actor = { hp = 3 }
+bus:emit("hit", actor, 4)
+bus:on("hit", function(payload, amount)
+    local wrong: { hp: string } = payload
+    print(wrong, amount)
+end)
+return true
+"""
+    producer = """local bus = require("bus")
+local actor = { hp = 3 }
+bus:emit("hit", actor, 4)
+return true
+"""
+    listener = """local bus = require("bus")
+bus:on("hit", function(payload, amount)
+    local wrong: { hp: string } = payload
+    print(wrong, amount)
+end)
+"""
+    variants = [("local", {"main.tua": local}, [], 4),
+        ("imported", {"main.tua": listener, "producer.luau": producer, "bus.luau": "return signal()\n"},
+            [{"from": module, "literal": "bus", "to": "bus.luau"} for module in ("main.tua", "producer.luau")], 2)]
+    report = {}
+    for name, sources, edges, line in variants:
+        with Session(library) as session:
+            result = report[name] = checked(session(initial(sources, "main.tua", [], edges=edges,
+                definitions="declare function signal(): {}\n", projection="signals-index")))
+            assert len(result["diagnostics"]) == 1, result
+            diagnostic = result["diagnostics"][0]
+            assert diagnostic["span"] == {"start": [line, 34], "end": [line, 41]}, diagnostic
+            assert ("__TuaM1Domain" not in diagnostic["message"] and "{ hp: number }" in diagnostic["message"] and
+                "{ hp: string }" in diagnostic["message"] and "accessing `hp`" in diagnostic["message"]), diagnostic
+    return report
+
+
 def root_free_game_domains(library, definitions):
     """The real generated full host catalog, not mock declarations."""
     fixtures = [
@@ -274,6 +311,7 @@ def main():
     args = parser.parse_args()
     report = verify(args.library)
     report["signatures"] = signatures(args.library)
+    report["diagnosticLabels"] = diagnostic_labels(args.library)
     if args.definitions:
         report["rootFreeGameDomains"] = root_free_game_domains(args.library, args.definitions.read_text())
     args.output.parent.mkdir(parents=True, exist_ok=True)

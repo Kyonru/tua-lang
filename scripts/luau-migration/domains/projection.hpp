@@ -162,6 +162,9 @@ struct ProjectionMapping
     // callable can represent an authored method whose token was erased by
     // the projection. The upstream checked callable still qualifies it.
     std::map<std::string, std::map<std::string, Location>> editorMethods;
+    // Exact generated type identity -> authored producer module, for
+    // displaying actual checked types in upstream diagnostics.
+    std::map<std::string, std::string> editorTypes;
 };
 
 inline std::optional<std::string> literal(AstExpr* expression)

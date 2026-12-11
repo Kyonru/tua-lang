@@ -47,6 +47,7 @@
 #include "session_delta.hpp"
 #include "../domains/signal_index.hpp"
 #include "../domains/signal_signature.hpp"
+#include "../domains/signal_diagnostic.hpp"
 #include "../domains/shader/shader_contract.hpp"
 
 #include <cstring>
@@ -1871,7 +1872,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         if (production && !get<SyntaxError>(error) &&
             !session.config.getConfig(error.moduleName, {}).typeErrors)
             continue;
-        auto item = diagnostic(error.moduleName, get<SyntaxError>(error) ? "syntax" : "type", error.location, toString(error));
+        auto item = diagnostic(error.moduleName, get<SyntaxError>(error) ? "syntax" : "type", error.location,
+            production && mode == "signals-index" ? tua_domain_spike::signal_editor::publicDiagnostic(error, frontend, projection, session.signalEditor) : toString(error));
         if (get<SyntaxError>(error) && std::find(diagnostics.begin(), diagnostics.end(), item) != diagnostics.end())
             continue;
         if (production && get<ExtraInformation>(error))
