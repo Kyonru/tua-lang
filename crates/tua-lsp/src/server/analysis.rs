@@ -435,6 +435,40 @@ impl AnalysisHost {
     fn refresh_luau_inputs(&mut self, _force: bool) {}
 
     #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn luau_workspace_symbols(
+        &self,
+        query: &str,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<Vec<WorkspaceSymbol>, tua_core::analysis::luau_spike::LuauError> {
+        use tua_core::analysis::luau_spike::LuauError;
+        if let Some(error) = self.project_model_error.as_ref() {
+            return Err(LuauError::InvalidInput(error.message.clone()));
+        }
+        let mut result = Vec::new();
+        if let Some(model) = self.project_model.as_ref() {
+            for workspace in model
+                .workspaces()
+                .iter()
+                .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
+            {
+                let symbols =
+                    self.core
+                        .luau_workspace_symbols(workspace, query, Some(cancellation))?;
+                result.extend(symbols.into_iter().filter(|symbol| {
+                    self.luau_workspace_for_path(&symbol.path)
+                        .is_some_and(|owner| owner.root() == workspace.root())
+                }));
+                if result.len() > 8192 {
+                    return Err(LuauError::InvalidInput(
+                        "Workspace symbol query exceeds 8192 matches; use a narrower query".into(),
+                    ));
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn luau_analysis(
         &self,
         path: &Path,

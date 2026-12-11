@@ -2,10 +2,15 @@
 //! Navigation targets are validated against the same authored snapshot as
 //! ordinary semantic facts; generated declarations need real provenance.
 
+use super::document_details::{
+    validate_document_symbols, validate_folding_ranges, validate_inlay_hints,
+    validate_selection_ranges, LuauDocumentSymbol, LuauFoldingRange, LuauInlayHint,
+};
 use super::{
     transport, LuauBytePosition, LuauError, LuauProjectInput, LuauQueryResult, LuauSnapshotStamp,
     LuauSpan, LuauStatus,
 };
+use crate::SourceSpan;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -24,12 +29,17 @@ pub enum LuauEditorOperation {
     References,
     PrepareRename,
     Rename,
+    DocumentSymbols,
+    FoldingRanges,
+    SelectionRange,
+    InlayHints,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct LuauEditorOptions {
     pub include_declaration: Option<bool>,
     pub new_name: Option<String>,
+    pub range: Option<SourceSpan>,
 }
 
 impl LuauEditorOptions {
@@ -39,17 +49,25 @@ impl LuauEditorOptions {
     ) -> Result<(), LuauError> {
         use LuauEditorOperation::*;
         let empty = options.is_none_or(|options| {
-            options.include_declaration.is_none() && options.new_name.is_none()
+            options.include_declaration.is_none()
+                && options.new_name.is_none()
+                && options.range.is_none()
         });
         let valid = match operation {
             Some(References) => options.is_some_and(|options| {
-                options.include_declaration.is_some() && options.new_name.is_none()
+                options.include_declaration.is_some()
+                    && options.new_name.is_none()
+                    && options.range.is_none()
             }),
             Some(Rename) => options.is_some_and(|options| {
                 options.include_declaration.is_none()
+                    && options.range.is_none()
                     && options.new_name.as_ref().is_some_and(|name| {
                         !name.is_empty() && name.len() <= 1024 && !name.contains('\0')
                     })
+            }),
+            Some(InlayHints) => options.is_none_or(|options| {
+                options.include_declaration.is_none() && options.new_name.is_none()
             }),
             _ => empty,
         };
@@ -125,6 +143,18 @@ pub enum LuauQueryDetails {
         old_name: Option<String>,
         omission: Option<String>,
     },
+    DocumentSymbols {
+        symbols: Vec<LuauDocumentSymbol>,
+    },
+    FoldingRanges {
+        ranges: Vec<LuauFoldingRange>,
+    },
+    SelectionRange {
+        ranges: Vec<LuauSpan>,
+    },
+    InlayHints {
+        hints: Vec<LuauInlayHint>,
+    },
     Signature {
         signatures: Vec<LuauSignature>,
         #[serde(rename = "activeSignature")]
@@ -143,6 +173,10 @@ impl LuauQueryDetails {
             Self::References { .. } => LuauEditorOperation::References,
             Self::PrepareRename { .. } => LuauEditorOperation::PrepareRename,
             Self::Rename { .. } => LuauEditorOperation::Rename,
+            Self::DocumentSymbols { .. } => LuauEditorOperation::DocumentSymbols,
+            Self::FoldingRanges { .. } => LuauEditorOperation::FoldingRanges,
+            Self::SelectionRange { .. } => LuauEditorOperation::SelectionRange,
+            Self::InlayHints { .. } => LuauEditorOperation::InlayHints,
         }
     }
 }
@@ -378,6 +412,23 @@ fn validate_rename_edits(
     Ok(())
 }
 
+pub(super) fn editor_query_range(
+    source: &str,
+    options: Option<&LuauEditorOptions>,
+) -> Result<Option<LuauSpan>, LuauError> {
+    let Some(range) = options.and_then(|options| options.range) else {
+        return Ok(None);
+    };
+    let start = LuauBytePosition::from_source_position(source, range.start)
+        .ok_or_else(|| super::invalid("editor range start outside authored source"))?;
+    let end = LuauBytePosition::from_source_position(source, range.end)
+        .ok_or_else(|| super::invalid("editor range end outside authored source"))?;
+    if end < start {
+        return Err(super::invalid("reversed editor range"));
+    }
+    Ok(Some(LuauSpan { start, end }))
+}
+
 pub(super) fn validate_and_remap(
     result: &mut [LuauQueryResult],
     status: LuauStatus,
@@ -389,6 +440,10 @@ pub(super) fn validate_and_remap(
         // failed analysis. There are no editor details to remap.
         return Ok(());
     }
+    let source = input
+        .snapshot
+        .source(input.entry)
+        .ok_or_else(|| transport("missing authored editor source"))?;
     let operations = input
         .queries
         .iter()
@@ -446,6 +501,22 @@ pub(super) fn validate_and_remap(
                     .and_then(|options| options.new_name.as_deref()),
                 input,
                 stamp,
+            )?,
+            Some(LuauQueryDetails::DocumentSymbols { symbols }) => {
+                validate_document_symbols(symbols, source)?
+            }
+            Some(LuauQueryDetails::FoldingRanges { ranges }) => {
+                validate_folding_ranges(ranges, source)?
+            }
+            Some(LuauQueryDetails::SelectionRange { ranges }) => {
+                let cursor = LuauBytePosition::from_source_position(source, expected.position)
+                    .ok_or_else(|| transport("invalid native selection request cursor"))?;
+                validate_selection_ranges(ranges, cursor, source)?;
+            }
+            Some(LuauQueryDetails::InlayHints { hints }) => validate_inlay_hints(
+                hints,
+                editor_query_range(source, expected.options.as_ref())?,
+                source,
             )?,
             None => {}
         }

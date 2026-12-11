@@ -11,6 +11,9 @@ use crate::{
     ResolvedLuauModule, VfsSnapshot,
 };
 
+mod workspace_symbols;
+use workspace_symbols::workspace_symbol_facts;
+
 use super::luau_definitions::qualified_game_runtime_modules;
 use super::luau_host_modules::{generate_luau_host_modules, LuauHostModules, LuauHostNativeHook};
 use super::luau_project_config::EffectiveLuauConfig;
@@ -328,6 +331,7 @@ pub(super) struct ProjectSession {
     source_requires: BTreeMap<PathBuf, CachedRequires>,
     source_catalog: SourceCatalog,
     host_catalog: Option<(String, LuauHostModules)>,
+    scan_revision: Option<u64>,
 }
 
 pub(super) struct ProjectRequest<'a> {
@@ -344,6 +348,95 @@ pub(super) struct ProjectRequest<'a> {
 }
 
 impl ProjectSession {
+    fn accept_scan_revision(&mut self, revision: u64) -> Result<(), LuauError> {
+        if let Some(accepted_revision) = self.scan_revision.filter(|accepted| *accepted > revision)
+        {
+            return Err(LuauError::Stale {
+                revision,
+                accepted_revision,
+            });
+        }
+        self.scan_revision = Some(revision);
+        Ok(())
+    }
+
+    fn prepare_source_scans(
+        &mut self,
+        snapshot: &VfsSnapshot,
+        workspace: &ProjectWorkspace,
+        modules: &ModulePathIndex,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<
+        (
+            super::luau_sources::SourcePlan,
+            BTreeMap<PathBuf, super::luau_spike::LuauRequireScan>,
+        ),
+        LuauError,
+    > {
+        let mut plan = self.source_catalog.prepare(snapshot, workspace, modules)?;
+        let mut scans = self.native.require_sites_with_overrides(
+            snapshot,
+            &plan.paths,
+            &plan.overrides,
+            cancellation,
+        )?;
+        let mut projected_static_lua = false;
+        // A plain Lua module may use LuaJIT syntax not accepted by the
+        // Luau grammar. Only after an upstream syntax rejection use the
+        // explicit, source-backed static interface path; ordinary
+        // compatible Lua retains actual upstream body inference.
+        for (path, scan) in &scans {
+            if scan.status == LuauRequireScanStatus::SyntaxRejected
+                && workspace.source_classification(path) == ProjectSourceKind::Lua
+                && !plan.overrides.iter().any(|source| source.module == *path)
+            {
+                if let Some(source) = self.source_catalog.project_static(snapshot, path)? {
+                    plan.overrides.push(source);
+                    if let Some(projection) = self.source_catalog.projection(path) {
+                        plan.projections.insert(path.clone(), projection);
+                    }
+                    projected_static_lua = true;
+                }
+            }
+        }
+        if projected_static_lua {
+            plan.overrides
+                .sort_by(|left, right| left.module.cmp(&right.module));
+            scans = self.native.require_sites_with_overrides(
+                snapshot,
+                &plan.paths,
+                &plan.overrides,
+                cancellation,
+            )?;
+        }
+        Ok((plan, scans))
+    }
+
+    /// Source-only workspace navigation shares exactly the upstream parser
+    /// records used by require discovery; it never invokes Frontend::check.
+    pub fn workspace_symbols(
+        &mut self,
+        revision: u64,
+        snapshot: &VfsSnapshot,
+        workspace: &ProjectWorkspace,
+        modules: &ModulePathIndex,
+        query: &str,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<Vec<crate::WorkspaceSymbol>, LuauError> {
+        if workspace.config().language != ProjectLanguage::Luau {
+            return Err(LuauError::InvalidInput(
+                "Workspace symbols require an adopted project".into(),
+            ));
+        }
+        if cancellation.is_some_and(LuauCancellation::is_cancelled) {
+            return Err(LuauError::Cancelled);
+        }
+        self.accept_scan_revision(revision)?;
+        let (plan, scans) =
+            self.prepare_source_scans(snapshot, workspace, modules, cancellation)?;
+        workspace_symbol_facts(snapshot, workspace, &plan, &scans, query, cancellation)
+    }
+
     pub fn analyze(
         &mut self,
         request: ProjectRequest<'_>,
@@ -374,6 +467,7 @@ impl ProjectSession {
                 revision: request.revision,
             });
         }
+        self.accept_scan_revision(request.revision)?;
         let target = crate::ProjectTarget::parse(&request.workspace.config().target);
         if self
             .host_catalog
@@ -384,11 +478,6 @@ impl ProjectSession {
             self.host_catalog = Some((target.raw.clone(), catalog));
             self.source_requires.clear();
         }
-        let host_catalog = &self
-            .host_catalog
-            .as_ref()
-            .expect("generated stock catalog")
-            .1;
         let capabilities = target
             .luau_runtime_capabilities()
             .ok_or_else(|| LuauError::InvalidInput("unqualified Luau target".into()))?;
@@ -410,53 +499,22 @@ impl ProjectSession {
             {
                 self.source_requires.clear();
             }
-            let mut plan = self.source_catalog.prepare(
+            let (plan, scans) = self.prepare_source_scans(
                 request.snapshot,
                 request.workspace,
                 request.modules,
+                cancellation,
             )?;
             if self.resolution.as_ref().is_some_and(|resolved| {
                 resolved.sources != plan.paths || resolved.declarations != plan.declarations
             }) {
                 self.source_requires.clear();
             }
-            let mut scans = self.native.require_sites_with_overrides(
-                request.snapshot,
-                &plan.paths,
-                &plan.overrides,
-                cancellation,
-            )?;
-            let mut projected_static_lua = false;
-            // A plain Lua module may use LuaJIT syntax not accepted by the
-            // Luau grammar. Only after an upstream syntax rejection use the
-            // explicit, source-backed static interface path; ordinary
-            // compatible Lua retains actual upstream body inference.
-            for (path, scan) in &scans {
-                if scan.status == LuauRequireScanStatus::SyntaxRejected
-                    && request.workspace.source_classification(path) == ProjectSourceKind::Lua
-                    && !plan.overrides.iter().any(|source| source.module == *path)
-                {
-                    if let Some(source) =
-                        self.source_catalog.project_static(request.snapshot, path)?
-                    {
-                        plan.overrides.push(source);
-                        if let Some(projection) = self.source_catalog.projection(path) {
-                            plan.projections.insert(path.clone(), projection);
-                        }
-                        projected_static_lua = true;
-                    }
-                }
-            }
-            if projected_static_lua {
-                plan.overrides
-                    .sort_by(|left, right| left.module.cmp(&right.module));
-                scans = self.native.require_sites_with_overrides(
-                    request.snapshot,
-                    &plan.paths,
-                    &plan.overrides,
-                    cancellation,
-                )?;
-            }
+            let host_catalog = &self
+                .host_catalog
+                .as_ref()
+                .expect("generated stock catalog")
+                .1;
             let sources = plan.paths;
             let admitted = sources.iter().collect::<BTreeSet<_>>();
             let mut edges = BTreeSet::new();
@@ -645,6 +703,11 @@ impl ProjectSession {
                 requires: Arc::new(requires),
             });
         }
+        let host_catalog = &self
+            .host_catalog
+            .as_ref()
+            .expect("generated stock catalog")
+            .1;
         let resolved = self.resolution.as_ref().expect("resolved project revision");
         let admitted = resolved.sources.iter().collect::<BTreeSet<_>>();
         let mut settings = request.config.settings.clone();

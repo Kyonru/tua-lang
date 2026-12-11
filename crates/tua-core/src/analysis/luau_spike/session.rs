@@ -17,8 +17,10 @@ use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+mod document_details;
 mod projection;
 mod query_details;
+pub use document_details::*;
 use projection::{checked_overrides, remap_diagnostics};
 pub use projection::{
     LuauAnalysisSourceOverride, LuauAnalysisSourceRole, LuauProjectionDiagnostic,
@@ -158,16 +160,35 @@ impl LuauBytePosition {
 
 // Validate many AST facts in one linear line-index pass. Repeatedly calling
 // line_at for every local use would rescan large source files quadratically.
-struct AuthoredLines<'a>(Vec<&'a str>);
+pub(crate) struct AuthoredLines<'a>(Vec<&'a str>);
 
 impl<'a> AuthoredLines<'a> {
-    fn new(source: &'a str) -> Self {
+    pub(crate) fn new(source: &'a str) -> Self {
         Self(
             source
                 .split('\n')
                 .map(|line| line.strip_suffix('\r').unwrap_or(line))
                 .collect(),
         )
+    }
+
+    pub(crate) fn position(&self, position: LuauBytePosition) -> Option<SourcePosition> {
+        let line = self.0.get(position.0 as usize)?;
+        let prefix = line.get(..position.1 as usize)?;
+        Some(SourcePosition {
+            line: position.0 as usize + 1,
+            column: prefix.chars().count() + 1,
+        })
+    }
+
+    pub(crate) fn span(&self, span: LuauSpan) -> Option<SourceSpan> {
+        if span.end < span.start {
+            return None;
+        }
+        Some(SourceSpan {
+            start: self.position(span.start)?,
+            end: self.position(span.end)?,
+        })
     }
 
     fn contains(&self, span: LuauSpan) -> bool {
@@ -372,6 +393,12 @@ pub struct LuauRequireScan {
     pub diagnostics: Vec<LuauDiagnostic>,
     #[serde(default)]
     pub projection_diagnostics: Vec<LuauProjectionDiagnostic>,
+    #[serde(default, with = "document_details::serde_symbols_arc")]
+    pub symbols: LuauDocumentSymbols,
+    #[serde(rename = "symbolsStatus", default)]
+    pub symbols_status: Option<LuauSymbolsStatus>,
+    #[serde(rename = "symbolsMessage", default)]
+    pub symbols_message: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -764,6 +791,8 @@ struct WireQuery<'a> {
     include_declaration: Option<bool>,
     #[serde(rename = "newName", skip_serializing_if = "Option::is_none")]
     new_name: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    range: Option<LuauSpan>,
 }
 
 #[derive(Serialize)]
@@ -801,6 +830,7 @@ struct ScanCacheEntry {
     version: VfsSourceVersion,
     projection: Option<LuauAnalysisSourceOverride>,
     scan: LuauRequireScan,
+    symbol_cache_weight: usize,
 }
 
 /// A persistent native frontend for exactly one current VFS lineage. Owners
@@ -853,6 +883,14 @@ impl LuauSession {
         });
         let mut result = BTreeMap::new();
         let mut sites = 0usize;
+        // The AST outline shares the incrementally retained lexical scan,
+        // but must not turn that cache into an unbounded document database.
+        const MAX_SYMBOL_CACHE_BYTES: usize = 16 * 1024 * 1024;
+        let mut retained_symbol_bytes = self
+            .require_cache
+            .values()
+            .map(|entry| entry.symbol_cache_weight)
+            .sum::<usize>();
         for (path, version) in versions {
             check_cancelled(cancellation)?;
             if !self.require_cache.contains_key(&path) {
@@ -866,6 +904,12 @@ impl LuauSession {
                 if scan.version != VERSION {
                     return Err(transport("require scan response version mismatch"));
                 }
+                document_details::validate_scan_symbols(
+                    &scan.symbols,
+                    scan.symbols_status,
+                    scan.symbols_message.as_deref(),
+                    source,
+                )?;
                 for diagnostic in &mut scan.diagnostics {
                     diagnostic.module = path.clone();
                 }
@@ -889,12 +933,26 @@ impl LuauSession {
                         &mut scan.diagnostics,
                     );
                 }
+                let mut symbol_cache_weight = document_details::symbol_cache_weight(&scan.symbols);
+                if retained_symbol_bytes.saturating_add(symbol_cache_weight)
+                    > MAX_SYMBOL_CACHE_BYTES
+                {
+                    // Type checking and require discovery remain available.
+                    // Workspace symbol requests explicitly report this limit.
+                    scan.symbols = Arc::new(Vec::new());
+                    scan.symbols_status = Some(LuauSymbolsStatus::Unqualified);
+                    scan.symbols_message =
+                        Some("Workspace symbol cache exceeds the 16 MiB bound".into());
+                    symbol_cache_weight = 0;
+                }
+                retained_symbol_bytes += symbol_cache_weight;
                 self.require_cache.insert(
                     path.clone(),
                     ScanCacheEntry {
                         version,
                         projection: projection.cloned(),
                         scan,
+                        symbol_cache_weight,
                     },
                 );
             }
@@ -1481,6 +1539,7 @@ fn make_delta<'a>(
                 .options
                 .as_ref()
                 .and_then(|options| options.new_name.as_deref()),
+            range: query_details::editor_query_range(source, query.options.as_ref())?,
         });
     }
     Ok(WireDelta {

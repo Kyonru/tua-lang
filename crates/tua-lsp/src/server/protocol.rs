@@ -1472,12 +1472,17 @@ pub(super) fn lsp_workspace_symbol_from_core(
     symbol: WorkspaceSymbol,
     sources: &AnalysisSnapshot,
 ) -> Value {
+    let source = sources.source(&symbol.path).unwrap_or("");
+    lsp_workspace_symbol_for_source(symbol, source)
+}
+
+pub(super) fn lsp_workspace_symbol_for_source(symbol: WorkspaceSymbol, source: &str) -> Value {
     let mut item = json!({
         "name": symbol.name,
         "kind": lsp_workspace_symbol_kind(symbol.kind),
         "location": {
             "uri": uri_from_path(&symbol.path),
-            "range": lsp_range_for_source(sources.source(&symbol.path).unwrap_or(""), symbol.selection_range)
+            "range": lsp_range_for_source(source, symbol.selection_range)
         }
     });
 

@@ -364,3 +364,32 @@ Reproduce the targeted reverse-check, distinct alias/property identity,
 contextual constructor, exact bracket edit, dirty dependent computed-key
 rejection and warm reuse controls with
 `verify_editor_cross_references.py --library <prepared-shared-library> --output <report>`.
+
+Document structure uses dedicated requests over the same checked upstream
+source module: `document-symbols` returns nested named AST declarations,
+`folding-ranges` returns multiline structural/comment/region spans,
+`selection-range` returns exact inner-to-outer AST ancestry, and
+`inlay-hints` returns actual inferred local/loop/callback/return types and
+qualified call parameter names. An inlay query may supply an authored UTF-8
+`range: {start, end}`; other operations reject that option. Generated
+domain-only nodes are not outline symbols or hint labels. Structural spans
+may enclose generated interior edits only when both boundaries and actual
+source content are authored. All ranges and hierarchies are validated
+against the exact authored VFS snapshot before LSP conversion.
+
+The existing bounded lexical require scan also owns `symbols`,
+`symbolsStatus` (`checked` or `unqualified`) and optional
+`symbolsMessage`. These AST-only outlines are retained by source version
+and shared through immutable vectors, with a 16 MiB aggregate retained
+symbol budget. A structural limit does not reject require discovery or
+semantic checking. Workspace symbol search consumes this same cache and
+shared project module inventory, not a checker pass or legacy index for
+adopted modules; qualified LuaCATS interfaces expose only actual authored
+contract origins. Results are fuzzy-ranked and source-backed, bounded to
+8192 matches with an explicit request error on exceeding that limit.
+Independent legacy workspace roots retain their existing index.
+
+Reproduce checked/source-scan outline agreement, exact selection,
+range-limited inlay hints, domain-projected contextual callback hints and
+warm zero-module-check reuse with
+`verify_editor_document.py --library <prepared-shared-library> --output <report>`.

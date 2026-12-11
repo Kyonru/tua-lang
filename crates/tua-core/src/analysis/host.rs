@@ -615,6 +615,35 @@ impl AnalysisHost {
         )
     }
 
+    /// Parse-only workspace symbol facts from the same retained source
+    /// scans as upstream require discovery, with no legacy semantic warm.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_workspace_symbols(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        query: &str,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<Vec<crate::WorkspaceSymbol>, super::luau_spike::LuauError> {
+        use super::luau_spike::LuauError;
+        let vfs = self.vfs.snapshot();
+        let modules = self.module_path_index(&vfs);
+        let mut projects = self
+            .luau_projects
+            .lock()
+            .map_err(|_| LuauError::Transport("Luau project session lock poisoned".into()))?;
+        projects
+            .entry(workspace.root().to_path_buf())
+            .or_default()
+            .workspace_symbols(
+                self.revision,
+                &vfs,
+                workspace,
+                &modules,
+                query,
+                cancellation,
+            )
+    }
+
     /// Project-wide upstream semantic query, with one retained session per
     /// configured workspace. The caller supplies trusted generated catalog
     /// definitions and effective project settings, never legacy type facts.

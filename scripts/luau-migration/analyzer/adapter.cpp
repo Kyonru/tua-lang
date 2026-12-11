@@ -29,6 +29,7 @@
 #include "editor_intelligence.hpp"
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
+#include "editor_document.hpp"
 #include "love_conf_projection.hpp"
 #include "test_discovery.hpp"
 #include "session_delta.hpp"
@@ -240,9 +241,22 @@ Json scanRequires(const char* input, size_t length)
     for (auto& item : scanner.diagnostics)
         diagnostics.push_back(std::move(item));
     auto recovered = result.errors.empty() ? Json::array() : std::move(scanner.requires);
-    return {{"version", 2}, {"status", result.errors.empty() ? "checked" : "syntax-rejected"},
+    Json response = {{"version", 2}, {"status", result.errors.empty() ? "checked" : "syntax-rejected"},
         {"diagnostics", std::move(diagnostics)}, {"requires", result.errors.empty() ? std::move(scanner.requires) : Json::array()},
         {"recoveredRequires", std::move(recovered)}};
+    try
+    {
+        response["symbols"] = tua_editor::documentSymbols(result.root, std::string(input, length));
+        response["symbolsStatus"] = "checked";
+    }
+    catch (const std::runtime_error& error)
+    {
+        response["symbols"] = Json::array();
+        response["symbolsStatus"] = "unqualified";
+        response["symbolsMessage"] = error.what();
+    }
+    return response;
+
 }
 
 struct Preflight : AstVisitor
@@ -1769,6 +1783,10 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                     tua_editor::lexicalReferenceDetails(*source, entry, position,
                         operation, projection, cancellation, request, response, query);
             }
+            else if (operation == "document-symbols" || operation == "folding-ranges" ||
+                operation == "selection-range" || operation == "inlay-hints")
+                result["details"] = tua_editor::documentDetails(*module, *source, entry, position,
+                    operation, projection, cancellation, request, query);
             else
                 result["details"] = tua_editor::details(frontend, *module, *source, entry, position,
                     operation, projection, cancellation, request);

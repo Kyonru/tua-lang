@@ -51,7 +51,7 @@ fn adopted_luau_standard_protocol_uses_actual_imported_types_and_formatter() {
         completion_request(3, &uri, source, "local hp=player."),
         pull(4, &uri),
         formatting_request(5, &uri),
-        json!({"jsonrpc":"2.0","id":6,"method":"textDocument/documentSymbol",
+        json!({"jsonrpc":"2.0","id":6,"method":"textDocument/implementation",
             "params":{"textDocument":{"uri":uri},"position":{"line":3,"character":9}}}),
     ]);
 
@@ -65,7 +65,11 @@ fn adopted_luau_standard_protocol_uses_actual_imported_types_and_formatter() {
         initialize["result"]["capabilities"]["referencesProvider"],
         true
     );
-    assert!(initialize["result"]["capabilities"]["documentSymbolProvider"].is_null());
+    assert_eq!(
+        initialize["result"]["capabilities"]["documentSymbolProvider"],
+        true
+    );
+    assert!(initialize["result"]["capabilities"]["implementationProvider"].is_null());
     assert_native_hover(&output, 2, "number");
     let items = native_items(&output, 3);
     let hp = items
@@ -790,4 +794,237 @@ return {current, other}
     server.send_without_drain(did_close(&sibling_uri));
     server.send_without_drain(rename(7, "actor.h", "health"));
     assert!(response_with_id(server.output(), 7)["result"]["changes"].is_object());
+}
+
+#[test]
+fn adopted_luau_document_structure_and_inlay_hints_use_native_ast() {
+    let project = TempProject::new("adopted-document-structure");
+    project.write("tua.toml", CONFIG);
+    let source = r#"--!strict
+--#region model
+export type Actor = {
+    hp: number,
+    name: string,
+}
+local actor: Actor = {
+    hp = 10,
+    name = "🧪",
+}
+--#endregion
+local function move(target: Actor, amount: number)
+    local nextHP = target.hp + amount
+    return nextHP
+end
+local moved = move(actor, 2)
+local function apply(callback: (number) -> number): number
+    return callback(5)
+end
+local result = apply(function(value)
+    local doubled = value * 2
+    return doubled
+end)
+for index, item in ipairs({10,20}) do
+    local observed = item + index
+    print(observed)
+end
+"#
+    .replace('\n', "\r\n");
+    project.write("src/main.luau", &source);
+    let uri = project.uri_for("src/main.luau");
+    let request = |id, method, extra: Value| {
+        let mut params = json!({"textDocument":{"uri":uri}});
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
+    };
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, &source),
+        request(2, "textDocument/documentSymbol", json!({})),
+        request(3, "textDocument/foldingRange", json!({})),
+        request(
+            4,
+            "textDocument/selectionRange",
+            json!({
+                "positions":[lsp_position_after(&source,"target.h"),
+                    lsp_position_after(&source,"local nextH")]
+            }),
+        ),
+        request(
+            5,
+            "textDocument/inlayHint",
+            json!({"range":{
+                "start":{"line":11,"character":0},"end":{"line":26,"character":0}
+            }}),
+        ),
+        request(
+            6,
+            "textDocument/inlayHint",
+            json!({"range":{
+                "start":{"line":15,"character":0},"end":{"line":15,"character":40}
+            }}),
+        ),
+    ]);
+    let reply = response_with_id(&output, 2);
+    let symbols = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    let actor = symbols
+        .iter()
+        .find(|symbol| symbol["name"] == "Actor")
+        .unwrap();
+    assert_eq!(actor["children"][0]["name"], "hp");
+    assert_eq!(
+        actor["selectionRange"]["end"],
+        lsp_position_after(&source, "export type Actor")
+    );
+    let move_symbol = symbols
+        .iter()
+        .find(|symbol| symbol["name"] == "move")
+        .unwrap();
+    let children = move_symbol["children"].as_array().unwrap();
+    assert!(children.iter().any(|child| child["name"] == "target"));
+    assert!(children.iter().any(|child| child["name"] == "nextHP"));
+    let reply = response_with_id(&output, 3);
+    let folds = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert!(folds
+        .iter()
+        .any(|fold| fold["kind"] == "region" && fold["startLine"] == 1 && fold["endLine"] == 10));
+    let reply = response_with_id(&output, 4);
+    let selections = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert_eq!(selections.len(), 2);
+    assert_eq!(
+        selections[0]["range"]["start"],
+        lsp_position_after(&source, "target.")
+    );
+    assert_eq!(
+        selections[0]["range"]["end"],
+        lsp_position_after(&source, "target.hp")
+    );
+    assert!(selections[0]["parent"]["parent"].is_object());
+    let reply = response_with_id(&output, 5);
+    let hints = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert!(hints.iter().any(|hint| hint["label"] == ": number"
+        && hint["position"] == lsp_position_after(&source, "function(value")));
+    assert!(hints.iter().any(|hint| hint["label"] == "amount: "));
+    assert!(hints.iter().any(|hint| hint["label"] == ": number"
+        && hint["position"] == lsp_position_after(&source, "for index")));
+    let reply = response_with_id(&output, 6);
+    let narrow_hints = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert!(!narrow_hints.is_empty());
+    assert!(narrow_hints
+        .iter()
+        .all(|hint| hint["position"]["line"] == 15));
+}
+
+#[test]
+fn adopted_luau_document_queries_keep_projected_signal_spans_and_contextual_types() {
+    let project = TempProject::new("adopted-document-signal");
+    project.write("tua.toml", CONFIG);
+    let source = r#"--!strict
+local bus = signal()
+bus:emit("score", 7)
+local function register()
+    bus:on("score", function(delta)
+        local value = delta
+        print(value)
+    end)
+end
+"#;
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        json!({"jsonrpc":"2.0","id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":uri}}}),
+        json!({"jsonrpc":"2.0","id":3,"method":"textDocument/inlayHint","params":{
+            "textDocument":{"uri":uri},"range":{"start":{"line":0,"character":0},"end":{"line":9,"character":0}}
+        }}),
+    ]);
+    let reply = response_with_id(&output, 2);
+    let symbols = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    let register = symbols
+        .iter()
+        .find(|symbol| symbol["name"] == "register")
+        .expect("authored function outline");
+    assert_eq!(
+        register["selectionRange"]["start"],
+        lsp_position_after(source, "local function ")
+    );
+    assert_eq!(
+        register["selectionRange"]["end"],
+        lsp_position_after(source, "local function register")
+    );
+    let reply = response_with_id(&output, 3);
+    let hints = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert!(hints.iter().any(|hint| hint["label"] == ": number"
+        && hint["position"] == lsp_position_after(source, "function(delta")));
+    assert!(hints
+        .iter()
+        .all(|hint| !hint["label"].as_str().unwrap().contains("factory")));
+}
+
+#[test]
+fn adopted_luau_workspace_symbols_use_cached_ast_and_unsaved_module_declarations() {
+    let project = TempProject::new("adopted-workspace-symbol-index");
+    project.write("tua.toml", CONFIG);
+    let source = "--!strict\nexport type Actor = { hp: number }\nlocal function playerDamage(amount: number): number\n    return amount\nend\nreturn {damage = playerDamage}\n";
+    project.write("src/actors.tua", source);
+    project.write(
+        "src/main.luau",
+        "--!strict\nlocal actors = require(\"./actors\")\nreturn actors\n",
+    );
+    let uri = project.uri_for("src/actors.tua");
+    let search = |id, query| json!({"jsonrpc":"2.0","id":id,"method":"workspace/symbol","params":{"query":query}});
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(search(2, "plrDmg"));
+    let reply = response_with_id(server.output(), 2);
+    let symbols = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    let damage = symbols
+        .iter()
+        .find(|symbol| symbol["name"] == "playerDamage")
+        .expect("unopened source declaration");
+    assert_eq!(damage["location"]["uri"], uri);
+    assert_eq!(
+        damage["location"]["range"]["end"],
+        lsp_position_after(source, "local function playerDamage")
+    );
+    server.send_without_drain(search(3, "damage"));
+    let reply = response_with_id(server.output(), 3);
+    let symbols = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert!(symbols
+        .iter()
+        .any(|symbol| symbol["name"] == "damage" && symbol["kind"] == 8));
+    let changed = source
+        .replace("playerDamage", "enemyHeal")
+        .replace("damage =", "heal =");
+    server.send_without_drain(did_open(&uri, &changed));
+    server.send_without_drain(search(4, "plrDmg"));
+    assert_eq!(response_with_id(server.output(), 4)["result"], json!([]));
+    server.send_without_drain(search(5, "enemyHeal"));
+    let reply = response_with_id(server.output(), 5);
+    assert_eq!(reply["result"][0]["name"], "enemyHeal", "{reply}");
+    server.send_without_drain(did_close(&uri));
+    server.send_without_drain(search(6, "plrDmg"));
+    let reply = response_with_id(server.output(), 6);
+    assert_eq!(reply["result"][0]["name"], "playerDamage", "{reply}");
 }

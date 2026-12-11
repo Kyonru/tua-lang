@@ -310,7 +310,8 @@ impl LspServer {
         let adopted = message
             .get("params")
             .and_then(document_uri)
-            .is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)));
+            .is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
+            || (method == "workspace/symbol" && self.analysis.has_luau_projects());
         let tokens = super::scheduler::RequestCancellation::new(adopted);
         self.execute_request_inner(message, method, cancelled, &tokens)
     }
@@ -363,6 +364,16 @@ impl LspServer {
             {
                 return self.adopted_request_response(&message, request, cancelled, tokens);
             }
+        }
+        if request == RequestKind::WorkspaceSymbol && self.analysis.has_luau_projects() {
+            #[cfg(feature = "luau-migration-spike")]
+            return self.adopted_workspace_symbol_response(&message, tokens);
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            );
         }
         if self.analysis.has_luau_projects()
             && adopted_uri.is_none()
@@ -630,6 +641,12 @@ impl LspServer {
                     self.on_type_formatting_response(message)
                         .unwrap_or(Value::Null),
                 ),
+                RequestKind::DocumentSymbol
+                | RequestKind::FoldingRange
+                | RequestKind::SelectionRange
+                | RequestKind::InlayHint => {
+                    self.adopted_document_response(message, request, tokens)
+                }
                 RequestKind::Hover
                 | RequestKind::Completion
                 | RequestKind::Definition
@@ -671,6 +688,7 @@ impl LspServer {
                                     .unwrap_or(false),
                             ),
                             new_name: None,
+                            range: None,
                         }),
                         RequestKind::Rename => {
                             let Some(name) = document.params.get("newName").and_then(Value::as_str)
@@ -684,6 +702,7 @@ impl LspServer {
                             Some(LuauEditorOptions {
                                 include_declaration: None,
                                 new_name: Some(name.to_owned()),
+                                range: None,
                             })
                         }
                         _ => None,
@@ -718,7 +737,7 @@ impl LspServer {
                         return error_response(id, -32603, "Missing native editor result".into());
                     };
                     if let Some(details) = query.details.as_ref() {
-                        return self.adopted_details_response(id, details);
+                        return self.adopted_details_response(id, details, document.source);
                     }
                     if complete {
                         // These are the actual upstream autocomplete entries.
@@ -750,6 +769,148 @@ impl LspServer {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    fn adopted_document_response(
+        &self,
+        message: &Value,
+        request: RequestKind,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{
+            LuauEditorOperation, LuauEditorOptions, LuauQuery, LuauQueryDetails, LuauStatus,
+        };
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(document) = self.document_request(message) else {
+            return error_response(id, -32602, "Expected open text document".into());
+        };
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native Luau cancellation".into());
+        };
+        let operation = match request {
+            RequestKind::DocumentSymbol => LuauEditorOperation::DocumentSymbols,
+            RequestKind::FoldingRange => LuauEditorOperation::FoldingRanges,
+            RequestKind::SelectionRange => LuauEditorOperation::SelectionRange,
+            RequestKind::InlayHint => LuauEditorOperation::InlayHints,
+            _ => unreachable!("not an adopted document operation"),
+        };
+        let mut options = None;
+        let positions = if operation == LuauEditorOperation::SelectionRange {
+            let Some(positions) = document.params.get("positions").and_then(Value::as_array) else {
+                return error_response(id, -32602, "Expected selection positions".into());
+            };
+            if positions.len() > 64 {
+                return error_response(id, -32602, "Too many selection positions".into());
+            }
+            let Some(positions) = positions
+                .iter()
+                .map(|position| source_position_for_source(document.source, position))
+                .collect::<Option<Vec<_>>>()
+            else {
+                return error_response(id, -32602, "Invalid selection position".into());
+            };
+            if positions.is_empty() {
+                return response(id, json!([]));
+            }
+            positions
+        } else {
+            if operation == LuauEditorOperation::InlayHints {
+                let Some(range) = document
+                    .params
+                    .get("range")
+                    .and_then(|range| source_range_for_source(document.source, range))
+                else {
+                    return error_response(id, -32602, "Expected inlay hint range".into());
+                };
+                options = Some(LuauEditorOptions {
+                    range: Some(SourceSpan {
+                        start: range.start,
+                        end: range.end,
+                    }),
+                    ..Default::default()
+                });
+            }
+            vec![SourcePosition { line: 1, column: 1 }]
+        };
+        let queries = positions
+            .iter()
+            .enumerate()
+            .map(|(index, position)| LuauQuery {
+                id: format!("document-{index}"),
+                position: *position,
+                complete: false,
+                operation: Some(operation),
+                options: options.clone(),
+            })
+            .collect::<Vec<_>>();
+        let analysis = match self
+            .analysis
+            .luau_analysis(&document.path, &queries, cancellation)
+        {
+            Ok(analysis) => analysis,
+            Err(error) => return adopted_error(id, error),
+        };
+        if analysis.analysis.status != LuauStatus::Checked {
+            return error_response(
+                id,
+                -32603,
+                format!(
+                    "Upstream Luau document query is unqualified: {:?}",
+                    analysis.analysis.status
+                ),
+            );
+        }
+        if operation == LuauEditorOperation::SelectionRange {
+            let mut selections = Vec::new();
+            for query in &queries {
+                let Some(LuauQueryDetails::SelectionRange { ranges }) = analysis
+                    .analysis
+                    .queries
+                    .iter()
+                    .find(|result| result.id == query.id)
+                    .and_then(|result| result.details.as_ref())
+                else {
+                    return error_response(
+                        id,
+                        -32603,
+                        "Missing native selection query result".into(),
+                    );
+                };
+                let mut parent = None;
+                for range in ranges.iter().rev() {
+                    let Some(span) = range.to_source_span(document.source) else {
+                        return error_response(id, -32603, "Invalid native selection range".into());
+                    };
+                    let mut selection =
+                        json!({"range":lsp_range_for_source(document.source, span)});
+                    if let Some(parent) = parent {
+                        selection["parent"] = parent;
+                    }
+                    parent = Some(selection);
+                }
+                // LSP requires one result per cursor. No containing AST node
+                // (e.g. trailing whitespace) selects only the cursor itself.
+                selections.push(parent.unwrap_or_else(|| {
+                    json!({
+                        "range":lsp_range_for_source(document.source, SourceSpan {
+                            start:query.position,end:query.position
+                        })
+                    })
+                }));
+            }
+            response(id, json!(selections))
+        } else {
+            match analysis
+                .analysis
+                .queries
+                .first()
+                .and_then(|query| query.details.as_ref())
+            {
+                Some(details) => self.adopted_details_response(id, details, document.source),
+                None => error_response(id, -32603, "Missing native document result".into()),
+            }
+        }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     fn adopted_location(
         &self,
         location: &tua_core::analysis::luau_spike::LuauEditorLocation,
@@ -771,6 +932,7 @@ impl LspServer {
         &self,
         id: Value,
         details: &tua_core::analysis::luau_spike::LuauQueryDetails,
+        source: &str,
     ) -> Value {
         use tua_core::analysis::luau_spike::LuauQueryDetails;
         match details {
@@ -858,6 +1020,58 @@ impl LspServer {
                 }
                 response(id, json!({"changes":changes}))
             }
+            LuauQueryDetails::DocumentSymbols { symbols } => {
+                match symbols
+                    .iter()
+                    .map(|symbol| adopted_document_symbol(symbol, source))
+                    .collect::<Option<Vec<_>>>()
+                {
+                    Some(symbols) => response(id, json!(symbols)),
+                    None => error_response(id, -32603, "Invalid native document symbols".into()),
+                }
+            }
+            LuauQueryDetails::FoldingRanges { ranges } => {
+                use tua_core::analysis::luau_spike::LuauFoldingKind;
+                let mut result = Vec::new();
+                for range in ranges {
+                    let Some(span) = range.span.to_source_span(source) else {
+                        return error_response(id, -32603, "Invalid native folding range".into());
+                    };
+                    let lsp = lsp_range_for_source(source, span);
+                    let mut item = json!({"startLine":lsp["start"]["line"],
+                        "startCharacter":lsp["start"]["character"],
+                        "endLine":lsp["end"]["line"],
+                        "endCharacter":lsp["end"]["character"]});
+                    if let Some(kind) = range.kind {
+                        item["kind"] = json!(match kind {
+                            LuauFoldingKind::Comment => "comment",
+                            LuauFoldingKind::Region => "region",
+                        });
+                    }
+                    result.push(item);
+                }
+                response(id, json!(result))
+            }
+            LuauQueryDetails::InlayHints { hints } => {
+                use tua_core::analysis::luau_spike::LuauInlayKind;
+                let mut result = Vec::new();
+                for hint in hints {
+                    let Some(position) = hint.position.to_source_position(source) else {
+                        return error_response(id, -32603, "Invalid native inlay position".into());
+                    };
+                    result.push(json!({"position":lsp_position_for_source(source, position),
+                    "label":hint.label,"kind":match hint.kind {
+                        LuauInlayKind::Type => 1,
+                        LuauInlayKind::Parameter => 2,
+                    }}));
+                }
+                response(id, json!(result))
+            }
+            LuauQueryDetails::SelectionRange { .. } => error_response(
+                id,
+                -32603,
+                "Selection ranges require a document selection batch".into(),
+            ),
             LuauQueryDetails::Signature {
                 signatures,
                 active_signature,
@@ -3796,6 +4010,52 @@ impl LspServer {
             .retain(|_, entry| entry.uri != uri);
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_workspace_symbol_response(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let query = message
+            .pointer("/params/query")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(
+                id,
+                -32603,
+                "Missing native workspace-symbol cancellation".into(),
+            );
+        };
+        let symbols = match self.analysis.luau_workspace_symbols(query, cancellation) {
+            Ok(symbols) => symbols,
+            Err(error) => return adopted_error(id, error),
+        };
+        let mut items = Vec::new();
+        for symbol in symbols {
+            let Some(source) = self.analysis.luau_source_text(&symbol.path) else {
+                return error_response(
+                    id,
+                    -32603,
+                    "Missing authored workspace-symbol source".into(),
+                );
+            };
+            items.push(super::protocol::lsp_workspace_symbol_for_source(
+                symbol, source,
+            ));
+        }
+        // Separate unadopted roots retain their legacy index. The shared
+        // legacy snapshot filters adopted files out, so this is never a
+        // second general-purpose analysis of adopted modules.
+        if self.analysis.has_legacy_projects() {
+            if let Some(legacy) = self.workspace_symbol_response(message).as_array() {
+                items.extend(legacy.iter().cloned());
+            }
+        }
+        response(id, json!(items))
+    }
+
     fn workspace_symbol_response(&self, message: &Value) -> Value {
         let Some(params) = message.get("params") else {
             return json!([]);
@@ -3853,6 +4113,33 @@ impl LspServer {
     fn format_options_for_path(&self, path: &Path) -> tua_core::FormatOptions {
         self.analysis.format_options_for_path(path, &self.settings)
     }
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn adopted_symbol_kind(kind: tua_core::analysis::luau_spike::LuauDocumentSymbolKind) -> u8 {
+    use tua_core::analysis::luau_spike::LuauDocumentSymbolKind::*;
+    match kind {
+        Variable | Parameter => 13,
+        Function => 12,
+        Method => 6,
+        TypeAlias => 11,
+        Field => 8,
+    }
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn adopted_document_symbol(
+    symbol: &tua_core::analysis::luau_spike::LuauDocumentSymbol,
+    source: &str,
+) -> Option<Value> {
+    Some(json!({
+        "name":symbol.name,
+        "kind":adopted_symbol_kind(symbol.kind),
+        "range":lsp_range_for_source(source, symbol.range.to_source_span(source)?),
+        "selectionRange":lsp_range_for_source(source, symbol.selection_range.to_source_span(source)?),
+        "children":symbol.children.iter().map(|child| adopted_document_symbol(child, source))
+            .collect::<Option<Vec<_>>>()?,
+    }))
 }
 
 #[cfg(feature = "luau-migration-spike")]

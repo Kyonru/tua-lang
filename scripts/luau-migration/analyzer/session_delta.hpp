@@ -94,8 +94,26 @@ inline void validateQueries(const Json& queries)
         {
             const std::string operation = identifier(query.at("operation"));
             if (operation != "definition" && operation != "type-definition" && operation != "signature" &&
-                operation != "references" && operation != "prepare-rename" && operation != "rename")
+                operation != "references" && operation != "prepare-rename" && operation != "rename" &&
+                operation != "document-symbols" && operation != "folding-ranges" && operation != "selection-range" && operation != "inlay-hints")
                 throw std::runtime_error("Unknown editor query operation");
+            if (query.contains("range"))
+            {
+                if (operation != "inlay-hints")
+                    throw std::runtime_error("Unexpected editor query range");
+                const Json& range = query.at("range");
+                const auto readPosition = [](const Json& value) {
+                    if (!value.is_array() || value.size() != 2)
+                        throw std::runtime_error("Invalid editor query range position");
+                    auto line = unsignedInteger(value.at(0));
+                    auto column = unsignedInteger(value.at(1));
+                    if (line > UINT32_MAX || column > UINT32_MAX)
+                        throw std::runtime_error("Editor query range exceeds upstream bounds");
+                    return std::pair<uint64_t, uint64_t>{line, column};
+                };
+                if (readPosition(range.at("end")) < readPosition(range.at("start")))
+                    throw std::runtime_error("Reversed editor query range");
+            }
             if (operation == "references")
             {
                 if (!query.contains("includeDeclaration") || !query.at("includeDeclaration").is_boolean() || query.contains("newName"))
@@ -109,7 +127,7 @@ inline void validateQueries(const Json& queries)
             else if (query.contains("includeDeclaration") || query.contains("newName"))
                 throw std::runtime_error("Unexpected editor query options");
         }
-        else if (query.contains("includeDeclaration") || query.contains("newName"))
+        else if (query.contains("includeDeclaration") || query.contains("newName") || query.contains("range"))
             throw std::runtime_error("Editor query options require an operation");
     }
 }

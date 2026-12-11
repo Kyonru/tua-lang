@@ -263,7 +263,7 @@ impl RequestScheduler {
             server
                 .analysis
                 .is_luau_path(&super::uri::path_from_uri(uri))
-        });
+        }) || (method == "workspace/symbol" && server.analysis.has_luau_projects());
         let speculative = !adopted
             && matches!(
                 method.as_str(),
