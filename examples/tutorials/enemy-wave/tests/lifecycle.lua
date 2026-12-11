@@ -3,7 +3,9 @@ local Effects = require("effects")
 local Components = require("components")
 local function ids(wave)
   local result = {}
-  wave.enemies:each(function(id) result[#result + 1] = id end)
+  wave.enemies:each(function(id)
+    result[#result + 1] = id
+  end)
   table.sort(result)
   return result
 end
@@ -44,7 +46,9 @@ wave.shoot(400, 212)
 assert(wave.readHealth(first).current == 1, "ties select lower entity ID")
 assert(wave.readHealth(live[2]).current == 3)
 for _, id in ipairs(live) do
-  while wave.readHealth(id) do wave.damage(id) end
+  while wave.readHealth(id) do
+    wave.damage(id)
+  end
 end
 assert(wave.enemies:count() == 0 and wave.spawnWave())
 assert(wave.state.wave == 2 and wave.enemies:count() == 8)
@@ -57,7 +61,9 @@ assert(#effects.items == 0 and effects.activeCount() == 0)
 assert(retained.x == 0 and retained.y == 0 and retained.age == 0)
 assert(effects.spawn(56, 78) and effects.items[1] == retained)
 assert(retained.x == 56 and retained.y == 78 and retained.age == 0)
-for _ = 2, 16 do assert(effects.spawn(1, 2)) end
+for _ = 2, 16 do
+  assert(effects.spawn(1, 2))
+end
 assert(not effects.spawn(1, 2) and effects.capacity() == 16)
 effects.clear()
 assert(effects.activeCount() == 0 and #effects.items == 0)
