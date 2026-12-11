@@ -311,8 +311,8 @@ The three files serve different consumers:
 
 | File | Consumer | Purpose | Included in game build |
 | --- | --- | --- | --- |
-| `catalog.tua` | Tua compiler and game | Small typed facade. It gives catalog entries completion and checking, then emits a Lua module that loads the runtime data. | Yes, as `catalog.lua` |
-| `catalog_data.lua` | Game runtime | Immutable analysis records and numeric envelopes. `require("generated.audio.catalog")` loads this table. | Yes |
+| `catalog.tua` | Tua compiler and game | Standard Luau typed facade. It gives catalog entries nullable lookup, completion and checking, then emits a Lua module that loads the runtime data. | Yes, as `catalog.lua` |
+| `catalog_data.lua` | Game runtime | Immutable analysis records and numeric envelopes. Producer-generated LuaCATS comments expose the actual dictionary return contract to analysis without changing runtime values. `require("generated.audio.catalog")` loads this table. | Yes |
 | `audio-index.json` | Diagnostics and VS Code Audio Workbench | Editor-friendly duplicate with paths, warnings, candidates, and preview data. Lua never imports it. | No |
 
 Consequently, the JSON index does not affect Lua startup or runtime memory. It
@@ -454,13 +454,19 @@ export type AudioAnalysis = {
   bpm: number | nil,
   confidence: number,
   beatOffset: number,
-  beatGrid: number[],
-  energy: number[],
+  beatGrid: { number },
+  energy: { number },
 }
 
-local catalog: { [string]: AudioAnalysis } = require("generated.audio.catalog_data")
+local catalog: { [string]: AudioAnalysis? } = require("./catalog_data")
 return catalog
 ```
+
+Generate a matching LuaCATS returned dictionary contract in the separate
+`catalog_data.lua` file using the same schema as the facade; its comments
+have no runtime cost. For small catalogs, a single standard Luau generated
+module can instead declare and return its typed data table directly. The
+nullable dictionary is intentional: a missing asset key is `nil`.
 
 At minimum, automatic rhythm requires `bpm`, `confidence`, and `beatOffset` for
 each project-relative asset key. `beatGrid` and energy arrays provide richer
