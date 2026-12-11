@@ -30,6 +30,7 @@ constexpr size_t maxIdentifierBytes = 4096;
 struct Source
 {
     uint64_t version;
+    std::string role;
     // A transactional copy of the path/version index shares unchanged authored
     // bytes. Only changed sources allocate a new owned text.
     std::shared_ptr<const std::string> text;
@@ -160,12 +161,15 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
         identifier(Json(module));
         auto version = unsignedInteger(item.at("version"));
         auto text = item.at("text").get<std::string>();
+        const auto role = item.value("role", std::string("authored"));
+        if (role != "authored" && role != "luacats-interface")
+            throw std::runtime_error("Unsupported analysis source role");
         auto prior = next.sources.find(module);
         if (version == 0 || (prior != next.sources.end() && version <= prior->second.version))
             throw std::runtime_error("Non-monotonic source version");
         if (text.size() > maxSourceBytes)
             throw std::runtime_error("Source input exceeds bound");
-        next.sources.insert_or_assign(module, Source{version, std::make_shared<const std::string>(std::move(text))});
+        next.sources.insert_or_assign(module, Source{version, role, std::make_shared<const std::string>(std::move(text))});
     }
     std::set<std::pair<std::string, std::string>> seen;
     for (const auto& edge : edges)
@@ -190,7 +194,7 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
         throw std::runtime_error("Snapshot collection exceeds bound");
     size_t bytes = next.definitions.size() + next.strictness.size() + next.domainProjection.size() + next.nativeDomains.dump().size() + next.moduleStrictness.dump().size();
     for (const auto& [module, source] : next.sources)
-        bytes += module.size() + source.text->size();
+        bytes += module.size() + source.role.size() + source.text->size();
     for (const auto& [key, target] : next.edges)
     {
         if (!next.sources.count(key.first) || !next.sources.count(target))
@@ -209,13 +213,17 @@ inline Json materialize(const DeltaSession& session, const Json& request)
     // This value owns its inputs and can be projected without mutating the
     // accepted source revision. M4 can consume these maps directly.
     Json sources = Json::object();
+    Json sourceRoles = Json::object();
     for (const auto& [module, source] : session.sources)
+    {
         sources[module] = *source.text;
+        sourceRoles[module] = source.role;
+    }
     Json edges = Json::array();
     for (const auto& [key, target] : session.edges)
         edges.push_back({{"from", key.first}, {"literal", key.second}, {"to", target}});
     return {{"version", 1}, {"production", true}, {"revision", *session.revision},
-        {"entry", request.at("entry")}, {"sources", std::move(sources)}, {"edges", std::move(edges)},
+        {"entry", request.at("entry")}, {"sources", std::move(sources)}, {"sourceRoles", std::move(sourceRoles)}, {"edges", std::move(edges)},
         {"definitions", session.definitions}, {"strictness", session.strictness}, {"moduleStrictness", session.moduleStrictness},
         {"nativeDomains", session.nativeDomains}, {"domainProjection", session.domainProjection},
         {"queries", request.at("queries")}, {"metrics", true}};

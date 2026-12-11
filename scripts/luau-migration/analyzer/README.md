@@ -365,3 +365,112 @@ catalog, host/CLI/LSP/API/MCP project integration, incomplete-editor buffers,
 Store key-name completion/navigation, complex dynamic/nil-first return
 contracts, all other game-domain APIs and stock target/runtime verification,
 and Linux/Windows build/run qualification retain their ledger gates.
+
+### M2 generic LÖVE catalog types and ordered clear overload
+
+Two catalog types explicitly describe a generic Lua table or function, not an
+invented indexer or callback signature. At the pinned revision the native
+upstream primitive `BuiltinTypes::tableType` and `functionType` already
+exist, but neither is exposed directly by that revision's standard type
+annotation names. A read/write `{ [string | number]: unknown }` substitute
+incorrectly rejects inferred/re-exported numeric arrays in invariant
+indexer checks; an empty structural `{}` substitute also accepts non-table
+values. Neither is an acceptable fallback.
+
+When the host explicitly selects `nativeDomains: ["love"]` (alongside any
+other enabled domains), the adapter registers the actual primitive TypeIds as
+the generated host aliases `TuaLoveCatalogTable` and
+`TuaLoveCatalogFunction` before loading definitions. The generator references
+those names instead of defining competing structural stand-ins. The ordinary
+upstream checker accepts ordinary inferred and re-exported color arrays and
+concrete functions, and rejects non-table or non-function operands. Legacy
+fixture environments that explicitly supply their own aliases without the
+native love domain are unchanged.
+
+The catalog's multiple-Canvas `love.graphics.clear` variant is the one
+declared variadic-middle signature: one or more color tables, then at most
+two optional stencil/depth flags. Its own parameter documentation includes
+numeric stencil/depth values, not just booleans. Stock LÖVE 11.5 confirmed
+the actual table variant accepts two trailing number values and optional
+nil flags. The ordinary generated type is the superset
+`(color: TuaLoveCatalogTable, ...(TuaLoveCatalogTable | boolean | number | nil)) -> ()`.
+No other overload was changed by this native rule.
+
+The exact resolved function variant (one table head, expected variadic
+union and empty result) receives the trusted native `ClearColors` magic
+object. Actual aliases/re-exports retain that identity; shadowed authored
+functions and nonmatching host declarations receive no special rule. For a
+monomorphic original function Luau invokes its native `typeCheck`. The
+pinned TypeChecker2 does **not** dispatch magic on members of an overloaded
+intersection. For those actual selected calls, the adapter applies the same
+rule once per freshly checked module, using actual upstream AST call and
+operand TypeIds/packs. Only modules whose original call map contains the
+attached native identity are visited. The rule uses the pinned upstream
+normalizer for unions, intersections and refined types, preserves ordinary
+overload checking, and adds the finite ordering/count relation. It also
+rejects noncontract operand categories (the pin can otherwise accept a
+single incorrect string/function variadic suffix). Expanded final
+multi-return packs and typed variadic color packs are checked as Lua
+argument packs; statically unbounded flag packs are not treated as a
+bounded suffix. Cached module diagnostics survive warm queries and disappear
+on a correcting overlay, without another analysis pass.
+
+No fabricated completion or display type, raw call spelling, new general
+solver patch, project code execution, any-typed fallback signature, or
+second type engine is involved. The rule does not invent a static active
+Canvas count, range-check runtime numeric values beyond the catalog's type
+surface, or constrain the ordinary non-table overloads. One explicit
+dynamic any suffix is accepted by the ordinary upstream overload at this
+pin; longer any-containing packs can conservatively fail upstream overload
+resolution before the relation is invoked. The control records those
+genuine dynamic-boundary diagnostics rather than introducing an unsafe
+universal any overload or claiming arbitrary dynamic sequences are proven.
+
+The owned require scanner also marks actual direct requires inside erased
+`typeof` expressions with `typeOnly: true`, while ordinary local requires
+remain runtime sites. This source fact is not authorization to erase
+require statements.
+
+Reproduce the native control:
+
+```sh
+N=internal/luau-migration-evidence/m2/native-libs
+python3 scripts/luau-migration/analyzer/verify_love_clear.py \
+  --library "$N/libtua_luau_spike.dylib" \
+  --out internal/luau-migration-evidence/m2/love-clear-new
+```
+
+The optional `--love /absolute/path/to/love` performs an actual graphical
+load/quit test with two tiny Canvas targets. It executes only the inert
+documented-positive runtime fixture, which quits immediately and is
+time-bounded. Malformed native calls are checked statically, not executed.
+
+Recorded final CMake rebuild, same exact pins, macOS arm64:
+
+| Artifact | SHA-256 |
+|---|---|
+| Shared adapter | `87e977e1cd025473330cbe22bbf6909f35f92e90c5eae5cd8cbd930b3a4f514a` |
+| Static adapter | `49abe955108177d4b4c511787e5478cd2eb467928b826116e433e9638d5a35fd` |
+| Static Analysis (unchanged) | `7a75bc8205f5764f239f2e80c78b14c497113114951d80df5c4b57884c31132c` |
+| Worker | `9672ee1f4832d48e80d5171cfe20d0c4c70585943a19dca8296c1c67ee6264ad` |
+
+Final native and regression controls (all passed, evidence under ignored
+`internal/luau-migration-evidence/m2/`):
+
+| Report | SHA-256 |
+|---|---|
+| `love-clear-final/report.json` | `479b1e7534104534d18f626d7ab1f702eb27004b321fcf241d3743e188999df4` |
+| `native-contract-love.json` | `329cd1dbe1edac0ab3f031e70746c954e57f2c135d988cce7a5e993ac6e1e83a` |
+| `delta-contract-love.json` | `dd60d92e8a69f36981c1f3615a63facafdec5713f16b87f610a58e09c002cbdf` |
+| `magic-contract-love.json` | `ee4a2881b2b9e4ca5093246aff2ad4a0819c87341239182e337ae49fc9ff9756` |
+| `m1-native-regression-love.json` | `e7f3b3979c6d669add5ef34b7cd249de4257cecceb85d85408a01364111c1c5f` |
+| `m1-domain-regression-love/native-domain-report.json` | `1c5a590bf794dd80003fb13e5e45ccec7b47ae788263ab52882edbb2e300f6c0` |
+| `m1-projection-cache-love.json` | `7b65e77a2a1d407d27d16688738c24fbbc9e604ececefb054d9e39339fba10c1` |
+
+The independently linked identical native rule plus graphical stock-host
+control passed all eight documented valid clear calls (one/two color
+tables, bool/nil/numeric flags): `love-clear-candidate/report-stock/report.json`
+SHA-256 `8135c1feab3aa906b4d8bde8d500f13e8f1721f0d982fed38136ac8825145a30`,
+`stock-love.log` SHA-256
+`6f88d4083d37375ab1b2d54a49fde341278f1bc78a5a05016a6f89ead92bab98`.
+Full native build log: `native-rebuild-love.log`.

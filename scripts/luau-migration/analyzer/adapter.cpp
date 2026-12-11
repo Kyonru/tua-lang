@@ -20,6 +20,7 @@
 
 #include "ecs_magic.hpp"
 #include "store_magic.hpp"
+#include "love_magic.hpp"
 #include "session_delta.hpp"
 #include "../domains/signal_index.hpp"
 
@@ -172,8 +173,17 @@ struct RequireScanner : AstVisitor
 {
     Json requires = Json::array();
     Json diagnostics = Json::array();
+    size_t typeExpressionDepth = 0;
 
     bool visit(AstType*) override { return true; }
+
+    bool visit(AstTypeTypeof* node) override
+    {
+        ++typeExpressionDepth;
+        node->expr->visit(this);
+        --typeExpressionDepth;
+        return false;
+    }
 
     bool visit(AstExprCall* node) override
     {
@@ -181,7 +191,12 @@ struct RequireScanner : AstVisitor
         {
             auto value = literalValue(*require);
             if (validRequireLiteral(value))
-                requires.push_back({{"literal", std::move(value)}, {"span", span(require->literal->location)}});
+            {
+                Json fact{{"literal", std::move(value)}, {"span", span(require->literal->location)}};
+                if (typeExpressionDepth)
+                    fact["typeOnly"] = true;
+                requires.push_back(std::move(fact));
+            }
             else
                 diagnostics.push_back(diagnostic("", "target", require->literal->location, "Invalid UTF-8 or empty require literal"));
         }
@@ -518,6 +533,7 @@ struct Session
     std::string strictness;
     std::map<std::string, std::string> moduleStrictness;
     std::set<std::string> nativeDomains;
+    bool loveClearNative = false;
     tua_luau_boundary::DeltaSession delta;
     std::map<std::string, ValidatedSource> validated;
     Json projectionKey;
@@ -679,7 +695,7 @@ std::set<std::string> selectNativeDomains(const Json& request, const std::string
         for (const auto& item : request.at("nativeDomains"))
         {
             auto domain = item.get<std::string>();
-            if ((domain != "ecs" && domain != "store") || !domains.insert(domain).second)
+            if ((domain != "ecs" && domain != "store" && domain != "love") || !domains.insert(domain).second)
                 throw std::runtime_error("Invalid or duplicate native domain: " + domain);
         }
     }
@@ -779,6 +795,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     const auto nativeDomains = selectNativeDomains(request, mode, definitions);
     const bool nativeEcs = nativeDomains.count("ecs") != 0;
     const bool nativeStore = nativeDomains.count("store") != 0;
+    const bool nativeLove = nativeDomains.count("love") != 0;
     request["definitions"] = definitions;
     validateInput("authored:@host", "@host", definitions, true);
     for (const auto& [module, source] : resolver.sources)
@@ -899,6 +916,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         unfreeze(frontend.globals.globalTypes);
         if (mode == "signals-index")
             tua_domain_spike::registerSignalConsensus(frontend.globals);
+        if (nativeLove)
+            tua_love::registerCatalogTypes(frontend.globals, frontend.builtinTypes);
         auto loaded = frontend.loadDefinitionFile(frontend.globals, frontend.globals.globalScope, definitions, "@host", true);
         if (!loaded.success)
         {
@@ -920,6 +939,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             unfreeze(frontend.globals.globalTypes);
             tua_store::registerHooks(frontend.globals);
         }
+        unfreeze(frontend.globals.globalTypes);
+        session.loveClearNative = nativeLove && tua_love::registerHooks(frontend.globals, frontend.builtinTypes);
         restrictGlobals(frontend.globals);
     }
     else
@@ -956,9 +977,12 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     // Upstream has finished its final ExpectedTypeVisitor pass. Re-attach
     // exact native expectations only in the just-checked modules; warm
     // queries reuse the retained metadata, with no project-wide reanalysis.
-    if (nativeEcs)
+    if (nativeEcs || session.loveClearNative)
     {
-        metrics["restoredNativeExpectations"] = Json::object();
+        if (nativeEcs)
+            metrics["restoredNativeExpectations"] = Json::object();
+        if (session.loveClearNative)
+            metrics["checkedLoveClearCalls"] = Json::object();
         for (const auto& id : metrics.at("checkedModules"))
         {
             if (cancellation->requested())
@@ -972,7 +996,10 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             const auto* checkedSource = frontend.getSourceModule(name);
             if (!checkedModule || !checkedSource)
                 throw std::runtime_error("Missing freshly checked native module");
-            metrics["restoredNativeExpectations"][name] = tua_ecs_spike::restoreExpectedTypes(*checkedSource, *checkedModule);
+            if (nativeEcs)
+                metrics["restoredNativeExpectations"][name] = tua_ecs_spike::restoreExpectedTypes(*checkedSource, *checkedModule);
+            if (session.loveClearNative)
+                metrics["checkedLoveClearCalls"][name] = tua_love::checkOverloadedCalls(*checkedSource, *checkedModule, frontend.builtinTypes);
         }
     }
     // Frontend::check returns only newly checked modules on a dirty build.

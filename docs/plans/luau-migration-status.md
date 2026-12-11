@@ -29,12 +29,16 @@ legacy deletion is authorized by a partial spike.
 - Evidence root (ignored): `internal/luau-migration-evidence/`. In the
   tables below paths are relative to that root. Do not commit private/bulky
   logs, binaries, assets or downloaded sources. Retain them for comparison.
-- **Resume:** M1 conditional go for implementation, based on tested
+- **Resume:** M1 conditional go for implementation and M2 native/Rust ABI commits, based on tested
   in-process retained Luau Frontend, exact pinned narrow early expected-
   argument hook, source-backed domain/provenance proofs and matched
-  incremental measurements. M0 quiet representative and 3-game runs passed. Begin M2 on `migration/luau`: durable marker and
-  shared classification/resolution, production native adapter and generated
-  target definitions, with legacy mode unchanged. See
+  incremental measurements. M0 quiet representative and 3-game runs passed. Continue M2 on `migration/luau`: native CMake/static artifact and
+  Rust owned delta contracts committed. Working tree has uncommitted
+  marker/classification/resolver, legacy isolation, generated LÖVE catalog,
+  shared project query and CLI check, effective .luaurc, LuaCATS projection.
+  Finish their focused native/core/CLI tests and commit; keep unsupported
+  mode operations fail-closed until M3/M4. The incremental Signals
+  nonliteral SCC/other domain gaps remain mandatory M5 blockers. See
   [architecture decision](luau-migration-architecture.md). No production
   cutover, no deletion. All final performance, domain and host gates remain.
 
@@ -135,6 +139,8 @@ and all shared public tool integration still require qualification. The
 explicit marker remains fail-closed wherever an operation has not yet
 been routed to the upstream engine; there is no legacy fallback.
 
+- Native CMake/Signal/v2 transaction commit `5fa5a922`; Rust owned semantic
+  delta/cancellation commit `d4846c74` (requested unsigned identity).
 - Quiet M0 real-game profile finished during M2 source changes (no compilers),
   released native/Rust build gates. Baseline retained separate from candidate.
 - Source classification and project marker, shared snapshot module candidate
@@ -170,6 +176,37 @@ been routed to the upstream engine; there is no legacy fallback.
   inferred nonliteral dependency SCC remains explicit unqualified state,
   not a permitted production fallback. Continue domain integration and
   regression proofs, preserve legacy infrastructure.
+- Uncommitted M2 project-model/host/CLI slice under test: mode marker and
+  metadata, source kind parity/definition roles, canonical candidate
+  resolver and relative init/@self identity, lexical alias confinement,
+  legacy core query isolation, native per-revision/source require caching,
+  typed diagnostic conversion and explicit CLI check dispatch. Focused
+  default config/module/legacy unit tests passed; generated catalog pure
+  tests 2/2 and actual full generated LÖVE/Vec2/ECS/Store/Signal native
+  shared core fixture passed (`m2/project-model/native-definitions-test-3.log`)
+  before native generic host alias and final .luaurc changes. The real
+  catalog's single middle-vararg `love.graphics.clear` overload requires a
+  checked-operand native rule; tested stock LÖVE 11.5 positives confirm
+  trailing bool/nil/numeric flags. Native hook adds upstream primitive
+  table/function aliases rather than unsound structural generic indexing;
+  final actual native clear+catalog rules PASS on artifact SHA
+  `87e977e1cd025473330cbe22bbf6909f35f92e90c5eae5cd8cbd930b3a4f514a`,
+  static adapter `49abe955108177d4b4c511787e5478cd2eb467928b826116e433e9638d5a35fd`.
+  See native README exact tests/reports; true inferred/re-exported arrays,
+  actual checked color/flag operand order/count/type and stock 8-case
+  LÖVE positives pass; conservative multi-any pack limits recorded.
+  Native scanner now marks actual erased typeof require sites, and v2
+  source roles distinguish analysis-only LuaCATS projected interfaces.
+  Pending final feature tests, real CLI project-mode harness, generated
+  target capability completeness, source override/provenance and declaration
+  library identity wiring.
+- LuaCATS production-core source interface generator in development
+  (`analysis/luau_luacats.rs`), focused 18 default tests passed including
+  actual Feel/Hump and exact declaration/annotation anchors; actual native
+  interface/projection boundary and source plan wired for combined feature
+  tests; source-only @meta runtime identity, exact owned source override
+  mapping and static LuaJIT projection after upstream syntax rejection.
+  Remaining supported contracts still required. Do not claim complete LuaCATS or M2 yet.
 
 ## Acceptance traceability
 
@@ -571,6 +608,10 @@ They are potential risks, not observed failures.
 | R.18 | Scope/schedule vs real qualification | M1.08 (bounded spike, no artificial go), M7/M8 gates |
 
 ## Commit and evidence log
+
+- M2 Rust owned revisioned semantic delta boundary commit `d4846c74` (unsigned, requested identity).
+- M2 pinned native context/domain/transaction integration commit `5fa5a922` (unsigned, requested identity).
+- M1 conditional architecture decision/no-execution correction commit `290db5fb` (unsigned, requested identity).
 
 - Nonliteral cross-module Signal capture experiment `be333b56` (unsigned, requested identity).
 - Narrow native early-context hook research commit `9abfe1e6` (unsigned, requested identity). Zero-context patch in committed file re-applies byte-identically to original tested isolated sources.

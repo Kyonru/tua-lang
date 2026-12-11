@@ -72,6 +72,7 @@ return Data
     scan = read_owned(native.lib, "tua_luau_scan_requires", source)
     assert scan["status"] == "checked", scan
     assert [entry["literal"] for entry in scan["requires"]] == ["@Types/actor", "./data", "nested"], scan
+    assert [entry.get("typeOnly", False) for entry in scan["requires"]] == [False, False, True], scan
     for entry in scan["requires"]:
         start, end = entry["span"]["start"], entry["span"]["end"]
         assert start[0] == end[0]
