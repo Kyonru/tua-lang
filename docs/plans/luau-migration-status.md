@@ -62,8 +62,8 @@ legacy deletion is authorized by a partial spike.
 | M2 | M1 conditional go | in progress | Project source kinds, marker, resolver, host declarations and typed facts |
 | M3 | M1, M2 | in progress (independent slices) | Target legality, actual project emission, maps, output ownership, formatter |
 | M4 | M1, M2 | in progress (first actual LSP route) | All shared semantic queries, overlay/cancellation, editor and performance |
-| M5 | M3, M4 | pending | Game-domain/tool and native parity |
-| M6 | M2–M5 | pending | Full migration corpus, tutorials, docs, generators, rollback tooling |
+| M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
+| M6 | M2–M5 | in progress (independent converter; no corpus cutover) | Full migration corpus, tutorials, docs, generators, rollback tooling |
 | M7 | M3–M6 | pending | Preview artifacts, all supported hosts, final default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
@@ -600,6 +600,36 @@ been routed to the upstream engine; there is no legacy fallback.
   baseline evidence or unrelated tracked changes). Recent build artifacts
   retained; continue with `CARGO_INCREMENTAL=0`.
 
+## M6 independent conversion checkpoint
+
+- [Standalone conversion planner](../../scripts/luau-migration/conversion.md):
+  exact pinned legacy parser independent of the adopted executable. Locked
+  offline archived-source build produced tools; first direct rustc link exposed
+  release artifact search path (release vs release/deps), corrected to use
+  the pinned dependency directory and linked both exact completed artifacts.
+  Manifest m6/standalone-converter/manifest.json SHA
+  6864dca8d2f27ba5aff81e6e797c84bfbddeedc45fe5c7abf7374447f7b7da2b.
+- Actual independent read-only plan over frozen inventory: 346 typed sources,
+  71 source-qualified edited files, 60 with explicit manual sites (overlap
+  possible) and 5 unparsed intentional editor/fuzz fixtures, no authored
+  mutations. Report m6/corpus-plan.json SHA
+  df7efce72322c3ca22d9349b4810bbff59b3c2fda3b6b7f03746c2586fc2cbfa;
+  review patch SHA
+  2db3c96deb01bd95d75b0cd9c46bae46527dba54b8bce32d1d57834e609ccd7d.
+  This is inventory and mechanical proposal, not the completed corpus
+  migration. Type imports, class/default/constructor semantics, precise
+  tuples, bound/protocol contracts and runtime-sensitive migrations still
+  require manual review.
+- verify_converter.py passes with exact baseline and candidate actual
+  fmt, fmt --check, check, build, and two stock runtime executions
+  each: identical run/12/15 output under Lua 5.1 and stock-LÖVE-linked
+  LuaJIT. Read-only controls refuse comment deletion, flag classes, decline
+  malformed input, reject traversal/symlink manifests. Evidence
+  m6/converter-final-01/report.json SHA
+  df3a60734853ae71714f2d228834c2f33bd3fc904f3b45ee1208e222b7b98fe4.
+  The independently staged fixture establishes the mechanical scope of
+  MIG.01/MIG.02/MIG.07 only, not M6 completion.
+
 ## Acceptance traceability
 
 All rows below are **pending** for the migration. Baselines and exact test
@@ -677,7 +707,7 @@ actual result, evidence hash/path and candidate revision for any changed row.
 | MIG.04 | M6 | Default args nil vs false, evaluation timing, runtime is checks |
 | MIG.05 | M1, M6 | Static imports, erased type imports/re-exports/declarations/side effects/cycles/type-only autoimport |
 | MIG.06 | M6 | Custom annotations/LuaDoc, domain comments, typed tests and dialogue expression source spans |
-| MIG.07 | M6, M7 | Read-only construct report, reviewable edits, unchanged source on failure, pinned independent converter and rollback |
+| MIG.07 | M6, M7 | Mechanical planner qualified: pinned independent legacy parser, read-only reviewed edits, exact bytes, malformed/comment/class/manual and confinement controls, both stock runtimes; full manual/corpus conversion and final rollback qualification open |
 | MIG.08 | M6 | Every tracked project manifest incl all tutorial checkpoints, benchmarks, generated producers; check/build/fmt/runtime per project |
 | MIG.09 | M6 | Native and headless replay of all games, preserve seeds/art/licenses; Windward cards/course/Challenge slots, Relay and Salvage checks/replay |
 | DOC.01 | M6 | Language/type/class/module/Lua/config/format/CLI/LSP/debug/package/install/troubleshooting docs, examples/tutorials/README and schema |
