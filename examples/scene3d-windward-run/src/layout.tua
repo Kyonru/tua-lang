@@ -1,28 +1,10 @@
-import type { FlightStats } from "./upgrades"
-
 local flight = require("flight")
 local lifts = require("lifts")
 local upgrades = require("upgrades")
+type FlightStats = upgrades.FlightStats
 
-export type Deck = {
-  center: ScenePoint,
-  size: ScenePoint,
-  layer: string,
-  sequence: number,
-  travel: ScenePoint,
-  travelSeconds: number,
-  airJump: boolean,
-  dockTime: number,
-  transfer: "jump" | "boost" | "drop",
-}
-export type CourseLayout = {
-  decks: Deck[],
-  start: ScenePoint,
-  checkpoint: ScenePoint,
-  checkpointIndex: number,
-  finish: ScenePoint,
-  fallY: number,
-}
+export type Deck = index<typeof(require("./types")), "Deck">
+export type CourseLayout = index<typeof(require("./types")), "CourseLayout">
 
 local SEED_LIMIT = 2147483646
 local DECK_HEIGHT = 0.70
@@ -94,7 +76,7 @@ local function blocksFlight(obstacle: Deck, from: Deck, to: Deck): boolean
   return math.max(0, x0, z0) <= math.min(1, x1, z1)
 end
 
-local function fits(route: Deck[], candidate: Deck): boolean
+local function fits(route: { Deck }, candidate: Deck): boolean
   local previous = route[#route]
   local left, right, near, far = footprint(candidate)
   for index, placed in ipairs(route) do
@@ -133,7 +115,7 @@ local function generator(seed: number, endless: boolean, stats: FlightStats, per
   end
   local direction = math.floor(range(0, 4)) * math.pi / 2
 
-  local function nextDeck(route: Deck[], layer: string, straight?: number): Deck?
+  local function nextDeck(route: { Deck }, layer: string, straight: number?): Deck?
     local previous = route[#route]
     local index = previous.sequence + 1
     -- Start with the original edge gap and stretch it up to twice as far.
@@ -225,15 +207,15 @@ local function create(
   seed: number,
   level: number,
   endless: boolean,
-  stats?: FlightStats,
-  perks?: number
+  stats: FlightStats?,
+  perks: number?
 ): CourseLayout
   local random = generator(seed, false, stats or upgrades.defaults(), perks or 0)
   local count = level + 4
   local checkpointIndex = math.floor(count / 2) + 1
 
-  local function generate(straight: boolean): Deck[]
-    local route: Deck[] = { startDeck() }
+  local function generate(straight: boolean): { Deck }
+    local route: { Deck } = { startDeck() }
     local angle = straight and random.angle() or nil
     for index = 2, count do
       local layer = "island-" .. index
@@ -251,7 +233,7 @@ local function create(
     return route
   end
 
-  local route: Deck[] = { startDeck() }
+  local route: { Deck } = { startDeck() }
   if not endless then
     route = generate(false)
     for _ = 1, 3 do

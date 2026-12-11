@@ -58,6 +58,8 @@ In Challenge, the course owns up to ten reusable collision boxes. It moves the o
 
 [`main.tua`](src/main.tua) reads controls, runs the course at 120 simulation steps per second, and follows the resolved feet with a perspective camera. [`art.tua`](src/art.tua) fits the imported meshes to the island collision boxes, then selects Oopi's idle, sprint, jump or fall animation from the resolved movement. The capsule in the course is the player's collision shape.
 
+The shared [type declarations](src/types.d.luau) describe flight stats, upgrade cards, layout and run state. These standard Luau type-only imports are erased; the game does not load a declaration module at runtime.
+
 The course adds thrust before moving the capsule and recharges fuel after checking ground support. [`jetpack.tua`](src/jetpack.tua) uses the resolved pose to place the twin nozzles and emit downward smoke that drifts and fades in world space.
 
 [Scene3D movement](../../docs/experimental-3d/movement.md) · [Scene3D reference](../../docs/experimental-3d/reference.md)

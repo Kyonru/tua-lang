@@ -1,4 +1,4 @@
-import type { UpgradeCard } from "./upgrades"
+type UpgradeCard = index<typeof(require("./types")), "UpgradeCard">
 
 local session = require("session")
 local art = require("art").create()
@@ -24,7 +24,7 @@ local queuedSkill = false
 local transitionAge = -1
 local nextLevel = 0
 local draftAge = -1
-local cards: UpgradeCard[] = {}
+local cards: { UpgradeCard } = {}
 local draftOrigin: ScenePoint = { x = 0.5, y = 0.5, z = 0 }
 local selected = 0
 local run = session.get()
@@ -154,7 +154,7 @@ function love.keypressed(key: string)
   end
 end
 
-local function pressed(first: string, second: string): number
+local function pressed(first: KeyConstant, second: KeyConstant): number
   return love.keyboard.isDown(first, second) and 1 or 0
 end
 
@@ -218,7 +218,7 @@ local function hint(): string
   return "Jump across to the next island."
 end
 
-local function submit(frame)
+local function submit(frame: SceneFrame)
   art.draw(frame, run.state, run.challenge)
   exhaust.draw(frame)
 end

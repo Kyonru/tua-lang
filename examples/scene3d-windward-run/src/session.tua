@@ -18,7 +18,7 @@ local function get()
   return run
 end
 
-local function restart(seed?: number, level?: number, challenge?: boolean)
+local function restart(seed: number?, level: number?, challenge: boolean?)
   local nextSeed = seed or (run.seed + 104729) % seedLimit + 1
   local mode = challenge
   if mode == nil then

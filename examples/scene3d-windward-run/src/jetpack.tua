@@ -28,7 +28,7 @@ local flame = Scene3D.billboardArt(function(painter)
 end)
 
 local function create(world: SceneWorld)
-  local function box(size: ScenePoint, color: number[])
+  local function box(size: ScenePoint, color: { number })
     return world:addBox({
       center = { x = 0, y = 0, z = 0 },
       size = size,
@@ -42,8 +42,8 @@ local function create(world: SceneWorld)
     box({ x = 0.16, y = 0.26, z = 0.23 }, { 0.90, 0.59, 0.25 }),
     box({ x = 0.16, y = 0.26, z = 0.23 }, { 0.90, 0.59, 0.25 }),
   }
-  local nozzles: ScenePoint[] = {}
-  local puffs: Puff[] = {}
+  local nozzles: { ScenePoint } = {}
+  local puffs: { Puff } = {}
   local emitIn = 0
   local firing = false
   local clock = 0
@@ -103,7 +103,7 @@ local function create(world: SceneWorld)
     update(feet, yaw, false, 0)
   end
 
-  local function draw(frame)
+  local function draw(frame: SceneFrame)
     for _, puff in ipairs(puffs) do
       local age = puff.age
       local progress = age / puff.life

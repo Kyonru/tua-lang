@@ -1,4 +1,4 @@
-import type { UpgradeCard } from "./upgrades"
+type UpgradeCard = index<typeof(require("./types")), "UpgradeCard">
 
 type CardBox = { x: number, y: number, width: number, height: number }
 local READY = 0.62
@@ -32,7 +32,7 @@ local function create()
   local heading = g.newFont(20)
   local body = g.newFont(15)
   local keyFont = g.newFont(12)
-  local accents: { [string]: number[] } = {
+  local accents: { [string]: { number } } = {
     fuel = { 1, 0.77, 0.40 },
     speed = { 0.39, 0.91, 0.82 },
     gravity = { 0.64, 0.74, 1 },
@@ -53,7 +53,7 @@ local function create()
   }
 
   local function draw(
-    cards: UpgradeCard[],
+    cards: { UpgradeCard },
     width: number,
     height: number,
     age: number,

@@ -1,4 +1,4 @@
-import type { FlightStats } from "./upgrades"
+type FlightStats = index<typeof(require("./types")), "FlightStats">
 
 local TICK = 1 / 120
 

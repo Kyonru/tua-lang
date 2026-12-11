@@ -1,34 +1,17 @@
-import type { FlightStats } from "./upgrades"
-
 local layouts = require("layout")
 local lifts = require("lifts")
 local upgrades = require("upgrades")
+type FlightStats = upgrades.FlightStats
 local flight = require("flight")
 
-export type CourseInput =
-  { x: number, z: number, jump: boolean, holdJump: boolean, skill?: boolean }
-export type RunState = {
-  seconds: number,
-  retries: number,
-  checkpoint: boolean,
-  platform: number,
-  revealed: number,
-  revealedAt: number,
-  layoutVersion: number,
-  retireAt: number,
-  progress: number,
-  finished: boolean,
-  grounded: boolean,
-  groundLayer: string,
-  heading: number,
-  moving: boolean,
-  rising: boolean,
-  fuel: number,
-  airJumps: number,
-  skillReady: boolean,
-  boosting: boolean,
-  liftProgress: { [string]: number },
+export type CourseInput = {
+  x: number,
+  z: number,
+  jump: boolean,
+  holdJump: boolean,
+  skill: boolean?,
 }
+export type RunState = index<typeof(require("./types")), "RunState">
 
 local CHALLENGE_CAPACITY = 10
 local RECYCLE_DELAY = 0.28
@@ -40,16 +23,16 @@ local function create(
   seed: number,
   level: number,
   challenge: boolean,
-  loadout?: FlightStats,
-  perks?: number
+  loadout: FlightStats?,
+  perks: number?
 )
   local stats = loadout or upgrades.defaults()
   local perkCount = perks or 0
   local layout = layouts.create(seed, level, challenge, stats, perkCount)
   local endless = layouts.generator(seed, true, stats, 0)
   local world: SceneWorld = Scene3D.world()
-  local colliders = {}
-  local starFilter = { mask = { courier = true } }
+  local colliders: { ScenePrimitiveInstance } = {}
+  local starFilter: SceneQueryFilter = { mask = { courier = true } }
 
   local function spawn(feet: ScenePoint): SceneCharacter
     return world:addCharacter({
@@ -214,7 +197,7 @@ local function create(
         local offset = state.liftProgress[island.layer] or 0
         local delta = lifts.progress(state.seconds, island.travelSeconds) - offset
         if delta ~= 0 then
-          local riders = state.groundLayer == island.layer and { body } or {}
+          local riders: { SceneCharacter } = state.groundLayer == island.layer and { body } or {}
           local fraction = colliders[index]:translateWithRiders(
             p(track.x * delta, track.y * delta, track.z * delta),
             riders

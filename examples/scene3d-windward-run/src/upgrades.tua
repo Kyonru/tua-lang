@@ -1,29 +1,7 @@
 local flight = require("flight")
 
-export type FlightStats = {
-  speed: number,
-  gravity: number,
-  fuelSeconds: number,
-  airJumps: number,
-  jumpSpeed: number,
-  rechargeSeconds: number,
-  boostDelay: number,
-  boostThrust: number,
-  edgeGrace: number,
-  jumpBuffer: number,
-  fallSpeed: number,
-  restCharge: boolean,
-  landingRefund: number,
-  skill: "none" | "dash" | "brake" | "dive",
-}
-
-export type UpgradeCard = {
-  kind: string,
-  title: string,
-  benefit: string,
-  cost: string,
-  stats: FlightStats,
-}
+export type FlightStats = index<typeof(require("./types")), "FlightStats">
+export type UpgradeCard = index<typeof(require("./types")), "UpgradeCard">
 
 local HALF_DISPLAY_UNIT = 0.005
 
@@ -65,14 +43,14 @@ local function copy(stats: FlightStats): FlightStats
   }
 end
 
-local function draft(seed: number, level: number, stats: FlightStats): UpgradeCard[]
+local function draft(seed: number, level: number, stats: FlightStats): { UpgradeCard }
   local random = (seed + level * 7919) % 2147483646 + 1
   local function roll(count: number): number
     random = random * 48271 % 2147483647
     return math.floor(random / 2147483647 * count) + 1
   end
 
-  local pool: UpgradeCard[] = {}
+  local pool: { UpgradeCard } = {}
   local function add(
     kind: string,
     title: string,
@@ -127,7 +105,7 @@ local function draft(seed: number, level: number, stats: FlightStats): UpgradeCa
   end
 
   if stats.airJumps == 0 then
-    local drawbacks: string[] = {}
+    local drawbacks: { string } = {}
     if stats.fuelSeconds > 0.24 + HALF_DISPLAY_UNIT then
       table.insert(drawbacks, "fuel")
     end
@@ -243,7 +221,7 @@ local function draft(seed: number, level: number, stats: FlightStats): UpgradeCa
     add("continue", "Continue", "Flight stats are maxed out", "", copy(stats))
   end
 
-  local cards: UpgradeCard[] = {}
+  local cards: { UpgradeCard } = {}
   for _ = 1, math.min(3, #pool) do
     local card = assert(table.remove(pool, roll(#pool)))
     table.insert(cards, card)
