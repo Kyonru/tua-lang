@@ -202,15 +202,29 @@ python3 scripts/luau-migration/analyzer/build_native.py \
 ```
 
 The preparation step verifies both source archives and their extracted regular
-files, checks the exact committed early-context patch SHA-256
-`734756358f2eea5f780df3c41628fe7235d040465d0b685739975dd244271c2c`, applies its
-two files into the isolated build directory, and verifies the output solver
-SHA-256 `67bf09bf3c4bf408c17f66b1d30b5e64c57654a3a860e27d217951ae462e25da`.
-The CMake wrapper compiles only that copy in the original Luau.Analysis target
+files. It materializes the independently qualified M1 early-context patch in
+`context-base` (patch SHA-256
+`734756358f2eea5f780df3c41628fe7235d040465d0b685739975dd244271c2c`;
+solver SHA-256 `67bf09bf3c4bf408c17f66b1d30b5e64c57654a3a860e27d217951ae462e25da`).
+The M5 trusted ordered-argument extension is a second exact patch over that
+input (patch SHA-256
+`8f02639a2f8335a5003f1d42f896f2c96df82eea41afc0eb1802fe0db528ddb6`;
+final solver SHA-256
+`f1d4ebbb98a21719b7ce5d312906b3db79ef5d68d1da77ebfed53fcd5e4fe834`;
+ordered header SHA-256
+`2b7f48bbd3fb4a1b55ce3e1d78d811a12a7ce24bde0e7ab90afb01685185868a`).
+The final `context` directory contains both headers and the verified solver;
+identical input does not rewrite output timestamps. CMake verifies the exact
+final files and compiles only that copy in the original Luau.Analysis target
 instead of the original solver translation unit. It does not rely on archive
 extraction order for production native linking. The original extraction,
-M1 unpatched upstream libraries, and exact M1 test binaries remain available
-as controls.
+M1 unpatched upstream libraries, independently reproducible early-context
+patch and exact M1 test binaries remain available as controls.
+
+See [ObjectPool ordered contextual inference](../domains/object_pool/README.md)
+for actual factory-derived callback evidence and exact upstream baseline versus
+patched unit suite. Both variants passed all 4,481 cases and 29,347 assertions.
+No general solver flag or dependency revision changes were necessary.
 
 All native targets use one configured C/C++ compiler, C++17, and RTTI; MSVC
 uses its dynamic CRT (matching the ordinary Rust Windows MSVC target).

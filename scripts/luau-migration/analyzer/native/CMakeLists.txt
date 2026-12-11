@@ -14,10 +14,12 @@ set(TUA_CONTEXT_SOLVER "${TUA_CONTEXT_DIR}/Analysis/src/ConstraintSolver.cpp")
 file(SHA256 "${TUA_ORIGINAL_SOLVER}" original_sha)
 file(SHA256 "${TUA_CONTEXT_SOLVER}" context_sha)
 file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionExpectedArguments.h" context_header_sha)
+file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionOrderedArguments.h" ordered_header_sha)
 if(NOT original_sha STREQUAL "c6b70dc949e2172b27724f04c5d9c5df3d5d1e6c4f5c442e970260ef64167fbe" OR
-   NOT context_sha STREQUAL "67bf09bf3c4bf408c17f66b1d30b5e64c57654a3a860e27d217951ae462e25da" OR
-   NOT context_header_sha STREQUAL "4440d2c85183a63a17ec202d79df48ccb1571e0187495d3d324195fcd93eb9b6")
-    message(FATAL_ERROR "Pinned contextual solver source differs; use verified preparation")
+   NOT context_sha STREQUAL "f1d4ebbb98a21719b7ce5d312906b3db79ef5d68d1da77ebfed53fcd5e4fe834" OR
+   NOT context_header_sha STREQUAL "4440d2c85183a63a17ec202d79df48ccb1571e0187495d3d324195fcd93eb9b6" OR
+   NOT ordered_header_sha STREQUAL "2b7f48bbd3fb4a1b55ce3e1d78d811a12a7ce24bde0e7ab90afb01685185868a")
+    message(FATAL_ERROR "Pinned contextual/ordered solver source differs; use verified preparation")
 endif()
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -45,7 +47,7 @@ set(LUAU_STATIC_CRT OFF CACHE BOOL "" FORCE)
 
 add_subdirectory("${TUA_PINNED_LUAU}" upstream EXCLUDE_FROM_ALL)
 
-# Compile the copied contextual solver in the original Analysis target
+# Compile the copied contextual/ordered solver in the original Analysis target
 # instead of relying on archive order or replacing symbols after linking.
 # Original pinned source remains untouched and present for M1 controls.
 get_target_property(analysis_sources Luau.Analysis SOURCES)

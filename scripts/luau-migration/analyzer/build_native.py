@@ -15,6 +15,15 @@ HERE = Path(__file__).resolve().parent
 PINS = json.loads((HERE / "pins.json").read_text())
 sys.path.insert(0, str(HERE / "native"))
 from prepare_context import prepare  # noqa: E402
+from prepare_ordered import prepare_ordered  # noqa: E402
+
+
+
+def prepare_native_context(luau, work):
+    # Retain the independently qualified M1 contextual source as an input.
+    # Separate final materialization is stable across repeated invocations.
+    base = prepare(luau, work / "context-base")
+    return prepare_ordered(base, work / "context")
 
 
 def run(*args):
@@ -62,7 +71,7 @@ def main():
         output = args.native_out.resolve()
         work = args.native_work.resolve() if args.native_work else deps / "native-build"
         output.mkdir(parents=True, exist_ok=True)
-        context = prepare(luau, work / "context")
+        context = prepare_native_context(luau, work)
         options = [
             "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_VERSION_MINIMUM=3.10",
             f"-DTUA_PINNED_LUAU={luau}", f"-DTUA_CONTEXT_DIR={context}",
@@ -109,7 +118,7 @@ def main():
     includes = [f"-I{luau / name / 'include'}" for name in ("Ast", "Common", "Analysis", "Compiler", "Config", "VM")]
     libraries = [str(build / "luau" / f"libLuau.{name}.a")
                  for name in ("Analysis", "Ast", "Config", "Compiler", "VM", "Common")]
-    context = prepare(luau, adapter / "context")
+    context = prepare_native_context(luau, adapter)
     flags = ["c++", "-std=c++17", "-O2", "-fPIC", "-frtti",
              f"-I{context / 'Analysis/include'}", *includes,
              "-isystem", str(lsp / "extern/json/include")]

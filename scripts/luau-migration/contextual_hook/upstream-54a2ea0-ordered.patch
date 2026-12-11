@@ -1,0 +1,88 @@
+--- a/Analysis/src/ConstraintSolver.cpp
++++ b/Analysis/src/ConstraintSolver.cpp
+@@ -3,0 +4 @@
++#include "Luau/MagicFunctionOrderedArguments.h"
+@@ -1747,0 +1749,54 @@
++    // Trusted domain calls may need one independent operand (for example,
++    // an object factory) solved before contextual sibling lambda bodies.
++    // Only release this call-check's own edges within the requested regions;
++    // all internal and unrelated solver dependencies retain their ordering.
++    if (const auto callable = get<FunctionType>(fn); callable && callable->magic)
++        if (const auto* order = dynamic_cast<const MagicFunctionOrderedArguments*>(callable->magic.get()))
++        {
++            const auto hints = order->orderedArguments(c);
++            if (!hints.independent.empty() && !hints.contextual.empty())
++            {
++                const auto waiting = blocked.find(constraint.get());
++                if (hints.independent.size() > 64 || hints.contextual.size() > 64 ||
++                    (waiting != blocked.end() && waiting->second.size() > 4096))
++                {
++                    reportError(GenericError{"Trusted contextual argument region exceeds its qualification bound"}, constraint->location);
++                    return true;
++                }
++                if (waiting != blocked.end())
++                {
++                    DenseHashSet<const Constraint*> remaining{nullptr};
++                    for (const auto dependent : waiting->second)
++                    {
++                        if (std::any_of(hints.independent.begin(), hints.independent.end(),
++                                [&](const Location& region) { return region.encloses(dependent->location); }))
++                        {
++                            auto& count = blockedConstraints[NotNull{dependent}];
++                            LUAU_ASSERT(count > 0);
++                            --count;
++                        }
++                        else
++                            remaining.insert(dependent);
++                    }
++                    if (remaining.size() != waiting->second.size())
++                    {
++                        if (logger)
++                        {
++                            logger->popBlock(constraint);
++                            for (const auto dependent : remaining)
++                                logger->pushBlock(NotNull{dependent}, constraint);
++                        }
++                        if (remaining.empty())
++                            blocked.erase(waiting);
++                        else
++                            waiting->second = std::move(remaining);
++                    }
++                }
++                // The early contextual extension consumes these raw lambda
++                // signatures. Their body constraints remain blocked until
++                // this call check completes.
++                blockedTypes.erase(std::remove_if(blockedTypes.begin(), blockedTypes.end(), [&](TypeId type) {
++                    return std::find(hints.contextual.begin(), hints.contextual.end(), follow(type)) != hints.contextual.end();
++                }), blockedTypes.end());
++            }
++        }
+--- /dev/null
++++ b/Analysis/include/Luau/MagicFunctionOrderedArguments.h
+@@ -0,0 +1,26 @@
++#pragma once
++
++#include "Luau/Constraint.h"
++#include <vector>
++
++namespace Luau
++{
++
++// Only a trusted magic function attached to the resolved callable can
++// request this ordering. The source regions are independent operands
++// that require no expected type from the surrounding call. Contextual
++// blocked lambda types will be bound by the early expectation extension
++// while their body constraints are still waiting on the call check.
++struct OrderedArgumentHints
++{
++    std::vector<Location> independent;
++    std::vector<TypeId> contextual;
++};
++
++struct MagicFunctionOrderedArguments
++{
++    virtual ~MagicFunctionOrderedArguments() = default;
++    virtual OrderedArgumentHints orderedArguments(const FunctionCheckConstraint& call) const = 0;
++};
++
++} // namespace Luau
