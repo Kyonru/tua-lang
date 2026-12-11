@@ -57,8 +57,9 @@ def main():
                               "locals: { visits: number }", 'kind: "portrait"', "local reward: { coins: number"))
     verify(("negative",), (6,), ("Property name of table", "Dialogue document uses a different context definition",
                                   '"consequential" | "presentation"'))
-    verify(("readonly-negative",), (6,), ("Dialogue value contains unknown field 'extra'", "Dialogue view is read-only"))
+    verify(("readonly-negative",), (8,), ("Dialogue value contains unknown field 'extra'", "Dialogue view is read-only"))
     verify(("programmatic-negative",), (2,), ("legacy event payload expected string", "event 'award'.score expected number"))
+    verify(("read-views",), (0,), ("expected ((string, string, DialogueArguments, string) -> DialogueTemplateResult)?",))
     projected = verify(("projected", "factory"), (0,))
     document = json.loads(next(line.removeprefix("document ") for line in projected.splitlines() if line.startswith("document ")))
     assert any(field["path"] == "context.nickname" and field["optional"] and field["type"] == "string" for field in document["contextFields"])
@@ -71,7 +72,7 @@ def main():
     verify(("projected", "factory", "factory-edited"), (0, 5), (
         "Unknown dialogue context field 'context.player.coins'", "missing required payload field 'tokens'"))
     verify(("character-projected", "character-factory"), (0,))
-    verify(("character-projected", "character-factory-negative"), (2,), (
+    verify(("character-projected", "character-factory-negative"), (3,), (
         "needs a declared expression", "needs a required typed speech profile"))
     (out / "report.json").write_text(json.dumps({
         "upstream": PINS["luau"]["revision"],

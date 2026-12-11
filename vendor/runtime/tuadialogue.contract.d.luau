@@ -13,9 +13,9 @@ export type DialogueFiredEvent = { kind: nil, eventId: (string)?, documentId: (s
 export type DialogueActionEffect = "presentation" | "consequential"
 export type DialogueActionHandleStatus = "pending" | "resolved" | "rejected" | "cancelled"
 export type DialogueActionHandle = { resolve: (self: DialogueActionHandle, result: boolean) -> boolean, reject: (self: DialogueActionHandle, message: string) -> boolean, cancel: (self: DialogueActionHandle) -> boolean, snapshot: (self: DialogueActionHandle) -> { status: DialogueActionHandleStatus, cancellationError: (string)? } }
-export type DialogueActionHandleOptions = { cancel: (() -> ())? }
+export type DialogueActionHandleOptions = Readonly<{ cancel: (() -> ())? }>
 export type DialogueActionRequest = { status: "ready" | DialogueActionHandleStatus, actionId: string, name: string, effect: DialogueActionEffect, documentId: string, nodeId: string, generation: number, visit: number, source: (DialogueEventSource)? }
-export type DialogueActionNode = { kind: "action", name: string, id: string, payload: { [string]: unknown }, success: string, failure: string, source: (DialogueEventSource)? }
+export type DialogueActionNode = Readonly<{ kind: "action", name: string, id: string, payload: { [string]: unknown }, success: string, failure: string, source: (DialogueEventSource)? }>
 export type DialogueSpeechProfile = {
   sampleSet: string,
   pitchMin: number,
@@ -34,12 +34,12 @@ export type DialogueVoiceView = {
   mixSpeech: boolean,
 }
 export type DialogueExpression = { read portrait: string, read animation: (string)? }
-export type DialogueNode = { speech: (DialogueSpeechProfile | "off")?, voice: (DialogueVoice)?, richText: (string)?, kind: "line", text: string, textId: (string)?, speakerKey: (string)?, speaker: (string)?, portrait: (string)?, expression: (string)?, expressions: (unknown)?, next: string, hold: (number)?, fade: (number)?, events: ({ DialogueDocumentEvent })? } | { kind: "choice", options: { DialogueOption }, fallback: (string)? } | { kind: "branch", condition: DialogueCondition, yes: string, no: string } | { kind: "end" } | { kind: "wait", duration: number, next: string, source: (DialogueEventSource)? } | DialogueActionNode
+export type DialogueNode = Readonly<{ speech: (DialogueSpeechProfile | "off")?, voice: (DialogueVoice)?, richText: (string)?, kind: "line", text: string, textId: (string)?, speakerKey: (string)?, speaker: (string)?, portrait: (string)?, expression: (string)?, expressions: (Readonly<{ [string]: DialogueExpression }>)?, next: string, hold: (number)?, fade: (number)?, events: ({ DialogueDocumentEvent })? } | { kind: "choice", options: { DialogueOption }, fallback: (string)? } | { kind: "branch", condition: DialogueCondition, yes: string, no: string } | { kind: "end" } | { kind: "wait", duration: number, next: string, source: (DialogueEventSource)? } | DialogueActionNode>
 export type DialogueBinding = { name: string, path: string, fallback: (string | number | boolean)? }
-export type DialogueDocument = { read actions: ({ read kind: "actions" })?, read events: ({ read kind: "events" })?, read context: ({ read kind: "context" })?, read bindings: ({ DialogueBinding })?, read schemaVersion: (number)?, read documentId: (string)?, read entry: string, read nodes: { [string]: DialogueNode } }
+export type DialogueDocument = Readonly<{ read actions: ({ read kind: "actions" })?, read events: ({ read kind: "events" })?, read context: ({ read kind: "context" })?, read bindings: ({ DialogueBinding })?, read schemaVersion: (number)?, read documentId: (string)?, read entry: string, read nodes: { [string]: DialogueNode } }>
 export type DialogueArguments = { [string]: string | number | boolean }
 export type DialogueResolver = (key: string, source: string, args: DialogueArguments, locale: string) -> string
-export type DialogueTemplateResult = { template: string, locale: (string)?, variant: (string)? }
+export type DialogueTemplateResult = Readonly<{ template: string, locale: (string)?, variant: (string)? }>
 export type DialogueTemplateResolver = (
   key: string,
   source: string,
@@ -49,16 +49,16 @@ export type DialogueTemplateResolver = (
 export type DialogueCheckpoint = { version: number, documentId: string, contentVersion: string, graph: string, nodeId: string, state: "awaiting_advance" | "awaiting_choice" | "waiting", elapsed: number, revealedElapsed: (number)?, actionState: ("settled")?, revealedAt: (number)?, suspended: boolean, locale: (string)?, fired: { number } }
 export type DialogueHistoryEntry = { id: number, kind: "line" | "choice", documentId: (string)?, nodeId: string, textId: (string)?, choiceId: (string)?, text: string, speaker: (string)?, speakerKey: (string)?, locale: (string)? }
 export type DialogueHistory = { entries: { DialogueHistoryEntry }, capacity: number, maxBytes: number, bytes: number, dropped: number }
-export type DialogueHistoryOptions = { capacity: number, maxBytes: (number)? }
-export type DialogueOptions = { history: (DialogueHistoryOptions)?, checkpointVersion: (string)?, checkpointEffects: ("reject" | "settled")?, transitionBudget: (number)?, locale: (string)?, args: (DialogueArguments)?, resolve: (DialogueResolver)?, resolveTemplate: (DialogueTemplateResolver)? }
+export type DialogueHistoryOptions = Readonly<{ capacity: number, maxBytes: (number)? }>
+export type DialogueOptions = Readonly<{ history: (DialogueHistoryOptions)?, checkpointVersion: (string)?, checkpointEffects: ("reject" | "settled")?, transitionBudget: (number)?, locale: (string)?, args: (DialogueArguments)?, resolve: (DialogueResolver)?, resolveTemplate: (DialogueTemplateResolver)? }>
 export type DialoguePresentationNode = { speech: (DialogueSpeechProfile | "off")?, voice: (DialogueVoiceView)?, presentation: (DialogueRichPresentation)?, kind: "line" | "choice" | "end", text: string, textId: (string)?, speakerKey: (string)?, speaker: (string)?, portrait: (string)?, expression: (string)?, portraitAnimation: (string)?, hold: (number)?, fade: (number)?, events: ({ DialogueEvent })?, next: (string)?, options: { DialogueChoiceView } }
 export type DialogueActionIssue = { code: "transition_budget_exceeded" | "action_handler_missing" | "action_handler_error" | "action_result_invalid" | "action_transition_error" | "action_rejected" | "action_cancelled" | "wait_transition_error", message: string, nodeId: string, actionId: (string)?, name: (string)?, effect: (DialogueActionEffect)?, documentId: (string)?, source: (DialogueEventSource)?, generation: (number)?, visit: (number)? }
 export type DialogueWaitView = { duration: number, elapsed: number, remaining: number, source: (DialogueEventSource)? }
 export type DialogueSnapshot = { restored: boolean, suspended: boolean, wait: (DialogueWaitView)?, action: (DialogueActionRequest)?, issue: (DialogueActionIssue)?, locale: (string)?, documentId: (string)?, presentationRevision: number, revealComplete: boolean, state: "idle" | "awaiting_advance" | "awaiting_choice" | "completed" | "cancelled" | "disposed" | "faulted" | "awaiting_action" | "waiting", generation: number, visit: number, nodeId: (string)?, node: (DialoguePresentationNode)? }
 -- The adapter consumes presentation fields only; event payloads stay generic.
-export type DialogueRevealNode = { kind: string, text: string, presentation: (DialogueRichPresentation)? }
-export type DialogueRevealInput = { suspended: (boolean)?, generation: number, visit: number, presentationRevision: number, revealComplete: boolean, state: "idle" | "awaiting_advance" | "awaiting_choice" | "completed" | "cancelled" | "disposed" | "faulted" | "awaiting_action" | "waiting", node: (DialogueRevealNode)? }
-export type DialogueRevealOptions = { rate: (number)?, speech: (boolean)?, minCueInterval: (number)?, reducedMotion: (boolean)? }
+export type DialogueRevealNode = Readonly<{ kind: string, text: string, presentation: (DialogueRichPresentation)? }>
+export type DialogueRevealInput = Readonly<{ suspended: (boolean)?, generation: number, visit: number, presentationRevision: number, revealComplete: boolean, state: "idle" | "awaiting_advance" | "awaiting_choice" | "completed" | "cancelled" | "disposed" | "faulted" | "awaiting_action" | "waiting", node: (DialogueRevealNode)? }>
+export type DialogueRevealOptions = Readonly<{ rate: (number)?, speech: (boolean)?, minCueInterval: (number)?, reducedMotion: (boolean)? }>
 export type DialogueGrapheme = {
   index: number,
   text: string,
@@ -101,7 +101,7 @@ export type DialogueDocumentEvent = {
   read anchor: "shown" | "revealed",
   read delay: number,
   read name: string,
-  read payload: string | { [string]: unknown },
+  read payload: string | Readonly<{ [string]: unknown }>,
 }
 export type DialogueReveal = {
   present: (self: DialogueReveal, snapshot: DialogueRevealInput) -> boolean,
@@ -152,7 +152,7 @@ export type DialogueActionsDefinition = {
 export type DialogueRuntime = {
   new: (source: DialogueDocument, options: DialogueOptions?) -> DialoguePlayer,
   reveal: (options: DialogueRevealOptions?) -> DialogueReveal,
-  speechProfile: (profile: DialogueSpeechProfile) -> DialogueSpeechProfile,
+  speechProfile: (profile: Readonly<DialogueSpeechProfile>) -> DialogueSpeechProfile,
   actionHandle: (options: DialogueActionHandleOptions?) -> DialogueActionHandle,
   context: (schemas: unknown) -> DialogueContextDefinition,
   events: (shapes: unknown) -> DialogueEventsDefinition,

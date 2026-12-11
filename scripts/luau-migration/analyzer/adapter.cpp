@@ -1548,6 +1548,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         registerBuiltinGlobals(frontend, frontend.globals);
         tua_host::restrictStockGlobals(frontend.globals, environment);
         unfreeze(frontend.globals.globalTypes);
+        tua_readonly::registerTypeFunction(frontend.globals);
         if (mode == "signals-index")
             tua_domain_spike::registerSignalConsensus(frontend.globals);
         if (nativeLove)
@@ -1574,6 +1575,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             tua_store::registerHooks(frontend.globals);
         }
         unfreeze(frontend.globals.globalTypes);
+        tua_readonly::registerIteratorHooks(frontend.globals);
         session.loveClearNative = nativeLove && tua_love::registerHooks(frontend.globals, frontend.builtinTypes);
         if (nativeLove && production)
             tua_assets::registerHooks(frontend.globals);
@@ -2032,6 +2034,13 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             const auto* checkedSource = frontend.getSourceModule(name);
             if (!checkedModule || !checkedSource)
                 throw std::runtime_error("Missing freshly checked native module");
+            // Readonly is a language-level trusted type function. Its
+            // checked indexer mutation facts share the existing retained
+            // module diagnostics, independently of game-helper selection.
+            if (production || nativeGame)
+                for (const auto& error : tua_readonly::writes(*checkedSource, *checkedModule, frontend.globals))
+                    if (std::find(checkedModule->errors.begin(), checkedModule->errors.end(), error) == checkedModule->errors.end())
+                        checkedModule->errors.push_back(error);
             if (nativeEcs)
                 metrics["restoredNativeExpectations"][name] = tua_ecs_spike::restoreExpectedTypes(*checkedSource, *checkedModule);
             if (session.loveClearNative)
@@ -2045,7 +2054,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 tua_audio::restoreExpectedTypes(*checkedSource, *checkedModule, frontend.builtinTypes);
                 tua_sprite::restoreExpectedTypes(*checkedSource, *checkedModule);
                 auto& dialogueErrors = session.dialogueErrors[name];
-                dialogueErrors = tua_dialogue::readOnlyWrites(*checkedSource, *checkedModule, frontend.globals);
+                dialogueErrors.clear();
                 if (roles.value(name, "authored") == "dialogue-interface")
                 {
                     auto facts = tua_dialogue::documentContractFacts(*checkedSource, *checkedModule, frontend.builtinTypes, cancellation);

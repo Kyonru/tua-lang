@@ -41,11 +41,11 @@ def generate(converter):
     source = source.replace("type Expression = { portrait: string, animation: (string)? }",
                             "type Expression = { read portrait: string, read animation: (string)? }")
     source = source.replace("events: ({ Event })?", "events: ({ DocumentEvent })?", 1)
-    # A finite imported expression map is a relational slot: upstream's
-    # mutable indexer is invariant even though the player only reads it.
-    # Native checked source validation keeps its exact named members and
-    # required/optional metadata; don't cast or generalize the authored map.
-    source = source.replace("expressions: ({ [string]: Expression })?", "expressions: (unknown)?")
+    # A named imported expression map remains an exact finite value. The
+    # native readonly indexer relation borrows it covariantly; the checked
+    # document validator still proves selected expression membership.
+    source = source.replace("expressions: ({ [string]: Expression })?",
+                            "expressions: (Readonly<{ [string]: Expression }>)?")
     # Base legacy snapshots retain string events. The native registry
     # specializes both returned notifications and presentation records.
     source = source.replace("actions: ({ kind: \"actions\" })?",
@@ -59,6 +59,17 @@ def generate(converter):
     source = re.sub(r"^type Document = \{ (.*) \}$",
         lambda match: "type Document = { " + re.sub(r"(^|, )([a-zA-Z]+):", r"\1read \2:", match[1]) + " }",
         source, flags=re.M)
+
+    # Runtime copies these borrowed inputs; they are not mutable aliases to
+    # caller-owned records. Deep readonly views preserve optional members,
+    # source-specific map values, and contextual callback signatures.
+    for alias in ("Node", "ActionNode", "Document", "Options", "HistoryOptions", "TemplateResult",
+                  "RevealNode", "RevealInput", "RevealOptions", "ActionHandleOptions"):
+        source, count = re.subn(
+            rf"^type {alias} = (.*?)(?=\n(?:type |-- |$))",
+            lambda match: f"type {alias} = Readonly<{match[1]}>",
+            source, count=1, flags=re.M | re.S)
+        assert count == 1, alias
 
     aliases.update({"AnyEvent", "TypedEvent", "DocumentEvent", "Player", "Reveal", "Runtime", "ContextDefinition",
                     "EventsDefinition", "ActionsDefinition"})
@@ -90,7 +101,7 @@ export type DialogueDocumentEvent = {
   read anchor: "shown" | "revealed",
   read delay: number,
   read name: string,
-  read payload: string | { [string]: unknown },
+  read payload: string | Readonly<{ [string]: unknown }>,
 }
 export type DialogueReveal = {
   present: (self: DialogueReveal, snapshot: DialogueRevealInput) -> boolean,
@@ -141,7 +152,7 @@ export type DialogueActionsDefinition = {
 export type DialogueRuntime = {
   new: (source: DialogueDocument, options: DialogueOptions?) -> DialoguePlayer,
   reveal: (options: DialogueRevealOptions?) -> DialogueReveal,
-  speechProfile: (profile: DialogueSpeechProfile) -> DialogueSpeechProfile,
+  speechProfile: (profile: Readonly<DialogueSpeechProfile>) -> DialogueSpeechProfile,
   actionHandle: (options: DialogueActionHandleOptions?) -> DialogueActionHandle,
   context: (schemas: unknown) -> DialogueContextDefinition,
   events: (shapes: unknown) -> DialogueEventsDefinition,

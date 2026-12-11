@@ -1,0 +1,183 @@
+--- a/Analysis/src/Subtyping.cpp
++++ b/Analysis/src/Subtyping.cpp
+@@ -799,0 +800,7 @@
++
++    // Do not let the pinned generic-in-own-scope approximation erase the
++    // borrow on an unresolved element returned as a mutable generic.
++    if (auto source = get<TypeFunctionInstanceType>(subTy);
++        source && source->function->name == "Readonly" && source->typeArguments.size() == 1 && is<GenericType>(superTy) &&
++        is<GenericType>(follow(source->typeArguments.front())))
++        return {false};
+@@ -2035,2 +2042,4 @@
+-
+-    if (subTable->props.empty() && !subTable->indexer && subTable->state == TableState::Sealed && superTable->indexer)
++    const bool readOnlySub = hasTag(subTable->tags, "tua/readonly");
++    const bool readOnlySuper = hasTag(superTable->tags, "tua/readonly");
++
++    if (subTable->props.empty() && !subTable->indexer && subTable->state == TableState::Sealed && superTable->indexer && !readOnlySuper)
+@@ -2053,0 +2063,2 @@
++            if (readOnlySub && superProp.writeTy)
++                return {false};
+@@ -2117,0 +2129,2 @@
++        if (readOnlySub && !readOnlySuper)
++            return {false};
+@@ -2119 +2132,26 @@
+-            result.andAlso(isInvariantWith(env, *subTable->indexer, *superTable->indexer, scope));
++        {
++            if (readOnlySuper)
++            {
++                result.andAlso(isContravariantWith(env, subTable->indexer->indexType, superTable->indexer->indexType, scope)
++                                   .withBothComponent(TypePath::TypeField::IndexLookup));
++                result.andAlso(isCovariantWith(env, subTable->indexer->indexResultType, superTable->indexer->indexResultType, scope)
++                                   .withBothComponent(TypePath::TypeField::IndexResult));
++            }
++            else
++                result.andAlso(isInvariantWith(env, *subTable->indexer, *superTable->indexer, scope));
++        }
++        else if (readOnlySuper)
++        {
++            // A finite named record can be borrowed as a readonly dictionary.
++            // Validate every actual readable field and its key; do not invent
++            // a mutable indexer or generalize the source record.
++            for (const auto& [name, prop] : subTable->props)
++            {
++                TypeId key = arena->addType(SingletonType{StringSingleton{name}});
++                if (!prop.readTy || !isCovariantWith(env, key, superTable->indexer->indexType, scope).isSubtype)
++                    return {false};
++                result.andAlso(isCovariantWith(env, *prop.readTy, superTable->indexer->indexResultType, scope)
++                                   .withSubComponent(TypePath::Property::read(name))
++                                   .withSuperComponent(TypePath::TypeField::IndexResult));
++            }
++        }
+@@ -2122,2 +2159,0 @@
+-            // As above, we assume that {| |} <: {T} because the unsealed table
+-            // on the left will eventually gain the necessary indexer.
+@@ -2805,0 +2842,14 @@
++    // A generic Readonly<T> is not never and is not a mutable T.
++    // Only another borrowed view may receive an unresolved borrowed element.
++    if (subFunctionInstance->function->name == "Readonly" && subFunctionInstance->typeArguments.size() == 1)
++    {
++        TypeId argument = follow(subFunctionInstance->typeArguments.front());
++        if (is<GenericType>(argument) || is<FreeType>(argument))
++        {
++            if (auto target = get<TypeFunctionInstanceType>(follow(superTy));
++                target && target->function->name == "Readonly" && target->typeArguments.size() == 1)
++                return isCovariantWith(env, argument, follow(target->typeArguments.front()), scope);
++            return {false};
++        }
++    }
++
+@@ -2819,0 +2870,6 @@
++    if (superFunctionInstance->function->name == "Readonly" && superFunctionInstance->typeArguments.size() == 1)
++    {
++        TypeId argument = follow(superFunctionInstance->typeArguments.front());
++        if (is<GenericType>(argument) || is<FreeType>(argument))
++            return isCovariantWith(env, subTy, argument, scope);
++    }
+--- a/Analysis/src/Unifier2.cpp
++++ b/Analysis/src/Unifier2.cpp
+@@ -206,0 +207,16 @@
++    // A trusted borrowed view is covariant in its unresolved element. Infer
++    // the element using ordinary bounds; the view's reducer re-establishes
++    // readonly on the instantiated result.
++    if (auto target = get<TypeFunctionInstanceType>(superTy);
++        target && target->function->name == "Readonly" && target->typeArguments.size() == 1)
++    {
++        TypeId argument = follow(target->typeArguments.front());
++        if (is<FreeType>(argument) || genericSubstitutions.find(argument))
++        {
++            if (auto source = get<TypeFunctionInstanceType>(subTy);
++                source && source->function->name == "Readonly" && source->typeArguments.size() == 1)
++                subTy = source->typeArguments.front();
++            return unify_(subTy, argument);
++        }
++    }
++
+@@ -528,6 +544,12 @@
+-        result &= unify_(subTable->indexer->indexType, superTable->indexer->indexType);
+-        result &= unify_(subTable->indexer->indexResultType, superTable->indexer->indexResultType);
+-
+-        // FIXME: We can probably do something more efficient here.
+-        result &= unify_(superTable->indexer->indexType, subTable->indexer->indexType);
+-        result &= unify_(superTable->indexer->indexResultType, subTable->indexer->indexResultType);
++        if (hasTag(superTable->tags, "tua/readonly"))
++        {
++            result &= unify_(superTable->indexer->indexType, subTable->indexer->indexType);
++            result &= unify_(subTable->indexer->indexResultType, superTable->indexer->indexResultType);
++        }
++        else
++        {
++            result &= unify_(subTable->indexer->indexType, superTable->indexer->indexType);
++            result &= unify_(subTable->indexer->indexResultType, superTable->indexer->indexResultType);
++            result &= unify_(superTable->indexer->indexType, subTable->indexer->indexType);
++            result &= unify_(superTable->indexer->indexResultType, subTable->indexer->indexResultType);
++        }
+--- a/Analysis/src/ConstraintGenerator.cpp
++++ b/Analysis/src/ConstraintGenerator.cpp
+@@ -3290,0 +3291,47 @@
++// A local annotation may be a not-yet-expanded alias of a trusted
++// Readonly type function. Only preserve this declared borrowed view in
++// flow assignments; leave unrelated mutable declarations and inferred
++// locals on the original Luau inference path.
++static bool containsTuaReadonly(TypeId type, const ScopePtr& scope, DenseHashSet<TypeId>& seen, size_t& budget, size_t depth = 0)
++{
++    type = follow(type);
++    if (!seen.insert(type))
++        return false;
++    if (!budget || depth >= 128)
++    {
++        budget = 0;
++        return false;
++    }
++    --budget;
++    if (const auto tf = get<TypeFunctionInstanceType>(type))
++        return tf->function->name == "Readonly";
++    if (auto pending = get<PendingExpansionType>(type))
++    {
++        auto alias = pending->prefix ? scope->lookupImportedType(pending->prefix->value, pending->name.value)
++                                     : scope->lookupType(pending->name.value);
++        if (alias && containsTuaReadonly(alias->type, scope, seen, budget, depth + 1))
++            return true;
++        for (auto argument : pending->typeArguments)
++            if (containsTuaReadonly(argument, scope, seen, budget, depth + 1))
++                return true;
++    }
++    if (const auto table = get<TableType>(type))
++    {
++        if (hasTag(type, "tua/readonly"))
++            return true;
++        for (const auto& [_, property] : table->props)
++            if (property.readTy && containsTuaReadonly(*property.readTy, scope, seen, budget, depth + 1))
++                return true;
++        return table->indexer && containsTuaReadonly(table->indexer->indexResultType, scope, seen, budget, depth + 1);
++    }
++    if (const auto unionType = get<UnionType>(type))
++        for (auto member : unionType->options)
++            if (containsTuaReadonly(member, scope, seen, budget, depth + 1))
++                return true;
++    if (const auto intersection = get<IntersectionType>(type))
++        for (auto member : intersection->parts)
++            if (containsTuaReadonly(member, scope, seen, budget, depth + 1))
++                return true;
++    return false;
++}
++
+@@ -3295,0 +3343,12 @@
++    TypeId assignedView = rhsType;
++    if (local->local->annotation && annotatedTy && !isNil(follow(rhsType)))
++    {
++        DenseHashSet<TypeId> seen{nullptr};
++        size_t budget = 8192;
++        if (containsTuaReadonly(*annotatedTy, scope, seen, budget))
++            assignedView = *annotatedTy;
++        else if (!budget)
++            reportError(local->location, GenericError{"Readonly annotation flow exceeds its static qualification bound"});
++    }
++
++
+@@ -3303 +3362 @@
+-            localDomain->insert(rhsType);
++            localDomain->insert(assignedView);
+@@ -3308 +3367 @@
+-        localTypes[*ty].insert(rhsType);
++        localTypes[*ty].insert(assignedView);

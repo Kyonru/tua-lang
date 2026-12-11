@@ -6,6 +6,7 @@
 #include "save_magic.hpp"
 #include "pool_magic.hpp"
 #include "audio_magic.hpp"
+#include "readonly_magic.hpp"
 #include <Luau/Frontend.h>
 #include <Luau/Subtyping.h>
 #include <Luau/TypeFunctionRuntime.h>
@@ -22,7 +23,7 @@ using tua_pool::nullable;
 inline constexpr const char* kContext = "tua/dialogue/context";
 inline constexpr const char* kEvents = "tua/dialogue/events";
 inline constexpr const char* kActions = "tua/dialogue/actions";
-inline constexpr const char* kReadonly = "tua/dialogue/readonly";
+inline constexpr const char* kReadonly = tua_readonly::kTag;
 inline constexpr size_t kMaxNames = 128;
 
 TypeId hostType(GlobalTypes& globals, const char* name)
@@ -55,40 +56,11 @@ inline TypeId unionOf(TypeArena& arena, std::vector<TypeId> alternatives)
     return arena.addType(UnionType{std::move(alternatives)});
 }
 
-// Save records/arrays are finite acyclic payload schemas. Preserve exact
-// nested readable properties and tag indexers for the checked write guard.
-inline TypeId readOnly(TypeArena& arena, TypeId source, size_t& budget)
-{
-    source = follow(source);
-    if (!budget--)
-        throw std::runtime_error("Dialogue read-only schema exceeds type projection bound");
-    if (auto base = get<TableType>(source))
-    {
-        TableType::Props fields;
-        for (const auto& [name, field] : base->props)
-            if (field.readTy)
-                fields[name] = Property::readonly(readOnly(arena, *field.readTy, budget));
-        std::optional<TableIndexer> indexer;
-        if (base->indexer)
-            indexer = TableIndexer{base->indexer->indexType, readOnly(arena, base->indexer->indexResultType, budget)};
-        auto result = arena.addType(TableType{std::move(fields), indexer, TypeLevel{}, TableState::Sealed});
-        attachTag(result, kReadonly);
-        return result;
-    }
-    if (auto alternatives = get<UnionType>(source))
-    {
-        std::vector<TypeId> values;
-        for (auto type : alternatives->options)
-            values.push_back(readOnly(arena, type, budget));
-        return unionOf(arena, std::move(values));
-    }
-    return source;
-}
-
+// Dialogue contract views share the trusted general borrowed value
+// projection. Nothing changes the actual Save-owned payload TypeIds.
 inline TypeId readOnly(TypeArena& arena, TypeId source)
 {
-    size_t budget = 8192;
-    return readOnly(arena, source, budget);
+    return tua_readonly::view(arena, source);
 }
 
 struct Host
@@ -177,9 +149,9 @@ inline TypeId makeOptions(TypeArena& arena, NotNull<BuiltinTypes> builtins, cons
     {
         // The request argument is always a real owned record at dispatch.
         auto callback = makeFunction(arena, std::nullopt, {payload, host.actionRequest}, {"payload", "request"}, {outcome});
-        handlers[name] = Property::rw(nullable(arena, builtins, callback));
+        handlers[name] = Property::readonly(nullable(arena, builtins, callback));
     }
-    fields["handlers"] = Property::rw(nullable(arena, builtins, table(arena, std::move(handlers))));
+    fields["handlers"] = Property::readonly(nullable(arena, builtins, table(arena, std::move(handlers))));
     return table(arena, std::move(fields));
 }
 
@@ -289,7 +261,7 @@ struct ContextValue final : tua_ecs_spike::NewSolverMagic
 };
 
 inline TypeId makePlayer(TypeArena& arena, NotNull<BuiltinTypes> builtins, const Host& host,
-    const Payloads& events, std::optional<TypeId> facts, std::optional<TypeId> locals)
+    const Payloads& events, std::optional<TypeId> facts, std::optional<TypeId> locals, bool hasActions)
 {
     auto result = table(arena, {});
     const auto record = getMutable<TableType>(result);
@@ -304,10 +276,13 @@ inline TypeId makePlayer(TypeArena& arena, NotNull<BuiltinTypes> builtins, const
         snapshot = table(arena, std::move(fields));
     }
     auto checkpoint = host.checkpoint;
-    if (locals)
+    if (locals || !hasActions)
     {
         auto fields = get<TableType>(checkpoint)->props;
-        fields["locals"] = Property::rw(*locals);
+        if (locals)
+            fields["locals"] = Property::rw(*locals);
+        if (!hasActions)
+            fields.erase("actionState");
         checkpoint = table(arena, std::move(fields));
     }
     const auto notification = specializeNotifications(arena, host.fired, events);
@@ -328,7 +303,7 @@ inline TypeId makePlayer(TypeArena& arena, NotNull<BuiltinTypes> builtins, const
         else if (name == "checkpoint")
             fn.retTypes = arena.addTypePack({checkpoint});
         else if (name == "restore")
-            parameters[1] = checkpoint;
+            parameters[1] = readOnly(arena, checkpoint);
         fn.argTypes = arena.addTypePack(std::move(parameters));
         record->props[name] = Property::rw(arena.addType(std::move(fn)));
     }
@@ -336,8 +311,8 @@ inline TypeId makePlayer(TypeArena& arena, NotNull<BuiltinTypes> builtins, const
     {
         record->props["getContext"] = Property::rw(makeFunction(arena, std::nullopt, {result}, {"self"}, {readOnly(arena, *facts)}));
         record->props["getLocals"] = Property::rw(makeFunction(arena, std::nullopt, {result}, {"self"}, {readOnly(arena, *locals)}));
-        record->props["updateContext"] = Property::rw(makeFunction(arena, std::nullopt, {result, *facts}, {"self", "value"}, {}));
-        record->props["setLocals"] = Property::rw(makeFunction(arena, std::nullopt, {result, *locals}, {"self", "value"}, {}));
+        record->props["updateContext"] = Property::rw(makeFunction(arena, std::nullopt, {result, readOnly(arena, *facts)}, {"self", "value"}, {}));
+        record->props["setLocals"] = Property::rw(makeFunction(arena, std::nullopt, {result, readOnly(arena, *locals)}, {"self", "value"}, {}));
         for (const auto name : {"updateContext", "setLocals", "restore"})
             attachMagicFunction(*record->props[name].readTy, std::make_shared<ContextValue>());
     }
@@ -369,12 +344,34 @@ struct NewPlayer final : tua_ecs_spike::NewSolverMagic
         if (!argument)
             return false;
         auto report = [&](const std::string& field, const char* tag, const std::optional<Identity>& expected) {
-            const auto member = nonNilProperty(*argument, field.c_str());
-            const auto actual = member ? identity(*member, tag) : std::nullopt;
-            if (actual && (!expected || !(*actual == *expected)))
-                call.typechecker->reportError(GenericError{"Dialogue document uses a different " + field + " definition"}, expression->location);
-            else if (expected && !member)
-                call.typechecker->reportError(GenericError{"Dialogue document requires matching " + field + " definition"}, expression->location);
+            std::vector<TypeId> records{*argument};
+            size_t budget = 128;
+            while (!records.empty() && budget--)
+            {
+                auto current = follow(records.back());
+                records.pop_back();
+                if (auto alternatives = get<UnionType>(current))
+                {
+                    records.insert(records.end(), alternatives->options.begin(), alternatives->options.end());
+                    continue;
+                }
+                if (get<AnyType>(current) || get<ErrorType>(current))
+                    continue;
+                const auto member = nonNilProperty(current, field.c_str());
+                const auto actual = member ? identity(*member, tag) : std::nullopt;
+                if (actual && (!expected || !(*actual == *expected)))
+                {
+                    call.typechecker->reportError(GenericError{"Dialogue document uses a different " + field + " definition"}, expression->location);
+                    return;
+                }
+                if (expected && !actual)
+                {
+                    call.typechecker->reportError(GenericError{"Dialogue document requires matching " + field + " definition"}, expression->location);
+                    return;
+                }
+            }
+            if (!records.empty())
+                call.typechecker->reportError(GenericError{"Dialogue document alternatives exceed the static qualification bound"}, expression->location);
         };
         report("context", kContext, context);
         report("events", kEvents, events);
@@ -570,10 +567,10 @@ struct Factory final : tua_ecs_spike::NewSolverMagic
                 registry->props["effects"] = Property::readonly(table(arena, std::move(effects)));
             }
         }
-        const auto player = makePlayer(arena, builtins, host, contract.events, contract.facts, contract.locals);
+        const auto player = makePlayer(arena, builtins, host, contract.events, contract.facts, contract.locals, !contract.actions.empty());
         const auto options = nullable(arena, builtins, makeOptions(arena, builtins, host, contract.actions));
         const auto create = isContext
-            ? makeFunction(arena, std::nullopt, {host.document, *contract.facts, options}, {"source", "facts", "options"}, {player})
+            ? makeFunction(arena, std::nullopt, {host.document, readOnly(arena, *contract.facts), options}, {"source", "facts", "options"}, {player})
             : makeFunction(arena, std::nullopt, {host.document, options}, {"source", "options"}, {player});
         std::set<std::string> handlerNames;
         for (const auto& [name, _] : contract.actions)
@@ -632,98 +629,9 @@ inline void registerHooks(GlobalTypes& globals)
     if (create)
         attachMagicFunction(follow(*create), std::make_shared<NewPlayer>(std::nullopt, std::nullopt, std::nullopt));
 }
-inline bool readOnlyType(TypeId type, size_t depth = 0)
-{
-    if (depth >= 32)
-        return false;
-    type = follow(type);
-    if (hasTag(type, kReadonly))
-        return true;
-    if (auto alternatives = get<UnionType>(type))
-        return std::any_of(alternatives->options.begin(), alternatives->options.end(),
-            [&](TypeId value) { return readOnlyType(value, depth + 1); });
-    return false;
-}
-
 inline std::vector<TypeError> readOnlyWrites(const SourceModule& source, const Module& module, GlobalTypes& globals)
 {
-    if (std::none_of(module.astTypes.begin(), module.astTypes.end(),
-        [](const auto& value) { return readOnlyType(value.second); }))
-        return {};
-    // The pinned Luau table indexer has one read/write TypeId. Record
-    // properties are already ordinary read-only types, but arrays need
-    // the trusted mutation check over actual checked receiver identities.
-    struct Visitor final : AstVisitor
-    {
-        const Module& module;
-        std::map<TypeId, size_t> mutators;
-        std::vector<TypeError> errors;
-        size_t budget = 131072;
-        explicit Visitor(const Module& module, GlobalTypes& globals): module(module)
-        {
-            for (const auto& name : {"rawset", "setmetatable"})
-                if (auto function = tua_ecs_spike::lookupHostBinding(globals, name))
-                    mutators.emplace(follow(*function), 1);
-            if (const auto table = tua_ecs_spike::lookupHostBinding(globals, "table"))
-                for (const auto& name : {"insert", "remove", "sort", "clear", "move"})
-                    if (auto function = property(*table, name))
-                        mutators.emplace(follow(*function), name == std::string("move") ? 5 : 1);
-        }
-        bool visit(AstNode*) override
-        {
-            if (!budget)
-                return false;
-            --budget;
-            return true;
-        }
-        bool readonly(AstExpr* expression) const
-        {
-            if (auto actual = module.astTypes.find(unwrapGroup(expression)))
-                return readOnlyType(*actual);
-            return false;
-        }
-        void report(AstExpr* expression) {
-            errors.push_back(TypeError{expression->location, module.name, GenericError{"Dialogue view is read-only"}});
-        }
-        void assignment(AstExpr* expression)
-        {
-            if (auto index = unwrapGroup(expression)->as<AstExprIndexExpr>(); index && readonly(index->expr))
-                report(expression);
-        }
-        bool visit(AstStatAssign* statement) override
-        {
-            if (!visit(static_cast<AstNode*>(statement)))
-                return false;
-            for (auto target : statement->vars)
-                assignment(target);
-            return true;
-        }
-        bool visit(AstStatCompoundAssign* statement) override
-        {
-            if (!visit(static_cast<AstNode*>(statement)))
-                return false;
-            assignment(statement->var);
-            return true;
-        }
-        bool visit(AstExprCall* call) override
-        {
-            if (!visit(static_cast<AstNode*>(call)))
-                return false;
-            const auto actual = module.astOriginalCallTypes.find(call->func);
-            const auto found = actual ? mutators.find(follow(*actual)) : mutators.end();
-            if (found != mutators.end() && !call->self && call->args.size)
-            {
-                const auto target = found->second == 5 && call->args.size >= 5 ? 4 : 0;
-                if (readonly(call->args.data[target]))
-                    report(call->args.data[target]);
-            }
-            return true;
-        }
-    } visitor(module, globals);
-    source.root->visit(&visitor);
-    if (!visitor.budget)
-        throw std::runtime_error("Dialogue read-only write facts exceed the static bound");
-    return std::move(visitor.errors);
+    return tua_readonly::writes(source, module, globals, "Dialogue view is read-only");
 }
 
 }

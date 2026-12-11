@@ -113,6 +113,7 @@ int main(int argc, char** argv)
     Frontend frontend(&resolver, &config, options);
     registerBuiltinGlobals(frontend, frontend.globals);
     unfreeze(frontend.globals.globalTypes);
+    tua_readonly::registerTypeFunction(frontend.globals);
     const auto loaded = frontend.loadDefinitionFile(frontend.globals, frontend.globals.globalScope, read(argv[1]), "@host", true);
     if (!loaded.success)
     {
@@ -122,6 +123,7 @@ int main(int argc, char** argv)
         return 3;
     }
     unfreeze(frontend.globals.globalTypes);
+    tua_readonly::registerIteratorHooks(frontend.globals);
     tua_save::registerHooks(frontend.globals);
     tua_dialogue::registerHooks(frontend.globals);
     freeze(frontend.globals.globalTypes);

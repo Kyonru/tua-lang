@@ -21,6 +21,7 @@ from prepare_retained_context import prepare_retained_context  # noqa: E402
 from prepare_contextual_assignment import prepare_contextual_assignment  # noqa: E402
 from prepare_contextual_declaration import prepare_contextual_declaration  # noqa: E402
 from prepare_late_generic_bounds import prepare_late_generic_bounds  # noqa: E402
+from prepare_readonly import prepare_readonly  # noqa: E402
 
 
 
@@ -82,9 +83,10 @@ def main():
         work = args.native_work.resolve() if args.native_work else deps / "native-build"
         output.mkdir(parents=True, exist_ok=True)
         context = prepare_native_context(luau, work)
+        readonly = prepare_readonly(luau, context, work / "context-readonly")
         options = [
             "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_VERSION_MINIMUM=3.10",
-            f"-DTUA_PINNED_LUAU={luau}", f"-DTUA_CONTEXT_DIR={context}",
+            f"-DTUA_PINNED_LUAU={luau}", f"-DTUA_CONTEXT_DIR={context}", f"-DTUA_READONLY_DIR={readonly}",
             f"-DTUA_JSON_INCLUDE={lsp / 'extern/json/include'}", f"-DTUA_OUTPUT_DIR={output}",
         ]
         if platform.system() == "Darwin":

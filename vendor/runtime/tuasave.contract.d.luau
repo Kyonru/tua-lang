@@ -37,6 +37,17 @@ export type SaveContract<T> = {
   acceptRecovery: (self: SaveContract<T>) -> boolean,
   reset: (self: SaveContract<T>) -> (T?, SaveIssue?),
 }
+-- Runtime backend operations are borrowed and may report an optional
+-- failure message as their second result. A simple in-memory backend may
+-- return only the primary result.
+export type SaveBackend = {
+  read mkdir: ((path: string) -> boolean) | ((path: string) -> (boolean, string?)),
+  read info: ((path: string) -> { read size: number }?) | ((path: string) -> ({ read size: number }?, string?)),
+  read ["read"]: ((path: string) -> string?) | ((path: string) -> (string?, string?)),
+  read write: ((path: string, bytes: string) -> boolean) | ((path: string, bytes: string) -> (boolean, string?)),
+  read remove: ((path: string) -> boolean) | ((path: string) -> (boolean, string?)),
+  read hash: (bytes: string) -> string,
+}
 export type SaveContractOptions = {
   slot: string,
   version: number,
@@ -44,6 +55,7 @@ export type SaveContractOptions = {
   migrations: unknown?,
   migration_schemas: unknown?,
   max_bytes: number?,
+  backend: SaveBackend?,
 }
 declare Save: {
   number: (default: number?) -> SaveSchema<number>,
