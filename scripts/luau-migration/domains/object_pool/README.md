@@ -169,3 +169,19 @@ succeeds with TL5007; the source's established cleanup route is the existing
 documented case for an exact-code ownership-transfer suppression. The
 migrated fixture deliberately retains the visible warning rather than
 changing its diagnostics merely to pass a comparison.
+
+The final release-06 rerun passed the actual native and all transport/runtime
+regressions (graph `2819a1a0d7e5d61b955275146b35b363d3206cda8aeb66bed05da320ab0622e6`,
+schema/editor `393fcf2a34d50270974b11fc2e41c55bb0e42a7446fdb138de69c7edc6e40780`).
+The locally installed macOS ARM64 VSIX
+`68acaaa97cdd13acb16b795a1fc2ef7825d3cb7a8c6f03273e28a9eebac449d8`
+also passed the actual graphical adopted fixture (log
+`306d2aff6ae0e5295765b55f40f9a7915fe2526ebaa8b1f5138cebdf7da393e9`):
+both real extension commands displayed checked graph content in rendered
+webviews, navigated to the exact imported component and pool declaration,
+and the unsaved release removed the warning and updated the rendered
+insight counter. The source file on disk remained unchanged. The test
+explicitly selects the Pools tab before its declaration Source action:
+a warning initially selects Insights, whose distinct Source action
+correctly navigates the acquisition. This is graphical functional evidence
+for the two views, not a visible latency benchmark or a platform-wide gate.

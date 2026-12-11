@@ -78,6 +78,13 @@ async function verifyAdoptedGraphs(main, root) {
   const pool = await view("tua.showObjectPoolExplorer", "Object Pool Explorer", { uri: main.uri.toString(), name: "bullets" },
     facts => facts.source && facts.text.includes("bullets") && facts.text.includes("acquire") &&
       facts.text.includes("active: boolean") && facts.insights === "1");
+  // With an unreleased acquisition the default mode intentionally opens
+  // Insights. Switch to the authored pool declaration before testing its
+  // distinct Source action (the insight action navigates the acquisition).
+  await pool.browser.evaluate(`document.querySelector('[data-mode="pools"]').click()`, pool.context);
+  await waitFor(() => pool.browser.evaluate(
+    'document.querySelector("#detail .detail-title")?.textContent === "bullets"', pool.context),
+    "selected authored bullets declaration");
   await sourceAction(pool, main, "local bullets");
   await replace(main, originalMain + "bullets:release(bullet)\n");
   await eventually(() => vscode.languages.getDiagnostics(main.uri),

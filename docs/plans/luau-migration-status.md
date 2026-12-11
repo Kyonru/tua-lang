@@ -1991,6 +1991,18 @@ They are potential risks, not observed failures.
 
 ## Commit and evidence log
 
+- Actual installed release06 macOS ARM64 VSIX graph host (archive SHA
+  `68acaaa97cdd13acb16b795a1fc2ef7825d3cb7a8c6f03273e28a9eebac449d8`);
+  `m7/adopted-installed-graphs-release06-02.log` SHA
+  `306d2aff6ae0e5295765b55f40f9a7915fe2526ebaa8b1f5138cebdf7da393e9`.
+  Real installed extension ECS/ObjectPool Explorer DOM, imported component
+  and pool source actions, unsaved cleanup removes TL5007 and rendered
+  insight, disk unchanged. Also .tua/.luau completion, ECS context,
+  mixed-suffix definition, dependency overlay diagnostics and formatting.
+  Corrected test selected Pools mode rather than the intentionally
+  different default Insights Source action. Functional graphical proof,
+  not a performance or all-platform qualification.
+
 - M2 shared diagnostic/target policy and scoped Busted native facts `1e3dcd38` (unsigned, requested identity).
 
 - M5 integrated Signal `94bceee1`, Save `48f5abe6`, Signal evidence `a25017c2`; M4 cross-module references `a6fc7cd7` (unsigned, requested identity).
