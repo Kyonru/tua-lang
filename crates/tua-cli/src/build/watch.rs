@@ -54,6 +54,19 @@ impl WatchBuildSession {
             loaded,
             unused_models: BTreeSet::new(),
         };
+        if session.workspace.config().language == tua_core::ProjectLanguage::Luau {
+            let outcome = build_project_files(
+                &session.cwd,
+                session.loaded.clone(),
+                session.workspace.config().emit.annotation_mode,
+                source_files,
+                false,
+                pipeline_outcome.diagnostics,
+                None,
+                Some(&mut session.host),
+            );
+            return Ok((session, outcome));
+        }
         let mut diagnostics = pipeline_outcome.diagnostics;
         diagnostics.extend(load_type_libraries(&mut session.host, &session.workspace));
         let mut tua_paths = BTreeSet::new();
@@ -125,6 +138,32 @@ impl WatchBuildSession {
     }
 
     pub(crate) fn rebuild(&mut self, changed: Vec<PathBuf>, deleted: Vec<PathBuf>) -> BuildOutcome {
+        if self.workspace.config().language == tua_core::ProjectLanguage::Luau {
+            // Retain the same core Frontend and exact source versions.
+            // The common build inventory is reconciled after success;
+            // unchanged source bytes do not dirty upstream modules.
+            if changed
+                .iter()
+                .chain(&deleted)
+                .any(|path| path.file_name().is_some_and(|name| name == ".luaurc"))
+            {
+                self.host.invalidate_luau_project_inputs();
+            }
+            return build_project_after_pipelines(
+                &self.cwd,
+                self.loaded.clone(),
+                false,
+                &[],
+                false,
+                Vec::new(),
+                None,
+                Some(&mut self.host),
+            )
+            .unwrap_or_else(|error| BuildOutcome {
+                diagnostics: error.diagnostics,
+                ..BuildOutcome::default()
+            });
+        }
         let catalog_paths: BTreeSet<_> = self
             .workspace
             .config()
@@ -299,6 +338,7 @@ impl WatchBuildSession {
             false,
             diagnostics,
             Some(snapshot),
+            None,
         )
         .unwrap_or_else(|error| BuildOutcome {
             diagnostics: error.diagnostics,
@@ -520,6 +560,7 @@ impl WatchBuildSession {
             &self.workspace,
             &self.out_dir,
             &required_bundled_runtimes,
+            None,
             &mut emitted,
             &mut diagnostics,
         );

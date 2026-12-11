@@ -112,7 +112,7 @@ pub(crate) fn run_package(
             workspace.primary_source_root(),
             workspace.primary_output_root(),
         ) {
-        let outcome = crate::build::build_project_excluding(cwd, loaded, false, &[], false)?;
+        let outcome = crate::build::build_project_excluding(cwd, loaded, false, &[], false, None)?;
         if crate::build::has_errors(&outcome.diagnostics) {
             return Err(CliError::from_diagnostics(
                 "project build failed",
@@ -132,7 +132,13 @@ pub(crate) fn run_package(
     let out_dir = workspace.primary_output_root().to_path_buf();
     let extension = workspace.config().extension.clone();
 
-    let archive = love_archive(&out_dir, &extension, &dist, &exclusions)?;
+    let archive = love_archive(
+        &out_dir,
+        &extension,
+        workspace.config().language,
+        &dist,
+        &exclusions,
+    )?;
     check_package_path(workspace.root(), &dist)?;
     fs::create_dir_all(&dist).map_err(|error| io_error(&dist, error))?;
     let love_path = dist.join(format!("{name}.love"));
@@ -424,6 +430,7 @@ fn package_argument(
 fn love_archive(
     out_dir: &Path,
     extension: &str,
+    language: tua_core::ProjectLanguage,
     dist: &Path,
     exclusions: &BTreeSet<PathBuf>,
 ) -> Result<Vec<u8>, CliError> {
@@ -434,7 +441,7 @@ fn love_archive(
         )));
     }
     let mut entries = Vec::new();
-    collect_entries(out_dir, out_dir, extension, dist, &mut entries)
+    collect_entries(out_dir, out_dir, extension, language, dist, &mut entries)
         .map_err(|error| io_error(out_dir, error))?;
     entries.retain(|(_, path)| path.as_ref().is_none_or(|path| !exclusions.contains(path)));
     entries.sort();
@@ -467,6 +474,7 @@ fn collect_entries(
     root: &Path,
     directory: &Path,
     extension: &str,
+    language: tua_core::ProjectLanguage,
     dist: &Path,
     entries: &mut Vec<Entry>,
 ) -> io::Result<()> {
@@ -491,15 +499,26 @@ fn collect_entries(
             .join("/");
         if file_type.is_dir() {
             entries.push((format!("{relative}/"), None));
-            collect_entries(root, &path, extension, dist, entries)?;
-        } else if !is_excluded_file(&file_name, extension) {
+            collect_entries(root, &path, extension, language, dist, entries)?;
+        } else if !is_excluded_file(&file_name, extension, language) {
             entries.push((relative, Some(path)));
         }
     }
     Ok(())
 }
 
-fn is_excluded_file(file_name: &str, extension: &str) -> bool {
+fn is_excluded_file(file_name: &str, extension: &str, language: tua_core::ProjectLanguage) -> bool {
+    if language == tua_core::ProjectLanguage::Luau
+        && matches!(
+            tua_core::classify_source_path(Path::new(file_name), language, extension),
+            tua_core::ProjectSourceKind::Typed
+                | tua_core::ProjectSourceKind::Declaration
+                | tua_core::ProjectSourceKind::Dialogue
+                | tua_core::ProjectSourceKind::Configuration
+        )
+    {
+        return true;
+    }
     file_name == crate::dev::RUNTIME_FILE
         || file_name.ends_with(".lua.map")
         || file_name.ends_with(".lua.map.json")
@@ -917,10 +936,16 @@ mod tests {
             "player.tua",
             "tua.toml",
         ] {
-            assert!(is_excluded_file(excluded, "tua"), "{excluded}");
+            assert!(
+                is_excluded_file(excluded, "tua", tua_core::ProjectLanguage::Legacy),
+                "{excluded}"
+            );
         }
         for kept in ["main.lua", "conf.lua", "player.png", "map.json"] {
-            assert!(!is_excluded_file(kept, "tua"), "{kept}");
+            assert!(
+                !is_excluded_file(kept, "tua", tua_core::ProjectLanguage::Legacy),
+                "{kept}"
+            );
         }
     }
 
@@ -931,7 +956,15 @@ mod tests {
         fs::write(root.join("__tua_saves/profile.a"), b"private player data").unwrap();
         fs::write(root.join("main.lua"), b"return true").unwrap();
         let mut entries = Vec::new();
-        collect_entries(&root, &root, "tua", &root.join("dist"), &mut entries).unwrap();
+        collect_entries(
+            &root,
+            &root,
+            "tua",
+            tua_core::ProjectLanguage::Legacy,
+            &root.join("dist"),
+            &mut entries,
+        )
+        .unwrap();
         assert!(entries.iter().any(|(name, _)| name == "main.lua"));
         assert!(!entries
             .iter()

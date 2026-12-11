@@ -161,6 +161,7 @@ pub(crate) fn run_build_with_cache(
             false,
             pipeline.diagnostics,
             None,
+            None,
         )
     };
     let (outcome, reads, writes) = if cache.is_some() {
@@ -207,12 +208,42 @@ pub(crate) fn build_project_excluding(
     emit_on_error: bool,
     additional_excluded_outputs: &[&Path],
     include_tests: bool,
+    authored_workspace: Option<&ProjectWorkspace>,
 ) -> Result<BuildOutcome, CliError> {
     let workspace = ProjectWorkspace::from_loaded(cwd, loaded.clone());
+    #[cfg(not(feature = "luau-migration-spike"))]
+    if workspace.config().language == tua_core::ProjectLanguage::Luau {
+        return Err(CliError::usage(
+            "This executable was built without the pinned Luau engine",
+        ));
+    }
     OutputGuard::new(&workspace).map_err(|diagnostic| {
         CliError::from_diagnostics("unsafe build output path", vec![diagnostic])
     })?;
     let pipeline = run_asset_pipelines(cwd, &loaded.config);
+    if let Some(authored) = authored_workspace {
+        // Tests emit to an isolated root, but authored input identity belongs
+        // to the original project. In-place compiler outputs must not become
+        // source files simply because the test invocation has a new out dir.
+        let sources = crate::source::discover_project_files(
+            authored,
+            include_tests,
+            additional_excluded_outputs,
+        )
+        .map_err(|error| {
+            CliError::from_diagnostics("failed to discover test sources", vec![error])
+        })?;
+        return Ok(build_project_files(
+            cwd,
+            loaded.clone(),
+            loaded.config.emit.annotation_mode,
+            sources,
+            emit_on_error,
+            pipeline.diagnostics,
+            None,
+            None,
+        ));
+    }
     build_project_after_pipelines(
         cwd,
         loaded,
@@ -220,6 +251,7 @@ pub(crate) fn build_project_excluding(
         additional_excluded_outputs,
         include_tests,
         pipeline.diagnostics,
+        None,
         None,
     )
 }
@@ -232,6 +264,7 @@ fn build_project_after_pipelines(
     include_tests: bool,
     pipeline_diagnostics: Vec<Diagnostic>,
     existing_snapshot: Option<&tua_core::AnalysisSnapshot>,
+    native_host: Option<&mut AnalysisHost>,
 ) -> Result<BuildOutcome, CliError> {
     let workspace = ProjectWorkspace::from_loaded(cwd, loaded.clone());
     OutputGuard::new(&workspace).map_err(|diagnostic| {
@@ -258,6 +291,7 @@ fn build_project_after_pipelines(
         emit_on_error,
         pipeline_diagnostics,
         existing_snapshot,
+        native_host,
     ))
 }
 
@@ -269,6 +303,9 @@ fn build_project_files(
     emit_on_error: bool,
     initial_diagnostics: Vec<Diagnostic>,
     existing_snapshot: Option<&tua_core::AnalysisSnapshot>,
+    #[cfg_attr(not(feature = "luau-migration-spike"), allow(unused_variables))] native_host: Option<
+        &mut AnalysisHost,
+    >,
 ) -> BuildOutcome {
     let workspace = ProjectWorkspace::from_loaded(cwd, loaded);
     let output_guard = match OutputGuard::new(&workspace) {
@@ -406,7 +443,12 @@ fn build_project_files(
 
     #[cfg(feature = "luau-migration-spike")]
     let mut native = if adopted {
-        Some(luau::prepare(&workspace, &units, &mut diagnostics))
+        Some(luau::prepare(
+            &workspace,
+            &units,
+            &mut diagnostics,
+            native_host,
+        ))
     } else {
         None
     };
@@ -568,6 +610,7 @@ fn build_project_files(
 
     let mut emitted = 0usize;
     let mut owned_outputs = BTreeSet::new();
+    let mut preserved_authored_outputs = BTreeSet::new();
     let mut required_bundled_runtimes = BTreeSet::new();
 
     let sources = units.iter().filter_map(|unit| match unit {
@@ -770,6 +813,13 @@ fn build_project_files(
                     collect_required_bundled_runtimes(&source, &mut required_bundled_runtimes);
                 }
                 if in_place {
+                    if adopted {
+                        // Runtime inputs already live in the output tree.
+                        // Include them in package inventory without claiming
+                        // ownership or making them eligible for stale deletion.
+                        owned_outputs.insert(output_path.clone());
+                        preserved_authored_outputs.insert(output_path);
+                    }
                     continue;
                 }
                 match copy_output(&output_guard, &source_path, &output_path) {
@@ -802,14 +852,17 @@ fn build_project_files(
         &mut required_bundled_runtimes,
         workspace.config().scene3d.enabled,
     );
-    let existing_runtimes = write_required_bundled_runtimes(
+    let mut existing_runtimes = write_required_bundled_runtimes(
         &output_guard,
         &workspace,
         &out_dir,
         &required_bundled_runtimes,
+        adopted.then_some(&owned_outputs),
         &mut emitted,
         &mut diagnostics,
     );
+
+    existing_runtimes.extend(preserved_authored_outputs);
 
     if required_bundled_runtimes.contains("tuai18n") && workspace.config().i18n.enabled {
         let path = out_dir.join("tuai18n_config.lua");
@@ -923,7 +976,10 @@ fn preflight_luau_outputs(
             .source_roots()
             .iter()
             .any(|root| artifact.output.starts_with(root));
-        if overlapping
+        let reserved_runtime = artifact
+            .source
+            .starts_with(workspace.root().join("@bundled-runtime"));
+        if (overlapping || reserved_runtime)
             && !ownership::is_owned_unchanged(out, &artifact.output, &previous).unwrap_or(false)
         {
             diagnostics.push(
@@ -931,7 +987,7 @@ fn preflight_luau_outputs(
                     &artifact.output,
                     1,
                     1,
-                    "Output would overwrite an unowned or edited source file",
+                    "Output would overwrite an unowned or edited file",
                 )
                 .with_code(DiagnosticCode::EMIT_OUTPUT_COLLISION),
             );
@@ -1138,6 +1194,7 @@ fn write_required_bundled_runtimes(
     workspace: &ProjectWorkspace,
     out_dir: &Path,
     required: &BTreeSet<&'static str>,
+    provided_outputs: Option<&BTreeSet<PathBuf>>,
     emitted: &mut usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> BTreeSet<PathBuf> {
@@ -1160,6 +1217,7 @@ fn write_required_bundled_runtimes(
                 runtime,
                 out_dir,
                 &previous,
+                provided_outputs,
                 emitted,
                 diagnostics,
             )
@@ -1176,23 +1234,34 @@ fn write_bundled_runtime(
     runtime: &BundledRuntime,
     out_dir: &Path,
     previous: &ownership::Manifest,
+    provided_outputs: Option<&BTreeSet<PathBuf>>,
     emitted: &mut usize,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> bool {
     let output_path = out_dir.join(runtime.file_name);
 
-    let project_provides_runtime = workspace.source_roots().iter().any(|root| {
-        root.join(runtime.file_name).is_file()
-            || root
-                .join(format!(
-                    "{}.{}",
-                    runtime.module,
-                    workspace.config().extension
-                ))
-                .is_file()
-    });
-    if project_provides_runtime {
-        return output_path.exists();
+    if let Some(provided) = provided_outputs {
+        // Only a real admitted authored input emitted/copied by this build
+        // provides the runtime. A previous in-place generated helper on
+        // disk is not an authored override when tests use a new output root.
+        // Ownership of an authored passthrough is handled by its source unit.
+        if provided.contains(&output_path) {
+            return false;
+        }
+    } else {
+        let project_provides_runtime = workspace.source_roots().iter().any(|root| {
+            root.join(runtime.file_name).is_file()
+                || root
+                    .join(format!(
+                        "{}.{}",
+                        runtime.module,
+                        workspace.config().extension
+                    ))
+                    .is_file()
+        });
+        if project_provides_runtime {
+            return output_path.exists();
+        }
     }
 
     if runtime.module == "tuascene3d" && !workspace.config().scene3d.enabled {
@@ -1212,7 +1281,20 @@ fn write_bundled_runtime(
                     return false;
                 }
             }
-            Ok(false) => return true,
+            Ok(false) => {
+                if provided_outputs.is_some() {
+                    diagnostics.push(
+                        Diagnostic::error(
+                            &output_path,
+                            1,
+                            1,
+                            "Bundled runtime conflicts with an unowned output file",
+                        )
+                        .with_code(DiagnosticCode::EMIT_OUTPUT_COLLISION),
+                    );
+                }
+                return true;
+            }
             Err(error) => {
                 diagnostics.push(io_diagnostic(&output_path, error));
                 return true;

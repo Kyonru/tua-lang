@@ -80,6 +80,26 @@ pub(super) fn reconcile(
     };
     run().map_err(|error| io_diagnostic(&root.join(MANIFEST), error))
 }
+/// Device runtime instrumentation is a trusted compiler-owned output edit.
+/// Keep the manifest's exact digest synchronized only after the caller
+/// verified the prior generated identity and wrote validated bytes.
+pub(crate) fn record_dev_outputs(root: &Path, paths: &[&Path]) -> io::Result<()> {
+    let mut manifest = load(root)?;
+    for path in paths {
+        let name = path
+            .strip_prefix(root)
+            .map_err(io::Error::other)?
+            .to_string_lossy()
+            .replace('\\', "/");
+        let actual_path = owned_path(root, &name)?;
+        manifest.insert(name, Some(fingerprint(&actual_path)?));
+    }
+    crate::atomic_fs::write(
+        root.join(MANIFEST),
+        serde_json::to_vec(&manifest).map_err(io::Error::other)?,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

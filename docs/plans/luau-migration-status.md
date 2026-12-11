@@ -582,8 +582,18 @@ been routed to the upstream engine; there is no legacy fallback.
   output; fixed using actual emitted/admitted runtime paths, separate
   and in-place Busted actual tests now pass. Expanded watch deletion and
   ancestor .luaurc edit controls exposed transient poll backend atomic
-  stage-file race; correction pending. Complete tooling verifier, test coverage backend, native file watch,
-  deletion/config edits and real launched hot reload still open.
+  stage-file race; path-specific NotFound now triggers snapshot
+  reconciliation (permission/backend errors still propagate), reserve
+  compiler staging names from discovery. Full actual tooling verifier
+  PASS separate and in-place: formatted both suffixes, scoped Busted
+  discovery/executed reports, deterministic portable .love with exact six
+  runtime entries, both stock LÖVE host runs, traceback maps, watch/dev
+  invalid edit last-good preservation, module deletion and .luaurc
+  ancestor strictness edit, post-dev package strips instrumentation.
+  Report `m4/project-tooling-06/project-tooling.json` SHA
+  `3f84d252c9f13ac094c17a5db153b758ee129fc35f388eda98d489566b4170cb`.
+  LuaCov host not yet qualified, native nonpoll watch and actual launched
+  hot reload remain open.
 - Disk housekeeping for ongoing native/test builds: removed 80 stale
   rebuildable Cargo incremental cache directories older than seven days
   (only Tua compiler-generated cached object state; no source, binaries,
@@ -990,6 +1000,8 @@ They are potential risks, not observed failures.
 | R.18 | Scope/schedule vs real qualification | M1.08 (bounded spike, no artificial go), M7/M8 gates |
 
 ## Commit and evidence log
+
+- M2 shared diagnostic/target policy and scoped Busted native facts `1e3dcd38` (unsigned, requested identity).
 
 - M5 integrated Signal `94bceee1`, Save `48f5abe6`, Signal evidence `a25017c2`; M4 cross-module references `a6fc7cd7` (unsigned, requested identity).
 

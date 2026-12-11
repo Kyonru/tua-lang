@@ -60,7 +60,7 @@ pub(crate) fn run_dev(
                     let mut child = game.lock().expect("game monitor poisoned");
                     child.kill().map_err(|error| io_error(&out_dir, error))?;
                     let _ = child.wait();
-                    prepare_output(&output_guard, &out_dir)
+                    prepare_project_output(&output_guard, &workspace, &out_dir)
                         .map_err(|error| io_error(&out_dir, error))?;
                     *child = launch(love.as_deref(), &out_dir)?;
                 } else {
@@ -68,7 +68,8 @@ pub(crate) fn run_dev(
                 }
             }
             previous_output = Some(out_dir.clone());
-            prepare_output(&output_guard, &out_dir).map_err(|error| io_error(&out_dir, error))?;
+            prepare_project_output(&output_guard, &workspace, &out_dir)
+                .map_err(|error| io_error(&out_dir, error))?;
             generation += 1;
             write_signal(
                 &output_guard,
@@ -92,6 +93,49 @@ pub(crate) fn run_dev(
             Ok(())
         },
     )
+}
+
+fn prepare_project_output(
+    guard: &OutputGuard,
+    workspace: &ProjectWorkspace,
+    out_dir: &Path,
+) -> io::Result<()> {
+    if workspace.config().language != tua_core::ProjectLanguage::Luau {
+        return prepare_output(guard, out_dir);
+    }
+    let main = out_dir.join("main.lua");
+    let runtime = out_dir.join(RUNTIME_FILE);
+    check_output_path(guard, &main)?;
+    check_output_path(guard, &runtime)?;
+    let previous = crate::build::ownership::load(out_dir)?;
+    if !crate::build::ownership::is_owned_unchanged(out_dir, &main, &previous)? {
+        return Err(io::Error::other(
+            "dev requires an unchanged owned generated main.lua",
+        ));
+    }
+    if runtime.exists()
+        && !crate::build::ownership::is_owned_unchanged(out_dir, &runtime, &previous)?
+    {
+        return Err(io::Error::other(
+            "dev runtime conflicts with an authored file",
+        ));
+    }
+    let source = fs::read_to_string(&main)?;
+    let code = if source.lines().any(|line| line.trim() == HOOK) {
+        source
+    } else {
+        let separator = if source.ends_with('\n') { "" } else { "\n" };
+        format!("{source}{separator}{HOOK}\n")
+    };
+    // Do not append an invalid statement after a terminal top-level return.
+    if tua_core::parse_lua_source(&main, code.clone()).is_err() {
+        return Err(io::Error::other(
+            "dev install hook cannot be appended to this generated Lua entry",
+        ));
+    }
+    crate::atomic_fs::write(&runtime, tuahotreload_runtime_source())?;
+    crate::atomic_fs::write(&main, code)?;
+    crate::build::ownership::record_dev_outputs(out_dir, &[main.as_path(), runtime.as_path()])
 }
 
 /// Make the build output hot reloadable: the runtime beside it and the

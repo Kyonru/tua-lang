@@ -77,8 +77,12 @@ pub(crate) fn run_tests(
         ));
     }
     let selected = tua_core::normalize_path(source.join(selector));
-    let files = discover_build_files_with_exclusions(source, &loaded.config.extension, &excluded)
-        .map_err(|d| CliError::from_diagnostics("cannot discover tests", vec![d]))?;
+    let files = if loaded.config.language == tua_core::ProjectLanguage::Luau {
+        crate::source::discover_project_files(&workspace, true, &excluded)
+    } else {
+        discover_build_files_with_exclusions(source, &loaded.config.extension, &excluded)
+    }
+    .map_err(|d| CliError::from_diagnostics("cannot discover tests", vec![d]))?;
     let selected_tests = files
         .iter()
         .filter(|f| {
@@ -141,11 +145,21 @@ pub(crate) fn run_tests(
         "mock",
         "finally",
     ] {
-        if !loaded.config.diagnostics.globals.iter().any(|g| g == name) {
+        if loaded.config.language == tua_core::ProjectLanguage::Legacy
+            && !loaded.config.diagnostics.globals.iter().any(|g| g == name)
+        {
             loaded.config.diagnostics.globals.push(name.to_owned());
         }
     }
-    let built = build_project_excluding(&cwd, loaded, false, &excluded, true)?;
+    let adopted = loaded.config.language == tua_core::ProjectLanguage::Luau;
+    let built = build_project_excluding(
+        &cwd,
+        loaded,
+        false,
+        &excluded,
+        true,
+        adopted.then_some(&workspace),
+    )?;
     if built
         .diagnostics
         .iter()

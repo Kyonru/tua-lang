@@ -70,6 +70,11 @@ pub(crate) fn discover_project_files(
 ) -> Result<Vec<SourceFile>, Diagnostic> {
     let test_root = workspace.test_source_root();
     let mut excluded = excluded.to_vec();
+    let metadata = workspace.root().join(".tua");
+    let distribution = workspace.root().join("dist");
+    if workspace.config().language == tua_core::ProjectLanguage::Luau {
+        excluded.extend([metadata.as_path(), distribution.as_path()]);
+    }
     if !include_tests {
         if let Some(root) = &test_root {
             excluded.push(root);
@@ -98,6 +103,10 @@ pub(crate) fn discover_project_files(
             && (include_tests || workspace.is_production_path(&file.path))
     });
     if workspace.config().language == tua_core::ProjectLanguage::Luau {
+        files.retain(|file| {
+            file.path != workspace.primary_output_root().join(".tuahotreload")
+                && file.path != workspace.primary_output_root().join(".tuahotreload.tmp")
+        });
         // In-place generated files are not authored inputs. Admit edited
         // artifacts as files so collision planning cannot overwrite them.
         use tua_core::project_model::output_ownership::{ProjectOutputOwnership, MANIFEST};
@@ -132,9 +141,17 @@ pub(crate) fn load_type_libraries(
     host: &mut AnalysisHost,
     workspace: &ProjectWorkspace,
 ) -> Vec<Diagnostic> {
+    load_type_libraries_with_paths(host, workspace).0
+}
+
+pub(crate) fn load_type_libraries_with_paths(
+    host: &mut AnalysisHost,
+    workspace: &ProjectWorkspace,
+) -> (Vec<Diagnostic>, std::collections::BTreeSet<PathBuf>) {
     host.set_type_libraries(workspace.type_libraries().iter().cloned());
 
     let mut diagnostics = Vec::new();
+    let mut admitted = std::collections::BTreeSet::new();
 
     for library in workspace.type_libraries() {
         let paths = match discover_lua_files(library.root()) {
@@ -147,13 +164,16 @@ pub(crate) fn load_type_libraries(
 
         for path in paths {
             match read_source_file(&path) {
-                Ok(source) => host.set_file_with_kind(path, source, AnalysisSourceKind::Lua),
+                Ok(source) => {
+                    admitted.insert(path.clone());
+                    host.set_file_with_kind(path, source, AnalysisSourceKind::Lua);
+                }
                 Err(diagnostic) => diagnostics.push(diagnostic),
             }
         }
     }
 
-    diagnostics
+    (diagnostics, admitted)
 }
 
 pub(crate) fn discover_lua_files(root: &Path) -> Result<Vec<PathBuf>, Diagnostic> {
@@ -181,9 +201,20 @@ fn discover_files_into<T>(
     for entry in entries {
         let entry = entry.map_err(|source| io_diagnostic(dir, source))?;
         let path = entry.path();
-        let file_type = entry
-            .file_type()
-            .map_err(|source| io_diagnostic(&path, source))?;
+        // Atomic compiler publication can be observed by an in-place
+        // watcher between create and rename. These reserved temporary
+        // names are never inputs, irrespective of the source suffix.
+        if path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with(".tua-stage-"))
+        {
+            continue;
+        }
+        let file_type = match entry.file_type() {
+            Ok(kind) => kind,
+            Err(source) if source.kind() == io::ErrorKind::NotFound => continue,
+            Err(source) => return Err(io_diagnostic(&path, source)),
+        };
 
         if file_type.is_dir() {
             if is_vcs_metadata_dir(&path) {

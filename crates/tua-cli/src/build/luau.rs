@@ -13,7 +13,7 @@ use tua_core::{
 };
 
 use super::SourceUnit;
-use crate::source::load_type_libraries;
+use crate::source::load_type_libraries_with_paths;
 
 #[derive(Default)]
 pub(super) struct Prepared {
@@ -25,14 +25,22 @@ pub(super) fn prepare(
     workspace: &ProjectWorkspace,
     units: &[SourceUnit],
     diagnostics: &mut Vec<Diagnostic>,
+    existing_host: Option<&mut AnalysisHost>,
 ) -> Prepared {
     let mut result = Prepared::default();
-    let mut host = AnalysisHost::with_config(workspace.config().clone());
+    let mut fresh;
+    let host = if let Some(host) = existing_host {
+        host
+    } else {
+        fresh = AnalysisHost::with_config(workspace.config().clone());
+        &mut fresh
+    };
     host.set_source_roots(workspace.source_roots().iter().cloned());
     host.set_output_roots(workspace.analysis_output_roots());
     host.set_asset_roots(workspace.asset_roots());
     host.set_module_path_workspaces([workspace.module_path_workspace()]);
-    diagnostics.extend(load_type_libraries(&mut host, workspace));
+    let (library_diagnostics, mut admitted) = load_type_libraries_with_paths(host, workspace);
+    diagnostics.extend(library_diagnostics);
 
     let mut entries = Vec::new();
     for unit in units {
@@ -42,6 +50,7 @@ pub(super) fn prepare(
                 source,
                 ..
             } if workspace.source_classification(source_path).is_typed() => {
+                admitted.insert(source_path.clone());
                 host.set_file_with_kind(source_path, source.clone(), AnalysisSourceKind::Tua);
                 entries.push((source_path, source.as_str()));
             }
@@ -50,9 +59,15 @@ pub(super) fn prepare(
                 lua_source: Some(source),
                 ..
             } => {
+                admitted.insert(source_path.clone());
                 host.set_file_with_kind(source_path, source.clone(), AnalysisSourceKind::Lua);
             }
             _ => {}
+        }
+    }
+    for path in host.file_paths() {
+        if !admitted.contains(&path) {
+            host.remove_file(path);
         }
     }
     let definitions = match generate_project_definitions(workspace.config()) {
