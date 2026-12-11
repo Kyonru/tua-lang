@@ -820,6 +820,50 @@ been routed to the upstream engine; there is no legacy fallback.
   Core authored-output ownership/reservation and explicit VFS admission
   regression included. Full M2/GP module corpus remains open.
 
+### M5 ShaderScan contextual assignment and LÖVE configuration regression
+
+- The fifth exact upstream extension (commit d9c112fe) uses actual
+  AssignPropConstraint and raw contextual GeneralizationConstraint
+  ownership for a resolved marked host property only. Retains its
+  authored inline callback free parameters until actual write TypeId
+  resolves; ordinary same-name unmarked assignment releases original
+  constraints and yields byte-identical checker output. No new general
+  inference or dependency upgrade. Exact pinned upstream suite
+  4481/4481 tests, 29347 assertions unchanged. Hardened materializer
+  exact SHA and patch in contextual_hook; actual ShaderScan callback
+  name/path:string, replacement:Shader, previous:Shader?, guarded
+  narrowing; typed preload callbacks, source-shadow/alias/overlay
+  negatives. Isolated reproducible report
+  m2/game-catalogs/shaderscan-assign/repro/report.json SHA
+  5e72bc81dc357343e255204f5e8ddc5dd70d5721ea8d53e109a0fb87fd54fa8e.
+  Generated production ShaderScan module qualifies implicit/explicit
+  canonical runtime, nullable collection and lookup, precise callback
+  context, source asset contracts. Actual native report SHA
+  8121bb9ff5be2d1e8b5d73bafc74b2d52692dcaa9abc6ece8aae5f218c56b306.
+  Real CLI two files formatted/checked/built, only tuashaderscan helper,
+  emitted all Lua parsed PUC5.1; real offscreen stock LÖVE11.5 exit 0:
+  one compile per update, callbacks, nullable previous, optional safe
+  send, bad GLSL retains last working, failed setup retains old and
+  no automatic retry until change, direct retry, hot reload replacement,
+  cancellation completion once. Evidence cli/check-build.log SHA
+  e7a9f46dd0ef2dfa4d002cc11101c6389f26eeeaa725bf25a7c1feb8821065d9
+  and runtime-love.log SHA
+  c504d4bde3b6669d11c8d7339cb06dc890fcf43626fb40e76e291124565262e1.
+- Real Love Full conf.lua exposed a projected LÖVE receiver cast
+  beginning an assignment after a previous indexed RHS. Preserve
+  original AST statement boundary by adding analysis-only semicolon
+  after actual prior statement only if it lacks one (not at first
+  statement in a block). First leading-semicolon attempt rejected by
+  pinned parser; corrected, regression with consecutive nested writes
+  and original spans passes. No emitted Lua changes. Combined final
+  actual game/catalog tests 15/15 (m5/fifth-model-refs-final/game.log SHA
+  2062efc005f37620a486098775b148e92a7b69a928da872634d8697570cd1827).
+  First fifth combined editor archive also exposed an unrelated Signal
+  root-free projection inverse-coordinate bug; native guard fixed,
+  same 6 unrelated domain fixtures actual no diagnostic/type regression,
+  final combined LSP adopted 24/24. Signal graph display/signature
+  and integrated transport still being qualified; no retirement.
+
 ## M6 independent conversion checkpoint
 
 - [Standalone conversion planner](../../scripts/luau-migration/conversion.md):

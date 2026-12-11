@@ -75,6 +75,25 @@ public:
     bool visit(AstType*) override { return false; }
     bool visit(AstTypePack*) override { return false; }
 
+    bool visit(AstStatBlock* block) override
+    {
+        AstStat* previous = nullptr;
+        for (AstStat* statement : block->body)
+        {
+            statement->visit(this);
+            // An analysis-only cast introduced at the start of an
+            // assignment must not become an argument list continuing the
+            // previous authored RHS. Luau accepts a separator after an
+            // existing statement, not a standalone leading semicolon.
+            const auto begin = tua_domain_spike::offset(source, statement->location.begin);
+            if (previous && !previous->hasSemicolon)
+                if (auto edit = edits.find(begin); edit != edits.end() && !edit->second.empty() && edit->second.front() == '(')
+                    edits[tua_domain_spike::offset(source, previous->location.end)] += ';';
+            previous = statement;
+        }
+        return false;
+    }
+
     bool visit(AstExprIndexName* node) override
     {
         read(node);
@@ -190,6 +209,7 @@ private:
     const std::string& source;
     AstLocal* parameter;
     Edits& edits;
+
 
     bool root(AstExpr* expr) const
     {

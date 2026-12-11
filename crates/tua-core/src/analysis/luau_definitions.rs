@@ -690,7 +690,7 @@ const GAME_MODULE_CATALOGS: &[GameModuleCatalog] = &[
         ignored_private_exports: &[],
         requires_love: true,
         experimental_scene: false,
-        qualified: false,
+        qualified: true,
     },
     GameModuleCatalog {
         global: "Shove",
@@ -853,7 +853,7 @@ fn generate_object_pool_definition() -> Result<String, String> {
             _ => {
                 return Err(format!(
                     "Unqualified ObjectPool option catalog change: {name}"
-                ))
+                ));
             }
         };
         writeln!(source, "  read {name}: {ty},").unwrap();
@@ -924,7 +924,10 @@ fn game_runtime_interface(
         analysis_path: std::path::PathBuf::from(format!("@tua-host-modules/{key}.luau")),
         // typeof is the upstream type operator, not a runtime global
         // read. This stub is never emitted or executed.
-        analysis_source: format!("--!strict\nlocal function __TuaGameModule(): typeof({})\n  error(\"analysis-only bundled runtime interface\")\nend\nreturn __TuaGameModule()\n", names[0]),
+        analysis_source: format!(
+            "--!strict\nlocal function __TuaGameModule(): typeof({})\n  error(\"analysis-only bundled runtime interface\")\nend\nreturn __TuaGameModule()\n",
+            names[0]
+        ),
         global_names: names,
         explicit_qualified,
     }
@@ -1176,7 +1179,10 @@ fn luau_game_catalog_bounded_queue_artifact_has_no_contract_drift() {
         .iter()
         .find(|function| function.name.as_deref() == Some("new"))
         .unwrap();
-    let generated = format!("-- Generated from tuaboundedqueue.contract.tua; analysis only.\ndeclare BoundedQueue: {{\n  new: {},\n}}\n", native_contract_function(constructor).unwrap());
+    let generated = format!(
+        "-- Generated from tuaboundedqueue.contract.tua; analysis only.\ndeclare BoundedQueue: {{\n  new: {},\n}}\n",
+        native_contract_function(constructor).unwrap()
+    );
     assert_eq!(generated, BOUNDED_QUEUE_DEFINITION);
 }
 
@@ -2525,6 +2531,190 @@ input({ controls = { confirm = { "button:a" } }, joystick = 42 })
 
     #[cfg(feature = "luau-migration-spike")]
     #[test]
+    fn luau_game_catalog_shaderscan_actual_callbacks_and_nullable_overlay() {
+        use crate::analysis::luau_spike::{LuauQuery, LuauStatus};
+        use crate::{AnalysisHost, LoadedConfig, ProjectConfig, ProjectLanguage, ProjectWorkspace};
+        let root = std::path::PathBuf::from("fixture/native-shaderscan");
+        let config = ProjectConfig {
+            language: ProjectLanguage::Luau,
+            target: "love11-luajit".into(),
+            ..ProjectConfig::default()
+        };
+        let workspace = ProjectWorkspace::from_loaded(
+            &root,
+            LoadedConfig {
+                path: root.join("tua.toml"),
+                found: true,
+                config: config.clone(),
+            },
+        );
+        assert_eq!(
+            qualified_game_runtime(&config, "ShaderScan"),
+            Some(crate::builtin_module::SHADER_SCAN.runtime)
+        );
+        let mut host = AnalysisHost::with_config(config.clone());
+        host.set_source_roots(workspace.source_roots().iter().cloned());
+        host.set_module_path_workspaces([workspace.module_path_workspace()]);
+        let main = root.join("src/main.tua");
+        let provider = root.join("src/scanner.luau");
+        let definitions = generate_project_definitions(&config).unwrap();
+        let effective = crate::analysis::luau_project_config::effective_luau_config(
+            &workspace,
+            &BTreeMap::new(),
+            &[main.clone(), provider.clone()],
+            &project_luau_settings(&config),
+        )
+        .unwrap();
+        let query = |source: &str, id: &str, needle: &str, relative: usize| {
+            let offset = source.find(needle).unwrap() + relative;
+            let before = &source[..offset];
+            LuauQuery {
+                id: id.to_owned(),
+                complete: true,
+                operation: None,
+                options: None,
+                position: crate::SourcePosition {
+                    line: before.bytes().filter(|byte| *byte == b'\n').count() + 1,
+                    column: before.rsplit('\n').next().unwrap().chars().count() + 1,
+                },
+            }
+        };
+        let cross = include_str!(
+            "../../../../scripts/luau-migration/domains/shaderscan/fixtures/import-main.luau"
+        );
+        host.set_file(&main, cross);
+        host.set_file(
+            &provider,
+            "local Scanner = require(\"tuashaderscan\")\nreturn Scanner.new()\n",
+        );
+        let queries = [
+            query(cross, "name", "print(name", 7),
+            query(cross, "replacement", "replacement:send", 4),
+            query(cross, "previous", "if previous", 6),
+        ];
+        let checked = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(checked.analysis.status, LuauStatus::Checked);
+        assert!(
+            checked.analysis.diagnostics.is_empty(),
+            "{:?}",
+            checked.analysis.diagnostics
+        );
+        assert_eq!(checked.analysis.queries[0].ty.as_deref(), Some("string"));
+        assert_eq!(checked.analysis.queries[1].ty.as_deref(), Some("Shader"));
+        assert_eq!(checked.analysis.queries[2].ty.as_deref(), Some("Shader?"));
+        assert!(checked
+            .requires
+            .iter()
+            .any(|edge| edge.module.canonical_runtime_key == "tuashaderscan"));
+        host.set_file(
+            &provider,
+            include_str!(
+                "../../../../scripts/luau-migration/domains/shaderscan/fixtures/scanner-shadow.luau"
+            ),
+        );
+        let edited = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(
+            edited.analysis.diagnostics.len(),
+            3,
+            "{:?}",
+            edited.analysis.diagnostics
+        );
+        let metrics = edited
+            .analysis
+            .metrics
+            .as_ref()
+            .expect("retained native session metrics");
+        assert!(!metrics.frontend_rebuilt, "{metrics:?}");
+        assert_eq!(metrics.received_sources, 1, "{metrics:?}");
+
+        host.set_file(
+            &provider,
+            include_str!(
+                "../../../../scripts/luau-migration/domains/shaderscan/fixtures/scanner.luau"
+            ),
+        );
+        let lookup = r#"local scanner = require("scanner")
+local wave = scanner.s.wave
+if wave then
+  print(wave:hasUniform("time"))
+  ShaderScan.safe_send(wave, "optional", 1)
+end
+return wave
+"#;
+        host.set_file(&main, lookup);
+        let checked = host
+            .luau_project_analysis(
+                &workspace,
+                &main,
+                &[query(lookup, "lookup", "return wave", 8)],
+                &definitions,
+                &effective,
+                None,
+            )
+            .unwrap();
+        assert!(
+            checked.analysis.diagnostics.is_empty(),
+            "{:?}",
+            checked.analysis.diagnostics
+        );
+        assert_eq!(checked.analysis.queries[0].ty.as_deref(), Some("Shader?"));
+
+        let preload = include_str!(
+            "../../../../scripts/luau-migration/domains/shaderscan/fixtures/preload.luau"
+        );
+        host.set_file(&main, preload);
+        let checked = host
+            .luau_project_analysis(
+                &workspace,
+                &main,
+                &[query(preload, "state", "state.completed", 2)],
+                &definitions,
+                &effective,
+                None,
+            )
+            .unwrap();
+        assert!(
+            checked.analysis.diagnostics.is_empty(),
+            "{:?}",
+            checked.analysis.diagnostics
+        );
+        assert_eq!(
+            checked.analysis.queries[0].ty.as_deref(),
+            Some("ShaderScanPreloadJob")
+        );
+        for (source, expected) in [
+            (
+                include_str!(
+                    "../../../../scripts/luau-migration/domains/shaderscan/fixtures/negative.luau"
+                ),
+                4,
+            ),
+            (
+                include_str!(
+                    "../../../../scripts/luau-migration/domains/shaderscan/fixtures/preload-negative.luau"
+                ),
+                3,
+            ),
+        ] {
+            host.set_file(&main, source);
+            let invalid = host
+                .luau_project_analysis(&workspace, &main, &[], &definitions, &effective, None)
+                .unwrap();
+            assert_eq!(
+                invalid.analysis.diagnostics.len(),
+                expected,
+                "{:?}",
+                invalid.analysis.diagnostics
+            );
+        }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
     fn luau_project_checks_generated_catalog_with_actual_native_engine() {
         use crate::analysis::luau_spike::LuauStatus;
         use crate::{AnalysisHost, LoadedConfig, ProjectConfig, ProjectLanguage, ProjectWorkspace};
@@ -2664,7 +2854,19 @@ return point
             &project_luau_settings(&config),
         )
         .unwrap();
-        let good = "function love.conf(t)\n  t.window.width = 640\n  t.window.height = 480\n  t.modules.audio = false\n  local width: number = t.window.width\n  t.window = false\nend\n";
+        let good = r#"local defaults = { title = "Demo", mic = false }
+function love.conf(t)
+  t.window.title = defaults.title
+  t.window.icon = nil
+  t.audio.mic = defaults["mic"]
+  t.audio.mixwithsystem = false
+  t.window.width = 640
+  t.window.height = 480
+  t.modules.audio = false
+  local width: number = t.window.width
+  t.window = false
+end
+"#;
         host.set_file(&path, good);
         let checked = host
             .luau_project_analysis(&workspace, &path, &[], &definitions, &effective, None)
