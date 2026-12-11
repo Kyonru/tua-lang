@@ -41,7 +41,7 @@ file(SHA256 "${TUA_PINNED_LUAU}/Analysis/src/Subtyping.cpp" original_subtyping_s
 file(SHA256 "${TUA_PINNED_LUAU}/Analysis/src/ConstraintGenerator.cpp" original_generator_sha)
 if(NOT original_subtyping_sha STREQUAL "8198f6cea4054b524440631e0f17b09471df4ab3187515becf4cdcb38b4e7269" OR
    NOT original_generator_sha STREQUAL "c27292693ea735e108f93f67ecab4b174822386484c0fb5539124539aa012e20" OR
-   NOT readonly_Subtyping_sha STREQUAL "c405de793ac7c95bd64ec958bbd50c3f2d9906a6620bccdfa01d0eaaa3b8067d" OR
+   NOT readonly_Subtyping_sha STREQUAL "eea941aee42f802d79c943938a31c12fcbb4bdc3c469ed74eb44845cc8661f1b" OR
    NOT readonly_Unifier2_sha STREQUAL "17db6b5121c2b2575fc05c6d2fcec364c2fa6e5079efd38cfbdc908cd56b3be4" OR
    NOT readonly_ConstraintGenerator_sha STREQUAL "f6bcaeb31a8677b0e6ced885b10a64c2885bba9576de1ef05b686125ec462d19")
     message(FATAL_ERROR "Pinned readonly borrow preparation differs; use build_native.py")

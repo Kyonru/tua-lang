@@ -41,7 +41,7 @@ def main():
         assert all(item["module"] == "main.luau" for item in edit["diagnostics"]), edit
         evidence["warmEdit"] = warm_edit = session(delta(2,2) | {"entry": "main.luau", "queries": []})
         assert warm_edit["diagnostics"] == edit["diagnostics"] and not warm_edit["metrics"]["checkedModules"], warm_edit
-    for name, wanted in (("generic", 0), ("generic-leak", 2), ("assign", 3), ("deep-negative", 17), ("alias-negative", 1), ("library", 0), ("library-shadow", 0), ("library-negative", 8)):
+    for name, wanted in (("generic", 0), ("generic-leak", 2), ("generic-wrapper", 0), ("generic-wrapper-negative", 6), ("owner-write", 0), ("owner-write-negative", 2), ("assign", 3), ("deep-negative", 17), ("alias-negative", 1), ("library", 0), ("library-shadow", 0), ("library-negative", 8)):
         with Session(args.library) as session:
             # table.clear is intentionally unavailable on the stock
             # production target. The isolated upstream test covers it.
@@ -49,6 +49,20 @@ def main():
             result = session(initial({"main.luau": authored}, "main.luau", []))
             assert result["status"] == "checked" and len(result["diagnostics"]) == wanted, result
             evidence[name] = result
+    with Session(args.library) as session:
+        sources = {"main.luau": read("generic-wrapper-import"),
+                   "generic-wrapper-factory.luau": read("generic-wrapper-factory")}
+        edges = [{"from": "main.luau", "literal": "generic-wrapper-factory",
+                  "to": "generic-wrapper-factory.luau"}]
+        evidence["genericImport"] = cold = session(initial(sources, "main.luau", [], edges=edges))
+        assert cold["status"] == "checked" and not cold["diagnostics"], cold
+        evidence["genericImportEdit"] = edit = session(delta(2, 1) | {
+            "entry": "main.luau", "queries": [],
+            "sourceChanges": {"main.luau": {"version": 20, "text": read("generic-wrapper-import-negative")}}})
+        assert edit["status"] == "checked" and len(edit["diagnostics"]) == 2, edit
+        assert edit["metrics"]["checkedModules"] == ["main.luau"] and not edit["metrics"]["frontendRebuilt"], edit
+        evidence["genericImportWarm"] = warm = session(delta(2, 2) | {"entry": "main.luau", "queries": []})
+        assert warm["diagnostics"] == edit["diagnostics"] and not warm["metrics"]["checkedModules"], warm
     args.evidence.parent.mkdir(parents=True, exist_ok=True)
     args.evidence.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n")
     print("Production native readonly borrowed views, generic flow, mutation and warm overlay PASS")

@@ -63,7 +63,10 @@ struct View
         {
             if (hasTag(source, kTag))
                 return source;
-            if (base->state == TableState::Free || base->remainingProps)
+            // The pinned property counter can retain a write to an existing
+            // field even after sealing. A sealed table has an exact shape;
+            // do not leave such a borrow indefinitely pending on that counter.
+            if (base->state == TableState::Free || (base->state != TableState::Sealed && base->remainingProps))
             {
                 blocked.insert(source);
                 return source;

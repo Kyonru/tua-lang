@@ -20,7 +20,9 @@ borrowed arrays. The exact patch has three narrow parts:
   Every actual named member of a finite record must satisfy a borrowed
   dictionary; the source record is not generalized. An unreduced
   `Readonly<T>` generic must not be reduced to `never` or escape to an
-  unborrowed generic in its declaration.
+  unborrowed generic in its declaration. An independently mapped callee
+  generic may bind to the whole borrowed value (not the underlying unborrowed
+  type), preserving generic identity wrappers without losing the restriction.
 * In Unifier2, the trusted unresolved borrowed generic leaf supplies ordinary
   generic bounds and the marked indexer has the corresponding variance.
   This extends the separately tested late generic-bound patch and changes no
@@ -49,8 +51,8 @@ before the normal Luau.Analysis target substitutes these translation units.
 
 | Input | SHA-256 |
 | --- | --- |
-| Patch | `57442f0acc2dab68c849d24d47d04bb0d344f1c3657b94d0926c9c3523894d0a` |
-| Prepared Subtyping.cpp | `c405de793ac7c95bd64ec958bbd50c3f2d9906a6620bccdfa01d0eaaa3b8067d` |
+| Patch | `15cd1ccbb97482cd775d05c4996322fa022164c55911251622006b6ae28ce253` |
+| Prepared Subtyping.cpp | `eea941aee42f802d79c943938a31c12fcbb4bdc3c469ed74eb44845cc8661f1b` |
 | Prepared Unifier2.cpp | `17db6b5121c2b2575fc05c6d2fcec364c2fa6e5079efd38cfbdc908cd56b3be4` |
 | Prepared ConstraintGenerator.cpp | `f6bcaeb31a8677b0e6ced885b10a64c2885bba9576de1ef05b686125ec462d19` |
 
@@ -98,3 +100,28 @@ escape; moving without a distinct writable destination remains a mutation.
 These hooks delegate all ordinary/nonborrowed calls to the original upstream
 function. They run only for resolved stock binding identities; target
 availability remains the measured runtime policy's responsibility.
+
+
+An inferred mutable owner remains mutable: once upstream seals its exact
+table shape, the trusted borrow reduction must not wait forever for a stale
+property-assignment counter. Writes to existing fields retain ordinary
+upstream type-checking and newly inferred fields are preserved; only the
+borrowed view forbids writes. The reducer still waits for unresolved
+properties on unsealed/free tables.
+
+The final generic-wrapper/owner audit qualified inferred owners with nested
+writes, inferred shape growth, forwarding a deferred generic borrow through
+an independent ordinary generic identity, and six invalid write/escape
+controls (including both the same generic and an unrelated declaration-owned
+generic). Owner field type mismatch and borrowed mutation remain errors.
+All earlier fixture counts are unchanged. Re-linking the same 88 upstream unit
+objects with the exact cumulative archive and revised Subtyping.cpp passed
+4481/4481 tests and 29347/29347 assertions again. The seven added authored fixture files pass actual adopted fmt and
+fmt --check, including imported generic forwarding with a dependent write/
+escape overlay. The stock CLI verifier executes borrowed owner identity,
+generic forwarding and reader fixtures under both PUC Lua 5.1 and linked
+LuaJIT, omitting table.move only on the measured unavailable PUC target:
+
+    python3 scripts/luau-migration/domains/readonly/verify_cli.py \
+      --tua target/release/tua --lua51 /path/to/lua5.1 \
+      --luajit /path/to/luajit --evidence internal/readonly-cli

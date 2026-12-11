@@ -1,27 +1,39 @@
 --- a/Analysis/src/Subtyping.cpp
 +++ b/Analysis/src/Subtyping.cpp
-@@ -799,0 +800,7 @@
+@@ -799,0 +800,19 @@
 +
 +    // Do not let the pinned generic-in-own-scope approximation erase the
 +    // borrow on an unresolved element returned as a mutable generic.
 +    if (auto source = get<TypeFunctionInstanceType>(subTy);
 +        source && source->function->name == "Readonly" && source->typeArguments.size() == 1 && is<GenericType>(superTy) &&
 +        is<GenericType>(follow(source->typeArguments.front())))
++    {
++        // Bind a distinct callee generic to the entire borrowed value, without
++        // erasing the view. An unbound generic in the declaration's own scope
++        // (including the underlying T) is not a mutable conversion target.
++        if (superTy != follow(source->typeArguments.front()))
++            if (const auto bounds = env.mappedGenerics.find(superTy); bounds && !bounds->empty())
++            {
++                SubtypingResult result{bindGeneric(env, subTy, superTy)};
++                result.isCacheable = false;
++                return result;
++            }
 +        return {false};
-@@ -2035,2 +2042,4 @@
++    }
+@@ -2035,2 +2054,4 @@
 -
 -    if (subTable->props.empty() && !subTable->indexer && subTable->state == TableState::Sealed && superTable->indexer)
 +    const bool readOnlySub = hasTag(subTable->tags, "tua/readonly");
 +    const bool readOnlySuper = hasTag(superTable->tags, "tua/readonly");
 +
 +    if (subTable->props.empty() && !subTable->indexer && subTable->state == TableState::Sealed && superTable->indexer && !readOnlySuper)
-@@ -2053,0 +2063,2 @@
+@@ -2053,0 +2075,2 @@
 +            if (readOnlySub && superProp.writeTy)
 +                return {false};
-@@ -2117,0 +2129,2 @@
+@@ -2117,0 +2141,2 @@
 +        if (readOnlySub && !readOnlySuper)
 +            return {false};
-@@ -2119 +2132,26 @@
+@@ -2119 +2144,26 @@
 -            result.andAlso(isInvariantWith(env, *subTable->indexer, *superTable->indexer, scope));
 +        {
 +            if (readOnlySuper)
@@ -49,10 +61,10 @@
 +                                   .withSuperComponent(TypePath::TypeField::IndexResult));
 +            }
 +        }
-@@ -2122,2 +2159,0 @@
+@@ -2122,2 +2171,0 @@
 -            // As above, we assume that {| |} <: {T} because the unsealed table
 -            // on the left will eventually gain the necessary indexer.
-@@ -2805,0 +2842,14 @@
+@@ -2805,0 +2854,14 @@
 +    // A generic Readonly<T> is not never and is not a mutable T.
 +    // Only another borrowed view may receive an unresolved borrowed element.
 +    if (subFunctionInstance->function->name == "Readonly" && subFunctionInstance->typeArguments.size() == 1)
@@ -67,7 +79,7 @@
 +        }
 +    }
 +
-@@ -2819,0 +2870,6 @@
+@@ -2819,0 +2882,6 @@
 +    if (superFunctionInstance->function->name == "Readonly" && superFunctionInstance->typeArguments.size() == 1)
 +    {
 +        TypeId argument = follow(superFunctionInstance->typeArguments.front());
