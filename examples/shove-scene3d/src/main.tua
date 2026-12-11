@@ -20,12 +20,12 @@ world:addBox({
   color = { 0.24, 0.4, 0.27 },
 })
 
-local canvas: any = nil
+local canvas: Canvas? = nil
 local scale = 1
 local aimX, aimY = 0, 0
-local benchmark: any = nil
+local benchmark: { step: () -> () }? = nil
 
-local function resolution(factor)
+local function resolution(factor: number)
   local w, h = 320 * factor, 240 * factor
   local replacement = g.newCanvas(w, h, { dpiscale = 1 })
   replacement:setFilter("nearest", "nearest")
@@ -37,7 +37,7 @@ local function resolution(factor)
   canvas, scale = replacement, factor
 end
 
-local function pick(x, y)
+local function pick(x: number, y: number): SceneHit?
   local inside, vx, vy = Shove.screenToViewport(x, y)
   if not inside then
     return nil
@@ -52,6 +52,7 @@ local function verify()
   assert(hit.normal.z == -1)
   local left, top = Shove.viewportToScreen(0, 0)
   assert(not pick(left - 1, top))
+  assert(canvas)
   local image = canvas:newImageData(1, 1, 160 * scale, 120 * scale, 1, 1)
   local r, _, b = image:getPixel(0, 0)
   image:release()
@@ -114,6 +115,9 @@ local function clearScene()
 end
 
 function love.draw()
+  if not canvas then
+    return
+  end
   canvas:renderTo(clearScene)
   world:draw(camera, "solid", nil, canvas)
   Shove.beginDraw()

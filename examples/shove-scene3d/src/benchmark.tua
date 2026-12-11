@@ -1,5 +1,5 @@
 -- Measure presentation intervals on the normal draw path. Read pixels only during warmup.
-local function start(resolution, verify)
+local function start(resolution: (number) -> (), verify: () -> ())
   local modes = { 1, 2, 2, 1 }
   local pass, frame = 1, 0
   local samples = {}
