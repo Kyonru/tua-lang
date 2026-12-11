@@ -33,6 +33,7 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
+      - uses: ./.github/actions/prepare-luau
       - name: Check formatting
         run: make fmt-check
       - name: Check formatter fork feature matrix
@@ -76,6 +77,10 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/prepare-luau
       - name: Install Lua and LOVE runtime test dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y luajit love xvfb xauth glslang-tools lua-busted
@@ -83,7 +88,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           LUA=luajit python3 scripts/generate-shader-headers.py --check
-          cargo test -p tua-cli real_glslang --lib -- --ignored
+          cargo test -p tua-cli --features luau-migration-spike real_glslang --lib -- --ignored
       - name: Install LOVE debugger adapter
         if: runner.os == 'Linux'
         shell: bash
@@ -113,7 +118,7 @@ jobs:
         run: |
           set -o pipefail
           log="$(mktemp)"
-          if cargo test --workspace 2>&1 | tee "${log}"; then
+          if cargo test --workspace --features tua-cli/luau-migration-spike 2>&1 | tee "${log}"; then
             exit 0
           fi
           python3 scripts/ci_failure_summary.py "${log}" "Workspace tests failed"
@@ -138,30 +143,36 @@ jobs:
       - name: Exercise native LÖVE profiler capture
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum env TUA_LOVE=/usr/bin/love npm --prefix editors/vscode run test:profiler
+      - name: Exercise adopted runtime origins, profile and stock archive
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum env TUA_BIN="$PWD/target/debug/tua" TUA_LOVE=/usr/bin/love node editors/vscode/scripts/adopted-runtime-host.js
+      - name: Exercise adopted watch and real hot reload
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum python3 scripts/luau-migration/analyzer/verify_watch_dev.py --tua target/debug/tua --love /usr/bin/love --out target/native-watch-dev
       - name: Test native Busted example
         if: runner.os == 'Linux'
         working-directory: examples/unit-testing
         run: |
           busted --version
-          cargo run --quiet --package tua-cli -- test
+          cargo run --quiet --package tua-cli --features luau-migration-spike -- test
       - name: Build love-minimal
         working-directory: examples/love-minimal
-        run: cargo run --quiet --package tua-cli -- build
+        run: cargo run --quiet --package tua-cli --features luau-migration-spike -- build
       - name: Build love-full
         working-directory: examples/love-full
-        run: cargo run --quiet --package tua-cli -- build
+        run: cargo run --quiet --package tua-cli --features luau-migration-spike -- build
       - name: Build love-tua
         working-directory: examples/love-tua
-        run: cargo run --quiet --package tua-cli -- build
+        run: cargo run --quiet --package tua-cli --features luau-migration-spike -- build
       - name: Build audio-system
         working-directory: examples/audio-system
-        run: cargo run --quiet --package tua-cli -- build
+        run: cargo run --quiet --package tua-cli --features luau-migration-spike -- build
       - name: Build feature examples
         working-directory: examples/features
-        run: cargo run --quiet --package tua-cli -- build
+        run: cargo run --quiet --package tua-cli --features luau-migration-spike -- build
       - name: Build project-model
         working-directory: examples/project-model
-        run: cargo run --quiet --package tua-cli -- build
+        run: cargo run --quiet --package tua-cli --features luau-migration-spike -- build
       - name: Exercise editor regression smoke
         run: make editor-regression-smoke
       - name: Hit a source-mapped Tua breakpoint in LOVE
@@ -180,6 +191,10 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: editors/vscode/package-lock.json
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/prepare-luau
       - name: Install extension dependencies
         run: npm ci --prefix editors/vscode
       - name: Audit extension dependencies
@@ -210,6 +225,10 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/prepare-luau
       - name: Exercise benchmark fixtures and harness
         id: benchmark
         run: make benchmark-smoke

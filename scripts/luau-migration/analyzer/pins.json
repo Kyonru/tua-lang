@@ -1,5 +1,5 @@
 {
-  "purpose": "M1 experiment only; not approved production dependencies",
+  "purpose": "Exact analyzer revisions for the qualified explicit Luau preview; final production default remains gated",
   "luau_lsp": {
     "release": "1.62.0",
     "revision": "cfa5c378c6370f0eca852910e6fbdf8e4d8921c6",

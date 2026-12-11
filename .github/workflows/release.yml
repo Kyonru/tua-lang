@@ -91,8 +91,9 @@ jobs:
           python-version: "3.12"
       - name: Install extension packaging dependencies
         run: npm ci --prefix editors/vscode
+      - uses: ./.github/actions/prepare-luau
       - name: Build release server
-        run: cargo build --release --locked --package tua-cli --target ${{ matrix.target }}
+        run: cargo build --release --locked --package tua-cli --features luau-migration-spike --target ${{ matrix.target }}
       - name: Smoke release server
         shell: bash
         run: |
@@ -110,7 +111,11 @@ jobs:
       - name: Create standalone server archive
         shell: bash
         run: |
+          python3 scripts/native_distribution.py --deps internal/qualification/deps \
+            --destination editors/vscode --target "${{ matrix.target }}"
+          python3 scripts/formatter_sources.py editors/vscode
           python3 scripts/package_release.py archive \
+            --native-deps internal/qualification/deps \
             --repo-root . \
             --binary "target/${{ matrix.target }}/release/${{ matrix.executable }}" \
             --version "${{ needs.validate.outputs.version }}" \
@@ -141,12 +146,14 @@ jobs:
           python3 scripts/smoke_release.py \
             --archive "dist/tua-${{ needs.validate.outputs.version }}-${{ matrix.target }}.${suffix}" \
             --vsix "dist/tua-${{ needs.validate.outputs.version }}-${{ matrix.vsce }}.vsix" \
-            --version "${{ needs.validate.outputs.version }}" --target "${{ matrix.target }}"
+            --version "${{ needs.validate.outputs.version }}" --target "${{ matrix.target }}" --luau
       - name: Install and exercise packaged VSIX
         if: runner.os == 'Linux'
         env:
           TUA_TEST_VSIX: ${{ github.workspace }}/dist/tua-${{ needs.validate.outputs.version }}-${{ matrix.vsce }}.vsix
-        run: xvfb-run --auto-servernum node editors/vscode/test/real-server/run.js
+        run: |
+          xvfb-run --auto-servernum node editors/vscode/test/real-server/run.js
+          TUA_TEST_DOWNLOAD_VSCODE=1 xvfb-run --auto-servernum node editors/vscode/test/real-server/adopted-run.js
       - name: Attest release artifacts
         uses: actions/attest-build-provenance@43d14bc2b83dec42d39ecae14e916627a18bb661 # v3
         with:

@@ -54,10 +54,51 @@ jobs:
         run: npm ci --prefix editors/vscode
       - name: Prepare locked Rust cache
         run: cargo fetch --locked --target ${{ matrix.target }}
-      - name: Offline build and native tests
+      - name: Prepare pinned native input (development only)
+        run: python scripts/luau-migration/analyzer/prepare_deps.py --deps internal/qualification/deps --fetch
+      - name: Offline native build and tests (macOS/Linux)
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
-          cargo build --release --locked --offline --package tua-cli --target ${{ matrix.target }}
-          cargo test --locked --offline --workspace --target ${{ matrix.target }}
+          set -euo pipefail
+          python3 scripts/luau-migration/analyzer/build_native.py \
+            --deps internal/qualification/deps \
+            --native-out internal/qualification/native \
+            --native-work internal/qualification/build --jobs 3
+          export TUA_LUAU_SPIKE_NATIVE="$PWD/internal/qualification/native/static"
+          export RUST_MIN_STACK=16777216
+          cargo build --release --locked --offline --package tua-cli \
+            --features luau-migration-spike --target ${{ matrix.target }}
+          TUA_TEST_CLI="$PWD/target/${{ matrix.target }}/release/${{ matrix.executable }}" \
+            cargo test --locked --offline --workspace --features tua-cli/luau-migration-spike \
+            --target ${{ matrix.target }}
+          binary="target/${{ matrix.target }}/release/${{ matrix.executable }}"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            otool -L "$binary" | tee internal/qualification/linkage.txt
+          else
+            ldd "$binary" | tee internal/qualification/linkage.txt
+          fi
+          ! grep -Ei 'lib(tua_luau|luau)\.(so|dylib)' internal/qualification/linkage.txt
+      - name: Offline native build and tests (Windows MSVC)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          python scripts/luau-migration/analyzer/build_native.py --deps internal/qualification/deps --native-out internal/qualification/native --native-work internal/qualification/build --jobs 3
+          if errorlevel 1 exit /b 1
+          set "TUA_LUAU_SPIKE_NATIVE=%CD%\internal\qualification\native\static"
+          set RUST_MIN_STACK=16777216
+          cargo build --release --locked --offline --package tua-cli --features luau-migration-spike --target ${{ matrix.target }}
+          if errorlevel 1 exit /b 1
+          set "TUA_TEST_CLI=%CD%\target\${{ matrix.target }}\release\${{ matrix.executable }}"
+          cargo test --locked --offline --workspace --features tua-cli/luau-migration-spike --target ${{ matrix.target }}
+          if errorlevel 1 exit /b 1
+          dumpbin /dependents target\${{ matrix.target }}\release\${{ matrix.executable }} > internal\qualification\linkage.txt
+          if errorlevel 1 exit /b 1
+          type internal\qualification\linkage.txt
+          findstr /i "tua_luau luau.dll" internal\qualification\linkage.txt && exit /b 1
+          exit /b 0
       - name: Stage and verify artifacts (no publishing)
         shell: bash
         env:
@@ -73,8 +114,11 @@ jobs:
           mkdir -p editors/vscode/bin
           cp "$binary" "editors/vscode/bin/$EXE"
           if [[ "$RUNNER_OS" != Windows ]]; then chmod 755 "editors/vscode/bin/$EXE"; fi
+          python3 scripts/native_distribution.py --deps internal/qualification/deps \
+            --destination editors/vscode --target "$TARGET"
+          python3 scripts/formatter_sources.py editors/vscode
           python3 scripts/package_release.py archive --repo-root . --binary "$binary" \
-            --version "$version" --target "$TARGET" --output dist
+            --version "$version" --target "$TARGET" --output dist --native-deps internal/qualification/deps
           (
             cd editors/vscode
             npx --no-install vsce package --target "$VSCE_TARGET" \
@@ -85,10 +129,30 @@ jobs:
           python3 scripts/smoke_release.py \
             --archive "dist/tua-$version-$TARGET.$SUFFIX" \
             --vsix "dist/tua-$version-$VSCE_TARGET.vsix" \
-            --version "$version" --target "$TARGET"
+            --version "$version" --target "$TARGET" --luau
+
+      - name: Exercise installed native VSIX (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          TUA_TEST_DOWNLOAD_VSCODE: "1"
+        run: |
+          version="$(node scripts/sync-version.js --print)"
+          TUA_TEST_VSIX="$PWD/dist/tua-$version-${{ matrix.vsce }}.vsix" \
+            xvfb-run --auto-servernum node editors/vscode/test/real-server/adopted-run.js
+      - name: Exercise installed native VSIX (macOS/Windows)
+        if: runner.os != 'Linux'
+        shell: bash
+        env:
+          TUA_TEST_DOWNLOAD_VSCODE: "1"
+        run: |
+          version="$(node scripts/sync-version.js --print)"
+          TUA_TEST_VSIX="$PWD/dist/tua-$version-${{ matrix.vsce }}.vsix" \
+            node editors/vscode/test/real-server/adopted-run.js
 
 # The M7/M8 release gates also require actual installed-editor activation
 # and stock LÖVE runtime/debugger/profiler/package launch on appropriate hosts.
-# This matrix establishes native build/link and archive smoke only. Add pinned
-# analyzer resources and those host-dependent tests before cutover; do not
-# mistake a green artifact matrix for full qualification.
+# This matrix establishes native build/link and packaged native/legacy smoke
+# with pinned notice/SBOM resources and an adopted installed-editor smoke.
+# It does not establish the full runtime or performance parity matrix. Do not dispatch remotely without
+# authorization or mistake a green artifact matrix for full qualification.
