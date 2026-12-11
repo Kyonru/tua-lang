@@ -12,6 +12,20 @@ namespace tua_assets
 using namespace Luau;
 using Json = nlohmann::json;
 
+inline const AstExpr* staticExpression(const AstExpr* expression)
+{
+    while (expression)
+    {
+        if (auto group = expression->as<AstExprGroup>())
+            expression = group->expr;
+        else if (auto assertion = expression->as<AstExprTypeAssertion>())
+            expression = assertion->expr;
+        else
+            break;
+    }
+    return expression;
+}
+
 inline Json span(const Location& location)
 {
     return {{"start", {location.begin.line, location.begin.column}},
@@ -133,6 +147,7 @@ inline Json capture(const SourceModule& source, const Module& module)
         {
         }
 
+        bool visit(AstType*) override { return false; } // erased type expressions are not runtime references
         bool visit(AstExprCall* call) override
         {
             if (call->self)
@@ -142,8 +157,9 @@ inline Json capture(const SourceModule& source, const Module& module)
             if (!loader)
                 return true;
             AstExpr* argument = call->args.size ? call->args.data[0] : nullptr;
-            const auto* path = argument ? argument->as<AstExprConstantString>() : nullptr;
-            if (argument && !path && !argument->is<AstExprError>())
+            const auto* value = staticExpression(argument);
+            const auto* path = value ? value->as<AstExprConstantString>() : nullptr;
+            if (value && !path && !value->is<AstExprError>())
                 return true; // actual non-string constructor overload
             Json literal = nullptr;
             bool invalidUtf8 = false;
@@ -166,13 +182,13 @@ inline Json capture(const SourceModule& source, const Module& module)
             }
             std::string kind = loader->kind;
             if (loader->soundMode && call->args.size > 1)
-                if (const auto* mode = call->args.data[1]->as<AstExprConstantString>())
+                if (const auto* mode = staticExpression(call->args.data[1])->as<AstExprConstantString>())
                     if (std::string_view(mode->value.data, mode->value.size) == "stream")
                         kind = "music";
             if (facts.size() >= 131072)
                 throw std::runtime_error("Asset loader fact limit exceeded");
             facts.push_back({{"kind", kind}, {"literal", std::move(literal)},
-                {"span", span(argument ? argument->location : call->argLocation)},
+                {"span", span(path ? path->location : argument ? argument->location : call->argLocation)},
                 {"callSpan", span(call->location)}, {"invalidUtf8", invalidUtf8}});
             return true;
         }

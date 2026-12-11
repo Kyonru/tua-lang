@@ -22,6 +22,8 @@ pub(super) struct ShaderState {
     observed_revision: u64,
     diagnostics: BTreeMap<String, Vec<Value>>,
     last_note: Option<String>,
+    #[cfg(feature = "luau-migration-spike")]
+    native_cancel: Option<tua_core::analysis::luau_spike::LuauCancellation>,
 }
 
 struct Job {
@@ -30,6 +32,12 @@ struct Job {
     overlays: BTreeMap<PathBuf, String>,
     #[cfg(feature = "luau-migration-spike")]
     adopted: Option<super::analysis::AdoptedShaderBatch>,
+    #[cfg(feature = "luau-migration-spike")]
+    adopted_pending: Option<(
+        super::analysis::AnalysisHost,
+        super::configuration::WorkspaceSettings,
+        tua_core::analysis::luau_spike::LuauCancellation,
+    )>,
     error: Option<String>,
 }
 
@@ -42,6 +50,8 @@ pub(super) struct ShaderResult {
 pub(super) struct ShaderWorker {
     sender: Option<SyncSender<Job>>,
     cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(feature = "luau-migration-spike")]
+    native_cancel: std::sync::Mutex<Option<tua_core::analysis::luau_spike::LuauCancellation>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -58,9 +68,22 @@ impl ShaderWorker {
             let mut previous_validator = String::new();
             let mut previous_outcomes = Vec::new();
             while let Ok(job) = receiver.recv() {
+                #[cfg(feature = "luau-migration-spike")]
+                let mut adopted = job.adopted;
                 let result = (|| {
                     if let Some(error) = &job.error {
                         return Err(error.clone());
+                    }
+                    #[cfg(feature = "luau-migration-spike")]
+                    if let Some((host, settings, cancellation)) = &job.adopted_pending {
+                        host.qualify_idle_shader_assets(cancellation)?;
+                        if cancellation.is_cancelled() {
+                            return Err("shader asset qualification cancelled".to_owned());
+                        }
+                        adopted = Some(host.adopted_shader_batch(settings)?.ok_or_else(|| {
+                            "Current shader loader facts are unavailable after qualification"
+                                .to_owned()
+                        })?);
                     }
                     #[allow(unused_mut)]
                     let mut requests = match &job.legacy {
@@ -68,7 +91,7 @@ impl ShaderWorker {
                         None => Vec::new(),
                     };
                     #[cfg(feature = "luau-migration-spike")]
-                    if let Some(adopted) = &job.adopted {
+                    if let Some(adopted) = &adopted {
                         requests.extend(adopted.requests.iter().cloned());
                     }
                     tua_core::shader_validation::check_request_limits(&requests)?;
@@ -100,8 +123,7 @@ impl ShaderWorker {
                     let mut diagnostics = BTreeMap::<String, Vec<Value>>::new();
                     for diagnostic in validation_diagnostics(&requests, &outcomes) {
                         #[cfg(feature = "luau-migration-spike")]
-                        if let Some(adopted) = job
-                            .adopted
+                        if let Some(adopted) = adopted
                             .as_ref()
                             .filter(|batch| batch.owns(&diagnostic.file))
                         {
@@ -153,6 +175,8 @@ impl ShaderWorker {
         Self {
             sender: Some(sender),
             cancelled,
+            #[cfg(feature = "luau-migration-spike")]
+            native_cancel: std::sync::Mutex::new(None),
             thread: Some(thread),
         }
     }
@@ -173,15 +197,27 @@ impl ShaderWorker {
         #[cfg(not(feature = "luau-migration-spike"))]
         let error = None;
         #[cfg(feature = "luau-migration-spike")]
+        let mut adopted_pending = None;
+        #[cfg(feature = "luau-migration-spike")]
+        let mut native_cancel = None;
+        #[cfg(feature = "luau-migration-spike")]
         let adopted = if server.analysis.has_luau_projects() {
             match server.analysis.adopted_shader_batch(&server.settings) {
                 Ok(Some(batch)) => Some(batch),
                 Ok(None) => {
-                    // The queued diagnostic has not yet published the
-                    // current revision's checked facts. Keep an idle gate,
-                    // never run or publish an older shader model.
-                    server.shaders.due = Some(now + DEBOUNCE);
-                    return;
+                    // Disconnected loader candidates may never be visited by
+                    // an open document diagnostic. Qualify only their dirty
+                    // closure on the idle worker using the SAME retained
+                    // native session, not a second project type engine.
+                    match tua_core::analysis::luau_spike::LuauCancellation::new() {
+                        Ok(token) => {
+                            native_cancel = Some(token.clone());
+                            adopted_pending =
+                                Some((server.analysis.clone(), server.settings.clone(), token));
+                        }
+                        Err(error_value) => error = Some(error_value.to_string()),
+                    }
+                    None
                 }
                 Err(note) => {
                     error = Some(note);
@@ -219,6 +255,8 @@ impl ShaderWorker {
             overlays,
             #[cfg(feature = "luau-migration-spike")]
             adopted,
+            #[cfg(feature = "luau-migration-spike")]
+            adopted_pending,
             error,
         };
         if self
@@ -228,6 +266,13 @@ impl ShaderWorker {
         {
             server.shaders.busy = true;
             server.shaders.due = None;
+            #[cfg(feature = "luau-migration-spike")]
+            {
+                if let Ok(mut active) = self.native_cancel.lock() {
+                    *active = native_cancel.clone();
+                }
+                server.shaders.native_cancel = native_cancel;
+            }
         }
     }
 }
@@ -244,6 +289,10 @@ impl LspServer {
 
     pub(super) fn queue_shaders(&mut self) {
         if self.shaders.enabled {
+            #[cfg(feature = "luau-migration-spike")]
+            if let Some(cancel) = self.shaders.native_cancel.take() {
+                cancel.cancel();
+            }
             self.shaders.generation = self.shaders.generation.wrapping_add(1);
             self.shaders.due = Some(Instant::now() + DEBOUNCE);
             self.shaders.observed_revision = self.analysis.revision();
@@ -271,6 +320,10 @@ impl LspServer {
 
     pub(super) fn finish_shaders(&mut self, result: ShaderResult) -> Vec<Value> {
         self.shaders.busy = false;
+        #[cfg(feature = "luau-migration-spike")]
+        {
+            self.shaders.native_cancel = None;
+        }
         if result.generation != self.shaders.generation {
             return Vec::new();
         }
@@ -335,6 +388,12 @@ impl Drop for ShaderWorker {
     fn drop(&mut self) {
         self.cancelled
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(feature = "luau-migration-spike")]
+        if let Ok(mut active) = self.native_cancel.lock() {
+            if let Some(cancel) = active.take() {
+                cancel.cancel();
+            }
+        }
         self.sender.take();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();

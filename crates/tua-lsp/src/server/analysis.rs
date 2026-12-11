@@ -624,6 +624,20 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_sprite_inspections(
+        &self,
+        analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
+        position: Option<SourcePosition>,
+    ) -> Vec<tua_core::InspectorItem> {
+        self.luau_workspace_for_path(&analysis.analysis.entry)
+            .map(|workspace| {
+                self.core
+                    .adopted_sprite_inspections(analysis, workspace, position)
+            })
+            .unwrap_or_default()
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_asset_hover(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
@@ -739,7 +753,8 @@ impl AnalysisHost {
         )?;
         // A diagnostic/query already ran the one retained Frontend. The
         // native boundary supplies all clean actually checked loader facts;
-        // the idle shader compiler must not run another Lua analysis.
+        // idle asset qualification visits only dirty disconnected candidates
+        // in this same retained session when current coverage is incomplete.
         let revision = result.analysis.revision();
         let checked = result.analysis.status == tua_core::analysis::luau_spike::LuauStatus::Checked;
         let mut snapshots = self
@@ -751,7 +766,12 @@ impl AnalysisHost {
             .get(&root)
             .is_none_or(|previous| previous.revision <= revision)
         {
-            if queries.is_empty() {
+            if queries.is_empty()
+                || queries.iter().any(|query| {
+                    query.operation
+                        == Some(tua_core::analysis::luau_spike::LuauEditorOperation::AssetProject)
+                })
+            {
                 let mut loaders = if checked {
                     result.analysis.shader_project_loaders.clone()
                 } else {
@@ -764,7 +784,7 @@ impl AnalysisHost {
                     root,
                     LuauShaderSnapshot {
                         revision,
-                        complete: true,
+                        complete: checked && result.analysis.asset_project_complete,
                         catalog: Arc::clone(&result.shader_catalog),
                         loaders,
                     },
@@ -794,6 +814,123 @@ impl AnalysisHost {
             }
         }
         Ok(result)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn qualify_asset_workspace(
+        &self,
+        inputs: &LuauEditorInputs,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<
+        Option<tua_core::analysis::luau_project::LuauProjectAnalysis>,
+        tua_core::analysis::luau_spike::LuauError,
+    > {
+        use tua_core::analysis::luau_spike::LuauError;
+        if let Some(error) = inputs.diagnostics.first() {
+            return Err(LuauError::InvalidInput(error.message.clone()));
+        }
+        let definitions = inputs
+            .definitions
+            .as_ref()
+            .map_err(|error| LuauError::InvalidInput(error.clone()))?;
+        let effective = inputs
+            .effective
+            .as_ref()
+            .map_err(|error| LuauError::InvalidInput(error.clone()))?;
+        let result = self.core.luau_asset_project_analysis(
+            &inputs.workspace,
+            definitions,
+            effective,
+            Some(cancellation),
+        )?;
+        if let Some(analysis) = &result {
+            let revision = analysis.analysis.revision();
+            let mut snapshots = self.luau_shader_snapshots.lock().map_err(|_| {
+                LuauError::Transport("shader validation snapshot lock poisoned".into())
+            })?;
+            let root = inputs.workspace.root().to_path_buf();
+            if snapshots
+                .get(&root)
+                .is_none_or(|previous| previous.revision <= revision)
+            {
+                snapshots.insert(
+                    root,
+                    LuauShaderSnapshot {
+                        revision,
+                        complete: analysis.analysis.asset_project_complete,
+                        catalog: Arc::clone(&analysis.shader_catalog),
+                        loaders: analysis.analysis.shader_project_loaders.clone(),
+                    },
+                );
+            }
+        }
+        Ok(result)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn qualify_idle_shader_assets(
+        &self,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<(), String> {
+        for inputs in self.luau_inputs.values() {
+            if inputs.workspace.config().shaders.validate
+                == tua_core::config::ShaderValidationMode::Off
+                || !inputs.diagnostics.is_empty()
+                || inputs.definitions.is_err()
+                || inputs.effective.is_err()
+            {
+                continue;
+            }
+            let current = self
+                .luau_shader_snapshots
+                .lock()
+                .map_err(|_| "shader validation snapshot lock poisoned")?
+                .get(inputs.workspace.root())
+                .is_some_and(|snapshot| snapshot.revision == self.revision() && snapshot.complete);
+            if !current {
+                self.qualify_asset_workspace(inputs, cancellation)
+                    .map_err(|error| error.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_asset_inventory(
+        &self,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<(tua_core::AssetInventory, bool), tua_core::analysis::luau_spike::LuauError> {
+        let mut result = tua_core::AssetInventory::default();
+        let mut complete = true;
+        for inputs in self.luau_inputs.values() {
+            let analysis = self.qualify_asset_workspace(inputs, cancellation)?;
+            let covered = analysis.as_ref().map_or_else(
+                || self.core.adopted_empty_asset_coverage(&inputs.workspace),
+                |analysis| analysis.analysis.asset_project_coverage_complete,
+            );
+            complete &= covered;
+            let mut inventory =
+                self.core
+                    .adopted_asset_inventory(analysis.as_ref(), &inputs.workspace, covered);
+            let owns = |path: &Path| {
+                self.luau_workspace_for_path(path)
+                    .is_some_and(|owner| owner.root() == inputs.workspace.root())
+            };
+            inventory.assets.retain(|asset| owns(&asset.path));
+            inventory
+                .diagnostics
+                .retain(|diagnostic| owns(&diagnostic.file));
+            result.assets.append(&mut inventory.assets);
+            result.diagnostics.append(&mut inventory.diagnostics);
+        }
+        result.assets.sort_by(|a, b| {
+            a.category
+                .cmp(&b.category)
+                .then_with(|| a.relative_path.cmp(&b.relative_path))
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        result.assets.dedup_by(|a, b| a.path == b.path);
+        Ok((result, complete))
     }
 
     #[cfg(feature = "luau-migration-spike")]

@@ -448,7 +448,11 @@ struct ConfigCheck
             context.typechecker->testIsSubtype(value, expected, location);
             return;
         }
-        auto sourceTable = tableExpr(source);
+        // Sprite's source ownership proof also permits nested single-use
+        // configuration maps. Their actual literal leaves must keep
+        // singleton context after ordinary local table inference widens
+        // strings. Audio's existing checking path is unchanged.
+        auto sourceTable = strictFields ? ownedLiteral(source, module.root) : tableExpr(source);
         for (const auto& [name, property] : target->props)
             if (property.readTy && !record->props.count(name) && !isOptional(*property.readTy))
                 report(domain + " configuration needs field '" + name + "'", location);

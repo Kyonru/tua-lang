@@ -376,6 +376,13 @@ pub(super) fn lsp_asset_inventory_from_core(
     inventory: AssetInventory,
     snapshot: &AnalysisSnapshot,
 ) -> Value {
+    lsp_asset_inventory_from_sources(inventory, |path| snapshot.source(path))
+}
+
+pub(super) fn lsp_asset_inventory_from_sources<'a>(
+    inventory: AssetInventory,
+    source: impl Fn(&std::path::Path) -> Option<&'a str>,
+) -> Value {
     json!({
         "assets": inventory.assets.into_iter().map(|asset| {
             json!({
@@ -392,7 +399,7 @@ pub(super) fn lsp_asset_inventory_from_core(
                 "references": asset.references.into_iter().map(|reference| {
                     json!({
                         "uri": uri_from_path(&reference.path),
-                        "range": lsp_range_for_source(snapshot.source(&reference.path).unwrap_or(""), reference.span),
+                        "range": lsp_range_for_source(source(&reference.path).unwrap_or(""), reference.span),
                         "loaderKind": reference.loader_kind.name()
                     })
                 }).collect::<Vec<_>>()
@@ -400,7 +407,7 @@ pub(super) fn lsp_asset_inventory_from_core(
         }).collect::<Vec<_>>(),
         "diagnostics": inventory.diagnostics.into_iter().map(|diagnostic| {
             let uri = uri_from_path(&diagnostic.file);
-            let source = snapshot.source(&diagnostic.file).unwrap_or("");
+            let source = source(&diagnostic.file).unwrap_or("");
 
             json!({
                 "uri": uri,

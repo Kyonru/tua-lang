@@ -10,7 +10,9 @@ use serde_json::{json, Value};
 use tua_core::analysis::luau_definitions::{generate_project_definitions, project_luau_settings};
 use tua_core::analysis::luau_project::LuauProjectAnalysis;
 use tua_core::analysis::luau_project_config::{effective_luau_config, EffectiveLuauConfig};
-use tua_core::analysis::luau_spike::{LuauBytePosition, LuauQuery, LuauSettings, LuauStatus};
+use tua_core::analysis::luau_spike::{
+    LuauBytePosition, LuauEditorOperation, LuauQuery, LuauQueryDetails, LuauSettings, LuauStatus,
+};
 use tua_core::{
     path_security::reject_symlink_path, AnalysisHost, AnalysisSourceKind, Diagnostic,
     DiagnosticCode, ParsedLanguage, ProjectSourceKind, ProjectWorkspace, SourcePosition,
@@ -242,28 +244,27 @@ impl AdoptedInputs {
         workspace: &ProjectWorkspace,
         host: &AnalysisHost,
     ) -> Result<Value, ApiError> {
-        let mut latest = None;
-        let mut complete = true;
-        // This is an explicit project inventory request, not an edit or
-        // cursor query. The same retained frontend checks only dirty or
-        // previously unseen admitted entries.
-        for path in host.file_paths() {
-            let role = workspace.source_classification(&path);
-            if role == ProjectSourceKind::Lua {
-                // LuaCATS interface bodies erase authored dynamic Lua.
-                // Do not make an unused assertion about those references.
-                complete = false;
-            }
-            if !role.is_typed() {
-                continue;
-            }
-            let analysis = self.analyze(host, workspace, &path, &[], false)?;
-            if analysis.analysis.status == LuauStatus::Checked {
-                latest = Some(analysis);
-            } else {
-                complete = false;
-            }
+        if let Some(diagnostic) = self.diagnostics.first() {
+            return Err(ApiError::invalid_params(format!(
+                "Luau workspace configuration is invalid: {}",
+                diagnostic.message
+            )));
         }
+        let definitions = self
+            .definitions
+            .as_ref()
+            .map_err(|message| ApiError::internal(message.clone()))?;
+        let config = self
+            .effective
+            .as_ref()
+            .ok_or_else(|| ApiError::internal("missing captured Luau configuration"))?;
+        let latest = host
+            .luau_asset_project_analysis(workspace, definitions, config, None)
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+        let complete = latest.as_ref().map_or_else(
+            || host.adopted_empty_asset_coverage(workspace),
+            |analysis| analysis.analysis.asset_project_coverage_complete,
+        );
         let inventory = host.adopted_asset_inventory(latest.as_ref(), workspace, complete);
         let assets = inventory.assets.into_iter().map(|asset| json!({
             "path": display_path(&asset.path), "relativePath": asset.relative_path,
@@ -309,7 +310,10 @@ impl AdoptedInputs {
             &[LuauQuery {
                 id: "api".into(),
                 position,
-                operation: None,
+                // A hover already owns the actual retained checker query.
+                // Request its exact navigation facts in the same batch,
+                // including trusted domain literal identities.
+                operation: (!complete).then_some(LuauEditorOperation::Definition),
                 options: None,
                 complete,
             }],
@@ -515,11 +519,27 @@ impl AdoptedInputs {
                     .to_source_span(source)
                     .map(|span| json!({"type":binding.ty,"range":span_json(span)}))
             });
+            let definitions = match query.details.as_ref() {
+                Some(LuauQueryDetails::Definition { locations, .. }) => locations
+                    .iter()
+                    // The local read-only API never exposes source targets
+                    // outside its selected workspace, including configured
+                    // external type-library files.
+                    .filter(|location| location.module.starts_with(workspace.root()))
+                    .filter_map(|location| {
+                        let target = host.source_text(&location.module)?;
+                        let span = location.span.to_source_span(target)?;
+                        Some(json!({"path":display_path(&location.module),"range":span_json(span)}))
+                    })
+                    .collect::<Vec<_>>(),
+                _ => Vec::new(),
+            };
             Ok(json!({
                 "analysisRevision": analysis.analysis.revision(),
                 "path": display_path(path),
                 "type": query.ty,
-                "binding": binding
+                "binding": binding,
+                "definitions": definitions
             }))
         }
     }

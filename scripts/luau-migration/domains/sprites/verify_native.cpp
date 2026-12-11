@@ -1,4 +1,4 @@
-#include "../../analyzer/sprite_magic.hpp"
+#include "../../analyzer/sprite_preview.hpp"
 #include "../../analyzer/love_magic.hpp"
 #include <Luau/AstQuery.h>
 #include <Luau/Parser.h>
@@ -106,7 +106,7 @@ struct Engine
         resolver.edges = std::move(next.edges);
         for (const auto& name : changed)
             frontend.markDirty(name);
-        Json result{{"diagnostics", Json::array()}, {"queries", Json::array()}, {"checked", Json::array()}, {"facts", Json::object()}, {"nameUses", Json::object()}};
+        Json result{{"diagnostics", Json::array()}, {"queries", Json::array()}, {"checked", Json::array()}, {"facts", Json::object()}, {"nameUses", Json::object()}, {"previews", Json::object()}, {"images", Json::object()}};
         FrontendOptions options;
         options.retainFullTypeGraphs = true;
         options.customModuleCheck = [&](const SourceModule& source, const Module& module) {
@@ -123,6 +123,8 @@ struct Engine
                 const auto source = frontend.getSourceModule(name);
                 result["facts"][name] = tua_sprite::constructionFacts(*source, *module);
                 result["nameUses"][name] = tua_sprite::nameUses(*source, *module);
+                result["previews"][name] = tua_sprite::previewFacts(*source, *module);
+                result["images"][name] = tua_sprite::imageLoaders(result["previews"][name]);
             }
         const auto module = frontend.moduleResolver.getModule(entry);
         const auto source = frontend.getSourceModule(entry);

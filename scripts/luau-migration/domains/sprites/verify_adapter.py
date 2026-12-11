@@ -51,6 +51,9 @@ def main() -> None:
         assert fact["qualified"] and fact["parenthesized"]
         assert [key["name"] for key in fact["animationKeys"]] == ["zeta", "alpha"]
         assert [span_text(MAIN, key["span"]) for key in fact["animationKeys"]] == ["zeta", "alpha"]
+        preview, = cold["spritePreviews"]
+        assert preview["name"] == "sheet" and not preview["truncated"]
+        assert any(loader["literal"] == "assets/player.png" for loader in cold["assetLoaders"])
 
         warm = delta(1, 1)
         warm.update({"entry": "main.luau", "queries": [], "allowIncomplete": True})
@@ -71,6 +74,9 @@ def main() -> None:
         ]
         queries[-2]["operation"] = "definition"
         queries[-1]["operation"] = "signature"
+        literal = query(MAIN, 'hat:play("blink")', "literal-origin", len('hat:play("b'))
+        literal["operation"] = "definition"
+        queries.append(literal)
         warm["queries"] = queries
         editor = saved("editor", session(warm))
         assert not editor["metrics"]["checkedModules"], editor
@@ -88,6 +94,8 @@ def main() -> None:
         assert definition["module"] == "hat.luau" and span_text(DEP, definition["span"]) == "blink"
         signature, = actual["signature"]["details"]["signatures"]
         assert "SpriteSheetConfig" in signature["label"], signature
+        definition, = actual["literal-origin"]["details"]["locations"]
+        assert definition["module"] == "hat.luau" and span_text(DEP, definition["span"]) == "blink"
 
         overlay = delta(2, 1)
         overlay.update({

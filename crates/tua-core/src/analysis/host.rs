@@ -916,6 +916,7 @@ impl AnalysisHost {
         }
         let mut diagnostics = analysis.diagnostics(&snapshot, workspace.config_path());
         diagnostics.extend(self.adopted_asset_diagnostics(analysis, workspace));
+        diagnostics.extend(self.adopted_sprite_diagnostics(analysis, workspace));
         if let Some(source) = snapshot.source(&analysis.analysis.entry) {
             diagnostics.extend(analysis.shader_catalog.loader_diagnostics(
                 self.asset_index.as_ref(),

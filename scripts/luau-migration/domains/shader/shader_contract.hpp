@@ -5,6 +5,7 @@
 #include <Luau/Frontend.h>
 #include "../../analyzer/ecs_magic.hpp"
 #include "../../analyzer/love_magic.hpp"
+#include "../../analyzer/asset_magic.hpp"
 #include "../projection.hpp"
 #include <cmath>
 #include <tuple>
@@ -343,7 +344,7 @@ struct Constructor final : tua_ecs_spike::NewSolverMagic, LoaderMarker
         AssetIds ids;
         for (size_t i = 0; i < context.callSite->args.size; ++i)
         {
-            const auto* argument = context.callSite->args.data[i];
+            const auto* argument = tua_assets::staticExpression(context.callSite->args.data[i]);
             // Stock LOVE 11.5 accepts an explicit nil second argument as
             // the omitted stage. Keep the exact first-stage asset identity.
             if (i == 1 && maxArguments == 2 && argument->is<AstExprConstantNil>())
@@ -378,7 +379,7 @@ struct ScannerLoad final : tua_ecs_spike::NewSolverMagic, LoaderMarker
     {
         if (!context.callSite->self || context.callSite->args.size != 2)
             return false;
-        auto literal = context.callSite->args.data[1]->as<AstExprConstantString>();
+        auto literal = tua_assets::staticExpression(context.callSite->args.data[1])->as<AstExprConstantString>();
         if (!literal)
             return false;
         const auto& module = context.solver->module->name;
@@ -775,9 +776,7 @@ struct UniformReference
 
 inline const AstExpr* ungroup(const AstExpr* expression)
 {
-    while (auto group = expression->as<AstExprGroup>())
-        expression = group->expr;
-    return expression;
+    return tua_assets::staticExpression(expression);
 }
 
 inline bool resolvedFunction(const Module& module, const AstExprCall& call, TypeId expected)
@@ -817,7 +816,7 @@ inline std::optional<UniformReference> reference(const Module& module, const Ast
     if (auto call = expression->as<AstExprCall>(); call && call->args.size == 2 &&
         resolvedFunction(module, *call, state.stringFormat))
     {
-        auto format = tua_ecs_spike::literal(call->args.data[0]);
+        auto format = tua_ecs_spike::literal(ungroup(call->args.data[0]));
         if (!format)
             return std::nullopt;
         auto at = format->find('%');
@@ -939,7 +938,7 @@ inline CheckedFacts checkModule(ShaderContracts& state, const SourceModule& sour
             const Asset* only = nullptr;
             for (size_t i = marker.firstPath(); i < call.args.size; ++i)
             {
-                const auto* literal = call.args.data[i]->as<AstExprConstantString>();
+                const auto* literal = tua_assets::staticExpression(call.args.data[i])->as<AstExprConstantString>();
                 if (!literal)
                     continue;
                 std::string value(literal->value.data, literal->value.size);
@@ -967,7 +966,7 @@ inline CheckedFacts checkModule(ShaderContracts& state, const SourceModule& sour
             facts.loaders.push_back({{"assets", ids}, {"span", span(call.location)}, {"literals", std::move(literals)},
                 {"helper", marker.helper()}, {"scanner", marker.scanner()}});
             const bool oneStage = call.args.size == marker.firstPath() + 1 ||
-                (!marker.scanner() && !marker.helper() && call.args.size == 2 && call.args.data[1]->is<AstExprConstantNil>());
+                (!marker.scanner() && !marker.helper() && call.args.size == 2 && tua_assets::staticExpression(call.args.data[1])->is<AstExprConstantNil>());
             if (ids.size() == 1 && oneStage && only && only->missingEntryPoint)
                 issue(call.args.data[marker.firstPath()]->location, "TL2017", "Shader source defines neither effect nor position");
         }
@@ -988,7 +987,7 @@ inline CheckedFacts checkModule(ShaderContracts& state, const SourceModule& sour
             if (!marker || !ids)
                 return true;
             state.used(module.name, *ids);
-            const Location location = call->args.size ? call->args.data[0]->location : call->argLocation;
+            const Location location = call->args.size ? tua_assets::staticExpression(call->args.data[0])->location : call->argLocation;
             auto uniformRef = call->args.size ? reference(module, call->args.data[0], state) : std::nullopt;
             if (uniformRef)
             {

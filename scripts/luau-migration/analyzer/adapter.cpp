@@ -30,7 +30,9 @@
 #include "input_magic.hpp"
 #include "audio_magic.hpp"
 #include "sprite_magic.hpp"
+#include "sprite_editor.hpp"
 #include "asset_magic.hpp"
+#include "asset_project.hpp"
 #include "editor_intelligence.hpp"
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
@@ -243,7 +245,7 @@ struct RequireScanner : AstVisitor
     {
         if (!typeExpressionDepth)
             for (auto arg : node->args)
-                if (auto literal = arg->as<AstExprConstantString>(); literal && literal->quoteStyle == AstExprConstantString::QuoteStyle::QuotedRaw)
+                if (auto literal = tua_assets::staticExpression(arg)->as<AstExprConstantString>(); literal && literal->quoteStyle == AstExprConstantString::QuoteStyle::QuotedRaw)
                 {
                     std::string value(literal->value.data, literal->value.size);
                     // Non-UTF8 raw bytes are valid Lua data but cannot be GLSL
@@ -313,6 +315,7 @@ struct Preflight : AstVisitor
     Json& diagnostics;
     bool ecsRoot = false;
     bool signalsRoot = false;
+    bool assetRoot = false;
     const Json& environment;
     // Bounded, source-only provenance for stock library objects. This
     // tracks only identities relevant to target legality, never ordinary
@@ -367,6 +370,7 @@ struct Preflight : AstVisitor
         // A local replacement of these globals cannot introduce a domain.
         ecsRoot |= name == "ECS";
         signalsRoot |= name == "signal";
+        assetRoot |= tua_assets::potentialAssetRoot(name);
         if (environment.is_null() ? (name == "buffer" || name == "vector" || name == "bit32" || name == "typeof")
             : unavailable.count(std::string(name)) != 0)
             diagnostics.push_back(diagnostic(module, "target", node->location, "Unavailable runtime global: " + std::string(name)));
@@ -624,6 +628,7 @@ struct ValidatedSource
     std::string text;
     bool ecsRoot = false;
     bool signalsRoot = false;
+    bool assetRoot = false;
     Json syntaxDiagnostics = Json::array();
     Json loveConfigEdits = Json::array();
     Json inlineIgnoreComments = Json::array();
@@ -646,7 +651,7 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     const size_t before = diagnostics.size();
     Preflight visitor(module, diagnostics, environment);
     result.root->visit(&visitor);
-    ValidatedSource validated{source, visitor.ecsRoot, visitor.signalsRoot};
+    ValidatedSource validated{source, visitor.ecsRoot, visitor.signalsRoot, visitor.assetRoot};
     validated.globalWrites = std::move(visitor.globalWrites);
     // Use only the pinned lexer's real comment ranges, not a scan that
     // mistakes strings, interpolation or multiline comments for directives.
@@ -990,7 +995,12 @@ struct Session
     tua_shader::ShaderContracts shaderContracts;
     tua_i18n::Catalog i18nCatalog;
     std::map<std::string, Json> assetLoaders;
+    std::optional<uint64_t> assetProjectRevision;
+    tua_assets::AssetRoots assetProjectModules;
+    bool assetSourceCoverageComplete = true;
     std::map<std::string, Json> spriteConstructions;
+    std::map<std::string, Json> spritePreviews;
+    std::map<std::string, Json> spriteNameUses;
     tua_audio::GraphIndex audioGraph;
     tua_domain_spike::SignalContracts signalContracts;
     tua_domain_spike::SignalEditor signalEditor;
@@ -1002,7 +1012,12 @@ struct Session
         shaderContracts.reset();
         i18nCatalog.reset();
         assetLoaders.clear();
+        assetProjectRevision.reset();
+        assetProjectModules.clear();
+        assetSourceCoverageComplete = true;
         spriteConstructions.clear();
+        spritePreviews.clear();
+        spriteNameUses.clear();
         audioGraph.reset();
         frontend.reset();
     }
@@ -1623,16 +1638,37 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 it = session.assetLoaders.erase(it);
             else
                 ++it;
+    const bool assetProjectRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
+        [](const Json& query) { return query.value("operation", std::string{}) == "asset-project"; });
+    if (production && (nativeLove || assetProjectRequested) && session.assetProjectRevision != revision)
+    {
+        tua_assets::AssetRoots roots;
+        session.assetSourceCoverageComplete = true;
+        for (const auto& [name, _] : session.resolver.sources)
+        {
+            const auto found = session.validated.find("authored:" + name);
+            if (found == session.validated.end())
+                continue; // analysis-only projected helper
+            const auto role = roles.value(name, std::string("authored"));
+            if ((role != "authored" && role != "host-interface") || (role == "authored" && !found->second.syntaxDiagnostics.empty()))
+                session.assetSourceCoverageComplete = false;
+            if (nativeLove && found->second.assetRoot)
+                roots.insert(name);
+        }
+        session.assetProjectModules = tua_assets::assetCandidateClosure(roots, authoredEdges, roles);
+        session.assetProjectRevision = revision;
+    }
     const auto audioConstructor = nativeGame ? tua_ecs_spike::lookupHostBinding(frontend.globals, "audioSystem") : std::nullopt;
     const bool audioGraphAvailable = production && audioConstructor && tua_audio::constructorHook(*audioConstructor);
     const auto spriteConstructor = nativeGame ? tua_ecs_spike::lookupHostBinding(frontend.globals, "spriteSheet") : std::nullopt;
     const bool spriteAvailable = production && spriteConstructor && tua_sprite::constructorHook(*spriteConstructor);
     if (spriteAvailable)
-        for (auto it = session.spriteConstructions.begin(); it != session.spriteConstructions.end();)
-            if (!session.resolver.sources.count(it->first))
-                it = session.spriteConstructions.erase(it);
-            else
-                ++it;
+        for (auto* cache : {&session.spriteConstructions, &session.spritePreviews, &session.spriteNameUses})
+            for (auto it = cache->begin(); it != cache->end();)
+                if (!session.resolver.sources.count(it->first))
+                    it = cache->erase(it);
+                else
+                    ++it;
     if (audioGraphAvailable)
         session.audioGraph.synchronize(session.resolver.sources, roles, changed, session.projection);
     options.customModuleCheck = [&](const SourceModule& source, const Module& module) {
@@ -1646,7 +1682,15 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         if (nativeLove && production && !cancellation->requested())
             session.assetLoaders[source.name] = tua_assets::capture(source, module);
         if (spriteAvailable && !cancellation->requested())
+        {
             session.spriteConstructions[source.name] = tua_sprite::constructionFacts(source, module);
+            auto previews = tua_sprite::previewFacts(source, module);
+            if (nativeLove && production)
+                for (auto& loader : tua_sprite::imageLoaders(previews))
+                    session.assetLoaders[source.name].push_back(std::move(loader));
+            session.spritePreviews[source.name] = std::move(previews);
+            session.spriteNameUses[source.name] = tua_sprite::nameUses(source, module);
+        }
         if (mode == "signals-index" && production && !cancellation->requested())
             session.signalEditor.capture(session.signalIndex, session.projection, source, module, frontend.builtinTypes,
                 [&](TypeId type, const std::string& method) { return session.signalContracts.editorMethod(type, method); });
@@ -1775,6 +1819,17 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         [](const Json& query) { return query.value("operation", std::string{}) == "i18n-uses"; });
     if (i18nUsesRequested && nativeI18n)
         referenceTargets.insert(session.i18nCatalog.targets.begin(), session.i18nCatalog.targets.end());
+    if (assetProjectRequested)
+    {
+        size_t remaining = tua_assets::kAssetProjectCheckChunk;
+        metrics["assetProjectModules"] = session.assetProjectModules;
+        for (const auto& module : session.assetProjectModules)
+            if (remaining && frontend.isDirty(module))
+            {
+                referenceTargets.insert(module);
+                --remaining;
+            }
+    }
     if (!referenceTargets.empty())
     {
         referenceTargets.insert(entry);
@@ -1971,10 +2026,10 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             diagnostics.push_back(item);
         response["shaderSends"] = session.shaderContracts.sends(entry);
         response["shaderLoaders"] = session.shaderContracts.loaders(entry);
-        if (production && request.at("queries").empty())
+        if (production && (request.at("queries").empty() || assetProjectRequested))
         {
             // Only retained, clean authored modules have current checked
-            // loader facts. This query never checks another module.
+            // loader facts. Explicit asset project work is bounded above.
             auto projectLoaders = Json::object();
             for (const auto& [name, facts] : session.shaderContracts.retained)
                 if (roles.value(name, "authored") == "authored" && !frontend.isDirty(name)
@@ -1989,7 +2044,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     {
         auto facts = session.assetLoaders.find(entry);
         response["assetLoaders"] = facts == session.assetLoaders.end() ? Json::array() : facts->second;
-        if (request.at("queries").empty())
+        if (request.at("queries").empty() || assetProjectRequested)
         {
             auto projectLoaders = Json::object();
             for (const auto& [name, loaders] : session.assetLoaders)
@@ -1997,6 +2052,15 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                     projectLoaders[name] = loaders;
             response["assetProjectLoaders"] = std::move(projectLoaders);
         }
+    }
+    if (production && (assetProjectRequested || (nativeLove && request.at("queries").empty())))
+    {
+        const size_t pending = std::count_if(session.assetProjectModules.begin(), session.assetProjectModules.end(),
+            [&](const auto& module) { return frontend.isDirty(module); });
+        response["assetProjectComplete"] = pending == 0;
+        response["assetProjectCoverageComplete"] = pending == 0 && session.assetSourceCoverageComplete;
+        if (assetProjectRequested)
+            metrics["assetProjectRemaining"] = pending;
     }
     if (audioGraphRequested)
     {
@@ -2028,6 +2092,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         const auto found = session.spriteConstructions.find(entry);
         response["spriteConstructions"] = found == session.spriteConstructions.end()
             ? Json::array() : found->second;
+        const auto previews = session.spritePreviews.find(entry);
+        response["spritePreviews"] = previews == session.spritePreviews.end() ? Json::array() : previews->second;
     }
     metrics["retainedModules"] = frontend.sourceModules.size();
 
@@ -2057,7 +2123,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     {
         Position position(query.at("line"), query.at("column"));
         Json result{{"id", query.at("id")}, {"type", nullptr}, {"binding", nullptr}, {"completions", Json::object()}};
-        const bool modelFacts = query.value("operation", "") == "model-facts";
+        const bool modelFacts = query.value("operation", "") == "model-facts" || query.value("operation", "") == "asset-project";
         // An explicit interface fact request has no authored cursor. It
         // must not return arbitrary generated LuaCATS body bindings.
         if (!modelFacts)
@@ -2141,6 +2207,13 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             else if (operation == "code-lenses")
                 result["details"] = tua_editor::codeLensDetails(frontend, *module, *source, entry,
                     projection, cancellation, request);
+            else if (operation == "definition" && spriteAvailable)
+            {
+                auto sprite = tua_sprite::definitionDetails(frontend, entry, position,
+                    session.spriteNameUses, session.spriteConstructions, projection, request);
+                result["details"] = sprite ? std::move(*sprite) : tua_editor::details(frontend, *module, *source, entry,
+                    position, operation, projection, cancellation, request);
+            }
             else if (operation == "signature" && mode == "signals-index")
             {
                 auto captured = tua_domain_spike::signal_editor::capturedSignature(session.signalContracts, session.signalIndex,
@@ -2152,6 +2225,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 result["details"] = {{"kind", "signal-graph"}};
             else if (operation == "audio-graph")
                 result["details"] = {{"kind", "audio-graph"}};
+            else if (operation == "asset-project")
+                result["details"] = {{"kind", "asset-project"}};
             else if (operation == "i18n-uses")
                 result["details"] = {{"kind", "i18n-uses"}};
             else if (operation == "type-imports")
@@ -2182,8 +2257,11 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         response.erase("shaderProjectLoaders");
         response.erase("assetLoaders");
         response.erase("assetProjectLoaders");
+        response.erase("assetProjectComplete");
+        response.erase("assetProjectCoverageComplete");
         response.erase("audioGraphs");
         response.erase("spriteConstructions");
+        response.erase("spritePreviews");
         response.erase("signalEvents");
         response.erase("signalSlots");
         return response;
@@ -2233,6 +2311,9 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                     for (auto& key : sprite.at(collection))
                         key["span"] = found->second.remap(key.at("span"));
             }
+    if (projection.applied && response.contains("spritePreviews"))
+        if (const auto found = projection.modules.find(entry); found != projection.modules.end())
+            tua_sprite::remapPreviews(response["spritePreviews"], found->second);
     tua_domain_spike::remapDomainProjection(response, projection);
     // Solver and final checker may independently report exactly the same
     // trusted hook failure. Keep one identical final source-owned record;

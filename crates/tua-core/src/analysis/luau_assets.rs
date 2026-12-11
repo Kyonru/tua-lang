@@ -8,7 +8,9 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use super::luau_project::LuauProjectAnalysis;
-use super::luau_spike::LuauSpan;
+use super::luau_spike::{AuthoredLines, LuauSpan};
+
+mod project;
 use super::AnalysisHost;
 use crate::asset::{self, AssetLoaderKind, AssetMetadata, AssetValidationStatus};
 use crate::completion::context::{completion_context, CompletionContext};
@@ -34,6 +36,26 @@ fn contains(span: SourceSpan, position: SourcePosition) -> bool {
     let end = (span.end.line, span.end.column);
     let position = (position.line, position.column);
     start <= position && position <= end
+}
+
+fn asset_literal_prefix(source: &str, span: LuauSpan, position: SourcePosition) -> Option<String> {
+    use super::luau_spike::LuauBytePosition;
+    let cursor = LuauBytePosition::from_source_position(source, position)?;
+    if cursor.0 != span.start.0 || cursor <= span.start || cursor >= span.end {
+        return None;
+    }
+    let line = source.split('\n').nth(cursor.0 as usize)?;
+    let prefix = line
+        .as_bytes()
+        .get(span.start.1 as usize..cursor.1 as usize)?;
+    let quote = *prefix.first()?;
+    if !matches!(quote, b'\'' | b'"') {
+        return None;
+    }
+    String::from_utf8(crate::ast_utils::decode_short_string_runtime_bytes(
+        &prefix[1..],
+    )?)
+    .ok()
 }
 
 fn diagnostic_for_metadata(path: &std::path::Path, metadata: &AssetMetadata) -> Option<Diagnostic> {
@@ -128,6 +150,18 @@ impl AnalysisHost {
             .analysis
             .asset_loaders
             .iter()
+            .filter(|loader| {
+                // The source-owned Sprite geometry model publishes the
+                // existing domain-specific missing/unsupported image codes.
+                // Asset navigation/inventory still uses the same loader.
+                !analysis.analysis.sprite_previews.iter().any(|preview| {
+                    preview
+                        .config
+                        .field("image")
+                        .is_some_and(|image| image.span == loader.span)
+                        && preview.call_span == loader.call_span
+                })
+            })
             .filter_map(|loader| {
                 if loader.invalid_utf8 {
                     let span = loader.span.to_source_span(source)?;
@@ -208,14 +242,6 @@ impl AnalysisHost {
         position: SourcePosition,
     ) -> Option<Vec<Completion>> {
         let source = self.adopted_asset_source(analysis)?;
-        let CompletionContext::StringArgument {
-            active_parameter: 0,
-            prefix,
-            ..
-        } = completion_context(source, position)?
-        else {
-            return None;
-        };
         let loader = analysis.analysis.asset_loaders.iter().find(|loader| {
             !loader.invalid_utf8
                 && loader
@@ -223,6 +249,18 @@ impl AnalysisHost {
                     .to_source_span(source)
                     .is_some_and(|span| contains(span, position))
         })?;
+        let prefix = match completion_context(source, position) {
+            Some(CompletionContext::StringArgument {
+                active_parameter: 0,
+                prefix,
+                ..
+            }) => prefix,
+            // A checked loader may own a nested Sprite image field or
+            // table-call sugar, not a positional call argument. Recover
+            // the prefix from the exact native literal span, never from a
+            // field spelling or an unrelated string.
+            _ => asset_literal_prefix(source, loader.span, position)?,
+        };
         let index = self.asset_index.as_ref()?;
         Some(
             index
@@ -262,55 +300,57 @@ impl AnalysisHost {
     /// rechecking clean modules or walking authored source with another parser.
     /// A caller must first qualify the project inventory of admitted modules;
     /// this method does not pretend unopened/unseen modules were checked.
-    fn adopted_asset_references(
+    fn adopted_asset_facts(
         &self,
         analysis: &LuauProjectAnalysis,
         workspace: &ProjectWorkspace,
-    ) -> BTreeMap<PathBuf, Vec<crate::AssetReference>> {
+    ) -> Vec<(PathBuf, AssetMetadata, PathBuf)> {
         if self.adopted_asset_source(analysis).is_none() {
-            return BTreeMap::new();
+            return Vec::new();
         }
-        let mut references = BTreeMap::<_, Vec<_>>::new();
         let Some(index) = &self.asset_index else {
-            return references;
+            return Vec::new();
         };
+        let roots = workspace.asset_roots();
+        let mut facts = Vec::new();
         for (module, loaders) in &analysis.analysis.asset_project_loaders {
             let Some(source) = self.source_text(module) else {
                 continue;
             };
+            let lines = AuthoredLines::new(source);
             for loader in loaders {
-                let Some(metadata) = self.adopted_asset_model(workspace, source, loader) else {
+                let (Some(literal), Some(span)) = (&loader.literal, lines.span(loader.span)) else {
                     continue;
                 };
-                let Some(path) = index.resolved_indexed_path(&metadata) else {
-                    continue;
-                };
-                references
-                    .entry(path)
-                    .or_default()
-                    .push(crate::AssetReference {
-                        path: module.clone(),
-                        span: metadata.span,
-                        loader_kind: metadata.kind,
-                    });
+                let metadata = asset::validate_asset_with_index(
+                    loader.kind,
+                    literal,
+                    span,
+                    &roots,
+                    Some(index),
+                );
+                if let Some(path) = index.resolved_indexed_path(&metadata) {
+                    facts.push((module.clone(), metadata, path));
+                }
             }
         }
-        // Shader loader facts carry the same actual checked module
-        // identity; inline-only ids are never filesystem references.
+        // Only actual file-backed shader identities authorize an asset
+        // reference; inline GLSL cannot be confused with a file path.
         for (module, loaders) in &analysis.analysis.shader_project_loaders {
             let Some(source) = self.source_text(module) else {
                 continue;
             };
+            let lines = AuthoredLines::new(source);
             for loader in loaders {
                 for literal in &loader.literals {
-                    let Some(span) = literal.span.to_source_span(source) else {
+                    let Some(span) = lines.span(literal.span) else {
                         continue;
                     };
                     let metadata = asset::validate_asset_with_index(
                         AssetLoaderKind::Shader,
                         &literal.literal,
                         span,
-                        &workspace.asset_roots(),
+                        &roots,
                         Some(index),
                     );
                     if let Some(path) = index.resolved_indexed_path(&metadata).filter(|path| {
@@ -319,17 +359,29 @@ impl AnalysisHost {
                             .iter()
                             .any(|id| std::path::Path::new(id) == path)
                     }) {
-                        references
-                            .entry(path)
-                            .or_default()
-                            .push(crate::AssetReference {
-                                path: module.clone(),
-                                span,
-                                loader_kind: AssetLoaderKind::Shader,
-                            });
+                        facts.push((module.clone(), metadata, path));
                     }
                 }
             }
+        }
+        facts
+    }
+
+    fn adopted_asset_references(
+        &self,
+        analysis: &LuauProjectAnalysis,
+        workspace: &ProjectWorkspace,
+    ) -> BTreeMap<PathBuf, Vec<crate::AssetReference>> {
+        let mut references = BTreeMap::<_, Vec<_>>::new();
+        for (module, metadata, asset) in self.adopted_asset_facts(analysis, workspace) {
+            references
+                .entry(asset)
+                .or_default()
+                .push(crate::AssetReference {
+                    path: module,
+                    span: metadata.span,
+                    loader_kind: metadata.kind,
+                });
         }
         references
     }

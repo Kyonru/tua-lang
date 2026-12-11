@@ -265,7 +265,11 @@ impl RequestScheduler {
                 .is_luau_path(&super::uri::path_from_uri(uri))
         }) || (matches!(
             method.as_str(),
-            "workspace/symbol" | "tua/signalGraph" | "tua/audioGraph" | "tua/localizationCatalog"
+            "workspace/symbol"
+                | "tua/signalGraph"
+                | "tua/audioGraph"
+                | "tua/assetInventory"
+                | "tua/localizationCatalog"
         ) && server.analysis.has_luau_projects());
         let speculative = !adopted
             && matches!(

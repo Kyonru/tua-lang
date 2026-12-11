@@ -134,6 +134,8 @@ mod luau_sources;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_spike;
 #[cfg(feature = "luau-migration-spike")]
+pub mod luau_sprite;
+#[cfg(feature = "luau-migration-spike")]
 pub mod luau_test_discovery;
 mod module_queries;
 mod navigation_queries;

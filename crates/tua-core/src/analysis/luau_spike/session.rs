@@ -531,6 +531,10 @@ pub struct LuauAnalysis {
     pub asset_loaders: Vec<super::super::luau_assets::LuauAssetLoaderFact>,
     pub asset_project_loaders:
         BTreeMap<PathBuf, Vec<super::super::luau_assets::LuauAssetLoaderFact>>,
+    /// All actual asset candidate modules are current in the retained checker.
+    pub asset_project_complete: bool,
+    /// Full static coverage additionally excludes incomplete/projected bodies.
+    pub asset_project_coverage_complete: bool,
     pub shader_sends: Vec<LuauShaderSendFact>,
     pub shader_loaders: Vec<LuauShaderLoaderFact>,
     /// Current facts of clean, retained authored modules on diagnostic
@@ -542,6 +546,8 @@ pub struct LuauAnalysis {
     pub i18n_uses: BTreeMap<PathBuf, Vec<super::super::luau_i18n::LuauI18nUse>>,
     /// Checked, source-ordered Sprite construction sites in this entry.
     pub sprite_constructions: Vec<LuauSpriteConstruction>,
+    /// Source-owned static geometry for the checked entry (diagnostic/preview requests).
+    pub sprite_previews: Vec<LuauSpritePreviewFact>,
     pub iterator_uses: Vec<LuauIteratorUse>,
     pub type_uses: Vec<LuauTypeUse>,
     pub import_bindings: Vec<LuauImportBinding>,
@@ -581,6 +587,10 @@ struct WireAnalysis {
     #[serde(default)]
     asset_project_loaders: BTreeMap<PathBuf, Vec<super::super::luau_assets::LuauAssetLoaderFact>>,
     #[serde(default)]
+    asset_project_complete: bool,
+    #[serde(default)]
+    asset_project_coverage_complete: bool,
+    #[serde(default)]
     shader_sends: Vec<LuauShaderSendFact>,
     #[serde(default)]
     shader_loaders: Vec<LuauShaderLoaderFact>,
@@ -596,6 +606,8 @@ struct WireAnalysis {
     i18n_uses: BTreeMap<PathBuf, Vec<super::super::luau_i18n::LuauI18nUse>>,
     #[serde(default)]
     sprite_constructions: Vec<LuauSpriteConstruction>,
+    #[serde(default)]
+    sprite_previews: Vec<LuauSpritePreviewFact>,
     #[serde(default)]
     iterator_uses: Vec<LuauIteratorUse>,
     #[serde(default)]
@@ -1198,6 +1210,7 @@ impl LuauSession {
             result.shader_sends.clear();
             result.shader_loaders.clear();
             result.sprite_constructions.clear();
+            result.sprite_previews.clear();
         }
         for diagnostic in &mut result.diagnostics {
             if input
@@ -1260,6 +1273,8 @@ impl LuauSession {
             inline_ignore_comments: result.inline_ignore_comments,
             asset_loaders: result.asset_loaders,
             asset_project_loaders: result.asset_project_loaders,
+            asset_project_complete: result.asset_project_complete,
+            asset_project_coverage_complete: result.asset_project_coverage_complete,
             shader_sends: result.shader_sends,
             shader_loaders: result.shader_loaders,
             shader_project_loaders: result.shader_project_loaders,
@@ -1267,6 +1282,7 @@ impl LuauSession {
             audio_graph,
             i18n_uses: result.i18n_uses,
             sprite_constructions: result.sprite_constructions,
+            sprite_previews: result.sprite_previews,
             iterator_uses: result.iterator_uses,
             type_uses: result.type_uses,
             import_bindings: result.import_bindings,
@@ -1396,10 +1412,13 @@ fn prepare_inputs(
         return Err(invalid("authored override snapshot exceeds 32 MiB"));
     }
     if projections.contains_key(input.entry)
-        && input
-            .queries
-            .iter()
-            .any(|query| query.complete || query.operation != Some(LuauEditorOperation::ModelFacts))
+        && input.queries.iter().any(|query| {
+            query.complete
+                || !matches!(
+                    query.operation,
+                    Some(LuauEditorOperation::ModelFacts | LuauEditorOperation::AssetProject)
+                )
+        })
     {
         return Err(invalid(
             "authored queries inside LuaCATS projected interfaces are not yet qualified",
@@ -1882,6 +1901,9 @@ fn validate_result(
     ) {
         return Err(transport("invalid authored Sprite construction facts"));
     }
+    if !sprite_details::validate_sprite_previews(&result.sprite_previews, &lines, MAX_EDGES) {
+        return Err(transport("invalid authored Sprite preview facts"));
+    }
     let validate_span = |span: LuauSpan| {
         if lines.contains(span) {
             Ok(())
@@ -1911,9 +1933,20 @@ fn validate_result(
     {
         return Err(transport("invalid authored asset loader fact"));
     }
+    let asset_project_requested = input
+        .queries
+        .iter()
+        .any(|query| query.operation == Some(LuauEditorOperation::AssetProject));
+    let asset_project_allowed = input.queries.is_empty() || asset_project_requested;
+    if (result.asset_project_complete || result.asset_project_coverage_complete)
+        && !asset_project_allowed
+        || result.asset_project_coverage_complete && !result.asset_project_complete
+    {
+        return Err(transport("inconsistent asset project coverage facts"));
+    }
     let mut asset_count = 0usize;
     for (path, loaders) in &result.asset_project_loaders {
-        if !input.queries.is_empty()
+        if !asset_project_allowed
             || !input.source_paths.contains(path)
             || input
                 .source_overrides
@@ -2072,7 +2105,7 @@ fn validate_result(
     }
     let mut project_loader_count = 0usize;
     for (path, loaders) in &result.shader_project_loaders {
-        if !input.queries.is_empty()
+        if !asset_project_allowed
             || !input.source_paths.contains(path)
             || input
                 .source_overrides

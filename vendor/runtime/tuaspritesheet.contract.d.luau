@@ -72,6 +72,8 @@ export type SpritePlayer = {
   read name: string?,
   playing: boolean,
   speed: number,
+  read animation: SpriteAnimation?,
+  read animations: {},
   read children: {},
   read play: (self: unknown, name: never, restart: boolean?) -> (),
   read stop: (self: unknown) -> (),

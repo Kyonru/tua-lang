@@ -395,7 +395,7 @@ inline TypeId makeSheet(TypeArena& arena, NotNull<BuiltinTypes> builtins, const 
     write(playerTable, "name", animationNames);
     write(playerTable, "sheet", sheet);
     write(playerTable, "animations", animations);
-    write(playerTable, "animation", host.animation);
+    write(playerTable, "animation", tua_pool::nullable(arena, builtins, host.animation));
     for (const auto* name : {"play", "gotoAndPlay", "gotoAndStop"})
     {
         const auto method = specializeFunction(arena, requiredMember(host.player, name), animationNames);
@@ -810,6 +810,18 @@ inline Json constructionFacts(const SourceModule& source, const Module& module)
 // spelling-only match to user methods or unrelated sheets is possible.
 inline Json nameUses(const SourceModule& source, const Module& module)
 {
+    bool present = false;
+    for (const auto& [_, type] : module.astOriginalCallTypes)
+        if (auto fn = get<FunctionType>(follow(type)); fn && fn->magic &&
+            (dynamic_cast<const Constructor*>(fn->magic.get()) ||
+             dynamic_cast<const NameMethod*>(fn->magic.get()) ||
+             dynamic_cast<const Child*>(fn->magic.get())))
+        {
+            present = true;
+            break;
+        }
+    if (!present)
+        return Json::array();
     struct Visitor final : AstVisitor
     {
         const Module& module;

@@ -96,6 +96,58 @@ pub(super) fn validate_sprite_constructions(
     true
 }
 
+pub use crate::sprite::luau::{
+    LuauSpriteEntry, LuauSpriteNode, LuauSpritePreviewFact, LuauSpriteValue,
+};
+
+pub(super) fn validate_sprite_previews(
+    facts: &[LuauSpritePreviewFact],
+    lines: &AuthoredLines<'_>,
+    maximum: usize,
+) -> bool {
+    fn validate_node(
+        node: &LuauSpriteNode,
+        lines: &AuthoredLines<'_>,
+        remaining: &mut usize,
+        depth: usize,
+        truncated: bool,
+    ) -> bool {
+        if *remaining == 0
+            || depth > 32
+            || !lines.contains(node.span)
+            || !lines.contains(node.expression_span)
+        {
+            return false;
+        }
+        *remaining -= 1;
+        match &node.kind {
+            LuauSpriteValue::Table { items } => items.iter().all(|item| {
+                item.key
+                    .as_ref()
+                    .is_none_or(|key| validate_node(key, lines, remaining, depth + 1, truncated))
+                    && validate_node(&item.value, lines, remaining, depth + 1, truncated)
+            }),
+            LuauSpriteValue::Number { value } => value.as_f64().is_some_and(f64::is_finite),
+            LuauSpriteValue::String { value } => value.len() <= 1024 * 1024,
+            LuauSpriteValue::Unqualified => truncated,
+            _ => true,
+        }
+    }
+    let mut remaining = maximum.min(16_384);
+    let mut calls = BTreeSet::new();
+    facts.iter().all(|fact| {
+        !fact.name.is_empty()
+            && fact.name.len() <= 8192
+            && calls.insert(fact.call_span)
+            && lines.contains(fact.call_span)
+            && lines.contains(fact.name_span)
+            && fact.config.expression_span.start >= fact.call_span.start
+            && fact.config.expression_span.end <= fact.call_span.end
+            && (fact.config.items().is_some() || fact.truncated)
+            && validate_node(&fact.config, lines, &mut remaining, 0, fact.truncated)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

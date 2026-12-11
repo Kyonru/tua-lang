@@ -135,6 +135,7 @@ def main() -> None:
         "archives": {archive.name: sha(archive) for archive in archives},
         "definitionSha256": sha(definitions),
         "headerSha256": sha(ROOT / "scripts/luau-migration/analyzer/sprite_magic.hpp"),
+        "previewHeaderSha256": sha(ROOT / "scripts/luau-migration/analyzer/sprite_preview.hpp"),
         "executableSha256": sha(binary),
         "cases": {},
     }
@@ -207,13 +208,60 @@ def main() -> None:
             keys = owner[{"animation": "animationKeys", "marker": "markers", "child": "childKeys"}[use["kind"]]]
             assert use["name"] in {key["name"] for key in keys}
         assert len(good["nameUses"]["main.luau"]) == 9
+        def member(node: dict, key: str) -> dict:
+            return next(entry["value"] for entry in reversed(node["items"])
+                        if entry.get("key", {}).get("value") == key)
+        preview, = good["previews"]["main.luau"]
+        assert preview["name"] == "sheet" and span_text(MAIN, preview["nameSpan"]) == "sheet"
+        assert not preview["truncated"] and member(preview["config"], "image")["value"] == "assets/player.png"
+        assert member(member(preview["config"], "frame"), "width")["value"] == 16
+        imported, = good["previews"]["hat.luau"]
+        assert span_text(DEP, imported["config"]["expressionSpan"]) == "config"
+        assert span_text(DEP, imported["config"]["span"]).startswith("{")
+        image, = good["images"]["main.luau"]
+        assert image["literal"] == "assets/player.png" and span_text(MAIN, image["span"]) == '"assets/player.png"'
         warm = check("warm", MAIN, queries=queries)
         assert not warm["checked"] and warm["facts"] == good["facts"] and warm["nameUses"] == good["nameUses"]
+        assert warm["previews"] == good["previews"] and warm["images"] == good["images"]
         changed = check("childOverlay", MAIN, DEP.replace("blink =", "flash ="))
         assert set(changed["checked"]) == {"main.luau", "hat.luau"}
         assert any('"blink"' in error["message"] for error in changed["diagnostics"]), changed
         restored = check("childRestored", MAIN)
         assert not restored["diagnostics"] and restored["facts"] == good["facts"]
+        assert restored["previews"] == good["previews"]
+        geometry = """local frames = {
+  { from = 0, to = 1, row = 0 },
+  { column = 0, row = 1 },
+}
+local animations = {
+  zeta = {
+    frames = frames,
+    durations = { ["1-2"] = 0.1, [3] = 0.2 },
+    origin = { x = -2, y = 3 },
+    markers = { { frame = 1, name = "step💥" } },
+    onLoop = "pauseAtEnd",
+  },
+}
+local sheet = spriteSheet {
+  image = "assets/player.png",
+  frame = { width = 0x08, height = 8, left = 1, top = 2, border = 1 },
+  animations = animations,
+}
+return sheet
+"""
+        projected = check("geometry", geometry, None)
+        assert not projected["diagnostics"], projected
+        preview, = projected["previews"]["main.luau"]
+        config = preview["config"]
+        assert member(member(config, "frame"), "width")["value"] == 8
+        animations = member(config, "animations")
+        assert span_text(geometry, animations["expressionSpan"]) == "animations"
+        row = member(animations, "zeta")
+        ranges = member(row, "frames")
+        assert span_text(geometry, ranges["expressionSpan"]) == "frames"
+        assert member(member(row, "origin"), "x")["value"] == -2
+        assert member(row, "onLoop")["value"] == "pauseAtEnd"
+        assert member(member(row, "markers")["items"][0]["value"], "name")["value"] == "step💥"
 
         negative = {
             "wrongNames": MAIN.replace("return player", """player:play("missing")

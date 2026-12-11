@@ -428,6 +428,16 @@ impl LspServer {
                 return self.adopted_request_response(&message, request, cancelled, tokens);
             }
         }
+        if request == RequestKind::AssetInventory && self.analysis.has_luau_projects() {
+            #[cfg(feature = "luau-migration-spike")]
+            return self.adopted_asset_inventory_response(&message, tokens);
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            );
+        }
         if request == RequestKind::AudioGraph && self.analysis.has_luau_projects() {
             #[cfg(feature = "luau-migration-spike")]
             return self.adopted_audio_graph_response(id, tokens);
@@ -710,6 +720,7 @@ impl LspServer {
             };
             match request {
                 RequestKind::Diagnostic => self.adopted_diagnostic_response(message, tokens, true),
+                RequestKind::Inspect => self.adopted_inspector_response(message, tokens),
                 RequestKind::IncomingCalls | RequestKind::OutgoingCalls => {
                     self.adopted_hierarchy_followup(message, request, tokens)
                 }
@@ -2151,6 +2162,11 @@ impl LspServer {
                 id,
                 -32603,
                 "Audio graph requires the workspace graph route".into(),
+            ),
+            LuauQueryDetails::AssetProject {} => error_response(
+                id,
+                -32601,
+                "Asset project facts require the inventory request".into(),
             ),
             LuauQueryDetails::I18nUses {} => error_response(
                 id,
@@ -4149,6 +4165,55 @@ impl LspServer {
         lsp_signal_graph_from_core(snapshot.signal_graph(), &snapshot)
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_asset_inventory_response(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(
+                id,
+                -32603,
+                "Could not allocate native asset query cancellation".into(),
+            );
+        };
+        let (mut inventory, complete) = match self.analysis.adopted_asset_inventory(cancellation) {
+            Ok(result) => result,
+            Err(error) => return adopted_error(id, error),
+        };
+        if self.analysis.has_legacy_projects() {
+            let snapshot = self
+                .analysis
+                .snapshot(&self.workspace_folders, &self.settings);
+            let mut legacy = snapshot.asset_inventory();
+            legacy
+                .assets
+                .retain(|asset| !self.analysis.is_luau_path(&asset.path));
+            legacy
+                .diagnostics
+                .retain(|diagnostic| !self.analysis.is_luau_path(&diagnostic.file));
+            inventory.assets.extend(legacy.assets);
+            inventory.diagnostics.extend(legacy.diagnostics);
+        }
+        if message
+            .pointer("/params/diagnosticsOnly")
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
+            inventory.assets.clear();
+        }
+        response(
+            id,
+            json!({
+                "analysisRevision": self.analysis.revision(),
+                "coverage": if complete {"static-typed"} else {"checked-typed-partial"},
+                "inventory": super::protocol::lsp_asset_inventory_from_sources(inventory, |path| self.analysis.luau_source_text(path)),
+            }),
+        )
+    }
+
     fn asset_inventory_response(&self, message: &Value) -> Value {
         let snapshot = self
             .analysis
@@ -4387,6 +4452,73 @@ impl LspServer {
                 output
             })
         })
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_inspector_response(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(request) = self.document_request(message) else {
+            return error_response(id, -32602, "Expected open text document".into());
+        };
+        if request
+            .params
+            .get("kind")
+            .and_then(Value::as_str)
+            .is_some_and(|kind| kind != "spriteSheet")
+        {
+            return error_response(
+                id,
+                -32601,
+                "This adopted inspector kind is not yet available".into(),
+            );
+        }
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(
+                id,
+                -32603,
+                "Could not allocate native preview cancellation".into(),
+            );
+        };
+        let analysis = match self
+            .analysis
+            .luau_analysis(&request.path, &[], cancellation)
+        {
+            Ok(analysis) => analysis,
+            Err(error) => return adopted_error(id, error),
+        };
+        if analysis.analysis.status != tua_core::analysis::luau_spike::LuauStatus::Checked {
+            return error_response(
+                id,
+                -32603,
+                format!(
+                    "Native inspection did not return checked facts: {:?}",
+                    analysis.analysis.status
+                ),
+            );
+        }
+        let position = request.position();
+        let mut items = self
+            .analysis
+            .adopted_sprite_inspections(&analysis, position);
+        let fallback_applied = position.is_some()
+            && items.is_empty()
+            && request.params.get("fallbackToAll").and_then(Value::as_bool) == Some(true);
+        if fallback_applied {
+            items = self.analysis.adopted_sprite_inspections(&analysis, None);
+        }
+        response(
+            id,
+            json!({
+                "analysisRevision": analysis.analysis.revision(),
+                "documentVersion": self.document_versions.get(request.uri).copied(),
+                "fallbackApplied": fallback_applied,
+                "items": lsp_inspector_items_from_core(items, request.source),
+            }),
+        )
     }
 
     fn inspector_response(&self, message: &Value) -> Value {

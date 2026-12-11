@@ -74,6 +74,7 @@ pub enum LuauEditorOperation {
     SignalGraph,
     AudioGraph,
     I18nUses,
+    AssetProject,
     CodeLenses,
     ModelFacts,
 }
@@ -235,6 +236,7 @@ pub enum LuauQueryDetails {
     SignalGraph {},
     AudioGraph {},
     I18nUses {},
+    AssetProject {},
     CodeLenses {
         lenses: Vec<LuauCodeLensFact>,
     },
@@ -289,6 +291,7 @@ impl LuauQueryDetails {
             Self::SignalGraph {} => LuauEditorOperation::SignalGraph,
             Self::AudioGraph {} => LuauEditorOperation::AudioGraph,
             Self::I18nUses {} => LuauEditorOperation::I18nUses,
+            Self::AssetProject {} => LuauEditorOperation::AssetProject,
             Self::CodeLenses { .. } => LuauEditorOperation::CodeLenses,
             Self::ModelFacts { .. } => LuauEditorOperation::ModelFacts,
         }
@@ -681,7 +684,8 @@ pub(super) fn validate_and_remap(
             Some(
                 LuauQueryDetails::SignalGraph {}
                 | LuauQueryDetails::AudioGraph {}
-                | LuauQueryDetails::I18nUses {},
+                | LuauQueryDetails::I18nUses {}
+                | LuauQueryDetails::AssetProject {},
             ) => {}
             Some(LuauQueryDetails::CodeLenses { lenses }) => validate_code_lenses(lenses, source)?,
             Some(LuauQueryDetails::ModelFacts {
