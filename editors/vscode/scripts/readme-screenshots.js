@@ -109,12 +109,16 @@ async function main() {
     fs.copyFileSync(path.resolve(extension, "../../examples/starfall/tua.toml"), path.join(project, "tua.toml"));
     fs.mkdirSync(path.join(project, "src/assets"));
     fs.copyFileSync(path.resolve(extension, "../../examples/features/src/assets/player.png"), path.join(project, "src/assets/player.png"));
-    fs.writeFileSync(path.join(project, "src/sprites.tua"), `-- Demo sprite sheet: preview playback without starting the game.\nlocal Player = spriteSheet({\n  image = "assets/player.png",\n  frame = { width = 128, height = 128 },\n  animations = {\n    idle = { from = 0, to = 2, row = 0, fps = 8 },\n    walk = { from = 3, to = 6, row = 0, fps = 12 },\n  },\n})\nreturn Player\n`);
+    fs.writeFileSync(path.join(project, "src/sprites.tua"), `-- Demo sprite sheet: preview playback without starting the game.\nlocal Player = spriteSheet({\n  image = "assets/player.png",\n  frame = { width = 128, height = 128, border = 1 },\n  animations = {\n    idle = { from = 0, to = 2, row = 0, fps = 8 },\n    walk = { from = 3, to = 6, row = 0, fps = 12 },\n  },\n})\nreturn Player\n`);
     fs.writeFileSync(path.join(project, "src/inspector_demo.tua"), 'local playerState = store({ health = 100, energy = 75, level = 3, weapon = "Pulse blaster" })\nreturn playerState\n');
     const mainFile = path.join(project, "src/main.tua");
     fs.writeFileSync(mainFile, 'require("inspector_demo")\n' + fs.readFileSync(mainFile, "utf8"));
     // Only the disposable game's configuration is adjusted, including save identity.
-    fs.appendFileSync(path.join(project, "src/conf.tua"), '\nlocal configure = love.conf\nfunction love.conf(t: any)\n  configure(t)\n  t.identity = "tua-readme-capture"\n  t.window.visible = false\nend\n');
+    const configFile = path.join(project, "src/conf.tua");
+    const configSource = fs.readFileSync(configFile, "utf8");
+    const captureConf = configSource.replace('  t.identity = "starfall"', '  t.identity = "tua-readme-capture"\n  t.window.visible = false');
+    if (captureConf === configSource) throw new Error("Starfall capture configuration anchor changed");
+    fs.writeFileSync(configFile, captureConf);
     const user = path.join(temp, "user"); fs.mkdirSync(path.join(user, "User"), { recursive: true });
     fs.writeFileSync(path.join(user, "User/settings.json"), JSON.stringify({
       "workbench.colorTheme": "Indigo Carbon HC", "workbench.iconTheme": "tua-icons",
