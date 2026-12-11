@@ -112,6 +112,8 @@ mod host;
 mod inspector_queries;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_assets;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_audio;
 pub mod luau_definitions;
 #[cfg(feature = "luau-migration-spike")]
 mod luau_diagnostic_policy;

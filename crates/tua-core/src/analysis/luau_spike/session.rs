@@ -368,6 +368,10 @@ pub struct LuauMetrics {
     #[serde(default)]
     pub editor_signal_modules: Vec<PathBuf>,
     #[serde(default)]
+    pub audio_graph_modules: Vec<PathBuf>,
+    #[serde(default)]
+    pub audio_graph_captured_modules: Vec<PathBuf>,
+    #[serde(default)]
     pub received_sources: usize,
     #[serde(default)]
     pub removed_sources: usize,
@@ -515,6 +519,8 @@ pub struct LuauAnalysis {
     /// requests. Never triggers a further semantic check.
     pub shader_project_loaders: BTreeMap<PathBuf, Vec<LuauShaderLoaderFact>>,
     pub signal_catalog: super::super::luau_signal::LuauSignalCatalog,
+    /// Source-static Workbench facts returned only on explicit graph queries.
+    pub audio_graph: crate::AudioGraph,
     pub iterator_uses: Vec<LuauIteratorUse>,
     pub type_uses: Vec<LuauTypeUse>,
     pub import_bindings: Vec<LuauImportBinding>,
@@ -563,6 +569,8 @@ struct WireAnalysis {
     signal_events: Vec<super::super::luau_signal::LuauSignalEventFact>,
     #[serde(default)]
     signal_slots: Vec<super::super::luau_signal::LuauSignalSlotFact>,
+    #[serde(default)]
+    audio_graphs: BTreeMap<PathBuf, Vec<super::super::luau_audio::LuauAudioSystemFact>>,
     #[serde(default)]
     iterator_uses: Vec<LuauIteratorUse>,
     #[serde(default)]
@@ -1180,6 +1188,16 @@ impl LuauSession {
             self.reset();
             return Err(error);
         }
+        let audio_graph =
+            match super::super::luau_audio::build_luau_audio_graph(&result.audio_graphs, |path| {
+                input.snapshot.source(path)
+            }) {
+                Ok(graph) => graph,
+                Err(error) => {
+                    self.reset();
+                    return Err(transport(error));
+                }
+            };
         let signal_catalog = match super::super::luau_signal::LuauSignalCatalog::build(
             &result.signal_events,
             &result.signal_slots,
@@ -1211,6 +1229,7 @@ impl LuauSession {
             shader_loaders: result.shader_loaders,
             shader_project_loaders: result.shader_project_loaders,
             signal_catalog,
+            audio_graph,
             iterator_uses: result.iterator_uses,
             type_uses: result.type_uses,
             import_bindings: result.import_bindings,
@@ -1850,6 +1869,19 @@ fn validate_result(
                     })
             })
         };
+    if !result.audio_graphs.is_empty()
+        && (result.status != LuauStatus::Checked
+            || !input
+                .queries
+                .iter()
+                .any(|query| query.operation == Some(LuauEditorOperation::AudioGraph))
+            || result
+                .audio_graphs
+                .keys()
+                .any(|path| !valid_signal_path(path)))
+    {
+        return Err(transport("invalid or unowned Audio graph fact"));
+    }
     let mut signal_calls = 0usize;
     if result.signal_events.len() > 4096
         || result.signal_slots.len() > 8192

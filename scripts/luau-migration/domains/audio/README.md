@@ -77,3 +77,48 @@ shared Tua formatter and `fmt --check` pass all authored fixture files.
 This is the native semantic slice. Actual CLI/LSP/API/MCP, emitted
 stock LÖVE behavior, generated analysis catalog and Audio Workbench
 source links/audition require their separate integration tests.
+
+## Actual Audio Workbench graph
+
+The owned graph index prefilters only changed/new source revisions for the
+trusted constructor admission spelling or virtual runtime interface and
+uses the admitted resolved reverse require closure for imported factory
+aliases. This is a conservative checking target, not semantic admission:
+only actual checked Audio constructor and asset-loader markers publish
+facts. Ordinary module checks invalidate stale graph entries without
+traversing the Workbench graph. An explicit graph request checks only
+dirty/unseen candidate modules in the same retained Frontend, then lazily
+captures clean checked AST/type graphs. Warm requests reuse owned facts.
+
+The independent projected-source graph control checks Unicode keys, actual
+aliased loaders, same-name ordinary shadows, original source links,
+authored nested option text, dynamic expressions without invented values,
+and a retained asset-path edit. A second graph capture on the same checked
+revision performs no additional AST traversal. The production native
+verifier additionally proves the resolved importer closure, explicit
+runtime module, untouched unrelated entry, warm request with zero checked
+or captured modules, one-source overlay and removal of a factory marker
+without stale graph facts:
+
+```sh
+E=internal/luau-migration-evidence/m2/game-catalogs/audio
+D=internal/luau-migration-evidence/m1/deps
+python3 scripts/luau-migration/domains/audio/verify_graph.py \
+  --deps "$D" --native-libs "$D/build/luau" \
+  --audio-evidence "$E/repro" --evidence "$E/workbench/repro"
+python3 scripts/luau-migration/domains/audio/verify_graph_native.py \
+  --library internal/luau-migration-evidence/m2/native-libs/libtua_luau_spike.dylib \
+  --definitions "$E/actual-project-definitions.d.luau" \
+  --evidence "$E/workbench/actual-native.json"
+python3 scripts/luau-migration/domains/audio/verify_graph_cli.py \
+  --tua target/release/tua --evidence "$E/workbench/lsp-actual"
+```
+
+Generate the complete actual project definitions with the existing native core
+`luau_project_checks_generated_catalog_with_actual_native_engine` test and
+`TUA_LUAU_DEFINITIONS_EVIDENCE` set to that output path. The actual LSP
+transport control verifies UTF-16 ranges for the astral character, stable
+item IDs, unsaved asset-path changes and restoration on close. The shared
+core DTO rejects foreign/unowned/duplicate/fabricated facts and supports
+source ranges from an earlier owned local initializer. No graph result
+claims to show runtime playback state.

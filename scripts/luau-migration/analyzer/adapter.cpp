@@ -34,6 +34,7 @@
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
 #include "editor_document.hpp"
+#include "audio_graph_index.hpp"
 #include "editor_model_facts.hpp"
 #include "editor_semantic.hpp"
 #include "editor_highlights.hpp"
@@ -967,6 +968,7 @@ struct Session
     // Retained contract arenas must be dropped before the upstream arena.
     tua_shader::ShaderContracts shaderContracts;
     std::map<std::string, Json> assetLoaders;
+    tua_audio::GraphIndex audioGraph;
     tua_domain_spike::SignalContracts signalContracts;
     tua_domain_spike::SignalEditor signalEditor;
 
@@ -976,6 +978,7 @@ struct Session
         signalEditor.reset();
         shaderContracts.reset();
         assetLoaders.clear();
+        audioGraph.reset();
         frontend.reset();
     }
 };
@@ -1569,8 +1572,14 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 it = session.assetLoaders.erase(it);
             else
                 ++it;
+    const auto audioConstructor = nativeGame ? tua_ecs_spike::lookupHostBinding(frontend.globals, "audioSystem") : std::nullopt;
+    const bool audioGraphAvailable = production && audioConstructor && tua_audio::constructorHook(*audioConstructor);
+    if (audioGraphAvailable)
+        session.audioGraph.synchronize(session.resolver.sources, roles, changed, session.projection);
     options.customModuleCheck = [&](const SourceModule& source, const Module& module) {
         metrics["checkedModules"].push_back(source.name);
+        if (audioGraphAvailable)
+            session.audioGraph.invalidate(source.name);
         if (nativeShaders && !cancellation->requested())
             session.shaderContracts.capture(source, module);
         if (nativeLove && production && !cancellation->requested())
@@ -1676,6 +1685,14 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     {
         metrics["editorSignalModules"] = signalTargets;
         referenceTargets.insert(signalTargets.begin(), signalTargets.end());
+    }
+    const bool audioGraphRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
+        [](const Json& query) { return query.value("operation", std::string{}) == "audio-graph"; });
+    std::set<ModuleName> audioGraphTargets;
+    if (audioGraphRequested && audioGraphAvailable)
+    {
+        audioGraphTargets = session.audioGraph.targets(session.resolver.edges, roles);
+        referenceTargets.insert(audioGraphTargets.begin(), audioGraphTargets.end());
     }
     if (!referenceTargets.empty())
     {
@@ -1898,6 +1915,15 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             response["assetProjectLoaders"] = std::move(projectLoaders);
         }
     }
+    if (audioGraphRequested)
+    {
+        std::set<ModuleName> captured;
+        response["audioGraphs"] = audioGraphAvailable
+            ? session.audioGraph.graph(frontend, audioGraphTargets, session.resolver.sources, roles, session.projection, cancellation, captured)
+            : Json::object();
+        metrics["audioGraphModules"] = audioGraphTargets;
+        metrics["audioGraphCapturedModules"] = captured;
+    }
     metrics["retainedModules"] = frontend.sourceModules.size();
 
     auto module = frontend.moduleResolver.getModule(entry);
@@ -2014,6 +2040,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             }
             else if (operation == "signal-graph")
                 result["details"] = {{"kind", "signal-graph"}};
+            else if (operation == "audio-graph")
+                result["details"] = {{"kind", "audio-graph"}};
             else if (operation == "code-actions")
                 result["details"] = tua_editor::codeActionDetails(*module, *source, entry, projection,
                     cancellation, request, response, session.config.getConfig(entry, {}).typeErrors);
@@ -2040,6 +2068,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         response.erase("shaderProjectLoaders");
         response.erase("assetLoaders");
         response.erase("assetProjectLoaders");
+        response.erase("audioGraphs");
         response.erase("signalEvents");
         response.erase("signalSlots");
         return response;

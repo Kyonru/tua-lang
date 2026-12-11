@@ -617,20 +617,27 @@ pub(super) fn lsp_audio_graph_from_core(
     graph: tua_core::AudioGraph,
     snapshot: &AnalysisSnapshot,
 ) -> Value {
+    lsp_audio_graph_from_sources(graph, |path| snapshot.source(path))
+}
+
+pub(super) fn lsp_audio_graph_from_sources<'a>(
+    graph: tua_core::AudioGraph,
+    source: impl Fn(&Path) -> Option<&'a str>,
+) -> Value {
     json!({
         "systems": graph.systems.into_iter().map(|system| json!({
             "id": system.id,
             "uri": uri_from_path(&system.path),
-            "range": lsp_range_for_source(snapshot.source(&system.path).unwrap_or(""), system.span),
+            "range": lsp_range_for_source(source(&system.path).unwrap_or(""), system.span),
             "buses": system.buses,
             "cues": system.cues,
             "effects": system.effects,
             "musicStates": system.music_states,
             "layers": system.layers,
-            "busItems": system.bus_items.into_iter().map(|item| lsp_audio_item(item, snapshot.source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
-            "cueItems": system.cue_items.into_iter().map(|item| lsp_audio_item(item, snapshot.source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
-            "effectItems": system.effect_items.into_iter().map(|item| lsp_audio_item(item, snapshot.source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
-            "sceneItems": system.scene_items.into_iter().map(|item| lsp_audio_item(item, snapshot.source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
+            "busItems": system.bus_items.into_iter().map(|item| lsp_audio_item(item, source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
+            "cueItems": system.cue_items.into_iter().map(|item| lsp_audio_item(item, source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
+            "effectItems": system.effect_items.into_iter().map(|item| lsp_audio_item(item, source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
+            "sceneItems": system.scene_items.into_iter().map(|item| lsp_audio_item(item, source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
         })).collect::<Vec<_>>()
     })
 }

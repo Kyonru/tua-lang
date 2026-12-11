@@ -311,8 +311,10 @@ impl LspServer {
             .get("params")
             .and_then(|params| request_document_uri(params, method))
             .is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
-            || (matches!(method, "workspace/symbol" | "tua/signalGraph")
-                && self.analysis.has_luau_projects());
+            || (matches!(
+                method,
+                "workspace/symbol" | "tua/signalGraph" | "tua/audioGraph"
+            ) && self.analysis.has_luau_projects());
         let tokens = super::scheduler::RequestCancellation::new(adopted);
         self.execute_request_inner(message, method, cancelled, &tokens)
     }
@@ -382,6 +384,16 @@ impl LspServer {
             {
                 return self.adopted_request_response(&message, request, cancelled, tokens);
             }
+        }
+        if request == RequestKind::AudioGraph && self.analysis.has_luau_projects() {
+            #[cfg(feature = "luau-migration-spike")]
+            return self.adopted_audio_graph_response(id, tokens);
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            );
         }
         if request == RequestKind::SignalGraph && self.analysis.has_luau_projects() {
             #[cfg(feature = "luau-migration-spike")]
@@ -2037,6 +2049,11 @@ impl LspServer {
                 id,
                 -32603,
                 "Signal graph requires the workspace graph route".into(),
+            ),
+            LuauQueryDetails::AudioGraph {} => error_response(
+                id,
+                -32603,
+                "Audio graph requires the workspace graph route".into(),
             ),
             LuauQueryDetails::CodeActions { .. } => error_response(
                 id,
@@ -4119,6 +4136,108 @@ impl LspServer {
             "analysisRevision": snapshot.revision(),
             "graph": lsp_object_pool_graph_from_core(snapshot.object_pool_graph(), &snapshot)
         })
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_audio_graph_response(
+        &self,
+        id: Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery, LuauStatus};
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(
+                id,
+                -32603,
+                "Could not allocate native Audio graph cancellation".into(),
+            );
+        };
+        // The legacy snapshot excludes adopted project sources. Mixed
+        // workspaces merge owned presentation facts, never run the old
+        // general-purpose checker on a Luau source.
+        let model = self.analysis.project_model();
+        let legacy = model
+            .as_ref()
+            .is_some_and(|model| {
+                model
+                    .workspaces()
+                    .iter()
+                    .any(|workspace| workspace.config().language != tua_core::ProjectLanguage::Luau)
+            })
+            .then(|| {
+                self.analysis
+                    .snapshot(&self.workspace_folders, &self.settings)
+            });
+        let mut graph = legacy
+            .as_ref()
+            .map(|snapshot| snapshot.audio_graph())
+            .unwrap_or_default();
+        if let Some(model) = model {
+            let files = self.analysis.file_paths();
+            for workspace in model
+                .workspaces()
+                .iter()
+                .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
+            {
+                let Some(entry) = files.iter().find(|path| {
+                    self.analysis
+                        .luau_workspace_for_path(path)
+                        .is_some_and(|owner| owner.root() == workspace.root())
+                        && workspace.source_classification(path).is_typed()
+                }) else {
+                    continue;
+                };
+                let facts = match self.analysis.luau_analysis(
+                    entry,
+                    &[LuauQuery {
+                        id: "audio-graph".into(),
+                        position: SourcePosition { line: 1, column: 1 },
+                        complete: false,
+                        operation: Some(LuauEditorOperation::AudioGraph),
+                        options: None,
+                    }],
+                    cancellation,
+                ) {
+                    Ok(facts) => facts,
+                    Err(error) => return adopted_error(id, error),
+                };
+                if facts.analysis.status != LuauStatus::Checked {
+                    return error_response(
+                        id,
+                        -32603,
+                        format!(
+                            "Upstream Audio graph was not qualified: {:?}",
+                            facts.analysis.status
+                        ),
+                    );
+                }
+                graph.systems.extend(facts.analysis.audio_graph.systems);
+            }
+        }
+        graph.systems.sort_by(|left, right| left.id.cmp(&right.id));
+        let source = |path: &std::path::Path| {
+            self.analysis
+                .luau_source_text(path)
+                .or_else(|| legacy.as_ref().and_then(|snapshot| snapshot.source(path)))
+        };
+        if graph
+            .systems
+            .iter()
+            .any(|system| source(&system.path).is_none())
+        {
+            return error_response(
+                id,
+                -32603,
+                "Audio graph source is no longer available".into(),
+            );
+        }
+        response(
+            id,
+            json!({
+                "analysisRevision": self.analysis.revision(),
+                "graph": crate::server::protocol::lsp_audio_graph_from_sources(graph, source)
+            }),
+        )
     }
 
     fn audio_graph_response(&self) -> Value {

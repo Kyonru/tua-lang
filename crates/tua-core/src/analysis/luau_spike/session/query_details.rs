@@ -64,6 +64,7 @@ pub enum LuauEditorOperation {
     CallHierarchyOutgoing,
     CodeActions,
     SignalGraph,
+    AudioGraph,
     CodeLenses,
     ModelFacts,
 }
@@ -211,6 +212,7 @@ pub enum LuauQueryDetails {
         omission: Option<String>,
     },
     SignalGraph {},
+    AudioGraph {},
     CodeLenses {
         lenses: Vec<LuauCodeLensFact>,
     },
@@ -257,6 +259,7 @@ impl LuauQueryDetails {
             Self::CallHierarchyOutgoing { .. } => LuauEditorOperation::CallHierarchyOutgoing,
             Self::CodeActions { .. } => LuauEditorOperation::CodeActions,
             Self::SignalGraph {} => LuauEditorOperation::SignalGraph,
+            Self::AudioGraph {} => LuauEditorOperation::AudioGraph,
             Self::CodeLenses { .. } => LuauEditorOperation::CodeLenses,
             Self::ModelFacts { .. } => LuauEditorOperation::ModelFacts,
         }
@@ -640,7 +643,7 @@ pub(super) fn validate_and_remap(
                 input,
                 stamp,
             )?,
-            Some(LuauQueryDetails::SignalGraph {}) => {}
+            Some(LuauQueryDetails::SignalGraph {} | LuauQueryDetails::AudioGraph {}) => {}
             Some(LuauQueryDetails::CodeLenses { lenses }) => validate_code_lenses(lenses, source)?,
             Some(LuauQueryDetails::ModelFacts {
                 bindings,
