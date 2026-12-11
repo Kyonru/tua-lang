@@ -1,9 +1,10 @@
-# M1 architecture decision record — under qualification
+# M1 architecture decision record — conditional go
 
-This is an evidence record, not a production go decision. Read with the
+This is the evidence-backed feasibility decision, not a release or cutover decision. Read with the
 [execution ledger](luau-migration-status.md), [migration plan](luau-migration.md),
 [domain parity](luau-game-domain-parity.md) and [extension strategy](luau-extension-strategy.md).
-The production engine remains legacy Tua while required M1/M1-EXT gates are open.
+The default production engine remains legacy Tua until opt-in and final
+replacement qualification; this decision authorizes implementing M2–M8.
 
 ## Pins and exact upstream extension points
 
@@ -144,7 +145,8 @@ method-body edit is inferred once by upstream and dirties only the emitter
 and dependent listener. The exact prototype tests both directions and a
 cycle rejection. It needs trusted resolution/site indexing, multiple
 establishing emitters and strongly connected domain-graph handling without
-introducing runtime edges or treating valid cyclic game modules as unsupported. Specialized configurations in the catalog probe use trusted
+introducing runtime edges or treating valid cyclic game modules as unsupported.
+Specialized configurations in the catalog probe use trusted
 syntax/catalog facts and bounded upstream type queries, not a general solver.
 They need shared incremental ownership before production; no whole-project
 second analysis or rescanning unrelated assets on each keystroke. The
@@ -153,9 +155,10 @@ upstream `markDirty`. The subsequent connected-domain cache uses lexical
 root facts from preflight and both directions of explicit module edges;
 disconnected ordinary edits do not recompute the projection, while all
 sources still reach the one Frontend and undergo target checks. A relevant
-changed-domain snapshot still scans its bounded connected fixture inputs. Do not label that full incremental
-parity. Measure matched ordinary and domain-heavy workloads and inspect
-retained resources before final architecture selection.
+changed-domain snapshot still scans its bounded connected fixture inputs.
+Do not label that full incremental parity. Matched native ordinary and
+domain-heavy workloads and the 120-cycle ten-minute resource soak are
+recorded in the ledger and performance harness.
 
 ## Negative architecture evidence
 
@@ -182,15 +185,94 @@ These are evidence to retain justified narrow formatter/lowering support,
 not a reason to remove domain intelligence or use an alternative general
 language engine.
 
-## Decision gate and next actions
+## Decision: conditional go for production implementation
 
-This record selects no production engine mode yet. M1/EXT-01–09 must include
-actual shared CLI/LSP, annotation-free heterogeneous callbacks, cross-file
-bidirectional Signals, config/keyed callbacks, generated catalog and shader/
-LuaCATS proof, preflight/no-execution, precise provenance and the incremental
-performance/lifetime evidence. Account for real unsupported target features
-with actionable non-bypassable diagnostics; do not confuse a portable syntax
-slice with a valid project build. Carry all remaining required game and
-installed-editor parity into M2–M8. The legacy solver remains intact until
-replacement and final retirement gates pass. See the ledger for exact pending
-work, including quiet performance comparisons and additional platforms.
+The representative M1 and supplemental M1-EXT experiments demonstrate the
+required architectural feasibility: one upstream general solver can model
+the target library, supply real contextual game-domain type facts, expose
+owned shared CLI/editor facts, and operate incrementally with cancellation.
+All nine extension proofs are recorded in the ledger. They are bounded
+feasibility controls, not substitutes for the production parity rows.
+
+**Conditional go** is appropriate under the migration plan specifically
+because Darklua fails exact provenance and at least one runtime-evaluation
+order case. The conversion/stock LÖVE proof and source-backed emitter
+fallback are real. Implement source-backed lowering for those forms and
+qualify each additional form and both map consumers before enabling build
+for Luau projects. The retained formatter also needs the demonstrated
+comment and LuaJIT numeric compatibility cases; do not replace it blindly.
+
+### Selected first production integration
+
+- Promote the retained native C++ Frontend and owned versioned Rust boundary
+  into `tua-core`. Prefer in-process static linkage for the first production
+  slice: it already works through the actual Tua CLI and editor and avoids
+  duplicate transport/runtime processes. Keep the persistent worker
+  experiment as a qualified alternative if native isolation or measured
+  scheduling/packaging requires it, not as a second authority or fallback.
+  Snapshot IDs, revisions, cancellation and results remain core owned;
+  use incremental deltas and source-version caches, retire research request
+  ceilings and per-request thread creation only with bounded replacements.
+- Keep the current pinned upstream revisions. Use ordinary generated
+  declarations and upstream type rules where sufficient. Add the qualified
+  optional early-context native interface for trusted ECS/Store and other
+  applicable domains, preserving unmodified ordinary constraints. Integrate
+  it with an exact source and patch digest, one isolated patched translation
+  unit, consistent RTTI toolchain, normal upstream suite regression tests,
+  and no dynamic user extension code. Prefer upstream support when available;
+  no broad solver fork or unqualified revision upgrade.
+- Use a single authoritative domain index in core, keyed by resolved
+  operation/binding, source version, producer and consumer dependencies.
+  Native types and source-backed projections stay in the same Luau session.
+  The nonliteral Signal capture shows ordinary payload typing can stay in
+  upstream; for acyclic known relations, prefer analysis-only type exports
+  and type dependencies with exact original provenance. For multiple emitters
+  and cyclic graphs, build bounded strongly connected domain components and
+  qualify native context/targeted incremental fact refinement without a
+  whole-project second solver pass, adding no runtime edges. Valid existing
+  cycles must not be rejected merely because the prototype rejects synthetic
+  cycles. Likewise retain domain-specific shader dimension, Save, config,
+  asset and other facts even where ordinary declarations cannot express them.
+- A durable project language marker selects the engine once for a project;
+  unmarked legacy projects are not implicitly reinterpreted. Both typed
+  suffixes use the same upstream grammar in opted-in mode. Generated
+  definitions and projections are analysis-only. M2 establishes shared
+  source classification, canonical resolver and runtime identity, target
+  capability catalog, no-execution preflight, typed binding/usage facts.
+  M3 consumes those facts for output and validates portable Lua, not a
+  temporary independent general-purpose resolver.
+- Use the upstream AST/query/autocomplete routines and qualified protocol-
+  neutral portions of luau-lsp; neither an additional language server nor
+  a second frontend for the same file is the production design. Preserve
+  one core query/diagnostic owner for CLI, LSP, API and MCP. Keep Tua domain
+  previews, original source navigation, completion, assets and live
+  game-tool integration distinct from static semantic analysis.
+
+### Build, portability and remaining release obligations
+
+The native library belongs to the development tool only, never generated
+Lua, games or packages. Mac arm64 builds and local tests are actual
+qualification. CMake/Ninja can compile the exact upstream source archives
+and the small adapter as static C++17 libraries; POSIX links the platform
+C++ runtime. The Windows x64 path must use CMake's MSVC toolchain with
+consistent CRT/RTTI and static `.lib` outputs, explicitly link Rust's
+MSVC target, and run the same ABI/target, upstream suite and standalone
+archive/VSIX tests. The Intel macOS and Linux x64 paths similarly build
+native rather than cross-linking unverified binaries. Use the manual
+non-publishing platform matrix in M7/M8; these platform builds are not
+claimed passed. Do not fetch sources implicitly from core or execute
+project code when building or performing analysis; prepare and verify
+pinned dependencies explicitly. Keep dependency license notices in the
+development artifacts.
+
+The final source, target, editor, installed-host and game-domain gates
+remain exactly as in the plans. The M1 target checks are non-bypassable for
+tested unsupported globals/table calls and user type functions, including
+nocheck; full alias/computed/target feature legality and output validation
+are M2/M3 obligations. Full incremental per-domain invalidation, completion
+navigation, ordinary incomplete recovery, cross-module cyclic Signal
+contracts, complete generated catalogs and every GP row remain mandatory
+before cutover. The original M0/TEST performance, actual editor widgets,
+runtime and platform budgets stay in force. Keep the legacy semantic
+infrastructure until replacement precision and behavior are demonstrated;
+retire it only in M8 and never use it to type the same opted-in project.

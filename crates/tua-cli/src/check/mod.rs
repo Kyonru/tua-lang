@@ -40,7 +40,14 @@ pub(crate) fn run_project_diagnostics(
     love: Option<&Path>,
 ) -> Result<String, CliError> {
     let cwd = cwd.as_ref();
-    let pipeline_outcome = if mode == ProjectDiagnosticMode::Check {
+    #[cfg(feature = "luau-migration-spike")]
+    let research = tua_core::analysis::luau_spike::enabled();
+    #[cfg(not(feature = "luau-migration-spike"))]
+    let research = false;
+    // The semantic research operation consumes existing authored/generated
+    // sources only. Ordinary check still runs explicitly configured asset
+    // pipelines; never run one as an implicit side effect of a Luau probe.
+    let pipeline_outcome = if mode == ProjectDiagnosticMode::Check && !research {
         run_asset_pipelines(cwd, &loaded.config)
     } else {
         Default::default()
@@ -87,7 +94,7 @@ pub(crate) fn run_project_diagnostics(
     // Explicit development-only M1 vertical slice. No normal check or build
     // changes behavior, and this does not certify project-wide target validity.
     #[cfg(feature = "luau-migration-spike")]
-    if mode == ProjectDiagnosticMode::Check && tua_core::analysis::luau_spike::enabled() {
+    if mode == ProjectDiagnosticMode::Check && research {
         if !diagnostics.is_empty() {
             return Err(CliError::from_diagnostics(
                 "Luau spike input discovery failed",

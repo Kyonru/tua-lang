@@ -86,14 +86,21 @@ def verify(binary, project):
         shutil.copyfile(FIXTURES / name, src / name)
     (project / "tua.toml").write_text(
         'source = "src"\nout = "build"\nmain = "main.tua"\n'
-        'target = "love11-luajit"\nextension = "tua"\n',
+        'target = "love11-luajit"\nextension = "tua"\n'
+        '\n[[asset_pipelines]]\nname = "never-run-during-analysis"\n'
+        'inputs = ["source.asset"]\ncommand = ["./must-not-start"]\n'
+        'output = "src/generated"\n',
     )
+    # A real configured input and deliberately nonexistent program. The
+    # static probe must not attempt to start an asset importer.
+    (project / "source.asset").write_text("inert fixture\n")
     checked = subprocess.run(
         [str(binary), "check"], cwd=project, env=env,
         text=True, capture_output=True, timeout=30, check=True,
     )
     cli = json.loads(checked.stdout)
     assert cli["status"] == "checked" and not cli["diagnostics"], cli
+    assert not (src / "generated").exists()
     assert cli["imports"]["Stats"] == cli["imports"]["AlsoStats"] == str(src / "stats.luau"), cli
 
     client = Client(binary, project, env)
