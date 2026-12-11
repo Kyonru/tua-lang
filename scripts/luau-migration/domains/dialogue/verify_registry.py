@@ -92,9 +92,31 @@ def main():
                 field = payload["fields"][0]
                 assert field["path"] == "item" and field["type"] == "string" and field["scalar"] and not field["optional"]
                 assert excerpt(payload["origin"]) == "buy" and excerpt(field["origin"]) == "item"
+    # Actual resolved Dialogue constructor magic preserves scalar map
+    # leaves that the pinned contextual dictionary otherwise hides.
+    fixtures = HERE / "fixtures"
+    sources = {
+        "main.luau": (fixtures / "arguments-positive.luau").read_text(),
+        "factory.luau": (fixtures / "arguments-factory.luau").read_text(),
+    }
+    request = initial(sources, "main.luau", [], definitions=definitions,
+                      edges=[{"from": "main.luau", "literal": "factory", "to": "factory.luau"}])
+    request["nativeDomains"] = ["game"]
+    with Session(args.library) as session:
+        evidence["argumentMapCold"] = cold = session(request)
+        assert cold["status"] == "checked" and not cold["diagnostics"], cold
+        evidence["argumentMapEdit"] = edit = session(delta(2, 1) | {
+            "entry": "main.luau", "queries": [],
+            "sourceChanges": {"main.luau": {"version": 20,
+                "text": (fixtures / "arguments-negative.luau").read_text()}}})
+        assert edit["status"] == "checked" and len(edit["diagnostics"]) == 8, edit
+        assert all(item["module"] == "main.luau" for item in edit["diagnostics"]), edit
+        assert edit["metrics"]["checkedModules"] == ["main.luau"] and not edit["metrics"]["frontendRebuilt"], edit
+        evidence["argumentMapWarm"] = warm = session(delta(2, 2) | {"entry": "main.luau", "queries": []})
+        assert warm["diagnostics"] == edit["diagnostics"] and not warm["metrics"]["checkedModules"], warm
     args.evidence.parent.mkdir(parents=True, exist_ok=True)
     args.evidence.write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n")
-    print("Actual checked DSL registry/character facts, real origins and warm overlay PASS")
+    print("Actual checked DSL registry/character facts, scalar arguments, real origins and warm overlay PASS")
 
 
 if __name__ == "__main__":

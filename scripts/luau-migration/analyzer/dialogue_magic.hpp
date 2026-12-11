@@ -65,15 +65,18 @@ inline TypeId readOnly(TypeArena& arena, TypeId source)
 
 struct Host
 {
-    TypeId player, options, document, fired, event, presentation, snapshot, checkpoint, actionRequest, actionHandle, effect;
+    TypeId player, options, document, fired, event, presentation, snapshot, checkpoint, actionRequest, actionHandle, effect, argumentValue;
     static Host read(GlobalTypes& globals)
     {
+        const auto arguments = get<TableType>(hostType(globals, "DialogueArguments"));
+        if (!arguments || !arguments->indexer)
+            throw std::runtime_error("Missing trusted Dialogue argument value contract");
         return {hostType(globals, "DialoguePlayer"), hostType(globals, "DialogueOptions"),
                 hostType(globals, "DialogueDocument"), hostType(globals, "DialogueFiredEvent"),
                 hostType(globals, "DialogueEvent"), hostType(globals, "DialoguePresentationNode"),
                 hostType(globals, "DialogueSnapshot"), hostType(globals, "DialogueCheckpoint"),
                 hostType(globals, "DialogueActionRequest"), hostType(globals, "DialogueActionHandle"),
-                hostType(globals, "DialogueActionEffect")};
+                hostType(globals, "DialogueActionEffect"), arguments->indexer->indexResultType};
     }
 };
 
@@ -342,13 +345,90 @@ inline std::optional<TypeId> nonNilProperty(TypeId type, const char* name)
     return value;
 }
 
+// The pinned solver can contextualize an inline dictionary before checking
+// its actual named leaf values. Preserve the copied scalar-only argument
+// contract using the resolved host alias and actual checked TypeIds. The
+// ordinary checker still owns options shape, dictionary keys and arity.
+inline void validateArgumentMap(const MagicFunctionTypeCheckContext& call,
+    TypeId expectedValue, TypeId options, AstExpr* expression)
+{
+    const auto& module = *call.typechecker->module;
+    size_t budget = 8192;
+    auto consume = [&](Location location) {
+        if (!budget)
+            return false;
+        if (--budget == 0)
+            call.typechecker->reportError(GenericError{"Dialogue argument map exceeds its static qualification bound"}, location);
+        return budget != 0;
+    };
+    AstExpr* argsExpression = tua_audio::field(tua_audio::tableExpr(expression), "args");
+    if (auto literal = tua_audio::tableExpr(argsExpression))
+    {
+        // Use each authored value's checked type, not a contextualized
+        // dictionary indexer that may have hidden one invalid named field.
+        for (const auto& item : literal->items)
+        {
+            if (!consume(item.value->location))
+                return;
+            if (auto value = module.astTypes.find(unwrapGroup(item.value)))
+                call.typechecker->testIsSubtype(*value, expectedValue, item.value->location);
+        }
+        return;
+    }
+    std::set<TypeId> seenMaps;
+    auto checkMap = [&](TypeId type) {
+        std::vector<TypeId> pending{type};
+        const auto location = argsExpression ? argsExpression->location : expression->location;
+        while (!pending.empty())
+        {
+            type = follow(pending.back());
+            pending.pop_back();
+            if (!seenMaps.insert(type).second)
+                continue;
+            if (!consume(location))
+                return;
+            if (auto variants = get<UnionType>(type))
+                pending.insert(pending.end(), variants->options.begin(), variants->options.end());
+            else if (auto record = get<TableType>(type))
+            {
+                for (const auto& [name, field] : record->props)
+                    if (field.readTy)
+                    {
+                        if (!consume(location))
+                            return;
+                        call.typechecker->testIsSubtype(*field.readTy, expectedValue, location);
+                    }
+                if (record->indexer)
+                    call.typechecker->testIsSubtype(record->indexer->indexResultType, expectedValue, location);
+            }
+        }
+    };
+    std::set<TypeId> seen;
+    std::vector<TypeId> pending{options};
+    while (!pending.empty())
+    {
+        const auto type = follow(pending.back());
+        pending.pop_back();
+        if (!seen.insert(type).second)
+            continue;
+        if (!consume(expression->location))
+            return;
+        if (auto variants = get<UnionType>(type))
+            pending.insert(pending.end(), variants->options.begin(), variants->options.end());
+        else if (auto args = nonNilProperty(type, "args"))
+            checkMap(*args);
+    }
+}
+
 struct NewPlayer final : tua_ecs_spike::NewSolverMagic
 {
     std::optional<Identity> context, events, actions;
     std::set<std::string> handlerNames;
-    NewPlayer(std::optional<Identity> context, std::optional<Identity> events, std::optional<Identity> actions,
-        std::set<std::string> names = {})
-        : context(std::move(context)), events(std::move(events)), actions(std::move(actions)), handlerNames(std::move(names)) {}
+    TypeId argumentValue;
+    NewPlayer(TypeId argumentValue, std::optional<Identity> context, std::optional<Identity> events,
+        std::optional<Identity> actions, std::set<std::string> names = {})
+        : context(std::move(context)), events(std::move(events)), actions(std::move(actions)),
+          handlerNames(std::move(names)), argumentValue(argumentValue) {}
     bool infer(const MagicFunctionCallContext&) override { return false; }
     bool typeCheck(const MagicFunctionTypeCheckContext& call) override
     {
@@ -398,11 +478,14 @@ struct NewPlayer final : tua_ecs_spike::NewSolverMagic
         {
             const auto options = unwrapGroup(call.callSite->args.data[optionsIndex]);
             if (const auto type = call.typechecker->module->astTypes.find(options))
+            {
+                validateArgumentMap(call, argumentValue, *type, options);
                 if (auto handlers = nonNilProperty(*type, "handlers"))
                     if (auto record = get<TableType>(follow(*handlers)))
                         for (const auto& [name, _] : record->props)
                             if (!handlerNames.count(name))
                                 call.typechecker->reportError(GenericError{"Unknown Dialogue action handler '" + name + "'"}, options->location);
+            }
         }
         return false;
     }
@@ -590,7 +673,7 @@ struct Factory final : tua_ecs_spike::NewSolverMagic
         std::set<std::string> handlerNames;
         for (const auto& [name, _] : contract.actions)
             handlerNames.insert(name);
-        attachMagicFunction(create, std::make_shared<NewPlayer>(
+        attachMagicFunction(create, std::make_shared<NewPlayer>(host.argumentValue,
             isContext ? identity(result, kContext) : std::nullopt,
             isEvents ? identity(result, kEvents) : contract.eventsRegistry ? identity(*contract.eventsRegistry, kEvents) : std::nullopt,
             !isContext && !isEvents ? identity(result, kActions) : contract.actionsRegistry ? identity(*contract.actionsRegistry, kActions) : std::nullopt,
@@ -642,7 +725,7 @@ inline void registerHooks(GlobalTypes& globals)
     }
     const auto create = property(*module, "new");
     if (create)
-        attachMagicFunction(follow(*create), std::make_shared<NewPlayer>(std::nullopt, std::nullopt, std::nullopt));
+        attachMagicFunction(follow(*create), std::make_shared<NewPlayer>(host.argumentValue, std::nullopt, std::nullopt, std::nullopt));
 }
 inline std::vector<TypeError> readOnlyWrites(const SourceModule& source, const Module& module, GlobalTypes& globals)
 {

@@ -140,3 +140,15 @@ imports; a mismatched directive cannot publish a registry of the wrong kind.
 An authored placeholder still navigates to its authored binding when its
 context import is invalid. The verified CLI does not execute project modules
 for any of these requests.
+
+The copied DialogueArguments scalar map additionally needs a narrow native
+leaf check: the pinned ordinary contextual dictionary call can publish
+its expected indexer before validating an invalid inline named value.
+NewPlayer uses that actual resolved host alias's value TypeId and the
+checked authored literal/record/indexer facts, across the plain and
+registry-bound constructors and their aliases/imports. Ordinary arity,
+key and options-shape checking remains enabled; no generic dictionary
+solver rule changes. The focused fixtures retain valid inferred scalar maps,
+nil/omitted map options, cross-module forwarding and unrelated same-name
+bindings, and reject non-scalar nested record/nil values and numeric keys.
+The frozen legacy contract likewise rejects explicitly nil map values.

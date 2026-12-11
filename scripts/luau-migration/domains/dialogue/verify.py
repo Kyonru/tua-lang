@@ -60,6 +60,10 @@ def main():
     verify(("readonly-negative",), (8,), ("Dialogue value contains unknown field 'extra'", "Dialogue view is read-only"))
     verify(("programmatic-negative",), (2,), ("legacy event payload expected string", "event 'award'.score expected number"))
     verify(("read-views",), (0,), ("expected ((string, string, DialogueArguments, string) -> DialogueTemplateResult)?",))
+    verify(("arguments-positive", "arguments-factory"), (0,))
+    verify(("arguments-negative", "arguments-factory"), (8,), (
+        "boolean | number | string", "Type 'number' could not be converted into 'string'"))
+
     projected = verify(("projected", "factory"), (0,))
     document = json.loads(next(line.removeprefix("document ") for line in projected.splitlines() if line.startswith("document ")))
     assert any(field["path"] == "context.nickname" and field["optional"] and field["type"] == "string" for field in document["contextFields"])
