@@ -617,6 +617,22 @@ public:
 
     bool visit(AstExprConstantString* node) override
     {
+        if (node->quoteStyle == AstExprConstantString::QuotedRaw)
+        {
+            const auto range = bytes(node);
+            const auto text = source.slice(range);
+            // Pinned Luau preserves lone CR bytes inside a long string,
+            // whereas Lua 5.1 and LuaJIT normalize them as newlines
+            // (including LFCR and the first line break). Reencode only
+            // this nonportable spelling using the actual decoded value.
+            for (size_t i = 0; i < text.size(); ++i)
+                if (text[i] == '\r' && (i + 1 == text.size() || text[i + 1] != '\n'))
+                {
+                    add(range, "string-escape", {gen(quote({node->value.data, node->value.size}), range, "string-escape")});
+                    break;
+                }
+            return false;
+        }
         if (node->quoteStyle != AstExprConstantString::QuotedSimple && node->quoteStyle != AstExprConstantString::QuotedSingle)
             return false;
         const auto range = bytes(node);

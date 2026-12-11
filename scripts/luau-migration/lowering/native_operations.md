@@ -98,7 +98,7 @@ identity, and requirements before applying the plan.
 | If/elseif expression | Lazy truthy wrapper around the single selected branch. | Predicate order, only chosen branch, false/nil values, single-return adjustment. |
 | Continue | Inner repeat plus outer break flag only where targeting break exists. | Nested control targets follow AST loop/function scope. Repeat/until captures needed body locals by actual `AstLocal*` identity, hoists whole declaration groups, preserves initialization/closures/recursive local functions and never renames unrelated shadows. Upstream compiler checks skipped condition-local declarations. |
 | Interpolation | Captured operand values, then ordered conversions through local standard tostring; source-backed literal/chunk anchors. | Evaluate all operands before conversions as pinned VM does. Lexical tostring shadow is not invoked. Captured-expression bound of 64; runtime standard-environment requirement. Backticks without interpolation use the pinned constant-string lexer kind. |
-| Modern numeric literals and string escapes | Pinned decoded value, finite round-trip decimal or Lua 5.1-safe quoted bytes. | Reject nonfinite/overflow literals. Hex fractions are outside this upstream pin's grammar. |
+| Modern numeric literals and string escapes | Pinned decoded value, finite round-trip decimal or Lua 5.1-safe quoted bytes. | Nonportable escapes (including valid Luau unknown escaped bytes) decode from the actual upstream AST; preserve ordinary portable escape spelling. Raw strings containing lone CR bytes use actual decoded bytes; CRLF/ordinary raw spelling stays copied. Reject nonfinite/overflow literals. Hex fractions are outside this upstream pin's grammar. |
 | Numeric floor division | Standard floor of finite literal numeric operands (including unary minus/group), RHS nonzero, finite quotient. | Reject dynamic operands, zero/overflow, compound floor assignment; do not erase metamethod behavior or pretend unknown numeric types suffice. |
 
 The pinned grammar governs availability; no fast-flag extension is
@@ -132,13 +132,19 @@ python3 scripts/luau-migration/lowering/native_operations_verify.py \
 ```
 
 The local macOS arm64 run at
-`internal/luau-migration-evidence/m3/native-operations-verify-05` passed
-12 positive differential fixtures, all parsed separately by PUC
+`internal/luau-migration-evidence/m3/native-operations-verify-07` passed
+14 positive differential fixtures, all parsed separately by PUC
 `luac -p`, and 12 negative upstream/target/legality fixtures. It
 established deterministic plans and byte-exact copied segments,
 anchored generated segments, repeated identical statement origins,
 UTF-8/CRLF coordinates, preserved comments, and real error-line
-provenance after a combined continue/compound expansion. The pinned
+provenance after a combined continue/compound expansion. The escape
+regression distinguishes actual unknown escaped bytes (including a
+separately escaped space after `\z`) from literal backslashes
+followed by u/q, and verifies exact copied spelling for the latter.
+The raw-string control verifies leading, embedded and LFCR lone CR
+bytes against the pinned VM, while retaining the portable CRLF raw
+token as an exact source copy. The pinned
 VM reported authored zero-based line 4; Lua 5.1 and LuaJIT reported
 generated zero-based line 9, whose actual copied interval was
 authored bytes [94, 131). Another candidate on that generated line
@@ -150,15 +156,15 @@ expression.
 - JSON headers from luau-lsp revision:
   `cfa5c378c6370f0eca852910e6fbdf8e4d8921c6`.
 - Extractor source SHA-256:
-  `a618dbd3e5d8d7c101127a094fc306279f029b7b6f26aa08141f9adcaa988a6c`.
+  `b95645726de1edb6ee37ae4331b0bf80f7eb5410afd1f7b2a557ea8fd071c52e`.
 - Standalone executable SHA-256:
-  `c1aa98b71d8f9fb28eb0dbb3ab699a4d2cbbded753ceb7cb1be0da5f11129219`.
+  `cbe63625a2429fcbe84ed65bcc316c63246c9ed07149ab1e11137609c511efcb`.
 - Production-macro object SHA-256:
-  `cccc87010a580a002a3c62ab7f473382fda96a6184024e86e25d1f67fde80fe1`.
+  `ea185c596be95e430e13687135ee704a40a1231d04ecc12fa0383b4cd4132e41`.
 - Harness SHA-256:
-  `af078837f794b77804b476cbd62c8da36dce2dbfa7d55a90ce884530f0917412`.
+  `9a124a1d8e314c84276e0d566ceaca3f9592bc9d419c7b2bf098bc55e8212821`.
 - Complete report SHA-256:
-  `71a1febac64317b9ffb2458d951dfa1a30795ee8c0b72f061925381899ee193c`.
+  `5dece78a0cf46537254e2d0119f2a23c1ad03a165ae2954122a9e9144a70df86`.
 
 The report records every module source, plan, Lua output, VM trace
 and library artifact checksum. Full plans/maps/runtime traces remain

@@ -243,6 +243,16 @@ assert(unicode == "é")
 assert(portable == string.char(92, 117, 92, 113, 10, 9, 34, 39))
 print("escape boundaries passed")
 ''',
+    "raw-line-endings": '''local lone = [=[a\rb]=]
+local mixed = [=[a\n\rb]=]
+local leading = [=[\ra]=]
+local portable = [=[a\r\nb]=]
+assert(lone == string.char(97, 13, 98))
+assert(mixed == string.char(97, 10, 13, 98))
+assert(leading == string.char(13, 97))
+assert(portable == "a\\nb")
+print("raw string line endings passed")
+''',
     "crlf": '''-- café 📌
 local name: string = "é"
 local count = 1
@@ -540,6 +550,9 @@ def main():
             assert_copied(data, emitted, mapping, b"-- Comment in retained compound assignment.")
         if name == "unknown-escapes":
             assert_copied(data, emitted, mapping, rb'"\\u\\q\010\t\"\'"')
+            assert sum(op["kind"] == "string-escape" for op in plan["operations"]) == 3
+        if name == "raw-line-endings":
+            assert_copied(data, emitted, mapping, b"[=[a\r\nb]=]")
             assert sum(op["kind"] == "string-escape" for op in plan["operations"]) == 3
         print(f"PASS {name}: {len(plan['operations'])} source operations, all three VMs", flush=True)
 
