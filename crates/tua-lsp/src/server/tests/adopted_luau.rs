@@ -1,0 +1,285 @@
+use super::*;
+
+const CONFIG: &str =
+    "language = \"luau\"\nsource = \"src\"\nout = \"build\"\ntarget = \"luajit\"\n";
+
+fn pull(id: u64, uri: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "textDocument/diagnostic",
+        "params": {"textDocument": {"uri": uri}}
+    })
+}
+
+fn hover_after(id: u64, uri: &str, source: &str, needle: &str) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"method":"textDocument/hover","params":{
+        "textDocument":{"uri":uri}, "position":lsp_position_after(source, needle)
+    }})
+}
+
+fn assert_native_hover(output: &[Value], id: u64, expected: &str) {
+    let reply = response_with_id(output, id);
+    assert!(
+        reply["result"]["contents"]["value"]
+            .as_str()
+            .is_some_and(|text| text.contains(expected)),
+        "{reply}"
+    );
+}
+
+fn native_items(output: &[Value], id: u64) -> &[Value] {
+    let response = response_with_id(output, id);
+    response["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("expected native completion list: {response}"))
+}
+
+#[test]
+fn adopted_luau_standard_protocol_uses_actual_imported_types_and_formatter() {
+    let project = TempProject::new("adopted-native-editor");
+    project.write("tua.toml", CONFIG);
+    project.write("src/player.tua", "return { hp = 12, name = \"A\" }\n");
+    let source = "--!strict\nlocal player=require(\"./player\")\nlocal bad: number = player.name\nlocal hp=player.hp\n";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        hover_after(2, &uri, source, "local hp=player.h"),
+        completion_request(3, &uri, source, "local hp=player."),
+        pull(4, &uri),
+        formatting_request(5, &uri),
+        json!({"jsonrpc":"2.0","id":6,"method":"textDocument/definition",
+            "params":{"textDocument":{"uri":uri},"position":{"line":3,"character":9}}}),
+    ]);
+
+    let initialize = response_with_id(&output, 1);
+    assert_eq!(initialize["result"]["capabilities"]["hoverProvider"], true);
+    assert!(initialize["result"]["capabilities"]["definitionProvider"].is_null());
+    assert_native_hover(&output, 2, "number");
+    let items = native_items(&output, 3);
+    let hp = items
+        .iter()
+        .find(|item| item["label"] == "hp")
+        .expect("imported hp member");
+    assert_eq!(hp["detail"], "number");
+    assert!(items.iter().any(|item| item["label"] == "name"));
+    let diagnostics = &response_with_id(&output, 4)["result"]["items"];
+    assert!(
+        diagnostics
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("number") && message.contains("string"))),
+        "{diagnostics}"
+    );
+    let edits = &response_with_id(&output, 5)["result"];
+    assert!(edits[0]["newText"]
+        .as_str()
+        .unwrap()
+        .contains("local hp = player.hp"));
+    assert_eq!(response_with_id(&output, 6)["error"]["code"], -32601);
+}
+
+#[test]
+fn adopted_luau_uses_unsaved_dependency_and_incomplete_member_recovery() {
+    let project = TempProject::new("adopted-overlay");
+    project.write("tua.toml", CONFIG);
+    project.write("src/player.tua", "return { hp = 12 }\n");
+    let source = "--!strict\nlocal player = require(\"./player\")\nlocal use = player.\n";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let dependency = project.uri_for("src/player.tua");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(completion_request(2, &uri, source, "player."));
+    assert!(native_items(server.output(), 2)
+        .iter()
+        .any(|item| item["label"] == "hp"));
+    server.send_without_drain(did_open(&dependency, "return { health = \"full\" }\n"));
+    server.send_without_drain(completion_request(3, &uri, source, "player."));
+    let after = native_items(server.output(), 3);
+    assert!(
+        after
+            .iter()
+            .any(|item| item["label"] == "health" && item["detail"] == "string"),
+        "{after:?}"
+    );
+    assert!(!after.iter().any(|item| item["label"] == "hp"));
+    server.send_without_drain(did_close(&dependency));
+    server.send_without_drain(completion_request(4, &uri, source, "player."));
+    assert!(native_items(server.output(), 4)
+        .iter()
+        .any(|item| item["label"] == "hp"));
+}
+
+#[test]
+fn adopted_luau_config_overlay_changes_aliases_without_disk_write() {
+    let project = TempProject::new("adopted-config-overlay");
+    project.write("tua.toml", CONFIG);
+    project.write(".luaurc", r#"{"aliases":{"model":"./src/first"}}"#);
+    project.write("src/first/player.tua", "return { mana = 1 }\n");
+    project.write("src/second/player.luau", "return { hp = 2 }\n");
+    let source = "--!strict\nlocal player = require(\"@model/player\")\nlocal use = player.\n";
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let config = project.uri_for(".luaurc");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(completion_request(2, &uri, source, "player."));
+    assert!(native_items(server.output(), 2)
+        .iter()
+        .any(|item| item["label"] == "mana"));
+
+    server.send_without_drain(did_open(&config, r#"{"aliases":{"model":"./src/second"}}"#));
+    server.send_without_drain(completion_request(3, &uri, source, "player."));
+    assert!(native_items(server.output(), 3)
+        .iter()
+        .any(|item| item["label"] == "hp"));
+
+    server.send_without_drain(did_change(&config, "{", 2));
+    server.send_without_drain(pull(4, &config));
+    let report = response_with_id(server.output(), 4);
+    assert!(
+        !report["result"]["items"]
+            .as_array()
+            .expect("actual config diagnostic")
+            .is_empty(),
+        "{report}"
+    );
+    server.send_without_drain(completion_request(5, &uri, source, "player."));
+    assert!(response_with_id(server.output(), 5).get("error").is_some());
+
+    server.send_without_drain(did_close(&config));
+    server.send_without_drain(completion_request(6, &uri, source, "player."));
+    assert!(native_items(server.output(), 6)
+        .iter()
+        .any(|item| item["label"] == "mana"));
+}
+
+#[test]
+fn mixed_root_adopted_luau_does_not_disable_legacy_editor() {
+    let luau = TempProject::new("mixed-luau");
+    let legacy = TempProject::new("mixed-legacy");
+    luau.write("tua.toml", CONFIG);
+    legacy.write("tua.toml", "source = \"src\"\n");
+    let native_source = "--!strict\nlocal score = if true then 1 else 2\nlocal value = score\n";
+    let legacy_source = "local score: number = 1\nlocal value = score\n";
+    luau.write("src/main.tua", native_source);
+    legacy.write("src/main.tua", legacy_source);
+    let native_uri = luau.uri_for("src/main.tua");
+    let legacy_uri = legacy.uri_for("src/main.tua");
+
+    let output = run_messages(vec![
+        initialize_with_workspace_folders(1, [legacy.uri(), luau.uri()]),
+        did_open(&native_uri, native_source),
+        did_open(&legacy_uri, legacy_source),
+        hover_after(2, &native_uri, native_source, "local value = scor"),
+        hover_after(3, &legacy_uri, legacy_source, "local value = scor"),
+    ]);
+    assert_eq!(
+        response_with_id(&output, 1)["result"]["capabilities"]["definitionProvider"],
+        true
+    );
+    assert_native_hover(&output, 2, "number");
+    assert_native_hover(&output, 3, "number");
+}
+
+#[test]
+fn adopted_luau_unicode_crlf_hover_and_push_diagnostics_do_not_warm_legacy() {
+    let project = TempProject::new("adopted-unicode");
+    project.write("tua.toml", CONFIG);
+    let source = "--!strict\r\nlocal marker = \"🧪\"; local score = 1; local x = score\r\nlocal bad: number = \"wrong\"\r\n";
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+    server.send_without_drain(hover_after(2, &uri, source, "local x = scor"));
+    assert_native_hover(server.output(), 2, "number");
+    let published = server
+        .output()
+        .iter()
+        .filter(|message| {
+            message["method"] == "textDocument/publishDiagnostics"
+                && message["params"]["uri"] == uri
+        })
+        .last()
+        .expect("native push diagnostics");
+    assert!(
+        published["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["message"]
+                .as_str()
+                .is_some_and(|text| text.contains("number") && text.contains("string"))),
+        "{published}"
+    );
+    let stats = server.server.analysis.cache_stats();
+    assert_eq!(
+        stats.parse_misses, 0,
+        "adopted native query must not parse with legacy engine"
+    );
+    assert_eq!(stats.type_environment_misses, 0);
+    assert!(!server.server.workspace_warm.enabled);
+    assert!(!server.server.pattern_corpus.enabled);
+}
+
+#[test]
+fn adopted_luau_scheduler_rejects_stale_dependency_response_and_cancels_native_job() {
+    let project = TempProject::new("adopted-request-cancellation");
+    project.write("tua.toml", CONFIG);
+    project.write("src/player.tua", "return { hp = 1 }\n");
+    let source = "--!strict\nlocal player = require(\"./player\")\nlocal hp = player.hp\n";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let dependency = project.uri_for("src/player.tua");
+    let mut server = LspServer::default();
+    server.handle_message(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.handle_message(did_open(&uri, source));
+    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
+
+    let request = hover_after(2, &uri, source, "local hp = player.h");
+    assert!(scheduler.dispatch(&mut server, request, Some(1)).is_empty());
+    server.handle_message(did_open(&dependency, "return { hp = \"full\" }\n"));
+    scheduler.cancel_stale_native_requests(server.analysis.revision());
+    let ServerEvent::RequestFinished(old) = event_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("old native worker finishes")
+    else {
+        panic!("expected request worker result");
+    };
+    let stale = scheduler.finish(&mut server, *old);
+    assert_eq!(response_with_id(&stale, 2)["error"]["code"], -32801);
+
+    let request = hover_after(3, &uri, source, "local hp = player.h");
+    assert!(scheduler.dispatch(&mut server, request, Some(1)).is_empty());
+    let cancelled = scheduler.cancel(&json!(3));
+    assert_eq!(response_with_id(&cancelled, 3)["error"]["code"], -32800);
+    let ServerEvent::RequestFinished(cancelled_worker) = event_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("cancelled native worker finishes")
+    else {
+        panic!("expected request worker result");
+    };
+    assert!(scheduler.finish(&mut server, *cancelled_worker).is_empty());
+
+    let request = hover_after(4, &uri, source, "local hp = player.h");
+    assert!(scheduler.dispatch(&mut server, request, Some(1)).is_empty());
+    let ServerEvent::RequestFinished(current) = event_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("current native worker finishes")
+    else {
+        panic!("expected request worker result");
+    };
+    let fresh = scheduler.finish(&mut server, *current);
+    assert_native_hover(&fresh, 4, "string");
+}

@@ -117,6 +117,44 @@ struct WorkspaceWarmResult {
     succeeded: bool,
 }
 
+/// Bridge existing scheduler cancellation to the cooperative native Luau
+/// token. No polling thread or second project analysis is involved.
+pub(super) struct RequestCancellation {
+    flag: AtomicBool,
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) luau: Option<tua_core::analysis::luau_spike::LuauCancellation>,
+}
+
+impl RequestCancellation {
+    pub(super) fn new(adopted: bool) -> Self {
+        #[cfg(not(feature = "luau-migration-spike"))]
+        let _ = adopted;
+        Self {
+            flag: AtomicBool::new(false),
+            #[cfg(feature = "luau-migration-spike")]
+            luau: adopted
+                .then(tua_core::analysis::luau_spike::LuauCancellation::new)
+                .and_then(Result::ok),
+        }
+    }
+
+    fn cancel(&self) {
+        self.flag.store(true, Ordering::Release);
+        #[cfg(feature = "luau-migration-spike")]
+        if let Some(cancellation) = &self.luau {
+            cancellation.cancel();
+        }
+    }
+}
+
+impl std::ops::Deref for RequestCancellation {
+    type Target = AtomicBool;
+
+    fn deref(&self) -> &Self::Target {
+        &self.flag
+    }
+}
+
 struct WorkerJob {
     job_id: u64,
     queued_at: Option<Instant>,
@@ -124,16 +162,17 @@ struct WorkerJob {
     local_inline: Option<LocalInlineCompletionWork>,
     message: Value,
     method: String,
-    cancelled: Arc<AtomicBool>,
+    cancelled: Arc<RequestCancellation>,
     warm_work: Option<WorkspaceWarmWork>,
     corpus_work: Option<PatternCorpusWork>,
 }
 
 struct InFlightJob {
+    native_revision: Option<u64>,
     non_interactive: bool,
     uri: Option<String>,
     generation: Option<u64>,
-    cancelled: Arc<AtomicBool>,
+    cancelled: Arc<RequestCancellation>,
     coalesce_key: Option<String>,
     newest_wins_key: Option<String>,
     waiters: Vec<RequestWaiter>,
@@ -220,10 +259,16 @@ impl RequestScheduler {
         let background = request_runs_in_background(&method);
         let inlay = method == "textDocument/inlayHint";
         let reference_resolve = method == "codeLens/resolve";
-        let speculative = matches!(
-            method.as_str(),
-            "tua/localInlineCompletion" | "textDocument/inlineCompletion"
-        );
+        let adopted = uri.as_ref().is_some_and(|uri| {
+            server
+                .analysis
+                .is_luau_path(&super::uri::path_from_uri(uri))
+        });
+        let speculative = !adopted
+            && matches!(
+                method.as_str(),
+                "tua/localInlineCompletion" | "textDocument/inlineCompletion"
+            );
         if speculative && uri.is_none() {
             return vec![error_response(
                 id,
@@ -232,8 +277,14 @@ impl RequestScheduler {
             )];
         }
         let non_interactive = background || inlay || speculative;
-        let coalesce_key = ((background || inlay) && uri.is_some())
-            .then(|| coalesce_key(&method, &message, generation));
+        let coalesce_key = ((background || inlay) && uri.is_some()).then(|| {
+            let key = coalesce_key(&method, &message, generation);
+            if adopted {
+                format!("{key}:native-revision={}", server.analysis.revision())
+            } else {
+                key
+            }
+        });
         let newest_wins_key = speculative
             .then(|| uri.as_ref().map(|uri| format!("inline:{uri}")))
             .flatten();
@@ -346,7 +397,7 @@ impl RequestScheduler {
 
         self.next_job_id = self.next_job_id.saturating_add(1);
         let job_id = self.next_job_id;
-        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::new(RequestCancellation::new(adopted));
         let local_inline = speculative.then(|| {
             let _profile = tua_core::profile::span("inline.request.prepare");
             if method == "textDocument/inlineCompletion" {
@@ -367,6 +418,7 @@ impl RequestScheduler {
             corpus_work: None,
         };
         let in_flight = InFlightJob {
+            native_revision: adopted.then(|| server.analysis.revision()),
             non_interactive,
             uri,
             generation,
@@ -443,7 +495,10 @@ impl RequestScheduler {
 
         self.next_job_id = self.next_job_id.saturating_add(1);
         let job_id = self.next_job_id;
-        let cancelled = Arc::new(AtomicBool::new(false));
+        let adopted = server
+            .analysis
+            .is_luau_path(&super::uri::path_from_uri(&uri));
+        let cancelled = Arc::new(RequestCancellation::new(adopted));
         let message = json!({
             "jsonrpc": "2.0",
             "id": Value::Null,
@@ -466,6 +521,7 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
+                native_revision: adopted.then(|| server.analysis.revision()),
                 non_interactive: true,
                 uri: Some(uri.clone()),
                 generation: Some(pending.generation),
@@ -503,7 +559,7 @@ impl RequestScheduler {
         };
         self.next_job_id = self.next_job_id.saturating_add(1);
         let job_id = self.next_job_id;
-        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::new(RequestCancellation::new(false));
         let worker = WorkerJob {
             job_id,
             server: Some(server.clone()),
@@ -519,6 +575,7 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
+                native_revision: None,
                 non_interactive: true,
                 uri: Some(uri.clone()),
                 generation: Some(pending.generation),
@@ -549,7 +606,7 @@ impl RequestScheduler {
 
         self.next_job_id = self.next_job_id.saturating_add(1);
         let job_id = self.next_job_id;
-        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::new(RequestCancellation::new(false));
         let worker = WorkerJob {
             job_id,
             server: Some(server.clone()),
@@ -565,6 +622,7 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
+                native_revision: None,
                 non_interactive: true,
                 uri: None,
                 generation: None,
@@ -601,7 +659,7 @@ impl RequestScheduler {
 
         self.next_job_id = self.next_job_id.saturating_add(1);
         let job_id = self.next_job_id;
-        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::new(RequestCancellation::new(false));
         let generation = work.generation;
         let paths = work.paths.clone();
         let worker = WorkerJob {
@@ -619,6 +677,7 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
+                native_revision: None,
                 non_interactive: true,
                 uri: None,
                 generation: None,
@@ -648,7 +707,15 @@ impl RequestScheduler {
                 .as_ref()
                 .is_some_and(|(job_generation, _)| *job_generation != generation)
             {
-                job.cancelled.store(true, Ordering::Release);
+                job.cancelled.cancel();
+            }
+        }
+    }
+
+    pub(super) fn cancel_stale_native_requests(&self, revision: u64) {
+        for job in self.jobs.values() {
+            if job.native_revision.is_some_and(|old| old != revision) {
+                job.cancelled.cancel();
             }
         }
     }
@@ -691,7 +758,7 @@ impl RequestScheduler {
             job.waiters.remove(index);
         }
         if job.waiters.is_empty() {
-            job.cancelled.store(true, Ordering::Release);
+            job.cancelled.cancel();
         }
 
         vec![error_response(
@@ -751,7 +818,7 @@ impl RequestScheduler {
             }
 
             if stale_generation || job.waiters.is_empty() {
-                job.cancelled.store(true, Ordering::Release);
+                job.cancelled.cancel();
             }
         }
 
@@ -773,7 +840,7 @@ impl RequestScheduler {
 
         for job_id in internal_jobs {
             if let Some(job) = self.jobs.get(&job_id) {
-                job.cancelled.store(true, Ordering::Release);
+                job.cancelled.cancel();
             }
             self.remove_job(job_id);
         }
@@ -856,6 +923,12 @@ impl RequestScheduler {
                 return outbound;
             }
             if result.response.get("error").is_some() {
+                if job
+                    .native_revision
+                    .is_some_and(|old| old != server.analysis.revision())
+                {
+                    let _ = server.finish_slow_diagnostics(&uri, pending, Vec::new());
+                }
                 return outbound;
             }
             let diagnostics = result
@@ -864,6 +937,24 @@ impl RequestScheduler {
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
+            if pending.analysis_revision == server.analysis.revision() {
+                if let Some(related) = result
+                    .response
+                    .get("tuaRelatedDiagnostics")
+                    .and_then(Value::as_object)
+                {
+                    for (related_uri, diagnostics) in related {
+                        if let Some(items) = diagnostics.as_array() {
+                            // Dependency diagnostics are file-owned, never
+                            // squeezed into the entry document's positions.
+                            outbound.push(super::protocol::publish_diagnostics(
+                                related_uri,
+                                items.clone(),
+                            ));
+                        }
+                    }
+                }
+            }
             if let Some(publication) = server.finish_slow_diagnostics(&uri, pending, diagnostics) {
                 outbound.push(publication);
             }
@@ -896,6 +987,9 @@ impl RequestScheduler {
                 continue;
             }
             let stale = stale_generation
+                || job
+                    .native_revision
+                    .is_some_and(|old| old != server.analysis.revision())
                 || job.uri.as_ref().is_some_and(|uri| {
                     self.received_document_version_is_stale(uri, waiter.document_version)
                 });
@@ -982,7 +1076,7 @@ impl RequestScheduler {
             return Vec::new();
         };
 
-        job.cancelled.store(true, Ordering::Release);
+        job.cancelled.cancel();
         job.waiters
             .into_iter()
             .filter(|waiter| !waiter.cancelled)
@@ -1311,7 +1405,7 @@ fn execute_worker_request(
     server: &mut LspServer,
     message: Value,
     method: &str,
-    cancelled: &AtomicBool,
+    cancelled: &RequestCancellation,
 ) -> Value {
     if method == INTERNAL_FAST_DIAGNOSTICS {
         let id = message.get("id").cloned().unwrap_or(Value::Null);
@@ -1321,6 +1415,14 @@ fn execute_worker_request(
         return json!({"jsonrpc":"2.0","id":id,"result":diagnostics});
     }
     if method == INTERNAL_SLOW_DIAGNOSTICS {
+        if let Some(uri) = document_uri(&message) {
+            if server
+                .analysis
+                .is_luau_path(&super::uri::path_from_uri(uri))
+            {
+                return server.adopted_diagnostic_response(&message, cancelled, false);
+            }
+        }
         let id = message.get("id").cloned().unwrap_or(Value::Null);
         let diagnostics = document_uri(&message)
             .map(|uri| server.diagnostics_for(uri))
@@ -1347,7 +1449,7 @@ fn execute_worker_request(
         });
     }
 
-    server.execute_request_with_cancellation(message, method, cancelled)
+    server.execute_request_with_tokens(message, method, cancelled)
 }
 
 #[cfg(test)]

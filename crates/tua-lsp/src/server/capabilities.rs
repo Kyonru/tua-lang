@@ -155,6 +155,33 @@ pub(super) fn initialize_result(
     result
 }
 
+/// Advertise only implemented operations for an adopted-only migration
+/// workspace. Mixed roots retain legacy capability support with explicit
+/// method routing at each document.
+pub(super) fn retain_adopted_capabilities(result: &mut Value) {
+    if let Some(capabilities) = result["capabilities"].as_object_mut() {
+        capabilities.retain(|name, _| {
+            matches!(
+                name.as_str(),
+                "positionEncoding"
+                    | "textDocumentSync"
+                    | "hoverProvider"
+                    | "completionProvider"
+                    | "diagnosticProvider"
+                    | "documentFormattingProvider"
+                    | "documentRangeFormattingProvider"
+                    | "documentOnTypeFormattingProvider"
+                    | "workspace"
+            )
+        });
+    }
+    result["capabilities"]["workspace"]
+        .as_object_mut()
+        .map(|workspace| workspace.remove("fileOperations"));
+    result["capabilities"]["completionProvider"]["resolveProvider"] = json!(false);
+    result["capabilities"]["completionProvider"]["triggerCharacters"] = json!([".", ":"]);
+}
+
 fn completion_trigger_characters() -> Vec<String> {
     let mut characters = [":", ".", "\"", "'", "@", "-", "_"]
         .into_iter()

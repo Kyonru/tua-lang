@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+#[cfg(feature = "luau-migration-spike")]
+use std::sync::Arc;
 
 use tua_core::{
     require_bindings_for_parsed_source, AnalysisCacheStats, AnalysisHost as CoreAnalysisHost,
@@ -37,6 +39,19 @@ pub(super) struct AnalysisHost {
     core: CoreAnalysisHost,
     documents: HashMap<String, OpenDocument>,
     project_model: Option<ProjectModel>,
+    project_model_error: Option<Diagnostic>,
+    #[cfg(feature = "luau-migration-spike")]
+    luau_inputs: BTreeMap<PathBuf, Arc<LuauEditorInputs>>,
+}
+
+#[cfg(feature = "luau-migration-spike")]
+struct LuauEditorInputs {
+    workspace: ProjectWorkspace,
+    paths: Vec<PathBuf>,
+    config_sources: BTreeMap<PathBuf, String>,
+    definitions: Result<String, String>,
+    effective: Result<tua_core::analysis::luau_project_config::EffectiveLuauConfig, String>,
+    diagnostics: Vec<Diagnostic>,
 }
 
 #[derive(Clone, Debug)]
@@ -100,6 +115,33 @@ impl AnalysisHost {
     }
 
     fn read_source_input(&mut self, path: &Path) -> std::io::Result<String> {
+        if let Some(workspace) = self.luau_workspace_for_path(path) {
+            let root = if path.starts_with(workspace.root()) {
+                Some(workspace.root())
+            } else {
+                workspace
+                    .require_roots()
+                    .iter()
+                    .map(PathBuf::as_path)
+                    .chain(
+                        workspace
+                            .type_libraries()
+                            .iter()
+                            .map(|library| library.root()),
+                    )
+                    .filter(|root| path.starts_with(root))
+                    .max_by_key(|root| root.components().count())
+            };
+            if let Some(root) = root {
+                if let Err(error) = tua_core::path_security::reject_symlink_path(root, path) {
+                    self.core.set_input_error(path, error.clone());
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        error,
+                    ));
+                }
+            }
+        }
         tua_core::input_limits::read_source(path).inspect_err(|error| {
             self.core.set_input_error(path, error.to_string());
         })
@@ -146,6 +188,10 @@ impl AnalysisHost {
         self.core.file_paths()
     }
 
+    pub(super) fn project_model_error(&self) -> Option<&Diagnostic> {
+        self.project_model_error.as_ref()
+    }
+
     pub(super) fn project_model(&self) -> Option<ProjectModel> {
         self.project_model.clone()
     }
@@ -157,6 +203,238 @@ impl AnalysisHost {
                 .iter()
                 .any(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
         })
+    }
+
+    pub(super) fn luau_workspace_for_path(&self, path: &Path) -> Option<&ProjectWorkspace> {
+        let workspace = workspace_owner_for_path(self.project_model.as_ref()?, path)?;
+        (workspace.config().language == tua_core::ProjectLanguage::Luau).then_some(workspace)
+    }
+
+    pub(super) fn is_luau_path(&self, path: &Path) -> bool {
+        self.luau_workspace_for_path(path).is_some()
+    }
+
+    pub(super) fn is_luau_typed_path(&self, path: &Path) -> bool {
+        self.luau_workspace_for_path(path).is_some_and(|workspace| {
+            matches!(
+                workspace.source_classification(path),
+                tua_core::ProjectSourceKind::Typed | tua_core::ProjectSourceKind::Declaration
+            )
+        })
+    }
+
+    pub(super) fn has_legacy_projects(&self) -> bool {
+        self.project_model.as_ref().is_none_or(|model| {
+            model.workspaces().is_empty()
+                || model.workspaces().iter().any(|workspace| {
+                    workspace.config().language == tua_core::ProjectLanguage::Legacy
+                })
+        })
+    }
+
+    /// Capture configuration at input boundaries, not from a semantic worker.
+    /// Source text edits leave this immutable workspace input set unchanged.
+    #[cfg(feature = "luau-migration-spike")]
+    fn refresh_luau_inputs(&mut self, force: bool) {
+        use tua_core::analysis::luau_definitions::{
+            generate_project_definitions, project_luau_settings,
+        };
+        use tua_core::analysis::luau_project_config::effective_luau_config;
+        if self.project_model_error.is_some() {
+            self.luau_inputs.clear();
+            return;
+        }
+        let Some(model) = self.project_model.as_ref() else {
+            self.luau_inputs.clear();
+            return;
+        };
+        let paths = self.core.file_paths();
+        let overlays = self
+            .documents
+            .values()
+            .filter(|document| is_luaurc_path(&document.path))
+            .map(|document| (document.path.clone(), document.source.clone()))
+            .collect::<BTreeMap<_, _>>();
+        let mut next = BTreeMap::new();
+        let mut changed = false;
+        for workspace in model
+            .workspaces()
+            .iter()
+            .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
+        {
+            let root = workspace.root().to_path_buf();
+            let mut paths = paths
+                .iter()
+                .filter(|path| {
+                    self.luau_workspace_for_path(path)
+                        .is_some_and(|owner| owner.root() == root)
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            paths.sort();
+            paths.dedup();
+            let previous = self.luau_inputs.get(&root);
+            if !force
+                && previous
+                    .is_some_and(|input| input.workspace == *workspace && input.paths == paths)
+            {
+                next.insert(root, Arc::clone(previous.unwrap()));
+                continue;
+            }
+            let definitions = generate_project_definitions(workspace.config());
+            let mut diagnostics = Vec::new();
+            let config_sources = workspace.luau_config_sources(&paths, &overlays);
+            let (config_sources, effective) = match config_sources {
+                Ok(config_sources) => {
+                    let effective = effective_luau_config(
+                        workspace,
+                        &config_sources,
+                        &paths,
+                        &project_luau_settings(workspace.config()),
+                    )
+                    .map_err(|error| error.to_string());
+                    if let Ok(effective) = &effective {
+                        for diagnostic in &effective.diagnostics {
+                            let mut error =
+                                Diagnostic::error(&diagnostic.path, 1, 1, &diagnostic.message)
+                                    .with_code(tua_core::DiagnosticCode::CONFIG_PARSE);
+                            if let Some(span) = diagnostic.span.and_then(|span| {
+                                config_sources
+                                    .get(&diagnostic.path)
+                                    .and_then(|source| span.to_source_span(source))
+                            }) {
+                                error = error.with_range(
+                                    span.start.line,
+                                    span.start.column,
+                                    span.end.line,
+                                    span.end.column,
+                                );
+                            }
+                            diagnostics.push(error);
+                        }
+                    }
+                    (config_sources, effective)
+                }
+                Err(diagnostic) => {
+                    let message = diagnostic.message.clone();
+                    diagnostics.push(diagnostic);
+                    (BTreeMap::new(), Err(message))
+                }
+            };
+            changed |= previous.is_none_or(|input| {
+                input.workspace != *workspace
+                    || input.paths != paths
+                    || input.config_sources != config_sources
+                    || input.diagnostics != diagnostics
+                    || input.definitions != definitions
+            });
+            next.insert(
+                root,
+                Arc::new(LuauEditorInputs {
+                    workspace: workspace.clone(),
+                    paths,
+                    config_sources,
+                    definitions,
+                    effective,
+                    diagnostics,
+                }),
+            );
+        }
+        changed |= next.len() != self.luau_inputs.len();
+        self.luau_inputs = next;
+        if changed {
+            self.core.invalidate_luau_project_inputs();
+        }
+    }
+
+    #[cfg(not(feature = "luau-migration-spike"))]
+    fn refresh_luau_inputs(&mut self, _force: bool) {}
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn luau_analysis(
+        &self,
+        path: &Path,
+        queries: &[tua_core::analysis::luau_spike::LuauQuery],
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<
+        tua_core::analysis::luau_project::LuauProjectAnalysis,
+        tua_core::analysis::luau_spike::LuauError,
+    > {
+        use tua_core::analysis::luau_spike::LuauError;
+        if let Some(error) = self.project_model_error.as_ref() {
+            return Err(LuauError::InvalidInput(error.message.clone()));
+        }
+        let workspace = self.luau_workspace_for_path(path).ok_or_else(|| {
+            LuauError::InvalidInput("document is not in an adopted workspace".into())
+        })?;
+        let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
+            LuauError::InvalidInput("missing captured Luau workspace inputs".into())
+        })?;
+        if !inputs.diagnostics.is_empty() {
+            return Err(LuauError::InvalidInput(
+                inputs.diagnostics[0].message.clone(),
+            ));
+        }
+        let definitions = inputs
+            .definitions
+            .as_ref()
+            .map_err(|error| LuauError::InvalidInput(error.clone()))?;
+        let effective = inputs
+            .effective
+            .as_ref()
+            .map_err(|error| LuauError::InvalidInput(error.clone()))?;
+        self.core.luau_editor_analysis(
+            workspace,
+            path,
+            queries,
+            definitions,
+            effective,
+            Some(cancellation),
+        )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn luau_diagnostics(
+        &self,
+        path: &Path,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<Vec<Diagnostic>, tua_core::analysis::luau_spike::LuauError> {
+        use tua_core::analysis::luau_spike::LuauError;
+        if let Some(error) = self.project_model_error.as_ref() {
+            return Ok(vec![error.clone()]);
+        }
+        let workspace = self.luau_workspace_for_path(path).ok_or_else(|| {
+            LuauError::InvalidInput("document is not in an adopted workspace".into())
+        })?;
+        let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
+            LuauError::InvalidInput("missing captured Luau workspace inputs".into())
+        })?;
+        if !inputs.diagnostics.is_empty() || is_luaurc_path(path) {
+            return Ok(inputs.diagnostics.clone());
+        }
+        let analysis = self.luau_analysis(path, &[], cancellation)?;
+        Ok(self.core.luau_project_diagnostics(&analysis, workspace))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn luau_source_text(&self, path: &Path) -> Option<&str> {
+        if let Some(source) = self
+            .documents
+            .values()
+            .find(|document| document.path == path)
+            .map(|document| document.source.as_str())
+        {
+            return Some(source);
+        }
+        if is_luaurc_path(path) {
+            return self
+                .luau_inputs
+                .get(self.luau_workspace_for_path(path)?.root())?
+                .config_sources
+                .get(path)
+                .map(String::as_str);
+        }
+        self.core.source_text(path)
     }
 
     pub(super) fn prepare_project_pattern_file(
@@ -235,10 +513,11 @@ impl AnalysisHost {
             return false;
         };
 
-        workspace
-            .source_roots()
-            .iter()
-            .any(|root| path.starts_with(root))
+        workspace.config().language == tua_core::ProjectLanguage::Legacy
+            && workspace
+                .source_roots()
+                .iter()
+                .any(|root| path.starts_with(root))
             && !workspace
                 .output_roots()
                 .iter()
@@ -258,7 +537,7 @@ impl AnalysisHost {
     }
 
     pub(super) fn warm_file(&self, path: &Path, priority: AnalysisWarmPriority) -> bool {
-        self.core.warm_file(path, priority)
+        !self.is_luau_path(path) && self.core.warm_file(path, priority)
     }
 
     pub(super) fn adopt_warmed_file(&mut self, warmed: &AnalysisHost, path: &Path) -> bool {
@@ -266,7 +545,11 @@ impl AnalysisHost {
     }
 
     pub(super) fn warm_related_paths(&self, path: &Path) -> Vec<PathBuf> {
-        self.core.warm_related_paths(path)
+        if self.is_luau_path(path) {
+            Vec::new()
+        } else {
+            self.core.warm_related_paths(path)
+        }
     }
 
     pub(super) fn cached_snapshot(
@@ -308,6 +591,9 @@ impl AnalysisHost {
         position: SourcePosition,
     ) -> Option<(SourcePosition, Vec<Completion>)> {
         let document = self.documents.get(uri)?;
+        if self.is_luau_path(&document.path) {
+            return None;
+        }
         // Dialogue names need the DSL cursor/ranges and imported contracts, not
         // Lua identifier-position adjustment or auto-import augmentation.
         if document
@@ -345,6 +631,9 @@ impl AnalysisHost {
         position: SourcePosition,
     ) -> Option<Vec<Completion>> {
         let document = self.documents.get(uri)?;
+        if self.is_luau_path(&document.path) {
+            return None;
+        }
 
         self.core
             .current_file_field_completion(&document.path, position)
@@ -356,6 +645,9 @@ impl AnalysisHost {
         position: SourcePosition,
     ) -> Option<tua_core::Hover> {
         let document = self.documents.get(uri)?;
+        if self.is_luau_path(&document.path) {
+            return None;
+        }
 
         self.core.current_file_hover(&document.path, position)
     }
@@ -366,12 +658,15 @@ impl AnalysisHost {
         range: Option<SourceSpan>,
     ) -> Option<Vec<InlayHint>> {
         let document = self.documents.get(uri)?;
+        if self.is_luau_path(&document.path) {
+            return None;
+        }
 
         Some(self.core.current_file_inlay_hints(&document.path, range))
     }
 
     pub(super) fn fast_diagnostics_for_uri(&self, uri: &str) -> Vec<Diagnostic> {
-        if !self.contains_document(uri) {
+        if !self.contains_document(uri) || self.is_luau_path(&path_from_uri(uri)) {
             return Vec::new();
         }
 
@@ -447,6 +742,33 @@ impl AnalysisHost {
         if project_inputs_changed {
             self.reindex_workspace(roots, settings);
         }
+        if self.is_luau_path(&path) && is_luaurc_path(&path) {
+            self.refresh_luau_inputs(true);
+            return project_inputs_changed;
+        }
+        if self.is_luau_path(&path) {
+            // Overlay text is not a disk write. Preserve the backing file
+            // previously captured during workspace discovery; didClose
+            // must restore it, not the first unsaved editor buffer.
+            if let Some(kind) = source_kind_for_path(&path, self.project_model.as_ref()) {
+                if !settings.is_ignored(&path, &current_roots) {
+                    if self.core.source_text(&path).is_none() && path.is_file() {
+                        if let Ok(disk_source) = self.read_source_input(&path) {
+                            self.core.set_file_with_kind(
+                                &path,
+                                disk_source,
+                                core_source_kind(kind),
+                            );
+                        }
+                    }
+                    self.core.add_indexed_module_path(path.clone());
+                    self.core
+                        .open_document_with_kind(&path, source, core_source_kind(kind));
+                    self.refresh_luau_inputs(false);
+                    return project_inputs_changed;
+                }
+            }
+        }
         let kind = {
             let _trace = tua_core::profile::diagnostics_span(
                 tua_core::profile::DiagnosticsTraceCategory::ReadVfsUpdate,
@@ -467,6 +789,7 @@ impl AnalysisHost {
                     .set_shader_source_overlay(&path, Some(source.clone()));
             }
         }
+        self.refresh_luau_inputs(false);
         project_inputs_changed
     }
 
@@ -487,6 +810,10 @@ impl AnalysisHost {
 
         document.source = source.clone();
         let path = document.path.clone();
+        if self.is_luau_path(&path) && is_luaurc_path(&path) {
+            self.refresh_luau_inputs(true);
+            return;
+        }
         let effective_roots = self.effective_workspace_folders(roots);
 
         if settings.is_ignored(&path, &effective_roots) {
@@ -531,6 +858,10 @@ impl AnalysisHost {
 
         document.source = source.clone();
         let path = document.path.clone();
+        if self.is_luau_path(&path) && is_luaurc_path(&path) {
+            self.refresh_luau_inputs(true);
+            return;
+        }
         let effective_roots = self.effective_workspace_folders(roots);
         let kind = {
             let _trace = tua_core::profile::diagnostics_span(
@@ -558,14 +889,40 @@ impl AnalysisHost {
 
     pub(super) fn close_document(&mut self, uri: &str) {
         if let Some(document) = self.documents.remove(uri) {
+            if self.is_luau_path(&document.path) && is_luaurc_path(&document.path) {
+                self.refresh_luau_inputs(true);
+                return;
+            }
             if is_shader_document(&document.path) {
                 self.core.set_shader_source_overlay(&document.path, None);
             }
             if document.path.is_file() {
+                if self.is_luau_path(&document.path) {
+                    let Some(kind) =
+                        source_kind_for_path(&document.path, self.project_model.as_ref())
+                    else {
+                        self.core.remove_file(&document.path);
+                        self.refresh_luau_inputs(false);
+                        return;
+                    };
+                    match self.read_source_input(&document.path) {
+                        Ok(source) => self.core.set_file_with_kind(
+                            &document.path,
+                            source,
+                            core_source_kind(kind),
+                        ),
+                        Err(_) => {
+                            self.core.remove_file(&document.path);
+                            self.refresh_luau_inputs(false);
+                            return;
+                        }
+                    }
+                }
                 self.core.close_document(&document.path);
             } else {
                 self.core.remove_file(&document.path);
             }
+            self.refresh_luau_inputs(false);
         }
     }
 
@@ -575,6 +932,7 @@ impl AnalysisHost {
         self.documents.remove(uri);
         self.remove_completion_adaptive_source(&path);
         self.core.remove_file(&path);
+        self.refresh_luau_inputs(false);
     }
 
     pub(super) fn cache_disk_file(
@@ -589,10 +947,15 @@ impl AnalysisHost {
         let path = path_from_uri(uri);
 
         self.sync_core_project_inputs(roots, settings);
-        if self
-            .documents
-            .values()
-            .any(|document| document.path == path)
+        if self.is_luau_path(&path) && is_luaurc_path(&path) {
+            self.refresh_luau_inputs(true);
+            return;
+        }
+        if !self.is_luau_path(&path)
+            && self
+                .documents
+                .values()
+                .any(|document| document.path == path)
         {
             return;
         }
@@ -613,6 +976,7 @@ impl AnalysisHost {
                 self.persist_completion_adaptive_source(&path, &source);
             }
         }
+        self.refresh_luau_inputs(false);
     }
 
     pub(super) fn document_text(&self, uri: &str) -> Option<&str> {
@@ -647,9 +1011,22 @@ impl AnalysisHost {
             .collect::<Vec<_>>();
 
         for (path, source) in documents {
-            self.core.invalidate_file_analysis(&path);
-            self.cache_source_after_sync(path, source, &effective_roots, settings);
+            if self.is_luau_path(&path) {
+                if let Some(kind) = source_kind_for_path(&path, self.project_model.as_ref()) {
+                    if !settings.is_ignored(&path, &effective_roots) {
+                        self.core.add_indexed_module_path(path.clone());
+                        self.core
+                            .open_document_with_kind(&path, source, core_source_kind(kind));
+                    } else {
+                        self.core.remove_file(&path);
+                    }
+                }
+            } else {
+                self.core.invalidate_file_analysis(&path);
+                self.cache_source_after_sync(path, source, &effective_roots, settings);
+            }
         }
+        self.refresh_luau_inputs(false);
     }
 
     pub(super) fn reindex_workspace(&mut self, roots: &[PathBuf], settings: &WorkspaceSettings) {
@@ -674,24 +1051,25 @@ impl AnalysisHost {
             (effective_roots, open_paths, open_documents, model)
         };
 
+        if self.project_model_error.is_some() {
+            return;
+        }
         let Some(model) = model else {
             self.core.reset_completion_adaptive_stats();
             return;
         };
-
-        // M2 routes the native core query first. Until the standard editor
-        // adapter is migrated, never warm the legacy semantic/corpus engine
-        // for an explicitly opted-in workspace.
-        if self.has_luau_projects() {
-            return;
-        }
 
         let now = current_epoch();
         let mut combined_adaptive_stats = CompletionAdaptiveStats::default();
         let mut indexed_module_paths = BTreeSet::new();
 
         for workspace in model.workspaces() {
-            let mut workspace_stats = load_completion_stats(workspace.root());
+            let adopted = workspace.config().language == tua_core::ProjectLanguage::Luau;
+            let mut workspace_stats = if adopted {
+                CompletionAdaptiveStats::default()
+            } else {
+                load_completion_stats(workspace.root())
+            };
             let mut observed_file_scopes = BTreeSet::new();
 
             for source_dir in workspace.source_roots() {
@@ -704,6 +1082,21 @@ impl AnalysisHost {
                 };
 
                 for (path, kind) in sources {
+                    if adopted
+                        && !self
+                            .luau_workspace_for_path(&path)
+                            .is_some_and(|owner| owner.root() == workspace.root())
+                    {
+                        continue;
+                    }
+                    if adopted
+                        && workspace
+                            .analysis_output_roots()
+                            .iter()
+                            .any(|root| path.starts_with(root))
+                    {
+                        continue;
+                    }
                     indexed_module_paths.insert(path.clone());
                     if open_paths.contains(&path) {
                         continue;
@@ -746,7 +1139,37 @@ impl AnalysisHost {
                     }
                 };
 
-                indexed_module_paths.extend(modules.into_iter().map(|(path, _)| path));
+                if adopted {
+                    for (path, kind) in modules {
+                        if !self
+                            .luau_workspace_for_path(&path)
+                            .is_some_and(|owner| owner.root() == workspace.root())
+                        {
+                            continue;
+                        }
+                        if workspace
+                            .analysis_output_roots()
+                            .iter()
+                            .any(|root| path.starts_with(root))
+                            || !indexed_module_paths.insert(path.clone())
+                        {
+                            continue;
+                        }
+                        if !open_paths.contains(&path) {
+                            if let Ok(source) = self.read_source_input(&path) {
+                                self.cache_source_with_kind_after_sync(
+                                    path,
+                                    source,
+                                    &effective_roots,
+                                    settings,
+                                    kind,
+                                );
+                            }
+                        }
+                    }
+                } else {
+                    indexed_module_paths.extend(modules.into_iter().map(|(path, _)| path));
+                }
             }
 
             for library in workspace.type_libraries() {
@@ -759,6 +1182,15 @@ impl AnalysisHost {
                 };
 
                 for path in sources {
+                    if adopted {
+                        if !self
+                            .luau_workspace_for_path(&path)
+                            .is_some_and(|owner| owner.root() == workspace.root())
+                        {
+                            continue;
+                        }
+                        indexed_module_paths.insert(path.clone());
+                    }
                     if open_paths.contains(&path) {
                         continue;
                     }
@@ -767,9 +1199,12 @@ impl AnalysisHost {
                         let _trace = tua_core::profile::diagnostics_span(
                             tua_core::profile::DiagnosticsTraceCategory::ReadVfsUpdate,
                         );
-
-                        self.core
-                            .set_file_with_kind(path, source, AnalysisSourceKind::Lua);
+                        let kind = workspace
+                            .source_kind_for_path(&path)
+                            .map(source_kind_from_vfs)
+                            .map(core_source_kind)
+                            .unwrap_or(AnalysisSourceKind::Lua);
+                        self.core.set_file_with_kind(path, source, kind);
                     }
                 }
             }
@@ -790,15 +1225,28 @@ impl AnalysisHost {
                 observed_file_scopes.insert(file_scope);
             }
 
-            retain_observed_file_scopes(&mut workspace_stats, &observed_file_scopes);
-            workspace_stats.evict(now);
-            let _ = save_completion_stats(workspace.root(), &workspace_stats);
-            combined_adaptive_stats.merge(workspace_stats);
+            if !adopted {
+                retain_observed_file_scopes(&mut workspace_stats, &observed_file_scopes);
+                workspace_stats.evict(now);
+                let _ = save_completion_stats(workspace.root(), &workspace_stats);
+                combined_adaptive_stats.merge(workspace_stats);
+            }
         }
 
+        // Remove disappeared/now-output-only adopted disk inputs; overlays
+        // remain authoritative until didClose.
+        for path in self.core.file_paths() {
+            if self.is_luau_path(&path)
+                && !indexed_module_paths.contains(&path)
+                && !open_paths.contains(&path)
+            {
+                self.core.remove_file(&path);
+            }
+        }
         self.core
             .set_completion_adaptive_stats(combined_adaptive_stats);
         self.core.set_indexed_module_paths(indexed_module_paths);
+        self.refresh_luau_inputs(true);
     }
 
     fn persist_completion_adaptive_source(&mut self, path: &Path, source: &str) {
@@ -833,6 +1281,9 @@ impl AnalysisHost {
     }
 
     fn completion_stats_workspace_root(&self, path: &Path) -> Option<PathBuf> {
+        if self.is_luau_path(path) {
+            return None;
+        }
         self.project_model
             .as_ref()?
             .workspace_for_path(path)
@@ -903,9 +1354,20 @@ impl AnalysisHost {
 
     fn sync_core_project_inputs(&mut self, roots: &[PathBuf], settings: &WorkspaceSettings) {
         let effective_roots = self.effective_workspace_folders(roots);
-        let Ok(model) = project_model_for_roots(&effective_roots, settings) else {
-            self.project_model = None;
-            return;
+        let model = match project_model_for_roots(&effective_roots, settings) {
+            Ok(model) => {
+                self.project_model_error = None;
+                model
+            }
+            Err(error) => {
+                self.project_model_error = Some(error.to_diagnostic());
+                #[cfg(feature = "luau-migration-spike")]
+                {
+                    self.luau_inputs.clear();
+                    self.core.invalidate_luau_project_inputs();
+                }
+                return;
+            }
         };
         let source_roots = model
             .workspaces()
@@ -915,7 +1377,7 @@ impl AnalysisHost {
         let output_roots = model
             .workspaces()
             .iter()
-            .flat_map(|workspace| workspace.output_roots().iter().cloned())
+            .flat_map(|workspace| workspace.analysis_output_roots())
             .collect::<Vec<_>>();
         let ignored_paths = model
             .workspaces()
@@ -959,18 +1421,49 @@ impl AnalysisHost {
             self.core
                 .set_config(settings.apply_project_config(workspace.config().clone()));
         }
-        self.core.set_workspace_configs(
-            model
-                .workspaces()
+        // Explicitly admitted external roots inherit their unique owning
+        // workspace's settings. Never apply one adopted marker to another
+        // project via the primary-workspace fallback.
+        let mut workspace_configs = model
+            .workspaces()
+            .iter()
+            .map(|workspace| {
+                (
+                    workspace.root().to_path_buf(),
+                    settings.apply_project_config(workspace.config().clone()),
+                )
+            })
+            .collect::<Vec<_>>();
+        let mut external = BTreeMap::new();
+        for workspace in model.workspaces() {
+            for root in workspace
+                .require_roots()
                 .iter()
-                .map(|workspace| {
-                    (
-                        workspace.root().to_path_buf(),
+                .map(PathBuf::as_path)
+                .chain(
+                    workspace
+                        .type_libraries()
+                        .iter()
+                        .map(|library| library.root()),
+                )
+            {
+                if model.workspaces().iter().any(|candidate| {
+                    root.starts_with(candidate.root()) || candidate.root().starts_with(root)
+                }) {
+                    continue;
+                }
+                if workspace_owner_for_path(&model, root)
+                    .is_some_and(|owner| owner.root() == workspace.root())
+                {
+                    external.insert(
+                        root.to_path_buf(),
                         settings.apply_project_config(workspace.config().clone()),
-                    )
-                })
-                .collect(),
-        );
+                    );
+                }
+            }
+        }
+        workspace_configs.extend(external);
+        self.core.set_workspace_configs(workspace_configs);
         self.core.refresh_asset_index_from_disk();
 
         self.project_model = Some(model);
@@ -2086,20 +2579,87 @@ fn discover_type_library_sources_into(
         if file_type.is_dir() {
             discover_type_library_sources_into(&path, workspace, settings, files);
         } else if file_type.is_file()
-            && path.extension().and_then(|extension| extension.to_str()) == Some("lua")
+            && (path.extension().and_then(|extension| extension.to_str()) == Some("lua")
+                || (workspace.config().language == tua_core::ProjectLanguage::Luau
+                    && workspace.source_kind_for_path(&path).is_some()))
         {
             files.push(path);
         }
     }
 }
 
+pub(super) fn is_luaurc_path(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name == ".luaurc")
+}
+
+fn workspace_owner_for_path<'a>(
+    model: &'a ProjectModel,
+    path: &Path,
+) -> Option<&'a ProjectWorkspace> {
+    if let Some(workspace) = model
+        .workspaces()
+        .iter()
+        .filter(|workspace| path.starts_with(workspace.root()))
+        .max_by_key(|workspace| workspace.root().components().count())
+    {
+        return Some(workspace);
+    }
+    let mut candidates = model
+        .workspaces()
+        .iter()
+        .filter_map(|workspace| {
+            let specificity = workspace
+                .require_roots()
+                .iter()
+                .map(PathBuf::as_path)
+                .chain(
+                    workspace
+                        .type_libraries()
+                        .iter()
+                        .map(|library| library.root()),
+                )
+                .filter(|root| path.starts_with(root))
+                .map(|root| root.components().count())
+                .max()?;
+            Some((specificity, workspace))
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by_key(|(specificity, _)| std::cmp::Reverse(*specificity));
+    match candidates.as_slice() {
+        [(best, workspace), (other, _), ..] if best != other => Some(*workspace),
+        [(_, workspace)] => Some(*workspace),
+        _ => None,
+    }
+}
+
 fn source_kind_for_path(path: &Path, model: Option<&ProjectModel>) -> Option<SourceKind> {
+    if let Some(model) = model {
+        if let Some(workspace) = workspace_owner_for_path(model, path) {
+            return workspace
+                .source_kind_for_path(path)
+                .map(source_kind_from_vfs)
+                .or_else(|| source_kind_from_extension(path));
+        }
+        if model.workspaces().iter().any(|workspace| {
+            workspace.config().language == tua_core::ProjectLanguage::Luau
+                && (workspace
+                    .require_roots()
+                    .iter()
+                    .any(|root| path.starts_with(root))
+                    || workspace.is_type_library_path(path))
+        }) {
+            // An ambiguous shared external root has no authoritative adopted
+            // workspace. Do not fall through to the legacy language.
+            return None;
+        }
+    }
     model
         .and_then(|model| {
-            model
-                .workspace_for_path(path)
-                .and_then(|workspace| workspace.source_kind_for_path(path))
+            model.primary_workspace().filter(|workspace| {
+                workspace.config().language == tua_core::ProjectLanguage::Legacy
+            })
         })
+        .and_then(|workspace| workspace.source_kind_for_path(path))
         .map(source_kind_from_vfs)
         .or_else(|| source_kind_from_extension(path))
 }

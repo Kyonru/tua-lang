@@ -336,6 +336,23 @@ impl ProjectWorkspace {
         &self.output_roots
     }
 
+    /// Output-only VFS exclusions. An adopted in-place layout has
+    /// authored sources inside its output root; adapter discovery excludes
+    /// individually recorded unchanged build artifacts instead.
+    pub fn analysis_output_roots(&self) -> Vec<PathBuf> {
+        self.output_roots
+            .iter()
+            .filter(|output| {
+                self.config.language != ProjectLanguage::Luau
+                    || !self
+                        .source_roots
+                        .iter()
+                        .any(|source| source.starts_with(output))
+            })
+            .cloned()
+            .collect()
+    }
+
     pub fn primary_output_root(&self) -> &Path {
         &self.output_roots[0]
     }

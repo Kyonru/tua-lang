@@ -371,6 +371,7 @@ fn run_with_shader_validator(
             write_message(&mut writer, &message)?;
         }
         scheduler.cancel_stale_pattern_corpus(server.pattern_corpus.generation);
+        scheduler.cancel_stale_native_requests(server.analysis.revision());
         server.input_backlog_active = false;
 
         if server.should_exit && !scheduler.has_in_flight() {
@@ -726,9 +727,14 @@ impl LspServer {
             .open_paths()
             .into_iter()
             .collect::<BTreeSet<_>>();
-        let paths = self.analysis.file_paths();
+        let paths = self
+            .analysis
+            .file_paths()
+            .into_iter()
+            .filter(|path| !self.analysis.is_luau_path(path))
+            .collect::<Vec<_>>();
         let mut state = WorkspaceWarmState {
-            enabled: true,
+            enabled: self.analysis.has_legacy_projects(),
             files_discovered: paths.len(),
             ..WorkspaceWarmState::default()
         };
@@ -748,8 +754,9 @@ impl LspServer {
 
     fn reset_pattern_corpus_queue(&mut self) {
         let generation = self.pattern_corpus.generation.saturating_add(1).max(1);
-        let enabled =
-            self.settings.inline_project_enabled() || self.settings.inline_statistical_enabled();
+        let enabled = self.analysis.has_legacy_projects()
+            && (self.settings.inline_project_enabled()
+                || self.settings.inline_statistical_enabled());
         self.analysis
             .set_project_pattern_eligibility_generation(generation);
 
@@ -1026,8 +1033,16 @@ impl LspServer {
         priority: tua_core::AnalysisWarmPriority,
         invalidated: bool,
     ) {
+        if self.analysis.is_luau_path(&path) {
+            return;
+        }
         self.workspace_warm.enabled = true;
-        self.workspace_warm.files_discovered = self.analysis.file_paths().len();
+        self.workspace_warm.files_discovered = self
+            .analysis
+            .file_paths()
+            .iter()
+            .filter(|path| !self.analysis.is_luau_path(path))
+            .count();
         self.workspace_warm.snapshot_ready_revision = None;
         self.workspace_warm.snapshot_failed_revision = None;
         self.workspace_warm.queue(path, priority, invalidated);
