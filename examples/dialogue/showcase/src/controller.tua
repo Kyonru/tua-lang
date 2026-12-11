@@ -5,15 +5,16 @@ local Translations = require("translations")
 local scene = require("scene")
 local stagingScene = require("staging")
 local radioScene = require("radio")
-import type { Backend } from "audio"
+type Backend = Audio.Backend
 
 -- The host owns channel priority, queues, rewards and settings. The player owns flow.
-local function new(conversationBackend: Backend, radioBackend: Backend, entry: string = "start")
+local function new(conversationBackend: Backend, radioBackend: Backend, requestedEntry: string?)
+  local entry = requestedEntry or "start"
   local rewards = 0
   local memoryTopic = ""
   local shown = 0
   local revealed = 0
-  local initial: string[] = {}
+  local initial: { string } = {}
   local conversationQueue = BoundedQueue.new(2, initial)
   local radioQueue = BoundedQueue.new(4, initial)
   local rejected = 0
@@ -117,7 +118,7 @@ local function new(conversationBackend: Backend, radioBackend: Backend, entry: s
     end
     for _, event in ipairs(player:update(dt, view.complete)) do
       local payload = event.payload
-      if payload is table then
+      if type(payload) == "table" then
         if payload.phase == "shown" then
           shown += 1
         else

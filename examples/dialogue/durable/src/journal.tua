@@ -1,4 +1,8 @@
-import type { Backend, Profile, Intent, Request } from "./types"
+type Types = typeof(require("./types"))
+type Backend = index<Types, "Backend">
+type Profile = index<Types, "Profile">
+type Intent = index<Types, "Intent">
+type Request = index<Types, "Request">
 local profile = require("profile")
 local contentVersion = "merchant-v1"
 
@@ -47,7 +51,7 @@ local function checkRequest(request: Request)
 end
 
 -- This recipe is single-writer. A fresh contract observes uncertain prior writes.
-local function new(backend?: Backend)
+local function new(backend: Backend?)
   local function load(): Profile
     local saved, issue = profile.open(backend):load()
     if issue then

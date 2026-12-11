@@ -6,3 +6,10 @@ export type Backend = {
   remove: (path: string) -> boolean,
   hash: (bytes: string) -> string,
 }
+
+-- Analysis-only value namespace for erased standard Luau type imports.
+type TypeExports = { Backend: Backend }
+local function declaration(): TypeExports
+  error("analysis-only declaration")
+end
+return declaration()

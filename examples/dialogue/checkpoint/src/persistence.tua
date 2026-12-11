@@ -1,7 +1,8 @@
-import type { Backend } from "./backend"
+type Types = typeof(require("./backend"))
+type Backend = index<Types, "Backend">
 
 -- Host-owned envelope version; independent from the dialogue checkpoint version.
-local function open(backend?: Backend)
+local function open(backend: Backend?)
   return Save.contract({
     slot = "dialogue_checkpoint_demo",
     version = 1,

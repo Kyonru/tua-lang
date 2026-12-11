@@ -2,27 +2,28 @@
 local Theme = require("theme")
 local Frames = require("frames")
 local RichStyles = require("rich_styles")
-import type { Effects } from "rich_styles"
+type Effects = RichStyles.Effects
 local Portraits = require("portraits")
-export type Run = { firstCluster: number, lastCluster: number, emphasis: boolean, styles: string[] }
+export type Run =
+  { firstCluster: number, lastCluster: number, emphasis: boolean, styles: { string } }
 export type Cluster = { index: number, text: string }
 export type Node = {
   text: string,
-  speaker?: string,
-  speakerKey?: string,
-  textId?: string,
-  portrait?: string,
-  expression?: string,
-  presentation?: { runs: Run[] },
-  options: { text: string, enabled?: boolean, reason?: string }[],
+  speaker: string?,
+  speakerKey: string?,
+  textId: string?,
+  portrait: string?,
+  expression: string?,
+  presentation: { runs: { Run } }?,
+  options: { { text: string, enabled: boolean?, reason: string? } },
 }
 export type Placement = {
   x: number,
   y: number,
   width: number,
   height: number,
-  tailX?: number,
-  tailY?: number,
+  tailX: number?,
+  tailY: number?,
 }
 local function new()
   local portraits = Portraits.new()
@@ -41,18 +42,20 @@ local function new()
     clock += dt
   end
   local function draw(
-    node: Node,
-    clusters: Cluster[],
+    node: Readonly<Node>,
+    clusters: Readonly<{ Cluster }>,
     visible: number,
     mode: string,
     reduced: boolean,
     subtitles: boolean,
     selected: number,
     scroll: number,
-    portraitPosition: string = "left",
-    reserveAnnouncement: boolean = false,
-    placement: Placement | nil = nil
+    requestedPortraitPosition: string?,
+    requestedReserveAnnouncement: boolean?,
+    placement: Placement?
   ): (number, number)
+    local portraitPosition = requestedPortraitPosition or "left"
+    local reserveAnnouncement = requestedReserveAnnouncement == true
     if disposed then
       return 0, 0
     end
@@ -209,23 +212,17 @@ local function new()
     if not namedFrame then
       love.graphics.print(speaker, tx, y + 25)
     end
-    local runs: Run[] = {}
+    local runs: Readonly<{ Run }> = {}
     if node.presentation then
       runs = node.presentation.runs
     end
     -- Measure complete text so reveal never changes wrapping or choice positions.
     local cx = 0
     local cy = 0
-    local glyphs: {
-      text: string,
-      x: number,
-      y: number,
-      effects: Effects,
-    }[] =
-      {}
+    local glyphs: { { text: string, x: number, y: number, effects: Effects } } = {}
     for index, cluster in ipairs(clusters) do
       local effects = RichStyles.resolve(runs, index)
-      local previous: Cluster | nil = clusters[index - 1]
+      local previous: Readonly<Cluster> | nil = clusters[index - 1]
       if cluster.text ~= " " and (previous == nil or previous.text == " ") then
         local wordWidth = 0
         for nextIndex = index, #clusters do
@@ -262,7 +259,7 @@ local function new()
     if placement and width < 800 then
       choiceFont = compact
     end
-    local rows: { y: number, height: number, text: string, reason: string }[] = {}
+    local rows: { { y: number, height: number, text: string, reason: string } } = {}
     local focusTop = 0
     local focusBottom = 0
     for index, option in ipairs(node.options) do
