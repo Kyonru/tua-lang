@@ -1222,6 +1222,13 @@ impl LspServer {
         let mut asset_changed = false;
 
         for change in changes {
+            if self
+                .analysis
+                .is_output_manifest_path(&path_from_uri(&change.uri))
+            {
+                should_reindex = true;
+                continue;
+            }
             if super::analysis::is_luaurc_path(&path_from_uri(&change.uri))
                 && self.analysis.is_luau_path(&path_from_uri(&change.uri))
             {
@@ -4159,6 +4166,7 @@ fn register_watched_files_request(id: u64) -> Value {
                             { "globPattern": "**/*.tua" },
                             { "globPattern": "**/*.luau" },
                             { "globPattern": "**/.luaurc" },
+                            { "globPattern": "**/.tua-build-manifest.json" },
                             { "globPattern": "**/*.lua" },
                             { "globPattern": "**/*.tdialogue" },
                             { "globPattern": "**/tua.toml" },

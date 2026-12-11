@@ -283,3 +283,64 @@ fn adopted_luau_scheduler_rejects_stale_dependency_response_and_cancels_native_j
     let fresh = scheduler.finish(&mut server, *current);
     assert_native_hover(&fresh, 4, "string");
 }
+
+#[test]
+fn adopted_luau_in_place_build_output_is_not_an_authored_module_until_edited() {
+    use tua_core::project_model::output_ownership::{fingerprint, MANIFEST};
+
+    let project = TempProject::new("adopted-in-place");
+    project.write(
+        "tua.toml",
+        "language = \"luau\"\nsource = \"src\"\nout = \"src\"\ntarget = \"luajit\"\n",
+    );
+    project.write("src/player.tua", "return { hp = 1 }\n");
+    let generated = "-- emitted by Tua\nreturn { hp = 1 }\n";
+    project.write("src/player.lua", generated);
+    project.write(
+        &format!("src/{MANIFEST}"),
+        &json!({
+            "player.lua": fingerprint(&project.path.join("src/player.lua")).unwrap()
+        })
+        .to_string(),
+    );
+    let source = "--!strict\nlocal player = require(\"./player\")\nlocal hp = player.hp\n";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let output_uri = project.uri_for("src/player.lua");
+
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(hover_after(2, &uri, source, "local hp = player.h"));
+    assert_native_hover(server.output(), 2, "number");
+    server.send_without_drain(pull(3, &uri));
+    assert!(!response_with_id(server.output(), 3)
+        .to_string()
+        .contains("TL2003"));
+
+    // A read-only generated source view must not create a competing module.
+    server.send_without_drain(did_open(&output_uri, generated));
+    server.send_without_drain(hover_after(4, &uri, source, "local hp = player.h"));
+    assert_native_hover(server.output(), 4, "number");
+
+    // A changed overlay is authored input and must not be silently hidden.
+    server.send_without_drain(did_change(&output_uri, "return { hp = \"edited\" }\n", 2));
+    server.send_without_drain(pull(5, &uri));
+    let collision = response_with_id(server.output(), 5);
+    assert!(collision.to_string().contains("TL2003"), "{collision}");
+
+    server.send_without_drain(did_close(&output_uri));
+    server.send_without_drain(hover_after(6, &uri, source, "local hp = player.h"));
+    assert_native_hover(server.output(), 6, "number");
+    server.send_without_drain(pull(7, &uri));
+    assert!(!response_with_id(server.output(), 7)
+        .to_string()
+        .contains("TL2003"));
+
+    // A saved disk edit cannot be overwritten or treated as generated.
+    project.write("src/player.lua", "return { hp = \"saved edit\" }\n");
+    server.send_without_drain(watched_files_changed([(&output_uri, 2)]));
+    server.send_without_drain(pull(8, &uri));
+    let collision = response_with_id(server.output(), 8);
+    assert!(collision.to_string().contains("TL2003"), "{collision}");
+}
