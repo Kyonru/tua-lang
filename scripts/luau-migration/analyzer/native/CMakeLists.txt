@@ -64,6 +64,7 @@ target_include_directories(Luau.Analysis PRIVATE "${TUA_CONTEXT_DIR}/Analysis/in
 
 set(native_libraries Luau.Analysis Luau.Ast Luau.Config Luau.Compiler Luau.VM Luau.Common)
 set(adapter "${CMAKE_CURRENT_SOURCE_DIR}/../adapter.cpp")
+set(operations "${CMAKE_CURRENT_SOURCE_DIR}/../../lowering/native_operations.cpp")
 
 function(tua_adapter_options target)
     target_compile_features(${target} PRIVATE cxx_std_17)
@@ -72,7 +73,8 @@ function(tua_adapter_options target)
     target_link_libraries(${target} PRIVATE ${native_libraries})
 endfunction()
 
-add_library(tua_luau_adapter_objects OBJECT "${adapter}")
+add_library(tua_luau_adapter_objects OBJECT "${adapter}" "${operations}")
+target_compile_definitions(tua_luau_adapter_objects PRIVATE TUA_LUAU_OPERATIONS_LIBRARY)
 tua_adapter_options(tua_luau_adapter_objects)
 
 add_library(tua_luau_spike STATIC $<TARGET_OBJECTS:tua_luau_adapter_objects>)
@@ -87,6 +89,6 @@ if(WIN32)
         ARCHIVE_OUTPUT_DIRECTORY "${TUA_OUTPUT_DIR}")
 endif()
 
-add_executable(tua-luau-worker "${adapter}")
-target_compile_definitions(tua-luau-worker PRIVATE TUA_LUAU_SPIKE_WORKER)
+add_executable(tua-luau-worker "${adapter}" "${operations}")
+target_compile_definitions(tua-luau-worker PRIVATE TUA_LUAU_SPIKE_WORKER TUA_LUAU_OPERATIONS_LIBRARY)
 tua_adapter_options(tua-luau-worker)

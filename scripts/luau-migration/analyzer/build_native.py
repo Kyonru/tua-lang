@@ -115,21 +115,24 @@ def main():
              "-isystem", str(lsp / "extern/json/include")]
     obj = adapter / "adapter.o"
     solver = adapter / "ConstraintSolver.o"
+    operations = adapter / "native_operations.o"
     run(*flags, "-O3", "-DNDEBUG", "-c", str(context / "Analysis/src/ConstraintSolver.cpp"), "-o", str(solver))
     run(*flags, "-c", str(HERE / "adapter.cpp"), "-o", str(obj))
+    run(*flags, "-DTUA_LUAU_OPERATIONS_LIBRARY", "-c",
+        str(HERE.parent / "lowering/native_operations.cpp"), "-o", str(operations))
     # Keep the unmodified original upstream Analysis archive as M1's
     # regression control; the isolated adapter replacement is linked first.
     archive = adapter / "libtua_luau_spike.a"
     archive.unlink(missing_ok=True)
-    run("ar", "rcs", str(archive), str(obj), str(solver))
+    run("ar", "rcs", str(archive), str(obj), str(solver), str(operations))
     from shutil import copyfile
     copyfile(archive, build / "luau/libtua_luau_spike.a")
     if platform.system() == "Darwin":
         shared_flag, shared_name = "-dynamiclib", "libtua_luau_spike.dylib"
     else:
         shared_flag, shared_name = "-shared", "libtua_luau_spike.so"
-    run("c++", shared_flag, str(obj), str(solver), *libraries, "-o", str(adapter / shared_name))
-    run(*flags, "-DTUA_LUAU_SPIKE_WORKER", str(HERE / "adapter.cpp"), str(solver), *libraries,
+    run("c++", shared_flag, str(obj), str(solver), str(operations), *libraries, "-o", str(adapter / shared_name))
+    run(*flags, "-DTUA_LUAU_SPIKE_WORKER", str(HERE / "adapter.cpp"), str(solver), str(operations), *libraries,
         "-o", str(adapter / "tua-luau-worker"))
     print(f"Native library directory for the optional core feature: {build / 'luau'}")
     for path in (build / "luau-lsp", build / "luau/luau-analyze", build / "luau/luau", adapter / shared_name, adapter / "tua-luau-worker"):
