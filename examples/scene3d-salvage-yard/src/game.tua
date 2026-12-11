@@ -1,9 +1,8 @@
-import type { BallPose } from "./view"
-
 local yardRules = require("yard")
 local spatial = require("spatial")
 local point = spatial.point
 local view = require("view")
+type BallPose = view.BallPose
 
 type Phase = "ready" | "running" | "won" | "lost"
 
@@ -53,7 +52,7 @@ function love.keypressed(key: string)
   end
 end
 
-local function pressed(first: string, second: string): number
+local function pressed(first: KeyConstant, second: KeyConstant): number
   return love.keyboard.isDown(first, second) and 1 or 0
 end
 

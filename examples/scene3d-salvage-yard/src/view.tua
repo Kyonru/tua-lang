@@ -1,10 +1,9 @@
-import type { Attachment, LooseScrap } from "./yard"
-import type { Rotation } from "./spatial"
-
-export type BallPose = { center: ScenePoint, radius: number, rotation: Rotation }
-
 local spatial = require("spatial")
 local yardRules = require("yard")
+type Attachment = yardRules.Attachment
+type LooseScrap = yardRules.LooseScrap
+type Rotation = spatial.Rotation
+export type BallPose = { center: ScenePoint, radius: number, rotation: Rotation }
 local point = spatial.point
 local add = spatial.add
 local scale = spatial.scale
@@ -64,7 +63,7 @@ local function follow(world: SceneWorld, ball: BallPose, yaw: number): (ScenePoi
   return add(ball.center, offset), clipped
 end
 
-local function texture(color: number[], striped: boolean): Image
+local function texture(color: { number }, striped: boolean): Image
   local data = love.image.newImageData(32, 16)
   for y = 0, 15 do
     for x = 0, 31 do
@@ -84,8 +83,8 @@ local function texture(color: number[], striped: boolean): Image
 end
 
 local function sphereMesh(image: Image): SceneMeshAsset
-  local vertices: SceneMeshVertex[] = {}
-  local indices: number[] = {}
+  local vertices: { SceneMeshVertex } = {}
+  local indices: { number } = {}
   local rows = 14
   local columns = 28
   for row = 0, rows do
@@ -122,8 +121,8 @@ local function sphereMesh(image: Image): SceneMeshAsset
 end
 
 local function cubeMesh(image: Image): SceneMeshAsset
-  local vertices: SceneMeshVertex[] = {}
-  local indices: number[] = {}
+  local vertices: { SceneMeshVertex } = {}
+  local indices: { number } = {}
   local function face(normal: ScenePoint, right: ScenePoint, up: ScenePoint)
     local base = #vertices
     for _, uv in ipairs({ { 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 } }) do
@@ -157,7 +156,7 @@ local function create()
   local function draw(
     world: SceneWorld,
     ball: BallPose,
-    cargo: Attachment[],
+    cargo: { Attachment },
     yaw: number,
     loose: LooseScrap
   )
@@ -165,7 +164,7 @@ local function create()
     camera:lookAt(eye, ball.center)
     local width, height = love.graphics.getDimensions()
     camera:setViewport(0, 0, width, height)
-    world:draw(camera, "solid", function(frame)
+    world:draw(camera, "solid", function(frame: SceneFrame)
       for _, scrap in pairs(loose) do
         if scrap and camera:sphereVisible(scrap.center, scrap.size * math.sqrt(3) / 2) then
           frame:mesh(crates[scrap.grade], {

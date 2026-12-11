@@ -1,6 +1,5 @@
-import type { Rotation } from "./spatial"
-
 local spatial = require("spatial")
+type Rotation = spatial.Rotation
 local point = spatial.point
 local add = spatial.add
 local scale = spatial.scale
@@ -14,7 +13,7 @@ export type Ball = {
   velocity: ScenePoint,
   rotation: Rotation,
   radius: number,
-  cargo: Attachment[],
+  cargo: { Attachment },
   bounces: number,
   deferred: number,
   exhausted: number,
@@ -165,7 +164,7 @@ end
 
 local function create()
   local yard = empty()
-  local function box(center: ScenePoint, size: ScenePoint, color: number[], collision?: boolean)
+  local function box(center: ScenePoint, size: ScenePoint, color: { number }, collision: boolean?)
     yard.world:addBox({
       center = center,
       size = size,
