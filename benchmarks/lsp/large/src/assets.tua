@@ -1,10 +1,10 @@
 -- Benchmark: LOVE helpers exercise generated LOVE API types and asset validation paths.
 local function loadPlayerImage()
-  return image "assets/player.png"
+  return love.graphics.newImage("assets/player.png")
 end
 
 local function loadJumpSound()
-  return sound "assets/jump.wav"
+  return love.audio.newSource("assets/jump.wav", "static")
 end
 
 return {

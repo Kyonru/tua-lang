@@ -15,7 +15,7 @@ local function createWorld()
   }
 end
 
-local function updateWorld(world)
+local function updateWorld(world: typeof(createWorld()))
   Player.move(world.player, { x = 1, y = 0 })
 
   for _, enemy in pairs(world.enemies) do
