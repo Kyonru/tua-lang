@@ -607,6 +607,7 @@ fn project_completion_rechecks_the_same_version_epoch_after_validation() {
                 path: &prepared.path,
                 source: &prepared.source,
                 kind: prepared.kind,
+                adopted: prepared.adopted,
                 position,
                 include_ecs: prepared.include_ecs,
                 stats: &prepared.stats,
@@ -934,4 +935,76 @@ fn statistical_scope_lookup_abstains_above_the_validation_parse_cap() {
         .unwrap()
         .statistical_scope
         .is_none());
+}
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn adopted_luau_inline_reuses_source_only_recall_and_native_syntax_validation() {
+    let mut host = AnalysisHost::new();
+    host.set_config(crate::ProjectConfig {
+        language: crate::ProjectLanguage::Luau,
+        ..Default::default()
+    });
+    let path = "src/main.luau";
+    // The standard type assertion is intentionally not legacy syntax.
+    let source = "local score = (1 :: number)\nprint(score, 1)\nprint(score, ";
+    host.set_file(path, source.to_owned());
+    let cursor = SourcePosition {
+        line: 3,
+        column: 14,
+    };
+    let prepared = host.prepare_local_inline_completion(path).unwrap();
+    assert!(prepared.adopted);
+    assert!(prepared.baseline_parse_errors.is_none());
+    let before = without_inline_stats(host.cache_stats());
+    let candidates = prepared.complete(
+        cursor,
+        &InlineCompletionOptions::default(),
+        &InlineCompletionBudget::unlimited(),
+        &AtomicBool::new(false),
+    );
+    assert_eq!(candidates.len(), 1, "{candidates:?}");
+    assert_eq!(candidates[0].source, InlineCompletionSource::CurrentFile);
+    assert_eq!(candidates[0].insert_text, "1");
+    assert_eq!(without_inline_stats(host.cache_stats()), before);
+
+    host.set_file(path, "cla".to_owned());
+    let prepared = host.prepare_local_inline_completion(path).unwrap();
+    assert!(prepared
+        .complete(
+            SourcePosition { line: 1, column: 4 },
+            &InlineCompletionOptions::default(),
+            &InlineCompletionBudget::unlimited(),
+            &AtomicBool::new(false)
+        )
+        .is_empty());
+    host.set_file(path, "whi".to_owned());
+    let prepared = host.prepare_local_inline_completion(path).unwrap();
+    let candidates = prepared.complete(
+        SourcePosition { line: 1, column: 4 },
+        &InlineCompletionOptions::default(),
+        &InlineCompletionBudget::unlimited(),
+        &AtomicBool::new(false),
+    );
+    assert_eq!(
+        candidates[0].insert_text,
+        "le ${1:condition} do\n  ${0}\nend"
+    );
+}
+
+#[test]
+fn luau_interpolated_string_inline_eligibility_tracks_nested_expressions() {
+    use super::eligibility::cursor_context_with_luau;
+    for source in [
+        "local text = `print(pla",
+        "local text = `{`print(pla",
+        "local text = `{ { msg = '}' }",
+    ] {
+        assert_eq!(cursor_context_with_luau(source, source.len(), true), None);
+    }
+    let source = "local text = `{ `{\"hi\"}` }`\nprint(pla";
+    assert_eq!(
+        cursor_context_with_luau(source, source.len(), true),
+        Some(CursorContext::Identifier)
+    );
 }

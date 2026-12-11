@@ -290,6 +290,7 @@ fn statement_snippet(request: &Request<'_>, min_prefix_chars: usize) -> Option<C
         request.context,
         request.include_ecs,
         min_prefix_chars,
+        false,
     )?;
     Some(Candidate {
         text,

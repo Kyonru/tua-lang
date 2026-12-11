@@ -369,3 +369,28 @@ fn cache_stats_and_health_report_inline_completion_work() {
     assert!(health["cache"]["inlineCurrentFile"]["hits"].is_number());
     assert!(health["cache"]["inlineCurrentFile"]["misses"].is_number());
 }
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn adopted_luau_inline_completion_uses_standard_source_and_both_protocols() {
+    let project = TempProject::new("adopted-inline");
+    project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    let source = "local score = (1 :: number)\nprint(score, 1)\nprint(score, ";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+    enable_local_inline_completion(&mut server);
+    server.send(local_inline_request(2, &uri, source, "print(score, ", 1));
+    let output = response_with_id(server.output(), 2);
+    assert_eq!(output["result"]["items"][0]["insertText"], "1", "{output}");
+    server.send(standard_inline_request(3, &uri, source, "print(score, "));
+    let output = response_with_id(server.output(), 3);
+    assert_eq!(output["result"][0]["insertText"], "1", "{output}");
+    server.send(local_inline_request(4, &uri, source, "print(score, ", 2));
+    assert_eq!(
+        response_with_id(server.output(), 4)["result"]["items"],
+        json!([])
+    );
+}

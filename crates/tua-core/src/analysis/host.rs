@@ -2270,12 +2270,15 @@ impl AnalysisHost {
         include_statistical: bool,
     ) -> Option<crate::PreparedInlineCompletion> {
         let path = normalize_path(path.as_ref());
-        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
+        let adopted = self.config_for_path(&path).language == crate::ProjectLanguage::Luau;
+        if adopted && !cfg!(feature = "luau-migration-spike") {
             return None;
         }
         let source = self.vfs.source(&path)?.to_owned();
         let kind = self.vfs.kind(&path).map(analysis_source_kind)?;
-        let baseline_parse_errors = self.peek_current_parse_errors(&path);
+        let baseline_parse_errors = (!adopted)
+            .then(|| self.peek_current_parse_errors(&path))
+            .flatten();
         self.inline_completion_stats
             .requests
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -2286,7 +2289,10 @@ impl AnalysisHost {
         };
         counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
-        let project = (include_project || include_statistical).then(|| {
+        // Source-local inline completion does not need semantic analysis.
+        // The experimental project corpus still has legacy lexical-scope
+        // producers; do not consult them in adopted projects.
+        let project = (!adopted && (include_project || include_statistical)).then(|| {
             // Capture the live epoch before any immutable project value. A
             // concurrent generation change or clear after this point makes
             // the prepared request stale instead of blessing the old corpus
@@ -2301,7 +2307,7 @@ impl AnalysisHost {
                 limits: self.project_pattern_limits,
             }
         });
-        let statistical_scope = include_statistical
+        let statistical_scope = (!adopted && include_statistical)
             .then(|| self.peek_current_statistical_scope(&path))
             .flatten();
         let include_ecs = self.config_for_path(&path).ecs.enabled;
@@ -2309,6 +2315,7 @@ impl AnalysisHost {
             path,
             source,
             kind,
+            adopted,
             include_ecs,
             baseline_parse_errors,
             project,

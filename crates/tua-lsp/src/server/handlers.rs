@@ -739,6 +739,14 @@ impl LspServer {
             match request {
                 RequestKind::Diagnostic => self.adopted_diagnostic_response(message, tokens, true),
                 RequestKind::Inspect => self.adopted_inspector_response(message, tokens),
+                RequestKind::LocalInlineCompletion => response(
+                    id,
+                    self.local_inline_completion_response(message, cancelled),
+                ),
+                RequestKind::StandardInlineCompletion => response(
+                    id,
+                    self.standard_inline_completion_response(message, cancelled),
+                ),
                 RequestKind::InlineCompletionContext => {
                     response(id, self.inline_completion_context_response(message, tokens))
                 }

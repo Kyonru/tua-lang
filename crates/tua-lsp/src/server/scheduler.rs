@@ -272,11 +272,10 @@ impl RequestScheduler {
                 | "workspace/willRenameFiles"
                 | "tua/localizationCatalog"
         ) && server.analysis.has_luau_projects());
-        let speculative = !adopted
-            && matches!(
-                method.as_str(),
-                "tua/localInlineCompletion" | "textDocument/inlineCompletion"
-            );
+        let speculative = matches!(
+            method.as_str(),
+            "tua/localInlineCompletion" | "textDocument/inlineCompletion"
+        );
         if speculative && uri.is_none() {
             return vec![error_response(
                 id,

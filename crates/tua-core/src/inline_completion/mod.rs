@@ -93,6 +93,7 @@ pub struct PreparedInlineCompletion {
     pub(crate) path: PathBuf,
     pub(crate) source: String,
     pub(crate) kind: AnalysisSourceKind,
+    pub(crate) adopted: bool,
     pub(crate) include_ecs: bool,
     pub(crate) baseline_parse_errors: Option<Vec<crate::Diagnostic>>,
     pub(crate) project: Option<PreparedProjectCompletion>,
@@ -121,6 +122,7 @@ impl PreparedInlineCompletion {
                 path: &self.path,
                 source: &self.source,
                 kind: self.kind,
+                adopted: self.adopted,
                 position,
                 include_ecs: self.include_ecs,
                 stats: &self.stats,
@@ -205,6 +207,7 @@ pub(crate) struct InlineCompletionInput<'a> {
     pub path: &'a std::path::Path,
     pub source: &'a str,
     pub kind: AnalysisSourceKind,
+    pub adopted: bool,
     pub position: SourcePosition,
     pub include_ecs: bool,
     pub stats: &'a InlineCompletionRuntimeStats,
@@ -301,7 +304,8 @@ pub(crate) fn complete(
     let Some(offset) = crate::source_text::byte_for_position(input.source, input.position) else {
         return Vec::new();
     };
-    let Some(context) = eligibility::cursor_context(input.source, offset) else {
+    let Some(context) = eligibility::cursor_context_with_luau(input.source, offset, input.adopted)
+    else {
         return Vec::new();
     };
     let line_end = input.source[offset..]
@@ -342,6 +346,7 @@ pub(crate) fn complete(
             context,
             input.include_ecs,
             policy::SNIPPET_MIN_PREFIX_CHARS,
+            input.adopted,
         )
         .map(|text| (text, true))
         .map(|(text, is_snippet)| InlineCompletionCandidate {
