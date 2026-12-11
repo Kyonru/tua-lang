@@ -42,7 +42,7 @@
 #include "test_discovery.hpp"
 #include "session_delta.hpp"
 #include "../domains/signal_index.hpp"
-#include "../domains/signal_contract.hpp"
+#include "../domains/signal_signature.hpp"
 #include "../domains/shader/shader_contract.hpp"
 
 #include <cstring>
@@ -965,10 +965,12 @@ struct Session
     tua_shader::ShaderContracts shaderContracts;
     std::map<std::string, Json> assetLoaders;
     tua_domain_spike::SignalContracts signalContracts;
+    tua_domain_spike::SignalEditor signalEditor;
 
     void resetFrontend()
     {
         signalContracts.reset();
+        signalEditor.reset();
         shaderContracts.reset();
         assetLoaders.clear();
         frontend.reset();
@@ -1525,6 +1527,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 frontend.markDirty(module);
                 changed.insert(module);
             }
+        if (production)
+            session.signalEditor.synchronize(session.signalIndex, changed, rebuild);
         if (rebuild)
         {
             unfreeze(frontend.globals.globalTypes);
@@ -1567,6 +1571,9 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             session.shaderContracts.capture(source, module);
         if (nativeLove && production && !cancellation->requested())
             session.assetLoaders[source.name] = tua_assets::capture(source, module);
+        if (mode == "signals-index" && production && !cancellation->requested())
+            session.signalEditor.capture(session.signalIndex, session.projection, source, module, frontend.builtinTypes,
+                [&](TypeId type, const std::string& method) { return session.signalContracts.editorMethod(type, method); });
     };
     auto checked = mode == "signals-index"
         ? session.signalContracts.check(frontend, entry, options, projection, metrics)
@@ -1595,6 +1602,37 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     // require closure of qualified declaration identities, never for hover,
     // completion or ordinary diagnostics. The same retained Frontend and
     // host Signal contract lifecycle own these incremental checks.
+    // Signal event names are domain-owned identities, not ordinary string
+    // symbol references. Only positional domain queries request event facts;
+    // the explicit graph request may lazily check all dirty event modules.
+    std::set<ModuleName> signalTargets;
+    std::set<std::string> signalQueries;
+    bool signalFactsRequested = false;
+    if (mode == "signals-index" && production)
+        for (const auto& query : request.at("queries"))
+        {
+            const auto operation = query.value("operation", std::string{});
+            if (operation == "signal-graph")
+            {
+                signalFactsRequested = true;
+                const auto graphModules = session.signalEditor.eventModules(session.signalIndex);
+                signalTargets.insert(graphModules.begin(), graphModules.end());
+                continue;
+            }
+            Position position(query.at("line"), query.at("column"));
+            if (projection.applied)
+                if (auto source = projection.modules.find(entry); source != projection.modules.end())
+                    position = tua_domain_spike::signal_editor::originalPosition(source->second, position);
+            if (!session.signalEditor.hasContext(session.signalIndex, entry, position))
+                continue;
+            signalFactsRequested = true;
+            signalQueries.insert(query.at("id").get<std::string>());
+            if (!query.value("complete", false))
+            {
+                const auto related = session.signalEditor.relatedModules(session.signalIndex, entry, position);
+                signalTargets.insert(related.begin(), related.end());
+            }
+        }
     std::set<ModuleName> referenceTargets;
     if (productionRequest(request))
     {
@@ -1604,6 +1642,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             for (const auto& query : request.at("queries"))
             {
                 const auto operation = query.value("operation", std::string{});
+                if (signalQueries.count(query.at("id").get<std::string>()))
+                    continue;
                 if (operation != "references" && operation != "rename" && operation != "call-hierarchy-incoming")
                     continue;
                 const Position position(query.at("line"), query.at("column"));
@@ -1627,6 +1667,11 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 if (referenceTargets.size() > tua_editor::maxReferenceModules)
                     throw std::runtime_error("Aggregate editor reverse-reference scope exceeds bound");
             }
+    }
+    if (!signalTargets.empty())
+    {
+        metrics["editorSignalModules"] = signalTargets;
+        referenceTargets.insert(signalTargets.begin(), signalTargets.end());
     }
     if (!referenceTargets.empty())
     {
@@ -1865,20 +1910,27 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         response["importBindings"] = std::move(usage.imports);
     }
     response["imports"] = module->getModuleScope()->importedModules;
+    if (signalFactsRequested && !cancellation->requested())
+        response.update(session.signalEditor.facts(frontend, session.signalIndex, session.projection, entry,
+            [&](const auto& key) { return session.signalContracts.editorContract(key); },
+            [&](const auto& key) { return session.signalContracts.editorConflict(key); }));
+    const auto editorTypeLabel = [&](TypeId type) {
+        return production && mode == "signals-index" && projection.applied ? session.signalEditor.publicTypeLabel(type) : toString(type);
+    };
     for (const auto& query : request.at("queries"))
     {
         Position position(query.at("line"), query.at("column"));
         Json result{{"id", query.at("id")}, {"type", nullptr}, {"binding", nullptr}, {"completions", Json::object()}};
         if (auto type = findTypeAtPosition(*module, *source, position))
-            result["type"] = toString(*type);
+            result["type"] = editorTypeLabel(*type);
         if (auto binding = findBindingAtPosition(*module, *source, position))
-            result["binding"] = {{"type", toString(binding->typeId)}, {"span", span(binding->location)}};
+            result["binding"] = {{"type", editorTypeLabel(binding->typeId)}, {"span", span(binding->location)}};
         if (query.value("complete", false))
         {
             auto items = autocomplete(frontend, entry, position, {});
             for (const auto& [name, item] : items.entryMap)
                 if (name.find(tua_domain_spike::prefix) != 0)
-                    result["completions"][name] = item.type ? Json(toString(*item.type)) : Json(nullptr);
+                    result["completions"][name] = item.type ? Json(editorTypeLabel(*item.type)) : Json(nullptr);
         }
         if (productionRequest(request) && query.contains("operation"))
         {
@@ -1887,7 +1939,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             {
                 std::optional<Json> details;
                 std::optional<std::string> category;
-                if (operation == "references")
+                if (operation == "references" && !signalQueries.count(query.at("id").get<std::string>()))
                 {
                     details = tua_editor::exportedFunctionReferences(frontend, *module, *source, entry, position,
                         projection, cancellation, request, query);
@@ -1935,6 +1987,15 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             else if (operation == "code-lenses")
                 result["details"] = tua_editor::codeLensDetails(frontend, *module, *source, entry,
                     projection, cancellation, request);
+            else if (operation == "signature" && mode == "signals-index")
+            {
+                auto captured = tua_domain_spike::signal_editor::capturedSignature(session.signalContracts, session.signalIndex,
+                    session.projection, *module, *source, position);
+                result["details"] = captured ? std::move(*captured) : tua_editor::details(frontend, *module, *source, entry,
+                    position, operation, projection, cancellation, request);
+            }
+            else if (operation == "signal-graph")
+                result["details"] = {{"kind", "signal-graph"}};
             else if (operation == "code-actions")
                 result["details"] = tua_editor::codeActionDetails(*module, *source, entry, projection,
                     cancellation, request, response, session.config.getConfig(entry, {}).typeErrors);
@@ -1961,6 +2022,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         response.erase("shaderProjectLoaders");
         response.erase("assetLoaders");
         response.erase("assetProjectLoaders");
+        response.erase("signalEvents");
+        response.erase("signalSlots");
         return response;
     }
     response["status"] = "checked";

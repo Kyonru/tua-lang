@@ -99,7 +99,7 @@ inline void validateQueries(const Json& queries)
                 operation != "document-symbols" && operation != "folding-ranges" && operation != "selection-range" && operation != "inlay-hints" &&
                 operation != "semantic-tokens" && operation != "document-highlights" &&
                 operation != "call-hierarchy-prepare" && operation != "call-hierarchy-incoming" &&
-                operation != "call-hierarchy-outgoing" && operation != "code-actions" && operation != "code-lenses")
+                operation != "call-hierarchy-outgoing" && operation != "code-actions" && operation != "signal-graph" && operation != "code-lenses")
                 throw std::runtime_error("Unknown editor query operation");
             if (query.contains("range"))
             {

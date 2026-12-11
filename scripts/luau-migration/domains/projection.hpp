@@ -923,7 +923,25 @@ inline void remapDomainProjection(Json& response, const ProjectionMapping& mappi
     {
         auto source = mapping.modules.find(diagnostic.at("module").get<std::string>());
         if (source != mapping.modules.end())
-            diagnostic["span"] = source->second.remap(diagnostic.at("span"));
+        {
+            auto original = source->second.remap(diagnostic.at("span"));
+            // An upstream arity diagnostic can point exactly at a private
+            // selector inserted at the receiver. Preserve the actual
+            // authored method token rather than a zero-width origin.
+            if (original["start"] == original["end"])
+                if (auto methods = mapping.editorMethods.find(source->first); methods != mapping.editorMethods.end())
+                {
+                    const auto& projected = diagnostic.at("span");
+                    const auto& start = projected.at("start"), &end = projected.at("end");
+                    const size_t begin = offset(source->second.projected, Position{start[0], start[1]});
+                    const size_t finish = offset(source->second.projected, Position{end[0], end[1]});
+                    if (finish >= begin)
+                        if (auto method = methods->second.find(source->second.projected.substr(begin, finish - begin)); method != methods->second.end())
+                            original = {{"start", {method->second.begin.line, method->second.begin.column}},
+                                {"end", {method->second.end.line, method->second.end.column}}};
+                }
+            diagnostic["span"] = std::move(original);
+        }
     }
     for (const auto& diagnostic : mapping.diagnostics)
         response["diagnostics"].push_back(diagnostic);

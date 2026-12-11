@@ -116,6 +116,7 @@ function signalGraphViewModel(graph) {
             ? event.id
             : `${event.name}:${index}`;
         const busUri = typeof event.busUri === "string" ? event.busUri : "";
+        const adopted = event.adopted === true;
 
         return {
           id,
@@ -123,7 +124,9 @@ function signalGraphViewModel(graph) {
           bus: typeof event.bus === "string" ? event.bus : "",
           busUri,
           busFile: busUri ? displayUriPath(busUri) : "",
-          resolvedPayload: normalizePayload(event.resolvedPayload),
+          adopted,
+          eventLiteral: adopted ? nativeEventLiteral(event.eventLiteral) : null,
+          resolvedPayload: normalizePayload(event.resolvedPayload, adopted),
           schemaConflict: event.schemaConflict === true,
           calls: (Array.isArray(event.calls) ? event.calls : [])
             .filter((call) => typeof call?.uri === "string" && call?.range)
@@ -147,8 +150,8 @@ function signalGraphViewModel(graph) {
                 insertionPosition: normalizePosition(call.insertionPosition, call.range?.start),
                 indentation: typeof call.indentation === "string" ? call.indentation : "",
                 line: line + 1,
-                payload: normalizePayload(call.payload),
-                inferredPayload: normalizePayload(call.inferredPayload),
+                payload: normalizePayload(call.payload, adopted),
+                inferredPayload: normalizePayload(call.inferredPayload, adopted),
               };
             }),
         };
@@ -156,8 +159,21 @@ function signalGraphViewModel(graph) {
   };
 }
 
-function normalizePayload(payload) {
+// Validate only the compiler's escaped event-literal boundary before a
+// source edit. An opaque event byte name must never be reconstructed from
+// its display label, and the extension does not parse game code.
+function nativeEventLiteral(value) {
+  return typeof value === "string" && value.length <= 32768 &&
+    /^"(?:[\x20-\x21\x23-\x5b\x5d-\x7e]|\\(?:["\\]|[0-9]{3}))*"$/.test(value)
+    ? value : null;
+}
+
+function normalizePayload(payload, adopted = false) {
   if (!Array.isArray(payload)) {
+    return null;
+  }
+  if (adopted && payload.some((parameter) => typeof parameter?.name !== "string" || !parameter.name ||
+      typeof parameter?.type !== "string" || !parameter.type)) {
     return null;
   }
 
@@ -170,6 +186,8 @@ function normalizePayload(payload) {
       typeof parameter?.type === "string" && parameter.type
         ? parameter.type
         : "any",
+    ...(adopted ? { insertType: typeof parameter.insertType === "string" && parameter.insertType.trim()
+      ? parameter.insertType : null } : {}),
   }));
 }
 
@@ -199,7 +217,7 @@ async function createTypedListener(message) {
     return;
   }
 
-  if (event.schemaConflict || !Array.isArray(event.resolvedPayload)) {
+  if (event.schemaConflict || !Array.isArray(event.resolvedPayload) || (event.adopted && !event.eventLiteral)) {
     vscode.window.showWarningMessage(
       "Cannot create a typed listener until this event has one resolved payload schema.",
     );
@@ -216,15 +234,15 @@ async function createDeclarationFromEmit(message) {
       (candidate) =>
         candidate.id === message.callId &&
         candidate.role === "emit" &&
-        Array.isArray(candidate.inferredPayload),
+        canCreateDeclaration(event, candidate),
     ) ||
     event.calls.find(
-      (candidate) => candidate.role === "emit" && Array.isArray(candidate.inferredPayload),
+      (candidate) => candidate.role === "emit" && canCreateDeclaration(event, candidate),
     ),
   );
 
   if (!event || !call) {
-    vscode.window.showWarningMessage("Signal emit is no longer available. Reload the graph.");
+    vscode.window.showWarningMessage("Cannot create a declaration: this signal emit has no exact inline payload type, or is no longer available.");
     return;
   }
 
@@ -269,19 +287,43 @@ async function insertSignalText(call, text) {
   });
 }
 
+function eventSourceLiteral(event) {
+  return event.adopted ? event.eventLiteral : `"${escapeLuaString(event.name)}"`;
+}
+
+function canCreateDeclaration(event, call) {
+  return Array.isArray(call.inferredPayload) && (!event.adopted ||
+    (event.eventLiteral && call.inferredPayload.every((parameter) => parameter.insertType)));
+}
+
+function adoptedParameterNames(payload) {
+  const used = new Set();
+  return payload.map((parameter, index) => {
+    if (parameter.name === "...") return "...";
+    const base = luaIdentifier(parameter.name, index);
+    let name = base;
+    let suffix = 2;
+    while (used.has(name)) name = `${base}${suffix++}`;
+    used.add(name);
+    return name;
+  });
+}
+
 function typedListenerText(event, call) {
   const indent = call.indentation || "";
-  const parameters = event.resolvedPayload.map(formatTypedParameter).join(", ");
-
-  return `${indent}${call.receiver}:on("${escapeLuaString(event.name)}", function(${parameters})\n${indent}end)\n`;
+  // Adopted listeners are already contextually typed by the shared Luau
+  // checker. Never paste an inaccessible alias or require redundant types.
+  const parameters = event.adopted ? adoptedParameterNames(event.resolvedPayload).join(", ") :
+    event.resolvedPayload.map(formatTypedParameter).join(", ");
+  return `${indent}${call.receiver}:on(${eventSourceLiteral(event)}, function(${parameters})\n${indent}end)\n`;
 }
 
 function declarationText(event, call) {
   const indent = call.indentation || "";
   const payload = Array.isArray(call.inferredPayload) ? call.inferredPayload : [];
-  const parameters = payload.map(formatTypedParameter).join(", ");
-
-  return `${indent}${call.receiver}:declare("${escapeLuaString(event.name)}", function(${parameters}) end)\n`;
+  const parameters = event.adopted ? adoptedParameterNames(payload).map((name, index) =>
+    `${name}: ${payload[index].insertType}`).join(", ") : payload.map(formatTypedParameter).join(", ");
+  return `${indent}${call.receiver}:declare(${eventSourceLiteral(event)}, function(${parameters}) end)\n`;
 }
 
 function formatTypedParameter(parameter, index) {
@@ -631,8 +673,10 @@ function signalGraphHtml(webview, graph) {
       const calls = selectedFile ? event.calls.filter((call) => call.file === selectedFile) : event.calls;
       const listenerTarget = calls.find((call) => call.receiver) || event.calls.find((call) => call.receiver);
       const declarationTarget =
-        calls.find((call) => call.role === "emit" && call.inferredPayload !== null) ||
-        event.calls.find((call) => call.role === "emit" && call.inferredPayload !== null);
+        calls.find((call) => call.role === "emit" && call.inferredPayload !== null &&
+          (!event.adopted || (event.eventLiteral && call.inferredPayload.every((parameter) => parameter.insertType)))) ||
+        event.calls.find((call) => call.role === "emit" && call.inferredPayload !== null &&
+          (!event.adopted || (event.eventLiteral && call.inferredPayload.every((parameter) => parameter.insertType))));
       inspector.replaceChildren();
 
       const head = document.createElement("div");
@@ -653,7 +697,7 @@ function signalGraphHtml(webview, graph) {
       const actions = document.createElement("div");
       actions.className = "inspector-actions";
       actions.append(
-        actionButton("Create typed listener", !event.schemaConflict && event.resolvedPayload !== null && listenerTarget, () => {
+        actionButton("Create typed listener", !event.schemaConflict && event.resolvedPayload !== null && listenerTarget && (!event.adopted || event.eventLiteral), () => {
           vscode.postMessage({
             command: "createTypedListener",
             eventId: event.id,
@@ -669,6 +713,12 @@ function signalGraphHtml(webview, graph) {
         }),
       );
       inspector.appendChild(actions);
+      if (event.adopted && !hasDeclaration(event) && !declarationTarget &&
+          event.calls.some((call) => call.role === "emit" && call.inferredPayload !== null)) {
+        const unavailable = document.createElement("p");
+        unavailable.textContent = "This payload has no exact inline declaration type. A contextual listener is still available when its schema is resolved.";
+        inspector.appendChild(unavailable);
+      }
 
       if (event.schemaConflict) {
         const conflict = document.createElement("div");

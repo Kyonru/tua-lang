@@ -320,7 +320,23 @@ impl AdoptedInputs {
             .iter()
             .find(|query| query.id == "api")
             .ok_or_else(|| ApiError::internal("missing upstream query result"))?;
+        let signals = analysis.analysis.signal_catalog.within(workspace.root());
         if complete {
+            if let Some(completions) = signals.completions(path, source, position) {
+                let items = completions
+                    .into_iter()
+                    .map(|item| {
+                        json!({
+                            "label": item.label, "type": Value::Null, "detail": item.detail,
+                            "documentation": item.documentation, "insertText": item.insert_text,
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                return Ok(
+                    json!({"analysisRevision": analysis.analysis.revision(), "path": display_path(path),
+                    "items": items, "isIncomplete": false}),
+                );
+            }
             if let Some(completions) = analysis.shader_catalog.completions(
                 source,
                 position,
@@ -376,6 +392,16 @@ impl AdoptedInputs {
                 "isIncomplete": false
             }))
         } else {
+            if let Some(hover) = signals.hover(path, position) {
+                let definitions = signals.definitions(path, position).unwrap_or_default().into_iter()
+                    .map(|definition| json!({"path": display_path(&definition.path), "range": span_json(definition.span)}))
+                    .collect::<Vec<_>>();
+                return Ok(
+                    json!({"analysisRevision": analysis.analysis.revision(), "path": display_path(path),
+                    "type": query.ty, "binding": Value::Null, "documentation": format!("{}\n{}", hover.contents, hover.documentation.unwrap_or_default()),
+                    "range": hover.span.map(span_json), "definitions": definitions}),
+                );
+            }
             if let Some(hover) =
                 analysis
                     .shader_catalog

@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use tua_core::{
@@ -304,14 +304,22 @@ pub(super) fn lsp_hover_from_core(hover: Hover, source: &str) -> Value {
 }
 
 pub(super) fn lsp_signal_graph_from_core(graph: SignalGraph, snapshot: &AnalysisSnapshot) -> Value {
+    lsp_signal_graph_from_sources(graph, |path| snapshot.source(path))
+}
+
+pub(super) fn lsp_signal_graph_from_sources<'a>(
+    graph: SignalGraph,
+    source: impl Fn(&Path) -> Option<&'a str>,
+) -> Value {
     json!({
         "events": graph.events.into_iter().map(|event| {
-            json!({
+            let adopted = event.adopted;
+            let mut value = json!({
                 "id": event.id,
                 "name": event.name,
                 "bus": event.bus,
                 "busUri": uri_from_path(&event.bus_path),
-                "resolvedPayload": lsp_signal_graph_parameters(event.resolved_payload),
+                "resolvedPayload": lsp_signal_graph_parameters(event.resolved_payload, adopted),
                 "schemaConflict": event.schema_conflict,
                 "calls": event.calls.into_iter().map(|call| {
                     json!({
@@ -325,29 +333,38 @@ pub(super) fn lsp_signal_graph_from_core(graph: SignalGraph, snapshot: &Analysis
                             SignalGraphCallRole::Cleanup => "cleanup",
                             SignalGraphCallRole::Query => "query",
                         },
-                        "range": lsp_range_for_source(snapshot.source(&call.path).unwrap_or(""), call.span),
-                        "callRange": lsp_range_for_source(snapshot.source(&call.path).unwrap_or(""), call.call_span),
-                        "insertionPosition": lsp_position_for_source(snapshot.source(&call.path).unwrap_or(""), call.insertion_position),
+                        "range": lsp_range_for_source(source(&call.path).unwrap_or(""), call.span),
+                        "callRange": lsp_range_for_source(source(&call.path).unwrap_or(""), call.call_span),
+                        "insertionPosition": lsp_position_for_source(source(&call.path).unwrap_or(""), call.insertion_position),
                         "indentation": call.indentation,
-                        "payload": lsp_signal_graph_parameters(call.payload),
-                        "inferredPayload": lsp_signal_graph_parameters(call.inferred_emit_payload),
+                        "payload": lsp_signal_graph_parameters(call.payload, adopted),
+                        "inferredPayload": lsp_signal_graph_parameters(call.inferred_emit_payload, adopted),
                     })
                 }).collect::<Vec<_>>()
-            })
+            });
+            if adopted {
+                value["adopted"] = json!(true);
+                value["eventLiteral"] = json!(event.event_literal);
+            }
+            value
         }).collect::<Vec<_>>()
     })
 }
 
-fn lsp_signal_graph_parameters(parameters: Option<Vec<SignalGraphParameter>>) -> Value {
+fn lsp_signal_graph_parameters(
+    parameters: Option<Vec<SignalGraphParameter>>,
+    adopted: bool,
+) -> Value {
     parameters
         .map(|parameters| {
             parameters
                 .into_iter()
                 .map(|parameter| {
-                    json!({
-                        "name": parameter.name,
-                        "type": parameter.type_label
-                    })
+                    let mut value = json!({"name": parameter.name, "type": parameter.type_label});
+                    if adopted {
+                        value["insertType"] = json!(parameter.insert_type);
+                    }
+                    value
                 })
                 .collect::<Vec<_>>()
         })

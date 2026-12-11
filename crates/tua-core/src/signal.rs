@@ -665,6 +665,10 @@ pub enum SignalGraphCallRole {
 pub struct SignalGraphParameter {
     pub name: String,
     pub type_label: String,
+    /// Actual source-portable Luau annotation, when the checked type can
+    /// be expressed inline in another call's scope. Legacy graph callers
+    /// retain their historical type-label insertion contract.
+    pub insert_type: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -690,6 +694,11 @@ pub struct SignalGraphEvent {
     pub bus_path: PathBuf,
     pub resolved_payload: Option<Vec<SignalGraphParameter>>,
     pub schema_conflict: bool,
+    /// Adopted listener snippets rely on the real contextual contract.
+    pub adopted: bool,
+    /// Lossless native Luau string literal for source insertion (including
+    /// arbitrary event bytes), not a reconstructed display label.
+    pub event_literal: Option<String>,
     pub calls: Vec<SignalGraphCall>,
 }
 
@@ -797,6 +806,7 @@ fn graph_parameters(parameters: Vec<TypedParameter>) -> Vec<SignalGraphParameter
         .map(|parameter| SignalGraphParameter {
             name: parameter.name,
             type_label: parameter.ty.to_string(),
+            insert_type: None,
         })
         .collect()
 }

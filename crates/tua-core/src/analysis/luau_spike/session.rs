@@ -358,6 +358,8 @@ pub struct LuauMetrics {
     pub checked_modules: Vec<PathBuf>,
     pub retained_modules: usize,
     #[serde(default)]
+    pub editor_signal_modules: Vec<PathBuf>,
+    #[serde(default)]
     pub received_sources: usize,
     #[serde(default)]
     pub removed_sources: usize,
@@ -504,6 +506,7 @@ pub struct LuauAnalysis {
     /// Current facts of clean, retained authored modules on diagnostic
     /// requests. Never triggers a further semantic check.
     pub shader_project_loaders: BTreeMap<PathBuf, Vec<LuauShaderLoaderFact>>,
+    pub signal_catalog: super::super::luau_signal::LuauSignalCatalog,
     pub iterator_uses: Vec<LuauIteratorUse>,
     pub type_uses: Vec<LuauTypeUse>,
     pub import_bindings: Vec<LuauImportBinding>,
@@ -548,6 +551,10 @@ struct WireAnalysis {
     shader_loaders: Vec<LuauShaderLoaderFact>,
     #[serde(default)]
     shader_project_loaders: BTreeMap<PathBuf, Vec<LuauShaderLoaderFact>>,
+    #[serde(default)]
+    signal_events: Vec<super::super::luau_signal::LuauSignalEventFact>,
+    #[serde(default)]
+    signal_slots: Vec<super::super::luau_signal::LuauSignalSlotFact>,
     #[serde(default)]
     iterator_uses: Vec<LuauIteratorUse>,
     #[serde(default)]
@@ -1165,6 +1172,17 @@ impl LuauSession {
             self.reset();
             return Err(error);
         }
+        let signal_catalog = match super::super::luau_signal::LuauSignalCatalog::build(
+            &result.signal_events,
+            &result.signal_slots,
+            |path| input.snapshot.source(path),
+        ) {
+            Ok(catalog) => catalog,
+            Err(error) => {
+                self.reset();
+                return Err(transport(error));
+            }
+        };
         check_cancelled(Some(cancellation))?;
         Ok(LuauAnalysis {
             stamp,
@@ -1184,6 +1202,7 @@ impl LuauSession {
             shader_sends: result.shader_sends,
             shader_loaders: result.shader_loaders,
             shader_project_loaders: result.shader_project_loaders,
+            signal_catalog,
             iterator_uses: result.iterator_uses,
             type_uses: result.type_uses,
             import_bindings: result.import_bindings,
@@ -1785,6 +1804,87 @@ fn validate_result(
         asset_count = asset_count.saturating_add(loaders.len());
         if asset_count > MAX_EDGES || loaders.iter().any(|fact| !valid_asset(fact, &lines)) {
             return Err(transport("invalid retained asset project loader fact"));
+        }
+    }
+    // Signal event facts are authored domain sites, not generated LuaCATS or
+    // host definitions. Source ownership and all bounds are validated before
+    // the shared presentation model sees any result.
+    let signal_overrides = input
+        .source_overrides
+        .iter()
+        .map(|item| &item.module)
+        .collect::<BTreeSet<_>>();
+    let valid_signal_path = |path: &PathBuf| {
+        classified.contains(path)
+            && stamp.source_version(path).is_some()
+            && !signal_overrides.contains(path)
+    };
+    let params_valid =
+        |payload: &Option<Vec<super::super::luau_signal::LuauSignalParameterFact>>| {
+            payload.as_ref().is_none_or(|params| {
+                params.len() <= 65
+                    && params.iter().all(|param| {
+                        !param.name.is_empty()
+                            && param.name.len() <= 1024
+                            && !param.type_label.is_empty()
+                            && param.type_label.len() <= 8192
+                            && param.insert_type.as_ref().is_none_or(|label| {
+                                !label.is_empty()
+                                    && label.len() <= 8192
+                                    && !label.contains("__TuaM1Domain")
+                                    && !label.contains("__TuaBuiltin")
+                            })
+                    })
+            })
+        };
+    let mut signal_calls = 0usize;
+    if result.signal_events.len() > 4096
+        || result.signal_slots.len() > 8192
+        || (!result.signal_events.is_empty() || !result.signal_slots.is_empty())
+            && (input.queries.is_empty() || result.status != LuauStatus::Checked)
+    {
+        return Err(transport("invalid Signal editor fact count/status"));
+    }
+    for event in &result.signal_events {
+        signal_calls = signal_calls.saturating_add(event.calls.len());
+        if signal_calls > 8192
+            || event.calls.is_empty()
+            || !valid_signal_path(&event.bus_module)
+            || event.bus_id.is_empty()
+            || event.bus_id.len() > 8192
+            || event.event_key.is_empty()
+            || event.event_key.len() > 32768
+            || !event.event_key.starts_with('"')
+            || !event.event_key.ends_with('"')
+            || event
+                .event_key
+                .bytes()
+                .any(|byte| !(0x20..0x7f).contains(&byte))
+            || event.name.is_empty()
+            || event.name.len() > 8192
+            || event.bus.is_empty()
+            || event.bus.len() > 8192
+            || !params_valid(&event.resolved_payload)
+            || event.calls.iter().any(|call| {
+                !valid_signal_path(&call.module)
+                    || call.receiver.is_empty()
+                    || call.receiver.len() > 8192
+                    || !params_valid(&call.payload)
+                    || !params_valid(&call.inferred_payload)
+            })
+        {
+            return Err(transport("invalid or unowned Signal editor event"));
+        }
+    }
+    for slot in &result.signal_slots {
+        if &slot.module != input.entry
+            || !valid_signal_path(&slot.module)
+            || slot.bus_id.is_empty()
+            || slot.bus_id.len() > 8192
+            || slot.prefix.len() > 8192
+            || !lines.contains(slot.span)
+        {
+            return Err(transport("invalid or unowned Signal editor slot"));
         }
     }
     let shader_ids = input

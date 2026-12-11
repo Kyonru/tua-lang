@@ -621,6 +621,11 @@ The signal, module, ECS, and object-pool views retain their filters and selected
 mode when refreshed. ECS and object-pool views reset those choices when opened
 for a different source file.
 
+In standard Luau projects the Signal Graph's inserted listeners use the
+existing contextual event types without redundant parameter annotations.
+Its declaration action is offered only for an exact source-portable checked
+payload, including a real typed variadic tail when present.
+
 Module, ECS, object-pool, audio, and asset inventory requests run on the background
 lane so completion and document edits remain responsive. Signal, sprite, and
 state-machine inspection still use synchronized compiler snapshots rather than

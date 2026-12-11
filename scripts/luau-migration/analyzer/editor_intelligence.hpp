@@ -392,11 +392,44 @@ inline void collectCallable(TypeId ty, std::vector<TypeId>& functions, std::set<
             collectCallable(part, functions, seen);
 }
 
+template<typename Type>
+std::string renderPublicSignalType(Type type, ToStringOptions& options)
+{
+    std::string text = toString(type, options);
+    const auto& reserved = tua_domain_spike::prefix;
+    if (text.find(reserved + "IndexedArg") != std::string::npos || text.find(reserved + "SignalContract") != std::string::npos)
+    {
+        // Expand only actual private projected argument aliases. This is
+        // the upstream type stringifier, not another type resolution pass.
+        auto expanded = options;
+        expanded.exhaustive = true;
+        expanded.hideTableKind = true;
+        expanded.ignoreSyntheticName = true;
+        text = toString(type, expanded);
+    }
+    const std::string bus = reserved + "IndexedBus";
+    size_t at = 0;
+    while ((at = text.find(bus, at)) != std::string::npos)
+    {
+        size_t end = at + bus.size();
+        while (end < text.size() && text[end] >= '0' && text[end] <= '9')
+            ++end;
+        if (end > at + bus.size())
+        {
+            text.replace(at, end - at, "SignalBus");
+            at += 9;
+        }
+        else
+            at = end;
+    }
+    return text;
+}
+
 inline std::string render(TypeId type, ToStringOptions& options)
 {
     options.maxTypeLength = maxLabelBytes;
     options.maxTableLength = maxLabelBytes / 2;
-    auto text = toString(type, options);
+    auto text = renderPublicSignalType(type, options);
     if (text.size() > maxLabelBytes)
         throw std::runtime_error("Editor signature label limit exceeded");
     return text;
@@ -406,7 +439,7 @@ inline std::string render(TypePackId type, ToStringOptions& options)
 {
     options.maxTypeLength = maxLabelBytes;
     options.maxTableLength = maxLabelBytes / 2;
-    auto text = toString(type, options);
+    auto text = renderPublicSignalType(type, options);
     if (text.size() > maxLabelBytes)
         throw std::runtime_error("Editor signature type pack limit exceeded");
     return text;

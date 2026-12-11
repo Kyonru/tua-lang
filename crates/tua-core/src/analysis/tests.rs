@@ -991,10 +991,12 @@ events:has("player.hit")
             crate::SignalGraphParameter {
                 name: "value1".to_owned(),
                 type_label: "string".to_owned(),
+                insert_type: None,
             },
             crate::SignalGraphParameter {
                 name: "value2".to_owned(),
                 type_label: "number".to_owned(),
+                insert_type: None,
             },
         ])
     );

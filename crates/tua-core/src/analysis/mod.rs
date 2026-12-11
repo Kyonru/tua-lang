@@ -124,6 +124,8 @@ pub mod luau_project_config;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_shader;
 #[cfg(feature = "luau-migration-spike")]
+pub mod luau_signal;
+#[cfg(feature = "luau-migration-spike")]
 mod luau_sources;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_spike;

@@ -229,9 +229,10 @@ hover and field completion, unsaved producer overlay diagnostics,
 restoration and unchanged authored disk bytes. Executable SHA-256
 `f3739757daca04d814e85c28b2ae06260df65c300642dcdb3517f71a19cf22f0`.
 
-This is not the final GP.SIG checklist: open/unresolved payload graphs and
-source-linked event-name navigation/rename/Signal Graph presentation still
-require independent qualification. Existing domain
+At this intermediate checkpoint, the open/unresolved payload graphs and
+source-linked event-name navigation/rename/Signal Graph presentation
+required independent qualification (the later sections record the verified
+editor route). Existing domain
 tooling must not be retired based only on these type-contract tests.
 
 The cross-module editor-reference qualification exposed a seeded **imported
@@ -288,3 +289,133 @@ source diagnostics. No synthetic require or private occurrence escapes the
 owned v2 boundary. Open/unresolved/polymorphic payload graphs still cannot
 qualify as a precise closed pack; intentionally dynamic contracts remain a
 separate documented boundary, not a silent replacement.
+
+### Retained event-name editor facts and source-linked Signal Graph
+
+`signal_editor.hpp` consumes the same bounded domain index and checked
+upstream module graphs. No authored AST pointer or general language type
+engine is retained by the presentation cache. A dirty module's existing
+`customModuleCheck` captures only its indexed native Signal sites, actual
+resolved tagged method or source-mapped selector identity, and display
+labels from the real upstream TypeIds. A private projected argument type is
+expanded by the upstream stringifier for display, not interpreted as a type
+string. Event byte strings keep a lossless identity distinct from the
+human-readable UTF-8 label; authored receiver, method, literal interior,
+call and insertion spans are all original byte coordinates. An incomplete
+upstream string error AST is a completion slot on its checked bus, never an
+invented event name. A normal unrelated request publishes no graph facts.
+
+A positional event query checks only its actual related bus/name modules
+when a complete source-linked result is needed. Explicit `signal-graph`
+queries may lazily visit dirty event-bearing modules in the **same** retained
+Frontend, with the existing bounded editor convergence deadline; warm graph
+queries check zero modules. Checked payload labels are never served from a
+dirty upstream module. Static/inferred and explicit-captured conflict state
+comes from the existing projection/contract owners, not a string comparison.
+Ordinary pattern operations stay outside the exact event-name graph.
+
+The common Rust `LuauSignalCatalog` validates all module IDs against the
+classified authored snapshot, converts exact UTF-8 byte ranges to scalar
+coordinates, and provides the existing Signal Graph shape, hover, ranked
+name completion, definitions, references, source-preserving rename and
+highlight facts. Rename distinguishes same-name events on separate buses,
+preserves authored string delimiters, and rejects invalid replacements. The
+LSP, local API and MCP positional routes use those same owned facts; the API
+confines source-linked information to its selected workspace. A graph query
+in an all-adopted LSP workspace does not construct a legacy semantic
+snapshot. Mixed workspaces merge the legacy-only graph with their distinct
+adopted native graphs. No new runtime code, imports or shader validation is
+introduced by graph inspection.
+
+The integrated native verifier:
+
+```sh
+python3 scripts/luau-migration/domains/verify_signal_editor.py \\
+  --library internal/luau-migration-evidence/m2/native-libs/libtua_luau_spike.dylib \\
+  --output internal/luau-migration-evidence/m5/signal-editor-new-report.json
+```
+
+Passed on exact dylib SHA-256
+`636556f2e58194322d8e1eadaf6e91c2813d17f595812c1142bfd28ca1840b33`,
+report `e16c5045be59f47512920d7205533cc56d4f48e22bcd80b43cefbd2d98584c34`.
+The actual v2 controls include ordinary request isolation, exact positional
+scope, lazy disconnected graph indexing, distinct bus identities,
+nonliteral record payload edit/restore, warm zero checks, explicit captured
+generic/function payloads, heterogeneous tail packs, conflict diagnostics,
+UTF-8 event names and incomplete string recovery. Standard Luau string-call
+shorthand is now source-projected exactly; a generated selector's arity
+diagnostic maps to the authored method token rather than a zero-width
+inserted callee. Full pre-existing Signal regression passed on this same
+artifact (report
+`67509018d0708cd7b2661b0f3f2e47acb14fdf94e5944a771f373ec1c1f8a4ad`).
+
+The final combined archive also fixes two actual integration regressions:
+a root-free `signals-index` request has no projected bytes and now keeps its
+ordinary authored positions unchanged (including incomplete recovery); a
+nonliteral cross-module producer without a proven one-value authored return
+uses the existing retained checked-pack contract rather than inserting a
+synthetic require of a returnless game script. The source index only chooses
+the acyclic synthetic dependency when the complete upstream AST has a final
+top-level return and every non-function return is exactly one non-tail
+expression. The real generated full host catalog control requalified
+BehaviorTree, ObjectPool, Save, StateMachine, Input and ShaderScan ordinary
+non-Signal positional queries, with exact types and no domain diagnostics.
+
+Captured signatures use the exact closed upstream payload, real call ancestry
+and active argument position, including typed variadic tails, rather than
+the ordinary dynamic host signature. Private synthetic projection type
+labels in upstream signature/hover/completion output are displayed using the
+actual upstream TypeId. Graph display of an inferred table's synthetic
+variable name expands the actual type when upstream identifies the name as
+invalid for source use. Insertion annotations are separately qualified by
+upstream exhaustive type rendering and a bounded upstream type-syntax parse:
+unexpressible recursive/private/truncated shapes do not receive a guessed
+annotation. The adopted VS Code graph creates annotation-free typed
+listeners, duplicate-safe parameter names and real `...` parameters;
+explicit declarations use only the exact source-portable type and lossless
+event literal, and unavailable type forms disable the action. Legacy graph
+source insertion behavior is unchanged.
+
+Final native dylib SHA-256
+`cc4ec93915c615a243d016265a5990bcaabe98eeab7b92167babdb479f9adb1c`;
+strict expanded graph, ordinary-domain, public/captured signature and
+portable-insertion report
+`cd08d539c7a5356dc2a23c776629c57046dba3fe4a2bc02d3e6f174b083bb210`;
+full historical Signal index report
+`42eb8e1d28856f2baabdfea6bd20624b402c3225e5a996b61e9bd38894772e6e`.
+The ordinary-domain control uses the actual generated host catalog
+(139400 bytes, SHA-256
+`fce45d2765f1b32078a2f67abebeacde1c87d9a976307e1ec7800086f81a7897`),
+passed to `verify_signal_editor.py --definitions`.
+
+```sh
+python3 scripts/luau-migration/domains/verify_signal_editor_cli.py \\
+  --tua target/release/tua \\
+  --out internal/luau-migration-evidence/m5/signal-editor-transport-new
+```
+
+The actual adopted release executable
+`b566050da24b72c26cd4f5ea86e9b5d38dab69be835e061e662a395bde81429e`
+passed `fmt`, `fmt --check`, `check` of the five-file project (returnless
+producer retained), real LSP event hover and exact UTF-16
+navigation/references/rename, same-name distinct bus identity, complete
+source-linked graph, producer overlay payload edit and clear restoration,
+incomplete event name completion, and API/MCP hover, references and
+completion. Authored disk source remains unchanged after overlays and
+rename preview. Ignored transport evidence hashes:
+
+| File | SHA-256 |
+|---|---|
+| LSP | `8bf467aaee52aee3f9b8ee79d167bf4ecd50a4ff98a231f89e12eb7ec18feb54` |
+| API JSONL | `c848746a79623208dcdff84467f0db6a8d8853ddaaf37d43ef7e0c61a9742014` |
+| MCP JSONL | `eb2cb87613af4c8dcc4c7b85802cd57d092307038264f2c744fb9e418812f449` |
+
+VS Code mocked activation smoke passed legacy and adopted graph source
+insertion, including duplicate names, true varargs, exact structural type
+and refusing unexpressible declaration insertion. All 254 extension JS
+syntax checks and 13 preview refresh/sidebar unit tests passed. These are
+protocol and mocked-client checks, not installed editor visible-latency
+qualification. Ordinary upstream diagnostic strings containing an internal
+projected alias still require presentation qualification; no claim of
+complete installed editor or migration retirement is inferred from these
+results.

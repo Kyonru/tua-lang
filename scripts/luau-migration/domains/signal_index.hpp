@@ -110,6 +110,7 @@ struct Operation
     bool inlineCallback = false;
     bool annotatedCallback = false;
     bool tailPack = false;
+    bool parenthesized = true;
     std::optional<Position> unannotatedVarargAt;
     size_t fixedCallbackParameters = 0;
     std::vector<std::pair<Position, size_t>> unannotatedCallbackParameters;
@@ -126,6 +127,7 @@ struct ModuleFacts
     std::vector<Operation> operations;
     std::map<std::string, Json> dependencies;
     bool unresolvedModuleCycle = false;
+    bool singleModuleReturn = false;
 };
 
 struct CachedModule
@@ -168,6 +170,28 @@ public:
         if (!parsed.errors.empty() && !allowIncomplete)
             throw std::runtime_error("Signal index requires validated complete source");
         block(parsed.root, true);
+        // A synthetic type-only import still goes through upstream require
+        // checking. It is only legal when the authored producer already
+        // has a guaranteed single module return. Returnless game scripts,
+        // multi-result tails and conditional/early non-single returns keep
+        // their ordinary runtime/module semantics via checked capture.
+        struct ModuleReturns : AstVisitor
+        {
+            bool single = true;
+            bool visit(AstStatReturn* returned) override
+            {
+                single &= returned->list.size == 1 && !returned->list.data[0]->is<AstExprCall>() &&
+                    !returned->list.data[0]->is<AstExprVarargs>();
+                return false;
+            }
+            bool visit(AstExprFunction*) override { return false; }
+            bool visit(AstType*) override { return false; }
+        } returns;
+        if (parsed.errors.empty() && parsed.root->body.size && parsed.root->body.data[parsed.root->body.size - 1]->is<AstStatReturn>())
+        {
+            parsed.root->visit(&returns);
+            facts.singleModuleReturn = returns.single;
+        }
         facts.exported.exportedTypes = std::move(exportedTypes);
         return std::move(facts);
     }
@@ -437,11 +461,16 @@ private:
         if (!event || call->args.size > 16)
             return; // documented dynamic event boundary
         const size_t afterOpen = offset(source, call->argLocation.begin);
-        if (afterOpen == 0 || source[afterOpen - 1] != '(')
-            return; // non-parenthesized/dynamic operations remain unqualified
+        const bool parenthesized = afterOpen != 0 && source[afterOpen - 1] == '(';
+        // Standard Lua string-argument shorthand is a genuine one-argument
+        // call. The projection adds the missing closing parenthesis privately.
+        if (!parenthesized && (call->args.size != 1 || !call->args.data[0]->is<AstExprConstantString>()))
+            return;
+        const Position end = parenthesized ? positionAt(source, afterOpen) : call->args.data[0]->location.begin;
         Operation operation{module, bus, method, *event, call->args.data[0]->location,
-            call->location, member->expr->location, Location(member->opPosition, positionAt(source, afterOpen)),
+            call->location, member->expr->location, Location(member->opPosition, end),
             member->indexLocation, statement, moduleScope};
+        operation.parenthesized = parenthesized;
         operation.argumentCount = call->args.size;
         if (call->args.size > 1)
         {
@@ -962,6 +991,8 @@ private:
         auto& source = mapping.modules.at(operation.module);
         insert(operation.module, operation.receiver.begin, function + "(");
         source.replace(operation.throughOpen, ", ");
+        if (!operation.parenthesized)
+            insert(operation.module, operation.call.end, ")");
         mapping.editorMethods[operation.module].emplace(function, operation.methodName);
     }
 
@@ -1074,6 +1105,11 @@ private:
             {
                 if (producer->module == site->module)
                     continue;
+                if (!cache.facts().at(producer->module).facts.singleModuleReturn)
+                {
+                    capturedEvent(identity, sites);
+                    return;
+                }
                 required[{site->module, producer->module}] = site;
                 if (required.size() > 131072)
                     throw std::runtime_error("Signal event dependency set exceeds bound");

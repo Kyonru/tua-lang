@@ -311,7 +311,8 @@ impl LspServer {
             .get("params")
             .and_then(|params| request_document_uri(params, method))
             .is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
-            || (method == "workspace/symbol" && self.analysis.has_luau_projects());
+            || (matches!(method, "workspace/symbol" | "tua/signalGraph")
+                && self.analysis.has_luau_projects());
         let tokens = super::scheduler::RequestCancellation::new(adopted);
         self.execute_request_inner(message, method, cancelled, &tokens)
     }
@@ -377,6 +378,16 @@ impl LspServer {
             {
                 return self.adopted_request_response(&message, request, cancelled, tokens);
             }
+        }
+        if request == RequestKind::SignalGraph && self.analysis.has_luau_projects() {
+            #[cfg(feature = "luau-migration-spike")]
+            return self.adopted_signal_graph_response(id, tokens);
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            );
         }
         if request == RequestKind::WorkspaceSymbol && self.analysis.has_luau_projects() {
             #[cfg(feature = "luau-migration-spike")]
@@ -755,6 +766,134 @@ impl LspServer {
                             analysis.analysis.status
                         );
                         return error_response(id, -32603, message);
+                    }
+                    // Event strings use the same retained domain identities
+                    // and actual checked payloads as the native contracts.
+                    // Navigation/rename never consult the legacy checker.
+                    let signals = &analysis.analysis.signal_catalog;
+                    let signal_location = |path: &Path, span: SourceSpan| {
+                        let source = self.analysis.luau_source_text(path)?;
+                        Some(
+                            json!({"uri": uri_from_path(path), "range": lsp_range_for_source(source, span)}),
+                        )
+                    };
+                    match request {
+                        RequestKind::Hover => {
+                            if let Some(hover) = signals.hover(&document.path, position) {
+                                return response(id, lsp_hover_from_core(hover, document.source));
+                            }
+                        }
+                        RequestKind::Completion => {
+                            if let Some(completions) =
+                                signals.completions(&document.path, document.source, position)
+                            {
+                                return self.adopted_resolved_completions(
+                                    id,
+                                    &document,
+                                    position,
+                                    completions,
+                                );
+                            }
+                        }
+                        RequestKind::Definition => {
+                            if let Some(definitions) = signals.definitions(&document.path, position)
+                            {
+                                let Some(locations) = definitions
+                                    .into_iter()
+                                    .map(|definition| {
+                                        signal_location(&definition.path, definition.span)
+                                    })
+                                    .collect::<Option<Vec<_>>>()
+                                else {
+                                    return error_response(
+                                        id,
+                                        -32603,
+                                        "Missing current Signal declaration source".into(),
+                                    );
+                                };
+                                return response(
+                                    id,
+                                    match locations.len() {
+                                        0 => Value::Null,
+                                        1 => locations.into_iter().next().unwrap(),
+                                        _ => Value::Array(locations),
+                                    },
+                                );
+                            }
+                        }
+                        RequestKind::References | RequestKind::DocumentHighlight => {
+                            let include_declaration = request == RequestKind::DocumentHighlight
+                                || document
+                                    .params
+                                    .pointer("/context/includeDeclaration")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false);
+                            if let Some(references) =
+                                signals.references(&document.path, position, include_declaration)
+                            {
+                                if request == RequestKind::DocumentHighlight {
+                                    let items = references.into_iter().filter(|reference| reference.path == document.path)
+                                        .map(|reference| json!({"range": lsp_range_for_source(document.source, reference.span), "kind": 1}))
+                                        .collect::<Vec<_>>();
+                                    return response(id, json!(items));
+                                }
+                                let Some(locations) = references
+                                    .into_iter()
+                                    .map(|reference| {
+                                        signal_location(&reference.path, reference.span)
+                                    })
+                                    .collect::<Option<Vec<_>>>()
+                                else {
+                                    return error_response(
+                                        id,
+                                        -32603,
+                                        "Missing current Signal reference source".into(),
+                                    );
+                                };
+                                return response(id, json!(locations));
+                            }
+                        }
+                        RequestKind::PrepareRename => {
+                            if let Some(target) = signals.prepare_rename(&document.path, position) {
+                                return response(
+                                    id,
+                                    lsp_prepare_rename_from_core(target, document.source),
+                                );
+                            }
+                        }
+                        RequestKind::Rename => {
+                            if signals.prepare_rename(&document.path, position).is_some() {
+                                let Some(new_name) =
+                                    document.params.get("newName").and_then(Value::as_str)
+                                else {
+                                    return error_response(
+                                        id,
+                                        -32602,
+                                        "Expected Signal event replacement".into(),
+                                    );
+                                };
+                                let Some(edit) = signals.rename(&document.path, position, new_name)
+                                else {
+                                    return response(id, Value::Null);
+                                };
+                                let mut changes: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+                                for edit in edit.edits {
+                                    let Some(source) = self.analysis.luau_source_text(&edit.path)
+                                    else {
+                                        return error_response(
+                                            id,
+                                            -32603,
+                                            "Missing current Signal rename source".into(),
+                                        );
+                                    };
+                                    changes.entry(uri_from_path(&edit.path)).or_default().push(json!({
+                                        "range": lsp_range_for_source(source, edit.span), "newText": edit.new_text,
+                                    }));
+                                }
+                                return response(id, json!({"changes": changes}));
+                            }
+                        }
+                        _ => {}
                     }
                     // Source-owned shader contracts are selected by the
                     // actual upstream receiver identity. Reuse the same
@@ -1780,6 +1919,11 @@ impl LspServer {
                 }
                 response(id, json!(result))
             }
+            LuauQueryDetails::SignalGraph {} => error_response(
+                id,
+                -32603,
+                "Signal graph requires the workspace graph route".into(),
+            ),
             LuauQueryDetails::CodeActions { .. } => error_response(
                 id,
                 -32603,
@@ -3672,6 +3816,96 @@ impl LspServer {
         json!({
             "removedFiles": removed_files
         })
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_signal_graph_response(
+        &self,
+        id: Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery, LuauStatus};
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(
+                id,
+                -32603,
+                "Could not allocate native Signal graph cancellation".into(),
+            );
+        };
+        // The legacy snapshot deliberately contains only legacy project
+        // sources. Adopted graphs are checked lazily in their own one
+        // retained upstream session, never via a legacy semantic route.
+        let project_model = self.analysis.project_model();
+        let snapshot = project_model
+            .as_ref()
+            .is_some_and(|model| {
+                model
+                    .workspaces()
+                    .iter()
+                    .any(|workspace| workspace.config().language != tua_core::ProjectLanguage::Luau)
+            })
+            .then(|| {
+                self.analysis
+                    .snapshot(&self.workspace_folders, &self.settings)
+            });
+        let mut graph = snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.signal_graph())
+            .unwrap_or_default();
+        if let Some(model) = project_model {
+            let files = self.analysis.file_paths();
+            for workspace in model
+                .workspaces()
+                .iter()
+                .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
+            {
+                let entry = files.iter().find(|path| {
+                    self.analysis
+                        .luau_workspace_for_path(path)
+                        .is_some_and(|owner| owner.root() == workspace.root())
+                        && workspace.source_classification(path).is_typed()
+                });
+                let Some(entry) = entry else {
+                    continue;
+                };
+                let analysis = match self.analysis.luau_analysis(
+                    entry,
+                    &[LuauQuery {
+                        id: "signal-graph".into(),
+                        position: SourcePosition { line: 1, column: 1 },
+                        complete: false,
+                        operation: Some(LuauEditorOperation::SignalGraph),
+                        options: None,
+                    }],
+                    cancellation,
+                ) {
+                    Ok(analysis) => analysis,
+                    Err(error) => return adopted_error(id, error),
+                };
+                if analysis.analysis.status != LuauStatus::Checked {
+                    return error_response(
+                        id,
+                        -32603,
+                        format!(
+                            "Upstream Signal graph was not qualified: {:?}",
+                            analysis.analysis.status
+                        ),
+                    );
+                }
+                graph
+                    .events
+                    .extend(analysis.analysis.signal_catalog.graph().events);
+            }
+        }
+        graph.events.sort_by(|left, right| left.id.cmp(&right.id));
+        response(
+            id,
+            super::protocol::lsp_signal_graph_from_sources(graph, |path| {
+                self.analysis
+                    .luau_source_text(path)
+                    .or_else(|| snapshot.as_ref().and_then(|snapshot| snapshot.source(path)))
+            }),
+        )
     }
 
     fn signal_graph_response(&self) -> Value {

@@ -819,6 +819,8 @@ impl AnalysisSnapshot {
                     bus_path,
                     resolved_payload,
                     schema_conflict,
+                    adopted: false,
+                    event_literal: None,
                     calls,
                 })
             })

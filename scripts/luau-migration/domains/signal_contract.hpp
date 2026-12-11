@@ -673,6 +673,30 @@ class SignalContracts
     }
 
 public:
+    Pack editorContract(const EventKey& event) const
+    {
+        auto found = contracts.find(event);
+        return found != contracts.end() && complete.count(event) && !conflicts.count(event) ? found->second : Pack{};
+    }
+    bool editorConflict(const EventKey& event) const
+    {
+        auto found = events.find(event);
+        return found != events.end() && found->second.explicitSchema && conflicts.count(event);
+    }
+    bool editorMethod(TypeId type, const std::string& method) const
+    {
+        auto matches = [&](const FunctionType* function) {
+            if (!function || !function->magic) return false;
+            if (method == "emit") return bool(dynamic_cast<signal_contract::EmitMarker*>(function->magic.get()));
+            const auto* consumer = dynamic_cast<Consumer*>(function->magic.get());
+            return consumer && consumer->method == method;
+        };
+        type = follow(type);
+        if (auto function = get<FunctionType>(type)) return matches(function);
+        if (auto intersection = get<IntersectionType>(type))
+            return !intersection->parts.empty() && std::all_of(intersection->parts.begin(),intersection->parts.end(),[&](TypeId part){return matches(get<FunctionType>(follow(part)));});
+        return false;
+    }
     void reset()
     {
         // Must precede old Frontend destruction because persistent global
@@ -903,7 +927,7 @@ public:
             TypeId emitter = method("emit");
             if (installed.insert(emitter).second)
                 attachMagicFunction(emitter, std::make_shared<Emitter>(*this));
-            for (const char* name : {"on", "once", "register", "off", "remove", "listeners", "declare"})
+            for (const char* name : {"on", "once", "register", "off", "remove", "listeners", "declare", "clear", "has"})
             {
                 TypeId type = method(name);
                 auto install = [&](TypeId function) {
