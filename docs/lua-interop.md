@@ -10,7 +10,7 @@ output remains ordinary Lua.
 
 !!! info "One project, one Lua module system"
     `require("module")` is the runtime module mechanism for both Lua and Tua.
-    Tua's static `import(...)` helper only adds compile-time path rules and
+    A static literal `require(...)` adds project resolution and
     editor guarantees; it still emits a normal `require(...)` call.
 
 For a first two-file project, start with [Modules And Imports](modules.md).
@@ -21,11 +21,11 @@ This guide focuses on mixed Lua/Tua projects, migration, and LuaDoc contracts.
 | Form | Use it for | Runtime output |
 | --- | --- | --- |
 | `require("module")` | Lua packages, mixed Lua/Tua modules, and dynamic module names | Preserved as `require("module")` |
-| `import("shared")` | Statically known Tua project modules | Lowered to `require("shared")` |
-| `import("./player")` | A child Tua module relative to the current source file | Lowered to the configured project module path |
+| `require("shared")` | Statically known Tua project modules | Lowered to `require("shared")` |
+| `require("./player")` | A child Tua module relative to the current source file | Lowered to the configured project module path |
 
-Static imports reject parent traversal such as `import("../shared")`. Use a
-project module name such as `import("shared")` or `import("engine.shared")`
+Static imports reject parent traversal such as `require("../shared")`. Use a
+project module name such as `require("shared")` or `require("engine.shared")`
 instead. Use `require(...)` when a module comes from an external package or its
 name is computed at runtime.
 
@@ -104,27 +104,18 @@ return { increment = increment }
 ```
 
 ```tua title="src/main.tua"
-import type { Counter } from "counter"
 local counters = require("counter")
+type Counter = counters.Counter
 local session: Counter = { value = 0 }
 print(counters.increment(session, 1))
 ```
 
-Use a native class when instance identity, constructor guarantees, or shared
-base behavior helps the model. Export an instance alias alongside its runtime
-constructor as shown in [imported class types](#share-types-without-runtime-imports).
-Call imported instance methods with `:` so their receiver is explicit in Lua.
-For fields computed in `init`, omit a field default: defaults run after `init`
-and would overwrite its assignment. See the [class initialization rules](classes.md).
-
-Do not translate a mixin mechanically into inheritance. Keep independent
-behaviors as explicit collaborators, or adapt unrelated objects to a small
-record of typed functions. Tua protocols describe method-only contracts for
-native Tua classes that declare `implements`; they do not add conformance to
-existing Lua tables or Lua classes automatically. The runnable feature tour
-shows explicit protocol conformance alongside typed adapters. Adapters remain
-useful for binding receivers when integrating plain Lua objects. Generic
-classes are not currently supported.
+Use ordinary typed factories, shared prototypes and structural contracts
+when instance identity or shared behavior is helpful. Keep independent
+behaviors as explicit collaborators, or adapt unrelated objects to a
+small typed record of functions. Call receiver methods with colon
+syntax and preserve constructor/default evaluation order.
+See [Objects and prototypes](classes.md).
 
 Before changing a legacy game's runtime, preserve its LOVE version and dependency
 licenses, then compare the original and emitted application under the same
@@ -424,110 +415,41 @@ not a runtime read-only wrapper.
 
 ## Import Tua Modules Statically
 
-Use `import(...)` when both sides are Tua project modules and you want the
-specifier checked as a static project path:
+In an adopted Luau project, standard literal `require` resolves typed
+and plain Lua modules through the shared project resolver:
 
 ```tua
-local Player = import("./player")
-local Shared = import("shared")
+local Player = require("./player")
+local Shared = require("shared")
 ```
 
-Static imports participate in the same project module graph as
-`require("...")`. They support module completion, diagnostics, navigation,
-rename-aware path updates, dependency-cycle inspection, and exported type
-inference before lowering to Lua.
-
-In VS Code:
-
-- **Tua: Show Module Dependency Graph** displays resolved and unresolved
-  imports, cycles, reverse dependencies, and inferred exports.
-- **Tua: Why Is This Module Included?** shows the shortest static path from a
-  project root candidate to the active file.
-
-Every graph step opens the original `require` or `import` range. The extension
-reads the compiler's module graph instead of parsing source independently.
+The emitted module key is canonical and retains ordinary Lua
+`package.loaded` identity. Use a project module name when the source
+is outside the current module's directory. Configuration aliases in
+`.luaurc` are resolved by the same shared host resolver. A missing,
+ambiguous or unqualified dependency is diagnosed.
 
 ## Share Types Without Runtime Imports
 
-Use `export type` to make selected aliases public and `import type` to consume
-them without a runtime module load:
+Use `export type` and an existing runtime module binding if loading
+that module is already required:
 
-This section focuses on the module boundary. For the complete type model,
-including inference, table shapes, functions, unions, narrowing, and practical
-annotation guidance, see [Typing In Tua](typing.md).
-
-Put declaration-only APIs in `.d.tua` files. They are parsed, checked, indexed,
-and watched like other Tua sources, but builds never create a Lua file or source
-map for them.
-
-```tua title="src/shared_types.d.tua"
-export type Room = {
-  name: string,
-  spawnX: number,
-  spawnY: number,
-}
-
-export type Player = {
-  x: number,
-  y: number,
-  health: number,
-}
-
-type GeneratorScratch = { id: number }
+```tua
+local Players = require("player")
+type Player = Players.Player
 ```
 
-```tua title="src/world.tua"
-import type { Player, Room } from "./shared_types"
+For a pure type dependency, use the standard erased
+`index<typeof(require("./shared_types")), "Player">` expression and
+an actual analysis-only type interface. See
+[Share Types Without Loading Code](modules.md#share-types-without-loading-code)
+for the complete multi-file example. Both `.d.tua` and `.d.luau`
+declaration files emit no runtime module.
 
-local function enter(room: Room, player: Player)
-  player.x = room.spawnX
-  player.y = room.spawnY
-end
-```
-
-Named imports are the concise default. Namespace imports remain useful when
-ownership disambiguates common names. Re-export types to build a public
-declaration facade:
-
-```tua title="src/game_types.d.tua"
-export type { Player, Room as LevelRoom } from "./shared_types"
-```
-
-```tua title="src/hud.tua"
-import type { Player, LevelRoom as Room } from "./game_types"
-
-local function drawHud(player: Player, room: Room)
-end
-```
-
-Unlike `require(...)` or runtime `import(...)`, `import type` creates no local,
-module load, or side effect. A regular `.tua` file erases type declarations from
-its generated Lua; a `.d.tua` file has no generated output at all and rejects
-runtime statements.
-Only aliases declared with `export type` are visible. Private or missing aliases
-produce an unknown-type diagnostic, missing modules use the normal project
-module diagnostic, and aliases from imported namespaces work in locals,
-parameters, returns, arrays, and nested table shapes.
-
-For native classes, export a type alias for the instance and load the constructor
-through a runtime module. See the complete example in
-[Classes](classes.md#import-a-constructor-and-its-instance-type).
-
-Imported names cannot collide with runtime locals or local type aliases.
-Export visibility is consistent for type-only imports and types reached through
-runtime module aliases: cross-module Tua aliases must use `export type`.
-
-Type-only dependencies participate in navigation and symbol-level cache
-invalidation but do not create runtime require-cycle warnings. Editing one
-exported alias rebuilds consumers of that alias rather than every consumer of
-the declaration module. Recursive structural types may be split across modules;
-pure re-export cycles receive a dedicated diagnostic. Namespace imports remain
-available when ownership should stay visible at every use.
-
-The editor completes exported aliases in type positions and adds the required
-type-only import when a completion is accepted. Unknown-type diagnostics also
-offer an import quick fix. Both paths extend an existing named import or reuse
-an existing namespace instead of adding a duplicate declaration.
+Only an actual type expression erases a require. An ordinary runtime
+require binding still loads its module even when a later type alias
+uses it. Do not introduce a side effect or a runtime cycle just to
+share a type.
 
 ## Use A Tua Module From Lua
 
@@ -718,7 +640,7 @@ target.
 | Dictionary | `{ [string]: Source }` |
 | LuaDoc key-value table | `table<string, Image>` |
 | Function | `fun(path: string): Image` |
-| Receiver identity | `Self` inside supported class and colon-method annotations |
+| Receiver identity | Explicit receiver type in ordinary typed methods |
 
 The LuaHelper `identifier` type is treated as `string`. LuaDoc
 `fun(value: number, ...: string): string` and native Tua
@@ -831,7 +753,7 @@ modules that return the same export shape as the runtime library.
 | `TL1013` reports an untyped module | Fix the syntax error at the reported location in the plain `.lua` file; its exports return once it parses. |
 | A module field does not complete | Confirm the field is present in the returned export table rather than added dynamically later. |
 | A module path is unresolved | Check `source`, file location, spelling, and the configured require-path separator. Use `require` for external packages. |
-| A parent relative import is rejected | Replace `import("../shared")` with a project module name such as `import("shared")`. |
+| A parent relative import is rejected | Replace `require("../shared")` with a project module name such as `require("shared")`. |
 | Lua cannot load a Tua module | Run `tua build` and execute from the output directory so Lua sees the emitted `.lua` file. |
 | Generated Lua has no type comments | Set `[emit].annotation_mode = "luacats"`; the default is `"off"`. |
 | A malformed annotation stays quiet | Enable `[diagnostics].doc_annotations`. |
@@ -847,7 +769,7 @@ modules that return the same export shape as the runtime library.
 - Keep module return tables explicit.
 - Annotate public parameters, returns, callbacks, and exported shapes rather
   than every internal local.
-- Prefer static `import(...)` for known Tua project modules and `require(...)`
+- Prefer literal `require(...)` for known Tua project modules and `require(...)`
   for Lua or dynamic package boundaries.
 - Enable LuaCATS emission when generated Lua is a public or editor-consumed
   artifact.

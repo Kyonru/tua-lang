@@ -19,8 +19,11 @@ Use mature editors as references without copying their entire scope.
 - Check `docs/lsp.md`, `docs/language.md`, and root `ROADMAP.md` when the
   work affects a current priority.
 - Identify the semantic source of truth before changing protocol output.
+  For adopted projects, reuse actual upstream Luau parser/checker/editor facts
+  through core; domain-specific source-backed extensions may improve game
+  tooling, but no parallel general resolver or completion-only approximation.
 - Prefer core query tests before LSP JSON tests.
-- Keep `.lua` and `.tua` behavior aligned where the feature is language-neutral.
+- Keep `.lua`, `.tua` and `.luau` behavior aligned where the feature is language-neutral.
 - Return empty/null for unknown or unsafe dynamic cases instead of guessing.
 
 ## LSP Quality Bar

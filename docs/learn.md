@@ -58,7 +58,7 @@ completion, signature help, and inlay hints.
 !!! tip "Type boundaries, not every local"
     Tua infers obvious local types, so `local score = 0` is a `number` without
     an annotation. Add explicit types at useful boundaries: function
-    parameters, returns, module APIs, class fields, and important state tables.
+    parameters, returns, module APIs, record fields, and important state tables.
     The primitive types are `number`, `string`, `boolean`, and `nil`. Use `any`
     as an explicit escape hatch for deliberately dynamic Lua.
 
@@ -78,7 +78,7 @@ field, an inferred array, and nil narrowing:
       x: number,
       hp: number,
       direction: Direction,
-      nickname?: string,
+      nickname: string?,
     }
 
     local player: Player = {
@@ -129,12 +129,12 @@ field, an inferred array, and nil narrowing:
 The important pieces are:
 
 - `type Player = { ... }` describes a Lua table and emits no runtime code.
-- `nickname?: string` means the field may be absent.
+- `nickname: string?` means the field may be absent.
 - `string | nil` means the value may be either type.
 - checking `value ~= nil` narrows the value to `string` inside that branch.
 - `"left" | "right"` limits a value to those exact strings and powers value
   completion.
-- `{ "key", "potion" }` is inferred as `string[]`; array indexing and
+- `{ "key", "potion" }` is inferred as `{ string }`; array indexing and
   `ipairs(...)` retain the element type.
 
 Table literals are still Lua tables. Tua checks their fields only when it knows
@@ -198,7 +198,7 @@ and `move`, the `new` result keeps its `Player` fields, and definitions and
 rename work across the module boundary.
 
 Use normal `require("player")` for package-root modules, third-party libraries,
-and dynamic Lua loading. `import("./player")` is available for a static
+and dynamic Lua loading. `require("./player")` is available for a static
 source-relative child import and lowers to `require("player")`.
 
 ## 4. Connect The Module To LOVE
@@ -252,80 +252,35 @@ Run **Tua: Run LOVE Project** from the command palette. The extension builds
 the project, launches LOVE, and streams runtime output into the focused task
 terminal. Use **Tua: Stop LOVE Project** when you are done.
 
-## 5. Use Classes When They Fit
+## 5. Use Objects And Shared Methods When They Fit
 
-Modules and typed tables are enough for most Lua code. When state and behavior
-belong to the same object, Tua classes provide typed syntax for the same
-metatable pattern. Create `src/counter.tua` to try one:
+Ordinary Lua tables and shared prototype methods remain available.
+A structural receiver type describes the data required by a method:
 
-=== "Tua"
+```tua
+type CounterData = { value: number, history: { number } }
+local Counter = {}
+Counter.__index = Counter
 
-    ```tua
-    final class Counter {
-      value: number
-      history: number[]
+function Counter.new()
+  local data: CounterData = { value = 0, history = {} }
+  return setmetatable(data, Counter)
+end
 
-      init(start: number) {
-        self.value = start
-        self.history = {}
-      }
+function Counter.add(self: CounterData, amount: number)
+  self.value += amount
+  table.insert(self.history, self.value)
+end
 
-      add(amount: number): number {
-        self.value += amount
-        table.insert(self.history, self.value)
-        return self.value
-      }
-    }
+local counter = Counter.new()
+counter:add(10)
+print(counter.value)
+```
 
-    local score = Counter.new(0)
-    score:add(10)
-    ```
-
-=== "Generated Lua"
-
-    ```lua
-    local Counter = {}
-    Counter.__index = Counter
-    Counter.__type_id = 1
-    Counter.__is = {
-      [1] = true,
-      [Counter] = true,
-    }
-
-    local function Counter_init(self, start)
-      self.value = start
-      self.history = {}
-    end
-
-    local function Counter_add(self, amount)
-      self.value = self.value + amount
-      table.insert(self.history, self.value)
-      return self.value
-    end
-    Counter.add = Counter_add
-
-    local function Counter_new(start)
-      local self = setmetatable({}, Counter)
-      Counter_init(self, start)
-      return self
-    end
-
-    Counter.new = Counter_new
-
-    local score = Counter.new(0)
-    Counter_add(score, 10)
-    ```
-
-Declare every instance field before using it. Inside `init` and methods,
-`self` has the class type, so `self.` completion includes fields and methods.
-Initialize array fields such as `number[]` with `{}` when the constructor does
-not receive their initial contents.
-
-Classes are closed by default. Write `open class Entity` only when another
-class needs to extend it; subclasses use `extends`, `override`, and
-`super(...)`. See [Classes](classes.md) for inheritance and runtime
-`is` checks. For a shared method contract that unrelated classes can implement
-without inheritance, see [Protocol Contracts](classes.md#protocol-contracts).
+The constructor allocates each instance's own history. Methods are shared,
+and `counter:add(10)` passes the counter as the receiver.
+Use [structural contracts and composition](classes.md) for unrelated objects
+that need the same update behavior.
 
 ## 6. Check, Build, And Inspect
 

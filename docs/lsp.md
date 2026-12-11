@@ -79,12 +79,11 @@ project snapshot. See [Diagnostic Codes](luahelper-code-matrix.md) for
 code definitions and [Configuration](configuration.md#diagnostics) for project
 settings.
 
-Nested `TL1003` errors identify the failing contract path, such as
-`config.animations.green.row: expected number, found string`, and highlight the
-corresponding table value when it is statically available. Root-level failures
-retain concise declared names such as `Player`. Assignment failures name the
-destination; call-result failures also include the return position and highlight
-the destination instead of the whole call.
+In adopted Luau projects, upstream type errors use `TL1100` and retain the
+upstream explanation and authored source range. Native missing-member,
+assignment and call errors are not translated into the legacy solver's
+diagnostic messages. The legacy `TL1003` contract-path diagnostics still apply
+only to projects explicitly using the old language during the transition.
 
 Standard lint rules are published by default. Set `diagnostics.rules = false`
 (or use the `tua.diagnostics.rules` override) to disable them.
@@ -103,8 +102,9 @@ refresh immediately.
 Analysis runs in background workers where needed. Results from older document
 versions are cancelled or discarded; inlay hints have a separate worker lane.
 
-Cross-file protocol conformance diagnostics include related information linking
-the implementation error to the required method declaration.
+Adopted projects use upstream structural type and function diagnostics.
+Qualified Tua domain diagnostics retain actual authored component, schema,
+asset and configuration locations.
 
 Open documents retain their last valid semantic facts while syntax is
 temporarily incomplete. Completion uses the current cursor context with those
@@ -125,12 +125,11 @@ invent members.
 
 Member completion, hover, and signature help follow typed call results such as
 `makeLabel():draw(...)` and LOVE constructor chains, including incomplete calls.
-A void method such as `Text:set(...)` ends the chain: it does not return a Text
-receiver. Imported instance aliases preserve recursive `Self` identity through
-fields, arrays and fluent returns. Guarded class locals retain their non-nil type
-through member writes and callback capture. Native class call-result receivers
-also support definition, references and rename; chained LOVE methods navigate
-to their builtin API definitions.
+A no-result method such as `Text:set(...)` ends the chain: it does not
+return a Text receiver. Standard Luau inferred method and generic result
+types carry through actual module imports. The core maps native editor
+locations to current authored source spans; generated library definitions
+retain their actual declaration identity where available.
 
 Exact-code inline suppressions use the same syntax as `tua check` and are
 enabled by default:
@@ -141,7 +140,7 @@ enabled by default:
 -- tua-ignore-next-line TL4018
 player.setFilter("nearest")
 
-local legacy: number = "soon" -- tua-ignore-line TL1003
+local legacy: number = "soon" -- tua-ignore-line TL1100
 ```
 
 The file form must be the first nonblank line. Empty directives and broad
@@ -166,9 +165,9 @@ same encoding; core compiler source columns are converted at the server boundary
 
 Completion combines syntax context with local and project semantics. It covers:
 
-- locals, parameters, functions, classes, fields, aliases, arrays, and module
+- locals, parameters, functions, fields, aliases, arrays, and module
   exports;
-- exported project types, with automatic `import type` insertion and
+- exported project types, with qualified erased type-only import edits and
   unknown-type import quick fixes;
 - Lua builtins and supported LuaDoc tags, types, and generated annotations;
 - `require(...)` and static `import(...)` paths, module members, and
@@ -180,7 +179,7 @@ Completion combines syntax context with local and project semantics. It covers:
 - table configuration for sprites, state machines, stores, ECS, object pools,
   Signals, and other Tua helpers;
 - statement snippets for `if`/`then`/`end`, loops, `repeat`/`until`, `do`/`end`,
-  functions, classes, and common game-helper workflows.
+  functions and common game-helper workflows.
 
 For comment placement, supported annotation effects, and the **document function**
 completion, see [Comments And Documentation](comments.md).
@@ -337,7 +336,7 @@ from Ollama transport, missing-model, and timeout failures.
 Tua classifies each request as a local or function completion. Local expression
 and statement candidates remain bounded to eight lines and 1 KiB. Inside an
 unfinished function or method, Ollama may complete the remaining body and its
-closing `end` or `}` with up to 64 lines and 8 KiB. The default generation
+closing `end` with up to 64 lines and 8 KiB. The default generation
 ceiling is 256 tokens, with a 5-second timeout; the function lane can use up to
 512 configured tokens.
 
@@ -348,7 +347,7 @@ TypeScript/JavaScript function syntax, and every newly introduced error.
 The model prompt is itself valid commented Tua source. It teaches that ordinary
 Lua/LuaJIT is the base, prefers inferred locals over redundant annotations,
 includes native LOVE 11.x guidance, and carries a bounded inventory of the
-implemented Tua type, class, module, interop, and game-helper features.
+standard Luau type, function, module, interop, and Tua game-helper features.
 Cursor-specific expected types and visible bindings appear before that
 inventory. Existing unrelated diagnostics and gradual `any` are preserved. The
 live document and analysis host are never mutated.
@@ -372,15 +371,15 @@ runtime `require`, including transitive imports. It follows a unique reachable
 declaration, respects local shadows, and declines competing definitions.
 Computed imports and dynamic `_G` writes are not inferred by this lookup.
 
-Cross-file navigation uses the project module graph for `.tua` and indexed
-`.lua` modules. Known aliases, exported types, class members, LuaDoc symbols,
+Cross-file navigation uses the project module graph for `.tua`, `.luau` and
+indexed `.lua` modules. Known aliases, exported types, members, LuaDoc symbols,
 LOVE builtins, and static asset strings navigate to their source or generated
 stub. Dynamic dispatch through `any`, runtime-built tables, or unresolved
 modules returns no speculative location.
 
 Go to Definition on a named type-import binding or a type annotation follows
 the exported type to its declaration, including renamed imports and namespaced
-uses through re-exports. The protocol name in a class `implements` clause also
+uses through re-exports. In legacy projects the protocol name in a class `implements` clause also
 navigates to its declaration.
 
 Built-in helper configuration fields navigate to generated virtual schema
@@ -391,28 +390,19 @@ and callback keys navigate to the event or state string that created them.
 Fields read from a local `store:get()` result navigate to that store's initial
 state key when the store is constructed in the same file.
 
-Native class names, fields, and methods support definition, references, prepare
-rename, and project-wide rename. The same identity follows locally inferred
-instances and nominal instances exported through a static module, so navigating
-`Module.player.health` reaches the original class field rather than generated
-Lua or the module's `player` export.
+For adopted projects, standard Luau structural types, prototype methods,
+ordinary functions, loop bindings and imported exports use upstream declaration
+identities for navigation, references, and rename. Resolved named table-shape
+fields are renameable when the underlying declaration identity is known.
+Diagnostics and generated-Lua source maps refer to original typed source.
 
-Diagnostics and generated-Lua source maps
-for source-backed class method body lines point back to the original method
-source; compiler-generated code can map to the enclosing class. Resolved
-named table-shape fields are also renameable when Tua can prove their
-declaration identity.
+Renaming a source or asset file can update unambiguous static `require(...)`
+and LÖVE asset paths through LSP file-operation edits. Legacy `import(...)`
+and native class navigation remain transition-only features in legacy projects.
 
-Renaming a source or asset file can update unambiguous static `require(...)`,
-`import(...)`, and LOVE asset paths through LSP file-operation edits.
-
-Class-method parameters and loop bindings use the same member completion, hover,
-and signature resolution as ordinary functions, including imported record and
-class types. Completion also follows unsaved partial member accesses. Native
-method parameters support definition, references and rename using their original
-header/body spans, including multiline headers, defaults and nested shadowing.
-Generated constructor helpers and the implicit `self` parameter are not exposed
-as source declarations.
+Completion also follows unsaved incomplete member accesses. Types and edits
+come from the same retained upstream analysis as ordinary diagnostics; Tua's
+domain rules add source-derived members, not a separate editor type system.
 
 ### Inlay Hints And Highlighting
 
@@ -489,7 +479,7 @@ Quick fixes and source actions include:
   while preserving dynamic and shadowed calls;
 - changing known LOVE object calls from `.` to `:`;
 - generating missing core LOVE callbacks;
-- generating missing protocol methods from related requirement locations. Each
+- for legacy projects, generating missing protocol methods from related requirement locations. Each
   generated body throws with a `TODO` message so the stub cannot silently act
   like an implemented method; inherited methods already satisfying a
   requirement are not generated again;
@@ -756,8 +746,9 @@ indexed `.lua`, assets, and `tua.toml` when supported.
 
 Folding ranges include multiline functions, `if`/loop/`do` blocks, table
 constructors, multiline type aliases, and adjacent comment blocks.
-Semantic tokens classify protocol declarations and their type references as
-interfaces, and protocol requirements and calls as methods.
+Adopted semantic tokens derive from the upstream parser and checked
+bindings; standard type declarations and actual function calls retain their
+language roles. Legacy protocol tokens are limited to unmigrated projects.
 
 ### Tua Extension Requests
 

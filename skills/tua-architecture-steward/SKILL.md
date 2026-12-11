@@ -25,10 +25,14 @@ not to reshuffle code for its own sake.
 - Keep LSP handlers thin: protocol conversion plus snapshot access.
 - Avoid request-time disk reads once project analysis can answer the query.
 - Prefer one shared semantic path over per-feature fixes.
-- Treat a successful cached parse as owning mandatory HIR, scope, and type
-  environment facts. Temporarily invalid source must use the shared cached
-  degraded path; do not recursively call valid-file queries or standalone
-  environment-building helpers from snapshot features.
+- For adopted projects retain one upstream Luau Frontend per project,
+  versioned VFS, canonical requires/declarations and actual native check/editor
+  facts. Use upstream recovery for incomplete typed files. A trusted domain
+  hook or source projection may add game-specific precision, but never use
+  the separate legacy HIR/type environment as adopted fallback.
+- Share domain facts incrementally by actual source versions and module
+  edges; avoid a whole-project double check on edits. Pin, document and
+  qualify any narrow upstream extension against unchanged upstream tests.
 - Preserve public helper APIs such as `*_tua_source` when useful for tests.
 - Keep emission and provenance together in `LuaEmission`; CLI source maps must
   consume compiler provenance rather than reconstructing it from generated Lua.

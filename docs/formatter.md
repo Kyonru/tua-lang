@@ -4,14 +4,17 @@ icon: lucide/wand-sparkles
 
 # Formatter
 
-Tua includes a Rust-native, StyLua-based formatter with support for authored Tua
-syntax. The CLI and language server share the same implementation and project
-settings. You do not need to install StyLua separately.
+Tua includes a pinned Rust-native StyLua formatter for standard Luau in
+adopted projects. The CLI and language server use the same implementation,
+source classification and project settings. You do not need to install
+StyLua separately.
 
 The defaults use **two spaces**, a **preferred width of 100**, and
-**double-preferred quotes**. Formatting preserves type annotations, defaults,
-classes, protocols, enums, type-only imports and `is` tests. It never formats
-lowered Lua and reconstructs your declarations afterward.
+**double-preferred quotes**. Formatting preserves standard Luau annotations, generics, type expressions,
+conditional expressions, interpolated strings and compound assignments.
+It never reconstructs declarations from lowered Lua. Authored plain Lua
+and the independent dialogue asset language have their own source-aware
+formatting paths.
 
 ## Format In VS Code
 

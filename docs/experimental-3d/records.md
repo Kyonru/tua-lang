@@ -6,7 +6,7 @@ icon: lucide/list
 
 Use these record names to look up arguments and return values in the
 [API reference](reference.md). A question mark on a field name means it can
-be omitted. `Type[]` is a one-based array. RGB and RGBA channels run from
+be omitted. `{ Type }` is a one-based array. RGB and RGBA channels run from
 zero to one. Position and velocity use world axes; Y points up. Rotations in
 runtime poses use radians. Authored level placements report heading in degrees.
 
@@ -66,7 +66,7 @@ runtime poses use radians. Authored level placements report heading in degrees.
 | `stepped` | `boolean` | traversed a raised step |
 | `feet` | `ScenePoint` | final feet in world coordinates |
 | `displacement` | `ScenePoint` | actual travel including initial separation |
-| `contacts` | `SceneCapsuleContact[]` | contacts in resolution order |
+| `contacts` | `{ SceneCapsuleContact }` | contacts in resolution order |
 | `exhausted` | `boolean` | contact budget ended with unresolved motion or penetration |
 
 ## SceneCapsuleSupport
@@ -116,10 +116,10 @@ runtime poses use radians. Authored level placements report heading in degrees.
 | `windStrength?` | `number` | Amount of vertex displacement. |
 | `windSpeed?` | `number` | Animation speed multiplier. |
 | `alphaCutoff?` | `number` | Minimum coverage for a texel to survive the cutout. |
-| `rim?` | `number[]` | enable, size, light alignment, softness |
-| `rimColor?` | `number[]` | RGB |
-| `specular?` | `number[]` | enable, size, softness |
-| `specularColor?` | `number[]` | RGB |
+| `rim?` | `{ number }` | enable, size, light alignment, softness |
+| `rimColor?` | `{ number }` | RGB |
+| `specular?` | `{ number }` | enable, size, softness |
+| `specularColor?` | `{ number }` | RGB |
 | `castShadow?` | `boolean` | defaults to true for opaque parts and foliage |
 
 ## SceneDirectionalLayout
@@ -127,7 +127,7 @@ runtime poses use radians. Authored level placements report heading in degrees.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `directions?` | `number` | equally spaced directions in a single-row atlas |
-| `rows?` | `SceneDirectionalRow[]` | atlas rows in increasing order of elevation |
+| `rows?` | `{ SceneDirectionalRow }` | atlas rows in increasing order of elevation |
 | `columns?` | `number` | atlas columns, defaults to the largest direction count |
 
 ## SceneDirectionalRow
@@ -159,9 +159,9 @@ runtime poses use radians. Authored level placements report heading in degrees.
 | `endDepth` | `number` | distance in world units |
 | `middleDepth?` | `number` | defaults to halfway between startDepth and endDepth |
 | `intensity?` | `number` | multiplier for stop opacity in [0,1], defaults to one |
-| `near` | `number[]` | RGBA at startDepth |
-| `middle` | `number[]` | RGBA at middleDepth |
-| `far` | `number[]` | RGBA at and beyond endDepth |
+| `near` | `{ number }` | RGBA at startDepth |
+| `middle` | `{ number }` | RGBA at middleDepth |
+| `far` | `{ number }` | RGBA at and beyond endDepth |
 
 ## SceneFoliageSpec
 
@@ -182,7 +182,7 @@ Defaults to fixed facing, alpha cutoff 0.5, card size 1 and wind strength 0. Sup
 | `windDirection?` | `ScenePoint` | Direction of wind displacement. |
 | `windStrength?` | `number` | Amount of vertex displacement. |
 | `windSpeed?` | `number` | Animation speed multiplier. |
-| `rimColor?` | `number[]` | RGBA, alpha controls rim strength |
+| `rimColor?` | `{ number }` | RGBA, alpha controls rim strength |
 | `rimPower?` | `number` | Exponent shaping the rim highlight. |
 | `rimStart?` | `number` | Threshold where the rim begins. |
 | `flipV?` | `boolean` | bottom-origin source UVs |
@@ -232,14 +232,14 @@ select the first box placed.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `width` | `number` | Full ribbon width in world units. |
-| `color?` | `number[]` | RGB tint in [0,1]. |
+| `color?` | `{ number }` | RGB tint in [0,1]. |
 | `image?` | `Image` | Cutout texture, stretched once between the endpoints. |
 
 ## SceneMaterial
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `color?` | `number[]` | opaque RGB channels in [0, 1] |
+| `color?` | `{ number }` | opaque RGB channels in [0, 1] |
 | `outlineWidth?` | `number` | dark face-edge width in world units |
 | `ditherLevels?` | `number` | ordered color levels per channel, integer from 2 to 256 |
 
@@ -268,7 +268,7 @@ Position locates the authored pivot. Omitted rotation is zero and omitted scale 
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `parts` | `SceneModelPart[]` | Ordered parts; material overrides use one-based indices. |
+| `parts` | `{ SceneModelPart }` | Ordered parts; material overrides use one-based indices. |
 
 ## SceneModelBounds
 
@@ -326,8 +326,8 @@ Constant velocity and acceleration act in world space. End size and color defaul
 | `velocity?` | `ScenePoint` | Initial world velocity |
 | `acceleration?` | `ScenePoint` | Constant world acceleration |
 | `angularVelocity?` | `number` | Radians per second |
-| `color?` | `number[]` | Initial RGBA |
-| `endColor?` | `number[]` | Final RGBA |
+| `color?` | `{ number }` | Initial RGBA |
+| `endColor?` | `{ number }` | Final RGBA |
 | `seed?` | `number` | Integer placement seed |
 | `blendMode?` | `"alpha"\|"add"` | Defaults to alpha |
 | `texture?` | `Image` | Shared billboard texture |
@@ -340,10 +340,10 @@ Constant velocity and acceleration act in world space. End size and color defaul
 | `shape?` | `"ring"\|"disk"\|"cone"` | Select the spawn distribution; defaults to ring. |
 | `angle?` | `number` | Cone half-angle in radians |
 | `length?` | `number` | Maximum spawn distance along a cone ray |
-| `velocityLimit?` | `{speed:number,decay:number,sizeDrag?:number}` | Damp speeds above the threshold; optional size-dependent drag. |
-| `collisionPlane?` | `{normal:ScenePoint,point?:ScenePoint,bounce?:number}` | World normal, optional point and restitution in [0,1]. |
-| `sizeOverLife?` | `number[][]` | Normalized age and size multiplier keys |
-| `opacityOverLife?` | `number[][]` | Billboard age and opacity keys |
+| `velocityLimit?` | `{speed:number,decay:number,sizeDrag: number?}` | Damp speeds above the threshold; optional size-dependent drag. |
+| `collisionPlane?` | `{normal:ScenePoint,point: ScenePoint?,bounce: number?}` | World normal, optional point and restitution in [0,1]. |
+| `sizeOverLife?` | `{ { number } }` | Normalized age and size multiplier keys |
+| `opacityOverLife?` | `{ { number } }` | Billboard age and opacity keys |
 | `art?` | `ScenePaintArt` | Camera-facing artwork, alternative to asset |
 | `asset?` | `SceneModelAsset\|SceneStaticModel` | Shared particle mesh model; choose this or billboard art. |
 | `count` | `number` | Particles requested per emission. |
@@ -407,7 +407,7 @@ Constant velocity and acceleration act in world space. End size and color defaul
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `position` | `ScenePoint` | World-space origin. |
-| `color` | `number[]` | Linear RGB intensity multipliers |
+| `color` | `{ number }` | Linear RGB intensity multipliers |
 | `range` | `number` | Positive world-space radius |
 | `intensity?` | `number` | Defaults to 1 |
 
@@ -473,7 +473,7 @@ Size is full width, height and depth. Roll around Z, pitch around X, then yaw ar
 | `yaw?` | `number` | Y rotation in radians |
 | `roll?` | `number` | Z rotation in radians |
 | `scale?` | `ScenePoint` | positive local-axis size multipliers |
-| `color?` | `number[]` | opaque RGB channels from zero to one |
+| `color?` | `{ number }` | opaque RGB channels from zero to one |
 
 ## SceneStackLayout
 

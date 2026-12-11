@@ -20,16 +20,16 @@ reject valid programs, or make editor results disagree with builds.
   unverified when LuaJIT or LOVE is unavailable.
 - Distinguish a parser error, type-system limitation, diagnostic quality issue,
   lowering defect, emitter defect, and unsupported feature.
-- Check `.tua` strictness without weakening ordinary `.lua` gradual behavior.
+- Check equivalent standard Luau grammar/strictness for `.tua` and `.luau` without weakening ordinary `.lua` interop.
 
 ## High-Risk Boundaries
 
 - precedence, associativity, recovery, source spans, and malformed input;
 - scopes, shadowing, control-flow narrowing, mutation, and closures;
-- tables, metatables, classes, generics, unions, optional values, `any`, and
+- tables, metatables, structural contracts, generics, unions, optional values, `any`, and
   multi-return semantics;
 - function arity, colon/dot calls, overloads, callbacks, and module exports;
-- runtime and type module behavior across `require`, static imports,
+- runtime and type module behavior across canonical `require`, erased type-only expressions,
   re-exports, declaration libraries, cycles, root precedence, and mixed Tua/Lua
   projects;
 - lowering order, generated helpers, evaluation count, source maps, and readable

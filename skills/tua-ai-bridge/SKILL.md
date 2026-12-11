@@ -17,13 +17,13 @@ engine or granting it implicit access to source and execution.
 - The contract guides both model prompts and `tua.api/languageContract`/
   `tua_language_contract`. Prefer concrete, concise syntax and negative
   boundaries: Lua 5.1 output, gradual `any`, erased types, supported generics,
-  and opt-in game helpers. Do not suggest TypeScript, Luau, or invented APIs.
+  and opt-in game helpers. Use standard Luau syntax for adopted projects; do not suggest TypeScript, Roblox runtime APIs, retired Tua grammar, or invented APIs. Keep the archived legacy prompt scoped only to unmigrated projects until retirement.
 - `benchmarks/llm-language/cards/` contains the compact offline evaluation
   prompts, while `tasks.js` contains reference answers and negative controls.
   Keep these aligned with the documented language; a benchmark must not reward
   avoiding supported syntax. Run `make llm-language-eval-test` after changing
   them and distinguish its compiler-oracle checks from model quality results.
-- Keep API/MCP semantic facts from the shared analysis snapshot. The CLI owns
+- Keep adopted API/MCP semantic facts from the shared retained Luau session, with bounded actual native candidates for model prompts. The CLI owns
   newline-delimited JSON-RPC/MCP framing; adapters must not rescan or infer a
   different type model. See `docs/external-api-bridge.md` for current methods.
 

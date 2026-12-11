@@ -234,7 +234,7 @@ generated Lua file:
 - `*.lua.map` is a standard source map v3 file used by compatible Lua debuggers.
 
 Both derive from compiler lowering provenance, including generated default
-guards, helper runtime imports, classes, runtime checks, compound assignments,
+guards, helper runtime imports, compound assignments,
 sprite expansions, static imports, and LuaCATS annotation lines. Multiline
 erased types and non-ASCII source text retain their original source-line
 ownership. Map files are line-based metadata only and are not counted as

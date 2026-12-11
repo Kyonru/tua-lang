@@ -106,9 +106,9 @@ required-operands extension preserves nested/independent operand ordering,
 without changing the ordinary unmarked solver path. The precise standalone
 proofs, negative cases, exact upstream regression suite and remaining runtime
 and editor gates are documented in
-[ObjectPool](../../scripts/luau-migration/domains/object_pool/README.md) and
-[Save](../../scripts/luau-migration/domains/save/README.md).
-The [state-machine qualification](../../scripts/luau-migration/domains/state_machine/README.md)
+ObjectPool (`scripts/luau-migration/domains/object_pool/README.md`) and
+Save (`scripts/luau-migration/domains/save/README.md`).
+The state-machine qualification (`scripts/luau-migration/domains/state_machine/README.md`)
 adds source-static event/route facts and exact callback context. The
 additional narrow reference-retention pin prevents the actual free callback
 parameters from generalizing before the existing upstream expected-argument

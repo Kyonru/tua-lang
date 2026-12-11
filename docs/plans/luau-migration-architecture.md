@@ -11,8 +11,8 @@ replacement qualification; this decision authorizes implementing M2–M8.
 The development spike builds Luau `54a2ea00831df4c791e6cfc896a98da75d1ae126`
 (the gitlink of luau-lsp 1.62.0 `cfa5c378c6370f0eca852910e6fbdf8e4d8921c6`),
 with the new solver explicitly selected. See
-[`pins.json`](../../scripts/luau-migration/analyzer/pins.json), archive digests,
-license hashes, and [offline build instructions](../../scripts/luau-migration/analyzer/README.md).
+`pins.json` (`scripts/luau-migration/analyzer/pins.json`), archive digests,
+license hashes, and offline build instructions (`scripts/luau-migration/analyzer/README.md`).
 No dependency upgrade is implied by the supplemental extension strategy.
 
 The downloaded pin's `Analysis/include/Luau/Type.h` defines the internal C++
@@ -57,7 +57,7 @@ an exact payload from late `infer` cannot alone provide early contextual
 parameter types. This is confirmed by the real ECS, Signals and Store probes,
 not inferred just from the interface names. The current research projection
 feeds specialized expected signatures to the ordinary solver before this
-stage. The [optional trusted early expected-argument hook](../../scripts/luau-migration/contextual_hook/README.md)
+stage. The optional trusted early expected-argument hook (`scripts/luau-migration/contextual_hook/README.md`)
 now passes an isolated exact-pin experiment. One guarded RTTI cross-cast of
 the resolved magic object in FunctionCheckConstraint can specialize its
 local expected-argument vector; the ordinary solver still contextualizes
@@ -138,7 +138,7 @@ research code does not assume it exists or execute project plugins.
 
 Conditional source-backed domain projections are tested inside the adapter on
 actual ECS and Signals programs. They are not transformations of saved source
-or runtime code. The [nonliteral Signal experiment](../../scripts/luau-migration/domains/nonliteral/README.md)
+or runtime code. The nonliteral Signal experiment (`scripts/luau-migration/domains/nonliteral/README.md`)
 adds source-anchored analysis-only `typeof` exports at emitter sites and
 synthetic type-only dependencies for listener expectations; an ordinary
 method-body edit is inferred once by upstream and dirties only the emitter

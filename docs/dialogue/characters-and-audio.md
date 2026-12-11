@@ -15,7 +15,7 @@ Use an ordinary typed module when several scenes share a cast.
 `src/characters.tua`:
 
 ```tua
-type Character = { name: string, portrait?: string }
+type Character = { name: string, portrait: string? }
 
 local Guide: Character = {
   name = "Harbor guide",

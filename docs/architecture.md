@@ -17,6 +17,48 @@ For language behavior, see [Language](language.md) and
     type, module, or domain knowledge. Add the fact or query to `tua-core`, then
     adapt its result at the edge.
 
+## Adopted Luau Architecture
+
+The project language marker chooses the semantic path during migration.
+For an adopted project, the authoritative general-language engine is the
+pinned upstream Luau Frontend retained per project behind the native
+boundary in `tua-core`. The CLI, LSP, API and MCP use the same versioned
+VFS, module resolution and owned native query facts. Do not consult the
+legacy semantic engine when an adopted query is unsupported.
+
+The architecture layers are:
+
+1. **Upstream language:** Luau grammar, ordinary semantic analysis,
+   recovery, actual TypeIds and editor intelligence.
+2. **Host definitions:** generated stock Lua/LÖVE library declarations
+   and Tua runtime contracts.
+3. **Trusted domain extensions:** actual native MagicFunction inference,
+   contextual callback checking and bounded source-derived projections
+   where ordinary declarations cannot express the relation. These
+   extensions use the same retained upstream types and graph.
+4. **Game tooling:** asset and shader models, dialogue assets, previews,
+   diagnostics, packaging, reload and runtime source maps.
+
+The core classifies source and declaration roles, resolves canonical
+module identities and transports source-version deltas. Generated
+analysis interfaces never execute or emit dummy runtime modules.
+The source-backed lowering plan uses upstream syntax and qualified
+domain facts to emit ordinary Lua, preserving evaluation order and
+provenance. There is no Luau VM in the game.
+
+A normal edit rechecks only dirty modules and their actual dependent
+closure. Explicit project graph requests have bounded, incremental
+candidate qualification and cancellation. Executable authored type
+functions and analysis-time execution of project code remain disallowed.
+See the [pinned architecture decision](plans/luau-migration-architecture.md)
+and [qualification ledger](plans/luau-migration-status.md) for exact
+extension/patch evidence.
+
+The existing architecture sections below also document the retained
+legacy engine during this transition. Its general-purpose syntax and
+semantic infrastructure is not a second adopted-project authority and
+will be retired only after the migration gates pass.
+
 ## At A Glance
 
 ```mermaid

@@ -42,7 +42,7 @@ flowchart LR
 | Learn the language by building a small LOVE project | [Learn Tua](learn.md) |
 | Add Tua to an existing Lua codebase | [Lua Interoperability](lua-interop.md) and [Configuration](configuration.md) |
 | Model data and share type-safe module APIs | [Typing](typing.md) and [Modules And Imports](modules.md) |
-| Import classes, use inheritance, and share method contracts | [Classes](classes.md) |
+| Use prototypes, composition, and structural method contracts | [Classes](classes.md) |
 | Write API comments and understand annotations | [Comments And Documentation](comments.md) |
 | Fix missing suggestions, formatting, imports, or run failures | [Troubleshooting](troubleshooting.md) |
 | Run typed unit tests | [Testing Tua](testing.md) |
@@ -110,7 +110,7 @@ end
 ## What Tua Gives You
 
 - **Gradual types for Lua.** Add annotations to locals, functions, tables,
-  arrays, modules, and classes where static feedback is valuable; leave
+  arrays, modules, and structural records where static feedback is valuable; leave
   dynamic code as normal Lua or use `any` explicitly.
 - **Compiler-backed editing.** The VS Code extension provides diagnostics,
   completion, hover, signature help, navigation, rename, semantic highlighting,

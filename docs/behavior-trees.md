@@ -60,11 +60,7 @@ shared by every enemy:
 
 ```tua
 type Actor = { wantsEffect: boolean }
-type Runner = {
-  context: Actor,
-  update: (self: Self, dt: number) -> ("success" | "failure" | "running"),
-  cancel: (self: Self) -> nil,
-}
+type Runner = BehaviorRunner<Actor>
 local Brain = ECS.component("Brain", { context = "Actor", runner = "Runner" })
 local Effect = ECS.component("Effect")
 local world = ECS.world()

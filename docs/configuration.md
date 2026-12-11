@@ -201,8 +201,17 @@ path, so `main = "love/boot.tua"` emits both `build/love/boot.lua` and
 `target`
 : Runtime target label. The default is `love11-luajit`.
 
+`language`
+: During migration, explicitly set `"luau"` to select the standard syntax
+  and upstream semantic engine. Existing unmarked projects keep the legacy
+  path until the default-switch gate is qualified. An adopted project uses
+  exactly the same grammar for `.tua` and `.luau`; the additional configured
+  suffix does not change the grammar.
+
 `extension`
-: Source extension to discover. The default is `tua`.
+: Preferred typed source extension. The default is `tua`. In adopted
+  projects both `.tua` and `.luau` are discovered; declaration interfaces
+  `.d.tua` and `.d.luau` never emit runtime files.
 
 `emit_maps`
 : When `true`, `tua build` writes `*.lua.map.json` Tua provenance and standard

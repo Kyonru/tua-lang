@@ -27,7 +27,7 @@ folder in VS Code and use **Tua: Run LOVE Project** without building the compile
 | `dialogue/checkpoint` | Line, choice and wait checkpoints; optional typed Save persistence with recovery tests. |
 | `dialogue/audio` | Playable character chatter, recording cues, independent mute and pause controls. |
 | `dialogue/localization` | Headless English/French conversations, plural text, independent locales and translation coverage. |
-| `unit-testing` | Typed class and plain Lua specs run through Busted. |
+| `unit-testing` | Typed functions and plain Lua specs run through Busted. |
 | `linter` | Intentionally failing examples of diagnostics. |
 
 ## `examples/features`
@@ -54,10 +54,10 @@ Both run in repository CI.
 The [feature file index](https://github.com/Kyonru/tua-lang/blob/main/examples/features/README.md)
 lists the language, game-helper, and Lua interop examples.
 
-For shared class contracts, start with `src/protocols.tua`: it demonstrates
-protocol dispatch and bounded generic helpers, with assertions that run without
-LÖVE. `src/polymorphism.tua` demonstrates imported class hierarchies and typed
-adapters; see the [migration guide](lua-interop.md#migrate-singleton-tables-and-mixins).
+For structural update contracts, start with `src/protocols.tua`: it
+demonstrates function-valued records and generic helpers, with assertions
+that run without LÖVE. `src/polymorphism.tua` demonstrates imported shared
+methods and typed adapters; see the [migration guide](lua-interop.md#migrate-singleton-tables-and-mixins).
 
 `src/timer_services.tua` binds an existing handle-based timer to a typed service
 with cancellation closures. `examples/type-libraries/hump/timer.lua` is a
@@ -169,7 +169,7 @@ make build-project-model
 
 ## `examples/unit-testing`
 
-A headless unit-test project with a typed class, an exported instance alias,
+A headless unit-test project with typed data, an exported alias,
 and mixed Tua/Lua specs. Install Busted, then run from the repository root:
 
 ```bash

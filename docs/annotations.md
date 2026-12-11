@@ -111,7 +111,7 @@ Reports TL4068 for a direct call statement that discards the resolved function r
 ---@generic T
 ```
 
-An unbounded `---@generic T` on a documented function binds T in its `---@param`, `---@vararg`, and `---@return` types. Calls infer each use independently. Generic bounds and generic methods are unsupported in LuaDoc; use native Tua syntax for bounded generics and generic classes. See Generic Type Aliases in the Typing In Tua guide and Generic Protocol Bounds in the Classes guide.
+An unbounded `---@generic T` on a documented function binds T in its `---@param`, `---@vararg`, and `---@return` types. Calls infer each use independently. Generic bounds and generic methods are unsupported in LuaDoc; use standard Luau generic functions and structural type aliases for typed modules. See [Generic Type Aliases](typing.md#generic-type-aliases).
 
 ## @version
 
