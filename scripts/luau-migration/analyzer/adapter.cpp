@@ -42,6 +42,7 @@
 #include "editor_call_hierarchy.hpp"
 #include "editor_function_references.hpp"
 #include "editor_completion.hpp"
+#include "editor_require_completion.hpp"
 #include "editor_code_actions.hpp"
 #include "love_conf_projection.hpp"
 #include "test_discovery.hpp"
@@ -204,6 +205,16 @@ bool validRequireLiteral(const std::string& value)
     }
 }
 
+Json invalidRequireDiagnostic(const std::string& module, const LiteralRequire& require)
+{
+    const auto value = literalValue(require);
+    auto result = diagnostic(module, "target", require.literal->location,
+        value.empty() ? "Empty require literal" : "Invalid UTF-8 or oversized require literal");
+    if (value.empty())
+        result["code"] = "EmptyRequireLiteral";
+    return result;
+}
+
 struct RequireScanner : AstVisitor
 {
     Json requires = Json::array();
@@ -248,7 +259,7 @@ struct RequireScanner : AstVisitor
                 requires.push_back(std::move(fact));
             }
             else
-                diagnostics.push_back(diagnostic("", "target", require->literal->location, "Invalid UTF-8 or empty require literal"));
+                diagnostics.push_back(invalidRequireDiagnostic("", *require));
         }
         return true;
     }
@@ -578,7 +589,7 @@ struct Preflight : AstVisitor
     bool visit(AstExprCall* node) override
     {
         if (auto require = literalRequire(node); require && !validRequireLiteral(literalValue(*require)))
-            diagnostics.push_back(diagnostic(module, "target", require->literal->location, "Invalid UTF-8 or empty require literal"));
+            diagnostics.push_back(invalidRequireDiagnostic(module, *require));
         return true;
     }
 
@@ -1229,10 +1240,14 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     const auto environment = request.value("hostEnvironment", Json(nullptr));
     const bool allowIncomplete = productionRequest(request) && request.value("allowIncomplete", false);
     const auto roles = request.value("sourceRoles", Json::object());
+    const auto editorRecoverable = [](const Json& item) {
+        return item.at("origin") == "syntax" ||
+            (item.at("origin") == "target" && item.value("code", std::string{}) == "EmptyRequireLiteral");
+    };
     auto blockingPreflight = [&] {
         return std::any_of(diagnostics.begin(), diagnostics.end(), [&](const Json& item) {
             const auto module = item.at("module").get<std::string>();
-            return !allowIncomplete || item.at("origin") != "syntax"
+            return !allowIncomplete || !editorRecoverable(item)
                 || module == "@host" || roles.value(module, "authored") != "authored";
         });
     };
@@ -1255,7 +1270,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         bool recoverable = !definition;
         for (size_t i = before; i < diagnostics.size(); ++i)
         {
-            recoverable &= diagnostics[i].at("origin") == "syntax";
+            recoverable &= editorRecoverable(diagnostics[i]);
             facts.syntaxDiagnostics.push_back(diagnostics[i]);
         }
         if (diagnostics.size() == before || recoverable)
@@ -2002,8 +2017,13 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             {
                 auto items = autocomplete(frontend, entry, position, {});
                 if (productionRequest(request))
+                {
                     result["completionMetadata"] = tua_editor::ownedCompletionMetadata(frontend, *module, items, entry,
                         position, request, projection, cancellation);
+                    if (auto context = tua_editor::ownedRequireCompletionContext(*module, items, entry, position,
+                            request, projection, response))
+                        result["requireContext"] = std::move(*context);
+                }
                 for (const auto& [name, item] : items.entryMap)
                     if (name.find(tua_domain_spike::prefix) != 0 &&
                         (!productionRequest(request) || result["completionMetadata"].contains(name)))

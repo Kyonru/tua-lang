@@ -25,6 +25,8 @@ pub use completion_details::*;
 mod document_details;
 mod projection;
 mod query_details;
+mod require_completion_details;
+pub use require_completion_details::*;
 mod sprite_details;
 pub use document_details::*;
 use projection::{checked_overrides, remap_diagnostics};
@@ -295,6 +297,16 @@ pub struct LuauQueryResult {
         skip_serializing_if = "BTreeMap::is_empty"
     )]
     pub completion_metadata: BTreeMap<String, LuauCompletionFact>,
+    #[serde(
+        rename = "requireContext",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub require_context: Option<LuauRequireCompletionContext>,
+    // The shared resolver may bound very broad path candidate lists.
+    // This is a host-owned completion list fact, not native input data.
+    #[serde(skip)]
+    pub completion_incomplete: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<LuauQueryDetails>,
 }

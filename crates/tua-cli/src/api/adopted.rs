@@ -410,7 +410,7 @@ impl AdoptedInputs {
                 "analysisRevision": analysis.analysis.revision(),
                 "path": display_path(path),
                 "items": items,
-                "isIncomplete": false
+                "isIncomplete": query.completion_incomplete
             }))
         } else {
             if let Some(hover) = signals.hover(path, position) {

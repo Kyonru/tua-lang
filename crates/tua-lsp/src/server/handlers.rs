@@ -1034,7 +1034,10 @@ impl LspServer {
                                 Some(item)
                             })
                             .collect::<Vec<_>>();
-                        response(id, json!({"isIncomplete":false,"items":items}))
+                        response(
+                            id,
+                            json!({"isIncomplete":query.completion_incomplete,"items":items}),
+                        )
                     } else {
                         let hover = query.ty.as_ref().or_else(|| query.binding.as_ref().map(|binding| &binding.ty)).map(|ty| json!({"contents":{"kind":"markdown","value":format!("```luau\n{ty}\n```")}}));
                         response(id, hover.unwrap_or(Value::Null))

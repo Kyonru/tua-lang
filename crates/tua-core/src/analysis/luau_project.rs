@@ -12,6 +12,7 @@ use crate::{
 };
 
 mod document_links;
+mod require_completion;
 pub(super) mod type_imports;
 mod workspace_symbols;
 use workspace_symbols::workspace_symbol_facts;
@@ -941,6 +942,19 @@ impl ProjectSession {
             },
             cancellation,
         )?;
+        if analysis.status == LuauStatus::Checked {
+            for query in &mut analysis.queries {
+                require_completion::augment_require_completions(
+                    query,
+                    request.entry,
+                    request.workspace,
+                    resolved,
+                    request.modules,
+                    host_catalog,
+                    cancellation,
+                )?;
+            }
+        }
         for diagnostic in &resolved.scan_diagnostics {
             if !analysis.diagnostics.contains(diagnostic) {
                 analysis.diagnostics.push(diagnostic.clone());

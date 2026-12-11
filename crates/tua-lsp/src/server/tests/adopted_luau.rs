@@ -1822,3 +1822,61 @@ return selected
         "{reply}"
     );
 }
+
+#[test]
+fn adopted_luau_require_paths_use_actual_native_context_and_confined_resolver() {
+    let project = TempProject::new("adopted-native-require-paths");
+    project.write("tua.toml", CONFIG);
+    project.write(".luaurc", r#"{"aliases":{"Data":"./src/data"}}"#);
+    project.write("src/player.tua", "return {hp = 7}\n");
+    project.write("src/data/stats.luau", "return {score = 7}\n");
+    project.write(
+        "src/contracts.d.luau",
+        "export type Actor = {hp: number}\nreturn {}\n",
+    );
+    let source = "local player = require(\"./\")\n";
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(completion_request(2, &uri, source, "require(\"./"));
+    let items = native_items(server.output(), 2);
+    assert!(items.iter().any(|item| item["label"] == "./player"));
+    assert!(items.iter().any(|item| item["label"] == "./data/stats"));
+    assert!(!items
+        .iter()
+        .any(|item| item["label"] == "./contracts" || item["label"] == "./main"));
+    let typed = "type Actor = typeof(require(\"./\"))\n";
+    server.send_without_drain(did_change(&uri, typed, 2));
+    server.send_without_drain(completion_request(3, &uri, typed, "require(\"./"));
+    let items = native_items(server.output(), 3);
+    assert!(items.iter().any(|item| item["label"] == "./contracts"));
+    let alias = "local stats = require(\"@data/\")\n";
+    server.send_without_drain(did_change(&uri, alias, 3));
+    server.send_without_drain(completion_request(4, &uri, alias, "require(\"@data/"));
+    let items = native_items(server.output(), 4);
+    assert!(items.iter().any(|item| item["label"] == "@Data/stats"));
+    let empty = "local dep = require(\"\")\n";
+    server.send_without_drain(did_change(&uri, empty, 4));
+    server.send_without_drain(completion_request(5, &uri, empty, "require(\""));
+    let items = native_items(server.output(), 5);
+    assert!(items.iter().any(|item| item["label"] == "player"));
+    let broken = "local dep = require(\"./p\n";
+    server.send_without_drain(did_change(&uri, broken, 5));
+    server.send_without_drain(completion_request(6, &uri, broken, "require(\"./p"));
+    let items = native_items(server.output(), 6);
+    let player = items
+        .iter()
+        .find(|item| item["label"] == "./player")
+        .unwrap();
+    assert_eq!(player["textEdit"]["newText"], "\"./player\"");
+    assert_eq!(range_text(broken, &player["textEdit"]["range"]), "\"./p");
+    let shadow =
+        "local require = function(path: string) return {} end\nlocal dep = require(\"./\")\n";
+    server.send_without_drain(did_change(&uri, shadow, 6));
+    server.send_without_drain(completion_request(7, &uri, shadow, "require(\"./"));
+    assert!(!native_items(server.output(), 7)
+        .iter()
+        .any(|item| item["label"] == "./player"));
+}

@@ -114,8 +114,16 @@ inline bool deprecatedCompletion(const AutocompleteEntry& entry)
 
 inline bool completionTextAllowed(const std::string& text)
 {
-    return !text.empty() && text.size() <= maxCompletionText &&
-        text.find('\0') == std::string::npos && text.find(tua_domain_spike::prefix) == std::string::npos;
+    if (text.empty() || text.size() > maxCompletionText || text.find('\0') != std::string::npos ||
+        text.find(tua_domain_spike::prefix) != std::string::npos)
+        return false;
+    // Decoded Lua strings may contain arbitrary bytes. They are valid Lua
+    // values, but an invalid UTF-8 completion key must not corrupt the
+    // complete JSON response or be changed into a different identifier.
+    if (std::any_of(text.begin(), text.end(), [](unsigned char byte) { return byte >= 128; }))
+        try { (void)Json(text).dump(); }
+        catch (const Json::type_error&) { return false; }
+    return true;
 }
 
 inline std::optional<Json> completionMetadata(const std::string& name, const AutocompleteEntry& entry,
