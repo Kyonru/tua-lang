@@ -210,8 +210,8 @@ def api_checks(executable, project, evidence):
         assert any(edge["module"] == "./dep" and edge["status"] == "resolved" for edge in main_module["requires"]), graph
         refs = api.result("tua.api/references", queried)
         assert len(refs["references"]) >= 3 and all(ref["kind"] == "TableField" for ref in refs["references"]), refs
-        for method in ("languageContract", "completionContext", "validateCompletion"):
-            api.error(f"tua.api/{method}", queried, -32011)
+        contract = api.result("tua.api/languageContract", {})
+        assert "standard Luau syntax" in contract["content"]
 
         api.error("tua.api/hover", {"path": "../outside.luau", "position": {"line": 0, "character": 0}}, -32602)
         api.error("tua.api/setOverlay", {"path": "outside.luau", "source": "return 1"}, -32602)
@@ -251,7 +251,8 @@ def mcp_checks(executable, project, evidence):
         names = {tool["name"] for tool in tools}
         assert names == {"tua_project_summary", "tua_refresh", "tua_diagnostics",
                          "tua_format_preview", "tua_hover", "tua_completion", "tua_asset_metadata", "tua_code_actions",
-                         "tua_semantic_facts", "tua_module_graph", "tua_references"}
+                         "tua_semantic_facts", "tua_module_graph", "tua_references",
+                         "tua_language_contract", "tua_completion_context", "tua_validate_completion"}
 
         def tool(name, arguments, error=False):
             result = mcp.result("tools/call", {"name": name, "arguments": arguments})

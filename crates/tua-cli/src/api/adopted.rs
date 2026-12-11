@@ -46,6 +46,9 @@ pub(super) const METHODS: &[&str] = &[
     "semanticFacts",
     "moduleGraph",
     "references",
+    "languageContract",
+    "completionContext",
+    "validateCompletion",
 ];
 
 #[derive(Debug)]
@@ -168,6 +171,62 @@ impl AdoptedInputs {
             host.luau_project_analysis(workspace, path, queries, definitions, config, None)
         };
         result.map_err(|error| ApiError::internal(error.to_string()))
+    }
+
+    pub(super) fn model_context(
+        &self,
+        workspace: &ProjectWorkspace,
+        host: &AnalysisHost,
+        path: &Path,
+        position: SourcePosition,
+    ) -> Result<tua_core::ModelCompletionContext, ApiError> {
+        if !self.diagnostics.is_empty() {
+            return Err(ApiError::invalid_params(
+                "invalid Luau workspace configuration",
+            ));
+        }
+        host.luau_model_completion_context(
+            workspace,
+            path,
+            position,
+            tua_core::DEFAULT_MODEL_CONTEXT_BYTES,
+            self.definitions
+                .as_ref()
+                .map_err(|error| ApiError::internal(error.clone()))?,
+            self.effective
+                .as_ref()
+                .ok_or_else(|| ApiError::internal("missing native configuration"))?,
+            None,
+        )
+        .map_err(|error| ApiError::internal(error.to_string()))?
+        .ok_or_else(|| ApiError::invalid_params("no completion context at this position"))
+    }
+
+    pub(super) fn validate_model(
+        &self,
+        workspace: &ProjectWorkspace,
+        host: &AnalysisHost,
+        path: &Path,
+        request: tua_core::ModelCompletionValidationRequest<'_>,
+    ) -> Result<tua_core::ModelCompletionValidation, ApiError> {
+        if !self.diagnostics.is_empty() {
+            return Err(ApiError::invalid_params(
+                "invalid Luau workspace configuration",
+            ));
+        }
+        host.validate_luau_model_completion(
+            workspace,
+            path,
+            request,
+            self.definitions
+                .as_ref()
+                .map_err(|error| ApiError::internal(error.clone()))?,
+            self.effective
+                .as_ref()
+                .ok_or_else(|| ApiError::internal("missing native configuration"))?,
+            None,
+        )
+        .map_err(|error| ApiError::internal(error.to_string()))
     }
 
     pub(super) fn diagnostics(

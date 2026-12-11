@@ -4,10 +4,10 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::{json, Value};
 use tua_core::{
-    format_tua_source, language_contract, AnalysisHost, AnalysisSourceKind, Assist, AssistKind,
-    AssistRange, Diagnostic, DocumentSymbol, ModelCompletionValidation,
-    ModelCompletionValidationRequest, ProjectLanguage, ProjectWorkspace, Reference,
-    RequireResolution, SourcePosition, SourceSpan, DEFAULT_MODEL_CONTEXT_BYTES,
+    format_tua_source, AnalysisHost, AnalysisSourceKind, Assist, AssistKind, AssistRange,
+    Diagnostic, DocumentSymbol, ModelCompletionValidation, ModelCompletionValidationRequest,
+    ProjectLanguage, ProjectWorkspace, Reference, RequireResolution, SourcePosition, SourceSpan,
+    DEFAULT_MODEL_CONTEXT_BYTES,
 };
 
 use crate::error::CliError;
@@ -364,7 +364,7 @@ impl ApiSession {
             "projectSummary" => Ok(self.project_summary()),
             "languageContract" => Ok(json!({
                 "format": "text/plain",
-                "content": language_contract()
+                "content": tua_core::legacy_language_contract()
             })),
             "diagnostics" => Ok(self.diagnostics(params)?),
             "semanticFacts" => Ok(self.semantic_facts(params)?),
@@ -435,7 +435,21 @@ impl ApiSession {
             }
             "completionContext" => {
                 self.require_source_context()?;
-                Err(ApiError::not_migrated(method))
+                let context = inputs.model_context(
+                    &self.workspace,
+                    &self.host,
+                    &self.required_path(params)?,
+                    required_position(params)?,
+                )?;
+                Ok(json!({
+                    "contextId": context.context_id, "analysisRevision": context.analysis_revision,
+                    "contextBytes": context.context_bytes, "sourceFingerprint": context.source_fingerprint,
+                    "position": position_json(context.position), "prompt": context.prompt,
+                    "suffix": context.suffix, "completionScope": context.completion_scope.as_str(),
+                    "maxCompletionBytes": context.max_completion_bytes,
+                    "maxCompletionLines": context.max_completion_lines,
+                    "range": span_json(context.insertion_span),
+                }))
             }
             "assetMetadata" => inputs.asset_inventory(&self.workspace, &self.host),
             "semanticFacts" => {
@@ -452,7 +466,26 @@ impl ApiSession {
                     .and_then(Value::as_bool)
                     .unwrap_or(true),
             ),
-            "languageContract" | "validateCompletion" => Err(ApiError::not_migrated(method)),
+            "languageContract" => {
+                Ok(json!({"format": "text/plain", "content": tua_core::language_contract()}))
+            }
+            "validateCompletion" => {
+                let position = required_position(params)?;
+                let validation = inputs.validate_model(
+                    &self.workspace,
+                    &self.host,
+                    &self.required_path(params)?,
+                    ModelCompletionValidationRequest {
+                        context_id: required_string(params, "contextId")?,
+                        analysis_revision: required_u64(params, "analysisRevision")?,
+                        context_bytes: required_u64(params, "contextBytes")? as usize,
+                        source_fingerprint: required_string(params, "sourceFingerprint")?,
+                        position,
+                        candidate: required_string(params, "candidate")?,
+                    },
+                )?;
+                Ok(validation_json(validation))
+            }
             _ => Err(ApiError::method_not_found(method)),
         }
     }
@@ -1166,6 +1199,9 @@ fn adopted_mcp_tools() -> Vec<Value> {
                         | "tua_semantic_facts"
                         | "tua_module_graph"
                         | "tua_references"
+                        | "tua_language_contract"
+                        | "tua_completion_context"
+                        | "tua_validate_completion"
                 )
             )
         })

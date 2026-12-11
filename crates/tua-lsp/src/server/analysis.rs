@@ -256,6 +256,76 @@ impl AnalysisHost {
         self.core.validate_model_completion(path, request)
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_model_context(
+        &self,
+        path: &Path,
+        position: SourcePosition,
+        budget: usize,
+        cancellation: Option<&tua_core::analysis::luau_spike::LuauCancellation>,
+    ) -> Result<Option<ModelCompletionContext>, tua_core::analysis::luau_spike::LuauError> {
+        use tua_core::analysis::luau_spike::LuauError;
+        let workspace = self
+            .luau_workspace_for_path(path)
+            .ok_or_else(|| LuauError::InvalidInput("no adopted workspace".into()))?;
+        let inputs = self
+            .luau_inputs
+            .get(workspace.root())
+            .ok_or_else(|| LuauError::InvalidInput("no captured workspace inputs".into()))?;
+        if let Some(error) = inputs.diagnostics.first() {
+            return Err(LuauError::InvalidInput(error.message.clone()));
+        }
+        self.core.luau_model_completion_context(
+            workspace,
+            path,
+            position,
+            budget,
+            inputs
+                .definitions
+                .as_ref()
+                .map_err(|error| LuauError::InvalidInput(error.clone()))?,
+            inputs
+                .effective
+                .as_ref()
+                .map_err(|error| LuauError::InvalidInput(error.clone()))?,
+            cancellation,
+        )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_validate_model(
+        &self,
+        path: &Path,
+        request: ModelCompletionValidationRequest<'_>,
+        cancellation: Option<&tua_core::analysis::luau_spike::LuauCancellation>,
+    ) -> Result<ModelCompletionValidation, tua_core::analysis::luau_spike::LuauError> {
+        use tua_core::analysis::luau_spike::LuauError;
+        let workspace = self
+            .luau_workspace_for_path(path)
+            .ok_or_else(|| LuauError::InvalidInput("no adopted workspace".into()))?;
+        let inputs = self
+            .luau_inputs
+            .get(workspace.root())
+            .ok_or_else(|| LuauError::InvalidInput("no captured workspace inputs".into()))?;
+        if let Some(error) = inputs.diagnostics.first() {
+            return Err(LuauError::InvalidInput(error.message.clone()));
+        }
+        self.core.validate_luau_model_completion(
+            workspace,
+            path,
+            request,
+            inputs
+                .definitions
+                .as_ref()
+                .map_err(|error| LuauError::InvalidInput(error.clone()))?,
+            inputs
+                .effective
+                .as_ref()
+                .map_err(|error| LuauError::InvalidInput(error.clone()))?,
+            cancellation,
+        )
+    }
+
     pub(super) fn cache_stats(&self) -> AnalysisCacheStats {
         self.core.cache_stats()
     }

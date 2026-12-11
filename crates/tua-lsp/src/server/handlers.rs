@@ -629,12 +629,14 @@ impl LspServer {
                 id,
                 self.standard_inline_completion_response(&message, cancelled),
             ),
-            RequestKind::InlineCompletionContext => {
-                response(id, self.inline_completion_context_response(&message))
-            }
-            RequestKind::ValidateInlineCompletion => {
-                response(id, self.validate_inline_completion_response(&message))
-            }
+            RequestKind::InlineCompletionContext => response(
+                id,
+                self.inline_completion_context_response(&message, tokens),
+            ),
+            RequestKind::ValidateInlineCompletion => response(
+                id,
+                self.validate_inline_completion_response(&message, tokens),
+            ),
             RequestKind::Inspect => response(id, self.inspector_response(&message)),
             RequestKind::DialoguePreview => response(id, self.dialogue_preview_response(&message)),
             RequestKind::ExplainType => response(id, self.type_explanation_response(&message)),
@@ -737,6 +739,13 @@ impl LspServer {
             match request {
                 RequestKind::Diagnostic => self.adopted_diagnostic_response(message, tokens, true),
                 RequestKind::Inspect => self.adopted_inspector_response(message, tokens),
+                RequestKind::InlineCompletionContext => {
+                    response(id, self.inline_completion_context_response(message, tokens))
+                }
+                RequestKind::ValidateInlineCompletion => response(
+                    id,
+                    self.validate_inline_completion_response(message, tokens),
+                ),
                 RequestKind::IncomingCalls | RequestKind::OutgoingCalls => {
                     self.adopted_hierarchy_followup(message, request, tokens)
                 }
@@ -4623,7 +4632,12 @@ impl LspServer {
         })
     }
 
-    fn inline_completion_context_response(&self, message: &Value) -> Value {
+    fn inline_completion_context_response(
+        &self,
+        message: &Value,
+        #[cfg_attr(not(feature = "luau-migration-spike"), allow(unused_variables))]
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
         let Some(request) = self.document_request(message) else {
             return Value::Null;
         };
@@ -4648,11 +4662,28 @@ impl LspServer {
             .map(|value| value as usize)
             .unwrap_or(DEFAULT_MODEL_CONTEXT_BYTES)
             .min(MAX_MODEL_CONTEXT_BYTES);
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-        let Some(context) = snapshot.model_completion_context(&request.path, position, budget)
-        else {
+        let legacy = || {
+            self.analysis
+                .snapshot(&self.workspace_folders, &self.settings)
+                .model_completion_context(&request.path, position, budget)
+        };
+        #[cfg(feature = "luau-migration-spike")]
+        let context = if self.analysis.is_luau_path(&request.path) {
+            match self.analysis.adopted_model_context(
+                &request.path,
+                position,
+                budget,
+                tokens.luau.as_ref(),
+            ) {
+                Ok(context) => context,
+                Err(_) => return Value::Null,
+            }
+        } else {
+            legacy()
+        };
+        #[cfg(not(feature = "luau-migration-spike"))]
+        let context = legacy();
+        let Some(context) = context else {
             return Value::Null;
         };
 
@@ -4765,7 +4796,12 @@ impl LspServer {
             .execute(cancelled)
     }
 
-    fn validate_inline_completion_response(&self, message: &Value) -> Value {
+    fn validate_inline_completion_response(
+        &self,
+        message: &Value,
+        #[cfg_attr(not(feature = "luau-migration-spike"), allow(unused_variables))]
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
         let Some(request) = self.document_request(message) else {
             return rejected_inline_completion(ModelCompletionRejectionReason::Stale, None);
         };
@@ -4813,17 +4849,37 @@ impl LspServer {
             return rejected_inline_completion(ModelCompletionRejectionReason::Empty, None);
         };
 
-        let validation = self.analysis.validate_model_completion(
-            &request.path,
-            ModelCompletionValidationRequest {
-                context_id,
-                analysis_revision,
-                context_bytes: (context_bytes as usize).min(MAX_MODEL_CONTEXT_BYTES),
-                source_fingerprint,
-                position,
-                candidate,
-            },
-        );
+        let validation_request = ModelCompletionValidationRequest {
+            context_id,
+            analysis_revision,
+            context_bytes: (context_bytes as usize).min(MAX_MODEL_CONTEXT_BYTES),
+            source_fingerprint,
+            position,
+            candidate,
+        };
+        #[cfg(feature = "luau-migration-spike")]
+        let validation = if self.analysis.is_luau_path(&request.path) {
+            match self.analysis.adopted_validate_model(
+                &request.path,
+                validation_request,
+                tokens.luau.as_ref(),
+            ) {
+                Ok(validation) => validation,
+                Err(_) => {
+                    return rejected_inline_completion(
+                        ModelCompletionRejectionReason::NewError,
+                        None,
+                    )
+                }
+            }
+        } else {
+            self.analysis
+                .validate_model_completion(&request.path, validation_request)
+        };
+        #[cfg(not(feature = "luau-migration-spike"))]
+        let validation = self
+            .analysis
+            .validate_model_completion(&request.path, validation_request);
         json!({
             "status": validation.status.as_str(),
             "reason": validation.reason.map(|reason| reason.as_str()),
