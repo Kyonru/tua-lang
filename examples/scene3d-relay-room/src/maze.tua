@@ -2,10 +2,10 @@ local astray = require("vendor.astray")
 local rot = require("vendor.rot")
 
 export type Cell = { x: number, y: number }
-export type Site = { center: Cell, doors: Cell[], id: number }
+export type Site = { center: Cell, doors: { Cell }, id: number }
 export type Maze = {
-  tiles: string[][],
-  owners: number[][],
+  tiles: { { string } },
+  owners: { { number } },
   start: Cell,
   key: Cell,
   gate: Cell,
@@ -13,12 +13,12 @@ export type Maze = {
   exit: Cell,
   startRoom: number,
   exitRoom: number,
-  patrol: Site[],
+  patrol: { Site },
 }
 
 local columns, rows = 8, 7
 local width, height = columns * 2 + 1, rows * 2 + 1
-local directions: Cell[] = {
+local directions: { Cell } = {
   { x = 1, y = 0 },
   { x = -1, y = 0 },
   { x = 0, y = 1 },
@@ -34,16 +34,16 @@ local function same(a: Cell, b: Cell): boolean
   return a.x == b.x and a.y == b.y
 end
 
-local function open(tiles: string[][], x: number, y: number): boolean
+local function open(tiles: { { string } }, x: number, y: number): boolean
   return inside(x, y) and tiles[x][y] ~= "#"
 end
 
-local function owner(owners: number[][], x: number, y: number): number
+local function owner(owners: { { number } }, x: number, y: number): number
   return inside(x, y) and owners[x][y] or 0
 end
 
-local function route(from: Cell, to: Cell, passable: (number, number) -> boolean): Cell[]
-  local result: Cell[] = {}
+local function route(from: Cell, to: Cell, passable: (number, number) -> boolean): { Cell }
+  local result: { Cell } = {}
   local search = rot.Path.AStar:new(to.x, to.y, passable, { topology = 4 })
   search:compute(from.x, from.y, function(x: number, y: number)
     table.insert(result, { x = x, y = y })
@@ -56,9 +56,9 @@ local function candidate(seed: number): Maze | nil
     astray.Astray:new(columns, rows, 22, 35, 1, astray.RoomGenerator:new(6, 2, 3, 2, 2), seed)
   local dungeon = generator:Generate()
   local expanded = generator:CellToTiles(dungeon, symbols)
-  local tiles: string[][] = {}
-  local owners: number[][] = {}
-  local sites: Site[] = {}
+  local tiles: { { string } } = {}
+  local owners: { { number } } = {}
+  local sites: { Site } = {}
   for x = 1, width do
     tiles[x], owners[x] = {}, {}
     for y = 1, height do
@@ -70,7 +70,7 @@ local function candidate(seed: number): Maze | nil
     local bounds = room:getBounds()
     local x0, y0 = bounds.X * 2 + 2, bounds.Y * 2 + 2
     local x1, y1 = x0 + bounds.Width * 2 - 2, y0 + bounds.Height * 2 - 2
-    local doors: Cell[] = {}
+    local doors: { Cell } = {}
     local function addDoor(x: number, y: number)
       if tiles[x][y] == "|" or tiles[x][y] == "-" then
         table.insert(doors, { x = x, y = y })
@@ -122,7 +122,7 @@ local function candidate(seed: number): Maze | nil
               local function guard(x: number, y: number): boolean
                 return guest(x, y) and owner(owners, x, y) ~= start.id
               end
-              local patrol: Site[] = {}
+              local patrol: { Site } = {}
               for _, site in ipairs(sites) do
                 if
                   site.id ~= start.id

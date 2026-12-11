@@ -1,11 +1,10 @@
-import type { Cell } from "./maze"
-
 local mazes = require("maze")
+type Cell = mazes.Cell
 local layout = require("layout")
 
-local COVER = { mask = { cover = true } }
+local COVER: SceneQueryFilter = { mask = { cover = true } }
 
-local function create(world: SceneWorld, maze, index: number)
+local function create(world: SceneWorld, maze: mazes.Maze, index: number)
   local site = maze.patrol[index]
   local start = layout.point(site.center, 0)
   local body: SceneCharacter = world:addCharacter({
@@ -14,7 +13,7 @@ local function create(world: SceneWorld, maze, index: number)
     height = 1.72,
     layer = "actors",
   })
-  local route: Cell[] = {}
+  local route: { Cell } = {}
   local nextStop = 1
   local room = index
   local sweeping = false

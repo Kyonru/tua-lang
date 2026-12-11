@@ -57,7 +57,7 @@ function love.keypressed(key: string)
   end
 end
 
-local function pressed(first: string, second: string): number
+local function pressed(first: KeyConstant, second: KeyConstant): number
   return love.keyboard.isDown(first, second) and 1 or 0
 end
 
@@ -99,7 +99,14 @@ function love.update(dt: number)
   end
 end
 
-local function beacon(camera, position: ScenePoint, text: string, r: number, g: number, b: number)
+local function beacon(
+  camera: SceneCamera,
+  position: ScenePoint,
+  text: string,
+  r: number,
+  g: number,
+  b: number
+)
   local pixel = camera:project(position)
   local x, y = pixel.x, pixel.y
   if pixel.visible and x and y then
@@ -118,7 +125,7 @@ function love.draw()
   local camera = orbit.camera()
   local width, height = love.graphics.getDimensions()
   local player = run.player:shape()
-  local guardVisible: boolean[] = {}
+  local guardVisible: { boolean } = {}
   for index, guard in ipairs(run.guards) do
     local cell = layout.cell(guard.body:shape().feet)
     guardVisible[index] = run.fog.sees(cell.x, cell.y)

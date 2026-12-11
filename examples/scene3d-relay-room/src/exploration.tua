@@ -1,11 +1,10 @@
-import type { Cell } from "./maze"
-
 local mazes = require("maze")
+type Cell = mazes.Cell
 local rot = require("vendor.rot")
 
-local function create(maze)
-  local visible: boolean[][] = {}
-  local explored: boolean[][] = {}
+local function create(maze: mazes.Maze)
+  local visible: { { boolean } } = {}
+  local explored: { { boolean } } = {}
   local previous: Cell = { x = 0, y = 0 }
   local unlocked = false
   local revision = 0

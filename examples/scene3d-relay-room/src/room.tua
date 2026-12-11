@@ -19,7 +19,7 @@ export type State = {
 local STANDING = 1.7
 local CROUCHED = 0.88
 local GATE_CLEAR = 0.78
-local COVER = { mask = { cover = true } }
+local COVER: SceneQueryFilter = { mask = { cover = true } }
 
 local function p(x: number, y: number, z: number): ScenePoint
   return { x = x, y = y, z = z }

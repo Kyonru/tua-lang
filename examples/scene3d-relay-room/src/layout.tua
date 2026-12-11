@@ -1,6 +1,5 @@
-import type { Cell } from "./maze"
-
 local mazes = require("maze")
+export type Cell = mazes.Cell
 local tile = 1.65
 local wallHeight = 1.92
 local wallDepth = 0.26
@@ -25,8 +24,8 @@ end
 
 local function create(seed: number)
   local maze = mazes.create(seed)
-  local walls: Wall[] = {}
-  local floors: Cell[] = {}
+  local walls: { Wall } = {}
+  local floors: { Cell } = {}
   for x = 1, mazes.width do
     for y = 1, mazes.height do
       if mazes.open(maze.tiles, x, y) then

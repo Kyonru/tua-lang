@@ -1,8 +1,9 @@
-import type { Cell } from "./maze"
-
 local layout = require("layout")
+type Cell = layout.Cell
+type Layout = typeof(layout.create(1))
+type Run = typeof(require("room").create(1))
 
-local function employeeArt(model)
+local function employeeArt(model: SceneAnimatedModel)
   local modelHeight, widthScale = 0.723, 0.84
   local player = model:instance()
   local pose: SceneMeshPose = {
@@ -25,7 +26,7 @@ local function employeeArt(model)
     height: number,
     dt: number,
     crouched: boolean,
-    heading?: ScenePoint
+    heading: ScenePoint?
   )
     local dx, dz = feet.x - pose.position.x, feet.z - pose.position.z
     local moving = dx * dx + dz * dz > 0.000001
@@ -45,7 +46,7 @@ local function employeeArt(model)
     player:update(crouched and moving and dt * 0.6 or dt)
   end
 
-  local function draw(frame)
+  local function draw(frame: SceneFrame)
     player:draw(frame, pose)
   end
 
@@ -75,21 +76,22 @@ local function create()
   local key = keyArt()
 
   type TilePose = { tile: Cell, floor: Cell, pose: SceneMeshPose }
-  local floors: TilePose[] = {}
-  local walls: TilePose[] = {}
+  local floors: { TilePose } = {}
+  local walls: { TilePose } = {}
   local gatePose: SceneMeshPose = { position = { x = 0, y = 0, z = 0 } }
 
-  local function place(dungeon)
+  local function place(dungeon: Layout)
     floors, walls = {}, {}
     for _, tile in ipairs(dungeon.floors) do
-      table.insert(floors, {
+      local floorPose: TilePose = {
         tile = tile,
         floor = tile,
         pose = {
           position = layout.point(tile, 0),
           scale = { x = layout.tile / 4, y = 1, z = layout.tile / 4 },
         },
-      })
+      }
+      table.insert(floors, floorPose)
     end
     for _, edge in ipairs(dungeon.walls) do
       local center, size = edge.center, edge.size
@@ -115,7 +117,13 @@ local function create()
     gate:pause()
   end
 
-  local function seal(frame, point: ScenePoint, radius: number, color: number[], segments: number)
+  local function seal(
+    frame: SceneFrame,
+    point: ScenePoint,
+    radius: number,
+    color: { number },
+    segments: number
+  )
     for i = 1, segments do
       local a, b = 2 * math.pi * (i - 1) / segments, 2 * math.pi * i / segments
       frame:line3D({
@@ -130,7 +138,7 @@ local function create()
     end
   end
 
-  local function draw(frame, run, guardVisible: boolean[])
+  local function draw(frame: SceneFrame, run: Run, guardVisible: { boolean })
     local fog, dungeon, state = run.fog, run.layout, run.state
     for _, item in ipairs(floors) do
       if fog.remembers(item.tile) then

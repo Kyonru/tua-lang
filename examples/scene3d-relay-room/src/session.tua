@@ -1,6 +1,5 @@
-import type { RoomInput } from "./room"
-
 local room = require("room")
+type RoomInput = room.RoomInput
 local MAX_SEED = 2147483646
 local EXIT_DELAY = 0.8
 
@@ -19,7 +18,7 @@ local function get()
   return active
 end
 
-local function reset(seed?: number)
+local function reset(seed: number?)
   local replacement = room.create(seed or active.seed)
   active.world:release()
   active = replacement

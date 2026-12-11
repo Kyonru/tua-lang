@@ -1,12 +1,12 @@
-import type { Cell } from "./maze"
-
 local maze = require("maze")
+type Cell = maze.Cell
 local layout = require("layout")
+type Run = typeof(require("room").create(1))
 local PIXELS = 8
 local INSET = 12
 local TITLE = 24
 
-local function draw(run, right: number, top: number)
+local function draw(run: Run, right: number, top: number)
   local graphics = love.graphics
   local width, height = maze.width * PIXELS, maze.height * PIXELS
   local left = right - width - INSET * 2

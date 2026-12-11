@@ -62,6 +62,12 @@ The bundled asset notices are in [Dungeon Kit](models/dungeon/License.txt)
 and [Mini Shop](models/mini-shop/License.txt). The vendored Lua versions
 and licenses are recorded in [src/vendor](src/vendor/README.md).
 
+The project uses standard Luau syntax. The paired `src/vendor/astray.d.luau`
+and `src/vendor/rot.d.luau` files describe the portions of the vendored Lua
+entry points used by this game; the original Lua libraries and their dynamic
+internal imports remain unchanged. The declarations are analysis-only and
+are never copied into the LÖVE package.
+
 ## Verify
 
 Run the following checks from the example directory.

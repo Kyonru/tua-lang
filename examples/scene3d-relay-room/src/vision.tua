@@ -1,7 +1,7 @@
 local RANGE = 8
 local HALF_ANGLE = math.rad(37)
 local MIN_DOT = math.cos(HALF_ANGLE)
-local COVER_FILTER = { mask = { cover = true } }
+local COVER_FILTER: SceneQueryFilter = { mask = { cover = true } }
 local SAMPLE_HEIGHTS = { 0.88, 0.55 }
 
 local function eye(guard: SceneCharacter): ScenePoint
