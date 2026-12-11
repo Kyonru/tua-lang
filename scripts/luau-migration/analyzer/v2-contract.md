@@ -263,3 +263,50 @@ severity alongside its actual primary type error. Warm queries reuse the
 retained attribution. The ABI transaction suite verifies this in an imported
 dependency and repeats the same error on an unchanged request. V1 experiment
 response shapes remain unchanged.
+
+## Requested editor details (M4 slice)
+
+An ordinary hover/completion query still has only `id`, `line`, `column`,
+and `complete`. Optional `operation` selects one additional operation on
+the same retained upstream module, with no editor-detail work on other
+queries:
+
+- `definition` and `type-definition` return
+  `details: {"kind": ..., "locations": [...], "omittedTargets": [...]}`.
+  A location has `module` and an exact `span` in upstream UTF-8 byte
+  coordinates. A direct literal require deliberately targets the module's
+  file entry with `moduleEntry: true` and zero range; a symbol location
+  must be nonempty. Declaration identities come from upstream bindings,
+  type aliases, property metadata and the already resolved static module
+  edge, never filesystem resolution. Generated domain spans qualify only
+  in unchanged copied intervals. The Rust owner maps LuaCATS spans through
+  their unique source-backed origins and rejects foreign module identities;
+  a virtual/generated declaration without an authored origin is explicitly
+  omitted, not fabricated at the importer.
+- `signature` returns
+  `details: {"kind":"signature","signatures":[...],
+  "activeSignature": number?, "activeParameter": number?}`.
+  Each signature has a real upstream type label, parameter labels and
+  optional active parameter. Original callable type alternatives retain
+  declared parameter names and generic/variadic packs. An inferred call
+  shape is not appended as a fake overload. Selection uses the checked
+  overload identity when available or the pinned Luau-LSP prefix-pack
+  upstream subtype operation in a bounded scratch arena. Colon/metamethod
+  receivers and the exact trusted Signal-index selector receiver are
+  hidden **only** in a scratch display copy. No checked type is mutated.
+
+The adapter bounds detail operations to 512 locations/omissions, 256
+visited type nodes, 64 signatures, 128 parameters, and 8192 bytes per
+display label. Incomplete overload matching uses the existing upstream
+cancellation token, a 50ms local deadline and bounded unifier limits;
+the all-source preflight still rejects authored type functions before
+any trusted type operations. Returned detail kinds must match the exact
+requested operation and all active indices and authored source spans are
+validated at the Rust boundary. Ordinary queries omit `details`; failed,
+cancelled or stale requests cannot publish editor facts.
+
+This slice does not establish references, rename, symbols, builtin virtual
+navigation, or LuaCATS body-query parity. Missing generated provenance remains
+explicit. Reproduce the actual native checks with
+`verify_editor_intelligence.py --library <prepared-shared-library> --output <report>`
+and the feature-enabled LSP `adopted_luau` protocol tests.

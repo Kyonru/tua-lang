@@ -18,11 +18,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 mod projection;
+mod query_details;
 use projection::{checked_overrides, remap_diagnostics};
 pub use projection::{
     LuauAnalysisSourceOverride, LuauAnalysisSourceRole, LuauProjectionDiagnostic,
     LuauProjectionOrigin,
 };
+pub use query_details::*;
 
 const VERSION: u32 = 2;
 const MAX_SOURCES: usize = 4096;
@@ -257,6 +259,8 @@ pub struct LuauQueryResult {
     pub ty: Option<String>,
     pub binding: Option<LuauBinding>,
     pub completions: BTreeMap<String, Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<LuauQueryDetails>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -584,6 +588,8 @@ pub struct LuauQuery {
     pub id: String,
     pub position: SourcePosition,
     pub complete: bool,
+    /// More expensive source-aware editor operations run only when requested.
+    pub operation: Option<LuauEditorOperation>,
 }
 
 /// Trusted built-in module interface, separate from the authored VFS. No
@@ -678,6 +684,8 @@ struct WireQuery<'a> {
     line: u32,
     column: u32,
     complete: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    operation: Option<LuauEditorOperation>,
 }
 
 #[derive(Serialize)]
@@ -965,6 +973,12 @@ impl LuauSession {
             input.source_overrides,
             &mut result.diagnostics,
         );
+        if let Err(error) =
+            query_details::validate_and_remap(&mut result.queries, result.status, &input, &stamp)
+        {
+            self.reset();
+            return Err(error);
+        }
         if let Err(error) = validate_result(&result, &input, &stamp) {
             self.reset();
             return Err(error);
@@ -1331,6 +1345,7 @@ fn make_delta<'a>(
             line,
             column,
             complete: query.complete,
+            operation: query.operation,
         });
     }
     Ok(WireDelta {
@@ -1518,6 +1533,7 @@ mod tests {
         vec![LuauQuery {
             id: "score".into(),
             position: SourcePosition { line: 5, column },
+            operation: None,
             complete: true,
         }]
     }
@@ -1919,6 +1935,7 @@ mod tests {
         vec![LuauQuery {
             id: "score".into(),
             position: SourcePosition { line: 3, column },
+            operation: None,
             complete: true,
         }]
     }
@@ -2462,6 +2479,7 @@ mod tests {
                 line: 3,
                 column: source.lines().nth(2).unwrap().chars().count() + 1,
             },
+            operation: None,
             complete: true,
         };
         let recovered = analyze(

@@ -51,13 +51,17 @@ fn adopted_luau_standard_protocol_uses_actual_imported_types_and_formatter() {
         completion_request(3, &uri, source, "local hp=player."),
         pull(4, &uri),
         formatting_request(5, &uri),
-        json!({"jsonrpc":"2.0","id":6,"method":"textDocument/definition",
+        json!({"jsonrpc":"2.0","id":6,"method":"textDocument/references",
             "params":{"textDocument":{"uri":uri},"position":{"line":3,"character":9}}}),
     ]);
 
     let initialize = response_with_id(&output, 1);
     assert_eq!(initialize["result"]["capabilities"]["hoverProvider"], true);
-    assert!(initialize["result"]["capabilities"]["definitionProvider"].is_null());
+    assert_eq!(
+        initialize["result"]["capabilities"]["definitionProvider"],
+        true
+    );
+    assert!(initialize["result"]["capabilities"]["referencesProvider"].is_null());
     assert_native_hover(&output, 2, "number");
     let items = native_items(&output, 3);
     let hp = items
@@ -343,4 +347,207 @@ fn adopted_luau_in_place_build_output_is_not_an_authored_module_until_edited() {
     server.send_without_drain(pull(8, &uri));
     let collision = response_with_id(server.output(), 8);
     assert!(collision.to_string().contains("TL2003"), "{collision}");
+}
+
+fn request_after(id: u64, method: &str, uri: &str, source: &str, needle: &str) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"method":method,"params":{
+        "textDocument":{"uri":uri}, "position":lsp_position_after(source, needle)
+    }})
+}
+
+#[test]
+fn adopted_luau_native_definition_and_type_definition_use_real_utf16_locations() {
+    let project = TempProject::new("adopted-native-navigation");
+    project.write("tua.toml", CONFIG);
+    let dependency_source = "--!strict\r\nexport type Actor = { hp: number }\r\nlocal function attack(amount: number): number\r\n    return amount\r\nend\r\nlocal actor: Actor = { hp = 10 }\r\nreturn { caption = \"🧪\", attack = attack, actor = actor }\r\n";
+    project.write("src/dep.tua", dependency_source);
+    let source = "--!strict\nlocal dep = require(\"./dep\")\nlocal actor: dep.Actor = dep.actor\nlocal value = dep.attack(1)\nlocal hp = actor.hp\n";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let dep_uri = project.uri_for("src/dep.tua");
+
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        request_after(2, "textDocument/definition", &uri, source, "./de"),
+        request_after(3, "textDocument/typeDefinition", &uri, source, "dep.Ac"),
+        request_after(4, "textDocument/definition", &uri, source, "dep.att"),
+        request_after(5, "textDocument/definition", &uri, source, "actor.h"),
+    ]);
+    let module = &response_with_id(&output, 2)["result"];
+    assert_eq!(module["uri"], dep_uri, "{module}");
+    assert_eq!(module["range"]["start"], json!({"line":0,"character":0}));
+    let alias = &response_with_id(&output, 3)["result"];
+    assert_eq!(alias["uri"], dep_uri, "{alias}");
+    assert_eq!(alias["range"]["start"]["line"], 1);
+    let property = &response_with_id(&output, 4)["result"];
+    assert_eq!(property["uri"], dep_uri, "{property}");
+    assert_eq!(
+        property["range"]["start"],
+        lsp_position_of(dependency_source, "attack = attack")
+    );
+    assert_eq!(
+        property["range"]["end"],
+        lsp_position_after(dependency_source, "caption = \"🧪\", attack")
+    );
+    let field = &response_with_id(&output, 5)["result"];
+    assert_eq!(field["uri"], dep_uri, "{field}");
+    assert_eq!(
+        field["range"]["start"],
+        lsp_position_of(dependency_source, "hp: number")
+    );
+}
+
+#[test]
+fn adopted_luau_native_signature_preserves_generic_named_method_and_overload_types() {
+    let project = TempProject::new("adopted-native-signatures");
+    project.write("tua.toml", CONFIG);
+    let source = r#"--!strict
+local function id<T>(value: T): T
+    return value
+end
+local n = id(1)
+local Actor = {}
+function Actor:move(dx: number, dy: number): number
+    return dx + dy
+end
+local moved = Actor:move(1, 2)
+local choose: ((value: number) -> number) & ((value: string) -> string) = nil :: any
+local chosen = choose("one")
+local incomplete = choose("two",
+"#;
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        request_after(2, "textDocument/signatureHelp", &uri, source, "id("),
+        request_after(
+            3,
+            "textDocument/signatureHelp",
+            &uri,
+            source,
+            "Actor:move(1, ",
+        ),
+        request_after(4, "textDocument/signatureHelp", &uri, source, "choose(\"on"),
+        request_after(
+            5,
+            "textDocument/signatureHelp",
+            &uri,
+            source,
+            "choose(\"two\",",
+        ),
+    ]);
+    let generic = &response_with_id(&output, 2)["result"];
+    assert_eq!(
+        generic["signatures"].as_array().unwrap().len(),
+        1,
+        "{generic}"
+    );
+    assert!(generic["signatures"][0]["label"]
+        .as_str()
+        .unwrap()
+        .contains("<T>"));
+    assert_eq!(
+        generic["signatures"][0]["parameters"][0]["label"],
+        "value: T"
+    );
+    let method = &response_with_id(&output, 3)["result"];
+    assert_eq!(
+        method["signatures"][0]["parameters"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2,
+        "{method}"
+    );
+    assert_eq!(
+        method["signatures"][0]["parameters"][1]["label"],
+        "dy: number"
+    );
+    assert_eq!(method["activeParameter"], 1);
+    assert!(!method["signatures"][0]["label"]
+        .as_str()
+        .unwrap()
+        .contains("self"));
+    for id in [4, 5] {
+        let overloaded = &response_with_id(&output, id)["result"];
+        let signatures = overloaded["signatures"].as_array().unwrap();
+        assert_eq!(signatures.len(), 2, "{overloaded}");
+        let active = overloaded["activeSignature"].as_u64().unwrap() as usize;
+        assert_eq!(
+            signatures[active]["parameters"][0]["label"], "value: string",
+            "{overloaded}"
+        );
+    }
+}
+
+#[test]
+fn adopted_luau_luacats_definition_targets_authored_metadata() {
+    let project = TempProject::new("adopted-luacats-navigation");
+    project.write("tua.toml", CONFIG);
+    let lua = "-- authored Lua library\nlocal M = {}\n\n---@param amount number\n---@return number\nfunction M.bump(amount)\n    return amount + 1\nend\n\nreturn M\n";
+    project.write("src/legacy.lua", lua);
+    let source = "--!strict\nlocal lib = require(\"./legacy\")\nlocal answer = lib.bump(3)\n";
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        request_after(2, "textDocument/definition", &uri, source, "lib.bu"),
+        request_after(3, "textDocument/signatureHelp", &uri, source, "lib.bump("),
+    ]);
+    let target = &response_with_id(&output, 2)["result"];
+    assert_eq!(target["uri"], project.uri_for("src/legacy.lua"), "{target}");
+    let line = target["range"]["start"]["line"].as_u64().unwrap() as usize;
+    assert!(
+        line >= 3 && line <= 5,
+        "must navigate source-backed LuaCATS/function declaration, got {target}"
+    );
+    let signature = &response_with_id(&output, 3)["result"];
+    assert!(
+        signature["signatures"][0]["label"]
+            .as_str()
+            .unwrap()
+            .contains("number"),
+        "{signature}"
+    );
+}
+
+#[test]
+fn adopted_luau_signal_signature_hides_generated_receiver_preserving_checked_payload() {
+    let project = TempProject::new("adopted-signal-signature");
+    project.write("tua.toml", CONFIG);
+    let source = r#"--!strict
+local bus = signal()
+bus:emit("score", 7)
+bus:on("score", function(delta)
+    local value: number = delta
+    print(value)
+end)
+"#;
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        request_after(
+            2,
+            "textDocument/signatureHelp",
+            &uri,
+            source,
+            "bus:on(\"score\", ",
+        ),
+    ]);
+    let signature = &response_with_id(&output, 2)["result"];
+    let parameters = signature["signatures"][0]["parameters"]
+        .as_array()
+        .expect("actual signal signature");
+    assert_eq!(parameters.len(), 2, "{signature}");
+    assert!(parameters[0]["label"].as_str().unwrap().contains("score"));
+    assert!(
+        parameters[1]["label"].as_str().unwrap().contains("number"),
+        "{signature}"
+    );
+    assert_eq!(signature["activeParameter"], 1);
 }

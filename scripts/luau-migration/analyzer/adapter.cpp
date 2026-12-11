@@ -23,6 +23,7 @@
 #include "love_magic.hpp"
 #include "host_environment.hpp"
 #include "game_magic.hpp"
+#include "editor_intelligence.hpp"
 #include "session_delta.hpp"
 #include "../domains/signal_index.hpp"
 
@@ -1361,6 +1362,9 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             for (const auto& [name, item] : items.entryMap)
                 result["completions"][name] = item.type ? Json(toString(*item.type)) : Json(nullptr);
         }
+        if (productionRequest(request) && query.contains("operation"))
+            result["details"] = tua_editor::details(frontend, *module, *source, entry, position,
+                query.at("operation").get<std::string>(), projection, cancellation, request);
         response["queries"].push_back(std::move(result));
     }
     if (cancellation->requested())

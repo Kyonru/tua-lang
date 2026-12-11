@@ -259,6 +259,7 @@ impl AdoptedInputs {
             &[LuauQuery {
                 id: "api".into(),
                 position,
+                operation: None,
                 complete,
             }],
             true,

@@ -2645,6 +2645,7 @@ return { amount, choiceN, choiceS, hp, result, ok, first, second, magnitude, mea
                     line: before.bytes().filter(|byte| *byte == b'\n').count() + 1,
                     column: before.rsplit('\n').next().unwrap().chars().count() + 1,
                 },
+                operation: None,
                 complete,
             }
         };

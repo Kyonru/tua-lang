@@ -88,6 +88,12 @@ inline void validateQueries(const Json& queries)
             throw std::runtime_error("Query position exceeds upstream bounds");
         if (!query.at("complete").is_boolean())
             throw std::runtime_error("Invalid query operation");
+        if (query.contains("operation"))
+        {
+            const std::string operation = identifier(query.at("operation"));
+            if (operation != "definition" && operation != "type-definition" && operation != "signature")
+                throw std::runtime_error("Unknown editor query operation");
+        }
     }
 }
 

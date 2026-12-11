@@ -612,7 +612,7 @@ impl LspServer {
         }
         #[cfg(feature = "luau-migration-spike")]
         {
-            use tua_core::analysis::luau_spike::{LuauQuery, LuauStatus};
+            use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery, LuauStatus};
             match request {
                 RequestKind::Diagnostic => self.adopted_diagnostic_response(message, tokens, true),
                 RequestKind::Formatting => {
@@ -628,7 +628,11 @@ impl LspServer {
                     self.on_type_formatting_response(message)
                         .unwrap_or(Value::Null),
                 ),
-                RequestKind::Hover | RequestKind::Completion => {
+                RequestKind::Hover
+                | RequestKind::Completion
+                | RequestKind::Definition
+                | RequestKind::TypeDefinition
+                | RequestKind::SignatureHelp => {
                     let Some(document) = self.document_request(message) else {
                         return error_response(id, -32602, "Expected open text document".into());
                     };
@@ -643,12 +647,19 @@ impl LspServer {
                         );
                     };
                     let complete = matches!(request, RequestKind::Completion);
+                    let operation = match request {
+                        RequestKind::Definition => Some(LuauEditorOperation::Definition),
+                        RequestKind::TypeDefinition => Some(LuauEditorOperation::TypeDefinition),
+                        RequestKind::SignatureHelp => Some(LuauEditorOperation::Signature),
+                        _ => None,
+                    };
                     let analysis = match self.analysis.luau_analysis(
                         &document.path,
                         &[LuauQuery {
                             id: "editor".into(),
                             position,
                             complete,
+                            operation,
                         }],
                         cancellation,
                     ) {
@@ -670,6 +681,9 @@ impl LspServer {
                     else {
                         return error_response(id, -32603, "Missing native editor result".into());
                     };
+                    if let Some(details) = query.details.as_ref() {
+                        return self.adopted_details_response(id, details);
+                    }
                     if complete {
                         // These are the actual upstream autocomplete entries.
                         // Do not manufacture types, kinds or snippets from labels.
@@ -686,7 +700,7 @@ impl LspServer {
                             .collect::<Vec<_>>();
                         response(id, json!({"isIncomplete":false,"items":items}))
                     } else {
-                        let hover = query.ty.as_ref().map(|ty| json!({"contents":{"kind":"markdown","value":format!("```luau\n{ty}\n```")}}));
+                        let hover = query.ty.as_ref().or_else(|| query.binding.as_ref().map(|binding| &binding.ty)).map(|ty| json!({"contents":{"kind":"markdown","value":format!("```luau\n{ty}\n```")}}));
                         response(id, hover.unwrap_or(Value::Null))
                     }
                 }
@@ -695,6 +709,85 @@ impl LspServer {
                     -32601,
                     "This editor query has not yet been migrated to upstream Luau".into(),
                 ),
+            }
+        }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_details_response(
+        &self,
+        id: Value,
+        details: &tua_core::analysis::luau_spike::LuauQueryDetails,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::LuauQueryDetails;
+        match details {
+            LuauQueryDetails::Definition {
+                locations,
+                omitted_targets,
+            }
+            | LuauQueryDetails::TypeDefinition {
+                locations,
+                omitted_targets,
+            } => {
+                let mut result = Vec::with_capacity(locations.len());
+                for location in locations {
+                    let Some(source) = self.analysis.luau_source_text(&location.module) else {
+                        return error_response(
+                            id,
+                            -32801,
+                            "Native navigation target source is no longer available".into(),
+                        );
+                    };
+                    let Some(span) = location.span.to_source_span(source) else {
+                        return error_response(
+                            id,
+                            -32603,
+                            "Native navigation target has invalid source coordinates".into(),
+                        );
+                    };
+                    result.push(json!({
+                        "uri":super::uri::uri_from_path(&location.module),
+                        "range":super::protocol::lsp_range_for_source(source, span)
+                    }));
+                }
+                if result.is_empty() {
+                    if let Some(omitted) = omitted_targets.first() {
+                        return error_response(id, -32803, omitted.reason.clone());
+                    }
+                    response(id, Value::Null)
+                } else if result.len() == 1 {
+                    response(id, result.pop().unwrap())
+                } else {
+                    response(id, json!(result))
+                }
+            }
+            LuauQueryDetails::Signature {
+                signatures,
+                active_signature,
+                active_parameter,
+            } => {
+                if signatures.is_empty() {
+                    return response(id, Value::Null);
+                }
+                let signatures = signatures
+                    .iter()
+                    .map(|signature| {
+                        let mut value =
+                            json!({"label":signature.label, "parameters":signature.parameters});
+                        if let Some(active) = signature.active_parameter {
+                            value["activeParameter"] = json!(active);
+                        }
+                        value
+                    })
+                    .collect::<Vec<_>>();
+                let mut result = json!({"signatures":signatures});
+                if let Some(active) = active_signature {
+                    result["activeSignature"] = json!(active);
+                }
+                if let Some(active) = active_parameter {
+                    result["activeParameter"] = json!(active);
+                }
+                response(id, result)
             }
         }
     }
