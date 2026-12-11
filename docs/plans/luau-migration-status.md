@@ -227,6 +227,108 @@ milestones or switch branches.
   language marker and legacy infrastructure until the actual GP,
   performance, platform and release gates close.
 
+### Subsequent M7 integration qualification (native05/06)
+
+- Exact retained Dialogue registry and editor ownership committed
+  `e5c50730`: actual LSP completion, overlay character imports, event/action
+  and nested property navigation, Unicode labels, references/rename,
+  previews, authored I18n links and read-only API/MCP. Actual release05b
+  report `m6/dialogue-readonly-proof/editor-all-release-05b/report.json`
+  SHA `cd95d82e50adac35eada7dec1e99e49fae5bd16284c51d2aade90a6447c2cdd8`;
+  release06 repeat also passed. Readonly 10 stock PUC51/JIT format/check/
+  build/runtime replays, `m6/readonly-proof/generic-wrapper-cli-release-05b/report.json`
+  SHA `dc097a7087f99a820e34246ae2c901b75d25582a135c092ce6161851925dcf3d`.
+- Authored-output source admission fixes `6cc4b668`, `bd08cad1`:
+  disconnected output-only raw utilities do not poison ordinary entries
+  with unresolved requires or rejected static interfaces; direct and
+  transitive reachability still reports original source diagnostics with
+  preserved output / last-good build, API overlay and restored state,
+  original LSP/watch/collision checks. Actual release05b report SHA
+  `59615e26b5e33c0558a34f7b7681f6404a7300cd65049e10391683625d21e148`
+  (`m4/authored-output-rejected-release-05b/report.json`). Global
+  native stock-target preflight of syntactically compatible disconnected
+  output-only files is still conservative; do not mask real unsupported
+  files or overwrite pre-existing unowned outputs.
+- Stock member parser recovery `53857b32`: only pinned upstream zero-width
+  parser-error name is excluded from the target-member check; strict build
+  continues to reject incomplete syntax and an actual unsupported member
+  continues to fail even when another expression is incomplete. Native05
+  proof SHA `b978b8d5d2e02d37ef0706e8b5e4114f5c05321ad4f9cfdd01683d94b25fabda`.
+- Scene3D world/particle option read views, disabled-helper configuration
+  hint, actual canonical protocol/polymorphism/Scene3D copied fixture
+  regression tests `70272481`. Four previously failing exact tests replayed
+  on release05b: inherited debug asset-timeout test passed in 0.67s,
+  protocol 0.31s, Scene3D 3.09s, polymorphism 0.35s; actual stock render
+  readbacks and negative type diagnostics also passed. Integration test
+  helper explicit absolute staged CLI, clean tracked-source copies and
+  all emitted Lua syntax `9512328b`. Actual LuaJIT syntax test and
+  three stock LÖVE example tests passed release05b; no dropped assertions.
+- Shared native Module Explorer and type explanation `f439712f`: exact
+  admitted sources, actual TypeId export-only queries including real
+  definition-module identity behind re-exports, explicit type-only /
+  partial coverage, deterministic SCCs and bounded inclusion paths, no
+  simulated inference trace. Actual API/MCP/LSP across overlays and
+  original source ranges, long Unicode literal type display explicitly
+  truncated without changing checked type, real Features 60, Love Tua 8,
+  Dialogue rich 3/localization 5 graph nodes. Actual release05b graph
+  SHA `e6460c0ca7f80752fa91a032646fc1d183fd5ea6c5c2c764bd978a03ce1dfe89`,
+  original API/MCP regression suite SHA
+  `190222fbaba35b48217960ac0b636cf83bc3c81d5659b09c1870cec403629c68`.
+- Actual native ECS/ObjectPool Explorer graphs, ownership TL5007, schema
+  key navigation and two-edit source-aware wrapper assist `13ed76e7`.
+  Release06 graph proof SHA
+  `2819a1a0d7e5d61b955275146b35b363d3206cda8aeb66bed05da320ab0622e6`,
+  schema/editor proof SHA
+  `393fcf2a34d50270974b11fc2e41c55bb0e42a7446fdb138de69c7edc6e40780`.
+  Literal components retain exact TypeIds, source identity across modules,
+  contextual mixed callback payloads, and omitted/dynamic schema retains
+  documented unknown boundary (negative typed assignment). ObjectPool
+  now tracks actual lexical acquired/released identity, not same-spelling
+  locals. Starfall acquires then transfers ownership to a collection;
+  baseline had no warning, actual adopted check has one conservative
+  TL5007 at the acquire, because later iteration uses a different
+  lexical binding. Keep visible; do not hide with a blanket suppression.
+  Precise collection transfer proof remains an improvement/parity item.
+- `4640d48d` clean verification gate and all canonical adopter verifier,
+  standard Features protocol smoke (including actual post-edit table
+  completion) passed on release05b. **52/52 projects, 971 emitted/copied
+  Lua files**, actual format/check/build/second format plus stock target
+  syntax. Report `m7/canonical-final-05/report.json` SHA
+  `4a4f1ebbeb0760a087343278339d13e9e5ba1f2fb215532a5679f61206d57ccc`.
+  Starfall LÖVE configuration now uses existing contextual callback
+  without the prior explicit any (`ac408ac9`), clean actual check/build/
+  fmt-check passed. Vendor runtime suite 14/14 on PUC51 and on stock
+  LÖVE-linked LuaJIT; host executables and original output remain intact.
+- Exact release05b completion presentation memo discovery passed repeated
+  p95 0.156ms, 40 varied genuine misses p95 0.271ms, bounded 32 entries/
+  ~169KiB, true dependency/source edits and exact client policy changes;
+  report SHA
+  `157f004e85fdffe9dbb5f373e26ccf38214ed394964d19120ac4099ee7f5cdc0`.
+  No second engine. Actual 05b visible editor completion passed but
+  hover widget lacked the authored member spelling; do not relax the
+  frozen assertion. Native06 exact upstream AST selection label proof
+  SHA `5e137c2fd7199adc6fc233a6b58d0cc4986688e2b9a54a39c234c6416b9fa146`;
+  actual release06 stdio re-export/shadow/UTF16 checked label and range
+  passed. Final matched quiet UI/protocol and long-session verification
+  underway; optional legacy lexical-scope project/statistical corpus
+  still not invoked in adopted projects.
+- **Current candidate/resume:** native06 shared SHA
+  `cb873c7dc31e3634a81b570d527ad6ee54614a45f1f3a1c4cb084a8573df51d9`;
+  actual release06 binary SHA
+  `d3565a3b66ac1e48aea3ab79b1b1cecace4ddfab418e49c9ded0ec3f293f0bff`.
+  Combined offline `make -k verify ci-check` running
+  `m7/make-verify-ci-06.log` with explicit optimized CLI overrides,
+  native build, stock host launchers and cached advisory audit; previous
+  test compile failure was fixed missing test import; full final test
+  results still pending. Native fuzz targets now exercise adopted syntax,
+  pure lowering, parser/config and retained query transport; local actual
+  bounded coverage campaigns running, not just compilation.
+  Final clean 52-project verification repeating; local arm64
+  archive/VSIX staging path `m7/preview-arm64-06`, actual extracted
+  native and legacy smoke pass. Final installed-host graph and gallery
+  capture, real runtime and package playback, and performance gates still
+  required. Do not retire legacy or change default prematurely.
+
 ## Milestone state
 
 | ID | Prerequisites | Status | Gate / next action |
@@ -2479,3 +2581,49 @@ retirement. Keep explicit marker/legacy rollback intact until those gates
 pass. The previously started unrelated renderer is untouched; its owner
 must stop it, or explicitly authorize temporary pausing/restoration, to
 attest quiet conditions on this host. No final cutover or retirement claim.
+
+### Defensive source qualification and final local gate resume
+
+The bounded source pipeline campaign identified a genuine fatal-parser
+recovery regression: the pinned parser can report a fatal syntax/resource
+limit without an AST, and the adapter previously assumed a recovered
+tree. The fix `3a5505bc` retains the exact upstream diagnostic, reports
+no invented require/symbol/member facts, blocks checking a missing tree
+even in recovery mode, then accepts the repaired snapshot. Actual
+native09 regression report SHA
+`bd78dbf9d9321468341e4f59ac6af623f2773a4dcbf851b5b133daf41d8f1c0c`.
+A further source-text discrepancy exposed the upstream zero-byte
+sentinel: typed source is UTF-8 text, and raw zero bytes must not silently
+truncate the analyzed module while remaining in emitted source. Shared
+native scan/preflight/lowering/test discovery rejects those bytes at the
+authored range, while normal escaped zero string values remain valid.
+Commit `e51b198e`, actual native10 recovery/target/source-text report
+`m7/recovery-target-native-10.json` SHA
+`20ed3737055706a4f7f719632489993471d8a20ecafdafce1893c50848705151`.
+Narrow layout parser end-of-stream correction and fail-closed formatting/
+Lua 5.1 output validation `b7c9a5de`; actual vendor regression passed
+`m7/full-moon-recovery-test-10.log`. No alternate Luau semantic engine.
+
+Local fuzz target ports exercise standard Luau native syntax, formatting,
+source-backed lowering and the same stock Lua 5.1 output validator, pinned
+config parsing, and retained native query transport. Existing original
+seeds preserved; local coverage-only (no ASan) 60-second config and
+protocol campaigns passed 119828 and 10512 executions on native09
+(`m7/fuzz-native-06/{project_config,protocol_and_paths}-native09.log`).
+Source campaign initially failed and corrective regression evidence is
+retained. Stock Lua and Luau source also accept ordinary ASCII vertical
+tab and form-feed separators; the narrow shared layout/output parser
+correction `d839606c` round-trips these separators in Lua 5.1, Luau and
+the transition dialect (actual `m7/full-moon-whitespace-test-11.log`).
+The source campaign now distinguishes pure operation-plan extraction
+from the final checked output gate; rejected output must return explicit
+diagnostics and remains un-emittable. Final native11 campaigns and full
+broad verification are underway. Do not mistake compilation or a previously passing subset
+for an all-gate pass.
+
+User explicitly authorized reversible temporary pause/resumption of the
+identified separate renderer for quiet evidence; it exited independently
+before any signal was sent. User also separately authorized temporary
+pause/resumption of the exact identified VS Code C++ tooling process.
+Verify identity, no other process, trap restoration, verify resume, and
+do not pause during unrelated work. No remote publication or dispatch.
