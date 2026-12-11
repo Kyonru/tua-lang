@@ -1108,6 +1108,34 @@ impl ProjectSession {
             &prepared.identity,
             cancellation,
         )?;
+        // Preserve the existing replaceable BrineVector runtime contract.
+        // An actual authored module may implement different metamethods;
+        // only the bundled runtime (or its byte-identical authored copy)
+        // qualifies allocation-eliding recipes. No disk lookup here.
+        if !analysis.vector_fusions.operations.is_empty() {
+            let runtime = request.modules.resolve_luau_requirement_with_declarations(
+                request.entry,
+                crate::vector::RUNTIME_MODULE,
+                &request.workspace.config().extension,
+                request.workspace.require_path_separator(),
+                None,
+                &resolved.declarations,
+            );
+            let stock = match runtime {
+                Err(LuauModuleResolutionError::Missing) => true,
+                Ok(module) => {
+                    module
+                        .runtime_path
+                        .as_ref()
+                        .and_then(|path| request.snapshot.source(path))
+                        == Some(crate::vector::runtime_source())
+                }
+                _ => false,
+            };
+            if !stock {
+                analysis.vector_fusions = Default::default();
+            }
+        }
         if analysis.status == LuauStatus::Checked {
             for query in &mut analysis.queries {
                 require_completion::augment_require_completions(

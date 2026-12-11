@@ -30,6 +30,7 @@ pub(super) fn lint_code(name: &str) -> Code {
         "UninitializedLocal" => Code::LINT_UNINITIALIZED_LOCAL,
         "DuplicateFunction" => Code::LINT_DUPLICATE_FUNCTION,
         "TableOperations" => Code::LINT_TABLE_OPERATION,
+        "TuaVectorLength" => Code::LINT_VECTOR_LENGTH,
         "DuplicateCondition" => Code::LINT_DUPLICATE_IF_CONDITION,
         "MisleadingAndOr" => Code::LINT_MISLEADING_AND_OR,
         "CommentDirective" => Code::LINT_COMMENT_DIRECTIVE,
@@ -90,6 +91,9 @@ pub(super) fn apply_project_policy(
     let mut hard = Vec::new();
     let mut soft = BTreeMap::<std::path::PathBuf, Vec<crate::Diagnostic>>::new();
     for diagnostic in diagnostics {
+        if diagnostic.code == Some(Code::LINT_VECTOR_LENGTH) && !config.rules {
+            continue;
+        }
         let protected = diagnostic.severity == DiagnosticSeverity::Error
             && diagnostic.code.is_some_and(|code| {
                 matches!(

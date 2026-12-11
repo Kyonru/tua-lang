@@ -44,6 +44,7 @@ pub enum LuauOperationKind {
     StringEscape,
     FloorDivision,
     RuntimePrelude,
+    VectorFusion,
     // Tua host operations share the same authored-range renderer.
     HostImport,
     DomainArgument,
@@ -67,6 +68,7 @@ impl LuauOperationKind {
             Self::StringEscape => LoweringKind::StringEscape,
             Self::FloorDivision => LoweringKind::FloorDivision,
             Self::RuntimePrelude => LoweringKind::RuntimePrelude,
+            Self::VectorFusion => LoweringKind::VectorFusion,
             Self::HostImport | Self::DomainArgument => LoweringKind::BuiltinCall,
             Self::CanonicalRequire | Self::TypeOnlyImport => LoweringKind::Import,
             Self::LuacatsAnnotation => LoweringKind::Annotation,
@@ -499,12 +501,30 @@ pub fn extract_luau_operation_plan_with_annotations(
     source: &str,
     annotations: bool,
 ) -> Result<LuauOperationPlan, LuauLoweringError> {
+    extract_luau_operation_plan_with_fusions(source, annotations, None)
+}
+
+/// Parse-only target syntax composition with optional trusted checked Vec2
+/// recipes. The ordinary upstream semantic session remains their sole source.
+#[cfg(feature = "luau-migration-spike")]
+pub(super) fn extract_luau_operation_plan_with_fusions(
+    source: &str,
+    annotations: bool,
+    fusions: Option<&crate::analysis::luau_spike::LuauVectorFusions>,
+) -> Result<LuauOperationPlan, LuauLoweringError> {
     use std::ffi::{c_char, CStr};
     use std::ptr::NonNull;
 
     unsafe extern "C" {
         fn tua_luau_lowering_plan(input: *const c_char, length: usize) -> *mut c_char;
         fn tua_luau_lowering_plan_luacats(input: *const c_char, length: usize) -> *mut c_char;
+        fn tua_luau_lowering_plan_with_fusions(
+            input: *const c_char,
+            length: usize,
+            facts: *const c_char,
+            facts_length: usize,
+            annotations: bool,
+        ) -> *mut c_char;
         fn tua_luau_spike_free(result: *mut c_char);
     }
 
@@ -522,9 +542,28 @@ pub fn extract_luau_operation_plan_with_annotations(
             "1 MiB authored source limit",
         ));
     }
+    let facts = fusions
+        .filter(|facts| !facts.operations.is_empty())
+        .map(serde_json::to_vec)
+        .transpose()
+        .map_err(|error| LuauLoweringError::NativeExtraction(error.to_string()))?;
+    if facts
+        .as_ref()
+        .is_some_and(|facts| facts.len() > MAX_PLAN_BYTES)
+    {
+        return Err(LuauLoweringError::ResourceLimit("32 MiB Vec2 recipe limit"));
+    }
     let response = OwnedPlan(
         NonNull::new(unsafe {
-            if annotations {
+            if let Some(facts) = facts.as_ref() {
+                tua_luau_lowering_plan_with_fusions(
+                    source.as_ptr().cast(),
+                    source.len(),
+                    facts.as_ptr().cast(),
+                    facts.len(),
+                    annotations,
+                )
+            } else if annotations {
                 tua_luau_lowering_plan_luacats(source.as_ptr().cast(), source.len())
             } else {
                 tua_luau_lowering_plan(source.as_ptr().cast(), source.len())
@@ -960,7 +999,10 @@ fn validate_operations(
                                 anchor: anchor.clone(),
                             });
                         }
-                    } else if *kind != LuauOperationKind::RuntimePrelude {
+                    } else if !matches!(
+                        kind,
+                        LuauOperationKind::RuntimePrelude | LuauOperationKind::VectorFusion
+                    ) {
                         return Err(LuauLoweringError::MissingAnchor { kind: *kind });
                     } else if operation.kind != LuauOperationKind::RuntimePrelude
                         || *range != (0..0)

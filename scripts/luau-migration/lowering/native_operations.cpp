@@ -1061,7 +1061,9 @@ private:
                 const bool repeated = !consumed.insert(child).second;
                 const auto& nested = operations[child];
                 const bool identifierRename = nested.kind == "continue-local" && nested.parts.size() == 1 && !nested.parts.front().copy;
-                if (!contains(piece.range, childRange) || (repeated && !identifierRename))
+                const bool repeatedFusionLiteral = op.kind == "vector-fusion" &&
+                    (nested.kind == "number-literal" || nested.kind == "string-escape") && nested.parts.size() == 1 && !nested.parts.front().copy;
+                if (!contains(piece.range, childRange) || (repeated && !identifierRename && !repeatedFusionLiteral))
                     throw std::runtime_error("Recipe splits or duplicates nested lowering");
                 if (cursor < childRange.begin)
                     output.push_back(copy({cursor, childRange.begin}));
@@ -1077,8 +1079,9 @@ private:
 };
 
 #include "luacats_annotations.hpp"
+#include "vector_fusion_operations.hpp"
 
-Json extract(const std::string& text, bool annotations = false)
+Json extract(const std::string& text, bool annotations = false, const Json& fusionFacts = nullptr)
 {
     if (text.size() > maxSourceBytes)
         throw std::runtime_error("Source exceeds the bounded extraction size");
@@ -1125,6 +1128,7 @@ Json extract(const std::string& text, bool annotations = false)
         response["diagnostics"] = std::move(planner.diagnostics);
         return response;
     }
+    tua_vector_operations::adopt(authored, planner.operations, planner.prelude, fusionFacts);
     Composer compose{authored, planner.operations};
     response["operations"] = compose.run(planner.prelude);
     response["requirements"] = std::move(planner.requirements);
@@ -1154,6 +1158,29 @@ nlohmann::json tua_luau_lowering::planOperations(const std::string& source)
 #ifdef TUA_LUAU_OPERATIONS_LIBRARY
 // Matches the adapter's owned-string ABI. The caller uses
 // tua_luau_spike_free (delete[]) and never sees a C++ object or AST pointer.
+extern "C" char* tua_luau_lowering_plan_with_fusions(const char* input, size_t length,
+    const char* facts, size_t factsLength, bool annotations)
+{
+    try
+    {
+        if (!input || !facts || length > maxSourceBytes || factsLength > maxPlanBytes)
+            return nullptr;
+        const auto parsed = Json::parse(facts, facts+factsLength);
+        Json response;
+        try { response = extract(std::string(input,length), annotations, parsed); }
+        catch (const std::exception& error)
+        {
+            response = {{"version",1},{"status","extractor-error"},{"diagnostics",Json::array()},
+                {"message",error.what()},{"requirements",Json::array()},{"operations",Json::array()}};
+        }
+        const auto bytes = response.dump();
+        if (bytes.size() > maxPlanBytes) return nullptr;
+        auto output = std::make_unique<char[]>(bytes.size()+1);
+        std::memcpy(output.get(),bytes.c_str(),bytes.size()+1);
+        return output.release();
+    }
+    catch (...) { return nullptr; }
+}
 extern "C" char* tua_luau_lowering_plan(const char* input, size_t length)
 {
     try

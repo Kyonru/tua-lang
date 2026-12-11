@@ -33,6 +33,8 @@
 #include "sprite_editor.hpp"
 #include "game_inspectors.hpp"
 #include "game_math.hpp"
+#include "vector_fusion.hpp"
+#include "vector_length.hpp"
 #include "asset_magic.hpp"
 #include "asset_project.hpp"
 #include "editor_intelligence.hpp"
@@ -1069,6 +1071,9 @@ struct Session
     std::map<std::string, Json> gameInspections;
     bool gameMathAvailable = false;
     std::map<std::string, Json> gameMathUses;
+    std::optional<TypeId> vectorFusionType;
+    std::map<std::string, Json> vectorFusions;
+    std::map<std::string, std::vector<tua_vector_length::Site>> vectorLengths;
     tua_audio::GraphIndex audioGraph;
     tua_domain_spike::SignalContracts signalContracts;
     tua_domain_spike::SignalEditor signalEditor;
@@ -1093,6 +1098,9 @@ struct Session
         gameInspections.clear();
         gameMathAvailable = false;
         gameMathUses.clear();
+        vectorFusionType.reset();
+        vectorFusions.clear();
+        vectorLengths.clear();
         audioGraph.reset();
         frontend.reset();
     }
@@ -1617,6 +1625,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             {
                 tua_game::registerHooks(frontend.globals);
                 session.gameMathAvailable = production && tua_game_math::registerBindings(frontend.globals);
+                if (production) session.vectorFusionType = tua_vector_fusion::registerConstructor(frontend.globals);
                 tua_pool::registerHook(frontend.globals);
                 tua_save::registerHooks(frontend.globals);
                 tua_dialogue::registerHooks(frontend.globals);
@@ -1756,12 +1765,16 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     const bool inspectRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
         [](const Json& query) { return query.value("operation", std::string{}) == "inspect"; });
     if (production)
-        for (auto* cache : {&session.gameInspections, &session.gameMathUses})
+        for (auto* cache : {&session.gameInspections, &session.gameMathUses, &session.vectorFusions})
             for (auto it = cache->begin(); it != cache->end();)
                 if (!session.resolver.sources.count(it->first))
                     it = cache->erase(it);
                 else
                     ++it;
+    if (production)
+        for (auto it = session.vectorLengths.begin(); it != session.vectorLengths.end();)
+            if (!session.resolver.sources.count(it->first)) it = session.vectorLengths.erase(it);
+            else ++it;
     const bool assetProjectRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
         [](const Json& query) { return query.value("operation", std::string{}) == "asset-project"; });
     if (production && (nativeLove || assetProjectRequested) && session.assetProjectRevision != revision)
@@ -1801,6 +1814,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         {
             session.gameInspections.erase(source.name);
             session.gameMathUses.erase(source.name);
+            session.vectorFusions.erase(source.name);
+            session.vectorLengths.erase(source.name);
         }
         if (audioGraphAvailable)
             session.audioGraph.invalidate(source.name);
@@ -2293,6 +2308,45 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         if (!found->second.empty())
             response["mathHelpers"] = found->second;
     }
+    if (session.vectorFusionType && request.at("queries").empty() && !request.value("allowIncomplete", false)
+        && roles.value(entry, "authored") == "authored" && !cancellation->requested())
+    {
+        auto found = session.vectorFusions.find(entry);
+        if (found == session.vectorFusions.end())
+        {
+            const auto mapped = projection.modules.find(entry);
+            const auto& authoredNames = projection.applied && mapped != projection.modules.end()
+                ? mapped->second.original : session.resolver.sources.at(entry);
+            found = session.vectorFusions.emplace(entry, tua_vector_fusion::capture(*source, *module,
+                *session.vectorFusionType, frontend.builtinTypes->numberType, authoredNames)).first;
+            metrics["vectorFusionCaptured"] = true;
+        }
+        if (!found->second.at("operations").empty())
+            response["vectorFusions"] = found->second;
+    }
+    std::vector<tua_vector_length::AuthoredFact> vectorLengthFacts;
+    const bool lengthRequested = request.at("queries").empty() || std::any_of(request.at("queries").begin(), request.at("queries").end(),
+        [](const Json& query) { return query.value("operation", std::string{}) == "code-actions"; });
+    if (session.vectorFusionType && lengthRequested && roles.value(entry, "authored") == "authored" && !cancellation->requested())
+    {
+        auto found = session.vectorLengths.find(entry);
+        if (found == session.vectorLengths.end())
+            found = session.vectorLengths.emplace(entry, tua_vector_length::capture(*source, *module, *session.vectorFusionType)).first;
+        if (!found->second.empty())
+        {
+            const auto mapped = projection.modules.find(entry);
+            const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
+            const tua_editor::IndexedEditorSource view{session.resolver.sources.at(entry), mapping};
+            vectorLengthFacts = tua_vector_length::describe(*source, found->second, view);
+            for (const auto& fact : vectorLengthFacts)
+            {
+                auto item = diagnostic(entry, "lint", fact.projected, fact.message);
+                item["code"] = "TuaVectorLength";
+                item["severity"] = "warning";
+                diagnostics.push_back(std::move(item));
+            }
+        }
+    }
     UsageFacts usage{*module, *source, session.resolver, productionRequest(request)};
     source->root->visit(&usage);
     response["valueUses"] = std::move(usage.values);
@@ -2429,8 +2483,18 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             else if (operation == "type-imports")
                 result["details"] = tua_editor::typeImportContractDetails(frontend, query, request, cancellation);
             else if (operation == "code-actions")
-                result["details"] = tua_editor::codeActionDetails(*module, *source, entry, projection,
+            {
+                auto details = tua_editor::codeActionDetails(*module, *source, entry, projection,
                     cancellation, request, response, session.config.getConfig(entry, {}).typeErrors);
+                if (!details.contains("omission"))
+                    for (const auto& fact : vectorLengthFacts)
+                    {
+                        if (details["actions"].size() >= tua_editor::maxCodeActions || cancellation->requested()) break;
+                        auto action = tua_vector_length::action(fact);
+                        if (!action.is_null()) details["actions"].push_back(std::move(action));
+                    }
+                result["details"] = std::move(details);
+            }
             else
                 result["details"] = tua_editor::details(frontend, *module, *source, entry, position,
                     operation, projection, cancellation, request);
@@ -2461,6 +2525,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         response.erase("spritePreviews");
         response.erase("gameInspections");
         response.erase("mathHelpers");
+        response.erase("vectorFusions");
         response.erase("signalEvents");
         response.erase("signalSlots");
         return response;
@@ -2520,6 +2585,33 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         if (const auto found = projection.modules.find(entry); found != projection.modules.end())
             for (auto& use : response["mathHelpers"])
                 use["span"] = found->second.remap(use.at("span"));
+    if (projection.applied && response.contains("vectorFusions"))
+        if (const auto found = projection.modules.find(entry); found != projection.modules.end())
+        {
+            // Optimization recipes need exact copied authored bytes, not
+            // the approximate diagnostic remap of a generated projection.
+            // Keep only operations wholly owned by one copied interval.
+            const tua_editor::IndexedEditorSource view{session.resolver.sources.at(entry), &found->second};
+            Json exact = Json::array();
+            auto& fusions = response["vectorFusions"];
+            for (auto& operation : fusions["operations"])
+            {
+                const auto authored = view.exact(tua_editor::readEditorSpan(operation.at("span")));
+                if (!authored) continue;
+                bool qualified = true;
+                operation["span"] = span(*authored);
+                for (auto& segment : operation["segments"])
+                {
+                    const auto key = segment.contains("copy") ? "copy" : "anchor";
+                    const auto location = view.exact(tua_editor::readEditorSpan(segment.at(key)));
+                    if (!location) { qualified = false; break; }
+                    segment[key] = span(*location);
+                }
+                if (qualified) exact.push_back(std::move(operation));
+            }
+            if (exact.empty()) response.erase("vectorFusions");
+            else fusions["operations"] = std::move(exact);
+        }
     tua_domain_spike::remapDomainProjection(response, projection);
     // Solver and final checker may independently report exactly the same
     // trusted hook failure. Keep one identical final source-owned record;

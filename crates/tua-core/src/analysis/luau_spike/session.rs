@@ -24,7 +24,9 @@ mod completion_details;
 pub use completion_details::*;
 mod document_details;
 mod inspector_details;
+mod vector_fusion_details;
 pub use inspector_details::*;
+pub use vector_fusion_details::*;
 mod member_usage_details;
 mod projection;
 pub use member_usage_details::*;
@@ -584,6 +586,8 @@ pub struct LuauAnalysis {
     pub value_uses: Vec<LuauValueUse>,
     pub global_uses: Vec<LuauGlobalUse>,
     pub math_helpers: Vec<LuauMathHelperUse>,
+    /// Exact optional stock Vec2 source-backed optimization recipes.
+    pub vector_fusions: LuauVectorFusions,
     /// Actual authored global writes across the admitted source snapshot,
     /// cached by exact source text during native preflight.
     pub project_global_writes: BTreeSet<String>,
@@ -643,6 +647,8 @@ struct WireAnalysis {
     global_uses: Vec<LuauGlobalUse>,
     #[serde(default)]
     math_helpers: Vec<LuauMathHelperUse>,
+    #[serde(default)]
+    vector_fusions: LuauVectorFusions,
     #[serde(default)]
     project_global_writes: BTreeSet<String>,
     #[serde(default)]
@@ -1371,6 +1377,7 @@ impl LuauSession {
             result.value_uses.clear();
             result.global_uses.clear();
             result.math_helpers.clear();
+            result.vector_fusions = LuauVectorFusions::default();
             result.iterator_uses.clear();
             result.type_uses.clear();
             result.asset_loaders.clear();
@@ -1441,6 +1448,7 @@ impl LuauSession {
             value_uses: result.value_uses,
             global_uses: result.global_uses,
             math_helpers: result.math_helpers,
+            vector_fusions: result.vector_fusions,
             project_global_writes: result.project_global_writes,
             inline_ignore_comments: result.inline_ignore_comments,
             asset_loaders: result.asset_loaders,
@@ -2107,6 +2115,11 @@ fn validate_result(
         .source(input.entry)
         .ok_or_else(|| transport("analyzed entry source disappeared"))?;
     let lines = AuthoredLines::new(source);
+    if (!input.queries.is_empty() && !result.vector_fusions.operations.is_empty())
+        || !vector_fusion_details::validate_vector_fusions(&result.vector_fusions, &lines, source)
+    {
+        return Err(transport("invalid authored Vec2 fusion recipes"));
+    }
     if result.math_helpers.len() > MAX_EDGES
         || result.math_helpers.iter().any(|helper| {
             !matches!(helper.namespace.as_str(), "math" | "love.math")

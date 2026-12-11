@@ -17,3 +17,6 @@ nlohmann::json planOperations(const std::string& source);
 // Native library export. The returned string is owned by the C++ adapter
 // and must be released with tua_luau_spike_free.
 extern "C" char* tua_luau_lowering_plan(const char* source, std::size_t length);
+
+extern "C" char* tua_luau_lowering_plan_with_fusions(const char* source, std::size_t length,
+    const char* facts, std::size_t factsLength, bool annotations);

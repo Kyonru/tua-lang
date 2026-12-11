@@ -16,6 +16,7 @@ pub enum LuauCodeActionCategory {
     UnusedImportBinding,
     Unreachable,
     PropertyTypo,
+    VectorLength,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -109,6 +110,23 @@ pub(super) fn validate_code_actions(
                     && !action.safe_for_fix_all
                     && edit.new_text.is_empty()
                     && edit.span == diagnostic.span
+            }
+            VectorLength => {
+                let current = (edit.span.start.0 == edit.span.end.0)
+                    .then(|| source.split('\n').nth(edit.span.start.0 as usize))
+                    .flatten()
+                    .and_then(|line| line.get(edit.span.start.1 as usize..edit.span.end.1 as usize))
+                    .and_then(|text| text.strip_prefix('#'))
+                    .map(str::trim);
+                diagnostic.origin == LuauDiagnosticOrigin::Lint
+                    && diagnostic.code.as_deref() == Some("TuaVectorLength")
+                    && !action.safe_for_fix_all
+                    && edit.span == diagnostic.span
+                    && current.is_some_and(|operand| {
+                        !operand.is_empty()
+                            && (edit.new_text == format!("{operand}.length")
+                                || edit.new_text == format!("({operand}).length"))
+                    })
             }
             PropertyTypo => {
                 property

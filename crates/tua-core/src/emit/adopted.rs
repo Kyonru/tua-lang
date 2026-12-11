@@ -12,10 +12,9 @@ use crate::source_text::byte_for_position;
 use crate::{Diagnostic, DiagnosticCode, ProjectTarget, ProjectWorkspace, SourceSpan};
 
 use super::luau::{
-    apply_luau_plan_with_host_operations, extract_luau_operation_plan_with_annotations,
-    LuauEmission, LuauEmissionPart, LuauLoweringOperation, LuauLoweringRequirement,
-    LuauOperationKind, LuauOperationPlan, LuauPlanStatus, LuauRequirementKind,
-    LuauStandardRuntimeHelper,
+    apply_luau_plan_with_host_operations, extract_luau_operation_plan_with_fusions, LuauEmission,
+    LuauEmissionPart, LuauLoweringOperation, LuauLoweringRequirement, LuauOperationKind,
+    LuauOperationPlan, LuauPlanStatus, LuauRequirementKind, LuauStandardRuntimeHelper,
 };
 
 fn diagnostic(path: &Path, span: Option<SourceSpan>, message: impl Into<String>) -> Diagnostic {
@@ -110,8 +109,50 @@ fn qualify_luau_target(
                 .split_once('.')
                 .is_some_and(|(root, _)| project_global_writes.contains(root))
     };
-    let plan = extract_luau_operation_plan_with_annotations(source, annotations)
+    // Only the source graph's qualified stock BrineVector contract may
+    // elide vector allocations or the actual host constructor invocation.
+    // Known runtime-loader/global replacements keep ordinary Lua operators.
+    let vector_fusions = (!reassigned("vec2")
+        && !reassigned("require")
+        && !reassigned("package.loaded")
+        && !reassigned("package.preload"))
+    .then_some(&analysis.analysis.vector_fusions);
+    let plan = extract_luau_operation_plan_with_fusions(source, annotations, vector_fusions)
         .map_err(|error| vec![diagnostic(path, None, error.to_string())])?;
+    // The syntax composer explicitly retains a factory prelude only when
+    // at least one checked recipe survived. Do not infer this from text.
+    let fused_factory = vector_fusions
+        .filter(|_| {
+            plan.operations.iter().any(|operation| {
+                operation.kind == LuauOperationKind::RuntimePrelude
+                    && operation.segments.iter().any(|segment| {
+                        matches!(
+                            segment,
+                            LuauEmissionPart::Generated {
+                                kind: LuauOperationKind::VectorFusion,
+                                anchor: None,
+                                ..
+                            }
+                        )
+                    })
+            })
+        })
+        .map(|facts| facts.constructor.as_str());
+    let eliminated_vec2_use = |range: &Range<usize>| {
+        let Some(index) = plan
+            .operations
+            .partition_point(|operation| operation.range.start <= range.start)
+            .checked_sub(1)
+        else {
+            return false;
+        };
+        let operation = &plan.operations[index];
+        operation.range.start <= range.start && range.end <= operation.range.end
+            && operation.segments.iter().any(|segment| matches!(segment,
+                LuauEmissionPart::Generated { kind: LuauOperationKind::VectorFusion, anchor: Some(_), .. }))
+            && !operation.segments.iter().any(|segment| matches!(segment,
+                LuauEmissionPart::SourceCopy(copy) if copy.start <= range.start && range.end <= copy.end))
+    };
     if plan.status != LuauPlanStatus::Checked {
         let mut diagnostics = plan
             .diagnostics
@@ -446,6 +487,14 @@ fn qualify_luau_target(
             continue;
         }
         if let Some(range) = byte_range(source, usage.use_span) {
+            // A collapsed actual host constructor call no longer needs the
+            // authored vec2 binding. Other surviving uses keep its alias.
+            if usage.name == crate::vector::CONSTRUCTOR_NAME
+                && fused_factory.is_some()
+                && eliminated_vec2_use(&range)
+            {
+                continue;
+            }
             helpers
                 .entry(usage.name.as_str())
                 .or_insert((runtime, range));
@@ -458,15 +507,21 @@ fn qualify_luau_target(
             kind: LuauOperationKind::HostImport,
             range: 0..0,
             segments: vec![LuauEmissionPart::Generated {
-                text: format!(
-                    "local {name} = require({}){}\n",
-                    quote_lua(runtime),
-                    match name {
-                        crate::state_machine::CONSTRUCTOR_NAME => ".create",
-                        crate::input::CONSTRUCTOR_NAME => ".new",
-                        _ => "",
-                    }
-                ),
+                text: if let Some(factory) =
+                    fused_factory.filter(|_| name == crate::vector::CONSTRUCTOR_NAME)
+                {
+                    format!("local {name} = {factory}\n")
+                } else {
+                    format!(
+                        "local {name} = require({}){}\n",
+                        quote_lua(runtime),
+                        match name {
+                            crate::state_machine::CONSTRUCTOR_NAME => ".create",
+                            crate::input::CONSTRUCTOR_NAME => ".new",
+                            _ => "",
+                        }
+                    )
+                },
                 anchor: Some(range),
                 kind: LuauOperationKind::HostImport,
             }],

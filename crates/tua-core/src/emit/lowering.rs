@@ -36,6 +36,7 @@ pub enum LoweringKind {
     StringEscape,
     FloorDivision,
     RuntimePrelude,
+    VectorFusion,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
