@@ -771,6 +771,55 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn luau_module_graphs(
+        &self,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<
+        Vec<tua_core::analysis::luau_module_graph::LuauModuleGraph>,
+        tua_core::analysis::luau_spike::LuauError,
+    > {
+        use tua_core::analysis::luau_spike::LuauError;
+        let mut graphs = Vec::new();
+        let model = self
+            .project_model
+            .as_ref()
+            .ok_or_else(|| LuauError::InvalidInput("missing project model".into()))?;
+        for workspace in model
+            .workspaces()
+            .iter()
+            .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
+        {
+            let inputs = self
+                .luau_inputs
+                .get(workspace.root())
+                .ok_or_else(|| LuauError::InvalidInput("missing captured Luau inputs".into()))?;
+            if let Some(error) = inputs.diagnostics.first() {
+                return Err(LuauError::InvalidInput(error.message.clone()));
+            }
+            let paths = self.core.file_paths().into_iter().filter(|path| {
+                self.luau_workspace_for_path(path)
+                    .is_some_and(|owner| owner.root() == workspace.root())
+            });
+            graphs.push(
+                self.core.luau_module_graph(
+                    workspace,
+                    paths,
+                    inputs
+                        .definitions
+                        .as_ref()
+                        .map_err(|error| LuauError::InvalidInput(error.clone()))?,
+                    inputs
+                        .effective
+                        .as_ref()
+                        .map_err(|error| LuauError::InvalidInput(error.clone()))?,
+                    Some(cancellation),
+                )?,
+            );
+        }
+        Ok(graphs)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn luau_workspace_symbols(
         &self,
         query: &str,

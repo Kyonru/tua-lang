@@ -644,6 +644,37 @@ impl ProjectSession {
         Ok((plan, scans))
     }
 
+    /// An explicit Module Explorer request uses the source catalog's
+    /// actual admitted paths (not every file with a Lua extension).
+    pub(super) fn module_graph_paths(
+        &mut self,
+        revision: u64,
+        snapshot: &VfsSnapshot,
+        workspace: &ProjectWorkspace,
+        modules: &ModulePathIndex,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<Vec<PathBuf>, LuauError> {
+        if cancellation.is_some_and(LuauCancellation::is_cancelled) {
+            return Err(LuauError::Cancelled);
+        }
+        self.accept_scan_revision(revision)?;
+        if let Some(resolved) = self
+            .resolution
+            .as_ref()
+            .filter(|resolved| resolved.revision == revision)
+        {
+            let mut paths = resolved.sources.clone();
+            paths.extend(resolved.rejected_dialogues.keys().cloned());
+            paths.extend(resolved.rejected_output.keys().cloned());
+            return Ok(paths);
+        }
+        let (plan, _) = self.prepare_source_scans(snapshot, workspace, modules, cancellation)?;
+        let mut paths = plan.paths;
+        paths.extend(plan.rejected_dialogues.into_keys());
+        paths.extend(plan.rejected_output.into_keys());
+        Ok(paths)
+    }
+
     /// Source-only workspace navigation shares exactly the upstream parser
     /// records used by require discovery; it never invokes Frontend::check.
     pub fn workspace_symbols(
@@ -1092,7 +1123,11 @@ impl ProjectSession {
                 query.complete
                     || !matches!(
                         query.operation,
-                        Some(super::luau_spike::LuauEditorOperation::I18nUses)
+                        Some(
+                            super::luau_spike::LuauEditorOperation::I18nUses
+                                | super::luau_spike::LuauEditorOperation::ModelFacts
+                                | super::luau_spike::LuauEditorOperation::ModuleExports
+                        )
                     )
             })
         {

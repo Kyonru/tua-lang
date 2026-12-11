@@ -667,12 +667,24 @@ Right-click inside a saved Tua function and choose **Tua: Create Unit Test for
 Function** to create or open its pending spec under the configured test source
 directory.
 
+For an adopted Luau project, the type explanation reports facts from the
+current upstream snapshot: the selected expression, its checked type, the
+expected type when Luau recorded one, its resolved binding when present, and
+authored navigation targets. These are observations, not a fabricated
+step-by-step solver trace.
+
+The module graph distinguishes value and type exports, external host/runtime
+modules, missing and ambiguous dependencies, cycles, and partial/dynamic
+export coverage. Export links point to the actual authored declaration
+(including a provider behind a re-export). An export without a proven source
+location remains visible but has no fabricated navigation target.
+
 Open the command palette and type **Tua**. The most useful commands are:
 
 | Command | Purpose |
 | --- | --- |
 | **Tua: Initialize Tua Project** | Create the minimum `tua.toml` and source layout without overwriting existing files |
-| **Tua: Explain Type / Why Is This Any?** | Trace annotations, inference, narrowing, module resolution, and dynamic fallback points; review available quick fixes at the expression |
+| **Tua: Explain Type / Why Is This Any?** | Inspect the checked expression type, contextual expected type and resolved declaration, then review available quick fixes |
 | **Tua: Select Inlay Hint Mode** | Choose full, compact, filtered, or disabled hints |
 | **Tua: Open Generated Lua Beside Tua** | Rebuild and inspect emitted Lua for the active source |
 | **Tua: Jump Between Tua and Generated Lua** | Navigate through the generated source map |

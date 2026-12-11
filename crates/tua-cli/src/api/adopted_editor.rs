@@ -187,89 +187,81 @@ impl AdoptedInputs {
         workspace: &ProjectWorkspace,
         host: &AnalysisHost,
     ) -> Result<Value, ApiError> {
-        use tua_core::analysis::luau_project::LuauRequireOrigin;
-        use tua_core::analysis::luau_spike::LuauRequireIssueKind;
-        use tua_core::ProjectSourceKind;
-        let mut modules = Vec::new();
-        // Explicit graph requests may populate unseen modules in the same
-        // retained Frontend. Cursor/edit requests never perform this walk.
-        for path in host.file_paths() {
-            if !path.starts_with(workspace.root())
-                || !matches!(
-                    workspace.source_classification(&path),
-                    ProjectSourceKind::Typed
-                        | ProjectSourceKind::Declaration
-                        | ProjectSourceKind::Lua
-                )
-            {
-                continue;
-            }
-            let Some(source) = host.source_text(&path) else {
-                continue;
-            };
-            let analysis = self.model_facts(workspace, host, &path)?;
-            let mut requires = Vec::new();
-            for edge in analysis
-                .requires
-                .iter()
-                .filter(|edge| edge.importer == path)
-            {
-                let Some(span) = edge.span.to_source_span(source) else {
-                    continue;
-                };
-                let target = (edge.origin == LuauRequireOrigin::Authored
-                    && edge.module.analysis_path.starts_with(workspace.root()))
-                .then(|| super::super::display_path(&edge.module.analysis_path));
-                requires.push(json!({
-                    "module": edge.literal, "status": "resolved", "path": target,
-                    "range": super::super::span_json(span), "typeOnly": edge.type_only,
-                    "canonicalRuntimeKey": edge.module.canonical_runtime_key,
-                    "origin": format!("{:?}", edge.origin)
-                }));
-            }
-            for issue in analysis
-                .analysis
-                .unresolved_requires
-                .iter()
-                .filter(|issue| issue.importer == path)
-            {
-                let Some(span) = issue.span.to_source_span(source) else {
-                    continue;
-                };
-                let status = match issue.kind {
-                    LuauRequireIssueKind::Missing | LuauRequireIssueKind::UnavailableHostModule => {
-                        "missing"
-                    }
-                    LuauRequireIssueKind::Ambiguous { .. }
-                    | LuauRequireIssueKind::HostRuntimeKeyConflict { .. } => "duplicate",
-                    LuauRequireIssueKind::InvalidSpecifier
-                    | LuauRequireIssueKind::OutsideWorkspace => "invalid",
-                };
-                requires.push(
-                    json!({"module": issue.literal, "status": status, "path": Value::Null,
-                    "range": super::super::span_json(span)}),
-                );
-            }
-            let (exports, type_exports, coverage) = match analysis
-                .analysis
-                .queries
-                .first()
-                .and_then(|query| query.details.as_ref())
-            {
-                Some(LuauQueryDetails::ModelFacts {
-                    exports,
-                    type_exports,
-                    coverage,
-                    ..
-                }) => (json!(exports), json!(type_exports), json!(coverage)),
-                _ => (json!([]), json!([]), json!("unqualified")),
-            };
-            modules.push(json!({
-                "path": super::super::display_path(&path),
-                "requires": requires, "exports": exports, "typeExports": type_exports, "coverage": coverage
-            }));
+        use tua_core::analysis::luau_module_graph::LuauGraphResolution;
+        if let Some(error) = self.diagnostics.first() {
+            return Err(ApiError::invalid_params(error.message.clone()));
         }
-        Ok(json!({"analysisRevision": host.revision(), "modules": modules}))
+        let definitions = self
+            .definitions
+            .as_ref()
+            .map_err(|error| ApiError::internal(error.clone()))?;
+        let config = self
+            .effective
+            .as_ref()
+            .ok_or_else(|| ApiError::internal("missing captured Luau config"))?;
+        let graph = host
+            .luau_module_graph(
+                workspace,
+                host.file_paths()
+                    .into_iter()
+                    .filter(|path| path.starts_with(workspace.root())),
+                definitions,
+                config,
+                None,
+            )
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+        let mut modules = Vec::new();
+        let mut by_source = std::collections::BTreeMap::<_, Vec<_>>::new();
+        for edge in &graph.edges {
+            by_source.entry(&edge.source).or_default().push(edge);
+        }
+        for node in graph.nodes.values() {
+            let requires = by_source
+                .get(&node.path)
+                .into_iter()
+                .flatten()
+                .map(|edge| {
+                    let (status, target) = match &edge.resolution {
+                        LuauGraphResolution::Resolved(path) => {
+                            ("resolved", Some(super::super::display_path(path)))
+                        }
+                        LuauGraphResolution::External(_) => ("resolved", None),
+                        LuauGraphResolution::Missing => ("missing", None),
+                        LuauGraphResolution::Ambiguous(_) => ("duplicate", None),
+                        LuauGraphResolution::Invalid(_) => ("invalid", None),
+                    };
+                    json!({"module": edge.literal, "status": status, "path": target,
+                    "range": super::super::span_json(edge.span), "typeOnly": edge.type_only,
+                    "canonicalRuntimeKey": edge.canonical_runtime_key,
+                    "origin": edge.origin.map(|origin| format!("{origin:?}"))})
+                })
+                .collect::<Vec<_>>();
+            let exports = node
+                .exports
+                .iter()
+                .filter(|item| !item.fact.type_only)
+                .map(|item| &item.fact.name)
+                .collect::<Vec<_>>();
+            let type_exports = node
+                .exports
+                .iter()
+                .filter(|item| item.fact.type_only)
+                .map(|item| &item.fact.name)
+                .collect::<Vec<_>>();
+            let details = node.exports.iter().map(|item| json!({
+                "name": item.fact.name, "type": item.fact.ty, "typeOnly": item.fact.type_only,
+                "path": item.fact.location.as_ref().map(|location| super::super::display_path(&location.module)),
+                "range": item.origin_span.map(super::super::span_json),
+                "truncated": item.fact.truncated, "invalid": item.fact.invalid, "recursive": item.fact.recursive
+            })).collect::<Vec<_>>();
+            modules.push(json!({"path": super::super::display_path(&node.path),
+                "requires": requires, "exports": exports, "typeExports": type_exports,
+                "exportDetails": details, "coverage": node.coverage, "root": node.root, "inCycle": node.in_cycle}));
+        }
+        Ok(
+            json!({"analysisRevision": host.revision(), "modules": modules,
+            "cycles": graph.cycles, "inclusionLimited": graph.inclusion_limited}),
+        )
     }
 
     pub(in crate::api) fn references(

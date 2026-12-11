@@ -30,8 +30,8 @@ mod reference_category_details;
 pub use reference_category_details::*;
 #[path = "model_details.rs"]
 mod model_details;
-use model_details::validate_model_facts;
 pub use model_details::*;
+use model_details::{validate_model_facts, validate_module_exports};
 #[path = "semantic_details.rs"]
 mod semantic_details;
 use super::{
@@ -79,6 +79,8 @@ pub enum LuauEditorOperation {
     Inspect,
     CodeLenses,
     ModelFacts,
+    ModuleExports,
+    ExplainType,
     DialogueRegistry,
 }
 
@@ -247,11 +249,24 @@ pub enum LuauQueryDetails {
     CodeLenses {
         lenses: Vec<LuauCodeLensFact>,
     },
+    ExplainType {
+        fact: Option<LuauTypeExplanationFact>,
+    },
+    ModuleExports {
+        exports: Vec<String>,
+        #[serde(rename = "typeExports")]
+        type_exports: Vec<String>,
+        #[serde(rename = "exportDetails")]
+        export_details: Vec<LuauModelExport>,
+        coverage: LuauModelExportCoverage,
+    },
     ModelFacts {
         bindings: Vec<LuauModelBinding>,
         exports: Vec<String>,
         #[serde(rename = "typeExports")]
         type_exports: Vec<String>,
+        #[serde(rename = "exportDetails")]
+        export_details: Vec<LuauModelExport>,
         coverage: LuauModelExportCoverage,
         #[serde(rename = "authoredBindings")]
         authored_bindings: bool,
@@ -302,9 +317,23 @@ impl LuauQueryDetails {
             Self::Inspect {} => LuauEditorOperation::Inspect,
             Self::CodeLenses { .. } => LuauEditorOperation::CodeLenses,
             Self::ModelFacts { .. } => LuauEditorOperation::ModelFacts,
+            Self::ModuleExports { .. } => LuauEditorOperation::ModuleExports,
+            Self::ExplainType { .. } => LuauEditorOperation::ExplainType,
             Self::DialogueRegistry { .. } => LuauEditorOperation::DialogueRegistry,
         }
     }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauTypeExplanationFact {
+    pub selection: LuauEditorLocation,
+    #[serde(rename = "type")]
+    pub ty: String,
+    pub is_any: bool,
+    pub expected_type: Option<String>,
+    pub binding_type: Option<String>,
+    pub locations: Vec<LuauEditorLocation>,
 }
 
 fn valid_text(text: &str) -> bool {
@@ -713,10 +742,51 @@ pub(super) fn validate_and_remap(
                 }
             }
             Some(LuauQueryDetails::CodeLenses { lenses }) => validate_code_lenses(lenses, source)?,
+            Some(LuauQueryDetails::ExplainType { fact }) => {
+                if let Some(value) = fact.as_mut() {
+                    if value.selection.module != input.entry
+                        || !valid_text(&value.ty)
+                        || value
+                            .expected_type
+                            .as_ref()
+                            .is_some_and(|ty| !valid_text(ty))
+                        || value
+                            .binding_type
+                            .as_ref()
+                            .is_some_and(|ty| !valid_text(ty))
+                    {
+                        return Err(transport("Invalid native type explanation"));
+                    }
+                    let mut selection = vec![value.selection.clone()];
+                    remap_locations(&mut selection, &mut Vec::new(), input, stamp)?;
+                    if let Some(location) = selection.pop() {
+                        value.selection = location;
+                        remap_locations(&mut value.locations, &mut Vec::new(), input, stamp)?;
+                    } else {
+                        *fact = None;
+                    }
+                }
+            }
+            Some(LuauQueryDetails::ModuleExports {
+                exports,
+                type_exports,
+                export_details,
+                coverage,
+            }) => {
+                validate_module_exports(exports, type_exports, export_details, *coverage)?;
+                for detail in export_details {
+                    if let Some(location) = detail.location.take() {
+                        let mut locations = vec![location];
+                        remap_locations(&mut locations, &mut Vec::new(), input, stamp)?;
+                        detail.location = locations.pop();
+                    }
+                }
+            }
             Some(LuauQueryDetails::ModelFacts {
                 bindings,
                 exports,
                 type_exports,
+                export_details,
                 coverage,
                 authored_bindings,
                 symbols,
@@ -725,6 +795,7 @@ pub(super) fn validate_and_remap(
                     bindings,
                     exports,
                     type_exports,
+                    export_details,
                     *coverage,
                     *authored_bindings,
                     symbols,
@@ -734,6 +805,13 @@ pub(super) fn validate_and_remap(
                         .iter()
                         .any(|item| item.module == input.entry),
                 )?;
+                for detail in export_details {
+                    if let Some(location) = detail.location.take() {
+                        let mut locations = vec![location];
+                        remap_locations(&mut locations, &mut Vec::new(), input, stamp)?;
+                        detail.location = locations.pop();
+                    }
+                }
             }
 
             Some(LuauQueryDetails::CodeActions {

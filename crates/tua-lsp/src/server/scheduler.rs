@@ -267,6 +267,7 @@ impl RequestScheduler {
             method.as_str(),
             "workspace/symbol"
                 | "tua/signalGraph"
+                | "tua/moduleGraph"
                 | "tua/audioGraph"
                 | "tua/assetInventory"
                 | "workspace/willRenameFiles"

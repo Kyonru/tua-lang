@@ -60,6 +60,10 @@ mod i18n;
 mod dialogue;
 
 #[cfg(feature = "luau-migration-spike")]
+#[path = "handlers_adopted_module_graph.rs"]
+mod native_module_graph;
+
+#[cfg(feature = "luau-migration-spike")]
 #[path = "handlers_file_rename.rs"]
 mod file_rename;
 
@@ -327,6 +331,7 @@ impl LspServer {
                 method,
                 "workspace/symbol"
                     | "tua/signalGraph"
+                    | "tua/moduleGraph"
                     | "tua/audioGraph"
                     | "tua/assetInventory"
                     | "workspace/willRenameFiles"
@@ -448,6 +453,16 @@ impl LspServer {
                 "This server was built without upstream Luau support".into(),
             );
         }
+        if request == RequestKind::ModuleGraph && self.analysis.has_luau_projects() {
+            #[cfg(feature = "luau-migration-spike")]
+            return self.adopted_module_graph_response(id, tokens);
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            );
+        }
         if request == RequestKind::AudioGraph && self.analysis.has_luau_projects() {
             #[cfg(feature = "luau-migration-spike")]
             return self.adopted_audio_graph_response(id, tokens);
@@ -498,6 +513,8 @@ impl LspServer {
                     | RequestKind::CacheStats
                     | RequestKind::Health
                     | RequestKind::CompletionResolve
+                    | RequestKind::BuiltinDocument
+                    | RequestKind::ResetCompletionStats
             )
             && (request_uri.is_none() || !self.analysis.has_legacy_projects())
         {
@@ -741,6 +758,8 @@ impl LspServer {
                 LuauEditorOperation, LuauEditorOptions, LuauQuery, LuauStatus,
             };
             match request {
+                RequestKind::ModuleGraph => self.adopted_module_graph_response(id, tokens),
+                RequestKind::ExplainType => self.adopted_type_explanation_response(message, tokens),
                 RequestKind::Diagnostic => self.adopted_diagnostic_response(message, tokens, true),
                 RequestKind::DialoguePreview => self.adopted_dialogue_preview(message, tokens),
                 RequestKind::Inspect => self.adopted_inspector_response(message, tokens),
@@ -2255,11 +2274,18 @@ impl LspServer {
                 -32603,
                 "Native type import contracts require the code action route".into(),
             ),
-            LuauQueryDetails::ModelFacts { .. } => error_response(
+            LuauQueryDetails::ExplainType { .. } => error_response(
                 id,
                 -32603,
-                "Native model facts require the model API route".into(),
+                "Type explanation requires the authored inspection route".into(),
             ),
+            LuauQueryDetails::ModelFacts { .. } | LuauQueryDetails::ModuleExports { .. } => {
+                error_response(
+                    id,
+                    -32603,
+                    "Native model facts require the model API route".into(),
+                )
+            }
             LuauQueryDetails::DialogueRegistry { .. } => error_response(
                 id,
                 -32603,
@@ -4689,6 +4715,80 @@ impl LspServer {
             "fallbackApplied": fallback_applied,
             "items": lsp_inspector_items_from_core(items, request.source)
         })
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_type_explanation_response(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery, LuauQueryDetails};
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(document) = self.document_request(message) else {
+            return error_response(id, -32602, "Missing authored document".into());
+        };
+        let Some(position) = document.position() else {
+            return error_response(id, -32602, "Invalid explanation position".into());
+        };
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native cancellation".into());
+        };
+        let result = match self.analysis.luau_analysis(
+            &document.path,
+            &[LuauQuery {
+                id: "explain-type".into(),
+                position,
+                complete: false,
+                operation: Some(LuauEditorOperation::ExplainType),
+                options: None,
+            }],
+            cancellation,
+        ) {
+            Ok(result) => result,
+            Err(error) => return adopted_error(id, error),
+        };
+        let explanation = (|| {
+            let Some(LuauQueryDetails::ExplainType { fact: Some(fact) }) =
+                result.analysis.queries.first()?.details.as_ref()
+            else {
+                return None;
+            };
+            let span = fact.selection.span.to_source_span(document.source)?;
+            let range = lsp_range_for_source(document.source, span);
+            let start = exact_byte_offset_from_lsp_position(document.source, range.get("start")?)?;
+            let end = exact_byte_offset_from_lsp_position(document.source, range.get("end")?)?;
+            let expression = document.source.get(start..end)?;
+            let mut steps = vec![json!({
+                "kind": if fact.is_any {"dynamic"} else {"inference"},
+                "title": "Checked expression type", "detail": "Type at this authored expression in the upstream Luau snapshot.",
+                "type": fact.ty, "uri": document.uri, "range": range,
+            })];
+            if let Some(ty) = &fact.expected_type {
+                steps.push(json!({"kind":"inference","title":"Expected type","detail":"Contextual expected type recorded by Luau.",
+                    "type":ty,"uri":document.uri,"range":range}));
+            }
+            if let Some(ty) = &fact.binding_type {
+                steps.push(json!({"kind":"inference","title":"Binding type","detail":"Type of the resolved binding in Luau scope.",
+                    "type":ty,"uri":document.uri,"range":range}));
+            }
+            for location in &fact.locations {
+                if let Some(source) = self.analysis.luau_source_text(&location.module) {
+                    if let Some(span) = location.span.to_source_span(source) {
+                        steps.push(json!({"kind":"module","title":"Resolved declaration","detail":"Authored declaration found by Luau navigation.",
+                            "type":fact.binding_type,"uri":uri_from_path(&location.module),"range":lsp_range_for_source(source, span)}));
+                    }
+                }
+            }
+            Some(
+                json!({"expression":expression, "type":fact.ty, "isAny":fact.is_any, "range":range, "steps":steps}),
+            )
+        })();
+        response(
+            id,
+            json!({"analysisRevision":result.analysis.revision(),
+            "documentVersion":self.document_versions.get(document.uri).copied(),"explanation":explanation}),
+        )
     }
 
     fn type_explanation_response(&self, message: &Value) -> Value {

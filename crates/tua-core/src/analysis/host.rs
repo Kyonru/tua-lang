@@ -704,6 +704,23 @@ impl AnalysisHost {
             )
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn luau_module_graph_paths(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<Vec<PathBuf>, super::luau_spike::LuauError> {
+        use super::luau_spike::LuauError;
+        let vfs = self.luau_vfs_snapshot()?;
+        let modules = self.module_path_index(&vfs);
+        self.luau_projects
+            .lock()
+            .map_err(|_| LuauError::Transport("Luau project session lock poisoned".into()))?
+            .entry(workspace.root().to_path_buf())
+            .or_default()
+            .module_graph_paths(self.revision, &vfs, workspace, &modules, cancellation)
+    }
+
     /// Parse-only workspace symbol facts from the same retained source
     /// scans as upstream require discovery, with no legacy semantic warm.
     #[cfg(feature = "luau-migration-spike")]

@@ -2388,7 +2388,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     {
         Position position(query.at("line"), query.at("column"));
         Json result{{"id", query.at("id")}, {"type", nullptr}, {"binding", nullptr}, {"completions", Json::object()}};
-        const bool modelFacts = query.value("operation", "") == "model-facts" || query.value("operation", "") == "asset-project" ||
+        const bool modelFacts = query.value("operation", "") == "model-facts" || query.value("operation", "") == "module-exports" || query.value("operation", "") == "asset-project" ||
             query.value("operation", "") == "inspect" || query.value("operation", "") == "dialogue-registry" ||
             query.value("operation", "") == "i18n-uses";
         // An explicit interface fact request has no authored cursor. It
@@ -2519,9 +2519,37 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 }
                 result["details"] = {{"kind", "dialogue-registry"}, {"facts", std::move(facts)}};
             }
-            else if (operation == "model-facts")
+            else if (operation == "explain-type")
+            {
+                auto selection = findExprOrLocalAtPosition(*source, position);
+                auto location = selection.getLocation();
+                auto type = findTypeAtPosition(*module, *source, position);
+                auto binding = findBindingAtPosition(*module, *source, position);
+                if (!type && binding && selection.getLocal())
+                    type = binding->typeId;
+                Json fact = nullptr;
+                if (location && type)
+                {
+                    tua_editor::LocationCollector selected{projection, request.at("sources")};
+                    selected.add(entry, *location);
+                    if (selected.locations.size() == 1)
+                    {
+                        auto navigation = tua_editor::details(frontend, *module, *source, entry,
+                            position, "definition", projection, cancellation, request);
+                        fact = {{"selection", std::move(selected.locations.front())},
+                            {"type", editorTypeLabel(*type)}, {"isAny", get<AnyType>(follow(*type)) != nullptr},
+                            {"locations", std::move(navigation.at("locations"))}};
+                        if (auto expected = findExpectedTypeAtPosition(*module, *source, position))
+                            fact["expectedType"] = editorTypeLabel(*expected);
+                        if (binding)
+                            fact["bindingType"] = editorTypeLabel(binding->typeId);
+                    }
+                }
+                result["details"] = {{"kind", "explain-type"}, {"fact", std::move(fact)}};
+            }
+            else if (operation == "model-facts" || operation == "module-exports")
                 result["details"] = tua_editor::modelFactsDetails(*module, *source, entry,
-                    projection, cancellation, request);
+                    projection, cancellation, request, operation == "module-exports");
             else if (operation == "code-lenses")
                 result["details"] = tua_editor::codeLensDetails(frontend, *module, *source, entry,
                     projection, cancellation, request);

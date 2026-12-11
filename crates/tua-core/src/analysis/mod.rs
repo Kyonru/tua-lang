@@ -128,6 +128,8 @@ pub mod luau_i18n;
 mod luau_inspectors;
 pub mod luau_luacats;
 #[cfg(feature = "luau-migration-spike")]
+pub mod luau_module_graph;
+#[cfg(feature = "luau-migration-spike")]
 pub mod luau_project;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_project_config;

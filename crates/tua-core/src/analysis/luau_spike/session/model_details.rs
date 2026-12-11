@@ -23,10 +23,25 @@ pub struct LuauModelBinding {
     pub recursive: bool,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauModelExport {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub ty: String,
+    pub type_only: bool,
+    pub truncated: bool,
+    pub invalid: bool,
+    pub recursive: bool,
+    pub location: Option<super::LuauEditorLocation>,
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn validate_model_facts(
     bindings: &[LuauModelBinding],
     exports: &[String],
     type_exports: &[String],
+    details: &[LuauModelExport],
     coverage: LuauModelExportCoverage,
     authored_bindings: bool,
     symbols: &[LuauDocumentSymbol],
@@ -60,6 +75,42 @@ pub(super) fn validate_model_facts(
             return Err(transport("Invalid authored upstream binding fact"));
         }
     }
+    validate_module_exports(exports, type_exports, details, coverage)?;
+    validate_document_symbols(symbols, source)
+}
+
+pub(super) fn validate_module_exports(
+    exports: &[String],
+    type_exports: &[String],
+    details: &[LuauModelExport],
+    coverage: LuauModelExportCoverage,
+) -> Result<(), LuauError> {
+    if exports.len().saturating_add(type_exports.len()) > 4096
+        || coverage == LuauModelExportCoverage::Cancelled
+    {
+        return Err(transport("Invalid module export bound or coverage"));
+    }
+    // Every exported name comes with an actual checked TypeId display,
+    // even when its declaration cannot be mapped to authored source.
+    let expected = exports
+        .iter()
+        .map(|name| (name.as_str(), false))
+        .chain(type_exports.iter().map(|name| (name.as_str(), true)))
+        .collect::<BTreeSet<_>>();
+    let actual = details
+        .iter()
+        .map(|item| (item.name.as_str(), item.type_only))
+        .collect::<BTreeSet<_>>();
+    if expected != actual
+        || actual.len() != details.len()
+        || details
+            .iter()
+            .any(|item| item.ty.is_empty() || item.ty.len() > MAX_LABEL_BYTES)
+    {
+        return Err(transport(
+            "Incomplete or duplicate native export type facts",
+        ));
+    }
     for names in [exports, type_exports] {
         if names.iter().any(|name| name.len() > MAX_LABEL_BYTES)
             || names.windows(2).any(|pair| pair[0] >= pair[1])
@@ -67,5 +118,5 @@ pub(super) fn validate_model_facts(
             return Err(transport("Invalid upstream export names"));
         }
     }
-    validate_document_symbols(symbols, source)
+    Ok(())
 }

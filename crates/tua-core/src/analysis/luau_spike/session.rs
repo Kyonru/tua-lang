@@ -1640,6 +1640,7 @@ fn validate_query_admission(
                     query.operation,
                     Some(
                         LuauEditorOperation::ModelFacts
+                            | LuauEditorOperation::ModuleExports
                             | LuauEditorOperation::AssetProject
                             | LuauEditorOperation::DialogueRegistry
                             | LuauEditorOperation::I18nUses
