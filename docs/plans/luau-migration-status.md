@@ -139,18 +139,93 @@ milestones or switch branches.
   Original tuning replay reanchors the same love-full operations to migrated
   authored lines; retired class-constructor comma case replaced by actual
   repeated Sprite atlas record field. M0 original source/hash retained.
-- Current outstanding integration: actual Vec2 fusion/runtime counters and
-  nominal lint/quick fix; readonly reader operations; DSL contextual
-  completion, definition, refs/rename, preview and API/MCP; native retained
-  prepared-request latency and bounded health; native syntax-validated
-  deterministic local inline (two focused core cases pass, LSP/real replay
-  pending, opt-in project/statistical corpus separate). Latest native shared
-  archive SHA `bdbc7ed7faaa6887c5f96cc7951a9d7a220d500e7e14cbba2c8c0f81c8e41a97`.
-  Current combined core/LSP link completed successfully after resolving
-  DTO adapter paths, release build ongoing. Final broad tests, release
-  preview, actual hosts and matched visible timing remain mandatory.
-  Keep legacy infrastructure until measured equivalence and complete
-  retirement prerequisites. No remote workflow dispatch or publication.
+- Native Vec2 checked fusion, nominal length lint TL4060, source-owned
+  quickfix and actual stock PUC51 / LuaJIT / JIT-off runtime allocation
+  comparison committed `37192850`. The matcher excludes shadows, custom
+  replacements and unqualified values. Shared formatter nested-call width
+  and unary-comment round-trip corrected `aa381757`.
+- Borrowed readonly stock readers and safe copy destinations `732dff76`;
+  generic forwarding and owner-write identity correction `af970c40`.
+  `m6/readonly-proof/library-cli-01/report.json` SHA
+  `2e1ada545b49f4d3070caac2af7c0ec3104c3449dd30956ace7ebaba275dccb7`,
+  generic fixture report SHA
+  `dd0197cf376d13b3226ac00243608724bab08ef61f27b375fba110eaa0d5b852`.
+  Latest combined exact static upstream archive relinked 88 upstream units:
+  4481/4481 tests, 29347/29347 assertions, no failures/skips
+  `m6/readonly-proof/generic-wrapper-fix/unit-production-native-03.log` SHA
+  `51e030f8cc8714a22f2a522fc14f489a6ba48601ef105ae0693070eca1e02195`.
+- Shared deterministic local inline completion uses pinned native syntax and
+  target validation, exact document identity and authored suffixes
+  (`361cf10c`); actual core/LSP tests passed. Optional project/statistical
+  corpus and final visible replay remain open. Retained exact prepared
+  snapshots and minimal cursor facts `5b8e9526`, `a2fcb8f2` (actual 100
+  module request 40,507 -> 562 bytes, warm native discovery approximately
+  1.005 -> 0.039 ms), native range inlay dedup `7b04d284` (1000 modules
+  2001 hints identical, 12 varied ranges, no fresh checked modules,
+  discovery median 45.814 -> 6.630 ms). Inlay evidence
+  `m7/entry-retention-draft/inlay-final.json` SHA
+  `3d7f88c24932f800cd9fea825c5681a40b5eb851c327268a7a21468f66a2dff3`.
+  Actual matched quiet protocol, 10-minute churn soak and visible installed
+  editor comparisons remain mandatory; discovery timings are not the gate.
+- Preview build and notice tooling `d1b55137`; reversible adoption and
+  explicit preview docs `10bb307b`; native stock host replay, watch/hot
+  reload and debugger `d4c267b8`. Local Apple silicon preview package
+  contains exact statically linked analyzer and target-filtered locked
+  SBOM plus pinned licenses (no network/runtime analyzer dependency).
+  Actual extracted archive and VSIX legacy + mixed suffix native commands
+  pass (`m7/preview-arm64-01/smoke.log`, SHA
+  `d1b3e6a21303eb9657730d449a3caa5aedeb72a902ca658067ffd5f204b040b7`).
+  Installed VS Code 1.142 disposable-profile activation with both suffixes,
+  actual ECS contextual completion, cross-file definition, unsaved
+  type mutation/restoration and native formatting passed
+  (`m7/installed-native-vsix-01.log`, SHA
+  `609e4464b80a54032d211472a7e6b0f39b35ae1dd80cafd41316fa7f20e8f938`).
+  These are pre-final artifacts, not final HEAD acceptance.
+- Actual stock LÖVE: watch rejected invalid edit without losing last-good
+  output, repaired and hot-reloaded retained state (count 48, no restart;
+  `m7/watch-dev-02/report.json` SHA
+  `d92ca3a9f2353ebf71f1012e8041aa3b5ac2d90e5e5faacee6cb288f9d36a466`);
+  debugger 0.3.9 hit authored .luau line 4, step line 5, watches 41/42
+  (`m7/debugger-native-02.log` SHA
+  `4b42e639e11c387dedb84f26c252cdd87a6f3320cf5c55bbe71fc35fb327178a`);
+  real inspector pause/refresh/resume and inspector-free archive
+  (`m7/inspector-native-02.log` SHA
+  `e2e9fc4964dd248837746fc86f5727913c6edd4c58b0b2a895fa42dd81ac475b`);
+  real emitted annotation-free ECS/Store game, original .luau mapped
+  inspector/profiler origins, 57 frames/14 samples and standalone stock
+  archive passed (`m7/adopted-runtime-host-03.log` SHA
+  `a06d2d3f06f411d93c3531cec43e8c2924a87d4496684dce8533d9d89d17b08d`).
+  Actual locally fused macOS app deep strict ad-hoc signature verification
+  and launch `ADOPTED_RUNTIME_PASS` (`m7/macos-fused-launch-01.log` SHA
+  `c037e6bad86190f6de068c30e385ddfa41f26dfd680324fc57a0e75f485a3d38`).
+- **Current resume (M7 local qualification, not retirement):** native
+  `final-native-03` shared SHA
+  `e29c18121c5c3f0b75dc0c5dfd51fb80065237c8e7ffa045241eb5a827cdc612`
+  and archive SHA
+  `676ceef7ff1dd48bb006f1d660956f26da778224eccbd7b02b37d70828256d03`.
+  Actual isolated and combined native DSL registry, ObjectPool/ECS graph
+  provenance and TL5007 proofs pass; real linked shared editor/API/MCP
+  graph, DSL, grouped module-export details and type explanation
+  qualification in progress. Feature smoke found real zero-width parser
+  recovery name incorrectly treated as unavailable stock member; narrow
+  correction and negative controls prepared for next native build.
+  The first full native workspace run passed 2350 core unit tests (one
+  ignored) and most earlier CLI suites, but failed inherited debug asset
+  timeout, copied canonical fixtures still using legacy syntax/config
+  assumptions, unowned generated copies, and migrated Dialogue runtime
+  fixtures using legacy emission. Preserve the original tests and
+  assertions; retest against actual optimized candidate as well as native
+  Rust units. Fixes are underway, not represented as passed. Clean-copy
+  bundled nine-project check/build/formatter discovery passed
+  (`m7/clean-examples-discovery-01.log`, SHA
+  `7126357994d627cd30241c3a6f701cb597faf4b7475ff5132638eeee273dc30e`).
+- Final broad CI, portable game/package qualification and matched visible
+  timings are still open. Only macOS Apple silicon host is locally
+  available; no Linux/Windows/macOS Intel native runner, VM or authorized
+  remote execution. Docker installed but daemon unavailable. Prepared
+  non-publishing workflow has not been dispatched. Keep the explicit
+  language marker and legacy infrastructure until the actual GP,
+  performance, platform and release gates close.
 
 ## Milestone state
 
@@ -163,7 +238,7 @@ milestones or switch branches.
 | M4 | M1, M2 | in progress (first actual LSP route) | All shared semantic queries, overlay/cancellation, editor and performance |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
 | M6 | M2–M5 | in progress (52/52 canonical project adoptions; final gates pending) | Full migration corpus, tutorials, docs, generators, rollback tooling |
-| M7 | M3–M6 | pending | Preview artifacts, all supported hosts, final default and migration marker |
+| M7 | M3–M6 | in progress (local preview, native host/broad verification; cutover gated) | Actual final artifacts, all supported hosts, performance, default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
 ## M0 baseline evidence and qualification
