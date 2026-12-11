@@ -1,5 +1,9 @@
 function love.load()
-  if os.getenv("TUA_DURABLE_JIT") == "off" then jit.off() else jit.on() end
+  if os.getenv("TUA_DURABLE_JIT") == "off" then
+    jit.off()
+  else
+    jit.on()
+  end
   print("RUNTIME", love.getVersion(), jit.version, jit.status())
   local ok, message = pcall(function()
     local phase = os.getenv("TUA_DURABLE_PHASE")
@@ -37,9 +41,13 @@ function love.load()
       assert(love.filesystem.remove("__tua_saves/dialogue_durable_demo.a"))
       assert(love.filesystem.remove("__tua_saves/dialogue_durable_demo.b"))
       assert(love.filesystem.remove("__tua_saves"))
-    else error("unknown native test phase") end
+    else
+      error("unknown native test phase")
+    end
     print("DURABLE_PHASE_OK", phase)
   end)
-  if not ok then print(message) end
+  if not ok then
+    print(message)
+  end
   love.event.quit(ok and 0 or 1)
 end

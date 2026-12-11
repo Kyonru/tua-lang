@@ -4,7 +4,9 @@ local function setup(context)
   love.window.setMode(1120, 720, { vsync = 0 })
   host.settings.reducedMotion = true
   love.keypressed("f3")
-  for index = 1, 8 do host.advance() end
+  for index = 1, 8 do
+    host.advance()
+  end
   love.keypressed("tab")
 end
 local function beforeFrame(context)

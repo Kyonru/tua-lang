@@ -7,10 +7,18 @@ local function backend()
     resume = noop,
     dispose = noop,
     volume = noop,
-    voice = function() return false end,
-    speaking = function() return false end,
-    chatter = function() return false end,
-    wordStart = function() return true end,
+    voice = function()
+      return false
+    end,
+    speaking = function()
+      return false
+    end,
+    chatter = function()
+      return false
+    end,
+    wordStart = function()
+      return true
+    end,
   }
 end
 local function new()
@@ -22,7 +30,9 @@ local function boundary(host)
   for step = 1, 100 do
     host.update(1)
     local state = host.player():snapshot().state
-    if state == "awaiting_choice" or state == "completed" then return state end
+    if state == "awaiting_choice" or state == "completed" then
+      return state
+    end
     assert(state ~= "faulted", "story must not fault")
     host.advance()
   end

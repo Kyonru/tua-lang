@@ -8,13 +8,19 @@ local function backend()
     resume = noop,
     dispose = noop,
     volume = noop,
-    voice = function() return false end,
-    speaking = function() return false end,
+    voice = function()
+      return false
+    end,
+    speaking = function()
+      return false
+    end,
     chatter = function()
       chatter = chatter + 1
       return true
     end,
-    wordStart = function() return true end,
+    wordStart = function()
+      return true
+    end,
   }
 end
 local host = Controller.new(backend(), backend(), "rich")
@@ -41,7 +47,9 @@ host.player():updateContext({ name = "[style=warning]literal[/style]", permit = 
 node = host.player():snapshot().node
 assert(node.text:find("[style=warning]literal[/style]", 1, true))
 for _, run in ipairs(node.presentation.runs) do
-  for _, style in ipairs(run.styles) do assert(style ~= "warning", "bindings remain literal") end
+  for _, style in ipairs(run.styles) do
+    assert(style ~= "warning", "bindings remain literal")
+  end
 end
 host.locale()
 assert(host.player():snapshot().node.text:find("Souviens", 1, true))
@@ -55,13 +63,26 @@ love = {
   graphics = {
     setColor = noop,
     setLineWidth = noop,
-    print = function(text, x, y) prints[#prints + 1] = { x, y } end,
-    line = function() lines = lines + 1 end,
-    rectangle = function() boxes = boxes + 1 end,
+    print = function(text, x, y)
+      prints[#prints + 1] = { x, y }
+    end,
+    line = function()
+      lines = lines + 1
+    end,
+    rectangle = function()
+      boxes = boxes + 1
+    end,
   },
 }
 local Rich = require("rich_styles")
-local font = { getWidth = function() return 12 end, getHeight = function() return 20 end }
+local font = {
+  getWidth = function()
+    return 12
+  end,
+  getHeight = function()
+    return 20
+  end,
+}
 local palette = require("theme").palette("panel")
 local effects = Rich.resolve({
   {
@@ -80,9 +101,8 @@ assert(prints[1][1] == stationary[1] and prints[1][2] == stationary[2], "reduced
 prints = {}
 Rich.draw("é", font, effects, palette, 20, 40, 1, 2, false)
 assert(prints[1][1] ~= stationary[1] or prints[1][2] ~= stationary[2])
-local plain = Rich.resolve(
-  { { firstCluster = 1, lastCluster = 1, emphasis = false, styles = { "unknown_style" } } },
-  1
-)
+local plain = Rich.resolve({
+  { firstCluster = 1, lastCluster = 1, emphasis = false, styles = { "unknown_style" } },
+}, 1)
 assert(not plain.emphasis and not plain.wave and not plain.highlight)
 print("SHOWCASE_RICH_OK timing, nesting, localization, literal bindings and reduced motion")

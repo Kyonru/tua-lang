@@ -9,11 +9,21 @@ function love.audio.newSource(path)
     self.playing = true
     self.plays = self.plays + 1
   end
-  function source:pause() self.playing = false end
-  function source:stop() self.playing = false end
-  function source:isPlaying() return self.playing end
-  function source:setVolume(value) self.volume = value end
-  function source:setPitch(value) self.pitch = value end
+  function source:pause()
+    self.playing = false
+  end
+  function source:stop()
+    self.playing = false
+  end
+  function source:isPlaying()
+    return self.playing
+  end
+  function source:setVolume(value)
+    self.volume = value
+  end
+  function source:setPitch(value)
+    self.pitch = value
+  end
   function source:release()
     assert(not self.released)
     self.released = true
@@ -46,6 +56,8 @@ assert(first.chatter("guide", 1.1, 0.2))
 assert(#sources == 10, "sources are reused")
 first.dispose()
 second.dispose()
-for _, source in ipairs(sources) do assert(source.released and not source.playing) end
+for _, source in ipairs(sources) do
+  assert(source.released and not source.playing)
+end
 love = previousLove
 print("dialogue audio backend passed")
