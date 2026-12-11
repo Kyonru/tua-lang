@@ -770,7 +770,6 @@ impl AssetIndex {
         self.by_relative.get(canonical).map(|entry| (entry, true))
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     pub(crate) fn resolved_indexed_path(&self, metadata: &AssetMetadata) -> Option<PathBuf> {
         if !matches!(
             metadata.status,

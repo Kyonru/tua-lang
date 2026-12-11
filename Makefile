@@ -2,6 +2,7 @@
 
 CARGO ?= cargo
 CARGO_AUDIT_FLAGS ?=
+CARGO_TEST_FLAGS ?=
 RUST_MIN_STACK ?= 16777216
 NPM ?= npm
 NPX ?= npx
@@ -57,7 +58,7 @@ fmt-check: ## Check Rust formatting without modifying files.
 
 .PHONY: test
 test: ## Run the full Rust test suite.
-	RUST_MIN_STACK=$(RUST_MIN_STACK) $(CARGO) test --workspace $(TUA_NATIVE_WORKSPACE_FEATURES)
+	RUST_MIN_STACK=$(RUST_MIN_STACK) $(CARGO) test --workspace $(TUA_NATIVE_WORKSPACE_FEATURES) $(CARGO_TEST_FLAGS)
 
 .PHONY: generate-love-api
 generate-love-api: ## Regenerate all LOVE catalogs from the pinned love-api checkout.

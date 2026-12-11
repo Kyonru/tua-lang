@@ -638,6 +638,7 @@ fn generate_vec2(source: &mut String) -> Result<(), String> {
 
 /// Busted's test-only upstream environment uses the existing authoritative
 /// LuaAssert/test host catalog. The production global scope stays unchanged.
+#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn generate_busted_definitions() -> Result<String, String> {
     use crate::Type;
     let substitutions = BTreeMap::new();
