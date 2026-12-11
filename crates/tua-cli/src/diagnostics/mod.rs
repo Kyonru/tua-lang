@@ -8,5 +8,6 @@ pub(crate) fn sorted_diagnostics(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagno
             .then(left.column.cmp(&right.column))
             .then(left.message.cmp(&right.message))
     });
+    diagnostics.dedup();
     diagnostics
 }
