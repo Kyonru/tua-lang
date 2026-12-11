@@ -101,10 +101,11 @@ local function new()
     end
   end
   local function recover(): boolean
-    if disposed or invalid or ui.confirmReset or not loadIssue then
+    local issue = loadIssue
+    if disposed or invalid or ui.confirmReset or not issue then
       return false
     end
-    if loadIssue.code ~= "damaged_slot_unverified" or not profile:acceptRecovery() then
+    if issue.code ~= "damaged_slot_unverified" or not profile:acceptRecovery() then
       return false
     end
     loadIssue = nil
