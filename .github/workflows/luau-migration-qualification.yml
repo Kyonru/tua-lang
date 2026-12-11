@@ -1,0 +1,94 @@
+name: Luau migration qualification (non-publishing)
+
+# Manual, trusted-branch workflow only. It does not create releases, tags,
+# attestations, uploads or publishing credentials. Do not dispatch it as part
+# of local migration work without explicit authorization.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  development-artifacts:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            executable: tua
+            vsce: linux-x64
+            suffix: tar.gz
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            executable: tua.exe
+            vsce: win32-x64
+            suffix: zip
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            executable: tua
+            vsce: darwin-x64
+            suffix: tar.gz
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            executable: tua
+            vsce: darwin-arm64
+            suffix: tar.gz
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Prepare development dependencies
+        run: npm ci --prefix editors/vscode
+      - name: Prepare locked Rust cache
+        run: cargo fetch --locked --target ${{ matrix.target }}
+      - name: Offline build and native tests
+        run: |
+          cargo build --release --locked --offline --package tua-cli --target ${{ matrix.target }}
+          cargo test --locked --offline --workspace --target ${{ matrix.target }}
+      - name: Stage and verify artifacts (no publishing)
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          EXE: ${{ matrix.executable }}
+          VSCE_TARGET: ${{ matrix.vsce }}
+          SUFFIX: ${{ matrix.suffix }}
+        run: |
+          set -euo pipefail
+          version="$(node scripts/sync-version.js --print)"
+          binary="target/$TARGET/release/$EXE"
+          test "$("$binary" --version)" = "tua $version"
+          mkdir -p editors/vscode/bin
+          cp "$binary" "editors/vscode/bin/$EXE"
+          if [[ "$RUNNER_OS" != Windows ]]; then chmod 755 "editors/vscode/bin/$EXE"; fi
+          python3 scripts/package_release.py archive --repo-root . --binary "$binary" \
+            --version "$version" --target "$TARGET" --output dist
+          (
+            cd editors/vscode
+            npx --no-install vsce package --target "$VSCE_TARGET" \
+              --baseContentUrl "https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/editors/vscode" \
+              --baseImagesUrl "https://github.com/${GITHUB_REPOSITORY}/raw/${GITHUB_SHA}/editors/vscode" \
+              --out "../../dist/tua-$version-$VSCE_TARGET.vsix"
+          )
+          python3 scripts/smoke_release.py \
+            --archive "dist/tua-$version-$TARGET.$SUFFIX" \
+            --vsix "dist/tua-$version-$VSCE_TARGET.vsix" \
+            --version "$version" --target "$TARGET"
+
+# The M7/M8 release gates also require actual installed-editor activation
+# and stock LÖVE runtime/debugger/profiler/package launch on appropriate hosts.
+# This matrix establishes native build/link and archive smoke only. Add pinned
+# analyzer resources and those host-dependent tests before cutover; do not
+# mistake a green artifact matrix for full qualification.
