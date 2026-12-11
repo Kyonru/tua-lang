@@ -155,6 +155,22 @@ impl Generator {
                         functions.remove(2);
                         functions.remove(0);
                     }
+                    if path == ["love", "graphics"] && item.label == "getCanvasFormats" {
+                        // LÖVE reports a PixelFormat-keyed capability table.
+                        // The optional readable flag selects a subset; absent
+                        // keys are possible and remain optional booleans.
+                        if functions.len() != 2
+                            || !functions[0].0.is_empty()
+                            || functions[1].0 != ["readable: boolean"]
+                            || functions
+                                .iter()
+                                .any(|(_, result)| result != "TuaLoveCatalogTable")
+                        {
+                            return Err("Unexpected pinned getCanvasFormats catalog shape".into());
+                        }
+                        writeln!(source, "{indent}getCanvasFormats: ((readable: boolean?) -> {{ [PixelFormat]: boolean? }}),").unwrap();
+                        continue;
+                    }
                     if path == ["love", "window"] && item.label == "getMode" {
                         if functions.len() != 1
                             || !functions[0].0.is_empty()
@@ -317,7 +333,26 @@ impl Generator {
             writeln!(source, "declare class {name}").unwrap();
         }
         for item in crate::love_api_extra::type_field_items(name, "") {
-            for (params, returns) in self.signatures(item)? {
+            let mut signatures = self.signatures(item)?;
+            if name == "Mesh" && item.label == "setVertices" {
+                if signatures.len() != 3
+                    || signatures[0].0
+                        != [
+                            "vertices: TuaLoveCatalogTable",
+                            "startvertex: (number)?",
+                            "count: (number)?",
+                        ]
+                    || signatures[1].0 != ["data: Data", "startvertex: (number)?"]
+                    || signatures[2].0 != ["vertices: TuaLoveCatalogTable"]
+                {
+                    return Err("Unexpected pinned Mesh:setVertices catalog shape".into());
+                }
+                // Table vertices are numeric component arrays, and the
+                // short one-argument variant is already the optional form.
+                signatures.remove(2);
+                signatures[0].0[0] = "vertices: { { number } }".into();
+            }
+            for (params, returns) in signatures {
                 let params = if params.is_empty() {
                     String::new()
                 } else {
@@ -2752,6 +2787,10 @@ local pixels = love.image.newImageData(2, 2)
 local typedPixels = love.image.newImageData(2, 2, "rgba8", string.rep("\0", 16))
 local _, _, flags = love.window.getMode()
 local vsync: number = flags.vsync
+local formats = love.graphics.getCanvasFormats()
+local depth: boolean? = formats.depth24
+local mesh = love.graphics.newMesh(3, "triangles", "dynamic")
+mesh:setVertices({ { 0, 0 }, { 1, 0 }, { 1, 1 } })
 function love.update(dt)
   print(dt * 60)
 end
