@@ -48,6 +48,7 @@ pub(super) struct SourceCatalog {
         ),
     >,
     dialogue_duplicates: Arc<Vec<crate::Diagnostic>>,
+    rejected_output: BTreeMap<PathBuf, (VfsSourceVersion, Vec<crate::Diagnostic>)>,
 }
 
 #[derive(Debug)]
@@ -59,6 +60,7 @@ pub(super) struct SourcePlan {
     pub dialogues: BTreeMap<PathBuf, Arc<DialogueProjection>>,
     pub dialogue_diagnostics: Vec<crate::Diagnostic>,
     pub rejected_dialogues: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
+    pub rejected_output: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
 }
 
 fn library_for<'a>(workspace: &'a ProjectWorkspace, path: &Path) -> Option<&'a ProjectTypeLibrary> {
@@ -84,6 +86,16 @@ fn canonical_key(key: &str, separator: ModulePathSeparator) -> String {
 }
 
 impl SourceCatalog {
+    pub(super) fn remember_rejected_output(
+        &mut self,
+        path: &Path,
+        version: VfsSourceVersion,
+        diagnostics: Vec<crate::Diagnostic>,
+    ) {
+        self.rejected_output
+            .insert(path.to_path_buf(), (version, diagnostics));
+    }
+
     pub fn projection(&self, path: &Path) -> Option<Arc<LuaCatsProjection>> {
         self.interfaces.get(path)?.projection.clone()
     }
@@ -164,6 +176,10 @@ impl SourceCatalog {
             .retain(|path, _| active.contains(path.as_path()));
         self.interfaces
             .retain(|path, _| active.contains(path.as_path()));
+        self.rejected_output.retain(|path, _| {
+            active.contains(path.as_path())
+                && snapshot.options().authored_output_paths.contains(path)
+        });
         let prior_dialogues = self.dialogues.len();
         self.dialogues.retain(|path, _| {
             active.contains(path.as_path())
@@ -223,6 +239,7 @@ impl SourceCatalog {
         let mut projections = BTreeMap::new();
         let mut dialogues = BTreeMap::new();
         let mut rejected_dialogues = BTreeMap::new();
+        let mut rejected_output = BTreeMap::new();
         for file in files {
             let path = file.path();
             let library = library_for(workspace, path);
@@ -302,6 +319,17 @@ impl SourceCatalog {
                 continue;
             }
             let version = file.version();
+            let output_only =
+                library.is_none() && snapshot.options().authored_output_paths.contains(path);
+            if output_only {
+                if let Some((prior, errors)) = self.rejected_output.get(path) {
+                    if *prior == version {
+                        rejected_output.insert(path.to_path_buf(), errors.clone());
+                        continue;
+                    }
+                }
+                self.rejected_output.remove(path);
+            }
             if self.interfaces.get(path).is_none_or(|cached| {
                 cached.version != version
                     || cached.module != module
@@ -315,6 +343,20 @@ impl SourceCatalog {
                 }) {
                     Ok(projection) => Some(Arc::new(projection)),
                     Err(LuaCatsIssue::NoContract) => None,
+                    Err(issue) if output_only => {
+                        let errors = match issue {
+                            LuaCatsIssue::Parse(errors) => errors,
+                            issue => vec![crate::Diagnostic::error(
+                                path,
+                                1,
+                                1,
+                                issue_error(path, issue).to_string(),
+                            )],
+                        };
+                        self.remember_rejected_output(path, version, errors.clone());
+                        rejected_output.insert(path.to_path_buf(), errors);
+                        continue;
+                    }
                     Err(issue) => return Err(issue_error(path, issue)),
                 };
                 let source_override =
@@ -380,6 +422,7 @@ impl SourceCatalog {
             projections,
             dialogues,
             rejected_dialogues,
+            rejected_output,
             dialogue_diagnostics,
         })
     }

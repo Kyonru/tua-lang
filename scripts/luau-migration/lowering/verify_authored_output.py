@@ -84,8 +84,13 @@ def main():
     oracle.write_text(oracle_source)
     bridge_source = 'return require("oracle")\n'
     bridge.write_text(bridge_source)
+    # Deliberately incomplete raw fixture, not a valid formatting target.
+    scratch, scratch_bridge = built / "scratch.lua", built / "scratch_bridge.lua"
+    scratch_source = "return { unfinished =\n"
+    scratch.write_text(scratch_source)
+    scratch_bridge.write_text('return require("scratch")\n')
     source = main.read_text()
-    for command in (["fmt", "--check", "game/oracle.lua", "game/bridge.lua"],
+    for command in (["fmt", "--check", "game/oracle.lua", "game/bridge.lua", "game/scratch_bridge.lua"],
                     ["check"], ["build"]):
         commands.append(run(tua, project, command))
     for module in ("oracle", "bridge"):
@@ -95,9 +100,17 @@ def main():
             assert "oracle.lua:1" in result["stderr"] and "private_runtime_only_dependency" in result["stderr"], result
             commands.append(result)
             assert emitted.read_bytes() == before
+    for module in ("scratch", "scratch_bridge"):
+        main.write_text(f'return require("{module}")\n')
+        for command in (["check"], ["build"]):
+            result = run(tua, project, command, None)
+            assert "scratch.lua:2:1" in result["stderr"], result
+            commands.append(result)
+            assert emitted.read_bytes() == before and scratch.read_text() == scratch_source
     main.write_text(source)
     commands.extend(run(tua, project, command) for command in (["check"], ["build"]))
     assert oracle.read_text() == oracle_source and bridge.read_text() == bridge_source
+    assert scratch.read_text() == scratch_source
     # A generated output is not admitted as a source after rebuild. An
     # actual authored output may be edited as a source-backed overlay.
     point = {"path": "src/main.tua", "position": position(source, "Host.twice", 6)}
@@ -109,6 +122,14 @@ def main():
         broken = api.result("tua.api/diagnostics", {})["diagnostics"]
         assert any(diag["severity"] == "error" and "private_runtime_only_dependency" in diag["message"] for diag in broken), broken
         api.result("tua.api/clearOverlay", {"path": "src/main.tua"})
+        assert api.result("tua.api/diagnostics", {})["diagnostics"] == []
+        api.result("tua.api/setOverlay", {"path": "src/main.tua", "source": 'return require("scratch_bridge")\n'})
+        malformed = api.result("tua.api/diagnostics", {})["diagnostics"]
+        assert any(diag["severity"] == "error" and diag["path"].endswith("scratch.lua") for diag in malformed), malformed
+        api.result("tua.api/setOverlay", {"path": "game/scratch.lua", "source": "return { value = 4 }\n"})
+        assert api.result("tua.api/diagnostics", {})["diagnostics"] == []
+        api.result("tua.api/clearOverlay", {"path": "src/main.tua"})
+        api.result("tua.api/clearOverlay", {"path": "game/scratch.lua"})
         assert api.result("tua.api/diagnostics", {})["diagnostics"] == []
         api.result("tua.api/setOverlay", {"path": "game/host.lua", "source": CHANGED})
         assert any(diag["severity"] == "error" for diag in api.result("tua.api/diagnostics", {})["diagnostics"])

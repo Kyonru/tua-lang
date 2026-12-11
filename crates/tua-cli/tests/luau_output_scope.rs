@@ -39,6 +39,33 @@ fn disconnected_output_lua_is_preserved_without_poisoning_typed_entries() {
         );
     }
     let emitted = fs::read(root.join("build/main.lua")).unwrap();
+    let scratch = root.join("build/scratch.lua");
+    let scratch_source = "return { unfinished =\n";
+    fs::write(&scratch, scratch_source).unwrap();
+    for output in [check(), build()] {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    fs::write(root.join("src/main.luau"), "return require(\"scratch\")\n").unwrap();
+    for output in [check(), build()] {
+        let diagnostics = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && diagnostics.contains("scratch.lua:2:1"),
+            "{diagnostics}"
+        );
+        assert_eq!(fs::read(root.join("build/main.lua")).unwrap(), emitted);
+        assert_eq!(fs::read_to_string(&scratch).unwrap(), scratch_source);
+    }
+    fs::write(&scratch, "return { value = 4 }\n").unwrap();
+    let output = check();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     for importer in ["oracle", "bridge"] {
         fs::write(
