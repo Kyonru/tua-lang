@@ -2664,3 +2664,92 @@ do not pause during unrelated work. No remote publication or dispatch.
   Final broad test and quiet matched comparison pending. No
   release/default switch or legacy deletion. Other native hosts remain
   unavailable from this workspace.
+
+#### Release11 matched discovery and quiet-lane disposition
+
+The original renderer stopped naturally before the authorized pause window;
+PID 89045 was absent on revalidation, so it was never signaled. The owner
+also explicitly authorized temporary pausing/resuming the identified VS Code
+C++ tools process only. Revalidated PID 6226, parent 4817, Wed Dec 9
+13:03:04 2026 start, exact `ms-vscode.cpptools-1.35.6-darwin-arm64/bin/cpptools`
+executable and working directory. The old renderer remained absent.
+Prepared a trapped pause/continue runner that checks identity and restores
+on exit/signals, but did **not** execute it: after all migration builds,
+tests and GUI tasks stopped, unrelated system `mediaanalysisd` PID 1062
+remained at 132.8–173.8% CPU for twelve readings over two minutes. No quiet
+attestation was possible. The user-authorized C++ tools process was sleeping
+at the initial check and later briefly active. No user or system process was
+paused, resumed, terminated or modified for this nonquiet discovery.
+
+Ran the full original workloads exactly once on linked source revision
+`95035c9d05c6c1bb2f2cf46cbf5fde94bfc8fe48`, using immutable staged binary
+`m7/preview-arm64-11/extension/bin/tua` SHA
+`7d7613a394f7446a6f75bb47cb3b7cfcfee7070806e80a6239bd56f35f2b1ef8`;
+same staged extension JS SHA
+`f5e808cfb46f418119970f7de34f4e800c0c876b5050c853ab4df7cf70b07cd5`.
+All raw observations are under `m7/final-release11-system-load-discovery/`
+(including artifact digests, exact protocol reports, exit codes, visible
+screenshots, failures and actual process snapshots). The starting and ending
+OS load snapshots (SHA `6e9e85c2e763ef1a30b5c9be4be93098184d9c33ef02f065e131fd5cfcca1d57`
+and `478b9bd13cc8ef6b84195e5a29bd8fd2151335e2c4c5cb535a3ec73533d0b183`)
+show system mediaanalysis 162.7% and 138.0% respectively; it also measured
+149.6% after representative and 160.6% after real games. The C++ tools
+process transiently reached 99.7% after real games. These actual conditions
+are **discovery only**, not quiet qualification.
+
+Original representative 100/1000 workload (5 cold, 20 warm, 20 contention,
+burst 32) returned exit 0 for correctness/absolute gates, no validation
+failures, no stale results. Frozen +5% comparator returned exit 2: small
+warm inlay p95 **1.5035ms vs 1.296833ms (+15.94%, over budget)**; every other
+frozen metric and the complete 1000-module project within budget. Do not
+discard this miss or claim full representative performance pass.
+
+| p95 ms (M0 → release11 nonquiet discovery) | 100 | 1000 |
+| --- | ---: | ---: |
+| Warm completion | .457 → .086 | 10.420 → .150 |
+| Warm hover | 1.589 → .908 | 38.685 → 9.216 |
+| Warm definition | .271 → .085 | 2.259 → .099 |
+| Warm inlay | 1.297 → **1.504** | 27.686 → 11.732 |
+| Diagnostics | 24.057 → 13.786 | 5802.371 → 246.488 |
+
+Contention p95 9.927/211.691ms, peak RSS 96.422/296.359 MiB. Exact reports
+`representative.json` SHA
+`c6915daedd8ecc7b7d8041b1338297b36a911d0fa5d8f9f0f748a43756ebf7b2`
+and `representative-comparison.json` SHA
+`47b85cda7bbe279db2d7e8e7bed2397dd281dada76fa69702dd55317993994b2`.
+
+All three frozen real-game protocol/CLI workloads passed all numerical
+budgets, actual expected completion/diagnostic checks and full counts
+(5 cold/CLI, 20 warm/unique overlays); no failures, exit 0.
+`real-games/report.json` SHA
+`4b1d6d853255057f23486a00c34c7538881e5cfb3de321c5230377f3dd94c1a4`.
+
+| ms (M0 → release11 nonquiet discovery) | Salvage | Relay | Windward |
+| --- | ---: | ---: | ---: |
+| Cached build median | 96.913 → 34.523 | 106.415 → 51.137 | 109.578 → 52.324 |
+| Check median | 5723.5 → 128.399 | 12159.839 → 815.620 | 8232.074 → 782.905 |
+| Uncached build median | 5597.318 → 209.007 | 14400.576 → 625.644 | 9389.466 → 493.457 |
+| Warm completion p95 | .205 → .130 | .565 → .142 | .203 → .070 |
+| Warm hover p95 | 16.407 → .252 | .878 → .359 | .497 → .475 |
+| Diagnostics p95 | 3817.835 → 20.394 | 5620.435 → 25.821 | 4197.151 → 29.654 |
+
+Candidate peak RSS 90.469/162.453/151.500 MiB. Numerical discovery only.
+
+The original same-host, loopback-only VS Code 1.142.0 visible benchmark
+ran fresh M0 baseline and exact release11 candidate, full unchanged widget
+workload. Legacy passed 20+20 samples, p95 completion 926.265ms and hover
+36.517ms (`visible-legacy/report.json` SHA
+`084a9ac47876d0ec225d8feb4726b3fa6288f4bd04301f3f67ac3e5471ae76ac`).
+Adopted timed out on the same third suggestion-widget trigger after one
+warmup and one successful measured sample (105.373ms), zero hover samples;
+exit 1, comparison unqualified
+(`visible-adopted/report.json` SHA
+`fa0912e786b73331e5e3d030c569484fa976d80d6c65f5a2dfb190b72361ddb7`).
+No rerun, relaxed assertion, timing instrumentation or selective sample
+discard. Prior exact release06/08 diagnostic work documents the same host
+failure with valid uncancelled completion results. The release11 functional
+installed-host test above remains distinct from the failed visible timing
+gate. Quiet tests remain required on a genuinely quiet host; the small
+warm inlay budget miss and visible-widget failure must be resolved and
+requalified, not waived. M7/M8 still open; no legacy retirement or default
+cutover.
