@@ -19,6 +19,7 @@ from prepare_ordered import prepare_ordered  # noqa: E402
 from prepare_required_operands import prepare_required_operands  # noqa: E402
 from prepare_retained_context import prepare_retained_context  # noqa: E402
 from prepare_contextual_assignment import prepare_contextual_assignment  # noqa: E402
+from prepare_contextual_declaration import prepare_contextual_declaration  # noqa: E402
 
 
 
@@ -29,7 +30,8 @@ def prepare_native_context(luau, work):
     ordered = prepare_ordered(base, work / "context-ordered")
     required = prepare_required_operands(ordered, work / "context-required")
     retained = prepare_retained_context(required, work / "context-retained")
-    return prepare_contextual_assignment(retained, work / "context")
+    assignment = prepare_contextual_assignment(retained, work / "context-assignment")
+    return prepare_contextual_declaration(assignment, work / "context")
 
 
 def run(*args):

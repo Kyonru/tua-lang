@@ -7,6 +7,7 @@
 #include "ecs_magic.hpp"
 
 #include <Luau/Normalize.h>
+#include <Luau/MagicFunctionContextualAssignment.h>
 #include <Luau/StructuralTypeEquality.h>
 #include <Luau/ToString.h>
 #include <Luau/UnifierSharedState.h>
@@ -14,6 +15,48 @@
 namespace tua_love
 {
 using namespace Luau;
+
+// LÖVE's optional callback properties may be defined with ordinary function
+// statements or assignments. The existing early-context marker unwraps only
+// the actual host callback's function, retaining nil for reads and writes.
+struct CallbackAssignment final : tua_ecs_spike::NewSolverMagic, MagicFunctionContextualAssignment
+{
+    bool infer(const MagicFunctionCallContext&) override
+    {
+        return false;
+    }
+};
+
+inline size_t registerCallbackAssignments(TypeId love)
+{
+    const auto table = get<TableType>(follow(love));
+    if (!table)
+        return 0;
+    size_t attached = 0;
+    for (const auto& [_, property] : table->props)
+    {
+        if (!property.writeTy)
+            continue;
+        const auto optional = get<UnionType>(follow(*property.writeTy));
+        if (!optional || optional->options.size() != 2)
+            continue;
+        TypeId callback = nullptr;
+        bool nullable = false;
+        for (const auto option : optional->options)
+            if (get<FunctionType>(follow(option)))
+                callback = follow(option);
+            else if (isNil(follow(option)))
+                nullable = true;
+        if (callback && nullable)
+        {
+            if (get<FunctionType>(callback)->magic)
+                throw std::runtime_error("Conflicting native LÖVE callback assignment contract");
+            attachMagicFunction(callback, std::make_shared<CallbackAssignment>());
+            ++attached;
+        }
+    }
+    return attached;
+}
 
 enum OperandKind : unsigned
 {
@@ -275,6 +318,8 @@ inline bool registerHooks(GlobalTypes& globals, NotNull<BuiltinTypes> builtins)
         !catalogFunction || !sameType(catalogFunction->type, builtins->functionType))
         throw std::runtime_error("Generated LÖVE catalog must use the native primitive table/function aliases");
     const auto love = tua_ecs_spike::lookupHostBinding(globals, "love");
+    if (love)
+        registerCallbackAssignments(*love);
     const auto graphics = love ? member(*love, "graphics") : std::nullopt;
     const auto clear = graphics ? member(*graphics, "clear") : std::nullopt;
     if (!clear)

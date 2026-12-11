@@ -17,11 +17,11 @@ file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionExpectedArgum
 file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionOrderedArguments.h" ordered_header_sha)
 file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionContextualAssignment.h" assignment_header_sha)
 if(NOT original_sha STREQUAL "c6b70dc949e2172b27724f04c5d9c5df3d5d1e6c4f5c442e970260ef64167fbe" OR
-   NOT context_sha STREQUAL "e00d5dfa071083a5670b98c537ca4bfdb322f1c92c41806f1044314d89415467" OR
+   NOT context_sha STREQUAL "5c2b74a17786741c173ea476fdce8a57c6d3a89d3263d45f4891484ec0a798ff" OR
    NOT context_header_sha STREQUAL "4440d2c85183a63a17ec202d79df48ccb1571e0187495d3d324195fcd93eb9b6" OR
    NOT ordered_header_sha STREQUAL "97074be4cbc04ded1ed3a5c4deea2d05e6d056b8d055d04f38ae535df42bcb91" OR
    NOT assignment_header_sha STREQUAL "9ced42ffaa1534ede453b9f792ef2a4bd433f7a18dcdeb5694d5ff1abe4c1631")
-    message(FATAL_ERROR "Pinned contextual/ordered retained-parameter assignment solver source differs; use verified preparation")
+    message(FATAL_ERROR "Pinned contextual/ordered retained-parameter assignment/declaration solver source differs; use verified preparation")
 endif()
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)

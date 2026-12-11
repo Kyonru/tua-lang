@@ -1,0 +1,7 @@
+--- a/Analysis/src/ConstraintSolver.cpp
++++ b/Analysis/src/ConstraintSolver.cpp
+@@ -3072,0 +3073,4 @@
++    // Function declarations have a separate early context constraint.
++    // Only a resolved trusted optional host function supplies its context.
++    if (!expectedFn)
++        expectedFn = trustedAssignmentFunction(c.expectedFunctionType);

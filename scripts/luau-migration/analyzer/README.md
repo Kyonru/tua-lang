@@ -213,7 +213,19 @@ final solver SHA-256
 `f1d4ebbb98a21719b7ce5d312906b3db79ef5d68d1da77ebfed53fcd5e4fe834`;
 ordered header SHA-256
 `2b7f48bbd3fb4a1b55ce3e1d78d811a12a7ce24bde0e7ab90afb01685185868a`).
-The final `context` directory contains both headers and the verified solver;
+The retained-context and contextual-assignment stages are independently
+verified by their exact materializers. The final optional host function
+declaration extension (see [LÖVE callbacks](../domains/love-callbacks/README.md))
+reuses the trusted assignment marker in the existing upstream
+`PushFunctionTypeConstraint`. It changes no unmarked optional property.
+Its exact patch SHA-256 is
+`9b66219182b8ffd4e0c0337eb0b1e24297b7b6204f5b82d5f4ee5ec10ac3a18f`,
+final solver SHA-256
+`5c2b74a17786741c173ea476fdce8a57c6d3a89d3263d45f4891484ec0a798ff`.
+The full upstream suite relinked with that solver passed all 4,481 cases
+and 29,347 assertions.
+
+The final `context` directory contains the verified headers and solver;
 identical input does not rewrite output timestamps. CMake verifies the exact
 final files and compiles only that copy in the original Luau.Analysis target
 instead of the original solver translation unit. It does not rely on archive
