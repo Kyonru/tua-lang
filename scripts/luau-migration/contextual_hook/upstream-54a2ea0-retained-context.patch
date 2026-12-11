@@ -1,0 +1,36 @@
+--- a/Analysis/src/ConstraintSolver.cpp
++++ b/Analysis/src/ConstraintSolver.cpp
+@@ -779,0 +780,33 @@
++        // A contextual call-check gate may consume a raw inline lambda
++        // signature even when no body constraint mutates its parameters.
++        // Retain these actual type references until this same gate settles.
++        if (const auto call = get<FunctionCheckConstraint>(*c))
++        {
++            std::vector<TypeId> contextual;
++            const auto fn = follow(call->fn);
++            if (const auto callable = get<FunctionType>(fn); callable && callable->magic)
++            {
++                if (const auto* order = dynamic_cast<const MagicFunctionOrderedArguments*>(callable->magic.get()))
++                    contextual = order->orderedArguments(*call).contextual;
++            }
++            else if (isBlocked(fn) && std::any_of(call->callSite->args.begin(), call->callSite->args.end(),
++                         [](AstExpr* argument) { return unwrapGroup(argument)->is<AstExprTable>(); }))
++            {
++                // Imported/forwarded callees have no resolved function
++                // identity yet. A nested literal lambda's context may only
++                // become available after that existing call-check resolves.
++                contextual = findBlockedArgTypesIn(call->callSite, call->astTypes);
++            }
++            if (contextual.size() <= 64)
++                for (auto type : contextual)
++                    if (const auto blocked = get<BlockedType>(follow(type)); blocked && blocked->getOwner())
++                        if (const auto lambda = get<GeneralizationConstraint>(*blocked->getOwner()))
++                            if (const auto function = get<FunctionType>(follow(lambda->sourceType)))
++                            {
++                                const auto parameters = flatten(function->argTypes).first;
++                                if (parameters.size() <= 64)
++                                    for (auto parameter : parameters)
++                                        if (get<FreeType>(follow(parameter)))
++                                            maybeMutatedTypesPerConstraint.insert(follow(parameter));
++                            }
++        }

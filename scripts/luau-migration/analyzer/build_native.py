@@ -17,6 +17,7 @@ sys.path.insert(0, str(HERE / "native"))
 from prepare_context import prepare  # noqa: E402
 from prepare_ordered import prepare_ordered  # noqa: E402
 from prepare_required_operands import prepare_required_operands  # noqa: E402
+from prepare_retained_context import prepare_retained_context  # noqa: E402
 
 
 
@@ -25,7 +26,8 @@ def prepare_native_context(luau, work):
     # Separate final materialization is stable across repeated invocations.
     base = prepare(luau, work / "context-base")
     ordered = prepare_ordered(base, work / "context-ordered")
-    return prepare_required_operands(ordered, work / "context")
+    required = prepare_required_operands(ordered, work / "context-required")
+    return prepare_retained_context(required, work / "context")
 
 
 def run(*args):
