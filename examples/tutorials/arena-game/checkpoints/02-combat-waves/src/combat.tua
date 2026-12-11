@@ -21,7 +21,7 @@ local function new(player: Movement.Position)
       bullet.hit = false
     end,
   })
-  local bullets: Bullet[] = {}
+  local bullets: { Bullet } = {}
   local state = {
     wave = 0,
     defeated = 0,
