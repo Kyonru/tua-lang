@@ -110,12 +110,27 @@ inline Payloads payloads(TypeId value, const char* tag)
     return result;
 }
 
-inline TypeId payloadRecord(TypeArena& arena, const Payloads& payloads)
+inline TypeId payloadRecord(TypeArena& arena, const Payloads& payloads, TypeId actualConfig)
 {
     TableType::Props fields;
+    auto source = get<TableType>(follow(actualConfig));
     for (const auto& [name, payload] : payloads)
+    {
         fields[name] = Property::readonly(payload);
-    return table(arena, std::move(fields));
+        if (source)
+            if (auto actual = source->props.find(name); actual != source->props.end())
+            {
+                fields[name].location = actual->second.location;
+                fields[name].documentationSymbol = actual->second.documentationSymbol;
+            }
+    }
+    auto result = table(arena, std::move(fields));
+    if (source)
+    {
+        getMutable<TableType>(result)->definitionModuleName = source->definitionModuleName;
+        getMutable<TableType>(result)->definitionLocation = source->definitionLocation;
+    }
+    return result;
 }
 
 inline TypeId specializeNotifications(TypeArena& arena, TypeId base, const Payloads& payloads)
@@ -547,7 +562,7 @@ struct Factory final : tua_ecs_spike::NewSolverMagic
         }
         else
         {
-            const auto payload = payloadRecord(arena, isEvents ? contract.events : contract.actions);
+            const auto payload = payloadRecord(arena, isEvents ? contract.events : contract.actions, args.front());
             registry->instantiatedTypeParams = {payload};
             registry->props["payloads"] = Property::readonly(readOnly(arena, payload));
             if (isEvents)

@@ -1032,6 +1032,157 @@ impl AnalysisHost {
         ))
     }
 
+    /// Resolve actual authored DSL header modules using the same cached
+    /// project module index and retained upstream Frontend. Incomplete
+    /// dialogue buffers use only their valid recovery imports; no synthetic
+    /// document is constructed and no legacy semantic snapshot is involved.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_dialogue_editor_facts(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        position: Option<crate::SourcePosition>,
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<super::luau_dialogue_contracts::LuauDialogueEditorFacts, super::luau_spike::LuauError>
+    {
+        use super::luau_dialogue_contracts::LuauDialogueEditorFacts;
+        use super::luau_spike::{
+            LuauEditorOperation, LuauError, LuauQuery, LuauQueryDetails, LuauStatus,
+        };
+        use crate::dialogue_asset;
+        let vfs = self.vfs.snapshot();
+        let text = vfs
+            .source(path)
+            .ok_or_else(|| LuauError::InvalidInput("Missing authored Dialogue source".into()))?;
+        let imports = dialogue_asset::character_imports(text);
+        if imports.len() > 128 {
+            return Err(LuauError::InvalidInput(
+                "Dialogue header import count exceeds its static bound".into(),
+            ));
+        }
+        let selected = position.and_then(|position| {
+            if let Some(target) = dialogue_asset::expressions::target_at(path, text, position) {
+                return Some(target.import.alias.value);
+            }
+            if let Some((token, _)) = dialogue_asset::speaker_token(text, position, false) {
+                if let Some((alias, _)) = token.split_once('.') {
+                    return Some(alias.to_owned());
+                }
+            }
+            if dialogue_asset::contracts::token_at(text, position).is_some() {
+                let action = text
+                    .lines()
+                    .nth(position.line.saturating_sub(1))
+                    .is_some_and(|line| line.trim_start().starts_with("@action"));
+                return Some(if action { "__actions" } else { "__events" }.into());
+            }
+            if dialogue_asset::paths::token_at(text, position, true).is_some()
+                || dialogue_asset::placeholders::name_at(text, position).is_some()
+            {
+                return Some("__context".into());
+            }
+            None
+        });
+        let modules = self.module_path_index(&vfs);
+        let mut result = LuauDialogueEditorFacts::default();
+        if position
+            .is_some_and(|position| dialogue_asset::voice::cue_at(text, position, true).is_some())
+        {
+            let mut projects = self
+                .luau_projects
+                .lock()
+                .map_err(|_| LuauError::Transport("Luau project session lock poisoned".into()))?;
+            result.voice_cues = projects
+                .entry(workspace.root().to_path_buf())
+                .or_default()
+                .dialogue_voice_facts(self.revision, &vfs, workspace)?;
+        }
+
+        let mut counts = std::collections::BTreeMap::new();
+        for import in &imports {
+            *counts.entry(import.alias.value.as_str()).or_insert(0usize) += 1;
+        }
+        for import in &imports {
+            if counts[import.alias.value.as_str()] != 1 {
+                continue;
+            }
+            let Ok(target) = modules.resolve_luau_requirement(
+                path,
+                &import.module.value,
+                &workspace.config().extension,
+                workspace.require_path_separator(),
+            ) else {
+                continue;
+            };
+            let alias = &import.alias.value;
+            result
+                .imports
+                .insert(alias.clone(), target.analysis_path.clone());
+            // Cursor operations only need the selected actual module. A
+            // source-only label/voice/rich query needs no upstream check.
+            if position.is_some() && selected.as_ref() != Some(alias) {
+                continue;
+            }
+            let query = LuauQuery {
+                id: "dialogue-registry".into(),
+                position: crate::SourcePosition { line: 1, column: 1 },
+                complete: false,
+                operation: Some(LuauEditorOperation::DialogueRegistry),
+                options: None,
+            };
+            let analysis = self.luau_editor_analysis(
+                workspace,
+                &target.analysis_path,
+                &[query],
+                definitions,
+                config,
+                cancellation,
+            )?;
+            if analysis.analysis.status != LuauStatus::Checked {
+                return Err(LuauError::InvalidInput(
+                    "Dialogue imported registry analysis did not complete".into(),
+                ));
+            }
+            let Some(LuauQueryDetails::DialogueRegistry { facts }) = analysis
+                .analysis
+                .queries
+                .first()
+                .and_then(|query| query.details.as_ref())
+            else {
+                return Err(LuauError::Transport(
+                    "missing checked Dialogue registry facts".into(),
+                ));
+            };
+            let mut facts = facts.clone();
+            if matches!(alias.as_str(), "__context" | "__events" | "__actions") {
+                // A wrong-kind recovery import must never publish another
+                // registry's names as if its authored directive declared them.
+                let kind = alias.trim_start_matches("__");
+                facts.origins.retain(|actual, _| actual == kind);
+                if kind != "context" {
+                    facts.context_fields.clear();
+                }
+                if kind != "events" {
+                    facts.events.clear();
+                }
+                if kind != "actions" {
+                    facts.actions.clear();
+                }
+                result
+                    .contracts
+                    .merge(facts)
+                    .map_err(LuauError::InvalidInput)?;
+            } else {
+                result
+                    .characters
+                    .insert(alias.clone(), std::mem::take(&mut facts.characters));
+            }
+        }
+        Ok(result)
+    }
+
     #[cfg(feature = "luau-migration-spike")]
     pub fn luau_project_semantic_diagnostics(
         &self,

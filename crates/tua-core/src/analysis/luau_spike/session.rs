@@ -1638,7 +1638,12 @@ fn validate_query_admission(
             query.complete
                 || !matches!(
                     query.operation,
-                    Some(LuauEditorOperation::ModelFacts | LuauEditorOperation::AssetProject)
+                    Some(
+                        LuauEditorOperation::ModelFacts
+                            | LuauEditorOperation::AssetProject
+                            | LuauEditorOperation::DialogueRegistry
+                            | LuauEditorOperation::I18nUses
+                    )
                 )
         })
     {

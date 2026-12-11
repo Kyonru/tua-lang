@@ -462,6 +462,7 @@ pub(super) struct ProjectSession {
     output_diagnostics_cache: Option<(u64, PathBuf, Arc<BTreeSet<PathBuf>>)>,
     source_catalog: SourceCatalog,
     i18n_catalog: super::luau_i18n::LuauI18nCatalogCache,
+    dialogue_voice: super::luau_dialogue_contracts::DialogueVoiceIndex,
     host_catalog: Option<(String, LuauHostModules)>,
     member_usage: member_usage::MemberUsageIndex,
     prepared_host: Option<PreparedHostInput>,
@@ -488,6 +489,18 @@ pub(super) struct ProjectRequest<'a> {
 impl ProjectSession {
     pub(super) fn health(&self) -> Option<&LuauSessionHealth> {
         self.health.as_ref()
+    }
+
+    pub(super) fn dialogue_voice_facts(
+        &mut self,
+        revision: u64,
+        snapshot: &VfsSnapshot,
+        workspace: &ProjectWorkspace,
+    ) -> Result<Arc<Vec<(PathBuf, crate::dialogue_asset::DialogueName)>>, LuauError> {
+        self.accept_scan_revision(revision)?;
+        self.dialogue_voice
+            .synchronize(revision, snapshot, workspace)
+            .map_err(LuauError::InvalidInput)
     }
 
     pub(super) fn localization_catalog(
@@ -1006,7 +1019,13 @@ impl ProjectSession {
             return Err(LuauError::DomainRejected(errors.clone()));
         }
         if request.workspace.source_classification(request.entry) == ProjectSourceKind::Dialogue
-            && !request.queries.is_empty()
+            && request.queries.iter().any(|query| {
+                query.complete
+                    || !matches!(
+                        query.operation,
+                        Some(super::luau_spike::LuauEditorOperation::I18nUses)
+                    )
+            })
         {
             return Err(LuauError::InvalidInput(
                 "Dialogue editor queries require authored domain cursor facts".into(),

@@ -106,6 +106,7 @@ inline TypeId descriptor(
     record.name = "SaveSchema";
     record.instantiatedTypeParams = {payload};
     record.definitionLocation = context.callSite->location;
+    record.definitionModuleName = context.solver->module->name;
     const auto type = arena.addType(std::move(record));
     attachTag(type, kSchema);
     attachTag(type, std::string(kKind) + kindName(builder));
@@ -227,6 +228,8 @@ inline std::optional<Schema> recordPayload(
             return std::nullopt; // known invalid descriptor, diagnosed by typeCheck
         const auto value = child->kind == "optional" ? nullable(arena, builtins, child->payload) : child->payload;
         properties[name] = Property::rw(value);
+        properties[name].location = property.location;
+        properties[name].documentationSymbol = property.documentationSymbol;
         if (child->kind != "optional")
             for (const auto& path : child->missing)
             {
@@ -244,8 +247,10 @@ inline std::optional<Schema> recordPayload(
         const auto value = child->kind == "optional" ? nullable(arena, builtins, child->payload) : child->payload;
         index = TableIndexer{builtins->stringType, value};
     }
-    return Schema{arena.addType(TableType{std::move(properties), index, TypeLevel{}, TableState::Sealed}),
-        "record", std::move(missing)};
+    TableType payload{std::move(properties), index, TypeLevel{}, TableState::Sealed};
+    payload.definitionModuleName = table->definitionModuleName;
+    payload.definitionLocation = table->definitionLocation;
+    return Schema{arena.addType(std::move(payload)), "record", std::move(missing)};
 }
 
 struct ValueValidation

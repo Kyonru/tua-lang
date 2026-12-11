@@ -805,6 +805,44 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn luau_dialogue_facts(
+        &self,
+        path: &Path,
+        position: Option<SourcePosition>,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<
+        tua_core::analysis::luau_dialogue_contracts::LuauDialogueEditorFacts,
+        tua_core::analysis::luau_spike::LuauError,
+    > {
+        use tua_core::analysis::luau_spike::LuauError;
+        let workspace = self.luau_workspace_for_path(path).ok_or_else(|| {
+            LuauError::InvalidInput("Dialogue document is not in an adopted workspace".into())
+        })?;
+        let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
+            LuauError::InvalidInput("missing captured Luau workspace inputs".into())
+        })?;
+        if let Some(error) = inputs.diagnostics.first() {
+            return Err(LuauError::InvalidInput(error.message.clone()));
+        }
+        let definitions = inputs
+            .definitions
+            .as_ref()
+            .map_err(|error| LuauError::InvalidInput(error.clone()))?;
+        let effective = inputs
+            .effective
+            .as_ref()
+            .map_err(|error| LuauError::InvalidInput(error.clone()))?;
+        self.core.luau_dialogue_editor_facts(
+            workspace,
+            path,
+            position,
+            definitions,
+            effective,
+            Some(cancellation),
+        )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn luau_analysis(
         &self,
         path: &Path,

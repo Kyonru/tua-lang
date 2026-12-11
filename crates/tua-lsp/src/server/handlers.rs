@@ -56,6 +56,10 @@ struct DocumentRequest<'a> {
 mod i18n;
 
 #[cfg(feature = "luau-migration-spike")]
+#[path = "handlers_dialogue.rs"]
+mod dialogue;
+
+#[cfg(feature = "luau-migration-spike")]
 #[path = "handlers_file_rename.rs"]
 mod file_rename;
 
@@ -738,6 +742,7 @@ impl LspServer {
             };
             match request {
                 RequestKind::Diagnostic => self.adopted_diagnostic_response(message, tokens, true),
+                RequestKind::DialoguePreview => self.adopted_dialogue_preview(message, tokens),
                 RequestKind::Inspect => self.adopted_inspector_response(message, tokens),
                 RequestKind::LocalInlineCompletion => response(
                     id,
@@ -805,6 +810,19 @@ impl LspServer {
                             "Could not allocate native Luau request cancellation".into(),
                         );
                     };
+                    if document
+                        .path
+                        .extension()
+                        .is_some_and(|extension| extension == "tdialogue")
+                    {
+                        return self.adopted_dialogue_response(
+                            id,
+                            &document,
+                            request,
+                            position,
+                            cancellation,
+                        );
+                    }
                     let complete = matches!(request, RequestKind::Completion);
                     let operation = match request {
                         RequestKind::Definition => Some(LuauEditorOperation::Definition),
@@ -1689,6 +1707,38 @@ impl LspServer {
         {
             return response(id, json!([]));
         }
+        if document
+            .path
+            .extension()
+            .is_some_and(|extension| extension == "tdialogue")
+        {
+            let actions = if kinds.is_empty()
+                || kinds.contains(&tua_core::AssistKind::RefactorDialogueText)
+            {
+                tua_core::dialogue_asset::editor::selection_actions(
+                    &document.path,
+                    document.source,
+                    tua_core::AssistRange {
+                        start: range.start,
+                        end: range.end,
+                    },
+                )
+                .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            return response(
+                id,
+                json!(actions
+                    .into_iter()
+                    .filter_map(|action| super::protocol::lsp_code_action_for_source(
+                        action,
+                        &document.path,
+                        document.source
+                    ))
+                    .collect::<Vec<_>>()),
+            );
+        }
         let analysis = match self.analysis.luau_analysis(
             &document.path,
             &[LuauQuery {
@@ -1804,6 +1854,29 @@ impl LspServer {
         let Some(cancellation) = tokens.luau.as_ref() else {
             return error_response(id, -32603, "Missing native Luau cancellation".into());
         };
+        if document
+            .path
+            .extension()
+            .is_some_and(|extension| extension == "tdialogue")
+        {
+            // Only resolve valid recovery headers; a link does not need to
+            // analyze the generated data or any full-language user cursor.
+            return match self.analysis.luau_dialogue_facts(
+                &document.path,
+                Some(SourcePosition { line: 1, column: 1 }),
+                cancellation,
+            ) {
+                Ok(facts) => response(
+                    id,
+                    json!(facts
+                        .document_links(document.source)
+                        .into_iter()
+                        .map(|link| lsp_document_link_from_core(link, document.source))
+                        .collect::<Vec<_>>()),
+                ),
+                Err(error) => adopted_error(id, error),
+            };
+        }
         match self
             .analysis
             .luau_analysis(&document.path, &[], cancellation)
@@ -2186,6 +2259,11 @@ impl LspServer {
                 id,
                 -32603,
                 "Native model facts require the model API route".into(),
+            ),
+            LuauQueryDetails::DialogueRegistry { .. } => error_response(
+                id,
+                -32603,
+                "Dialogue registry facts require the authored domain route".into(),
             ),
             LuauQueryDetails::SignalGraph {} => error_response(
                 id,

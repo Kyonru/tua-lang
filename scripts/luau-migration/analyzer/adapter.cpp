@@ -58,7 +58,7 @@
 #include "../domains/signal_diagnostic.hpp"
 #include "../domains/shader/shader_contract.hpp"
 #include "i18n_magic.hpp"
-#include "dialogue_document.hpp"
+#include "dialogue_editor.hpp"
 #include "readonly_library.hpp"
 
 #include <cstring>
@@ -1062,6 +1062,7 @@ struct Session
     tua_i18n::Catalog i18nCatalog;
     std::map<ModuleName, ErrorVec> dialogueErrors;
     std::map<ModuleName, Json> dialogueContracts;
+    std::map<ModuleName, Json> dialogueRegistryFacts;
     std::map<std::string, Json> assetLoaders;
     std::optional<uint64_t> assetProjectRevision;
     tua_assets::AssetRoots assetProjectModules;
@@ -1089,6 +1090,7 @@ struct Session
         i18nCatalog.reset();
         dialogueErrors.clear();
         dialogueContracts.clear();
+        dialogueRegistryFacts.clear();
         assetLoaders.clear();
         assetProjectRevision.reset();
         assetProjectModules.clear();
@@ -2095,6 +2097,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             const auto* checkedSource = frontend.getSourceModule(name);
             if (!checkedModule || !checkedSource)
                 throw std::runtime_error("Missing freshly checked native module");
+            session.dialogueRegistryFacts.erase(name);
             // Readonly is a language-level trusted type function. Its
             // checked indexer mutation facts share the existing retained
             // module diagnostics, independently of game-helper selection.
@@ -2380,7 +2383,9 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     {
         Position position(query.at("line"), query.at("column"));
         Json result{{"id", query.at("id")}, {"type", nullptr}, {"binding", nullptr}, {"completions", Json::object()}};
-        const bool modelFacts = query.value("operation", "") == "model-facts" || query.value("operation", "") == "asset-project" || query.value("operation", "") == "inspect";
+        const bool modelFacts = query.value("operation", "") == "model-facts" || query.value("operation", "") == "asset-project" ||
+            query.value("operation", "") == "inspect" || query.value("operation", "") == "dialogue-registry" ||
+            query.value("operation", "") == "i18n-uses";
         // An explicit interface fact request has no authored cursor. It
         // must not return arbitrary generated LuaCATS body bindings.
         if (!modelFacts)
@@ -2461,6 +2466,54 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 operation == "call-hierarchy-outgoing")
                 result["details"] = tua_editor::callHierarchyDetails(frontend, *module, *source, entry,
                     position, operation, projection, cancellation, request);
+            else if (operation == "dialogue-registry")
+            {
+                auto found = session.dialogueRegistryFacts.find(entry);
+                if (found == session.dialogueRegistryFacts.end())
+                {
+                    auto facts = tua_dialogue::RegistryFacts(frontend, *module, cancellation).capture();
+                    found = session.dialogueRegistryFacts.emplace(entry, std::move(facts)).first;
+                    metrics["dialogueRegistryCaptured"] = true;
+                }
+                auto facts = found->second;
+                auto mapOrigin = [&](Json& origin) {
+                    const auto name = origin.at("module").get<std::string>();
+                    if (roles.value(name, "authored") != "authored")
+                        return false; // generated declarations need their own real source provenance
+                    if (projection.applied)
+                        if (auto mapped = projection.modules.find(name); mapped != projection.modules.end())
+                            origin["span"] = mapped->second.remap(origin.at("span"));
+                    return true;
+                };
+                auto& origins = facts["origins"];
+                for (auto it = origins.begin(); it != origins.end();)
+                    if (!mapOrigin(it.value()))
+                        it = origins.erase(it);
+                    else
+                        ++it;
+                auto optionalOrigin = [&](Json& item) {
+                    if (item.contains("origin") && !mapOrigin(item["origin"]))
+                        item.erase("origin");
+                };
+                for (auto& field : facts["contextFields"])
+                    optionalOrigin(field);
+                for (const char* kind : {"events", "actions"})
+                    for (auto& payload : facts[kind])
+                    {
+                        optionalOrigin(payload);
+                        for (auto& field : payload["fields"])
+                            optionalOrigin(field);
+                    }
+                for (auto& character : facts["characters"])
+                {
+                    if (character.contains("origin") && !mapOrigin(character["origin"]))
+                        character.erase("origin");
+                    for (auto& expression : character["expressions"])
+                        if (expression.contains("origin") && !mapOrigin(expression["origin"]))
+                            expression.erase("origin");
+                }
+                result["details"] = {{"kind", "dialogue-registry"}, {"facts", std::move(facts)}};
+            }
             else if (operation == "model-facts")
                 result["details"] = tua_editor::modelFactsDetails(*module, *source, entry,
                     projection, cancellation, request);

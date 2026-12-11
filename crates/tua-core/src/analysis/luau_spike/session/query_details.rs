@@ -79,6 +79,7 @@ pub enum LuauEditorOperation {
     Inspect,
     CodeLenses,
     ModelFacts,
+    DialogueRegistry,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -240,6 +241,9 @@ pub enum LuauQueryDetails {
     I18nUses {},
     AssetProject {},
     Inspect {},
+    DialogueRegistry {
+        facts: crate::analysis::luau_dialogue_contracts::LuauDialogueContracts,
+    },
     CodeLenses {
         lenses: Vec<LuauCodeLensFact>,
     },
@@ -298,6 +302,7 @@ impl LuauQueryDetails {
             Self::Inspect {} => LuauEditorOperation::Inspect,
             Self::CodeLenses { .. } => LuauEditorOperation::CodeLenses,
             Self::ModelFacts { .. } => LuauEditorOperation::ModelFacts,
+            Self::DialogueRegistry { .. } => LuauEditorOperation::DialogueRegistry,
         }
     }
 }
@@ -698,6 +703,15 @@ pub(super) fn validate_and_remap(
                 | LuauQueryDetails::AssetProject {}
                 | LuauQueryDetails::Inspect {},
             ) => {}
+            Some(LuauQueryDetails::DialogueRegistry { facts }) => {
+                if !facts.validate(input.snapshot, |path| {
+                    input.source_paths.iter().any(|source| source == path)
+                }) {
+                    return Err(transport(
+                        "invalid dialogue registry origin or contract bound",
+                    ));
+                }
+            }
             Some(LuauQueryDetails::CodeLenses { lenses }) => validate_code_lenses(lenses, source)?,
             Some(LuauQueryDetails::ModelFacts {
                 bindings,

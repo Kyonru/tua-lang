@@ -18,6 +18,23 @@ impl AdoptedInputs {
         path: &Path,
         selection: SourceSpan,
     ) -> Result<Value, ApiError> {
+        if workspace.source_classification(path) == tua_core::ProjectSourceKind::Dialogue {
+            let source = host
+                .source_text(path)
+                .ok_or_else(|| ApiError::invalid_params("path is not indexed"))?;
+            let actions = tua_core::dialogue_asset::editor::selection_actions(
+                path,
+                source,
+                tua_core::AssistRange {
+                    start: selection.start,
+                    end: selection.end,
+                },
+            )
+            .unwrap_or_default();
+            return Ok(
+                json!({"analysisRevision":host.revision(),"actions":actions.into_iter().map(assist_json).collect::<Vec<_>>(),"applied":false}),
+            );
+        }
         if !workspace.source_classification(path).is_typed() {
             return Err(ApiError::not_migrated("code actions for this source kind"));
         }
@@ -271,6 +288,16 @@ impl AdoptedInputs {
             return Err(ApiError::invalid_params(
                 "query position outside authored source",
             ));
+        }
+        if workspace.source_classification(path) == tua_core::ProjectSourceKind::Dialogue {
+            return self.dialogue_references(
+                workspace,
+                host,
+                path,
+                source,
+                position,
+                include_declaration,
+            );
         }
         let analysis = self.analyze(
             host,

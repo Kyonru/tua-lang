@@ -23,6 +23,8 @@ use crate::source::{discover_lua_files, discover_project_files, read_source_file
 
 use super::{diagnostic_json, display_path, span_json, ApiError};
 
+#[path = "dialogue_adopted.rs"]
+mod dialogue;
 #[path = "adopted_editor.rs"]
 mod editor;
 
@@ -373,7 +375,8 @@ impl AdoptedInputs {
         position: SourcePosition,
         complete: bool,
     ) -> Result<Value, ApiError> {
-        if !workspace.source_classification(path).is_typed() {
+        let role = workspace.source_classification(path);
+        if !role.is_typed() && role != ProjectSourceKind::Dialogue {
             return Err(ApiError::not_migrated(
                 "Luau position query for this source kind",
             ));
@@ -385,6 +388,9 @@ impl AdoptedInputs {
             return Err(ApiError::invalid_params(
                 "query position outside authored source",
             ));
+        }
+        if role == ProjectSourceKind::Dialogue {
+            return self.dialogue_query(workspace, host, path, source, position, complete);
         }
         // The public API uses zero-based Unicode-scalar coordinates, which
         // required_position translates to Core's one-based source position.

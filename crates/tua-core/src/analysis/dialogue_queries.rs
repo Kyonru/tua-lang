@@ -1,5 +1,6 @@
 //! Dialogue references use the same indexed exports and type environments as Tua imports.
 use super::*;
+use crate::dialogue_asset::speaker_token;
 use crate::dialogue_asset::{flow, CharacterImport, DialogueName};
 use crate::types::PrimitiveType;
 
@@ -550,44 +551,6 @@ fn contains(span: SourceSpan, position: SourcePosition) -> bool {
 }
 
 /// Only the speaker position is a character reference, never arbitrary dialogue prose.
-fn speaker_token(
-    source: &str,
-    position: SourcePosition,
-    prefix: bool,
-) -> Option<(String, SourceSpan)> {
-    let line = source.lines().nth(position.line.checked_sub(1)?)?;
-    let start = line.chars().count() - line.trim_start().chars().count() + 1;
-    let token = line.trim_start().split(':').next()?.trim_end();
-    if token.is_empty()
-        || !token
-            .chars()
-            .all(|ch| ch.is_alphanumeric() || ch == '_' || ch == '.' || ch == '-')
-    {
-        return None;
-    }
-    let end = start + token.chars().count();
-    if position.column < start || position.column > end {
-        return None;
-    }
-    let token = if prefix {
-        token.chars().take(position.column - start).collect()
-    } else {
-        token.to_owned()
-    };
-    Some((
-        token,
-        SourceSpan {
-            start: SourcePosition {
-                line: position.line,
-                column: start,
-            },
-            end: SourcePosition {
-                line: position.line,
-                column: end,
-            },
-        },
-    ))
-}
 
 fn character_error(path: &Path, span: SourceSpan, message: String) -> Diagnostic {
     Diagnostic::error(path, span.start.line, span.start.column, message)
