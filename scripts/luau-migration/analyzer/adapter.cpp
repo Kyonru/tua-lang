@@ -37,6 +37,7 @@
 #include "editor_highlights.hpp"
 #include "editor_call_hierarchy.hpp"
 #include "editor_function_references.hpp"
+#include "editor_completion.hpp"
 #include "editor_code_actions.hpp"
 #include "love_conf_projection.hpp"
 #include "test_discovery.hpp"
@@ -1928,8 +1929,12 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         if (query.value("complete", false))
         {
             auto items = autocomplete(frontend, entry, position, {});
+            if (productionRequest(request))
+                result["completionMetadata"] = tua_editor::ownedCompletionMetadata(frontend, *module, items, entry,
+                    position, request, projection, cancellation);
             for (const auto& [name, item] : items.entryMap)
-                if (name.find(tua_domain_spike::prefix) != 0)
+                if (name.find(tua_domain_spike::prefix) != 0 &&
+                    (!productionRequest(request) || result["completionMetadata"].contains(name)))
                     result["completions"][name] = item.type ? Json(editorTypeLabel(*item.type)) : Json(nullptr);
         }
         if (productionRequest(request) && query.contains("operation"))

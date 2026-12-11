@@ -20,6 +20,8 @@ use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+mod completion_details;
+pub use completion_details::*;
 mod document_details;
 mod projection;
 mod query_details;
@@ -285,6 +287,12 @@ pub struct LuauQueryResult {
     pub ty: Option<String>,
     pub binding: Option<LuauBinding>,
     pub completions: BTreeMap<String, Option<String>>,
+    #[serde(
+        rename = "completionMetadata",
+        default,
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub completion_metadata: BTreeMap<String, LuauCompletionFact>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<LuauQueryDetails>,
 }

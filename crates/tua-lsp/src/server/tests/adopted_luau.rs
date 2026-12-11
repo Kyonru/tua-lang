@@ -1562,3 +1562,98 @@ return dep.attack(1) + dep.fake(2) + dep.alias(3) + dep.Actor.move(4) + dep.copi
         vec!["attack", "alias", "move", "move"]
     );
 }
+
+#[test]
+fn adopted_luau_completion_metadata_and_resolve_use_actual_upstream_entries() {
+    let project = TempProject::new("adopted-native-completion-details");
+    let source = r#"--!strict
+local actor = {hp = 12, ["attack-miss"] = function(n: number): number
+    return n
+end}
+local marker = "🧪"
+local result = actor.
+local function choose(action: "enemy/attack" | "rest") end
+choose("enemy")
+--- Registers a callback.
+--- Invocation is deferred until update.
+local function register(cb: (number) -> ()) end
+register()
+"#
+    .replace('\n', "\r\n");
+    project.write("tua.toml", CONFIG);
+    project.write("src/main.tua", &source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    let mut init = initialize_with_pull_diagnostics(1, project.uri(), true);
+    init["params"]["capabilities"]["textDocument"]["completion"]["completionItem"]
+        ["snippetSupport"] = json!(true);
+    server.send_without_drain(init);
+    server.send_without_drain(did_open(&uri, &source));
+    server.send_without_drain(completion_request(2, &uri, &source, "actor."));
+    let items = native_items(server.output(), 2);
+    let property = items.iter().find(|item| item["label"] == "hp").unwrap();
+    assert_eq!(property["detail"], "number");
+    assert_eq!(property["kind"], 5);
+    let attack = items
+        .iter()
+        .find(|item| item["label"] == "attack-miss")
+        .unwrap();
+    assert_eq!(attack["kind"], 3);
+    assert_eq!(attack["insertTextFormat"], 2);
+    assert_eq!(attack["textEdit"]["newText"], "[\"attack-miss\"]($0)");
+    assert_eq!(range_text(&source, &attack["textEdit"]["range"]), ".");
+    server.send_without_drain(completion_request(3, &uri, &source, "choose(\"enemy"));
+    let item = native_items(server.output(), 3)
+        .iter()
+        .find(|item| item["label"] == "enemy/attack")
+        .unwrap();
+    assert_eq!(item["textEdit"]["newText"], "\"enemy/attack\"");
+    assert_eq!(range_text(&source, &item["textEdit"]["range"]), "\"enemy\"");
+    server.send_without_drain(completion_request(4, &uri, &source, "\r\nregister("));
+    let items = native_items(server.output(), 4);
+    let generated = items
+        .iter()
+        .find(|item| item["label"] == "function (anonymous autofilled)")
+        .unwrap();
+    assert_eq!(generated["kind"], 3);
+    assert!(generated["insertText"]
+        .as_str()
+        .unwrap()
+        .starts_with("function("));
+    let register = items
+        .iter()
+        .find(|item| item["label"] == "register")
+        .unwrap()
+        .clone();
+    let print = items
+        .iter()
+        .find(|item| item["label"] == "print")
+        .unwrap()
+        .clone();
+    server.send_without_drain(completion_resolve_request(5, register.clone()));
+    let resolved = &response_with_id(server.output(), 5)["result"];
+    assert_eq!(
+        resolved["documentation"]["value"],
+        "Registers a callback.\nInvocation is deferred until update."
+    );
+    assert_eq!(resolved["insertText"], register["insertText"]);
+    assert_eq!(resolved["sortText"], register["sortText"]);
+    server.send_without_drain(completion_resolve_request(6, print));
+    let resolved = &response_with_id(server.output(), 6)["result"];
+    assert!(resolved["documentation"]["value"].is_string());
+    server.send_without_drain(did_change(
+        &uri,
+        &source.replace("deferred", "scheduled"),
+        2,
+    ));
+    server.send_without_drain(completion_resolve_request(7, register));
+    assert_eq!(
+        response_with_id(server.output(), 7)["error"]["code"],
+        -32801
+    );
+    assert_eq!(
+        response_with_id(server.output(), 1)["result"]["capabilities"]["completionProvider"]
+            ["resolveProvider"],
+        true
+    );
+}

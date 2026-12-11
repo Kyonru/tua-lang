@@ -200,7 +200,7 @@ pub(super) fn retain_adopted_capabilities(result: &mut Value) {
         "source.removeUnusedImports",
         "source.fixAll"
     ]);
-    result["capabilities"]["completionProvider"]["resolveProvider"] = json!(false);
+    result["capabilities"]["completionProvider"]["resolveProvider"] = json!(true);
     result["capabilities"]["completionProvider"]["triggerCharacters"] = json!([".", ":"]);
 }
 

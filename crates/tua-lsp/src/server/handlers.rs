@@ -357,14 +357,18 @@ impl LspServer {
             .get("params")
             .and_then(|params| request_document_uri(params, method));
         let adopted_uri = request_uri.filter(|uri| self.analysis.is_luau_path(&path_from_uri(uri)));
-        if request == RequestKind::CodeLensResolve
-            && message.pointer("/params/data/nativeLens").is_some()
-            && adopted_uri.is_none()
+        if adopted_uri.is_none()
+            && ((request == RequestKind::CodeLensResolve
+                && message.pointer("/params/data/nativeLens").is_some())
+                || (request == RequestKind::CompletionResolve
+                    && message
+                        .pointer("/params/data/tuaNativeCompletion")
+                        .is_some()))
         {
             return error_response(
                 id,
                 -32801,
-                "Native code lens workspace is no longer present".into(),
+                "Native editor item workspace is no longer present".into(),
             );
         }
         if let Some(uri) = adopted_uri {
@@ -656,6 +660,7 @@ impl LspServer {
                 }
                 RequestKind::DocumentLink => self.adopted_document_links(message, tokens),
                 RequestKind::CodeLensResolve => self.adopted_code_lens_resolve(message, tokens),
+                RequestKind::CompletionResolve => self.adopted_completion_resolve(message, tokens),
                 RequestKind::CodeAction => self.adopted_code_actions_response(message, tokens),
                 RequestKind::Formatting => {
                     response(id, self.formatting_response(message).unwrap_or(Value::Null))
@@ -997,17 +1002,26 @@ impl LspServer {
                         return self.adopted_details_response(id, details, document.source);
                     }
                     if complete {
-                        // These are the actual upstream autocomplete entries.
-                        // Do not manufacture types, kinds or snippets from labels.
                         let items = query
                             .completions
                             .iter()
-                            .map(|(label, ty)| {
-                                let mut item = json!({"label":label});
-                                if let Some(ty) = ty {
-                                    item["detail"] = json!(ty);
-                                }
-                                item
+                            .filter_map(|(label, ty)| {
+                                let facts = query.completion_metadata.get(label)?;
+                                let mut item = super::protocol::lsp_native_completion_item(
+                                    label,
+                                    ty.as_deref(),
+                                    facts,
+                                    document.source,
+                                    self.client_completion_snippets,
+                                )?;
+                                item["data"] = json!({
+                                    "tuaNativeCompletion": true,
+                                    "tuaNativeRevision": self.analysis.revision(),
+                                    "uri": document.uri,
+                                    "position": lsp_position_for_source(document.source, position),
+                                    "label": label
+                                });
+                                Some(item)
                             })
                             .collect::<Vec<_>>();
                         response(id, json!({"isIncomplete":false,"items":items}))
@@ -1023,6 +1037,101 @@ impl LspServer {
                 ),
             }
         }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_completion_resolve(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{LuauQuery, LuauStatus};
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(mut item) = message.get("params").cloned() else {
+            return error_response(id, -32602, "Expected a native completion item".into());
+        };
+        if item
+            .pointer("/data/tuaNativeRevision")
+            .and_then(Value::as_u64)
+            != Some(self.analysis.revision())
+        {
+            return error_response(id, -32801, "Native completion item is stale".into());
+        }
+        let Some(uri) = item.pointer("/data/uri").and_then(Value::as_str) else {
+            return error_response(id, -32602, "Missing native completion document".into());
+        };
+        let path = path_from_uri(uri);
+        let Some(source) = self.analysis.luau_source_text(&path) else {
+            return error_response(
+                id,
+                -32801,
+                "Native completion source is no longer present".into(),
+            );
+        };
+        let Some(position) = item
+            .pointer("/data/position")
+            .and_then(|position| source_position_for_source(source, position))
+        else {
+            return error_response(id, -32602, "Invalid native completion selection".into());
+        };
+        let Some(label) = item
+            .pointer("/data/label")
+            .and_then(Value::as_str)
+            .filter(|label| item.get("label").and_then(Value::as_str) == Some(*label))
+            .map(str::to_owned)
+        else {
+            return error_response(id, -32602, "Missing native completion identity".into());
+        };
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native Luau cancellation".into());
+        };
+        // Query the same retained frontend at the exact current cursor.
+        // Resolve adds documentation only; edits and sorting never change.
+        let analysis = match self.analysis.luau_analysis(
+            &path,
+            &[LuauQuery {
+                id: "completion-resolve".into(),
+                position,
+                complete: true,
+                operation: None,
+                options: None,
+            }],
+            cancellation,
+        ) {
+            Ok(analysis) => analysis,
+            Err(error) => return adopted_error(id, error),
+        };
+        if analysis.analysis.status != LuauStatus::Checked {
+            return error_response(
+                id,
+                -32803,
+                format!(
+                    "Native completion resolve is unqualified: {:?}",
+                    analysis.analysis.status
+                ),
+            );
+        }
+        let Some(result) = analysis.analysis.queries.first() else {
+            return error_response(
+                id,
+                -32603,
+                "Missing native completion resolve result".into(),
+            );
+        };
+        let Some(facts) = result.completion_metadata.get(&label) else {
+            return error_response(
+                id,
+                -32803,
+                "Native completion identity is no longer qualified".into(),
+            );
+        };
+        if let Some(documentation) = facts.documentation() {
+            item["documentation"] = json!({"kind":"markdown","value":documentation});
+        }
+        if let Some(detail) = result.completions.get(&label).and_then(Option::as_deref) {
+            item["detail"] = json!(detail);
+        }
+        response(id, item)
     }
 
     #[cfg(feature = "luau-migration-spike")]
@@ -5166,6 +5275,9 @@ pub(super) fn request_document_uri<'a>(params: &'a Value, method: &str) -> Optio
             params.pointer("/item/uri").and_then(Value::as_str)
         }
         "codeLens/resolve" if params.pointer("/data/nativeLens").is_some() => {
+            params.pointer("/data/uri").and_then(Value::as_str)
+        }
+        "completionItem/resolve" if params.pointer("/data/tuaNativeCompletion").is_some() => {
             params.pointer("/data/uri").and_then(Value::as_str)
         }
         _ => None,

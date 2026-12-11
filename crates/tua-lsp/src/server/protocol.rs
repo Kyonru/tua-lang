@@ -2061,3 +2061,94 @@ fn lsp_dialogue_rich_runs(
     *budget -= size;
     Some(runs)
 }
+
+/// Adapt only actual native autocomplete metadata. Use upstream's explicit
+/// parentheses recommendation and authored replacement span; the client may
+/// supply its ordinary word-prefix edit for a plain identifier.
+#[cfg(feature = "luau-migration-spike")]
+pub(super) fn lsp_native_completion_item(
+    label: &str,
+    detail: Option<&str>,
+    facts: &tua_core::analysis::luau_spike::LuauCompletionFact,
+    source: &str,
+    snippets: bool,
+) -> Option<Value> {
+    use tua_core::analysis::luau_spike::{
+        LuauCompletionEntryKind as Kind, LuauCompletionParentheses as Parens,
+        LuauCompletionTypeCorrect as Correct,
+    };
+    let kind = if facts.callable {
+        if facts.indexed_with_self {
+            2
+        } else {
+            3
+        }
+    } else {
+        match facts.kind {
+            Kind::Property => 5,
+            Kind::Binding => 6,
+            Kind::Keyword => 14,
+            Kind::String => 21,
+            Kind::Type => 8,
+            Kind::Module => 9,
+            Kind::GeneratedFunction => 3,
+            Kind::RequirePath => 17,
+            Kind::HotComment => 15,
+        }
+    };
+    let rank = if facts.deprecated {
+        9
+    } else if facts.wrong_index_type {
+        8
+    } else {
+        match facts.type_correct {
+            Correct::Correct => 0,
+            Correct::CorrectFunctionResult => 1,
+            Correct::None => 2,
+        }
+    };
+    let mut item = json!({"label":label,"kind":kind,"sortText":format!("{rank}{label}")});
+    if let Some(detail) = detail {
+        item["detail"] = json!(detail);
+    }
+    if facts.deprecated {
+        item["tags"] = json!([1]);
+    }
+    let mut insert = facts.insert_text.clone();
+    if snippets && facts.parentheses != Parens::None {
+        let base = insert.take().unwrap_or_else(|| label.to_owned());
+        // Escape plain authored insertion text before adding LSP snippet
+        // placeholders. The source's dollar/braces/backslashes are literal.
+        let mut snippet = String::new();
+        for character in base.chars() {
+            if matches!(character, '\\' | '$' | '}') {
+                snippet.push('\\');
+            }
+            snippet.push(character);
+        }
+        snippet.push_str(match facts.parentheses {
+            Parens::CursorAfter => "()$0",
+            Parens::CursorInside => "($0)",
+            Parens::None => unreachable!(),
+        });
+        insert = Some(snippet);
+        item["insertTextFormat"] = json!(2);
+        if facts.parentheses == Parens::CursorInside {
+            item["command"] = json!({"title":"Trigger Signature Help","command":"editor.action.triggerParameterHints"});
+        }
+    }
+    match facts.replacement {
+        Some(span) => {
+            item["textEdit"] = json!({
+                "range":lsp_range_for_source(source, span.to_source_span(source)?),
+                "newText":insert?,
+            });
+        }
+        None => {
+            if let Some(insert) = insert {
+                item["insertText"] = json!(insert);
+            }
+        }
+    }
+    Some(item)
+}

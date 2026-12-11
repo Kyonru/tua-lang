@@ -2,6 +2,7 @@
 //! Navigation targets are validated against the same authored snapshot as
 //! ordinary semantic facts; generated declarations need real provenance.
 
+use super::completion_details::validate_completion_metadata;
 use super::document_details::{
     validate_document_symbols, validate_folding_ranges, validate_inlay_hints,
     validate_selection_ranges, LuauDocumentSymbol, LuauFoldingRange, LuauInlayHint,
@@ -518,6 +519,13 @@ pub(super) fn validate_and_remap(
         let expected = operations
             .get(query.id.as_str())
             .ok_or_else(|| transport("unexpected native editor query ID"))?;
+        validate_completion_metadata(
+            &query.completions,
+            &query.completion_metadata,
+            expected.complete,
+            expected.position,
+            source,
+        )?;
         if query.details.as_ref().map(LuauQueryDetails::operation) != expected.operation {
             return Err(transport("native editor operation did not match request"));
         }
