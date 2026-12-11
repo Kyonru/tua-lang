@@ -73,6 +73,7 @@ pub enum LuauEditorOperation {
     TypeImports,
     SignalGraph,
     AudioGraph,
+    I18nUses,
     CodeLenses,
     ModelFacts,
 }
@@ -233,6 +234,7 @@ pub enum LuauQueryDetails {
     },
     SignalGraph {},
     AudioGraph {},
+    I18nUses {},
     CodeLenses {
         lenses: Vec<LuauCodeLensFact>,
     },
@@ -286,6 +288,7 @@ impl LuauQueryDetails {
             Self::TypeImports { .. } => LuauEditorOperation::TypeImports,
             Self::SignalGraph {} => LuauEditorOperation::SignalGraph,
             Self::AudioGraph {} => LuauEditorOperation::AudioGraph,
+            Self::I18nUses {} => LuauEditorOperation::I18nUses,
             Self::CodeLenses { .. } => LuauEditorOperation::CodeLenses,
             Self::ModelFacts { .. } => LuauEditorOperation::ModelFacts,
         }
@@ -675,7 +678,11 @@ pub(super) fn validate_and_remap(
                 input,
                 stamp,
             )?,
-            Some(LuauQueryDetails::SignalGraph {} | LuauQueryDetails::AudioGraph {}) => {}
+            Some(
+                LuauQueryDetails::SignalGraph {}
+                | LuauQueryDetails::AudioGraph {}
+                | LuauQueryDetails::I18nUses {},
+            ) => {}
             Some(LuauQueryDetails::CodeLenses { lenses }) => validate_code_lenses(lenses, source)?,
             Some(LuauQueryDetails::ModelFacts {
                 bindings,
@@ -771,6 +778,7 @@ mod tests {
         let origin_start = authored.find("original").unwrap();
         let generated_start = generated.find("projected").unwrap();
         let projection = LuauAnalysisSourceOverride {
+            role: super::LuauAnalysisSourceRole::LuaCatsInterface,
             module: dependency.clone(),
             authored_path: dependency.clone(),
             authored_version: snapshot.source_version(&dependency).unwrap(),

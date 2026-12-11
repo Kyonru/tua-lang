@@ -386,6 +386,10 @@ pub struct LuauMetrics {
     #[serde(default)]
     pub audio_graph_captured_modules: Vec<PathBuf>,
     #[serde(default)]
+    pub i18n_catalog_dirty_modules: Vec<PathBuf>,
+    #[serde(default)]
+    pub i18n_use_modules: Vec<PathBuf>,
+    #[serde(default)]
     pub received_sources: usize,
     #[serde(default)]
     pub removed_sources: usize,
@@ -535,6 +539,7 @@ pub struct LuauAnalysis {
     pub signal_catalog: super::super::luau_signal::LuauSignalCatalog,
     /// Source-static Workbench facts returned only on explicit graph queries.
     pub audio_graph: crate::AudioGraph,
+    pub i18n_uses: BTreeMap<PathBuf, Vec<super::super::luau_i18n::LuauI18nUse>>,
     /// Checked, source-ordered Sprite construction sites in this entry.
     pub sprite_constructions: Vec<LuauSpriteConstruction>,
     pub iterator_uses: Vec<LuauIteratorUse>,
@@ -587,6 +592,8 @@ struct WireAnalysis {
     signal_slots: Vec<super::super::luau_signal::LuauSignalSlotFact>,
     #[serde(default)]
     audio_graphs: BTreeMap<PathBuf, Vec<super::super::luau_audio::LuauAudioSystemFact>>,
+    #[serde(default)]
+    i18n_uses: BTreeMap<PathBuf, Vec<super::super::luau_i18n::LuauI18nUse>>,
     #[serde(default)]
     sprite_constructions: Vec<LuauSpriteConstruction>,
     #[serde(default)]
@@ -749,6 +756,8 @@ pub struct LuauSettings {
     /// Independently revisioned asset metadata; does not rebuild the upstream
     /// Frontend on uniform/include edits.
     pub shader_assets: Option<Arc<LuauShaderAssets>>,
+    /// Independently revisioned literal localization contracts.
+    pub i18n_catalog: Option<Arc<super::super::luau_i18n::LuauI18nWire>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -897,6 +906,8 @@ struct WireDelta<'a> {
     host_environment: Option<&'a Option<LuauHostEnvironment>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     shader_assets: Option<Option<&'a LuauShaderAssets>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    i18n_catalog: Option<Option<&'a super::super::luau_i18n::LuauI18nWire>>,
     queries: Vec<WireQuery<'a>>,
 }
 
@@ -1254,6 +1265,7 @@ impl LuauSession {
             shader_project_loaders: result.shader_project_loaders,
             signal_catalog,
             audio_graph,
+            i18n_uses: result.i18n_uses,
             sprite_constructions: result.sprite_constructions,
             iterator_uses: result.iterator_uses,
             type_uses: result.type_uses,
@@ -1540,6 +1552,34 @@ fn prepare_inputs(
             return Err(invalid("too many shader uniforms"));
         }
     }
+    if let Some(catalog) = &input.settings.i18n_catalog {
+        if catalog.keys.len() > 32_768
+            || catalog.locales.len() > 64
+            || catalog.keys.iter().any(|(key, item)| {
+                key.is_empty()
+                    || key.len() > 4096
+                    || item.placeholders.len() > 128
+                    || item
+                        .placeholders
+                        .iter()
+                        .any(|name| name.is_empty() || name.len() > 4096)
+            })
+            || catalog
+                .keys
+                .values()
+                .map(|item| item.placeholders.len())
+                .sum::<usize>()
+                > 131_072
+        {
+            return Err(invalid("invalid I18n catalog bounds"));
+        }
+        let encoded =
+            serde_json::to_vec(catalog.as_ref()).map_err(|error| invalid(error.to_string()))?;
+        if encoded.len() > MAX_SNAPSHOT_BYTES / 2 {
+            return Err(invalid("I18n catalog metadata exceeds bound"));
+        }
+        bytes = bytes.saturating_add(encoded.len());
+    }
     let policies = std::iter::once(&input.settings.diagnostic_policy)
         .chain(input.settings.module_diagnostic_policies.values());
     for policy in policies {
@@ -1765,6 +1805,9 @@ fn make_delta<'a>(
         shader_assets: prior
             .is_none_or(|old| old.settings.shader_assets != input.settings.shader_assets)
             .then_some(input.settings.shader_assets.as_deref()),
+        i18n_catalog: prior
+            .is_none_or(|old| old.settings.i18n_catalog != input.settings.i18n_catalog)
+            .then_some(input.settings.i18n_catalog.as_deref()),
         queries,
     })
 }
@@ -1934,6 +1977,25 @@ fn validate_result(
                 .any(|path| !valid_signal_path(path)))
     {
         return Err(transport("invalid or unowned Audio graph fact"));
+    }
+    if !result.i18n_uses.is_empty() {
+        let project_uses = input
+            .queries
+            .iter()
+            .any(|query| query.operation == Some(LuauEditorOperation::I18nUses));
+        if result.status != LuauStatus::Checked
+            || input.settings.i18n_catalog.is_none()
+            || result.i18n_uses.values().map(Vec::len).sum::<usize>() > MAX_EDGES
+            || result.i18n_uses.iter().any(|(path, uses)| {
+                (!project_uses && path != input.entry)
+                    || !valid_signal_path(path)
+                    || input.snapshot.source(path).is_none_or(|source| {
+                        uses.iter().any(|usage| usage.authored(source).is_none())
+                    })
+            })
+        {
+            return Err(transport("invalid or unowned I18n literal use fact"));
+        }
     }
     let mut signal_calls = 0usize;
     if result.signal_events.len() > 4096

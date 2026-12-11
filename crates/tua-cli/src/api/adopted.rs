@@ -328,6 +328,37 @@ impl AdoptedInputs {
             .find(|query| query.id == "api")
             .ok_or_else(|| ApiError::internal("missing upstream query result"))?;
         let signals = analysis.analysis.signal_catalog.within(workspace.root());
+        if let Some(catalog) = analysis.i18n_catalog.as_ref() {
+            let empty = Vec::new();
+            let uses = analysis.analysis.i18n_uses.get(path).unwrap_or(&empty);
+            if complete {
+                if let Some(completions) = catalog.completions(source, position, uses) {
+                    let items = completions
+                        .into_iter()
+                        .map(|item| {
+                            json!({
+                                "label": item.label, "type": Value::Null, "detail": item.detail,
+                                "documentation": item.documentation, "insertText": item.insert_text,
+                            })
+                        })
+                        .collect::<Vec<_>>();
+                    return Ok(
+                        json!({"analysisRevision":analysis.analysis.revision(),"path":display_path(path),
+                        "items":items,"isIncomplete":false}),
+                    );
+                }
+            } else if let Some(hover) = catalog.hover(path, source, position, uses) {
+                let definitions = catalog.definition(path, source, position, uses).into_iter()
+                    .filter(|definition| definition.path.starts_with(workspace.root()))
+                    .map(|definition| json!({"path":display_path(&definition.path), "range":span_json(definition.span)}))
+                    .collect::<Vec<_>>();
+                return Ok(
+                    json!({"analysisRevision":analysis.analysis.revision(),"path":display_path(path),
+                    "type":query.ty,"binding":Value::Null,"documentation":format!("{}\n{}",hover.contents,hover.documentation.unwrap_or_default()),
+                    "range":hover.span.map(span_json),"definitions":definitions}),
+                );
+            }
+        }
         if complete {
             if let Some(completions) = signals.completions(path, source, position) {
                 let items = completions

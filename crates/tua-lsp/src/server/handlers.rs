@@ -51,6 +51,10 @@ struct DocumentRequest<'a> {
     path: PathBuf,
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[path = "handlers_i18n.rs"]
+mod i18n;
+
 pub(super) struct RequestTrace {
     method: String,
     completion_context: Option<String>,
@@ -313,7 +317,10 @@ impl LspServer {
             .is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
             || (matches!(
                 method,
-                "workspace/symbol" | "tua/signalGraph" | "tua/audioGraph"
+                "workspace/symbol"
+                    | "tua/signalGraph"
+                    | "tua/audioGraph"
+                    | "tua/localizationCatalog"
             ) && self.analysis.has_luau_projects());
         let tokens = super::scheduler::RequestCancellation::new(adopted);
         self.execute_request_inner(message, method, cancelled, &tokens)
@@ -358,6 +365,42 @@ impl LspServer {
         let request_uri = message
             .get("params")
             .and_then(|params| request_document_uri(params, method));
+        if request == RequestKind::LocalizationCatalog && self.analysis.has_luau_projects() {
+            let source_uri = message.pointer("/params/uri").and_then(Value::as_str);
+            if source_uri.is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
+                || source_uri.is_none() && !self.analysis.has_legacy_projects()
+            {
+                #[cfg(feature = "luau-migration-spike")]
+                return response(id, self.localization_catalog_response(&message));
+                #[cfg(not(feature = "luau-migration-spike"))]
+                return error_response(
+                    id,
+                    -32603,
+                    "This server was built without upstream Luau support".into(),
+                );
+            }
+            if source_uri.is_none() {
+                return error_response(
+                    id,
+                    -32602,
+                    "Select a project for the Localization Explorer".into(),
+                );
+            }
+            let path = path_from_uri(source_uri.unwrap());
+            if self.analysis.project_model().is_some_and(|model| {
+                model.workspaces().iter().any(|workspace| {
+                    workspace.config().language == tua_core::ProjectLanguage::Legacy
+                        && path.starts_with(workspace.root())
+                })
+            }) {
+                return response(id, self.localization_catalog_response(&message));
+            }
+            return error_response(
+                id,
+                -32602,
+                "Localization Explorer source is outside the workspace".into(),
+            );
+        }
         let adopted_uri = request_uri.filter(|uri| self.analysis.is_luau_path(&path_from_uri(uri)));
         if adopted_uri.is_none()
             && ((request == RequestKind::CodeLensResolve
@@ -781,6 +824,16 @@ impl LspServer {
                             analysis.analysis.status
                         );
                         return error_response(id, -32603, message);
+                    }
+                    if let Some(result) = self.adopted_i18n_response(
+                        &id,
+                        &document,
+                        request,
+                        position,
+                        &analysis,
+                        cancellation,
+                    ) {
+                        return result;
                     }
                     // Event strings use the same retained domain identities
                     // and actual checked payloads as the native contracts.
@@ -1652,7 +1705,7 @@ impl LspServer {
                 Err(error) => return adopted_error(id, error),
             }
         }
-        let Some(items) = actions
+        let Some(mut items) = actions
             .into_iter()
             .map(|action| {
                 super::protocol::lsp_code_action_for_source(action, &document.path, document.source)
@@ -1665,6 +1718,30 @@ impl LspServer {
                 "Native code action escaped its authored document".into(),
             );
         };
+        if kinds.is_empty() || kinds.contains(&tua_core::AssistKind::QuickFix) {
+            for action in self.analysis.adopted_i18n_quick_fixes(&analysis, selection) {
+                let mut changes = BTreeMap::new();
+                for (path, edits) in action.edit.changes {
+                    let Some(source) = self.analysis.luau_source_text(&path) else {
+                        return error_response(
+                            id,
+                            -32603,
+                            "Missing current I18n catalog source".into(),
+                        );
+                    };
+                    changes.insert(
+                        uri_from_path(&path),
+                        edits
+                            .into_iter()
+                            .map(|edit| lsp_text_edit(edit, source))
+                            .collect::<Vec<_>>(),
+                    );
+                }
+                items.push(
+                    json!({"title": action.title, "kind":"quickfix", "edit":{"changes":changes}}),
+                );
+            }
+        }
         response(id, json!(items))
     }
 
@@ -2074,6 +2151,11 @@ impl LspServer {
                 id,
                 -32603,
                 "Audio graph requires the workspace graph route".into(),
+            ),
+            LuauQueryDetails::I18nUses {} => error_response(
+                id,
+                -32603,
+                "Localization uses require the domain navigation route".into(),
             ),
             LuauQueryDetails::CodeActions { .. } => error_response(
                 id,
@@ -4103,9 +4185,6 @@ impl LspServer {
     }
 
     fn localization_catalog_response(&self, message: &Value) -> Value {
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
         let params = message.get("params");
         let search = params
             .and_then(|params| params.get("search"))
@@ -4118,6 +4197,13 @@ impl LspServer {
         let source_uri = params
             .and_then(|params| params.get("uri"))
             .and_then(Value::as_str);
+        #[cfg(feature = "luau-migration-spike")]
+        if let Some(page) = self.adopted_localization_page(source_uri, search, offset) {
+            return page;
+        }
+        let snapshot = self
+            .analysis
+            .snapshot(&self.workspace_folders, &self.settings);
         let page = snapshot.localization_page(source_uri, search, offset, 100);
         let rows = page.rows.into_iter().map(|row| json!({
             "key": row.key,

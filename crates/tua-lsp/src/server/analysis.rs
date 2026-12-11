@@ -526,6 +526,60 @@ impl AnalysisHost {
     fn refresh_luau_inputs(&mut self, _force: bool) {}
 
     #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_i18n_catalog(
+        &self,
+        workspace: &tua_core::ProjectWorkspace,
+    ) -> Result<
+        Option<std::sync::Arc<tua_core::analysis::luau_i18n::LuauI18nCatalog>>,
+        tua_core::analysis::luau_spike::LuauError,
+    > {
+        self.core.luau_localization_catalog(workspace)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_i18n_references(
+        &self,
+        analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
+        key: &str,
+        declarations: bool,
+    ) -> Option<Vec<tua_core::Reference>> {
+        self.core.luau_i18n_references(
+            analysis,
+            self.luau_workspace_for_path(&analysis.analysis.entry)?,
+            key,
+            declarations,
+        )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_i18n_rename(
+        &self,
+        analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
+        key: &str,
+        replacement: &str,
+    ) -> Option<tua_core::RenameEdit> {
+        self.core.luau_i18n_rename(
+            analysis,
+            self.luau_workspace_for_path(&analysis.analysis.entry)?,
+            key,
+            replacement,
+        )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_i18n_quick_fixes(
+        &self,
+        analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
+        selection: SourceSpan,
+    ) -> Vec<tua_core::CodeAction> {
+        self.luau_workspace_for_path(&analysis.analysis.entry)
+            .map_or_else(Vec::new, |workspace| {
+                self.core
+                    .luau_i18n_quick_fixes(analysis, workspace, selection)
+            })
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_diagnostics_for_analysis(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,

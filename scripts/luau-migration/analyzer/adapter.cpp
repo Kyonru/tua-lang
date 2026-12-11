@@ -51,6 +51,7 @@
 #include "../domains/signal_signature.hpp"
 #include "../domains/signal_diagnostic.hpp"
 #include "../domains/shader/shader_contract.hpp"
+#include "i18n_magic.hpp"
 
 #include <cstring>
 #include <iostream>
@@ -976,6 +977,7 @@ struct Session
     Json hostEnvironment = nullptr;
     bool loveClearNative = false;
     bool shadersEnabled = false;
+    bool i18nEnabled = false;
     tua_luau_boundary::DeltaSession delta;
     std::map<std::string, ValidatedSource> validated;
     Json projectionKey;
@@ -986,6 +988,7 @@ struct Session
     std::unique_ptr<Frontend> frontend;
     // Retained contract arenas must be dropped before the upstream arena.
     tua_shader::ShaderContracts shaderContracts;
+    tua_i18n::Catalog i18nCatalog;
     std::map<std::string, Json> assetLoaders;
     std::map<std::string, Json> spriteConstructions;
     tua_audio::GraphIndex audioGraph;
@@ -997,6 +1000,7 @@ struct Session
         signalContracts.reset();
         signalEditor.reset();
         shaderContracts.reset();
+        i18nCatalog.reset();
         assetLoaders.clear();
         spriteConstructions.clear();
         audioGraph.reset();
@@ -1308,6 +1312,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     const bool production = productionRequest(request);
     const auto shaderAssets = request.value("shaderAssets", Json(nullptr));
     const bool nativeShaders = nativeLove && !shaderAssets.is_null();
+    const auto i18nCatalog = request.value("i18nCatalog", Json(nullptr));
+    const bool nativeI18n = nativeGame && !i18nCatalog.is_null();
     request["definitions"] = definitions;
     validateInput("authored:@host", "@host", definitions, true);
     const auto testEnvironment = environment.is_null() ? Json(nullptr) : environment.value("testEnvironment", Json(nullptr));
@@ -1426,7 +1432,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         session.strictness != strictness || session.moduleStrictness != moduleStrictness ||
         session.nativeDomains != nativeDomains || session.hostEnvironment != environment ||
         session.diagnosticPolicy != diagnosticPolicy || session.moduleDiagnosticPolicies != moduleDiagnosticPolicies ||
-        session.shadersEnabled != nativeShaders;
+        session.shadersEnabled != nativeShaders || session.i18nEnabled != nativeI18n;
     if (rebuild)
     {
         session.resetFrontend();
@@ -1454,6 +1460,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         session.nativeDomains = nativeDomains;
         session.hostEnvironment = environment;
         session.shadersEnabled = nativeShaders;
+        session.i18nEnabled = nativeI18n;
         session.frontend = std::make_unique<Frontend>(&session.resolver, &session.config, options);
         auto& frontend = *session.frontend;
         registerBuiltinGlobals(frontend, frontend.globals);
@@ -1586,6 +1593,24 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         }
         metrics["shaderAssetDirtyModules"] = assetDirty;
     }
+    if (nativeI18n)
+    {
+        const auto dirty = session.i18nCatalog.synchronize(i18nCatalog);
+        session.i18nCatalog.synchronizeSources(session.resolver.sources, roles, authoredEdges, changed, session.projection);
+        for (const auto& module : dirty)
+            if (session.resolver.sources.count(module))
+            {
+                frontend.markDirty(module);
+                changed.insert(module);
+            }
+        if (rebuild)
+        {
+            unfreeze(frontend.globals.globalTypes);
+            session.i18nCatalog.attach(frontend);
+            freeze(frontend.globals.globalTypes);
+        }
+        metrics["i18nCatalogDirtyModules"] = dirty;
+    }
     metrics["frontendRebuilt"] = rebuild;
     metrics["dirtyModules"] = changed;
     frontend.options.cancellationToken = cancellation;
@@ -1616,6 +1641,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             session.audioGraph.invalidate(source.name);
         if (nativeShaders && !cancellation->requested())
             session.shaderContracts.capture(source, module);
+        if (nativeI18n && !cancellation->requested())
+            session.i18nCatalog.captureModule(source, module);
         if (nativeLove && production && !cancellation->requested())
             session.assetLoaders[source.name] = tua_assets::capture(source, module);
         if (spriteAvailable && !cancellation->requested())
@@ -1744,6 +1771,10 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         audioGraphTargets = session.audioGraph.targets(session.resolver.edges, roles);
         referenceTargets.insert(audioGraphTargets.begin(), audioGraphTargets.end());
     }
+    const bool i18nUsesRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
+        [](const Json& query) { return query.value("operation", std::string{}) == "i18n-uses"; });
+    if (i18nUsesRequested && nativeI18n)
+        referenceTargets.insert(session.i18nCatalog.targets.begin(), session.i18nCatalog.targets.end());
     if (!referenceTargets.empty())
     {
         referenceTargets.insert(entry);
@@ -1976,6 +2007,22 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         metrics["audioGraphModules"] = audioGraphTargets;
         metrics["audioGraphCapturedModules"] = captured;
     }
+    if (nativeI18n)
+    {
+        for (const auto& item : session.i18nCatalog.diagnosticsFor({entry}))
+            diagnostics.push_back(item);
+        const auto targets = i18nUsesRequested ? session.i18nCatalog.targets : std::set<ModuleName>{entry};
+        response["i18nUses"] = session.i18nCatalog.usesFor(targets);
+        if (projection.applied)
+            for (auto& [name, uses] : response.at("i18nUses").items())
+                if (auto found = projection.modules.find(name); found != projection.modules.end())
+                    for (auto& use : uses)
+                        for (const auto field : {"span", "callSpan", "argumentsSpan"})
+                            if (use.contains(field))
+                                use[field] = found->second.remap(use.at(field));
+        if (i18nUsesRequested)
+            metrics["i18nUseModules"] = targets;
+    }
     if (spriteAvailable && request.at("queries").empty())
     {
         const auto found = session.spriteConstructions.find(entry);
@@ -2105,6 +2152,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 result["details"] = {{"kind", "signal-graph"}};
             else if (operation == "audio-graph")
                 result["details"] = {{"kind", "audio-graph"}};
+            else if (operation == "i18n-uses")
+                result["details"] = {{"kind", "i18n-uses"}};
             else if (operation == "type-imports")
                 result["details"] = tua_editor::typeImportContractDetails(frontend, query, request, cancellation);
             else if (operation == "code-actions")

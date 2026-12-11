@@ -1,0 +1,10 @@
+{
+  "locales": ["en", "fr"],
+  "keys": {
+    "menu.greeting": {"shape": "text", "placeholders": ["name"], "plural": false},
+    "menu.lines": {"shape": "dialogue", "placeholders": [], "plural": false},
+    "hud.coins": {"shape": "text", "placeholders": ["count"], "plural": true},
+    "menu.mixed": {"shape": "dynamic", "placeholders": [], "plural": false},
+    "menu.computed": {"shape": "dynamic", "placeholders": [], "plural": false}
+  }
+}

@@ -63,6 +63,7 @@ pub struct LuauProjectAnalysis {
     /// consumer, not just the native projected source and byte map.
     pub luacats_interfaces: Arc<BTreeMap<PathBuf, Arc<super::luau_luacats::LuaCatsProjection>>>,
     pub shader_catalog: Arc<LuauShaderCatalog>,
+    pub i18n_catalog: Option<Arc<super::luau_i18n::LuauI18nCatalog>>,
 }
 
 impl LuauProjectAnalysis {
@@ -301,6 +302,9 @@ impl LuauProjectAnalysis {
                 .with_code(DiagnosticCode::CONFIG_PARSE),
             );
         }
+        if let Some(catalog) = &self.i18n_catalog {
+            result.extend(catalog.diagnostics());
+        }
         if self.analysis.status != LuauStatus::Checked && result.is_empty() {
             result.push(
                 Diagnostic::error(
@@ -329,6 +333,7 @@ struct ResolvedRevision {
     luacats_interfaces: Arc<BTreeMap<PathBuf, Arc<super::luau_luacats::LuaCatsProjection>>>,
     shader_catalog: Arc<LuauShaderCatalog>,
     shader_assets: Option<Arc<LuauShaderAssets>>,
+    i18n_catalog: Option<Arc<super::luau_i18n::LuauI18nCatalog>>,
     shader_asset_generation: u64,
     shader_inline_keys: BTreeMap<PathBuf, Vec<LuauShaderRawLiteral>>,
     edges: Vec<LuauModuleEdge>,
@@ -357,6 +362,7 @@ pub(super) struct ProjectSession {
     resolution: Option<ResolvedRevision>,
     source_requires: BTreeMap<PathBuf, CachedRequires>,
     source_catalog: SourceCatalog,
+    i18n_catalog: super::luau_i18n::LuauI18nCatalogCache,
     host_catalog: Option<(String, LuauHostModules)>,
     scan_revision: Option<u64>,
 }
@@ -377,6 +383,35 @@ pub(super) struct ProjectRequest<'a> {
 }
 
 impl ProjectSession {
+    pub(super) fn localization_catalog(
+        &mut self,
+        revision: u64,
+        snapshot: &VfsSnapshot,
+        workspace: &ProjectWorkspace,
+    ) -> Result<Option<Arc<super::luau_i18n::LuauI18nCatalog>>, LuauError> {
+        self.accept_scan_revision(revision)?;
+        let dialogue_paths = if workspace.config().i18n.enabled {
+            snapshot
+                .files()
+                .filter(|file| {
+                    file.kind() == crate::VfsSourceKind::Dialogue
+                        && file.path().starts_with(workspace.primary_source_root())
+                })
+                .map(|file| file.path().to_path_buf())
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        self.i18n_catalog
+            .synchronize(
+                snapshot,
+                workspace.primary_source_root(),
+                &workspace.config().i18n,
+                &dialogue_paths,
+            )
+            .map_err(LuauError::InvalidInput)
+    }
+
     fn accept_scan_revision(&mut self, revision: u64) -> Result<(), LuauError> {
         if let Some(accepted_revision) = self.scan_revision.filter(|accepted| *accepted > revision)
         {
@@ -586,6 +621,8 @@ impl ProjectSession {
             }) {
                 self.source_requires.clear();
             }
+            let i18n_catalog =
+                self.localization_catalog(request.revision, request.snapshot, request.workspace)?;
             let host_catalog = &self
                 .host_catalog
                 .as_ref()
@@ -826,6 +863,7 @@ impl ProjectSession {
                 luacats_interfaces: Arc::new(plan.projections),
                 shader_catalog,
                 shader_assets,
+                i18n_catalog,
                 shader_asset_generation: request.asset_index_generation,
                 shader_inline_keys,
                 edges: edges.into_iter().collect(),
@@ -844,6 +882,10 @@ impl ProjectSession {
         let admitted = resolved.sources.iter().collect::<BTreeSet<_>>();
         let mut settings = request.config.settings.clone();
         settings.shader_assets = resolved.shader_assets.clone();
+        settings.i18n_catalog = resolved
+            .i18n_catalog
+            .as_ref()
+            .map(|catalog| Arc::clone(&catalog.wire));
         let test_root = request.workspace.test_source_root();
         let test_modules = resolved
             .sources
@@ -971,6 +1013,7 @@ impl ProjectSession {
             resolved_modules_recomputed,
             luacats_interfaces: Arc::clone(&resolved.luacats_interfaces),
             shader_catalog: Arc::clone(&resolved.shader_catalog),
+            i18n_catalog: resolved.i18n_catalog.clone(),
         })
     }
 }

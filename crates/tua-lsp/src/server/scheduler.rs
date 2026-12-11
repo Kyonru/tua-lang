@@ -265,7 +265,7 @@ impl RequestScheduler {
                 .is_luau_path(&super::uri::path_from_uri(uri))
         }) || (matches!(
             method.as_str(),
-            "workspace/symbol" | "tua/signalGraph" | "tua/audioGraph"
+            "workspace/symbol" | "tua/signalGraph" | "tua/audioGraph" | "tua/localizationCatalog"
         ) && server.analysis.has_luau_projects());
         let speculative = !adopted
             && matches!(
@@ -1477,6 +1477,7 @@ fn request_runs_in_background(method: &str) -> bool {
     method_is_background_refresh(method)
         || method == "tua/signalGraph"
         || method == "tua/audioGraph"
+        || method == "tua/localizationCatalog"
         || cfg!(test) && method == "tua/testSlowBackground"
 }
 

@@ -590,6 +590,18 @@ fn build_project_files(
                 });
             }
         }
+        if workspace.config().i18n.enabled && required.contains("tuai18n") {
+            // Unlike a replaceable runtime, configured catalog routing is
+            // owned by the project config. Preflight the generated file
+            // before writing any outputs, including an authored collision.
+            reservations.push(tua_core::PlannedLuauOutput {
+                source: workspace
+                    .root()
+                    .join("@bundled-runtime")
+                    .join("tuai18n_config.lua"),
+                output: out_dir.join("tuai18n_config.lua"),
+            });
+        }
         preflight_luau_outputs(
             &workspace,
             &output_guard,

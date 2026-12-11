@@ -1,0 +1,11 @@
+local wrong: string = I18n.t("menu.lines")
+local badArgs = I18n.t("menu.greeting", {})
+local missingArgs = I18n.t("hud.coins")
+local wrongType = I18n.t("hud.coins", { count = "many" })
+local missing = I18n.t("menu.nope", nil, "zz")
+I18n.setLocale("ja-JP")
+local wrongKey = I18n.t(1)
+local wrongTable = I18n.t("menu.greeting", 2)
+local missingKey = I18n.t()
+local wrongLocale = I18n.setLocale(4)
+return wrong

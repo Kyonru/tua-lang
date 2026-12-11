@@ -1021,6 +1021,13 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
             true,
         ));
     }
+    if config.i18n.enabled {
+        modules.push(game_runtime_interface(
+            crate::i18n::RUNTIME_MODULE,
+            &[crate::i18n::MODULE_NAME],
+            true,
+        ));
+    }
     modules.push(game_runtime_interface(
         crate::save::RUNTIME_MODULE,
         &[crate::save::MODULE_NAME],
@@ -1098,6 +1105,7 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         crate::save::MODULE_NAME => Some(crate::save::RUNTIME_MODULE),
         crate::state_machine::CONSTRUCTOR_NAME => Some(crate::state_machine::RUNTIME_MODULE),
         crate::input::CONSTRUCTOR_NAME => Some(crate::input::RUNTIME_MODULE),
+        crate::i18n::MODULE_NAME if config.i18n.enabled => Some(crate::i18n::RUNTIME_MODULE),
         crate::audio::CONSTRUCTOR_NAME
             if crate::ProjectTarget::parse(&config.target)
                 .love_version
@@ -1141,6 +1149,12 @@ fn append_qualified_game_definitions(
     source.push_str(BEHAVIOR_DEFINITION);
     source.push('\n');
     append_input_definitions(source, config)?;
+    if config.i18n.enabled {
+        source.push_str(include_str!(
+            "../../../../vendor/runtime/tuai18n.contract.d.luau"
+        ));
+        source.push('\n');
+    }
     if crate::ProjectTarget::parse(&config.target)
         .love_version
         .is_some()

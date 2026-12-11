@@ -118,6 +118,8 @@ pub mod luau_definitions;
 #[cfg(feature = "luau-migration-spike")]
 mod luau_diagnostic_policy;
 pub mod luau_host_modules;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_i18n;
 pub mod luau_luacats;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_project;

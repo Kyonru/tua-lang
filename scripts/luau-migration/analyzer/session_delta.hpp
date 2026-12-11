@@ -50,6 +50,7 @@ struct DeltaSession
     std::string domainProjection;
     Json hostEnvironment = nullptr;
     Json shaderAssets = nullptr;
+    Json i18nCatalog = nullptr;
 };
 
 inline Json revisionValue(std::optional<uint64_t> revision)
@@ -100,7 +101,7 @@ inline void validateQueries(const Json& queries)
                 operation != "semantic-tokens" && operation != "document-highlights" &&
                 operation != "call-hierarchy-prepare" && operation != "call-hierarchy-incoming" &&
                 operation != "call-hierarchy-outgoing" && operation != "code-actions" && operation != "signal-graph" && operation != "audio-graph" &&
-                operation != "code-lenses" && operation != "model-facts" && operation != "type-imports")
+                operation != "code-lenses" && operation != "model-facts" && operation != "type-imports" && operation != "i18n-uses")
                 throw std::runtime_error("Unknown editor query operation");
             if (query.contains("range"))
             {
@@ -258,6 +259,14 @@ inline void updateSettings(DeltaSession& next, const Json& request, bool initial
             }
         next.shaderAssets = assets;
     }
+    if (request.contains("i18nCatalog"))
+    {
+        const auto& catalog = request.at("i18nCatalog");
+        if (!catalog.is_null() && (!catalog.is_object() || !catalog.contains("keys") || !catalog.contains("locales") ||
+            catalog.dump().size() > maxSnapshotBytes / 2))
+            throw std::runtime_error("Invalid I18n catalog metadata");
+        next.i18nCatalog = catalog;
+    }
     // Removing an inline site must update its retained metadata in the same
     // transaction, not leave a stale origin pointing into a removed module.
     if (!next.shaderAssets.is_null())
@@ -327,7 +336,8 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
     if (next.sources.size() > maxSources || next.edges.size() > maxEdges)
         throw std::runtime_error("Snapshot collection exceeds bound");
     size_t bytes = next.definitions.size() + next.strictness.size() + next.domainProjection.size() + next.nativeDomains.dump().size() + next.moduleStrictness.dump().size() + next.hostEnvironment.dump().size()
-        + next.diagnosticPolicy.dump().size() + next.moduleDiagnosticPolicies.dump().size() + next.shaderAssets.dump().size();
+        + next.diagnosticPolicy.dump().size() + next.moduleDiagnosticPolicies.dump().size() + next.shaderAssets.dump().size()
+        + next.i18nCatalog.dump().size();
     for (const auto& [module, source] : next.sources)
         bytes += module.size() + source.role.size() + source.text->size();
     for (const auto& [key, target] : next.edges)
@@ -363,7 +373,7 @@ inline Json materialize(const DeltaSession& session, const Json& request)
         {"entry", request.at("entry")}, {"sources", std::move(sources)}, {"sourceRoles", std::move(sourceRoles)}, {"edges", std::move(edges)},
         {"definitions", session.definitions}, {"strictness", session.strictness}, {"moduleStrictness", session.moduleStrictness},
         {"diagnosticPolicy", session.diagnosticPolicy}, {"moduleDiagnosticPolicies", session.moduleDiagnosticPolicies},
-        {"nativeDomains", session.nativeDomains}, {"domainProjection", session.domainProjection}, {"hostEnvironment", session.hostEnvironment}, {"shaderAssets", session.shaderAssets},
+        {"nativeDomains", session.nativeDomains}, {"domainProjection", session.domainProjection}, {"hostEnvironment", session.hostEnvironment}, {"shaderAssets", session.shaderAssets}, {"i18nCatalog", session.i18nCatalog},
         {"queries", request.at("queries")}, {"allowIncomplete", request.value("allowIncomplete", false)}, {"metrics", true}};
 }
 
@@ -393,7 +403,7 @@ Json applyDelta(DeltaSession& session, const char* input, size_t length, Cancell
         const auto entry = identifier(request.at("entry"));
         const bool initial = !session.revision;
         const bool changes = !request.at("sourceChanges").empty() || !request.at("removedSources").empty() || !request.at("edgeChanges").empty()
-            || request.contains("definitions") || request.contains("strictness") || request.contains("moduleStrictness") || request.contains("nativeDomains") || request.contains("domainProjection") || request.contains("hostEnvironment") || request.contains("diagnosticPolicy") || request.contains("moduleDiagnosticPolicies") || request.contains("shaderAssets");
+            || request.contains("definitions") || request.contains("strictness") || request.contains("moduleStrictness") || request.contains("nativeDomains") || request.contains("domainProjection") || request.contains("hostEnvironment") || request.contains("diagnosticPolicy") || request.contains("moduleDiagnosticPolicies") || request.contains("shaderAssets") || request.contains("i18nCatalog");
         if (!initial && revision == *session.revision && changes)
             return outcome(session, revision, "conflict");
 

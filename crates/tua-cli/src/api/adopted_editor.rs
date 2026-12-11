@@ -70,6 +70,7 @@ impl AdoptedInputs {
             ],
             &diagnostics,
         );
+        actions.extend(host.luau_i18n_quick_fixes(&analysis, workspace, selection));
         let definitions = self
             .definitions
             .as_ref()
@@ -289,6 +290,30 @@ impl AdoptedInputs {
         )?;
         if analysis.analysis.status != LuauStatus::Checked {
             return Err(ApiError::internal("Native references are unqualified"));
+        }
+        if let Some(catalog) = analysis.i18n_catalog.as_ref() {
+            let empty = Vec::new();
+            let uses = analysis.analysis.i18n_uses.get(path).unwrap_or(&empty);
+            if let Some((key, _)) = catalog.key_site(path, source, position, uses) {
+                let all = self.analyze(
+                    host,
+                    workspace,
+                    path,
+                    &[LuauQuery {
+                        id: "i18n-uses".into(),
+                        position: SourcePosition { line: 1, column: 1 },
+                        complete: false,
+                        operation: Some(LuauEditorOperation::I18nUses),
+                        options: None,
+                    }],
+                    true,
+                )?;
+                let references = host
+                    .luau_i18n_references(&all, workspace, &key, include_declaration)
+                    .ok_or_else(|| ApiError::internal("Localization references are unqualified"))?;
+                return Ok(json!({"analysisRevision":all.analysis.revision(),
+                    "references":references.into_iter().map(super::super::reference_json).collect::<Vec<_>>()}));
+            }
         }
         if let Some(references) = analysis
             .analysis

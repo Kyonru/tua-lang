@@ -202,6 +202,121 @@ mod dialogue;
 pub(crate) use dialogue::dialogue_placeholders;
 
 impl CatalogIndex {
+    pub(crate) fn page(
+        &self,
+        config: &crate::I18nConfig,
+        search: &str,
+        offset: usize,
+        limit: usize,
+    ) -> crate::LocalizationPage {
+        if !config.enabled {
+            return crate::LocalizationPage {
+                enabled: false,
+                locales: Vec::new(),
+                total: 0,
+                rows: Vec::new(),
+            };
+        }
+        let locales = config
+            .catalogs
+            .iter()
+            .map(|catalog| catalog.locale.clone())
+            .collect::<Vec<_>>();
+        let search = search
+            .trim()
+            .chars()
+            .take(100)
+            .collect::<String>()
+            .to_lowercase();
+        let matching = self
+            .entries
+            .iter()
+            .filter(|(key, _)| key.to_lowercase().contains(&search))
+            .collect::<Vec<_>>();
+        let total = matching.len();
+        let rows = matching
+            .into_iter()
+            .skip(offset)
+            .take(limit.min(200))
+            .map(|(key, entries)| {
+                let cells = locales
+                    .iter()
+                    .map(|locale| {
+                        let exact = entries.get(locale);
+                        let resolved = self.resolved_entry(key, locale, &config.fallback_locale);
+                        let status = match (exact, resolved) {
+                            (Some(entry), _)
+                                if matches!(entry.value, crate::i18n::CatalogValue::Dynamic) =>
+                            {
+                                "dynamic"
+                            }
+                            (Some(_), _) => "translated",
+                            (None, Some(entry))
+                                if matches!(entry.value, crate::i18n::CatalogValue::Dynamic) =>
+                            {
+                                "dynamic"
+                            }
+                            (None, Some(_)) => "fallback",
+                            (None, None) => "missing",
+                        };
+                        let (preview, forms) = match resolved.map(|entry| &entry.value) {
+                            Some(crate::i18n::CatalogValue::Text(value)) => {
+                                (Some(value.clone()), Vec::new())
+                            }
+                            Some(crate::i18n::CatalogValue::Dialogue(lines)) => {
+                                (Some(format!("{} dialogue lines", lines.len())), Vec::new())
+                            }
+                            Some(crate::i18n::CatalogValue::Plural(forms)) => (
+                                None,
+                                forms
+                                    .iter()
+                                    .map(|(name, text)| (name.clone(), text.clone()))
+                                    .collect(),
+                            ),
+                            _ => (None, Vec::new()),
+                        };
+                        crate::LocalizationCell {
+                            locale: locale.clone(),
+                            status,
+                            preview,
+                            forms,
+                            placeholders: resolved.map_or_else(Vec::new, |entry| {
+                                entry.placeholders.iter().cloned().collect()
+                            }),
+                            path: resolved.map(|entry| entry.path.clone()),
+                            span: resolved.map(|entry| entry.span),
+                        }
+                    })
+                    .collect();
+                crate::LocalizationRow {
+                    key: key.clone(),
+                    source: self
+                        .dialogue_sources
+                        .get(key)
+                        .map(|source| crate::LocalizationCell {
+                            locale: "source".into(),
+                            status: "source",
+                            preview: match &source.value {
+                                crate::i18n::CatalogValue::Text(text) => Some(text.clone()),
+                                _ => None,
+                            },
+                            forms: Vec::new(),
+                            placeholders: source.placeholders.iter().cloned().collect(),
+                            path: Some(source.path.clone()),
+                            span: Some(source.span),
+                        }),
+                    cells,
+                }
+            })
+            .collect();
+        crate::LocalizationPage {
+            enabled: true,
+            locales,
+            total,
+            rows,
+        }
+    }
+
     /// Return only result types that are safe for every configured locale.
     /// Dynamic or mixed-shape entries keep the public gradual return type.
     pub(crate) fn guaranteed_result_types(&self, config: &I18nConfig) -> BTreeMap<String, Type> {

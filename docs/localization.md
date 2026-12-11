@@ -123,10 +123,10 @@ whose parent is a literal table in the fallback catalog, the quick fix inserts
 a clearly unfinished `TODO` translation there.
 
 A literal key with a static text or plural fallback and consistent string-shaped
-locale entries has type `string`; a consistent dialogue key has type `string[]`.
+locale entries has type `string`; a consistent dialogue key has type `{string}`.
 When a locale's plural rule selects a form absent from its catalog, the runtime
 uses that entry's required `other` text.
-Calculated or mixed-shape keys retain the broader `string | string[] | nil`
+Calculated or mixed-shape keys retain the broader `string | {string} | nil`
 result. This precision applies to project checking and ordinary local
 inference. A dynamic key can still fail at runtime, so handle `nil` where a
 translation is not statically guaranteed.
@@ -148,7 +148,7 @@ still receive catalog diagnostics.
 
 The catalog index reads only literal tables. Computed
 entries remain runtime Lua; the editor marks them as dynamic and cannot prove
-their result. The checker never executes a catalog. Catalog Lua runs as game
+their result. The adopted checker never executes a catalog. Catalog prose and source locations are cached separately from the native type contracts, so changing only translation wording does not rebuild or recheck the upstream type graph. Catalog Lua runs as game
 code when the emitted game loads it, so use trusted catalog files.
 
 When a key is calculated at runtime, handle the nullable result explicitly:
