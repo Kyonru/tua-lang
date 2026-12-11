@@ -250,7 +250,7 @@ frame yourself, so draw order stays under your control:
 
 ```tua
 type EnemyDraw = { player: SpritePlayer, x: number, y: number }
-local enemies: EnemyDraw[] = {}
+local enemies: { EnemyDraw } = {}
 local enemyBatch = spriteBatch(Enemy.image, 1000)
 
 function love.draw()
@@ -315,10 +315,14 @@ leaf players that share an image.
 ## Runtime And Overrides
 
 Builds write the bundled `anim8.lua` and `tuasprite.lua` only when a file uses
-`spriteSheet`, and never overwrite copies that already exist in your project.
-The emitted `anim8.newGrid` call subtracts `border` from its `left` and `top`
-arguments because anim8 adds one border before the first cell internally.
-That adjustment keeps the generated quads aligned with Tua's between-cell
-spacing and the editor preview; the source configuration is unchanged.
+`spriteSheet`, and never overwrite intentional project runtime replacements.
+Adopted Luau projects also emit the small `tuaspritesheet.lua` config
+constructor. Its compiler-supplied animation and child order preserves the
+first declared animation and nested draw order, rather than relying on Lua's
+table iteration order. Grid construction subtracts `border` from its `left`
+and `top` arguments because anim8 adds one border before the first cell
+internally. That adjustment keeps the generated quads aligned with Tua's
+between-cell spacing and the editor preview; the source configuration is
+unchanged.
 If you replace `anim8.lua`, players use that runtime's public `clone()` for
 each animation, which copies the arrays instead of sharing them.

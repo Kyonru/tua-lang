@@ -157,13 +157,15 @@ selecting the same animation preserves its frame progress.
 The camera follows the updated player, with smoothing 6:
 
 ```tua
-hero:play((x ~= 0 or y ~= 0) and "walk" or "idle")
+hero:play(if x ~= 0 or y ~= 0 then "walk" else "idle")
 hero:update(dt)
 camera:follow(player.x, player.y)
 camera:update(dt)
 ```
 
-All four operations belong after the session guard. Pausing freezes the current
+The standard Luau if-expression lets the animation's contextual type check
+both literal names without a cast or a separate annotation. All four
+operations belong after the session guard. Pausing freezes the current
 animation frame and camera position, not just the character coordinates. Restart
 snaps the camera to the reset character before the next draw, so it does not glide
 back from the previous run.
