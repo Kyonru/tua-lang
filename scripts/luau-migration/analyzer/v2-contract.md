@@ -310,3 +310,31 @@ navigation, or LuaCATS body-query parity. Missing generated provenance remains
 explicit. Reproduce the actual native checks with
 `verify_editor_intelligence.py --library <prepared-shared-library> --output <report>`
 and the feature-enabled LSP `adopted_luau` protocol tests.
+
+The lexical reference/rename detail operations use the same checked
+`UsageFacts` as target erasure. `references` requires an explicit boolean
+`includeDeclaration`; `rename` requires a bounded `newName`; other
+operations reject these options. Upstream local binding identity, not
+identifier spelling, selects value uses. Imported type namespace prefixes
+use the existing upstream scope-qualified binding fact. Generated
+contract-only occurrences are not authored references or edits.
+
+- `references`: `locations` plus explicit `omittedTargets`. An
+  incomplete/ambiguous reference set is not returned as a complete LSP
+  Location array.
+- `prepare-rename`: exact `target` location and `placeholder`, or an
+  explicit `omission`.
+- `rename`: `edits: [{location, newText}]` and `oldName`, or an
+  explicit omission with no edits. The pinned lexer validates the
+  replacement identifier. Valid source syntax and a conservative AST
+  collision/capture check (including unused locals, arguments, loop
+  variables, globals and type namespace prefixes) are prerequisites.
+
+The Rust owner verifies every replacement's original text and requested
+new name, rejects generated-interface edits, duplicate/overlapping spans
+and out-of-snapshot identities, and never applies an edit. The LSP
+coordinator separately discards results after source-version or
+dependency-revision changes. The lexical slice does not yet claim
+cross-module exported type/property references, general globals, or
+generic type-parameter rename. Reproduce with
+`verify_editor_references.py` against the prepared native library.

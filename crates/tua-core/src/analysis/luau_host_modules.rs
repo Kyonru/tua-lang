@@ -1334,6 +1334,7 @@ return { mask, hex, running, feature, abi, length, left, right, concatenated, de
                     column: before.rsplit('\n').next().unwrap().chars().count() + 1,
                 },
                 operation: None,
+                options: None,
                 complete,
             }
         };

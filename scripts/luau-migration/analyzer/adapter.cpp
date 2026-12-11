@@ -25,6 +25,7 @@
 #include "game_magic.hpp"
 #include "pool_magic.hpp"
 #include "editor_intelligence.hpp"
+#include "editor_references.hpp"
 #include "love_conf_projection.hpp"
 #include "session_delta.hpp"
 #include "../domains/signal_index.hpp"
@@ -1382,8 +1383,15 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                     result["completions"][name] = item.type ? Json(toString(*item.type)) : Json(nullptr);
         }
         if (productionRequest(request) && query.contains("operation"))
-            result["details"] = tua_editor::details(frontend, *module, *source, entry, position,
-                query.at("operation").get<std::string>(), projection, cancellation, request);
+        {
+            const auto operation = query.at("operation").get<std::string>();
+            if (operation == "references" || operation == "prepare-rename" || operation == "rename")
+                result["details"] = tua_editor::lexicalReferenceDetails(*source, entry, position,
+                    operation, projection, cancellation, request, response, query);
+            else
+                result["details"] = tua_editor::details(frontend, *module, *source, entry, position,
+                    operation, projection, cancellation, request);
+        }
         response["queries"].push_back(std::move(result));
     }
     if (cancellation->requested())

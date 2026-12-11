@@ -51,7 +51,7 @@ fn adopted_luau_standard_protocol_uses_actual_imported_types_and_formatter() {
         completion_request(3, &uri, source, "local hp=player."),
         pull(4, &uri),
         formatting_request(5, &uri),
-        json!({"jsonrpc":"2.0","id":6,"method":"textDocument/references",
+        json!({"jsonrpc":"2.0","id":6,"method":"textDocument/documentSymbol",
             "params":{"textDocument":{"uri":uri},"position":{"line":3,"character":9}}}),
     ]);
 
@@ -61,7 +61,11 @@ fn adopted_luau_standard_protocol_uses_actual_imported_types_and_formatter() {
         initialize["result"]["capabilities"]["definitionProvider"],
         true
     );
-    assert!(initialize["result"]["capabilities"]["referencesProvider"].is_null());
+    assert_eq!(
+        initialize["result"]["capabilities"]["referencesProvider"],
+        true
+    );
+    assert!(initialize["result"]["capabilities"]["documentSymbolProvider"].is_null());
     assert_native_hover(&output, 2, "number");
     let items = native_items(&output, 3);
     let hp = items
@@ -550,4 +554,128 @@ end)
         "{signature}"
     );
     assert_eq!(signature["activeParameter"], 1);
+}
+
+#[test]
+fn adopted_luau_lexical_references_respect_shadowing_and_namespace_identity() {
+    let project = TempProject::new("adopted-lexical-references");
+    project.write("tua.toml", CONFIG);
+    project.write(
+        "src/dep.tua",
+        "--!strict\nexport type Record = { hp: number }\nreturn { value = 1 }\n",
+    );
+    let source = r#"--!strict
+local Types = require("./dep")
+type Record = Types.Record
+local marker = "🧪"; local score: number = 1
+local function shadow(score: number): number
+    return score
+end
+local item: Record = { hp = score }
+print(score)
+local other = Types.value
+"#;
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let refs = |id, include, needle: &str| {
+        let mut request = request_after(id, "textDocument/references", &uri, source, needle);
+        request["params"]["context"] = json!({"includeDeclaration":include});
+        request
+    };
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        refs(2, true, "print(scor"),
+        refs(3, false, "print(scor"),
+        refs(4, true, "type Record = Ty"),
+    ]);
+    let outer = response_with_id(&output, 2)["result"]
+        .as_array()
+        .expect("outer refs");
+    assert_eq!(outer.len(), 3, "{outer:?}");
+    let declaration = lsp_position_after(source, "local marker = \"🧪\"; local ");
+    assert!(outer
+        .iter()
+        .any(|location| location["range"]["start"] == declaration));
+    assert!(!outer
+        .iter()
+        .any(|location| location["range"]["start"]["line"] == 4
+            || location["range"]["start"]["line"] == 5));
+    let uses = response_with_id(&output, 3)["result"]
+        .as_array()
+        .expect("uses only");
+    assert_eq!(uses.len(), 2, "{uses:?}");
+    let namespace = response_with_id(&output, 4)["result"]
+        .as_array()
+        .expect("namespace refs");
+    assert_eq!(namespace.len(), 3, "{namespace:?}");
+    assert_eq!(
+        namespace
+            .iter()
+            .map(|location| location["range"]["start"]["line"].as_u64().unwrap())
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([1, 2, 9])
+    );
+}
+
+#[test]
+fn adopted_luau_safe_rename_updates_value_and_type_namespace_and_rejects_capture() {
+    let project = TempProject::new("adopted-safe-rename");
+    project.write("tua.toml", CONFIG);
+    project.write(
+        "src/dep.tua",
+        "--!strict\nexport type Record = { hp: number }\nreturn { value = 1 }\n",
+    );
+    let source = r#"--!strict
+local Types = require("./dep")
+type Record = Types.Record
+local value = Types.value
+local unused = 0
+print(value)
+"#;
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let rename = |id, replacement: &str, needle: &str| {
+        let mut request = request_after(id, "textDocument/rename", &uri, source, needle);
+        request["params"]["newName"] = json!(replacement);
+        request
+    };
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        request_after(
+            2,
+            "textDocument/prepareRename",
+            &uri,
+            source,
+            "type Record = Ty",
+        ),
+        rename(3, "Library", "type Record = Ty"),
+        rename(4, "unused", "print(val"),
+        rename(5, "print", "print(val"),
+        rename(6, "local", "print(val"),
+        // Imported table property rename requires qualified cross-module
+        // identity and is not silently reduced to local text occurrences.
+        rename(7, "other", "Types.val"),
+    ]);
+    let prepare = &response_with_id(&output, 2)["result"];
+    assert_eq!(prepare["placeholder"], "Types", "{prepare}");
+    assert_eq!(
+        prepare["range"]["start"],
+        lsp_position_after(source, "type Record = ")
+    );
+    let changes = &response_with_id(&output, 3)["result"]["changes"][&uri];
+    let edits = changes.as_array().expect("qualified workspace edit");
+    assert_eq!(edits.len(), 3, "{edits:?}");
+    assert!(edits.iter().all(|edit| edit["newText"] == "Library"));
+    let lines = edits
+        .iter()
+        .map(|edit| edit["range"]["start"]["line"].as_u64().unwrap())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(lines, BTreeSet::from([1, 2, 3]));
+    for id in 4..=7 {
+        let reply = response_with_id(&output, id);
+        assert_eq!(reply["error"]["code"], -32803, "{reply}");
+        assert!(reply["result"].is_null());
+    }
 }

@@ -91,9 +91,24 @@ inline void validateQueries(const Json& queries)
         if (query.contains("operation"))
         {
             const std::string operation = identifier(query.at("operation"));
-            if (operation != "definition" && operation != "type-definition" && operation != "signature")
+            if (operation != "definition" && operation != "type-definition" && operation != "signature" &&
+                operation != "references" && operation != "prepare-rename" && operation != "rename")
                 throw std::runtime_error("Unknown editor query operation");
+            if (operation == "references")
+            {
+                if (!query.contains("includeDeclaration") || !query.at("includeDeclaration").is_boolean() || query.contains("newName"))
+                    throw std::runtime_error("Invalid reference query options");
+            }
+            else if (operation == "rename")
+            {
+                if (query.contains("includeDeclaration") || !query.contains("newName") || identifier(query.at("newName")).size() > 1024)
+                    throw std::runtime_error("Invalid rename query options");
+            }
+            else if (query.contains("includeDeclaration") || query.contains("newName"))
+                throw std::runtime_error("Unexpected editor query options");
         }
+        else if (query.contains("includeDeclaration") || query.contains("newName"))
+            throw std::runtime_error("Editor query options require an operation");
     }
 }
 

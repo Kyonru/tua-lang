@@ -21,6 +21,42 @@ pub enum LuauEditorOperation {
     Definition,
     TypeDefinition,
     Signature,
+    References,
+    PrepareRename,
+    Rename,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct LuauEditorOptions {
+    pub include_declaration: Option<bool>,
+    pub new_name: Option<String>,
+}
+
+impl LuauEditorOptions {
+    pub(super) fn validate(
+        operation: Option<LuauEditorOperation>,
+        options: Option<&Self>,
+    ) -> Result<(), LuauError> {
+        use LuauEditorOperation::*;
+        let empty = options.is_none_or(|options| {
+            options.include_declaration.is_none() && options.new_name.is_none()
+        });
+        let valid = match operation {
+            Some(References) => options.is_some_and(|options| {
+                options.include_declaration.is_some() && options.new_name.is_none()
+            }),
+            Some(Rename) => options.is_some_and(|options| {
+                options.include_declaration.is_none()
+                    && options.new_name.as_ref().is_some_and(|name| {
+                        !name.is_empty() && name.len() <= 1024 && !name.contains('\0')
+                    })
+            }),
+            _ => empty,
+        };
+        valid
+            .then_some(())
+            .ok_or_else(|| super::invalid("invalid editor operation options"))
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -54,6 +90,13 @@ pub struct LuauSignature {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauEditorTextEdit {
+    pub location: LuauEditorLocation,
+    pub new_text: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum LuauQueryDetails {
     Definition {
@@ -65,6 +108,22 @@ pub enum LuauQueryDetails {
         locations: Vec<LuauEditorLocation>,
         #[serde(rename = "omittedTargets", default)]
         omitted_targets: Vec<LuauOmittedEditorLocation>,
+    },
+    References {
+        locations: Vec<LuauEditorLocation>,
+        #[serde(rename = "omittedTargets", default)]
+        omitted_targets: Vec<LuauOmittedEditorLocation>,
+    },
+    PrepareRename {
+        target: Option<LuauEditorLocation>,
+        placeholder: Option<String>,
+        omission: Option<String>,
+    },
+    Rename {
+        edits: Vec<LuauEditorTextEdit>,
+        #[serde(rename = "oldName")]
+        old_name: Option<String>,
+        omission: Option<String>,
     },
     Signature {
         signatures: Vec<LuauSignature>,
@@ -81,6 +140,9 @@ impl LuauQueryDetails {
             Self::Definition { .. } => LuauEditorOperation::Definition,
             Self::TypeDefinition { .. } => LuauEditorOperation::TypeDefinition,
             Self::Signature { .. } => LuauEditorOperation::Signature,
+            Self::References { .. } => LuauEditorOperation::References,
+            Self::PrepareRename { .. } => LuauEditorOperation::PrepareRename,
+            Self::Rename { .. } => LuauEditorOperation::Rename,
         }
     }
 }
@@ -231,6 +293,91 @@ fn remap_locations(
     Ok(())
 }
 
+fn exact_symbol_text<'a>(
+    location: &LuauEditorLocation,
+    input: &LuauProjectInput<'a>,
+    stamp: &LuauSnapshotStamp,
+) -> Option<&'a str> {
+    if location.module_entry
+        || location.span.start.0 != location.span.end.0
+        || location.span.start >= location.span.end
+        || input
+            .source_overrides
+            .iter()
+            .any(|projection| projection.module == location.module)
+        || stamp.source_version(&location.module).is_none()
+    {
+        return None;
+    }
+    let source = input.snapshot.source(&location.module)?;
+    super::line_at(source, location.span.start.0 as usize + 1)?
+        .get(location.span.start.1 as usize..location.span.end.1 as usize)
+}
+
+fn validate_rename_target(
+    target: Option<&LuauEditorLocation>,
+    placeholder: Option<&str>,
+    omission: Option<&str>,
+    input: &LuauProjectInput<'_>,
+    stamp: &LuauSnapshotStamp,
+) -> Result<(), LuauError> {
+    match (target, placeholder, omission) {
+        (None, None, Some(reason)) if valid_text(reason) => Ok(()),
+        (Some(target), Some(name), None)
+            if valid_text(name) && exact_symbol_text(target, input, stamp) == Some(name) =>
+        {
+            Ok(())
+        }
+        _ => Err(transport(
+            "invalid native prepare-rename target or omission",
+        )),
+    }
+}
+
+fn validate_rename_edits(
+    edits: &[LuauEditorTextEdit],
+    old_name: Option<&str>,
+    omission: Option<&str>,
+    new_name: Option<&str>,
+    input: &LuauProjectInput<'_>,
+    stamp: &LuauSnapshotStamp,
+) -> Result<(), LuauError> {
+    if let Some(reason) = omission {
+        return (valid_text(reason) && edits.is_empty() && old_name.is_none())
+            .then_some(())
+            .ok_or_else(|| transport("unqualified native rename returned edits"));
+    }
+    let old_name = old_name
+        .filter(|name| valid_text(name))
+        .ok_or_else(|| transport("missing native rename symbol"))?;
+    let new_name =
+        new_name.ok_or_else(|| transport("native rename lacks requested replacement"))?;
+    if edits.len() > MAX_LOCATIONS || (edits.is_empty() && old_name != new_name) {
+        return Err(transport("invalid native rename edit count"));
+    }
+    let mut by_module: BTreeMap<&PathBuf, Vec<LuauSpan>> = BTreeMap::new();
+    for edit in edits {
+        if edit.new_text != new_name
+            || exact_symbol_text(&edit.location, input, stamp) != Some(old_name)
+        {
+            return Err(transport(
+                "native rename edit does not match exact authored symbol/replacement",
+            ));
+        }
+        by_module
+            .entry(&edit.location.module)
+            .or_default()
+            .push(edit.location.span);
+    }
+    for spans in by_module.values_mut() {
+        spans.sort_unstable();
+        if spans.windows(2).any(|pair| pair[0].end > pair[1].start) {
+            return Err(transport("overlapping native rename edits"));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn validate_and_remap(
     result: &mut [LuauQueryResult],
     status: LuauStatus,
@@ -245,13 +392,13 @@ pub(super) fn validate_and_remap(
     let operations = input
         .queries
         .iter()
-        .map(|query| (query.id.as_str(), query.operation))
+        .map(|query| (query.id.as_str(), query))
         .collect::<BTreeMap<_, _>>();
     for query in result {
         let expected = operations
             .get(query.id.as_str())
             .ok_or_else(|| transport("unexpected native editor query ID"))?;
-        if query.details.as_ref().map(LuauQueryDetails::operation) != *expected {
+        if query.details.as_ref().map(LuauQueryDetails::operation) != expected.operation {
             return Err(transport("native editor operation did not match request"));
         }
         match query.details.as_mut() {
@@ -263,6 +410,10 @@ pub(super) fn validate_and_remap(
                 | LuauQueryDetails::TypeDefinition {
                     locations,
                     omitted_targets,
+                }
+                | LuauQueryDetails::References {
+                    locations,
+                    omitted_targets,
                 },
             ) => remap_locations(locations, omitted_targets, input, stamp)?,
             Some(LuauQueryDetails::Signature {
@@ -270,6 +421,32 @@ pub(super) fn validate_and_remap(
                 active_signature,
                 active_parameter,
             }) => validate_signatures(signatures, *active_signature, *active_parameter)?,
+            Some(LuauQueryDetails::PrepareRename {
+                target,
+                placeholder,
+                omission,
+            }) => validate_rename_target(
+                target.as_ref(),
+                placeholder.as_deref(),
+                omission.as_deref(),
+                input,
+                stamp,
+            )?,
+            Some(LuauQueryDetails::Rename {
+                edits,
+                old_name,
+                omission,
+            }) => validate_rename_edits(
+                edits,
+                old_name.as_deref(),
+                omission.as_deref(),
+                expected
+                    .options
+                    .as_ref()
+                    .and_then(|options| options.new_name.as_deref()),
+                input,
+                stamp,
+            )?,
             None => {}
         }
     }
@@ -383,5 +560,46 @@ mod tests {
             module_entry: false,
         }];
         assert!(remap_locations(&mut invalid, &mut Vec::new(), &input, &stamp).is_err());
+
+        let edit = LuauEditorTextEdit {
+            location: location(entry.clone(), 0, 6), // real "return" token bytes
+            new_text: "result".into(),
+        };
+        assert!(validate_rename_edits(
+            &[edit.clone()],
+            Some("return"),
+            None,
+            Some("result"),
+            &input,
+            &stamp
+        )
+        .is_ok());
+        assert!(validate_rename_edits(
+            &[edit.clone(), edit.clone()],
+            Some("return"),
+            None,
+            Some("result"),
+            &input,
+            &stamp
+        )
+        .is_err());
+        assert!(validate_rename_edits(
+            &[edit.clone()],
+            Some("wrong"),
+            None,
+            Some("result"),
+            &input,
+            &stamp
+        )
+        .is_err());
+        assert!(validate_rename_edits(
+            &[edit],
+            Some("return"),
+            None,
+            Some("other"),
+            &input,
+            &stamp
+        )
+        .is_err());
     }
 }

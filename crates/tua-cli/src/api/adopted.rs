@@ -260,6 +260,7 @@ impl AdoptedInputs {
                 id: "api".into(),
                 position,
                 operation: None,
+                options: None,
                 complete,
             }],
             true,

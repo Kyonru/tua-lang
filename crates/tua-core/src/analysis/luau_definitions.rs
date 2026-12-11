@@ -1311,6 +1311,7 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
                 id: id.to_owned(),
                 complete: true,
                 operation: None,
+                options: None,
                 position: crate::SourcePosition {
                     line: before.bytes().filter(|byte| *byte == b'\n').count() + 1,
                     column: before.rsplit('\n').next().unwrap().chars().count() + 1,
@@ -1570,6 +1571,7 @@ return point
                 },
                 complete: true,
                 operation: None,
+                options: None,
             };
             let result = host
                 .luau_editor_analysis(&workspace, &path, &[query], &definitions, &effective, None)

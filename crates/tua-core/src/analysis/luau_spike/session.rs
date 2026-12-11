@@ -592,6 +592,7 @@ pub struct LuauQuery {
     pub complete: bool,
     /// More expensive source-aware editor operations run only when requested.
     pub operation: Option<LuauEditorOperation>,
+    pub options: Option<LuauEditorOptions>,
 }
 
 /// Trusted built-in module interface, separate from the authored VFS. No
@@ -688,6 +689,10 @@ struct WireQuery<'a> {
     complete: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     operation: Option<LuauEditorOperation>,
+    #[serde(rename = "includeDeclaration", skip_serializing_if = "Option::is_none")]
+    include_declaration: Option<bool>,
+    #[serde(rename = "newName", skip_serializing_if = "Option::is_none")]
+    new_name: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -1336,6 +1341,7 @@ fn make_delta<'a>(
     let mut ids = BTreeSet::new();
     for query in input.queries {
         validate_id(&query.id)?;
+        LuauEditorOptions::validate(query.operation, query.options.as_ref())?;
         if !ids.insert(query.id.as_str()) {
             return Err(invalid("duplicate query ID"));
         }
@@ -1348,6 +1354,14 @@ fn make_delta<'a>(
             column,
             complete: query.complete,
             operation: query.operation,
+            include_declaration: query
+                .options
+                .as_ref()
+                .and_then(|options| options.include_declaration),
+            new_name: query
+                .options
+                .as_ref()
+                .and_then(|options| options.new_name.as_deref()),
         });
     }
     Ok(WireDelta {
@@ -1536,6 +1550,7 @@ mod tests {
             id: "score".into(),
             position: SourcePosition { line: 5, column },
             operation: None,
+            options: None,
             complete: true,
         }]
     }
@@ -1938,6 +1953,7 @@ mod tests {
             id: "score".into(),
             position: SourcePosition { line: 3, column },
             operation: None,
+            options: None,
             complete: true,
         }]
     }
@@ -2482,6 +2498,7 @@ mod tests {
                 column: source.lines().nth(2).unwrap().chars().count() + 1,
             },
             operation: None,
+            options: None,
             complete: true,
         };
         let recovered = analyze(

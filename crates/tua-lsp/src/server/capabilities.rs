@@ -170,6 +170,8 @@ pub(super) fn retain_adopted_capabilities(result: &mut Value) {
                     | "signatureHelpProvider"
                     | "definitionProvider"
                     | "typeDefinitionProvider"
+                    | "referencesProvider"
+                    | "renameProvider"
                     | "diagnosticProvider"
                     | "documentFormattingProvider"
                     | "documentRangeFormattingProvider"

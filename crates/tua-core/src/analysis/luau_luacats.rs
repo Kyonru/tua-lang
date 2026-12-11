@@ -2646,6 +2646,7 @@ return { amount, choiceN, choiceS, hp, result, ok, first, second, magnitude, mea
                     column: before.rsplit('\n').next().unwrap().chars().count() + 1,
                 },
                 operation: None,
+                options: None,
                 complete,
             }
         };

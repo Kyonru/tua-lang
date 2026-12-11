@@ -612,7 +612,9 @@ impl LspServer {
         }
         #[cfg(feature = "luau-migration-spike")]
         {
-            use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery, LuauStatus};
+            use tua_core::analysis::luau_spike::{
+                LuauEditorOperation, LuauEditorOptions, LuauQuery, LuauStatus,
+            };
             match request {
                 RequestKind::Diagnostic => self.adopted_diagnostic_response(message, tokens, true),
                 RequestKind::Formatting => {
@@ -632,7 +634,10 @@ impl LspServer {
                 | RequestKind::Completion
                 | RequestKind::Definition
                 | RequestKind::TypeDefinition
-                | RequestKind::SignatureHelp => {
+                | RequestKind::SignatureHelp
+                | RequestKind::References
+                | RequestKind::PrepareRename
+                | RequestKind::Rename => {
                     let Some(document) = self.document_request(message) else {
                         return error_response(id, -32602, "Expected open text document".into());
                     };
@@ -651,6 +656,36 @@ impl LspServer {
                         RequestKind::Definition => Some(LuauEditorOperation::Definition),
                         RequestKind::TypeDefinition => Some(LuauEditorOperation::TypeDefinition),
                         RequestKind::SignatureHelp => Some(LuauEditorOperation::Signature),
+                        RequestKind::References => Some(LuauEditorOperation::References),
+                        RequestKind::PrepareRename => Some(LuauEditorOperation::PrepareRename),
+                        RequestKind::Rename => Some(LuauEditorOperation::Rename),
+                        _ => None,
+                    };
+                    let options = match request {
+                        RequestKind::References => Some(LuauEditorOptions {
+                            include_declaration: Some(
+                                document
+                                    .params
+                                    .pointer("/context/includeDeclaration")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false),
+                            ),
+                            new_name: None,
+                        }),
+                        RequestKind::Rename => {
+                            let Some(name) = document.params.get("newName").and_then(Value::as_str)
+                            else {
+                                return error_response(
+                                    id,
+                                    -32602,
+                                    "Expected rename replacement identifier".into(),
+                                );
+                            };
+                            Some(LuauEditorOptions {
+                                include_declaration: None,
+                                new_name: Some(name.to_owned()),
+                            })
+                        }
                         _ => None,
                     };
                     let analysis = match self.analysis.luau_analysis(
@@ -660,6 +695,7 @@ impl LspServer {
                             position,
                             complete,
                             operation,
+                            options,
                         }],
                         cancellation,
                     ) {
@@ -714,6 +750,23 @@ impl LspServer {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    fn adopted_location(
+        &self,
+        location: &tua_core::analysis::luau_spike::LuauEditorLocation,
+    ) -> Result<Value, String> {
+        let source = self
+            .analysis
+            .luau_source_text(&location.module)
+            .ok_or_else(|| "Native editor target source is not available".to_owned())?;
+        let span = location
+            .span
+            .to_source_span(source)
+            .ok_or_else(|| "Native editor target has invalid source coordinates".to_owned())?;
+        Ok(json!({"uri":super::uri::uri_from_path(&location.module),
+            "range":super::protocol::lsp_range_for_source(source, span)}))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     fn adopted_details_response(
         &self,
         id: Value,
@@ -729,27 +782,14 @@ impl LspServer {
                 locations,
                 omitted_targets,
             } => {
-                let mut result = Vec::with_capacity(locations.len());
-                for location in locations {
-                    let Some(source) = self.analysis.luau_source_text(&location.module) else {
-                        return error_response(
-                            id,
-                            -32801,
-                            "Native navigation target source is no longer available".into(),
-                        );
-                    };
-                    let Some(span) = location.span.to_source_span(source) else {
-                        return error_response(
-                            id,
-                            -32603,
-                            "Native navigation target has invalid source coordinates".into(),
-                        );
-                    };
-                    result.push(json!({
-                        "uri":super::uri::uri_from_path(&location.module),
-                        "range":super::protocol::lsp_range_for_source(source, span)
-                    }));
-                }
+                let result = locations
+                    .iter()
+                    .map(|location| self.adopted_location(location))
+                    .collect::<Result<Vec<_>, _>>();
+                let mut result = match result {
+                    Ok(result) => result,
+                    Err(error) => return error_response(id, -32603, error),
+                };
                 if result.is_empty() {
                     if let Some(omitted) = omitted_targets.first() {
                         return error_response(id, -32803, omitted.reason.clone());
@@ -760,6 +800,63 @@ impl LspServer {
                 } else {
                     response(id, json!(result))
                 }
+            }
+            LuauQueryDetails::References {
+                locations,
+                omitted_targets,
+            } => {
+                if let Some(omission) = omitted_targets.first() {
+                    // LSP's Location[] has no incomplete qualifier. Never
+                    // claim a partial reference set is a complete one.
+                    return error_response(id, -32803, omission.reason.clone());
+                }
+                match locations
+                    .iter()
+                    .map(|location| self.adopted_location(location))
+                    .collect::<Result<Vec<_>, _>>()
+                {
+                    Ok(locations) => response(id, json!(locations)),
+                    Err(error) => error_response(id, -32603, error),
+                }
+            }
+            LuauQueryDetails::PrepareRename {
+                target,
+                placeholder,
+                omission,
+            } => {
+                if let Some(omission) = omission {
+                    return error_response(id, -32803, omission.clone());
+                }
+                let Some(target) = target else {
+                    return response(id, Value::Null);
+                };
+                match self.adopted_location(target) {
+                    Ok(location) => response(
+                        id,
+                        json!({"range":location["range"],"placeholder":placeholder}),
+                    ),
+                    Err(error) => error_response(id, -32603, error),
+                }
+            }
+            LuauQueryDetails::Rename {
+                edits, omission, ..
+            } => {
+                if let Some(omission) = omission {
+                    return error_response(id, -32803, omission.clone());
+                }
+                let mut changes: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+                for edit in edits {
+                    let location = match self.adopted_location(&edit.location) {
+                        Ok(location) => location,
+                        Err(error) => return error_response(id, -32603, error),
+                    };
+                    let uri = super::uri::uri_from_path(&edit.location.module);
+                    changes
+                        .entry(uri)
+                        .or_default()
+                        .push(json!({"range":location["range"],"newText":edit.new_text}));
+                }
+                response(id, json!({"changes":changes}))
             }
             LuauQueryDetails::Signature {
                 signatures,
