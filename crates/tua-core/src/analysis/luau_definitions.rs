@@ -686,6 +686,11 @@ const SAVE_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuasave.c
 const STATE_MACHINE_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuastatemachine.contract.d.luau");
 
+// Runtime node/runner ordinary contracts; the native actor relationship
+// carries actual TypeIds through composite builders and lifecycle callbacks.
+const BEHAVIOR_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tuabehavior.contract.d.luau");
+
 fn generate_object_pool_definition() -> Result<String, String> {
     // The methods and receiver come from the existing static library
     // catalog, not inferred authored project types. The factory result is
@@ -841,6 +846,11 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
     state_machine.analysis_source = "--!strict\nlocal function __TuaGameModule(): StateMachineRuntime\n  error(\"analysis-only bundled runtime interface\")\nend\nreturn __TuaGameModule()\n".to_owned();
     modules.push(state_machine);
     modules.push(game_runtime_interface(
+        crate::builtin_module::BEHAVIOR_TREE.runtime,
+        &[crate::builtin_module::BEHAVIOR_TREE.name],
+        true,
+    ));
+    modules.push(game_runtime_interface(
         crate::object_pool::RUNTIME_MODULE,
         &[crate::object_pool::CONSTRUCTOR_NAME],
         true,
@@ -874,6 +884,7 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         crate::object_pool::CONSTRUCTOR_NAME => Some(crate::object_pool::RUNTIME_MODULE),
         crate::save::MODULE_NAME => Some(crate::save::RUNTIME_MODULE),
         crate::state_machine::CONSTRUCTOR_NAME => Some(crate::state_machine::RUNTIME_MODULE),
+        "BehaviorTree" => Some(crate::builtin_module::BEHAVIOR_TREE.runtime),
         "BoundedQueue" => Some(crate::builtin_module::BOUNDED_QUEUE.runtime),
         crate::ecs::PREFERRED_MODULE_NAME | crate::ecs::MODULE_NAME if config.ecs.enabled => {
             Some(crate::ecs::RUNTIME_MODULE)
@@ -898,6 +909,8 @@ fn append_qualified_game_definitions(
     source.push_str(SAVE_DEFINITION);
     source.push('\n');
     source.push_str(STATE_MACHINE_DEFINITION);
+    source.push('\n');
+    source.push_str(BEHAVIOR_DEFINITION);
     source.push('\n');
     for catalog in GAME_MODULE_CATALOGS
         .iter()
@@ -1136,6 +1149,49 @@ fn luau_game_catalog_state_machine_contract_matches_static_catalog() {
     assert!(runtime.explicit_qualified);
     assert!(runtime.analysis_source.contains("StateMachineRuntime"));
     assert!(STATE_MACHINE_DEFINITION.contains("create: typeof(stateMachine)"));
+}
+
+#[test]
+fn luau_game_catalog_behavior_tree_artifact_matches_runtime_methods() {
+    let runtime = crate::builtin_module::BEHAVIOR_TREE.source;
+    let lua_doc = runtime
+        .split_once("---@class BehaviorTree\n")
+        .unwrap()
+        .1
+        .lines()
+        .take_while(|line| line.starts_with("---@field "));
+    let expected = lua_doc
+        .map(|line| {
+            line.trim_start_matches("---@field ")
+                .split_whitespace()
+                .next()
+                .unwrap()
+        })
+        .collect::<BTreeSet<_>>();
+    let host = BEHAVIOR_DEFINITION
+        .split_once("declare BehaviorTree: {\n")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    let actual = host
+        .lines()
+        .map(|line| line.trim().split_once(':').unwrap().0)
+        .collect::<BTreeSet<_>>();
+    assert_eq!(actual, expected);
+    let config = crate::ProjectConfig::default();
+    assert_eq!(
+        qualified_game_runtime(&config, "BehaviorTree"),
+        Some("tuabehavior")
+    );
+    assert!(qualified_game_runtime_modules(&config)
+        .iter()
+        .any(|module| {
+            module.canonical_runtime_key == "tuabehavior"
+                && module.explicit_qualified
+                && module.analysis_source.contains("typeof(BehaviorTree)")
+        }));
 }
 
 #[test]
@@ -1876,6 +1932,149 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
             .expect("native session metrics");
         assert!(!metrics.frontend_rebuilt, "{metrics:?}");
         assert_eq!(metrics.received_sources, 1, "{metrics:?}");
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn luau_game_catalog_behavior_tree_actual_context_ecs_and_overlay() {
+        use crate::analysis::luau_spike::{LuauQuery, LuauStatus};
+        use crate::{AnalysisHost, LoadedConfig, ProjectConfig, ProjectLanguage, ProjectWorkspace};
+        use std::path::PathBuf;
+
+        let root = PathBuf::from("fixture/native-behavior");
+        let config = ProjectConfig {
+            language: ProjectLanguage::Luau,
+            ..ProjectConfig::default()
+        };
+        let workspace = ProjectWorkspace::from_loaded(
+            &root,
+            LoadedConfig {
+                path: root.join("tua.toml"),
+                found: true,
+                config: config.clone(),
+            },
+        );
+        let mut host = AnalysisHost::with_config(config.clone());
+        host.set_source_roots(workspace.source_roots().iter().cloned());
+        host.set_module_path_workspaces([workspace.module_path_workspace()]);
+        let main = root.join("src/main.tua");
+        let provider = root.join("src/brain.luau");
+        let definitions = generate_project_definitions(&config).unwrap();
+        let effective = crate::analysis::luau_project_config::effective_luau_config(
+            &workspace,
+            &BTreeMap::new(),
+            &[main.clone(), provider.clone()],
+            &project_luau_settings(&config),
+        )
+        .unwrap();
+        let query = |source: &str, id: &str, needle: &str, relative: usize| {
+            let offset = source.find(needle).unwrap() + relative;
+            let before = &source[..offset];
+            LuauQuery {
+                id: id.to_owned(),
+                complete: true,
+                operation: None,
+                options: None,
+                position: crate::SourcePosition {
+                    line: before.bytes().filter(|byte| *byte == b'\n').count() + 1,
+                    column: before.rsplit('\n').next().unwrap().chars().count() + 1,
+                },
+            }
+        };
+        let hooks = include_str!(
+            "../../../../scripts/luau-migration/domains/behavior_tree/fixtures/hooks-main.luau"
+        );
+        host.set_file(&main, hooks);
+        host.set_file(
+            &provider,
+            include_str!(
+                "../../../../scripts/luau-migration/domains/behavior_tree/fixtures/hooks.luau"
+            ),
+        );
+        let queries = [
+            query(hooks, "actor", "actor.health -=", 7),
+            query(hooks, "exit", "actor.label", 7),
+            query(hooks, "runner", "runner.context.health", 16),
+        ];
+        let checked = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(checked.analysis.status, LuauStatus::Checked);
+        assert!(
+            checked.analysis.diagnostics.is_empty(),
+            "{:?}",
+            checked.analysis.diagnostics
+        );
+        let types = checked
+            .analysis
+            .queries
+            .iter()
+            .map(|query| (query.id.as_str(), query.ty.as_deref()))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(types["actor"], Some("number"));
+        assert_eq!(types["exit"], Some("string"));
+        assert_eq!(types["runner"], Some("number"));
+        assert!(checked
+            .requires
+            .iter()
+            .any(|edge| edge.module.canonical_runtime_key == "tuabehavior"));
+        host.set_file(
+            &provider,
+            include_str!(
+            "../../../../scripts/luau-migration/domains/behavior_tree/fixtures/hooks-edited.luau"
+        ),
+        );
+        let edited = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(edited.analysis.status, LuauStatus::Checked);
+        let types = edited
+            .analysis
+            .queries
+            .iter()
+            .map(|query| (query.id.as_str(), query.ty.as_deref()))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(types["actor"], Some("string"));
+        assert_eq!(types["runner"], Some("string"));
+        assert_eq!(
+            edited.analysis.diagnostics.len(),
+            2,
+            "{:?}",
+            edited.analysis.diagnostics
+        );
+        let metrics = edited
+            .analysis
+            .metrics
+            .as_ref()
+            .expect("native session metrics");
+        assert!(!metrics.frontend_rebuilt, "{metrics:?}");
+        assert_eq!(metrics.received_sources, 1, "{metrics:?}");
+
+        let ecs = include_str!(
+            "../../../../scripts/luau-migration/domains/behavior_tree/fixtures/ecs.luau"
+        );
+        host.set_file(&main, ecs);
+        let queries = [
+            query(ecs, "health", "brain.context.health", 15),
+            query(ecs, "label", "brain.runner.context.label", 22),
+        ];
+        let combination = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(combination.analysis.status, LuauStatus::Checked);
+        assert!(
+            combination.analysis.diagnostics.is_empty(),
+            "{:?}",
+            combination.analysis.diagnostics
+        );
+        assert_eq!(
+            combination.analysis.queries[0].ty.as_deref(),
+            Some("number")
+        );
+        assert_eq!(
+            combination.analysis.queries[1].ty.as_deref(),
+            Some("string")
+        );
     }
 
     #[cfg(feature = "luau-migration-spike")]

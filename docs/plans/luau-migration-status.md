@@ -600,6 +600,55 @@ been routed to the upstream engine; there is no legacy fallback.
   baseline evidence or unrelated tracked changes). Recent build artifacts
   retained; continue with `CARGO_INCREMENTAL=0`.
 
+### M5 StateMachine and BehaviorTree qualification
+
+- StateMachine integration commit 1f77e5dc uses the fourth pinned narrow
+  upstream patch retaining actual free callback parameter references until
+  the expected-call gate. Native hook derives exact state/event unions,
+  imported config and contextual record self/from/to/args, generated event
+  methods, original literal definition, actual static methods and negative
+  controls. No broad general solver changes. Final native evidence
+  m2/game-catalogs/state-machine/integrated-native.json SHA
+  39bb53ab2224eb12d898006b651dcbd6b8ba79c419ce4093ef15c7eaed098834.
+  Actual CLI format/check/build and Lua5.1 syntax, transition/route/action
+  runtime on stock PUC and LÖVE-linked LuaJIT succeeded.
+- BehaviorTree isolated proof commit 2d72e79b uses the already qualified
+  pin, no additional upstream patch: imported actor record through
+  heterogeneous composite/decorator/reactive/wait builders and runner;
+  typed sibling enter gives precise unannotated tick/exit actor/dt/reason,
+  named imported sibling, overlay invalidation, precise ECS Brain system.
+  Mixed actor, bad status, setRoot and arity negatives; truly dynamic
+  documented leaves remain unknown rather than weakening known contracts.
+  Isolated reproducible 10 control groups with 14 formatted fixtures:
+  m2/game-catalogs/behavior-tree/repro/report.json SHA
+  8d4f8a53cff53da6ac99ae25c6cbabe94c5a908cfe83df85e691942ecd585ce9.
+  Actual shared project analysis integrates generated contract and trusted
+  native hooks. Core ordinary/game tests 11/11, including cross-module
+  overlay and ECS composition (m4/shader-semantic-bt/game.log SHA
+  a7b2f1af356fd8c9fc263e184461c6263c8e5476db0a1115f0ec3e913ce57a53).
+  Real release CLI format/check/build, only tuabehavior and tuaecs bundled,
+  implicit/explicit canonical require, every emitted Lua parsed using
+  PUC5.1; actor health and runner update assertions on PUC5.1.5 and stock
+  LÖVE-linked LuaJIT. Evidence m2/game-catalogs/behavior-tree/cli:
+  check-build.log SHA 7d744f782f9a186b17fcca16baaaa01b8e88d7dd205859c9dcbec479294199de;
+  runtime.log SHA 47e150ffa75e02ed6b0030df0858179da466b11d77056dd3fc162b6d0acf5c25.
+  Full domain/authoring/tool/corpus gates still open.
+
+### M4 document and workspace structure checkpoint
+
+- Commit e44e2063 adds actual native AST document/workspace symbols
+  (including returned module exports), nested table outline, folding,
+  selection and inlay hints using real inferred local/loop/callback/return
+  types. Source-backed UTF-8/CRLF ranges, shared parse-only source scan cache
+  for workspace symbols across overlays, cancellation and shadow exclusion.
+  No additional general-purpose solver for the inventory. Direct native
+  final report m4/document-structure/native-v2.json SHA
+  2c0280306ae2394d3f5568ed1116b985b7d89871021756f5fac1d1ed71fc7242.
+  Full then-current combined core 2314 pass/1 ignored; LSP 549/549
+  (m4/document-structure/lsp-full.log SHA
+  6c0a5debe6555de5b6dcff53b941a8d5e9d05142eadadd3da20a6d74de298d86).
+  Semantic tokens/highlights next; full editor and visible UI gates open.
+
 ## M6 independent conversion checkpoint
 
 - [Standalone conversion planner](../../scripts/luau-migration/conversion.md):
