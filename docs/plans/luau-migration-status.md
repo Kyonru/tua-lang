@@ -63,7 +63,7 @@ legacy deletion is authorized by a partial spike.
 | M3 | M1, M2 | in progress (independent slices) | Target legality, actual project emission, maps, output ownership, formatter |
 | M4 | M1, M2 | in progress (first actual LSP route) | All shared semantic queries, overlay/cancellation, editor and performance |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
-| M6 | M2–M5 | in progress (27 canonical project adoptions) | Full migration corpus, tutorials, docs, generators, rollback tooling |
+| M6 | M2–M5 | in progress (44 canonical project adoptions) | Full migration corpus, tutorials, docs, generators, rollback tooling |
 | M7 | M3–M6 | pending | Preview artifacts, all supported hosts, final default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
@@ -1278,7 +1278,7 @@ been routed to the upstream engine; there is no legacy fallback.
   0447a8774c43672284129c5cb1118ec0a586948ed504ac3591946bb1ddfc00b8,
   headless-runtime-parity.log SHA
   03c640957c01a0a652bbca0f1c94e4719bf87c2c524df23ca918ae13ede524f3.
-- Resume now: 27 of 52 canonical project markers. Actual pending
+- Resume now: 43 of 52 canonical project markers. Actual pending
   Dialogue source-role projection uses existing dedicated asset parser
   and unchanged stock data renderer, actual native imported registry
   TypeIds, source provenance, cached edit-local domain diagnostics, no
@@ -1289,6 +1289,132 @@ been routed to the upstream engine; there is no legacy fallback.
   asset-project candidate closure, file rename, Dialogue roles and
   localization Explorer. Continue remaining scenes, dialogue, features,
   tutorials, benchmark corpus, model/docs contract; M7/M8 still open.
+
+- M5 final integrated I18n Explorer and LSP/API/MCP transport
+  m5/i18n-editor-02/report.json SHA
+  ddb1ea90f29237f44cc588cbfd78c7ae13a8c51d1daa850448472c6a0c877d3a
+  PASS (including unsaved prose/restore); actual .tdialogue key navigation
+  remains in the authored Dialogue cursor route.
+- Sprite preview plus explicit retained asset-project `da0c58e2`:
+  actual native qualified nested onLoop source fix, duration/atlas
+  diagnostics, exact typed CLI/LSP/API/MCP preview and imported marker/
+  animation definitions report m5/sprite-preview-transport-final
+  SHA 2d231a9cd7bcf030f8d5613f0da73893fabef8c97f7e6a887f46bd8b57a843af;
+  project assets m5/asset-project-transport SHA
+  e11ac5a2e1980216fa092bf425b21df413be3bf8352fe5d1ebe6cd4c159326db;
+  real disconnected stock shader idle compile/recovery m5/asset-idle-stock
+  SHA 12d04629936156c092b61cf5fe8e4136173eb0d71499384da68ae1f2864727ea.
+  Explicit graph checks at most64 dirty candidates per chunk with actual
+  reverse module edges, warm zero, coverage explicitly partial for
+  projected/opaque sources; no whole-project checking on ordinary edits.
+- Module file move `fd4cc8bc`: actual native and shared relocated
+  resolver, exact canonical alias/relative/declaration/runtime pairing,
+  uniquely owned external roots, read-only LSP willRename preview then
+  actual applied move/watch overlay and emitted PUC/JIT singleton runtime
+  parity. m4/file-rename/transports-runtime-final/report.json SHA
+  87e7b75d…; actual .tdialogue direct import move still pending source
+  cursor domain route, no synthetic range edits.
+- Stock LÖVE Canvas format and Mesh numeric vertex arrays `a42c4740`:
+  actual stock 11.5 capability table and both vertex overloads
+  m5/love-mesh-runtime/runtime.log PASS, actual focused core PASS.
+- Dialogue initial source/project/native domain `814c54bb`:
+  existing independent asset parser renders analysis-only typed module
+  with actual imported registries and authored spans; no source
+  synthesis written/executed, strict parser invalid assets are explicit
+  domain errors and not admitted. Actual native contextual action
+  callback, heterogeneous event union narrowing, context/locals/checkpoint,
+  registry identities, cross-provider overlay type changes, finite
+  expression/speech qualification; actual source CLI verifier
+  m5/dialogue-source-cli-02/report.json SHA
+  07e6d55222da2c28614af96c3467b68d531ab2b308c4a42fc1cdc625170386f6
+  PASS (UTF8/CRLF, canonical emission, no helper absent reference,
+  stock two VMs, exact original negative and rejected build). Shared
+  source-role test corrected optional character property projection and
+  passed later integrated test. Remaining context/reveal, programmatic
+  subtype and rich option/template callback relations and actual DSL
+  editor/preview remain mandatory; no broad dynamic approximation.
+- M6 Windward Run `739819d5`: actual 10 emitted Lua5.1 instruction
+  streams identical ignoring only debug line/closure addresses, all
+  23 generated/runtime dependencies byte-identical, package42 entries,
+  12-seed/36-draft headless exact M0 on PUC51 and LÖVE-linked LuaJIT,
+  original 5700-frame stock replay PASS, all 18 named paired screenshot
+  PNGs identical; aggregate m6/third-stage/windward-final-parity.json
+  SHA 4382c73651486020f9ce423c6553030066951a454a1cf86043bea0963fa64613.
+- M6 Relay Room `a953f3c2`: actual paired declaration facades for
+  unmodified vendored Astray/rotLove runtime code, no extra runtime
+  imports from type queries, exact ordinary typed boundaries. Stage
+  typed fmt/fmt-check and separate authored harness/raw checks, check
+  --deny-warnings 14, build52 + Lua5.1 syntax + package unzip, original
+  100-seed headless world/objectives/patrol/fog on both stock VMs and
+  full original 2400-frame stock replay orbit/alarm/retry/stealth/
+  extraction/next-room PASS, m6/third-stage/relay-native-replay/
+  provenance.json SHA
+  332beb849881ff60d204f24f827ccc146245074dc3308bd1bde629c6439987ca.
+- M6 six canonical Dialogue examples `b2dc6645` (basics, conditions,
+  events, event-identity, localization, first-conversation) source
+  unchanged except marker, fmt/fmt-check/raw, check/build and stock VM
+  tests PASS; baseline intended missing translation/reachability
+  warnings preserved. Original first-conversation stock 120-frame
+  both replies/ack/restart PASS, m6/third-stage/
+  dialogue-first-conversation-native/provenance.json SHA
+  03d284e6b87076556c117972f2f89eb619c37dd2818c91311ea7ffba6dea31ae.
+- Four canonical benchmark fixtures `3fead206`, `daaaabb2`: actual
+  upstream project check/build/fmt, matching existing require workload,
+  VM oracle on PUC51 and stock-LÖVE-linked LuaJIT, deliberate invalid
+  large benchmark placeholder assets tested via exact loader stubs
+  (not graphical proof); actual LSP profile all operations (protocol
+  nonquiet). Dialogue all five negative probes and actual compatibility/
+  ownership positive, nested inferred Signal payload exact; original
+  stock 16-panel renderer 240 frames JIT off/on PASS
+  m6/third-stage/benchmark-dialogue-renderer-final/functional-report.json
+  SHA 819239e6…; existing DSL editor benchmark not yet qualified.
+- M6 Dialogue actions `4be13f1f` and arena tutorial 06–08 `0c86145c`:
+  actual 38 headless tests total on both VMs and 14 stock graphical
+  dialogue/combat/shader/save/workload/persistence scenarios PASS,
+  m6/dialogue-advanced-runtime-01/report.json SHA
+  0fd248f1ec5a6e95966abc792e14ed73b956d3ee6f78b18116cd050e817693cb,
+  m6/dialogue-advanced-native-01/report.json SHA
+  ea6a9fe002bde4055791c34f34991e0c70546dded9d7fa1877e56100a0fa6876.
+  All eight arena checkpoints canonical, original JIT policies and
+  storage recovery preserved.
+- Actual combined intermediate archive (inspector/math/member ranking)
+  m5/inspector-math-rank-native.log, native proof static inspector
+  aeebbcc3341e86addf2ca989f13b551ae65d6c49a3bbee74aa126a9459001c33
+  and math ab614c3f2f7c07fa790e0b72c61bfeb646ca707d1164a5c9d25e95a192514e3c,
+  complete Rust core2345 pass/1 ignored, LSP567/567,
+  m5/inspector-math-rank-{core,lsp}-full.log; actual release linked.
+  Production inspector/math commit `e25db4e6`.
+  Actual Inspector LSP overlay/kinds/fallback/imported 8b15270d…,
+  game math actual source check/fmt/build/no-unused/three stock VMs
+  4fe43fc8… PASS. Actual member ranking native
+  1917d894… and LSP2/2 pass, full transport next.
+- Standard Luau model corpus `b2b5d1c8`: 43-task model reference and all 43 intentional negative
+  controls actual CLI check/build PASS, m6/model-reference-luau-02.json
+  SHA b25b60570c3e6517a49b35a0b167c1f8bba4d3643ee9f132ebd83e4ecf92146f,
+  m6/model-mutants-luau-02.json SHA
+  a01e9cb7b48ef2a54f85e7942940cfcab956feea036c5e695358f180ed62ccd5.
+  Actual API/MCP model prompt+validation accepted standard assertion,
+  rejected wrong type, unsupported runtime, stale and Markdown; LSP
+  4096-byte context exposed alphabetically crowded host candidates,
+  corrected native authored-name/actual expected-type prioritization
+  pending rebuild. No live model quality claim.
+- M6 Dialogue expressions `e092ba54`: standard source unchanged except
+  marker, actual fmt/fmt-check, check/build, both stock VMs character
+  expression/voice/speech tests PASS, same two reachability warnings
+  as M0.
+- Resume next: 44 canonical committed (eight remaining: context, reveal,
+  rich, audio, checkpoint, durable, showcase and features).
+  Features staged standard source checks only remaining Readonly native
+  qualification; exact read-indexer unsupported by ordinary pinned
+  upstream, do not weaken it. Isolated native trusted deep Readonly
+  TypeFunction, marked indexer subtype, generic unifier and narrow
+  declared flow protection: actual 10-group tests pass, exact three
+  changed upstream TUs relinked 4,481/29,347 full suite PASS. Durable pin
+  integration and shared domain read-view qualification under way.
+  Vec2 allocation-preserving fusion and authored Dialogue DSL editor
+  still open. Core docs standard mode, model contract and benchmark
+  cards updated; remaining docs, extension/model transports, release
+  host/performance/default and legacy retirement gates not complete.
 
 ## Acceptance traceability
 
