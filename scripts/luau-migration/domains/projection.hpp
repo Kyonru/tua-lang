@@ -155,6 +155,9 @@ struct ProjectionMapping
     Json stats = Json::object();
     bool requested = false;
     bool applied = false;
+    // M2 index-generated cross-module type dependencies must never escape
+    // as authored imports, occurrences, or runtime module edges.
+    bool sourceAwareSignalIndex = false;
 };
 
 inline std::optional<std::string> literal(AstExpr* expression)
@@ -932,6 +935,9 @@ inline void remapDomainProjection(Json& response, const ProjectionMapping& mappi
                 try
                 {
                     query["binding"]["span"] = entry.remap(query["binding"]["span"]);
+                    const auto& bindingSpan = query["binding"]["span"];
+                    if (mapping.sourceAwareSignalIndex && bindingSpan["start"] == bindingSpan["end"])
+                        query["binding"] = nullptr;
                 }
                 catch (const std::runtime_error&)
                 {
@@ -948,14 +954,41 @@ inline void remapDomainProjection(Json& response, const ProjectionMapping& mappi
                         ++it;
             }
         }
-    for (const char* field : {"valueUses", "typeUses"})
+    for (const char* field : {"valueUses", "typeUses", "globalUses", "importBindings"})
         if (response.contains(field))
+        {
+            Json authored = Json::array();
             for (auto& use : response[field])
             {
-                if (use.contains("use"))
-                    use["use"] = entry.remap(use["use"]);
-                if (use.contains("binding"))
-                    use["binding"] = entry.remap(use["binding"]);
+                const std::string name = use.value(std::string(field) == "typeUses" ? "namespace" : "name", "");
+                if (mapping.sourceAwareSignalIndex && name.find(prefix) == 0)
+                    continue;
+                for (const char* spanField : {"use", "binding", "statement", "require"})
+                    if (use.contains(spanField) && use[spanField].is_object())
+                        use[spanField] = entry.remap(use[spanField]);
+                // Inserted analysis-only source occasionally references an
+                // ordinary spelling (require, a copied typeof argument,
+                // etc.). It is not an authored occurrence, even though its
+                // name doesn't use the reserved generated prefix.
+                if (mapping.sourceAwareSignalIndex)
+                {
+                    const char* site = std::string(field) == "importBindings" ? "statement" : "use";
+                    if (use.contains(site) && use[site]["start"] == use[site]["end"])
+                        continue;
+                }
+                authored.push_back(std::move(use));
             }
+            response[field] = std::move(authored);
+        }
+    if (mapping.sourceAwareSignalIndex && response.contains("imports"))
+    {
+        for (auto it = response["imports"].begin(); it != response["imports"].end();)
+        {
+            if (it.key().find(prefix) == 0)
+                it = response["imports"].erase(it);
+            else
+                ++it;
+        }
+    }
 }
 } // namespace tua_domain_spike

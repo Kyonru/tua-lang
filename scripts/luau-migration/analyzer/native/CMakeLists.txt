@@ -1,0 +1,92 @@
+cmake_minimum_required(VERSION 3.20)
+project(TuaLuauNative LANGUAGES C CXX)
+
+# All source/materialization is explicit and offline. No FetchContent, source
+# mutation, package installation, or network use in the native build.
+foreach(path TUA_PINNED_LUAU TUA_CONTEXT_DIR TUA_JSON_INCLUDE TUA_OUTPUT_DIR)
+    if(NOT IS_ABSOLUTE "${${path}}")
+        message(FATAL_ERROR "Missing absolute ${path}; use build_native.py")
+    endif()
+endforeach()
+
+set(TUA_ORIGINAL_SOLVER "${TUA_PINNED_LUAU}/Analysis/src/ConstraintSolver.cpp")
+set(TUA_CONTEXT_SOLVER "${TUA_CONTEXT_DIR}/Analysis/src/ConstraintSolver.cpp")
+file(SHA256 "${TUA_ORIGINAL_SOLVER}" original_sha)
+file(SHA256 "${TUA_CONTEXT_SOLVER}" context_sha)
+file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionExpectedArguments.h" context_header_sha)
+if(NOT original_sha STREQUAL "c6b70dc949e2172b27724f04c5d9c5df3d5d1e6c4f5c442e970260ef64167fbe" OR
+   NOT context_sha STREQUAL "67bf09bf3c4bf408c17f66b1d30b5e64c57654a3a860e27d217951ae462e25da" OR
+   NOT context_header_sha STREQUAL "4440d2c85183a63a17ec202d79df48ccb1571e0187495d3d324195fcd93eb9b6")
+    message(FATAL_ERROR "Pinned contextual solver source differs; use verified preparation")
+endif()
+
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Cargo's static hint must not compete with a same-named shared library on
+# the linker search path (notably Apple's ld). Ship a static-only directory.
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${TUA_OUTPUT_DIR}/static")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${TUA_OUTPUT_DIR}")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${TUA_OUTPUT_DIR}")
+# Use one configured CRT/RTTI ABI for every native translation unit. The
+# C ABI owns its result allocations and does not expose a C++ type.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/GR>)
+else()
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-frtti>)
+endif()
+set(LUAU_BUILD_CLI OFF CACHE BOOL "" FORCE)
+set(LUAU_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LUAU_BUILD_WEB OFF CACHE BOOL "" FORCE)
+set(LUAU_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(LUAU_EXTERN_C OFF CACHE BOOL "" FORCE)
+set(LUAU_STATIC_CRT OFF CACHE BOOL "" FORCE)
+
+add_subdirectory("${TUA_PINNED_LUAU}" upstream EXCLUDE_FROM_ALL)
+
+# Compile the copied contextual solver in the original Analysis target
+# instead of relying on archive order or replacing symbols after linking.
+# Original pinned source remains untouched and present for M1 controls.
+get_target_property(analysis_sources Luau.Analysis SOURCES)
+set(original_count 0)
+foreach(source IN LISTS analysis_sources)
+    if(source STREQUAL "Analysis/src/ConstraintSolver.cpp" OR source STREQUAL "${TUA_ORIGINAL_SOLVER}")
+        math(EXPR original_count "${original_count}+1")
+    endif()
+endforeach()
+if(NOT original_count EQUAL 1)
+    message(FATAL_ERROR "Pinned Luau.Analysis layout changed")
+endif()
+set_source_files_properties("${TUA_ORIGINAL_SOLVER}" DIRECTORY "${TUA_PINNED_LUAU}" PROPERTIES HEADER_FILE_ONLY ON)
+target_sources(Luau.Analysis PRIVATE "${TUA_CONTEXT_SOLVER}")
+target_include_directories(Luau.Analysis PRIVATE "${TUA_CONTEXT_DIR}/Analysis/include")
+
+set(native_libraries Luau.Analysis Luau.Ast Luau.Config Luau.Compiler Luau.VM Luau.Common)
+set(adapter "${CMAKE_CURRENT_SOURCE_DIR}/../adapter.cpp")
+
+function(tua_adapter_options target)
+    target_compile_features(${target} PRIVATE cxx_std_17)
+    target_include_directories(${target} PRIVATE "${TUA_CONTEXT_DIR}/Analysis/include")
+    target_include_directories(${target} SYSTEM PRIVATE "${TUA_JSON_INCLUDE}")
+    target_link_libraries(${target} PRIVATE ${native_libraries})
+endfunction()
+
+add_library(tua_luau_adapter_objects OBJECT "${adapter}")
+tua_adapter_options(tua_luau_adapter_objects)
+
+add_library(tua_luau_spike STATIC $<TARGET_OBJECTS:tua_luau_adapter_objects>)
+target_link_libraries(tua_luau_spike PRIVATE ${native_libraries})
+
+add_library(tua_luau_shared SHARED $<TARGET_OBJECTS:tua_luau_adapter_objects>)
+target_link_libraries(tua_luau_shared PRIVATE ${native_libraries})
+set_target_properties(tua_luau_shared PROPERTIES OUTPUT_NAME tua_luau_spike WINDOWS_EXPORT_ALL_SYMBOLS ON)
+if(WIN32)
+    # Avoid colliding with the static Rust-link library name.
+    set_target_properties(tua_luau_shared PROPERTIES ARCHIVE_OUTPUT_NAME tua_luau_spike_import
+        ARCHIVE_OUTPUT_DIRECTORY "${TUA_OUTPUT_DIR}")
+endif()
+
+add_executable(tua-luau-worker "${adapter}")
+target_compile_definitions(tua-luau-worker PRIVATE TUA_LUAU_SPIKE_WORKER)
+tua_adapter_options(tua-luau-worker)

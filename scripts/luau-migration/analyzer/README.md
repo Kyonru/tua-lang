@@ -186,3 +186,182 @@ with the cache verification and all existing native/shared CLI/LSP contracts.
 The report SHA is
 `aeb1b0af3a574f855a0973ea0e19bddcf3ba795e29ca1bf0778d46dcf3099841`
 (`m1/deps/incremental-build/projection-cache.json`).
+
+## M2 native integration path
+
+The M2 adapter retains the M1 fixture modes and the original digest-checked
+archive/solver pins. For the native production candidate, use a **separate
+CMake build and output directory**:
+
+```sh
+D=internal/luau-migration-evidence/m1/deps
+N=internal/luau-migration-evidence/m2/native-libs
+python3 scripts/luau-migration/analyzer/build_native.py \
+  --deps "$D" --native-out "$N" \
+  --native-work internal/luau-migration-evidence/m2/native-build --jobs 2
+```
+
+The preparation step verifies both source archives and their extracted regular
+files, checks the exact committed early-context patch SHA-256
+`734756358f2eea5f780df3c41628fe7235d040465d0b685739975dd244271c2c`, applies its
+two files into the isolated build directory, and verifies the output solver
+SHA-256 `67bf09bf3c4bf408c17f66b1d30b5e64c57654a3a860e27d217951ae462e25da`.
+The CMake wrapper compiles only that copy in the original Luau.Analysis target
+instead of the original solver translation unit. It does not rely on archive
+extraction order for production native linking. The original extraction,
+M1 unpatched upstream libraries, and exact M1 test binaries remain available
+as controls.
+
+All native targets use one configured C/C++ compiler, C++17, and RTTI; MSVC
+uses its dynamic CRT (matching the ordinary Rust Windows MSVC target).
+Set `TUA_LUAU_SPIKE_NATIVE="$N/static"`: the static adapter and Luau
+archives occupy a static-only subdirectory, distinct from the shared adapter
+and test worker. This prevents Apple's linker from choosing a colocated
+shared library despite a static Cargo link request. CMake/Ninja supports macOS/Linux and the Windows MSVC
+developer toolchain; qualification on each host is recorded separately.
+Windows produces `.lib` archives and `.dll` shared adapter (with a distinct
+import-lib name); the Rust linking boundary must select its platform's
+corresponding names. No dependency fetch or implicit network access occurs,
+including for Windows. The pinned luau-lsp archive is used only for its
+vendored JSON header in this path; no standalone language server is built or
+run.
+
+The ordinary M1 command without `--native-out` still builds the pinned
+upstream reference CLI/LSP and the current fixture adapter from the isolated
+solver copy; it preserves the original upstream Analysis archive (including
+for the M1 contextual hook and upstream-control reproductions). Use the
+separate M2 path for production linking, rather than mixing the fixture and
+production archives.
+
+### Native domains and owned host types
+
+M2 v2 requests carry a complete initial generated host definition string,
+`nativeDomains` (e.g. `["ecs","store"]`), a selected domain projection mode,
+default strictness and per-module strictness settings; later revision
+transactions carry only changed source/edge/settings parts. The native
+adapter never discovers project files, executes checked Lua, or runs user
+type functions.
+
+The explicit native-domain list selects trusted hooks attached to the
+resolved generated host graph. The adapter never appends another declaration
+for those domains. It expects ordinary host definitions matching the
+resolved declaration relationships:
+
+- ECS: `EcsWorld` exported alias; world methods `get/add/remove/reader/query`;
+  `ECS` table with `component/world/system`, optional legacy `ecs` alias.
+  The constructor returns the actual world type graph. The hooks attach to
+  both alias and resolved constructor return graphs.
+- Store: exported generic `Store<S>` alias, `store<S>` constructor returning
+  it, a getter returning the actual state, and `watch`. The hook attaches to
+  the alias and constructor return graph.
+
+See `ecs_magic.hpp`/`store_magic.hpp` for the fixture declaration shapes.
+Both hooks coexist with ordinary generated LÖVE/Tua definitions in **one
+upstream Frontend**, and only derive domain-specific contextual argument
+expectations from actual upstream TypeIds. Shared analysis does not require a
+source projection for these native static relationships. The Signal index
+can coexist as the separate source-aware cross-module fact projection
+(`domainProjection: "signals-index"`) with its ordinary signal definition
+provided by the host. The old `ecs-context`, `signals-context`,
+`native-ecs` and `native-context` M1 controls remain available; fixture
+native definitions are appended only if no explicit domain list was given
+and the corresponding declarations do not already exist.
+
+The owned parse-only `tua_luau_scan_requires` C ABI returns lexical direct
+literal require sites with actual upstream AST spans (no guessed target).
+It reports syntax errors without recovering fake edges, rejects invalid
+decoded paths explicitly, and delegates resolution/workspace confinement
+to the host. `tua_luau_parse_config` delegates .luaurc parsing and alias
+normalization to the pinned upstream Config parser. Missing languageMode is
+reported as null (not an implicit mode override), original alias case is
+retained, and nondefault settings not supported by the M2 wire are flagged
+rather than silently ignored. Per-module strictness is supplied by the host
+in the revisioned snapshot, while authored Luau directives still override
+the ordinary upstream mode.
+
+M2 owned source facts include literal import-candidate statement, binding,
+require, and target identities, lexical globals, actual local uses, and
+qualified type-namespace uses with a local import binding only where the
+upstream scope relationship is unambiguous. Uses inside type-only typeof
+expressions are marked separately. These facts do not themselves authorize
+unsafe import erasure or runtime injection in M3.
+
+```sh
+python3 scripts/luau-migration/analyzer/verify_native_m2.py \
+  --library "$N/libtua_luau_spike.dylib" \
+  --output internal/luau-migration-evidence/m2/native-contract.json
+python3 scripts/luau-migration/analyzer/verify_delta.py \
+  --library "$N/libtua_luau_spike.dylib" \
+  --output internal/luau-migration-evidence/m2/delta-contract.json
+```
+
+Use the matching shared-library extension on other hosts. These controls do
+not constitute complete domain, target, editor, performance, or platform
+qualification; the migration ledger tracks the remaining gates.
+
+### Exact M2 native candidate run (macOS arm64)
+
+The separate CMake build and two incremental adapter rebuilds were executed
+offline using AppleClang 21.0.0.21000101, C++17, RTTI, Release and two jobs.
+The generated Ninja graph includes exactly one ConstraintSolver compilation
+from the isolated patched source, and the linked Analysis archive contains
+exactly one ConstraintSolver object. The original upstream source/archive
+validation passed again on each rebuild. The worker's dynamic dependencies
+are only the host C++ and System runtime libraries (no Tua/Luau shared
+runtime). The early-context solver remains the exact M1 patch whose modified
+and unmodified upstream unit suites both passed all 4,481 tests.
+
+Final artifact identities (SHA-256):
+
+| Artifact | SHA-256 |
+|---|---|
+| Shared test adapter | `267202903dbf4704dfa852450d04170b4003441dae681ca28f84a549a7c3397b` |
+| Static adapter | `541aaad6af6cedcd1d90017c42a9dbe69b63b500d5c862905284e79581ad5f90` |
+| Static Luau.Analysis | `7a75bc8205f5764f239f2e80c78b14c497113114951d80df5c4b57884c31132c` |
+| Test worker | `438880e93343266cfcfbcc039d4edcd2a76b695d69b685da11bd755a655a5a7b` |
+
+Build logs and owned report files remain under the ignored
+`internal/luau-migration-evidence/m2/` directory. Final controls all passed:
+
+| Report | SHA-256 |
+|---|---|
+| `native-contract-final.json` | `14a2706dd8a1f81dcfc2289a70f4f4b67c0f1908cabde3c0db15f28779b59521` |
+| `magic-contract-final.json` | `ee4a2881b2b9e4ca5093246aff2ad4a0819c87341239182e337ae49fc9ff9756` |
+| `m1-native-regression-final.json` | `3f17b000f867183a2d4664c8577aee5df4452a0c234e3600f38b81b0855e3228` |
+| `delta-contract-final.json` | `dd60d92e8a69f36981c1f3615a63facafdec5713f16b87f610a58e09c002cbdf` |
+| `m1-domain-regression-final/native-domain-report.json` | `6a747f3f5f73ce0ada92164a0552c2ca767a33fcc955e0f895433f4952fc1e06` |
+| `m1-projection-cache-regression-final.json` | `53b4192318cf9bb157b95abcaf508add34a898b4f56c91e13185be54e2fbc5b6` |
+
+The integrated ECS/Store test confirms actual contextual callback checking
+with distinct component shapes, cross-module state identity, aliases,
+shadowing, exact member completion, negative type checks and overlay
+invalidation when both native domains and ordinary host declarations are
+present. The legacy native-context mode does not append duplicate
+declarations. No user annotation or cast establishes those callback types.
+M2 transaction and scanner controls additionally exercise alias-only config
+inheritance, per-module check mode, lexical require resolution facts, invalid
+UTF-8 require diagnostics, type-only typeof occurrences and exported type
+namespace identity across an interface at a canonical Lua module ID.
+
+For ECS add payloads, upstream's final ExpectedTypeVisitor runs after magic
+typeCheck and otherwise overwrites argument expectations from the original,
+unspecialized declaration. Instead of broadening the upstream patch or
+inventing editor labels, the adapter restores the exact TypeId used by the
+actual payload subtype test to upstream's expected-type map. This is done
+once per newly checked module after Frontend returns: a quick original-call
+type map test skips modules without resolved add magic, and an occurrence
+visitor ensures only those resolved calls receive their own actual payload.
+No new types are allocated in frozen arenas, no source is transformed, and
+no module is type-checked twice. The retained graph owns the expected type,
+so warm queries do not repeat this step. In the lower-case ecs fixture,
+partial `{ x = 1, }` still produces the actual missing-label diagnostic and
+upstream autocomplete offers precisely the missing `label: string` field
+(not already present x). First-session metric
+`restoredNativeExpectations: {"main.tua":1}`, warm metric `{}`, identical
+completion results, and disabled-domain negative checks passed.
+
+These controls are **not** complete M2–M8 acceptance: the full generated
+catalog, host/CLI/LSP/API/MCP project integration, incomplete-editor buffers,
+Store key-name completion/navigation, complex dynamic/nil-first return
+contracts, all other game-domain APIs and stock target/runtime verification,
+and Linux/Windows build/run qualification retain their ledger gates.

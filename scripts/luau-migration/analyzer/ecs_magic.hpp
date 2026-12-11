@@ -1,10 +1,11 @@
 #pragma once
 
-// Research-only trusted domain rules. These specialize resolved native API
+// Trusted ECS domain rules migrated from the qualified M1 native hook. These specialize resolved native API
 // function types in upstream Luau, not raw authored call spellings. No game
 // source is executed and no general-language inference is implemented here.
 #include <Luau/BuiltinDefinitions.h>
 #include <Luau/ConstraintSolver.h>
+#include <Luau/MagicFunctionExpectedArguments.h>
 #include <Luau/TypeChecker2.h>
 #include <Luau/TypePack.h>
 
@@ -19,17 +20,33 @@ export type EcsComponent<P> = {
   read schema: { [string]: string },
   read __tuaEcsComponent: number,
 }
+export type EcsQuery = {
+  each: (self: EcsQuery, visit: unknown) -> (),
+  count: (self: EcsQuery) -> number,
+}
+export type EcsSystem = {
+  query: EcsQuery,
+  update: (self: EcsSystem, dt: number) -> (),
+  enabled: boolean,
+}
 export type EcsWorld = {
+  query: (self: EcsWorld, components: { EcsComponent<unknown> }) -> EcsQuery,
+  destroy: (self: EcsWorld, entity: number) -> (),
+  has: (self: EcsWorld, entity: number, component: EcsComponent<unknown>) -> boolean,
+  clear: (self: EcsWorld) -> (),
   create: (self: EcsWorld) -> number,
   get: (self: EcsWorld, entity: number, component: EcsComponent<unknown>) -> unknown,
   add: (self: EcsWorld, entity: number, component: EcsComponent<unknown>, value: unknown) -> unknown,
   remove: (self: EcsWorld, entity: number, component: EcsComponent<unknown>) -> unknown,
   reader: (self: EcsWorld, component: EcsComponent<unknown>) -> (number) -> unknown,
 }
-declare ECS: {
+export type EcsModule = {
+  system: (world: EcsWorld, components: { EcsComponent<unknown> }, update: unknown) -> EcsSystem,
   component: (name: string, schema: { [string]: string }?) -> EcsComponent<unknown>,
   world: () -> EcsWorld,
 }
+declare ECS: EcsModule
+declare ecs: EcsModule
 )";
 
 std::optional<std::string> literal(const AstExpr* expr)
@@ -73,7 +90,7 @@ struct NewSolverMagic : MagicFunction
     std::optional<WithPredicate<TypePackId>> handleOldSolver(
         TypeChecker&, const ScopePtr&, const AstExprCall&, WithPredicate<TypePackId>) override
     {
-        // The research build pins the new solver. No old-solver fallback.
+        // All native sessions pin SolverV2. No old-solver fallback.
         return std::nullopt;
     }
 };
@@ -134,7 +151,7 @@ struct Component final : NewSolverMagic
     }
 };
 
-struct PayloadAccess final : NewSolverMagic
+struct PayloadAccess final : NewSolverMagic, MagicFunctionExpectedArguments
 {
     enum class Operation { Get, Add, Remove, Reader };
     Operation operation;
@@ -143,6 +160,22 @@ struct PayloadAccess final : NewSolverMagic
     size_t componentIndex() const
     {
         return operation == Operation::Reader ? 1 : 2;
+    }
+
+    void expectedArguments(
+        NotNull<ConstraintSolver>,
+        NotNull<const Constraint>,
+        const FunctionCheckConstraint& call,
+        std::vector<TypeId>& expected
+    ) const override
+    {
+        if (operation != Operation::Add || expected.size() <= 3)
+            return;
+        const auto args = flatten(call.argsPack).first;
+        if (args.size() <= componentIndex())
+            return;
+        if (auto payload = componentPayload(args[componentIndex()]))
+            expected[3] = *payload;
     }
 
     bool infer(const MagicFunctionCallContext& context) override
@@ -165,45 +198,258 @@ struct PayloadAccess final : NewSolverMagic
         return true;
     }
 
+    struct AddExpectation
+    {
+        AstExpr* value;
+        TypeId payload;
+    };
+
+    static std::optional<AddExpectation> addExpectation(
+        const AstExprCall& call, const DenseHashMap<const AstExpr*, TypeId>& astTypes)
+    {
+        const size_t component = call.self ? 1 : 2;
+        const size_t value = component + 1;
+        if (call.args.size <= value)
+            return std::nullopt;
+        auto componentTy = astTypes.find(call.args.data[component]);
+        auto payload = componentTy ? componentPayload(*componentTy) : std::nullopt;
+        if (!payload)
+            return std::nullopt;
+        return AddExpectation{call.args.data[value], *payload};
+    }
+
     bool typeCheck(const MagicFunctionTypeCheckContext& context) override
     {
         if (operation != Operation::Add)
             return false;
-        size_t component = context.callSite->self ? 1 : 2;
-        size_t value = component + 1;
-        if (context.callSite->args.size <= value)
+        const auto& astTypes = context.typechecker->module->astTypes;
+        const auto expected = addExpectation(*context.callSite, astTypes);
+        if (!expected)
             return false;
-        // Use actual finalized upstream AST operand types rather than the
-        // generic declared expected type. Ask Luau itself for subtyping.
-        auto& astTypes = context.typechecker->module->astTypes;
-        const auto componentTy = astTypes.find(context.callSite->args.data[component]);
-        const auto valueTy = astTypes.find(context.callSite->args.data[value]);
-        if (!componentTy || !valueTy)
-            return false;
-        if (auto payload = componentPayload(*componentTy))
-            context.typechecker->testIsSubtype(*valueTy, *payload, context.callSite->args.data[value]->location);
+        if (const auto actual = astTypes.find(expected->value))
+            context.typechecker->testIsSubtype(*actual, expected->payload, expected->value->location);
         // Retain the normal upstream function argument/arity checks too.
+        return false;
+    }
+
+};
+
+inline TypeId callbackType(TypeArena& arena, NotNull<BuiltinTypes> builtins, std::vector<TypeId> payloads, bool system)
+{
+    payloads.insert(payloads.begin(), builtins->numberType);
+    if (system)
+        payloads.push_back(builtins->numberType);
+    return arena.addType(FunctionType{arena.addTypePack(payloads), arena.addTypePack(TypePack{})});
+}
+
+inline TypeId queryType(TypeArena& arena, NotNull<BuiltinTypes> builtins, const std::vector<TypeId>& payloads)
+{
+    TypeId query = arena.addType(TableType{{}, std::nullopt, TypeLevel{}, TableState::Sealed});
+    auto table = getMutable<TableType>(query);
+    table->name = "EcsQuery";
+    table->props.emplace("each", Property::rw(makeFunction(arena, query, {callbackType(arena, builtins, payloads, false)}, {})));
+    table->props.emplace("count", Property::rw(makeFunction(arena, query, {}, {builtins->numberType})));
+    return query;
+}
+
+struct OrderedQuery final : NewSolverMagic, MagicFunctionExpectedArguments
+{
+    bool system;
+    explicit OrderedQuery(bool system) : system(system) {}
+
+    static const AstExprTable* componentList(const AstExprCall& call)
+    {
+        size_t index = call.self ? 0 : 1;
+        if (call.args.size <= index)
+            return nullptr;
+        return call.args.data[index]->as<AstExprTable>();
+    }
+
+    static std::optional<std::vector<TypeId>> payloads(
+        const AstExprCall& call, const DenseHashMap<const AstExpr*, TypeId>& astTypes)
+    {
+        const auto list = componentList(call);
+        if (!list || list->items.size == 0 || list->items.size > 64)
+            return std::nullopt;
+        std::vector<TypeId> result;
+        for (const auto& item : list->items)
+        {
+            if (item.kind != AstExprTable::Item::List)
+                return std::nullopt;
+            auto field = astTypes.find(item.value);
+            auto payload = field ? componentPayload(*field) : std::nullopt;
+            if (!payload)
+                return std::nullopt;
+            result.push_back(*payload);
+        }
+        return result;
+    }
+
+    void expectedArguments(
+        NotNull<ConstraintSolver> solver,
+        NotNull<const Constraint>,
+        const FunctionCheckConstraint& call,
+        std::vector<TypeId>& expected
+    ) const override
+    {
+        if (!system || expected.size() < 3)
+            return;
+        auto types = payloads(*call.callSite, *call.astTypes);
+        if (types)
+            expected[2] = callbackType(*solver->arena, solver->builtinTypes, std::move(*types), true);
+    }
+
+    bool infer(const MagicFunctionCallContext& context) override
+    {
+        auto types = payloads(*context.callSite, context.solver->module->astTypes);
+        if (!types)
+            return false;
+        auto& arena = *context.solver->arena;
+        auto builtins = context.solver->builtinTypes;
+        TypeId query = queryType(arena, builtins, *types);
+        TypeId result = query;
+        if (system)
+        {
+            result = arena.addType(TableType{{}, std::nullopt, TypeLevel{}, TableState::Sealed});
+            auto table = getMutable<TableType>(result);
+            table->name = "EcsSystem";
+            table->props.emplace("query", Property::rw(query));
+            table->props.emplace("update", Property::rw(makeFunction(arena, result, {builtins->numberType}, {})));
+            table->props.emplace("enabled", Property::rw(builtins->booleanType));
+        }
+        bindResult(context, result);
+        return true;
+    }
+
+    bool typeCheck(const MagicFunctionTypeCheckContext& context) override
+    {
+        auto types = payloads(*context.callSite, context.typechecker->module->astTypes);
+        if (system && types && context.callSite->args.size >= 3)
+        {
+            auto callback = context.callSite->args.data[2];
+            auto actual = context.typechecker->module->astTypes.find(callback);
+            if (actual)
+                context.typechecker->testIsSubtype(*actual,
+                    callbackType(context.typechecker->module->internalTypes, context.builtinTypes, std::move(*types), true), callback->location);
+        }
         return false;
     }
 };
 
+// The pinned upstream ExpectedTypeVisitor runs after native magic typeCheck
+// and re-applies unspecialized declaration parameters. Restore precisely the
+// actual payload expectation used by checking, once for each freshly checked
+// module. This is a bounded AST occurrence pass, not another analysis, and
+// allocates no new types in the frozen upstream arenas.
+inline size_t restoreExpectedTypes(const SourceModule& source, Module& module)
+{
+    // Most ordinary modules contain no attached add operation at all. Avoid
+    // traversing their ASTs just because ECS is enabled for the project.
+    bool hasAdd = false;
+    for (const auto& [_, type] : module.astOriginalCallTypes)
+    {
+        const auto function = get<FunctionType>(follow(type));
+        const auto hook = function && function->magic
+            ? dynamic_cast<const PayloadAccess*>(function->magic.get()) : nullptr;
+        if (hook && hook->operation == PayloadAccess::Operation::Add)
+        {
+            hasAdd = true;
+            break;
+        }
+    }
+    if (!hasAdd)
+        return 0;
+
+    struct Visitor : AstVisitor
+    {
+        Module& module;
+        size_t restored = 0;
+        explicit Visitor(Module& module) : module(module) {}
+
+        bool visit(AstType*) override { return true; }
+
+        bool visit(AstExprCall* call) override
+        {
+            const auto original = module.astOriginalCallTypes.find(call->func);
+            const auto function = original ? get<FunctionType>(follow(*original)) : nullptr;
+            const auto hook = function && function->magic
+                ? dynamic_cast<const PayloadAccess*>(function->magic.get()) : nullptr;
+            if (hook && hook->operation == PayloadAccess::Operation::Add)
+            {
+                const auto expected = PayloadAccess::addExpectation(*call, module.astTypes);
+                if (expected && module.astTypes.find(expected->value))
+                {
+                    module.astExpectedTypes[expected->value] = expected->payload;
+                    ++restored;
+                }
+            }
+            return true;
+        }
+    };
+    Visitor visitor{module};
+    source.root->visit(&visitor);
+    return visitor.restored;
+}
+
+// Resolve only host declarations, never a call's spelled name. Validate
+// the generated declaration ABI rather than silently attaching a partial hook.
+inline std::optional<TypeId> lookupHostBinding(GlobalTypes& globals, const char* name)
+{
+    if (const auto binding = tryGetGlobalBindingRef(globals, name))
+        return binding->typeId;
+    return std::nullopt;
+}
+
+inline TypeId requiredMember(TypeId type, const char* name)
+{
+    const auto table = get<TableType>(follow(type));
+    if (!table)
+        throw std::runtime_error("Expected host declaration table");
+    const auto property = table->props.find(name);
+    if (property == table->props.end() || !property->second.readTy ||
+        !get<FunctionType>(follow(*property->second.readTy)))
+        throw std::runtime_error(std::string("Missing resolved host method ") + name);
+    return follow(*property->second.readTy);
+}
+
+inline TypeId requiredReturn(TypeId function)
+{
+    auto type = get<FunctionType>(follow(function));
+    if (!type)
+        throw std::runtime_error("Expected resolved host constructor");
+    auto returns = flatten(type->retTypes).first;
+    if (returns.size() != 1)
+        throw std::runtime_error("Expected one resolved host constructor result");
+    return follow(returns.front());
+}
+
 void registerHooks(GlobalTypes& globals)
 {
-    const auto ecs = get<TableType>(follow(getGlobalBinding(globals, "ECS")));
-    if (!ecs || !ecs->props.at("component").readTy)
-        throw std::runtime_error("missing resolved ECS.component declaration");
-    attachMagicFunction(*ecs->props.at("component").readTy, std::make_shared<Component>());
-    auto worldType = globals.globalScope->lookupType("EcsWorld");
-    const auto world = worldType ? get<TableType>(follow(worldType->type)) : nullptr;
+    const auto ecs = lookupHostBinding(globals, "ECS");
+    if (!ecs)
+        throw std::runtime_error("Missing resolved ECS declaration");
+
+    auto registerModule = [&](TypeId module) {
+        attachMagicFunction(requiredMember(module, "component"), std::make_shared<Component>());
+        attachMagicFunction(requiredMember(module, "system"), std::make_shared<OrderedQuery>(true));
+    };
+    auto registerWorld = [&](TypeId world) {
+        using Op = PayloadAccess::Operation;
+        for (const auto& [name, operation] : {std::pair{"get", Op::Get}, {"add", Op::Add}, {"remove", Op::Remove}, {"reader", Op::Reader}})
+            attachMagicFunction(requiredMember(world, name), std::make_shared<PayloadAccess>(operation));
+        attachMagicFunction(requiredMember(world, "query"), std::make_shared<OrderedQuery>(false));
+    };
+
+    const auto world = globals.globalScope->lookupType("EcsWorld");
     if (!world)
-        throw std::runtime_error("missing resolved EcsWorld declaration");
-    using Op = PayloadAccess::Operation;
-    for (const auto& [name, operation] : {std::pair{"get", Op::Get}, {"add", Op::Add}, {"remove", Op::Remove}, {"reader", Op::Reader}})
+        throw std::runtime_error("Missing resolved EcsWorld declaration");
+    registerWorld(world->type);
+    registerModule(*ecs);
+    registerWorld(requiredReturn(requiredMember(*ecs, "world")));
+    if (auto alias = lookupHostBinding(globals, "ecs"))
     {
-        const auto property = world->props.at(name).readTy;
-        if (!property)
-            throw std::runtime_error(std::string("missing resolved ECS world member ") + name);
-        attachMagicFunction(*property, std::make_shared<PayloadAccess>(operation));
+        registerModule(*alias);
+        registerWorld(requiredReturn(requiredMember(*alias, "world")));
     }
 }
 } // namespace tua_ecs_spike

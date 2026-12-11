@@ -32,8 +32,7 @@ legacy deletion is authorized by a partial spike.
 - **Resume:** M1 conditional go for implementation, based on tested
   in-process retained Luau Frontend, exact pinned narrow early expected-
   argument hook, source-backed domain/provenance proofs and matched
-  incremental measurements. M0 quiet representative recheck passed; quiet
-  3-game run outstanding. Begin M2 on `migration/luau`: durable marker and
+  incremental measurements. M0 quiet representative and 3-game runs passed. Begin M2 on `migration/luau`: durable marker and
   shared classification/resolution, production native adapter and generated
   target definitions, with legacy mode unchanged. See
   [architecture decision](luau-migration-architecture.md). No production
@@ -43,7 +42,7 @@ legacy deletion is authorized by a partial spike.
 
 | ID | Prerequisites | Status | Gate / next action |
 | --- | --- | --- | --- |
-| M0 | none | in progress | Freeze actual baseline artifacts, full inventory, tests and measurements |
+| M0 | none | passed (frozen baseline) | Freeze actual baseline artifacts, full inventory, tests and measurements |
 | M1 | M0 | conditional go (bounded feasibility) | [Decision](luau-migration-architecture.md); retain source-backed lowering and qualified formatter, one upstream engine with trusted domain extensions |
 | M2 | M1 conditional go | in progress | Project source kinds, marker, resolver, host declarations and typed facts |
 | M3 | M1, M2 | pending | Target legality, lowering, maps, output ownership, formatter |
@@ -62,7 +61,7 @@ legacy deletion is authorized by a partial spike.
 | M0.03 | passed | [Frozen inventory](luau-migration-inventory.md), `scripts/luau-migration/inventory.py`, `legacy_inventory.rs`: 52 manifests, 965 tracked sources, 341/346 accepted typed inputs (5 intentional negative fixtures), 319/319 project typed inputs parsed; 122 diagnostics, 62 LSP methods, 16 CLI commands, 14 API dispatch methods, 12 MCP tools, 129 VS Code commands, 3141 Rust test declarations. Corpus replay and probe positive/negative controls passed, exact artifact hashes in inventory; `make docs-build`, Python compile and Rust formatter passed |
 | M0.04 | passed (known baseline failures recorded) | All 52 archived tracked projects, 281 invocations; check/uncached/default/repeat build 50/52 each (both failing only benchmark LSP medium/large, TL1001 unknown Types.* and consequent TL1003); typed fmt 49/52 (dialogue benchmark fixture, authored-level, Features fail baseline); authored Lua fmt 15/31 project groups pass, 16 fail, 136 files/18 upstream or generated exclusions. Full logs `m0/projects/project-results.json` SHA `e557f1e2f86797fdccae9e69624a9a12470166dda7aac3d4289a86c1839efb84` and `authored-lua-format.json` SHA `d47ecbc88e3c9ae920cbcef96294beb2784b513f980a1c9112ee86e6a99a6f5e`. All 330 mapped emitted Lua parse via actual `luac` 5.1.5 (`typed-emitted-lua51-parse.json`, SHA `39b2a979fe57ea8e926cf7d46d0bfa2039decf818ef9070f938a91e1502fb2c1`); plain Lua files byte-identical in mixed love-tua fixture; declaration library excluded. `make runtime-test` passed under stock LÖVE-linked LuaJIT 2.1.1700008891, PUC Lua 5.1.5 and Lua 5.4.8. Baseline failures need conversion/fix, not waivers |
 | M0.05 | passed (functional baseline) | `m0/projects/game-output-inventory.json` SHA `afeb8a5d24786fc3557b84d3e1055b3f71cb0d69c6fbe08a34e95064b0864f6e`: Features 235 files/112 Lua/56 mapped/50 vendor runtime matches; Salvage 22/11/5/6, Relay 77/41/12/8, Windward 54/25/10/8. All 3 games strict check pass; headless assertions (Salvage 9, Relay 100 layouts, Windward all 16 cards/12 upgrade stacks/12 Challenge seeds to island 65/10 stable colliders). 88 other headless runs incl 37 arena assertions under both Lua 5.1.5 and LuaJIT (`headless-results.json`, SHA `cd7bdb9e6097acaec268f1b17d56ae27769fb78f204b5a436a2aea32838175dc`). Stock LÖVE replay via `scripts/love_replay.py` seed 71 fps 60, 520/2400/5700 frames, all pass after GUI escalation; provenance SHA Salvage `ab0bf330bd4bdb13fa9c39ba643cd87d5c24434ea304e894dafb682c452b010b`, Relay `497dc2285a034f5998a346e170483036b202bf044c0c59c93786968eaa00b5c4`, Windward `cf162a9b2c4d529d9d25580988a37dc0ad206cd501f75f107071aba7d8a3c7fc`. Screenshots inspected. Functional fixed-dt not frame timing |
-| M0.06 | in progress | Representative profile succeeded with host permission after sandbox ps EPERM. SHA `40ca8c15aa3bedb196fd19d4ce6b8685d67334b1cb8b53144bcb6342f0aa5c5f`, `m0/representative.json`. 100 modules cold/warm completion p95 1417.21/1.10 ms, hover 1576.29/2.19, diagnostic after edit 44.66, contention completion 59.71, peak RSS 239.55 MiB; 1000 cold/warm 1245.10/11.23, hover 1207.35/39.49, diagnostic 5311.81, contention 153.52, RSS 877.59 MiB; stale 0 both. Concurrent build/replay load means provisional measurement, quiet representative repeat passed: `m0/representative-quiet.json` SHA `b8da156976f39e0d9750ee4a4da28ccc163f04092e7499b1060d7d93434dce18`, 100 modules cold/warm completion p95 926.07/.46ms, hover 931.20/1.59ms, diagnostic 24.06ms, contention 32.06ms, RSS 248.875MiB; 1000 modules cold/warm completion 724.69/10.42ms, hover 751.25/38.68ms, diagnostic 5802.37ms, contention 266.22ms, RSS 900.656MiB; stale 0 both. No concurrent compiler (low-duty resource soak overlapped part); real games repeat still open. Real-game matched profile under contention timeboxed (SHA `ed4c063e24ae33d4f44848f6c262e2484c73a05a16bc187dc52cbe64f5e78adc`); Salvage full 5/20 cold/warm samples (check median 4171.32ms; warm completion p95 .287ms, hover 13.46ms), Relay partial, Windward UI only; rerun quiet and long-session before accepting performance |
+| M0.06 | passed (frozen baseline) | Representative profile succeeded with host permission after sandbox ps EPERM. SHA `40ca8c15aa3bedb196fd19d4ce6b8685d67334b1cb8b53144bcb6342f0aa5c5f`, `m0/representative.json`. 100 modules cold/warm completion p95 1417.21/1.10 ms, hover 1576.29/2.19, diagnostic after edit 44.66, contention completion 59.71, peak RSS 239.55 MiB; 1000 cold/warm 1245.10/11.23, hover 1207.35/39.49, diagnostic 5311.81, contention 153.52, RSS 877.59 MiB; stale 0 both. Concurrent build/replay load means provisional measurement, quiet representative repeat passed: `m0/representative-quiet.json` SHA `b8da156976f39e0d9750ee4a4da28ccc163f04092e7499b1060d7d93434dce18`, 100 modules cold/warm completion p95 926.07/.46ms, hover 931.20/1.59ms, diagnostic 24.06ms, contention 32.06ms, RSS 248.875MiB; 1000 modules cold/warm completion 724.69/10.42ms, hover 751.25/38.68ms, diagnostic 5802.37ms, contention 266.22ms, RSS 900.656MiB; stale 0 both. No concurrent compiler (low-duty resource soak overlapped part); Quiet 3-game CLI/LSP repeat passed with zero failures: `m0/projects/real-game-profile-quiet.json` SHA `7218b704bdf51de4b95f4bac4413a9bfaa99c4c8d407e1464f5b64d84396dcd3`. Salvage/Relay/Windward CLI check median 5723.50/12159.84/8232.07ms, uncached build 5597.32/14400.58/9389.47ms, cached build 96.91/106.41/109.58ms. Cold completion p95 6518.87/18790.03/13276.33ms, warm .205/.565/.203ms; cold hover p95 6307.16/21808.27/13743.26ms, warm 16.407/.878/.497ms; diagnostic p95 3817.83/5620.43/4197.15ms; sampled RSS 711.02/1193.58/1030.94MiB. Actual 5 cold/20 warm samples each and 5 CLI samples after warmup. No concurrent compilers. Real-game matched profile under contention timeboxed (SHA `ed4c063e24ae33d4f44848f6c262e2484c73a05a16bc187dc52cbe64f5e78adc`); Salvage full 5/20 cold/warm samples (check median 4171.32ms; warm completion p95 .287ms, hover 13.46ms), Relay partial, Windward UI only; rerun quiet and long-session before accepting performance |
 | M0.07 | passed (baseline host) | Frozen isolated VSIX darwin-arm64 SHA `13ec26fe7f60eeda476ed3adbe4dbcd4d1d31f3af0a24780d4acb498e78ec372`; standalone archive SHA `d6203f1d4a888077d2fe2cedc3ea16574b2d69aca73d71d17f9834112a31af06`. `vsce package --target darwin-arm64`, `package_release.py archive`, `unzip -t`, `smoke_release.py`, `npm run test:vscode-real` (local VS Code 1.142 disposable profiles with staged VSIX) passed. `m0/extension-artifacts/native-vscode-real.log` SHA `02aa3235098ed1fa538081fd3276d2214d089f3c86cf3ed464047489d6a84a63`. Windward actual command-to-visible-widget timing, 20 cycles after warmup: suggest median/p95 918.35/945.76 ms, hover 29.93/44.96 ms; report SHA `46dacbf28a5e65c31814adf221978faf53487f0dec07429ebff5f2e840d0f04e`. Provisional concurrent load, not physical trigger-to-paint latency |
 | M0.08 | passed (baseline captured, specific failure retained) | Frozen archive `cargo test --workspace --locked --offline --no-fail-fast`: 3132 pass, 1 fail, 3 ignored (34 target summaries), log SHA `aac39dadc3983fba27af51b2cc2c975009e1bbf44f9bab13cf2898492ecd7a7b`; CLI debug `asset_pipeline_times_out_and_removes_staging_output` reproducible <1500ms elapsed failure, same release CLI TL2011 timeout diagnostic 709.8/718.7ms vs debug 3100.7/2846.1ms (`asset-timeout-reproduction.json`, SHA `bb823f1e203dc9f31a4d8dd97ab0a03dbeecb7cd156d0a00b0f99312b3c60a61`). Core 2224 passed/1 ignored, LSP 532/532. Clippy `-D warnings` passed. Baseline non-Rust verify constituents passed, 43/43 offline model references and 43/43 negative controls, no actual model runs; first contended Features LSP smoke 1012ms exceeded 1000ms; exact repeat passed. `cargo audit --no-fetch` cached scan exit0, unmaintained paste warning; no fresh audit implied. Baseline fuzz target/corpus inventory complete; final bounded fuzz campaigns still TEST.07 |
 | M0.09 | passed (plan/matrix prepared, not executed) | Release workflow and installation doc agree on Linux x64, Windows x64, macOS Intel and Apple silicon. `.github/workflows/luau-migration-qualification.yml` prepares a manual read-only native offline Rust build/test and staged archive smoke matrix; not dispatched. Native analyzer libs, actual editor/LÖVE hosts and final platform results still mandatory M7/M8 |
@@ -125,6 +124,52 @@ explicitly authorized non-publishing native test facilities.
 | M1.07 | passed (bounded feasibility) | Native AST preflight before analyzer across all supplied sources/definitions (incl unreachable, malformed and unsaved overlays); inert type-function fixtures blocked, no execution, direct unsupported globals/member references blocked under nocheck, shadow accepted. Syntax and non-type compiler validation tested. Shared CLI probe additionally refuses configured asset importer execution (real matching inert input and nonexistent commanded importer; actual CLI/LSP fixture passed, `m1/core-no-execution/core-contract.json` SHA `e8ad4c421e21f6de5249c5f5856114f1410c051e549adee364cbe2861a179479`). Full alias/computed target graph, all overrides and final build/emission path are M2/M3 obligations; research mode refuses build entirely |
 | M1.08 | conditional go | [Decision](luau-migration-architecture.md): retained core native Frontend, exact pinned optional early argument hook and bounded source projections, existing source-backed emitter for failed Darklua cases, retain formatter until qualified. No broad fork; local build and licenses proved, explicit platform build path and all native host tests M7/M8 |
 | M1.09 | passed (bounded P0 slice) | Actual contextual ECS, static and method-produced Signal payloads, real LÖVE/LuaCATS/shader, module binding and upstream completion proofs; see EXT-01–06. No general parity claim, all GP rows remain mandatory |
+
+## M2 implementation checkpoint
+
+M1 decision commit `290db5fb` authorizes implementation, not cutover. M2
+currently integrates the exact pinned native early-context patch, retained
+revisioned delta ABI, native upstream literal require/Config parsing, and
+automatic incremental Signal domain facts. Native local build passed; core
+and all shared public tool integration still require qualification. The
+explicit marker remains fail-closed wherever an operation has not yet
+been routed to the upstream engine; there is no legacy fallback.
+
+- Quiet M0 real-game profile finished during M2 source changes (no compilers),
+  released native/Rust build gates. Baseline retained separate from candidate.
+- Source classification and project marker, shared snapshot module candidate
+  map (exact relative/dotted identity, both suffixes, declaration-only/runtime
+  split, collision and root escape), initial legacy query isolation: focused
+  default core tests pass (16 project-model, 5 module-path, 46 config).
+  Logs `m2/project-model/*tests.log`. CLI/LSP route tests and feature build
+  still required; no M2 acceptance row is passed yet.
+- Native CMake patched static/shared/worker build and native analyzer, M1
+  regression contracts passed. Final native dylib SHA
+  `267202903dbf4704dfa852450d04170b4003441dae681ca28f84a549a7c3397b`,
+  static adapter `541aaad6af6cedcd1d90017c42a9dbe69b63b500d5c862905284e79581ad5f90`,
+  contract `m2/native-contract-final.json` SHA
+  `14a2706dd8a1f81dcfc2289a70f4f4b67c0f1908cabde3c0db15f28779b59521`.
+  ECS add table completion uses exact checked expected payload TypeId,
+  restored only for checked modules, warm zero restorations. Native v2
+  direct 1000 reachable modules report SHA
+  `dd60d92e8a69f36981c1f3615a63facafdec5713f16b87f610a58e09c002cbdf`:
+  warm 146-byte request/zero sources/validation/check, leaf edit 216 bytes,
+  validates 1/checks 2 without rebuild. Native path static-only to avoid
+  mac linker picking dylib; actual Rust test binary has only system libs.
+  Pending coherent commits, Rust shared-core integration, generated
+  host catalogs, complete configuration/identity and target capability.
+- Automatic native SignalIndex selected fixtures pass on native library
+  SHA `880c17d011c4181c4b200c29e46717e38530f1220c4b53fe35a1d161b57abd68`,
+  report `m2/signal-index-01/signal-index-report.json` SHA
+  `672ae042ad7c0a204a5a13e5d883aba1ea8ebda04430409eb28be90a4c499b32`.
+  Final SignalIndex report `m2/signal-index-final/signal-index-report.json`
+  SHA `1018fae510659080d8c8439a9b59318db114fee7f1e7e5a11faef1af47a6d314`
+  on final native artifact, no synthetic require/binding occurrence leaks.
+  Nonliteral method edit updates only emitter+listener without rebuild;
+  cached source/domain sites and explicit reverse schemas verified. Cyclic
+  inferred nonliteral dependency SCC remains explicit unqualified state,
+  not a permitted production fallback. Continue domain integration and
+  regression proofs, preserve legacy infrastructure.
 
 ## Acceptance traceability
 

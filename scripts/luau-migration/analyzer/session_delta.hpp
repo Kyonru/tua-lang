@@ -1,0 +1,297 @@
+// Owned, revisioned M2 wire snapshot. This adapter never discovers files;
+// its only module IDs and resolution edges are supplied by the shared host.
+#pragma once
+
+#include <nlohmann/json.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace tua_luau_boundary
+{
+using Json = nlohmann::json;
+constexpr size_t maxDeltaBytes = 32 * 1024 * 1024;
+constexpr size_t maxSnapshotBytes = 32 * 1024 * 1024;
+constexpr size_t maxSourceBytes = 1024 * 1024;
+constexpr size_t maxDefinitionBytes = 8 * 1024 * 1024;
+constexpr size_t maxResponseBytes = 64 * 1024 * 1024;
+constexpr size_t maxSources = 4096;
+constexpr size_t maxEdges = 131072;
+constexpr size_t maxQueries = 64;
+constexpr size_t maxIdentifierBytes = 4096;
+
+struct Source
+{
+    uint64_t version;
+    // A transactional copy of the path/version index shares unchanged authored
+    // bytes. Only changed sources allocate a new owned text.
+    std::shared_ptr<const std::string> text;
+};
+
+struct DeltaSession
+{
+    std::optional<uint64_t> revision;
+    std::map<std::string, Source> sources;
+    std::map<std::pair<std::string, std::string>, std::string> edges;
+    std::string definitions;
+    std::string strictness;
+    Json moduleStrictness = Json::object();
+    Json nativeDomains = Json::array();
+    std::string domainProjection;
+};
+
+inline Json revisionValue(std::optional<uint64_t> revision)
+{
+    return revision ? Json(*revision) : Json(nullptr);
+}
+
+inline Json outcome(const DeltaSession& session, uint64_t revision, const char* status)
+{
+    return {{"version", 2}, {"revision", revision}, {"acceptedRevision", revisionValue(session.revision)},
+        {"status", status}, {"diagnostics", Json::array()}, {"queries", Json::array()}};
+}
+
+inline std::string identifier(const Json& item)
+{
+    const auto value = item.get<std::string>();
+    if (value.empty() || value.size() > maxIdentifierBytes || value.find('\0') != std::string::npos)
+        throw std::runtime_error("Invalid module ID or require literal");
+    return value;
+}
+
+inline uint64_t unsignedInteger(const Json& item)
+{
+    if (!item.is_number_unsigned())
+        throw std::runtime_error("Expected an unsigned integer");
+    return item.get<uint64_t>();
+}
+
+inline void validateQueries(const Json& queries)
+{
+    if (!queries.is_array() || queries.size() > maxQueries)
+        throw std::runtime_error("Too many semantic queries");
+    std::set<std::string> ids;
+    for (const auto& query : queries)
+    {
+        if (!ids.insert(identifier(query.at("id"))).second)
+            throw std::runtime_error("Duplicate query ID");
+        if (unsignedInteger(query.at("line")) > UINT32_MAX || unsignedInteger(query.at("column")) > UINT32_MAX)
+            throw std::runtime_error("Query position exceeds upstream bounds");
+        if (!query.at("complete").is_boolean())
+            throw std::runtime_error("Invalid query operation");
+    }
+}
+
+inline void updateSettings(DeltaSession& next, const Json& request, bool initial)
+{
+    for (const char* key : {"definitions", "strictness", "moduleStrictness", "nativeDomains", "domainProjection"})
+        if (initial && !request.contains(key))
+            throw std::runtime_error(std::string("Missing initial setting: ") + key);
+    if (request.contains("definitions"))
+    {
+        next.definitions = request.at("definitions").get<std::string>();
+        if (next.definitions.size() > maxDefinitionBytes)
+            throw std::runtime_error("Definition input exceeds bound");
+    }
+    if (request.contains("strictness"))
+    {
+        next.strictness = request.at("strictness").get<std::string>();
+        if (next.strictness != "strict" && next.strictness != "nonstrict" && next.strictness != "nocheck")
+            throw std::runtime_error("Unsupported Luau strictness");
+    }
+    if (request.contains("moduleStrictness"))
+    {
+        const auto& modes = request.at("moduleStrictness");
+        if (!modes.is_object() || modes.size() > maxSources)
+            throw std::runtime_error("Invalid module strictness settings");
+        for (const auto& [module, value] : modes.items())
+        {
+            const auto mode = value.get<std::string>();
+            if (!next.sources.count(module) || (mode != "strict" && mode != "nonstrict" && mode != "nocheck"))
+                throw std::runtime_error("Invalid module strictness");
+        }
+        next.moduleStrictness = modes;
+    }
+    for (const auto& [module, value] : next.moduleStrictness.items())
+        if (!next.sources.count(module))
+            throw std::runtime_error("Module strictness references removed source");
+    if (request.contains("nativeDomains"))
+    {
+        const auto& domains = request.at("nativeDomains");
+        if (!domains.is_array() || domains.size() > 64)
+            throw std::runtime_error("Invalid native domain selection");
+        std::set<std::string> unique;
+        for (const auto& item : domains)
+            if (!unique.insert(identifier(item)).second)
+                throw std::runtime_error("Duplicate native domain");
+        next.nativeDomains = domains;
+    }
+    if (request.contains("domainProjection"))
+    {
+        next.domainProjection = request.at("domainProjection").get<std::string>();
+        if (next.domainProjection.size() > maxIdentifierBytes)
+            throw std::runtime_error("Invalid domain projection setting");
+    }
+}
+
+inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
+{
+    const auto& changed = request.at("sourceChanges");
+    const auto& removed = request.at("removedSources");
+    const auto& edges = request.at("edgeChanges");
+    if (!changed.is_object() || changed.size() > maxSources || !removed.is_array() || removed.size() > maxSources ||
+        !edges.is_array() || edges.size() > maxEdges)
+        throw std::runtime_error("Delta collection exceeds bound");
+    for (const auto& item : removed)
+    {
+        const auto module = identifier(item);
+        if (changed.contains(module) || !next.sources.erase(module))
+            throw std::runtime_error("Conflicting or unknown source removal");
+    }
+    for (const auto& [module, item] : changed.items())
+    {
+        identifier(Json(module));
+        auto version = unsignedInteger(item.at("version"));
+        auto text = item.at("text").get<std::string>();
+        auto prior = next.sources.find(module);
+        if (version == 0 || (prior != next.sources.end() && version <= prior->second.version))
+            throw std::runtime_error("Non-monotonic source version");
+        if (text.size() > maxSourceBytes)
+            throw std::runtime_error("Source input exceeds bound");
+        next.sources.insert_or_assign(module, Source{version, std::make_shared<const std::string>(std::move(text))});
+    }
+    std::set<std::pair<std::string, std::string>> seen;
+    for (const auto& edge : edges)
+    {
+        auto key = std::make_pair(identifier(edge.at("from")), identifier(edge.at("literal")));
+        if (!seen.insert(key).second)
+            throw std::runtime_error("Conflicting edge delta");
+        const auto& target = edge.at("to");
+        if (target.is_null())
+        {
+            if (!next.edges.erase(key))
+                throw std::runtime_error("Unknown edge removal");
+        }
+        else
+            next.edges.insert_or_assign(std::move(key), identifier(target));
+    }
+    updateSettings(next, request, initial);
+
+    // Bound retained authored state, not just this one delta. Every edge must
+    // reference a source in this accepted VFS revision (never native disk).
+    if (next.sources.size() > maxSources || next.edges.size() > maxEdges)
+        throw std::runtime_error("Snapshot collection exceeds bound");
+    size_t bytes = next.definitions.size() + next.strictness.size() + next.domainProjection.size() + next.nativeDomains.dump().size() + next.moduleStrictness.dump().size();
+    for (const auto& [module, source] : next.sources)
+        bytes += module.size() + source.text->size();
+    for (const auto& [key, target] : next.edges)
+    {
+        if (!next.sources.count(key.first) || !next.sources.count(target))
+            throw std::runtime_error("Resolution edge references removed or missing source");
+        bytes += key.first.size() + key.second.size() + target.size();
+        if (bytes > maxSnapshotBytes)
+            throw std::runtime_error("Authored snapshot exceeds bound");
+    }
+    if (bytes > maxSnapshotBytes)
+        throw std::runtime_error("Authored snapshot exceeds bound");
+}
+
+inline Json materialize(const DeltaSession& session, const Json& request)
+{
+    // Compatibility with the already qualified single-Frontend analysis path.
+    // This value owns its inputs and can be projected without mutating the
+    // accepted source revision. M4 can consume these maps directly.
+    Json sources = Json::object();
+    for (const auto& [module, source] : session.sources)
+        sources[module] = *source.text;
+    Json edges = Json::array();
+    for (const auto& [key, target] : session.edges)
+        edges.push_back({{"from", key.first}, {"literal", key.second}, {"to", target}});
+    return {{"version", 1}, {"production", true}, {"revision", *session.revision},
+        {"entry", request.at("entry")}, {"sources", std::move(sources)}, {"edges", std::move(edges)},
+        {"definitions", session.definitions}, {"strictness", session.strictness}, {"moduleStrictness", session.moduleStrictness},
+        {"nativeDomains", session.nativeDomains}, {"domainProjection", session.domainProjection},
+        {"queries", request.at("queries")}, {"metrics", true}};
+}
+
+// The transaction publishes input identity independently of solver success:
+// incomplete syntax and type errors belong to the accepted authored revision.
+// Cancellation before publication leaves the previous revision intact.
+template<typename Cancelled, typename Analyze>
+Json applyDelta(DeltaSession& session, const char* input, size_t length, Cancelled cancelled, Analyze analyze)
+{
+    uint64_t revision = 0;
+    try
+    {
+        if (!input || length > maxDeltaBytes)
+            throw std::runtime_error("Source delta exceeds input bound");
+        const auto request = Json::parse(input, input + length);
+        if (unsignedInteger(request.at("version")) != 2)
+            throw std::runtime_error("Unsupported production ABI version");
+        revision = unsignedInteger(request.at("revision"));
+        const auto& base = request.at("baseRevision");
+        const std::optional<uint64_t> expectedBase = base.is_null()
+            ? std::nullopt : std::optional<uint64_t>(unsignedInteger(base));
+        if (expectedBase != session.revision || (session.revision && revision < *session.revision))
+            return outcome(session, revision, "stale");
+        if (cancelled())
+            return outcome(session, revision, "cancelled");
+        validateQueries(request.at("queries"));
+        const auto entry = identifier(request.at("entry"));
+        const bool initial = !session.revision;
+        const bool changes = !request.at("sourceChanges").empty() || !request.at("removedSources").empty() || !request.at("edgeChanges").empty()
+            || request.contains("definitions") || request.contains("strictness") || request.contains("moduleStrictness") || request.contains("nativeDomains") || request.contains("domainProjection");
+        if (!initial && revision == *session.revision && changes)
+            return outcome(session, revision, "conflict");
+
+        if (initial || changes)
+        {
+            auto next = session;
+            applyChanges(next, request, initial);
+            if (!next.sources.count(entry))
+                throw std::runtime_error("Entry module absent from authored snapshot");
+            if (cancelled())
+                return outcome(session, revision, "cancelled");
+            next.revision = revision;
+            session = std::move(next);
+        }
+        else
+        {
+            if (!request.at("sourceChanges").is_object() || !request.at("removedSources").is_array() || !request.at("edgeChanges").is_array())
+                throw std::runtime_error("Invalid empty delta collections");
+            if (!session.sources.count(entry))
+                throw std::runtime_error("Entry module absent from authored snapshot");
+            session.revision = revision;
+        }
+
+        if (cancelled())
+            return outcome(session, revision, "cancelled");
+        auto response = analyze(materialize(session, request));
+        response["version"] = 2;
+        response["revision"] = revision;
+        response["acceptedRevision"] = revision;
+        if (response.contains("metrics"))
+        {
+            auto& metrics = response["metrics"];
+            metrics["receivedSources"] = request.at("sourceChanges").size();
+            metrics["removedSources"] = request.at("removedSources").size();
+            metrics["receivedEdges"] = request.at("edgeChanges").size();
+            metrics["receivedBytes"] = length;
+        }
+        return response;
+    }
+    catch (const std::exception& error)
+    {
+        auto result = outcome(session, revision, "adapter-error");
+        result["message"] = error.what();
+        return result;
+    }
+}
+} // namespace tua_luau_boundary

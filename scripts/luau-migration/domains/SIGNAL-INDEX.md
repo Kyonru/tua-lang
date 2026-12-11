@@ -1,0 +1,169 @@
+# M2 trusted Signal index foundation
+
+This is the next implementation slice after the M1 static projection and
+[acyclic nonliteral capture experiment](nonliteral/README.md). It is opt-in
+through the native analyzer's `signals-index` domain mode; the original
+M1 reproduction modes remain unchanged. It is not yet a declaration that
+all Signal contracts, runtime emission, LSP tools, or M5 parity are complete.
+
+## Ownership
+
+- `signal_index.hpp` contains a session-owned `SignalIndexCache`: module
+  extraction records resolved SignalBus construction sites, lexical local
+  aliases, nested/exported bus records, canonical require dependencies,
+  typed schema declarations, and source-backed event operations. Cached
+  facts own strings and spans; parser pointers do not survive extraction.
+  It does not infer ordinary expression, function, table, or module types.
+- A module is rescanned when its exact authored source changes, its
+  canonical require edges change, or a resolved dependency's exported
+  domain value/type-namespace fingerprint changes. Unchanged module facts
+  can be reused even when another module in the same graph changes.
+  The shared adapter already excludes disconnected root-free graph
+  components and caches an unchanged projection input.
+- The projection builds ordinary Luau declarations and per-site expected
+  signatures from known static explicit schemas. Correctly resolved
+  emitters are checked against declarations from other modules; no dynamic
+  variadic method is used as a substitute for a known contract. Conflicting
+  explicit declarations receive `TL5005` domain diagnostics at the
+  original event-name spans and do not silently select an arbitrary schema.
+- For a statically resolved event with a nonliteral ordinary emitter
+  result, the index automatically anchors analysis-only `typeof` payload
+  aliases in the establishing emitter's lexical module scope and supplies
+  them to the listener's expected callback signature. It does not require
+  caller-provided fixture anchors, annotations on the author's callback,
+  type strings parsed from checker output, or a second checker.
+- `signal_consensus.hpp` registers a trusted native type reducer
+  in the upstream global scope. Multiple establishing nonliteral producers
+  export analysis-only record types representing their complete argument
+  packs. The reducer uses ordinary upstream bidirectional subtyping to
+  retain an equivalent pack; any conflicting member invalidates the entire
+  inferred schema, matching the legacy ambiguous-inference contract.
+  A second small native reduction selects a known member of that synthetic
+  pack into the listener's expected callback signature. It never executes
+  a project-authored type function. Neither synthetic tuple fields nor
+  generated bus types are runtime properties.
+- The native adapter receives only projected source/definitions and
+  analysis-only canonical dependency edges, retains the same upstream
+  Frontend across ordinary payload body edits, and filters generated
+  import/occurrence/completion facts when mapping the upstream results to
+  the original source. The source-backed constructor wrapper preserves
+  the actual authored `signal` global/local expression, including its
+  binding, rather than inventing an implicit runtime import from a
+  spelling-based scan. The production host catalog owns the ordinary
+  `signal` declaration (the fixture mode installs a minimal host
+  constructor when no generated host definition is supplied).
+
+This is not a second general-purpose semantic engine. Trusted Signal
+relationships select the relevant upstream types and dependency order;
+Luau checks the entire callback body, ordinary function inference,
+assignability, narrowing, member types, and completion.
+
+## Verify
+
+After the integrated M2 native build, run:
+
+```sh
+python3 scripts/luau-migration/domains/verify_signal_index.py \
+  --library internal/luau-migration-evidence/m2/native-libs/libtua_luau_spike.dylib \
+  --out internal/luau-migration-evidence/m2/signal-index-new-run
+```
+
+The harness drives real native persistent sessions, including the
+production v2 source-delta interface. It uses the existing method-produced
+Signal fixture with the method's return annotation removed, not manually
+specified payload types, and checks the actual unchanged
+`examples/features/src/signals.tua` feature source. It includes positive
+and negative upstream contextual checking, original-source spans,
+dependency invalidation, multiple producers, ambiguous schemas, lexical
+shadowing and reassignments, and author-facing bindings. All edited input
+is in memory.
+
+Initial integrated evidence (arm64 macOS, exact M1 native Luau revision)
+is under `internal/luau-migration-evidence/m2/signal-index-01/`:
+library SHA-256
+`880c17d011c4181c4b200c29e46717e38530f1220c4b53fe35a1d161b57abd68`,
+report SHA-256
+`672ae042ad7c0a204a5a13e5d883aba1ea8ebda04430409eb28be90a4c499b32`.
+This initial run passed inference and cache controls, but subsequent
+inspection found an inserted synthetic `require` global occurrence at a
+zero-width author-facing range. That occurrence must not feed runtime
+lowering. The final run filters insertion-only occurrence ranges even
+when their spelling has no reserved prefix. The full expanded suite
+passes in `internal/luau-migration-evidence/m2/signal-index-02/`:
+library SHA-256
+`ef32b22feee430b0d94c08f58087bb605967690c73cdae0d0b7853e612138456`,
+report SHA-256
+`038b9c1ec48313d3b85b611d78bf58ad29b8697a1f4de93fb3875b1dea59e348`.
+
+Selected initial results:
+
+| Input | Actual upstream checking | Domain extraction |
+| --- | --- | --- |
+| Cross-module method-produced payload, no return annotation | dead:boolean, amount:number, independent menu reason:string, explicit Player members; no diagnostics | Four modules scanned cold, one synthetic dependency |
+| Warm identical snapshot | No new upstream checked or validated modules | No repeated projection |
+| Method body changes boolean→number | dead:number, original listener boolean mismatch at authored byte span; only emitter and listener rechecked, no frontend rebuild | One emitter module scanned, three reused |
+| Bridge comment edit | Same precise query results | Only bridge scanned, three reused |
+| Bridge export swaps two actual bus aliases | Correct independent contracts retained | Bridge, emitter, listener scanned; bus construction module reused |
+| Explicit Player listener schema, cross-file ordinary inferred table emitter | Correct numeric hp accepted, string hp rejected | Actual declaration contract constrains emitter |
+| Conflicting explicit declarations | `TL5005` at both original declaration sites | No arbitrary chosen contract |
+| Two actual nonliteral emitters with equivalent packs | boolean/number callback parameters | Two synthetic dependencies |
+| One of those producer results changes boolean→string | Entire inferred payload pack unknown; neither producer gets a spurious explicit-schema mismatch | Only changed producer scanned, no frontend rebuild |
+| Same-module inferred emitter before or after listener | Actual payload field hover/completion, no diagnostics | No synthetic module dependency |
+| Current Signal feature example | Actual host method and typed callback checks pass | Original source unchanged |
+| Nested literal producer with UTF-8 event name, another bus, reassigned alias and shadowed factory | Correct number callback; shadowed ordinary function returns string independently | Exactly two real buses; no fabricated conflicting event |
+| Producer legitimately requires the listener declaring its explicit schema | Precise boolean payload, no diagnostics | No synthetic edge introduced |
+| Genuine synthetic dependency cycle | Explicit `domain-unqualified` outcome with blocker metadata; not an invalid authored-program diagnostic or a supported fallback | Recover in later valid revision |
+| v2 constructor and original require occurrences | Both authored `signal` tokens retain their exact positions; exactly one original require; no inserted zero-width occurrence facts | No inferred runtime edge from generated names or synthetic require spelling |
+
+## Explicit remaining gates and limitations
+
+This is a **foundation**, not full production Signal parity.
+
+- The domain index still derives identities from constructor lexical
+  source-order ordinals. Persistent binding identity across arbitrary
+  construction-site insertions/removals/reordering, complex reassignment,
+  imported globals, complete nested/control-flow resolution, dynamic
+  aliases, and module-cycle export resolution need further qualification.
+  It recognizes the ordinary lexical binding of the implicit `signal`
+  factory, not an arbitrary runtime object that happens to have a method
+  named `on` or `emit`.
+- Static schema extraction covers supported primitive, local/imported
+  structural type aliases, union/intersection and singleton relationships.
+  Arbitrary upstream generic/recursive/typeof/variadic explicit types
+  must retain actual precision; an unrepresentable annotated schema is
+  explicitly unqualified in this new mode, not quietly ignored or widened.
+- General nonliteral capture currently requires a module-scope lexical
+  emitter. It rejects nested nonliteral producers and unqualified trailing
+  multiple-result/variadic packs rather than pretending that `typeof`
+  of one expression describes the full Lua argument pack. Nested known
+  literal/explicit-schema sites use exact declarations without a synthetic
+  dependency. A real production implementation must preserve the existing
+  general game-domain examples; this boundary is a remaining M5 gate.
+- The synthetic cross-file type dependency is analysis-only and must be
+  acyclic for this mechanism. An explicit or consistent static literal
+  event contract needs no synthetic edge and therefore does not introduce
+  a new cycle. Genuine nonliteral domain SCCs need a bounded contract graph
+  strategy, possibly consuming the separately qualified early native
+  expected-argument extension. The explicit unqualified response is a
+  migration blocker, **not** acceptable shipping behavior for previously
+  valid cyclic authoring. Do not retire legacy Signal semantics on the
+  basis of this test.
+- The legacy contract deliberately has no precise inferred schema when
+  establishing payload packs disagree; those are not conflicting explicit
+  declarations. The native reduction preserves this distinction. Multiple
+  producer type equivalence and legacy ambiguous inference are covered for
+  the tested fixed arity; actual domain graph presentation/query facts,
+  event-name completions, navigation, rename, source links, pattern
+  operations, and dynamic event-name behavior remain M4/M5 obligations.
+- The source index caches extraction/dependency facts per module, but
+  reassembles the bounded projected source/definition snapshot after a
+  changed input. Much larger connected projects, finer event-only
+  invalidation, cancellation, incomplete-source recovery, generated
+  diagnostic deduplication/presentation, long-session memory, and actual
+  visible editor responsiveness still need production qualification.
+  The retained native checker does not reanalyze every module twice.
+- Analysis-only dependencies must never enter authored/runtime requires.
+  The v2 occurrence/import regression is essential but does not replace
+  the actual Lua lowering/runtime and CLI/LSP/API/MCP integration gates.
+  The existing game-domain feature/editor infrastructure remains until
+  replacement parity is demonstrated.
