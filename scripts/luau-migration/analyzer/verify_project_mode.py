@@ -87,13 +87,9 @@ def verify(binary, root):
     config.write_text(
         'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.luau"\n'
         'target = "love11-luajit"\n'
-        '\n[[asset_pipelines]]\nname = "never-run-during-analysis"\n'
-        'inputs = ["source.asset"]\ncommand = ["./must-not-start"]\n'
-        'output = "src/generated"\n'
         '\n[[type_libraries]]\npath = "types/feel"\n'
         'declaration_prefix = "feel"\nruntime_prefix = "lib.feel"\n'
     )
-    (root / "source.asset").write_text("inert asset fixture\n")
     (root / ".luaurc").write_text(json.dumps({
         "languageMode": "strict", "aliases": {"game": "src"},
     }))
@@ -116,7 +112,8 @@ def verify(binary, root):
     runtime_bytes = runtime.read_bytes()
     result = {"positive": command(binary, root, "check")}
     assert "checked 2 file(s)" in result["positive"]["stdout"], result
-    assert not (src / "generated").exists(), result
+    # Configured CLI pipeline execution versus nonexecuting retained
+    # analyzer transports is qualified separately by verify_pipeline_lifecycle.py.
     assert runtime.read_bytes() == runtime_bytes, result
     assert (src / "jitcalc.lua").read_text() == JIT_ONLY, result
 

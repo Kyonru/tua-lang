@@ -22,9 +22,25 @@ pub(crate) fn run_luau_check(
     strict_lint: bool,
     love: Option<&Path>,
 ) -> Result<String, CliError> {
+    // The explicitly invoked CLI check owns configured asset generation,
+    // as legacy check does. Lint, retained analyzer/LSP/API queries never
+    // enter this generation path or execute project importers.
+    let pipeline_outcome = if lint {
+        Default::default()
+    } else {
+        crate::asset_pipeline::run_asset_pipelines(cwd, &loaded.config)
+    };
+    if pipeline_outcome
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == DiagnosticSeverity::Error)
+    {
+        return Err(CliError::from_diagnostics(
+            "asset pipeline failed",
+            sorted_diagnostics(pipeline_outcome.diagnostics),
+        ));
+    }
     let workspace = ProjectWorkspace::from_loaded(cwd, loaded);
-    // In this static operation, already-generated sources are inputs. Do not
-    // execute user-defined asset importers from an analyzer query.
     let excluded = workspace
         .output_roots()
         .iter()
@@ -51,7 +67,8 @@ pub(crate) fn run_luau_check(
     host.set_module_path_workspaces([workspace.module_path_workspace()]);
     host.set_type_libraries(workspace.type_libraries().iter().cloned());
     let mut entries = BTreeMap::new();
-    let mut diagnostics = load_type_libraries(&mut host, &workspace);
+    let mut diagnostics = pipeline_outcome.diagnostics;
+    diagnostics.extend(load_type_libraries(&mut host, &workspace));
     // Discovery excludes only recorded unchanged generated outputs, even
     // in-place. Authored or edited Lua and sidecars still collide.
     {
@@ -244,7 +261,7 @@ pub(crate) fn run_luau_check(
             Err(error) => {
                 return Err(CliError::usage(format!(
                     "shader validation failed: {error}"
-                )))
+                )));
             }
         }
     }

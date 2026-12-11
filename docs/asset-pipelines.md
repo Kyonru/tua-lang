@@ -7,7 +7,7 @@ icon: lucide/package
 Tua can run opt-in external asset importers before `check`, `build`, and
 `watch`. Importers remain standalone tools; Tua provides content-addressed
 caching, safe generated-output ownership, structured diagnostics, and normal
-type checking for generated `.tua` and `.d.tua` modules.
+type checking for generated standard Luau `.tua`, `.luau` and declaration modules.
 
 Use a pipeline when source assets need deterministic conversion before the game
 can consume them—for example Tiled or LDtk maps, Aseprite metadata, dialogue
@@ -106,7 +106,7 @@ output = "src/generated/crate"
 options = { source = "models/crate.gltf" }
 ```
 
-Import the generated module with a literal `require("generated.crate.model")` or a Tua value import. To select among models at runtime, put these literal imports in a table and choose by key. When the last reference disappears from the project sources, the build omits that model and its textures. A 2D-only package also omits the Scene3D runtime, even with a model pipeline configured. Generated authoring files remain available under the source directory.
+Import the generated module with a literal `require("generated.crate.model")`. To select among models at runtime, put these literal imports in a table and choose by key. When the last reference disappears from the project sources, the build omits that model and its textures. A 2D-only package also omits the Scene3D runtime, even with a model pipeline configured. Generated authoring files remain available under the source directory.
 
 Declare each external buffer, texture and MTL file in `inputs`, individually or with a glob. Changes to these files invalidate the conversion. For an embedded GLB, the model file alone suffices. The OBJ profile accepts planar convex faces with position, UV and normal indices, including relative indices. Triangulate concave faces before export. Specify `unit_scale` in world units per source unit and `up_axis = "Z"` for Z-up OBJ. The defaults are one and Y.
 
@@ -254,29 +254,39 @@ unbounded memory capture, and diagnostics mark it when only a prefix was kept.
 ## Typed Generated Modules
 
 Generated source joins the normal project source tree before discovery and
-analysis. The importer does not need a special type protocol beyond emitting
-valid Tua:
+analysis. An adopted project importer emits standard Luau source in either
+typed suffix. For declarations that do not need runtime Lua, expose a
+source-owned type record and use an erased type-only require:
 
-```tua title="generated/types.d.tua"
+```luau title="generated/types.d.luau"
 export type Room = {
   name: string,
   spawnX: number,
   spawnY: number,
 }
+type TypeExports = { Room: Room }
+
+local function declaration(): TypeExports
+  error("analysis-only declaration")
+end
+
+return declaration()
 ```
 
 ```tua title="src/world.tua"
-import type { Room } from "./generated/world-maps/types"
+type Types = typeof(require("./generated/world-maps/types"))
+type Room = index<Types, "Room">
 
 local function enter(room: Room)
 end
 ```
 
-Declaration-only `.d.tua` files are checked and indexed but produce no Lua.
-Generated runtime `.tua`, ordinary `.lua`, images, audio, and other declared
-files continue through the regular build pipeline. This keeps importer-specific
-schema logic outside the compiler while preserving completion, hover,
-navigation, and type checking in game code.
+Declaration-only `.d.luau` and `.d.tua` files are checked and indexed but
+produce no Lua. The require inside `typeof` is erased and never executes the
+declaration module. Generated runtime typed files, ordinary `.lua`, images,
+audio, and other declared files continue through the regular build pipeline.
+This keeps importer-specific schema logic outside the compiler while
+preserving completion, hover, navigation and type checking in game code.
 
 ## Cache Behavior
 
@@ -289,6 +299,11 @@ Cache entries live under:
 The key includes the pipeline protocol, name, configured version, output,
 command arguments, sorted input paths, and every input file's bytes. A relative
 first command executable is also hashed when it exists as a file.
+Adopted built-in generators include their standard Luau output version and
+project formatter options in the cache identity. They format typed staging
+files with Tua's shared formatter before publishing or fingerprinting them;
+plain Lua data and binary assets are unchanged. External importers own the
+syntax and formatting of their generated source.
 
 On a cache hit, Tua validates the manifest and every cached output before
 materializing them. Corrupt or incomplete entries are discarded and rebuilt.
@@ -315,9 +330,9 @@ the corrected outputs.
   roots. An input content change reruns the pipeline and starts a fresh warm
   build session over the new generated files.
 - `tua lint` does not execute external tools.
-- The language server does not execute external commands. It indexes generated
-  files materialized by `check`, `build`, or `watch`, and editor file watching
-  observes subsequent changes.
+- Language server, API and MCP analysis requests never execute importers. They
+  index generated files already materialized by explicit `check`, `build` or
+  `watch` commands; editor file watching observes subsequent changes.
 
 ## Security And Reproducibility
 

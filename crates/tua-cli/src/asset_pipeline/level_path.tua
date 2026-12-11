@@ -1,6 +1,4 @@
-type Segment = { x: number, z: number, dx: number, dz: number, start: number, stop: number }
-
-local function makePath(segments: Segment[])
+local function makePath(segments: Segments)
   local length = segments[#segments].stop
   local function sampleDistance(_, distance: number)
     assert(type(distance) == "number" and distance == distance, "path distance must be a number")

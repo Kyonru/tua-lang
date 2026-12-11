@@ -1,5 +1,5 @@
-local empty: Placement[] = {}
-local function placements(_, prefab: string): Placement[]
+local empty: Placements = {}
+local function placements(_, prefab: string): Placements
   return groups[prefab] or empty
 end
 local function corner(_, column: number, row: number)

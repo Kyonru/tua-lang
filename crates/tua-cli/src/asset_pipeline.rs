@@ -19,6 +19,7 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 use tua_core::{
     AssetPipelineConfig, Diagnostic, DiagnosticCode, DiagnosticSeverity, ProjectConfig,
+    ProjectLanguage,
 };
 
 use crate::source::io_diagnostic;
@@ -29,6 +30,10 @@ const MANIFEST_VERSION: u32 = 1;
 /// generated file (`catalog.tua`, `catalog_data.lua`, `audio-index.json`) changes,
 /// or cached output from an older Tua is restored instead of regenerated.
 const AUDIO_ANALYZER_VERSION: &str = "4";
+// Adopted source and formatter bytes are separate cache identities. Legacy
+// projects retain the original analyzer/cache key and generated source.
+const AUDIO_LUAU_FACADE_VERSION: &str = "1";
+const ADOPTED_BUILTIN_FORMAT_VERSION: &str = "1";
 const MAX_IMPORTER_TIMEOUT_MS: u64 = 3_600_000;
 const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_STDERR_BYTES: u64 = 1024 * 1024;
@@ -145,6 +150,7 @@ fn execute_audio_analysis(
     pipeline: &AssetPipelineConfig,
     inputs: &[PathBuf],
     output: &Path,
+    config: &ProjectConfig,
 ) -> Result<ImportManifest, Vec<Diagnostic>> {
     let envelope_hz = option_number(pipeline, "envelope_hz", 20.0).clamp(1.0, 200.0);
     let tempo_min = option_number(pipeline, "tempo_min", 60.0).clamp(20.0, 400.0);
@@ -227,50 +233,22 @@ fn execute_audio_analysis(
         ));
     }
     analyses.sort_by(|left, right| left.path.cmp(&right.path));
-    let data_lua = audio_catalog_lua(&analyses);
-    let module = pipeline
-        .output
-        .components()
-        .skip(1)
-        .map(|part| part.as_os_str().to_string_lossy())
-        .chain(std::iter::once(std::borrow::Cow::Borrowed("catalog_data")))
-        .collect::<Vec<_>>()
-        .join(".");
-    // Changing this text requires bumping AUDIO_ANALYZER_VERSION.
-    let facade = format!(
-        r#"export type AudioTempoCandidate = {{
-  bpm: number,
-  score: number,
-  relativeScore: number,
-  relation: string,
-}}
-
-export type AudioAnalysis = {{
-  path: string,
-  duration: number,
-  channels: number,
-  sampleRate: number,
-  envelopeHz: number,
-  rms: number,
-  peak: number,
-  bpm: number | nil,
-  confidence: number,
-  tempoCandidates: AudioTempoCandidate[],
-  tempoAmbiguity: number,
-  boundaryInfluence: number,
-  beatOffset: number,
-  beatGrid: number[],
-  energy: number[],
-  low: number[],
-  mid: number[],
-  high: number[],
-  onset: number[],
-}}
-
-local catalog: {{ [string]: AudioAnalysis }} = require("{module}")
-return catalog
-"#
-    );
+    let data_lua = audio_catalog_lua(&analyses, config.language);
+    let module = if config.language == ProjectLanguage::Luau {
+        // Standard relative source imports use the shared canonical module
+        // resolver/emitter; no assumption about source-root depth.
+        "./catalog_data".to_owned()
+    } else {
+        pipeline
+            .output
+            .components()
+            .skip(1)
+            .map(|part| part.as_os_str().to_string_lossy())
+            .chain(std::iter::once(std::borrow::Cow::Borrowed("catalog_data")))
+            .collect::<Vec<_>>()
+            .join(".")
+    };
+    let facade = audio_catalog_facade(&module, config.language);
     let index = serde_json::to_vec_pretty(&analyses)
         .map_err(|error| vec![pipeline_error(cwd, pipeline, error.to_string())])?;
     for (name, bytes) in [
@@ -356,7 +334,7 @@ fn analyze_audio_file(
             Err(symphonia::core::errors::Error::IoError(error))
                 if error.kind() == io::ErrorKind::UnexpectedEof =>
             {
-                break
+                break;
             }
             Err(error) => return Err(format!("failed to read audio packet: {error}")),
         };
@@ -690,8 +668,119 @@ fn tempo_relation(candidate: f64, primary: f64) -> &'static str {
     "alternative"
 }
 
-fn audio_catalog_lua(analyses: &[AudioAnalysis]) -> String {
-    let mut output = String::from("--!tua generated\nreturn {\n");
+// One producer-owned schema renders both the typed facade and (for
+// adopted projects) the actual LuaCATS interface of the immutable data
+// module. The latter is necessary because the inferred heterogeneous Lua
+// literal record is not a mutable dictionary with nullable value type.
+#[derive(Clone, Copy)]
+enum AudioCatalogField {
+    String,
+    Number,
+    OptionalNumber,
+    NumberArray,
+    TempoArray,
+}
+
+const AUDIO_TEMPO_FIELDS: &[(&str, AudioCatalogField)] = &[
+    ("bpm", AudioCatalogField::Number),
+    ("score", AudioCatalogField::Number),
+    ("relativeScore", AudioCatalogField::Number),
+    ("relation", AudioCatalogField::String),
+];
+
+const AUDIO_ANALYSIS_FIELDS: &[(&str, AudioCatalogField)] = &[
+    ("path", AudioCatalogField::String),
+    ("duration", AudioCatalogField::Number),
+    ("channels", AudioCatalogField::Number),
+    ("sampleRate", AudioCatalogField::Number),
+    ("envelopeHz", AudioCatalogField::Number),
+    ("rms", AudioCatalogField::Number),
+    ("peak", AudioCatalogField::Number),
+    ("bpm", AudioCatalogField::OptionalNumber),
+    ("confidence", AudioCatalogField::Number),
+    ("tempoCandidates", AudioCatalogField::TempoArray),
+    ("tempoAmbiguity", AudioCatalogField::Number),
+    ("boundaryInfluence", AudioCatalogField::Number),
+    ("beatOffset", AudioCatalogField::Number),
+    ("beatGrid", AudioCatalogField::NumberArray),
+    ("energy", AudioCatalogField::NumberArray),
+    ("low", AudioCatalogField::NumberArray),
+    ("mid", AudioCatalogField::NumberArray),
+    ("high", AudioCatalogField::NumberArray),
+    ("onset", AudioCatalogField::NumberArray),
+];
+
+impl AudioCatalogField {
+    fn syntax(self, language: ProjectLanguage, luacats: bool) -> &'static str {
+        match self {
+            Self::String => "string",
+            Self::Number => "number",
+            Self::OptionalNumber => "number | nil",
+            Self::NumberArray if language == ProjectLanguage::Luau && !luacats => "{ number }",
+            Self::NumberArray => "number[]",
+            Self::TempoArray if luacats => "TuaGeneratedAudioTempoCandidate[]",
+            Self::TempoArray if language == ProjectLanguage::Luau => "{ AudioTempoCandidate }",
+            Self::TempoArray => "AudioTempoCandidate[]",
+        }
+    }
+}
+
+fn audio_catalog_facade(module: &str, language: ProjectLanguage) -> String {
+    use std::fmt::Write as _;
+    let mut source = String::new();
+    for (name, fields) in [
+        ("AudioTempoCandidate", AUDIO_TEMPO_FIELDS),
+        ("AudioAnalysis", AUDIO_ANALYSIS_FIELDS),
+    ] {
+        writeln!(source, "export type {name} = {{").unwrap();
+        for (field, ty) in fields {
+            writeln!(source, "  {field}: {},", ty.syntax(language, false)).unwrap();
+        }
+        source.push_str("}\n\n");
+    }
+    let value = if language == ProjectLanguage::Luau {
+        "AudioAnalysis?"
+    } else {
+        "AudioAnalysis"
+    };
+    writeln!(
+        source,
+        "local catalog: {{ [string]: {value} }} = require({})",
+        lua_string(module)
+    )
+    .unwrap();
+    source.push_str("return catalog\n");
+    source
+}
+
+fn audio_catalog_luacats() -> String {
+    use std::fmt::Write as _;
+    let mut source = String::new();
+    for (name, fields) in [
+        ("TuaGeneratedAudioTempoCandidate", AUDIO_TEMPO_FIELDS),
+        ("TuaGeneratedAudioAnalysis", AUDIO_ANALYSIS_FIELDS),
+    ] {
+        writeln!(source, "---@class {name}").unwrap();
+        for (field, ty) in fields {
+            writeln!(
+                source,
+                "---@field {field} {}",
+                ty.syntax(ProjectLanguage::Luau, true)
+            )
+            .unwrap();
+        }
+        source.push('\n');
+    }
+    source.push_str("---@type table<string, TuaGeneratedAudioAnalysis | nil>\n");
+    source
+}
+
+fn audio_catalog_lua(analyses: &[AudioAnalysis], language: ProjectLanguage) -> String {
+    let mut output = String::from("--!tua generated\n");
+    if language == ProjectLanguage::Luau {
+        output.push_str(&audio_catalog_luacats());
+    }
+    output.push_str("return {\n");
     for analysis in analyses {
         output.push_str(&format!("  [{}] = {{ path = {}, duration = {:.9}, channels = {}, sampleRate = {}, envelopeHz = {:.6}, rms = {:.9}, peak = {:.9}, bpm = {}, confidence = {:.9}, tempoAmbiguity = {:.9}, boundaryInfluence = {:.9}, beatOffset = {:.9},\n",
             lua_string(&analysis.path), lua_string(&analysis.path), analysis.duration, analysis.channels,
@@ -788,7 +877,7 @@ pub(crate) fn run_asset_pipelines(cwd: &Path, config: &ProjectConfig) -> AssetPi
             }
         }
 
-        run_one_pipeline(cwd, pipeline, &mut outcome);
+        run_one_pipeline(cwd, pipeline, config, &mut outcome);
     }
 
     outcome
@@ -838,6 +927,7 @@ pub(crate) fn asset_pipeline_watch_roots(cwd: &Path, config: &ProjectConfig) -> 
 fn run_one_pipeline(
     cwd: &Path,
     pipeline: &AssetPipelineConfig,
+    config: &ProjectConfig,
     outcome: &mut AssetPipelineOutcome,
 ) {
     if !valid_pipeline_name(&pipeline.name) {
@@ -869,6 +959,18 @@ fn run_one_pipeline(
         return;
     }
 
+    if config.language == ProjectLanguage::Luau
+        && pipeline.builtin.is_some()
+        && !cfg!(feature = "luau-migration-spike")
+    {
+        outcome.diagnostics.push(pipeline_error(
+            cwd,
+            pipeline,
+            "adopted built-in asset generation requires the upstream Luau formatter",
+        ));
+        return;
+    }
+
     let input_files = match pipeline_inputs(cwd, pipeline) {
         Ok(files) => files,
         Err(diagnostics) => {
@@ -876,7 +978,7 @@ fn run_one_pipeline(
             return;
         }
     };
-    let cache_key = match pipeline_cache_key(cwd, pipeline, &input_files) {
+    let cache_key = match pipeline_cache_key(cwd, pipeline, &input_files, config) {
         Ok(key) => key,
         Err(diagnostic) => {
             outcome.diagnostics.push(diagnostic);
@@ -900,7 +1002,14 @@ fn run_one_pipeline(
                 outcome.diagnostics.push(diagnostic);
                 return;
             }
-            match execute_importer(cwd, pipeline, &input_files, &cache_key, &cache_entry) {
+            match execute_importer(
+                cwd,
+                pipeline,
+                &input_files,
+                &cache_key,
+                &cache_entry,
+                config,
+            ) {
                 Ok(manifest) => {
                     outcome.executed += 1;
                     manifest
@@ -917,7 +1026,14 @@ fn run_one_pipeline(
                 outcome.diagnostics.push(clear_diagnostic);
                 return;
             }
-            match execute_importer(cwd, pipeline, &input_files, &cache_key, &cache_entry) {
+            match execute_importer(
+                cwd,
+                pipeline,
+                &input_files,
+                &cache_key,
+                &cache_entry,
+                config,
+            ) {
                 Ok(manifest) => {
                     outcome.executed += 1;
                     manifest
@@ -986,6 +1102,7 @@ fn pipeline_cache_key(
     cwd: &Path,
     pipeline: &AssetPipelineConfig,
     inputs: &[PathBuf],
+    config: &ProjectConfig,
 ) -> Result<String, Diagnostic> {
     let mut hash = StableHash::new();
     hash.add(b"tua-asset-pipeline-v1\0");
@@ -1004,6 +1121,22 @@ fn pipeline_cache_key(
     if let Some(builtin) = &pipeline.builtin {
         hash.add(b"\0builtin\0");
         hash.add(builtin.as_bytes());
+        if config.language == ProjectLanguage::Luau {
+            let options = config.format.options();
+            hash.add(b"\0source-language\0luau\0formatter\0");
+            hash.add(ADOPTED_BUILTIN_FORMAT_VERSION.as_bytes());
+            for value in [
+                options.indent_style.as_str().to_owned(),
+                options.indent_width.to_string(),
+                options.line_width.to_string(),
+                options.quote_style.as_str().to_owned(),
+                options.line_ending.as_str().to_owned(),
+                options.final_newline.to_string(),
+            ] {
+                hash.add(b"\0");
+                hash.add(value.as_bytes());
+            }
+        }
         if builtin == "scene3d-model" {
             for (name, contents) in MODEL_IMPORTER {
                 hash.add(name.as_bytes());
@@ -1025,6 +1158,10 @@ fn pipeline_cache_key(
         if builtin == "audio-analysis" {
             hash.add(b"\0analyzer-version\0");
             hash.add(AUDIO_ANALYZER_VERSION.as_bytes());
+            if config.language == ProjectLanguage::Luau {
+                hash.add(b"\0luau-facade\0");
+                hash.add(AUDIO_LUAU_FACADE_VERSION.as_bytes());
+            }
         }
     }
     for (name, value) in &pipeline.options {
@@ -1086,6 +1223,7 @@ fn execute_importer(
     inputs: &[PathBuf],
     cache_key: &str,
     cache_entry: &Path,
+    config: &ProjectConfig,
 ) -> Result<ImportManifest, Vec<Diagnostic>> {
     let parent = cache_entry
         .parent()
@@ -1133,9 +1271,9 @@ fn execute_importer(
         .filter(|name| *name != "scene3d-model")
     {
         let result = match builtin {
-            "level" => level::execute(cwd, pipeline, inputs, &files_dir),
+            "level" => level::execute(cwd, pipeline, inputs, &files_dir, config.language),
             "pgm" => pgm::execute(cwd, pipeline, inputs, &files_dir),
-            "audio-analysis" => execute_audio_analysis(cwd, pipeline, inputs, &files_dir),
+            "audio-analysis" => execute_audio_analysis(cwd, pipeline, inputs, &files_dir, config),
             _ => Err(vec![pipeline_error(
                 cwd,
                 pipeline,
@@ -1159,6 +1297,12 @@ fn execute_importer(
         if let Err(diagnostic) = validate_manifest(cwd, pipeline, &staging, &manifest) {
             let _ = fs::remove_dir_all(&staging);
             return Err(vec![diagnostic]);
+        }
+        if let Err(diagnostics) =
+            format_adopted_builtin_outputs(cwd, pipeline, config, &files_dir, &manifest)
+        {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(diagnostics);
         }
         write_cache_fingerprints(&staging, &manifest).map_err(|error| vec![error])?;
         if cache_entry.exists() {
@@ -1253,6 +1397,9 @@ fn execute_importer(
             "TUA_ASSET_PIPELINE_INPUTS",
             serde_json::to_string(&input_strings).unwrap_or_else(|_| "[]".to_owned()),
         );
+    if model_pipeline && config.language == ProjectLanguage::Luau {
+        command.env("TUA_ASSET_PIPELINE_LANGUAGE", "luau");
+    }
     let command_output = match run_importer_command(
         &mut command,
         Duration::from_millis(pipeline.timeout_ms),
@@ -1320,6 +1467,14 @@ fn execute_importer(
         return Err(vec![diagnostic]);
     }
 
+    if model_pipeline {
+        if let Err(diagnostics) =
+            format_adopted_builtin_outputs(cwd, pipeline, config, &files_dir, &manifest)
+        {
+            let _ = fs::remove_dir_all(&staging);
+            return Err(diagnostics);
+        }
+    }
     write_cache_fingerprints(&staging, &manifest).map_err(|error| vec![error])?;
     if cache_entry.exists() {
         let _ = fs::remove_dir_all(&staging);
@@ -1336,6 +1491,56 @@ fn execute_importer(
     }
 
     Ok(manifest)
+}
+
+// Built-in generators own their typed artifacts. Format the staging files
+// before fingerprinting/cache publication, so fmt never has to rewrite a
+// pipeline-owned output that a later cached build would overwrite.
+fn format_adopted_builtin_outputs(
+    cwd: &Path,
+    pipeline: &AssetPipelineConfig,
+    config: &ProjectConfig,
+    files: &Path,
+    manifest: &ImportManifest,
+) -> Result<(), Vec<Diagnostic>> {
+    if config.language != ProjectLanguage::Luau {
+        return Ok(());
+    }
+    for output in &manifest.outputs {
+        let relative = safe_relative_path(output)
+            .map_err(|reason| vec![pipeline_error(cwd, pipeline, reason)])?;
+        if !matches!(
+            relative
+                .extension()
+                .and_then(|extension| extension.to_str()),
+            Some("tua" | "luau")
+        ) {
+            continue;
+        }
+        let path = files.join(&relative);
+        reject_symlink_path(files, &path)
+            .map_err(|reason| vec![pipeline_error(cwd, pipeline, reason)])?;
+        #[cfg(feature = "luau-migration-spike")]
+        {
+            let source = tua_core::input_limits::read_source(&path)
+                .map_err(|error| vec![io_diagnostic(&path, error)])?;
+            let formatted = tua_core::formatter::format_luau_source(
+                cwd.join(&pipeline.output).join(&relative),
+                &source,
+                &config.format.options(),
+            )?;
+            if formatted != source {
+                fs::write(&path, formatted).map_err(|error| vec![io_diagnostic(&path, error)])?;
+            }
+        }
+        #[cfg(not(feature = "luau-migration-spike"))]
+        return Err(vec![pipeline_error(
+            cwd,
+            pipeline,
+            "adopted built-in asset generation requires the upstream Luau formatter",
+        )]);
+    }
+    Ok(())
 }
 
 struct ImporterCommandOutput {
@@ -1996,6 +2201,142 @@ fn display_path(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adopted_audio_facade_and_data_interface_use_the_same_producer_schema() {
+        let legacy = audio_catalog_facade("generated.audio.catalog_data", ProjectLanguage::Legacy);
+        let adopted = audio_catalog_facade("./catalog_data", ProjectLanguage::Luau);
+        assert!(legacy.contains("tempoCandidates: AudioTempoCandidate[]"));
+        assert!(legacy.contains("beatGrid: number[]"));
+        assert!(legacy.contains("[string]: AudioAnalysis }"));
+        assert!(adopted.contains("tempoCandidates: { AudioTempoCandidate }"));
+        assert!(adopted.contains("beatGrid: { number }"));
+        assert!(adopted.contains("[string]: AudioAnalysis? }"));
+        assert!(adopted.contains("require(\"./catalog_data\")"));
+        let legacy_data = audio_catalog_lua(&[], ProjectLanguage::Legacy);
+        let adopted_data = audio_catalog_lua(&[], ProjectLanguage::Luau);
+        assert_eq!(legacy_data, "--!tua generated\nreturn {\n}\n");
+        assert!(
+            adopted_data.starts_with("--!tua generated\n---@class TuaGeneratedAudioTempoCandidate")
+        );
+        assert!(adopted_data.contains("---@type table<string, TuaGeneratedAudioAnalysis | nil>"));
+        assert_eq!(
+            adopted_data.split_once("return {").unwrap().1,
+            legacy_data.split_once("return {").unwrap().1
+        );
+        // The producer schema must track the actual serialized analysis/index
+        // field names, not a second hand-maintained language representation.
+        let analysis = AudioAnalysis {
+            path: "asset.wav".into(),
+            duration: 1.0,
+            channels: 1,
+            sample_rate: 8000,
+            envelope_hz: 20.0,
+            rms: 0.0,
+            peak: 0.0,
+            bpm: None,
+            confidence: 0.0,
+            tempo_candidates: vec![TempoCandidate {
+                bpm: 120.0,
+                score: 1.0,
+                relative_score: 1.0,
+                relation: "alternative".into(),
+            }],
+            tempo_ambiguity: 0.0,
+            boundary_influence: 0.0,
+            beat_offset: 0.0,
+            beat_grid: vec![],
+            energy: vec![],
+            low: vec![],
+            mid: vec![],
+            high: vec![],
+            onset: vec![],
+        };
+        let json = serde_json::to_value(analysis).unwrap();
+        let actual = json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect::<BTreeSet<_>>();
+        let expected = AUDIO_ANALYSIS_FIELDS
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(actual, expected);
+        let actual = json["tempoCandidates"][0]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect::<BTreeSet<_>>();
+        let expected = AUDIO_TEMPO_FIELDS
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn adopted_builtin_cache_keys_include_language_and_actual_format_options() {
+        let project = temp_dir("generated-language-cache");
+        let mut pipeline = test_pipeline("src/generated/audio");
+        pipeline.builtin = Some("audio-analysis".into());
+        let mut legacy = ProjectConfig::default();
+        let original = pipeline_cache_key(&project, &pipeline, &[], &legacy).unwrap();
+        legacy.format.indent_width = 4;
+        assert_eq!(
+            original,
+            pipeline_cache_key(&project, &pipeline, &[], &legacy).unwrap()
+        );
+        let mut adopted = ProjectConfig {
+            language: ProjectLanguage::Luau,
+            ..ProjectConfig::default()
+        };
+        let standard = pipeline_cache_key(&project, &pipeline, &[], &adopted).unwrap();
+        assert_ne!(original, standard);
+        adopted.format.indent_width = 4;
+        adopted.format.quote_style = tua_core::QuoteStyle::Single;
+        assert_ne!(
+            standard,
+            pipeline_cache_key(&project, &pipeline, &[], &adopted).unwrap()
+        );
+        fs::remove_dir_all(project).unwrap();
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn adopted_builtin_staging_formats_typed_outputs_without_touching_plain_lua() {
+        let project = temp_dir("generated-format");
+        let files = project.join("files");
+        fs::create_dir_all(&files).unwrap();
+        let typed = files.join("catalog.tua");
+        let lua = files.join("catalog_data.lua");
+        let source = audio_catalog_facade("./catalog_data", ProjectLanguage::Luau);
+        let data = audio_catalog_lua(&[], ProjectLanguage::Luau);
+        fs::write(&typed, source).unwrap();
+        fs::write(&lua, &data).unwrap();
+        let manifest = ImportManifest {
+            version: MANIFEST_VERSION,
+            outputs: vec!["catalog.tua".into(), "catalog_data.lua".into()],
+            diagnostics: vec![],
+        };
+        let mut config = ProjectConfig {
+            language: ProjectLanguage::Luau,
+            ..ProjectConfig::default()
+        };
+        config.format.indent_width = 4;
+        config.format.quote_style = tua_core::QuoteStyle::Single;
+        let pipeline = test_pipeline("src/generated/audio");
+        format_adopted_builtin_outputs(&project, &pipeline, &config, &files, &manifest).unwrap();
+        let formatted = fs::read_to_string(&typed).unwrap();
+        assert!(formatted.contains("    bpm: number"));
+        assert!(formatted.contains("require('./catalog_data')"));
+        assert_eq!(fs::read_to_string(&lua).unwrap(), data);
+        format_adopted_builtin_outputs(&project, &pipeline, &config, &files, &manifest).unwrap();
+        assert_eq!(fs::read_to_string(&typed).unwrap(), formatted);
+        fs::remove_dir_all(project).unwrap();
+    }
 
     #[test]
     fn cached_output_fingerprints_detect_corruption() {
