@@ -22,23 +22,7 @@ ORDERED_SOLVER_SHA256 = "f1d4ebbb98a21719b7ce5d312906b3db79ef5d68d1da77ebfed53fc
 ORDERED_HEADER_SHA256 = "2b7f48bbd3fb4a1b55ce3e1d78d811a12a7ce24bde0e7ab90afb01685185868a"
 
 
-def prepare_ordered(context: Path, output: Path) -> Path:
-    if context.resolve() == output.resolve():
-        raise ValueError("Keep the qualified contextual input separate from the ordered output")
-    patch = PATCH.read_text(encoding="utf-8").encode("utf-8")
-    solver = context.joinpath(SOLVER).read_bytes()
-    context_header = context.joinpath(CONTEXT_HEADER).read_bytes()
-    if (
-        digest(patch) != PATCH_SHA256
-        or digest(solver) != PATCHED_SHA256
-        or digest(context_header) != CONTEXT_HEADER_SHA256
-    ):
-        raise ValueError("Pinned trusted ordered-argument inputs differ")
-
-    allowed = {
-        ("a/" + SOLVER, "b/" + SOLVER): solver.decode("utf-8"),
-        ("/dev/null", "b/" + HEADER): "",
-    }
+def apply_exact_patch(patch: bytes, allowed: dict[tuple[str, str], str]) -> dict[str, bytes]:
     lines = patch.decode("utf-8").splitlines(keepends=True)
     outputs = {}
     index = 0
@@ -88,6 +72,27 @@ def prepare_ordered(context: Path, output: Path) -> Path:
                 raise ValueError("Incorrect ordered-argument patch hunk size")
         result.extend(source[cursor:])
         outputs[path] = "".join(result).encode("utf-8")
+    return outputs
+
+
+def prepare_ordered(context: Path, output: Path) -> Path:
+    if context.resolve() == output.resolve():
+        raise ValueError("Keep the qualified contextual input separate from the ordered output")
+    patch = PATCH.read_text(encoding="utf-8").encode("utf-8")
+    solver = context.joinpath(SOLVER).read_bytes()
+    context_header = context.joinpath(CONTEXT_HEADER).read_bytes()
+    if (
+        digest(patch) != PATCH_SHA256
+        or digest(solver) != PATCHED_SHA256
+        or digest(context_header) != CONTEXT_HEADER_SHA256
+    ):
+        raise ValueError("Pinned trusted ordered-argument inputs differ")
+
+    allowed = {
+        ("a/" + SOLVER, "b/" + SOLVER): solver.decode("utf-8"),
+        ("/dev/null", "b/" + HEADER): "",
+    }
+    outputs = apply_exact_patch(patch, allowed)
     if (
         set(outputs) != {SOLVER, HEADER}
         or digest(outputs[SOLVER]) != ORDERED_SOLVER_SHA256

@@ -16,6 +16,7 @@ PINS = json.loads((HERE / "pins.json").read_text())
 sys.path.insert(0, str(HERE / "native"))
 from prepare_context import prepare  # noqa: E402
 from prepare_ordered import prepare_ordered  # noqa: E402
+from prepare_required_operands import prepare_required_operands  # noqa: E402
 
 
 
@@ -23,7 +24,8 @@ def prepare_native_context(luau, work):
     # Retain the independently qualified M1 contextual source as an input.
     # Separate final materialization is stable across repeated invocations.
     base = prepare(luau, work / "context-base")
-    return prepare_ordered(base, work / "context")
+    ordered = prepare_ordered(base, work / "context-ordered")
+    return prepare_required_operands(ordered, work / "context")
 
 
 def run(*args):

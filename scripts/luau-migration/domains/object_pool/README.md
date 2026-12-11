@@ -81,3 +81,7 @@ performance or all dynamic/malformed authoring cases. Those remain the
 game-domain milestone gates. The source fixtures passed the adopted Tua
 formatter and `fmt --check`; the definition-only host declaration is loaded
 through Luau's actual definition parser.
+
+The separate later [Save required-operands extension](../save/README.md)
+builds on this exact ordered patch without changing the previous qualified
+materialization or standalone ObjectPool reproduction.
