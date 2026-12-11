@@ -29,14 +29,15 @@ local function damage(player: Player, amount: number): Player
   return player
 end
 
-local function heal(player: Player, amount: number = 5): Player
-  player.hp += amount
+local function heal(player: Player, amount: number?): Player
+  local change = if amount == nil then 5 else amount
+  player.hp += change
   player.alive = true
 
   return player
 end
 
-function describe(player: Player, mode?: string): string
+function describe(player: Player, mode: string?): string
   -- Feature: trailing optional parameters accept omitted arguments.
   if mode == "short" then
     if player.alive then

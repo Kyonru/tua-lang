@@ -18,7 +18,7 @@ local function make_function()
   return Functions.makePlayer
 end
 
-local function recursive(a: string)
+local function recursive(a: string): number | string
   if a == tostring(1) then
     return 1
   end

@@ -1,8 +1,8 @@
-import type { ActorInstance } from "./polymorphism/actors"
 local Actors = require("polymorphism.actors")
+type ActorInstance = Actors.ActorInstance
 
 -- Calls through the base type retain each subclass's implementation.
-local actors: ActorInstance[] = { Actors.Fighter.new(), Actors.Mage.new() }
+local actors: { ActorInstance } = { Actors.Fighter.new(), Actors.Mage.new() }
 for _, actor in ipairs(actors) do
   actor:update(0.5)
 end
@@ -10,19 +10,21 @@ assert(actors[1].elapsed == 1)
 assert(actors[2].elapsed == 1.5)
 
 -- A UI object need not inherit from a gameplay actor just to join an update loop.
-final class Panel {
-  elapsed: number = 0
-
-  tick(dt: number) {
-    self.elapsed += dt
-  }
-}
+type PanelData = { elapsed: number }
+local Panel = {}
+Panel.__index = Panel
+function Panel.new()
+  return setmetatable({ elapsed = 0 }, Panel)
+end
+function Panel.tick(self: PanelData, dt: number)
+  self.elapsed += dt
+end
 local panel = Panel.new()
 
 -- Explicit adapters use existing structural table/function types.
 -- These wrappers bind receivers; they are not implicit protocol conformance.
-type UpdateTask = { update: (dt: number) -> nil }
-local tasks: UpdateTask[] = {
+type UpdateTask = { update: (dt: number) -> () }
+local tasks: { UpdateTask } = {
   {
     update = function(dt: number)
       actors[1]:update(dt)

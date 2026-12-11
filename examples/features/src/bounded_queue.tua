@@ -1,7 +1,7 @@
 -- Feature: opt-in typed bounded FIFO with snapshot-bounded drains.
 
 type Event = { amount: number }
-local initial: Event[] = {}
+local initial: { Event } = {}
 local pending = BoundedQueue.new(8, initial)
 local total = 0
 

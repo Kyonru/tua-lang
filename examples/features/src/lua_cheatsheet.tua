@@ -18,7 +18,7 @@ local inferredBoolean = true
 local inferredNil = nil
 
 -- Feature: globals are valid Lua, but Tua keeps stronger behavior around locals.
-cheatsheetGlobal = "global by default in Lua"
+_G.cheatsheetGlobal = "global by default in Lua"
 
 -- Feature: constants are just literal values in Lua.
 local nilConstant = nil
@@ -52,19 +52,9 @@ type Vec2 = {
   y: number,
 }
 
-type InventoryItem = {
-  id: string,
-  count: number,
-  label?: string,
-}
+type InventoryItem = { id: string, count: number, label: string? }
 
-type Player = {
-  name: string,
-  hp: number,
-  pos: Vec2,
-  alive: boolean,
-  held?: InventoryItem,
-}
+type Player = { name: string, hp: number, pos: Vec2, alive: boolean, held: InventoryItem? }
 
 type MaybeNumber = number | nil
 type TextOrNumber = string | number
@@ -267,7 +257,7 @@ end)
 -- Returning anonymous functions from functions is valid Lua. This module-body
 -- closure keeps the example easy for current hover/inlay inference.
 local capturedBase = 10
-local addTen = function(value)
+local addTen = function(value: number)
   return capturedBase + value
 end
 
@@ -295,77 +285,47 @@ end
 
 local joined = joinWithSpaces("Lua", "inside", "Tua")
 
--- Feature: self-index metatable class pattern.
--- Tua recognizes Account.__index = Account and exposes Account methods on
--- instances created with setmetatable(..., Account).
---
--- Feature: typed colon methods.
--- Because the type alias and table are both named Account, a declaration like
--- function Account:withdraw(amount: number): number is checked internally like
--- function Account.withdraw(self: Account, amount: number): number.
--- `Self` in a named colon method annotation resolves to the same receiver type.
-type Account = {
-  name: string,
-  balance: number,
-}
-
+-- Feature: self-index metatable and explicit structural self types.
+type Account = { name: string, balance: number }
 local Account = {}
 Account.__index = Account
 
-function Account:new(name, balance)
-  local instance = {
-    name = name,
-    balance = balance,
-  }
-
-  return setmetatable(instance, self)
+function Account.new(name: string, balance: number)
+  return setmetatable({ name = name, balance = balance }, Account)
 end
 
-function Account:deposit(amount: number): Self
-  self.balance = self.balance + amount
-
+function Account.deposit(self: Account, amount: number): Account
+  self.balance += amount
   return self
 end
 
-function Account:withdraw(amount: number): number
-  self.balance = self.balance - amount
-
+function Account.withdraw(self: Account, amount: number): number
+  self.balance -= amount
   return self.balance
 end
 
-local account = setmetatable({ name = "checking", balance = 50 }, Account)
--- Feature: metatable method navigation.
--- Go to definition on deposit/withdraw jumps back to the Account methods.
-local accountAfterDeposit: Account = account:deposit(25)
+local account = Account.new("checking", 50)
+local accountAfterDeposit = account:deposit(25)
 account:withdraw(10)
 
--- Feature: runtime `is` checks for visible metatable types.
--- `maybeRuntimeValue is RuntimeMarker` emits a direct getmetatable check and
--- narrows the true branch to the known self-index RuntimeMarker fields.
-local RuntimeMarker = {
-  kind = "marker",
-}
+-- Feature: runtime metatable identity is ordinary Lua.
+local RuntimeMarker = { kind = "marker" }
 RuntimeMarker.__index = RuntimeMarker
-local maybeRuntimeValue: any = setmetatable({}, RuntimeMarker)
-if maybeRuntimeValue is RuntimeMarker then
+local maybeRuntimeValue = setmetatable({ kind = "marker" }, RuntimeMarker)
+if getmetatable(maybeRuntimeValue) == RuntimeMarker then
   maybeRuntimeValue.kind = "checked"
 end
 
--- Feature: prototype-style metatable inheritance.
--- Static setmetatable(Sub, { __index = Base }) links let inherited methods
--- flow through later instances for hover, completion, and call checking.
-local AuditedAccount = {}
+-- Feature: prototype composition keeps shared methods explicit.
+local AuditedAccount = { deposit = Account.deposit, withdraw = Account.withdraw }
 AuditedAccount.__index = AuditedAccount
-setmetatable(AuditedAccount, { __index = Account })
-
-function AuditedAccount:audit(): string
+function AuditedAccount.audit(): string
   return "balance checked"
 end
-
 local auditedAccount = setmetatable({ name = "audit", balance = 10 }, AuditedAccount)
 local inheritedDeposit = auditedAccount:deposit(5)
 local explicitInheritedDeposit = auditedAccount.deposit(auditedAccount, 5)
-local auditText = auditedAccount:audit()
+local auditText = auditedAccount.audit()
 
 -- Feature: method-call lookup equivalences.
 -- Hover lookupObject to see y inferred as a function-valued field; both
@@ -453,15 +413,17 @@ local function vectorLength(value: MetaVector): number
   return value.length
 end
 
+local vectorLabels: { [string]: string } = {}
 local function setVectorLabel(tableValue: MetaVector, key: "label", value: string)
-  rawset(tableValue, key, value)
+  -- A separate dictionary demonstrates raw writes without re-entering __newindex.
+  rawset(vectorLabels, key, value)
 end
 
-local vectorA = { x = 10, y = 20 }
+local vectorAData: MetaVector = { x = 10, y = 20, length = 0 }
 -- Metamethod operands are checked against the handler's parameters, and a
 -- field supplied only by an __index function does not satisfy them, so the
 -- right-hand operand carries its own length.
-local vectorB = { x = 5, y = 15, length = 0 }
+local vectorBData: MetaVector = { x = 5, y = 15, length = 0 }
 local vectorMetatable = {
   __add = combineVector,
   __sub = combineVector,
@@ -472,10 +434,10 @@ local vectorMetatable = {
   __le = compareVector,
   __len = vectorLength,
   __call = scaleVector,
-  __tostring = function(value)
+  __tostring = function(value: MetaVector)
     return "(" .. value.x .. ", " .. value.y .. ")"
   end,
-  __index = function(_, key)
+  __index = function(_, key: string): number?
     if key == "length" then
       return 0
     end
@@ -485,12 +447,12 @@ local vectorMetatable = {
   __newindex = setVectorLabel,
 }
 
-vectorA.y = 1
+vectorAData.y = 1
 
 local b = 13
 
-setmetatable(vectorA, vectorMetatable)
-setmetatable(vectorB, vectorMetatable)
+local vectorA = setmetatable(vectorAData, vectorMetatable)
+local vectorB = setmetatable(vectorBData, vectorMetatable)
 
 local vectorSum = vectorA + vectorB
 local vectorDifference = vectorA - vectorB
@@ -500,39 +462,24 @@ local vectorIsEqual = vectorA == vectorB
 local vectorIsDifferent = vectorA ~= vectorB
 local vectorIsLess = vectorA < vectorB
 local vectorIsLessOrEqual = vectorA <= vectorB
-local vectorLengthValue = #vectorA
+local vectorLengthValue = vectorLength(vectorA)
 local vectorScaled = vectorA(2)
 local vectorText = tostring(vectorSum)
-vectorA.label = "checked through typed __newindex"
+setVectorLabel(vectorA, "label", "checked through typed __newindex")
 -- Feature: __index function facts power hover and completion.
 -- Hover vectorA.length to see number even though length is supplied by
 -- the metatable rather than the original table literal.
 local vectorMissingLength = vectorA.length
 
--- Feature: typed iterator metamethod hooks.
--- When __pairs or __ipairs points to a visible function with a tuple return
--- type, Tua can infer the key/value variables inside the generic for loop.
----@param value any
----@return ["speed" | "power", number]
-local function iterateStats(value) end
-
----@param value any
----@return [number, string]
-local function iterateLabels(value) end
-
-local statBag = {}
-setmetatable(statBag, { __pairs = iterateStats })
-
-for statKey, statValue in pairs(statBag) do
+-- Feature: portable explicit iterator functions preserve key/value types.
+local stats: { [string]: number } = { speed = 3, power = 5 }
+for statKey, statValue in pairs(stats) do
   dynamicValue.lastStatKey = statKey
   dynamicValue.lastStatValue = statValue
 end
-
-local labelList = {}
-setmetatable(labelList, { __ipairs = iterateLabels })
-
-for labelIndex, labelValue in ipairs(labelList) do
-  dynamicValue.lastLabel = labelIndex .. ":" .. labelValue
+local labels = { "ready", "running" }
+for labelIndex, labelValue in ipairs(labels) do
+  dynamicValue.lastLabel = tostring(labelIndex) .. ":" .. labelValue
 end
 
 -- Feature: modules and require interop.

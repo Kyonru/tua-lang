@@ -1,14 +1,14 @@
 -- Bind an existing timer to a small service instead of copying a timer mixin.
 -- The dynamic boundary accommodates vendor implementations without replacing them.
-export type Cancel = () -> nil
+export type Cancel = () -> ()
 export type Scheduler = {
-  after: (delay: number, action: () -> nil) -> Cancel,
-  update: (dt: number) -> nil,
+  after: (delay: number, action: () -> ()) -> Cancel,
+  update: (dt: number) -> (),
 }
 
 local function bindTimer(timer: any): Scheduler
   return {
-    after = function(delay: number, action: () -> nil): Cancel
+    after = function(delay: number, action: () -> ()): Cancel
       local handle = timer:after(delay, action)
       return function()
         timer:cancel(handle)
