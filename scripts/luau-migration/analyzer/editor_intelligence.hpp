@@ -45,14 +45,32 @@ inline Json span(const Location& location)
     return {{"start", {location.begin.line, location.begin.column}}, {"end", {location.end.line, location.end.column}}};
 }
 
+inline std::optional<std::pair<size_t, size_t>> exactSourceInterval(const std::string& source, const Location& location)
+{
+    try
+    {
+        const size_t first = tua_domain_spike::offset(source, location.begin);
+        const size_t last = tua_domain_spike::offset(source, location.end);
+        if (first < last && tua_domain_spike::boundary(source, first) && tua_domain_spike::boundary(source, last))
+            return std::pair{first, last};
+    }
+    catch (const std::runtime_error&)
+    {
+        // The pinned checker can retain a copied host property's coordinates
+        // on a specialized user-owned table. Those are not authored ranges
+        // in the claimed module; preserve the type but never invent a link.
+    }
+    return std::nullopt;
+}
+
 // Navigation must not use the diagnostic projection's generated anchors:
 // every symbol target must lie wholly in one original copied interval.
 inline std::optional<Json> exactProjectedSpan(const tua_domain_spike::ProjectedSource& source, const Location& location)
 {
-    const size_t first = tua_domain_spike::offset(source.projected, location.begin);
-    const size_t last = tua_domain_spike::offset(source.projected, location.end);
-    if (first >= last)
+    const auto interval = exactSourceInterval(source.projected, location);
+    if (!interval)
         return std::nullopt;
+    const auto [first, last] = *interval;
 
     size_t original = 0;
     size_t projected = 0;
@@ -126,6 +144,11 @@ struct LocationCollector
                     return;
                 }
                 targetSpan = std::move(*exact);
+            }
+            else if (!exactSourceInterval(sources.at(*module).get_ref<const std::string&>(), location))
+            {
+                omit(module, "Upstream declaration position is outside its claimed source");
+                return;
             }
         }
         Json value{{"module", *module}, {"span", std::move(targetSpan)}};

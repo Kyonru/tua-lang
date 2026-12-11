@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analyzer"))
@@ -62,6 +63,53 @@ def assert_api(graph):
                for cycle in graph["cycles"]), graph
     missing = next(item for item in graph["modules"] if item["path"].endswith("missing.tua"))
     assert missing["requires"][0]["status"] == "missing", missing
+
+
+def verify_host_exports(exe, out):
+    asset = Path(__file__).resolve().parents[3] / "examples/features/src/assets/player.png"
+    results = {}
+    for scope in ("ordinary", "projected"):
+        root = out / scope
+        src = root / "src"
+        assets = src / "assets"
+        assets.mkdir(parents=True)
+        shutil.copyfile(asset, assets / "player.png")
+        (root / "tua.toml").write_text(
+            'language = "luau"\nsource = "src"\nout = "build"\ntarget = "love11-luajit"\n')
+        (src / "main.tua").write_text('return require("./sprites")\n')
+        (src / "sprites.tua").write_text('''local Player = spriteSheet({
+  image = "assets/player.png",
+  frame = { width = 128, height = 128, border = 1 },
+  animations = {
+    idle = { from = 0, to = 2, row = 0, fps = 8 },
+    walk = { from = 3, to = 6, row = 0, fps = 12 },
+  },
+})
+return Player
+''')
+        if scope == "projected":
+            (src / "conf.tua").write_text('''function love.conf(config)
+  local width = config.window.width
+  config.window.width = width
+end
+''')
+        client = Client(exe, root, dict(os.environ))
+        try:
+            client.request("initialize", {"rootUri": root.as_uri(), "capabilities": {},
+                           "workspaceFolders": [{"uri": root.as_uri(), "name": scope}]})
+            client.notify("initialized", {})
+            graph = client.request("tua/moduleGraph", None)
+            for suffix in ("sprites.tua", "main.tua"):
+                animation = lsp_export(graph, suffix, "animations")
+                assert "idle" in animation["type"] and "walk" in animation["type"], animation
+                host_field = lsp_export(graph, suffix, "animationOrder")
+                # A host definition's coordinates are not an authored source
+                # link in the short Sprite specialization or its re-export.
+                assert host_field["range"] is None and host_field["uri"] is None, host_field
+            results[scope] = graph
+        finally:
+            client.close()
+    return results
 
 
 def main():
@@ -138,9 +186,10 @@ def main():
     finally:
         client.close()
     assert all((src / name).read_text() == text for name, text in SOURCES.items())
+    host_exports = verify_host_exports(exe, out)
     (out / "report.json").write_text(json.dumps({"api": graph, "edited": edited, "restored": restored,
                                                "lsp": lsp, "overlay": overlay,
-                                               "explanation": explanation}, indent=2) + "\n")
+                                               "explanation": explanation, "hostExports": host_exports}, indent=2) + "\n")
     print("PASS: native graph + type explanation, API/MCP/LSP, exact overlay provenance")
 
 
