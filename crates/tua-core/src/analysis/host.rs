@@ -628,6 +628,52 @@ impl AnalysisHost {
         config: &super::luau_project_config::EffectiveLuauConfig,
         cancellation: Option<&super::luau_spike::LuauCancellation>,
     ) -> Result<super::luau_project::LuauProjectAnalysis, super::luau_spike::LuauError> {
+        self.luau_project_analysis_impl(
+            workspace,
+            path,
+            queries,
+            definitions,
+            config,
+            cancellation,
+            false,
+        )
+    }
+
+    /// Editor recovery is still the same retained upstream Frontend. It
+    /// admits upstream parser recovery ASTs after the nonexecution/target
+    /// preflight; compiler/build requests retain the strict legality gate.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_editor_analysis(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        queries: &[super::luau_spike::LuauQuery],
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<super::luau_project::LuauProjectAnalysis, super::luau_spike::LuauError> {
+        self.luau_project_analysis_impl(
+            workspace,
+            path,
+            queries,
+            definitions,
+            config,
+            cancellation,
+            true,
+        )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn luau_project_analysis_impl(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        queries: &[super::luau_spike::LuauQuery],
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+        allow_incomplete: bool,
+    ) -> Result<super::luau_project::LuauProjectAnalysis, super::luau_spike::LuauError> {
         use super::luau_project::ProjectRequest;
         use super::luau_spike::LuauError;
         let vfs = self.vfs.snapshot();
@@ -650,6 +696,7 @@ impl AnalysisHost {
                     queries,
                     definitions,
                     config,
+                    allow_incomplete,
                 },
                 cancellation,
             )
@@ -1668,6 +1715,17 @@ impl AnalysisHost {
             Ok(parsed) => semantic_tokens_parsed_source(parsed).unwrap_or_default(),
             Err(_) => degraded_semantic_tokens(&path, &file),
         }
+    }
+
+    /// A configuration overlay can change effective semantic inputs without
+    /// changing an authored VFS source version.
+    pub fn invalidate_luau_project_inputs(&mut self) {
+        self.bump_revision();
+    }
+
+    /// Exact overlay-first VFS text for protocol coordinate conversion.
+    pub fn source_text(&self, path: &Path) -> Option<&str> {
+        self.vfs.source(path)
     }
 
     pub fn revision(&self) -> u64 {

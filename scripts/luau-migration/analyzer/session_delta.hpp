@@ -46,6 +46,7 @@ struct DeltaSession
     Json moduleStrictness = Json::object();
     Json nativeDomains = Json::array();
     std::string domainProjection;
+    Json hostEnvironment = nullptr;
 };
 
 inline Json revisionValue(std::optional<uint64_t> revision)
@@ -134,6 +135,13 @@ inline void updateSettings(DeltaSession& next, const Json& request, bool initial
                 throw std::runtime_error("Duplicate native domain");
         next.nativeDomains = domains;
     }
+    if (request.contains("hostEnvironment"))
+    {
+        const auto& env = request.at("hostEnvironment");
+        if (!env.is_null() && (!env.is_object() || env.dump().size() > maxDefinitionBytes))
+            throw std::runtime_error("Invalid host environment");
+        next.hostEnvironment = env;
+    }
     if (request.contains("domainProjection"))
     {
         next.domainProjection = request.at("domainProjection").get<std::string>();
@@ -162,8 +170,11 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
         auto version = unsignedInteger(item.at("version"));
         auto text = item.at("text").get<std::string>();
         const auto role = item.value("role", std::string("authored"));
-        if (role != "authored" && role != "luacats-interface")
+        if (role != "authored" && role != "luacats-interface" && role != "host-interface")
             throw std::runtime_error("Unsupported analysis source role");
+        const bool reserved = module.rfind("@tua-host-modules/", 0) == 0;
+        if (reserved != (role == "host-interface"))
+            throw std::runtime_error("Invalid virtual host interface identity");
         auto prior = next.sources.find(module);
         if (version == 0 || (prior != next.sources.end() && version <= prior->second.version))
             throw std::runtime_error("Non-monotonic source version");
@@ -192,13 +203,15 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
     // reference a source in this accepted VFS revision (never native disk).
     if (next.sources.size() > maxSources || next.edges.size() > maxEdges)
         throw std::runtime_error("Snapshot collection exceeds bound");
-    size_t bytes = next.definitions.size() + next.strictness.size() + next.domainProjection.size() + next.nativeDomains.dump().size() + next.moduleStrictness.dump().size();
+    size_t bytes = next.definitions.size() + next.strictness.size() + next.domainProjection.size() + next.nativeDomains.dump().size() + next.moduleStrictness.dump().size() + next.hostEnvironment.dump().size();
     for (const auto& [module, source] : next.sources)
         bytes += module.size() + source.role.size() + source.text->size();
     for (const auto& [key, target] : next.edges)
     {
         if (!next.sources.count(key.first) || !next.sources.count(target))
             throw std::runtime_error("Resolution edge references removed or missing source");
+        if (next.sources.at(key.first).role != "authored")
+            throw std::runtime_error("Generated interface has unqualified require edge");
         bytes += key.first.size() + key.second.size() + target.size();
         if (bytes > maxSnapshotBytes)
             throw std::runtime_error("Authored snapshot exceeds bound");
@@ -225,8 +238,8 @@ inline Json materialize(const DeltaSession& session, const Json& request)
     return {{"version", 1}, {"production", true}, {"revision", *session.revision},
         {"entry", request.at("entry")}, {"sources", std::move(sources)}, {"sourceRoles", std::move(sourceRoles)}, {"edges", std::move(edges)},
         {"definitions", session.definitions}, {"strictness", session.strictness}, {"moduleStrictness", session.moduleStrictness},
-        {"nativeDomains", session.nativeDomains}, {"domainProjection", session.domainProjection},
-        {"queries", request.at("queries")}, {"metrics", true}};
+        {"nativeDomains", session.nativeDomains}, {"domainProjection", session.domainProjection}, {"hostEnvironment", session.hostEnvironment},
+        {"queries", request.at("queries")}, {"allowIncomplete", request.value("allowIncomplete", false)}, {"metrics", true}};
 }
 
 // The transaction publishes input identity independently of solver success:
@@ -255,7 +268,7 @@ Json applyDelta(DeltaSession& session, const char* input, size_t length, Cancell
         const auto entry = identifier(request.at("entry"));
         const bool initial = !session.revision;
         const bool changes = !request.at("sourceChanges").empty() || !request.at("removedSources").empty() || !request.at("edgeChanges").empty()
-            || request.contains("definitions") || request.contains("strictness") || request.contains("moduleStrictness") || request.contains("nativeDomains") || request.contains("domainProjection");
+            || request.contains("definitions") || request.contains("strictness") || request.contains("moduleStrictness") || request.contains("nativeDomains") || request.contains("domainProjection") || request.contains("hostEnvironment");
         if (!initial && revision == *session.revision && changes)
             return outcome(session, revision, "conflict");
 
@@ -263,7 +276,7 @@ Json applyDelta(DeltaSession& session, const char* input, size_t length, Cancell
         {
             auto next = session;
             applyChanges(next, request, initial);
-            if (!next.sources.count(entry))
+            if (!next.sources.count(entry) || next.sources.at(entry).role == "host-interface")
                 throw std::runtime_error("Entry module absent from authored snapshot");
             if (cancelled())
                 return outcome(session, revision, "cancelled");
@@ -274,7 +287,7 @@ Json applyDelta(DeltaSession& session, const char* input, size_t length, Cancell
         {
             if (!request.at("sourceChanges").is_object() || !request.at("removedSources").is_array() || !request.at("edgeChanges").is_array())
                 throw std::runtime_error("Invalid empty delta collections");
-            if (!session.sources.count(entry))
+            if (!session.sources.count(entry) || session.sources.at(entry).role == "host-interface")
                 throw std::runtime_error("Entry module absent from authored snapshot");
             session.revision = revision;
         }

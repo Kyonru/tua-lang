@@ -280,6 +280,19 @@ pub struct LuauGlobalUse {
     pub use_span: LuauSpan,
     #[serde(rename = "typeOnly", default)]
     pub type_only: bool,
+    /// Runtime global written by authored AST assignment syntax.
+    #[serde(default)]
+    pub write: bool,
+}
+
+/// Upstream result type of a for-in expression pack, with the exact
+/// authored expression range. Table/generalized iteration is not approved.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauIteratorUse {
+    #[serde(rename = "use")]
+    pub use_span: LuauSpan,
+    pub qualified: bool,
+    pub builtin: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -348,6 +361,8 @@ pub struct LuauRequireScan {
     version: u32,
     pub status: LuauRequireScanStatus,
     pub requires: Vec<LuauRequireSite>,
+    #[serde(default, rename = "recoveredRequires")]
+    pub recovered_requires: Vec<LuauRequireSite>,
     #[serde(default)]
     pub diagnostics: Vec<LuauDiagnostic>,
     #[serde(default)]
@@ -366,6 +381,8 @@ pub enum LuauRequireIssueKind {
     Missing,
     OutsideWorkspace,
     InvalidSpecifier,
+    UnavailableHostModule,
+    HostRuntimeKeyConflict { candidate: PathBuf },
     Ambiguous { candidates: Vec<PathBuf> },
 }
 
@@ -436,6 +453,7 @@ pub struct LuauAnalysis {
     pub queries: Vec<LuauQueryResult>,
     pub value_uses: Vec<LuauValueUse>,
     pub global_uses: Vec<LuauGlobalUse>,
+    pub iterator_uses: Vec<LuauIteratorUse>,
     pub type_uses: Vec<LuauTypeUse>,
     pub import_bindings: Vec<LuauImportBinding>,
     pub imports: BTreeMap<String, PathBuf>,
@@ -465,6 +483,8 @@ struct WireAnalysis {
     value_uses: Vec<LuauValueUse>,
     #[serde(default)]
     global_uses: Vec<LuauGlobalUse>,
+    #[serde(default)]
+    iterator_uses: Vec<LuauIteratorUse>,
     #[serde(default)]
     type_uses: Vec<LuauTypeUse>,
     #[serde(default)]
@@ -538,12 +558,24 @@ pub enum LuauDomainProjection {
     SignalsIndex,
 }
 
+/// Measured target availability and trusted, generated augmentation aliases.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauHostEnvironment {
+    pub globals: BTreeSet<String>,
+    pub members: BTreeMap<String, BTreeSet<String>>,
+    pub unavailable_globals: BTreeSet<String>,
+    pub augmentations: BTreeMap<String, String>,
+    pub fresh_table_alias: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct LuauSettings {
     pub strictness: LuauStrictness,
     pub module_strictness: BTreeMap<PathBuf, LuauStrictness>,
     pub native_domains: BTreeSet<LuauNativeDomain>,
     pub domain_projection: LuauDomainProjection,
+    pub host_environment: Option<LuauHostEnvironment>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -553,6 +585,16 @@ pub struct LuauQuery {
     pub complete: bool,
 }
 
+/// Trusted built-in module interface, separate from the authored VFS. No
+/// filesystem lookup or user module code is involved in its generation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LuauHostModuleSource {
+    pub module: PathBuf,
+    pub analysis_source: Arc<str>,
+}
+
+const HOST_MODULE_PREFIX: &str = "@tua-host-modules";
+
 /// Shared core supplies the complete classified/resolved inputs once per
 /// revision. Only changed source bytes and changed edges cross the native ABI.
 pub struct LuauProjectInput<'a> {
@@ -560,6 +602,8 @@ pub struct LuauProjectInput<'a> {
     pub snapshot: &'a VfsSnapshot,
     pub source_paths: &'a [PathBuf],
     pub source_overrides: &'a [LuauAnalysisSourceOverride],
+    pub host_modules: &'a [LuauHostModuleSource],
+    pub allow_incomplete: bool,
     pub edges: &'a [LuauModuleEdge],
     pub unresolved_requires: &'a [LuauRequireIssue],
     pub definitions: &'a str,
@@ -584,14 +628,17 @@ struct Committed {
 /// context can change native content; a provenance-only move need not.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct AnalysisModule {
-    source_version: VfsSourceVersion,
+    source_version: Option<VfsSourceVersion>,
+    host_source: Option<Arc<str>>,
     analysis_version: u64,
     projection: Option<LuauAnalysisSourceOverride>,
 }
 
 impl AnalysisModule {
     fn role(&self) -> LuauAnalysisSourceRole {
-        if self.projection.is_some() {
+        if self.host_source.is_some() {
+            LuauAnalysisSourceRole::HostInterface
+        } else if self.projection.is_some() {
             LuauAnalysisSourceRole::LuaCatsInterface
         } else {
             LuauAnalysisSourceRole::Authored
@@ -599,9 +646,13 @@ impl AnalysisModule {
     }
 
     fn text<'a>(&'a self, snapshot: &'a VfsSnapshot, path: &Path) -> Option<&'a str> {
-        self.projection
-            .as_ref()
-            .map(|projection| projection.analysis_source.as_ref())
+        self.host_source
+            .as_deref()
+            .or_else(|| {
+                self.projection
+                    .as_ref()
+                    .map(|projection| projection.analysis_source.as_ref())
+            })
             .or_else(|| snapshot.source(path))
     }
 }
@@ -635,6 +686,7 @@ struct WireDelta<'a> {
     revision: u64,
     base_revision: Option<u64>,
     entry: &'a Path,
+    allow_incomplete: bool,
     source_changes: BTreeMap<&'a Path, WireSource<'a>>,
     removed_sources: Vec<&'a Path>,
     edge_changes: Vec<WireEdge<'a>>,
@@ -648,6 +700,8 @@ struct WireDelta<'a> {
     native_domains: Option<&'a BTreeSet<LuauNativeDomain>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     domain_projection: Option<LuauDomainProjection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    host_environment: Option<&'a Option<LuauHostEnvironment>>,
     queries: Vec<WireQuery<'a>>,
 }
 
@@ -728,6 +782,8 @@ impl LuauSession {
                 if scan.requires.iter().any(|site| !lines.contains(site.span)) {
                     return Err(transport("require scan returned an invalid analysis span"));
                 }
+                scan.recovered_requires
+                    .retain(|site| lines.contains(site.span));
                 if let Some(projection) = projection {
                     // M2's qualified LuaCATS projection is a module interface,
                     // never an implicit dependency or synthesized runtime load.
@@ -891,7 +947,17 @@ impl LuauSession {
             }
             result.value_uses.clear();
             result.global_uses.clear();
+            result.iterator_uses.clear();
             result.type_uses.clear();
+        }
+        for diagnostic in &mut result.diagnostics {
+            if input
+                .host_modules
+                .iter()
+                .any(|host| host.module == diagnostic.module)
+            {
+                diagnostic.origin = LuauDiagnosticOrigin::Definition;
+            }
         }
         let projection_diagnostics = remap_diagnostics(
             input.snapshot,
@@ -914,6 +980,7 @@ impl LuauSession {
             queries: result.queries,
             value_uses: result.value_uses,
             global_uses: result.global_uses,
+            iterator_uses: result.iterator_uses,
             type_uses: result.type_uses,
             import_bindings: result.import_bindings,
             imports: result.imports,
@@ -973,6 +1040,11 @@ fn source_versions(
     let mut bytes = 0usize;
     for path in source_paths {
         let id = validate_path(path)?;
+        if path.starts_with(HOST_MODULE_PREFIX) {
+            return Err(invalid(
+                "authored source uses reserved host interface namespace",
+            ));
+        }
         let file = snapshot
             .file(path)
             .ok_or_else(|| invalid(format!("missing classified source: {id}")))?;
@@ -1058,7 +1130,7 @@ fn prepare_inputs(
         let projection = projections.get(&path).copied();
         let old = prior.and_then(|state| state.modules.get(&path));
         let unchanged = old.is_some_and(|old| match (&old.projection, projection) {
-            (None, None) => old.source_version == source_version,
+            (None, None) => old.source_version == Some(source_version),
             (Some(old), Some(next)) => old.analysis_source == next.analysis_source,
             _ => false,
         });
@@ -1072,7 +1144,8 @@ fn prepare_inputs(
             max_analysis_version
         };
         let module = AnalysisModule {
-            source_version,
+            source_version: Some(source_version),
+            host_source: None,
             analysis_version,
             projection: projection.cloned(),
         };
@@ -1081,6 +1154,46 @@ fn prepare_inputs(
             .ok_or_else(|| invalid("missing analysis module text"))?;
         bytes = bytes.saturating_add(path.as_os_str().len() + text.len() + 32);
         modules.insert(path, module);
+    }
+
+    if modules.len().saturating_add(input.host_modules.len()) > MAX_SOURCES {
+        return Err(invalid("authored and host source count exceeds 4096"));
+    }
+    for host in input.host_modules {
+        let id = validate_path(&host.module)?;
+        if !host.module.starts_with(HOST_MODULE_PREFIX)
+            || host.module.extension().and_then(|ext| ext.to_str()) != Some("luau")
+            || input.snapshot.source(&host.module).is_some()
+            || modules.contains_key(&host.module)
+        {
+            return Err(invalid(
+                "invalid or conflicting virtual host module identity",
+            ));
+        }
+        if host.analysis_source.len() > MAX_SOURCE_BYTES {
+            return Err(invalid("host interface exceeds 1 MiB"));
+        }
+        let old = prior.and_then(|state| state.modules.get(&host.module));
+        let analysis_version = if let Some(old) =
+            old.filter(|old| old.host_source.as_deref() == Some(host.analysis_source.as_ref()))
+        {
+            old.analysis_version
+        } else {
+            max_analysis_version = max_analysis_version
+                .checked_add(1)
+                .ok_or_else(|| invalid("analysis content version allocator exhausted"))?;
+            max_analysis_version
+        };
+        bytes = bytes.saturating_add(id.len() + host.analysis_source.len() + 32);
+        modules.insert(
+            host.module.clone(),
+            AnalysisModule {
+                source_version: None,
+                host_source: Some(Arc::clone(&host.analysis_source)),
+                analysis_version,
+                projection: None,
+            },
+        );
     }
 
     for path in input.settings.module_strictness.keys() {
@@ -1097,9 +1210,9 @@ fn prepare_inputs(
         if !modules.contains_key(&edge.importer) || !modules.contains_key(&edge.target) {
             return Err(invalid("resolution edge has unclassified endpoint"));
         }
-        if projections.contains_key(&edge.importer) {
+        if modules[&edge.importer].role() != LuauAnalysisSourceRole::Authored {
             return Err(invalid(
-                "generated LuaCATS interfaces cannot introduce unqualified require edges",
+                "generated interfaces cannot introduce unqualified require edges",
             ));
         }
         bytes = bytes.saturating_add(importer.len() + target.len() + edge.literal.len());
@@ -1117,7 +1230,10 @@ fn prepare_inputs(
         return Err(invalid("resolved analysis snapshot exceeds 32 MiB"));
     }
     for issue in input.unresolved_requires {
-        if !modules.contains_key(&issue.importer) {
+        if !modules
+            .get(&issue.importer)
+            .is_some_and(|module| module.role() == LuauAnalysisSourceRole::Authored)
+        {
             return Err(invalid("unresolved require in unclassified source"));
         }
         if edges.contains_key(&(issue.importer.clone(), issue.literal.clone())) {
@@ -1221,6 +1337,7 @@ fn make_delta<'a>(
         revision: input.revision,
         base_revision: prior.map(|state| state.stamp.revision),
         entry: input.entry,
+        allow_incomplete: input.allow_incomplete,
         source_changes,
         removed_sources,
         edge_changes,
@@ -1239,6 +1356,9 @@ fn make_delta<'a>(
         domain_projection: prior
             .is_none_or(|old| old.settings.domain_projection != input.settings.domain_projection)
             .then_some(input.settings.domain_projection),
+        host_environment: prior
+            .is_none_or(|old| old.settings.host_environment != input.settings.host_environment)
+            .then_some(&input.settings.host_environment),
         queries,
     })
 }
@@ -1248,7 +1368,16 @@ fn validate_result(
     input: &LuauProjectInput<'_>,
     stamp: &LuauSnapshotStamp,
 ) -> Result<(), LuauError> {
-    let classified = input.source_paths.iter().collect::<BTreeSet<_>>();
+    let hosts = input
+        .host_modules
+        .iter()
+        .map(|host| (&host.module, host.analysis_source.as_ref()))
+        .collect::<BTreeMap<_, _>>();
+    let classified = input
+        .source_paths
+        .iter()
+        .chain(hosts.keys().copied())
+        .collect::<BTreeSet<_>>();
     for path in result
         .imports
         .values()
@@ -1281,6 +1410,9 @@ fn validate_result(
     for value in &result.global_uses {
         validate_span(value.use_span)?;
     }
+    for usage in &result.iterator_uses {
+        validate_span(usage.use_span)?;
+    }
     for usage in &result.type_uses {
         validate_span(usage.use_span)?;
         if let Some(binding) = usage.binding {
@@ -1294,7 +1426,13 @@ fn validate_result(
     }
     for diagnostic in &result.diagnostics {
         // Generated definition diagnostics have a reserved synthetic identity.
-        if diagnostic.module != Path::new("@host")
+        if let Some(source) = hosts.get(&diagnostic.module) {
+            if diagnostic.span.to_source_span(source).is_none() {
+                return Err(transport(
+                    "invalid diagnostic span in virtual host interface",
+                ));
+            }
+        } else if diagnostic.module != Path::new("@host")
             && stamp.source_version(&diagnostic.module).is_none()
         {
             return Err(transport(format!(
@@ -1396,6 +1534,8 @@ mod tests {
                 snapshot: vfs,
                 source_paths: &paths(dep),
                 source_overrides: &[],
+                host_modules: &[],
+                allow_incomplete: false,
                 edges: &edges(dep),
                 unresolved_requires: &[],
                 definitions: "",
@@ -1623,6 +1763,8 @@ mod tests {
                     snapshot: &snapshot,
                     source_paths: &paths(DEP),
                     source_overrides: &[],
+                    host_modules: &[],
+                    allow_incomplete: false,
                     edges: &edges(DEP)[..1],
                     unresolved_requires: &[],
                     definitions: "",
@@ -1663,6 +1805,8 @@ mod tests {
                     snapshot: &snapshot,
                     source_paths: &paths(DEP),
                     source_overrides: &[],
+                    host_modules: &[],
+                    allow_incomplete: false,
                     edges: &[],
                     unresolved_requires: &[],
                     definitions: "",
@@ -1746,6 +1890,8 @@ mod tests {
                 snapshot,
                 source_paths: &[PROJECTED_MAIN.into(), PROJECTED_MODULE.into()],
                 source_overrides: std::slice::from_ref(projection),
+                host_modules: &[],
+                allow_incomplete: false,
                 edges: &[LuauModuleEdge {
                     importer: PROJECTED_MAIN.into(),
                     literal: "legacy".into(),
@@ -2168,6 +2314,8 @@ mod tests {
                         snapshot,
                         source_paths: std::slice::from_ref(&main),
                         source_overrides: &[],
+                        host_modules: &[],
+                        allow_incomplete: false,
                         edges: &[],
                         unresolved_requires: &[],
                         definitions: "",
@@ -2197,6 +2345,158 @@ mod tests {
         assert!(
             !strict_directive.diagnostics.is_empty(),
             "{strict_directive:?}"
+        );
+    }
+    #[test]
+    fn luau_session_virtual_host_module_uses_real_types_and_owned_delta() {
+        let mut vfs = VirtualFileSystem::default();
+        let source = "--!strict\nlocal bit = require(\"bit\")\nlocal result: number = bit.bor(1, 2)\nreturn result\n";
+        vfs.set_disk_file(MAIN, source, VfsSourceKind::Tua);
+        let snapshot = vfs.snapshot();
+        let host_path = PathBuf::from("@tua-host-modules/bit.luau");
+        let paths = [PathBuf::from(MAIN)];
+        let edges = [LuauModuleEdge {
+            importer: MAIN.into(),
+            literal: "bit".into(),
+            target: host_path.clone(),
+        }];
+        let mut session = LuauSession::new();
+        let analyze = |session: &mut LuauSession, revision, host: &LuauHostModuleSource| {
+            session.analyze(
+                LuauProjectInput {
+                    revision,
+                    snapshot: &snapshot,
+                    source_paths: &paths,
+                    source_overrides: &[],
+                    host_modules: std::slice::from_ref(host),
+                    allow_incomplete: false,
+                    edges: &edges,
+                    unresolved_requires: &[],
+                    definitions: "",
+                    settings: &LuauSettings::default(),
+                    entry: Path::new(MAIN),
+                    queries: &[],
+                },
+                None,
+            )
+        };
+        let mut host = LuauHostModuleSource {
+            module: host_path.clone(),
+            analysis_source: Arc::from(
+                "--!strict\nreturn { bor = function(a: number, b: number): number return 0 end }",
+            ),
+        };
+        let first = analyze(&mut session, 1, &host).unwrap();
+        assert_eq!(first.status, LuauStatus::Checked, "{first:?}");
+        assert!(first.diagnostics.is_empty(), "{first:?}");
+        assert_eq!(first.imports.get("bit"), Some(&host_path));
+        assert!(first.stamp.source_version(&host_path).is_none());
+        assert_eq!(first.metrics.as_ref().unwrap().received_sources, 2);
+        let warm = analyze(&mut session, 1, &host).unwrap();
+        assert_eq!(warm.metrics.as_ref().unwrap().received_sources, 0);
+
+        host.analysis_source = Arc::from("--!strict\nreturn { bor = function(a: number, b: number): string return \"wrong\" end }");
+        assert!(matches!(
+            analyze(&mut session, 1, &host),
+            Err(LuauError::Conflict { .. })
+        ));
+        let changed = analyze(&mut session, 2, &host).unwrap();
+        assert_eq!(changed.metrics.as_ref().unwrap().received_sources, 1);
+        assert!(
+            changed
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.module == Path::new(MAIN)
+                    && diagnostic.origin == LuauDiagnosticOrigin::Type),
+            "{changed:?}"
+        );
+        assert_eq!(
+            changed.stamp.source_versions(),
+            first.stamp.source_versions()
+        );
+    }
+    #[test]
+    fn luau_session_editor_recovery_retains_real_upstream_completion_and_blocks_type_functions() {
+        let mut vfs = VirtualFileSystem::default();
+        let source = "--!strict\nlocal dep = require(\"stats\")\nlocal value = dep.\n";
+        vfs.set_disk_file(MAIN, source, VfsSourceKind::Tua);
+        vfs.set_disk_file(DEP, NUMBER, VfsSourceKind::Tua);
+        let mut session = LuauSession::new();
+        let analyze = |session: &mut LuauSession,
+                       revision,
+                       snapshot: &VfsSnapshot,
+                       allow_incomplete,
+                       queries: &[LuauQuery]| {
+            session
+                .analyze(
+                    LuauProjectInput {
+                        revision,
+                        snapshot,
+                        source_paths: &paths(DEP),
+                        source_overrides: &[],
+                        host_modules: &[],
+                        allow_incomplete,
+                        edges: &[LuauModuleEdge {
+                            importer: MAIN.into(),
+                            literal: "stats".into(),
+                            target: DEP.into(),
+                        }],
+                        unresolved_requires: &[],
+                        definitions: "",
+                        settings: &LuauSettings {
+                            domain_projection: LuauDomainProjection::SignalsIndex,
+                            ..LuauSettings::default()
+                        },
+                        entry: Path::new(MAIN),
+                        queries,
+                    },
+                    None,
+                )
+                .unwrap()
+        };
+        let snapshot = vfs.snapshot();
+        let query = LuauQuery {
+            id: "partial".into(),
+            position: SourcePosition {
+                line: 3,
+                column: source.lines().nth(2).unwrap().chars().count() + 1,
+            },
+            complete: true,
+        };
+        let recovered = analyze(
+            &mut session,
+            1,
+            &snapshot,
+            true,
+            std::slice::from_ref(&query),
+        );
+        assert_eq!(recovered.status, LuauStatus::Checked, "{recovered:?}");
+        assert!(recovered
+            .diagnostics
+            .iter()
+            .any(|error| error.origin == LuauDiagnosticOrigin::Syntax));
+        assert!(
+            recovered.queries[0].completions.contains_key("Record")
+                || recovered.queries[0].completions.contains_key("value"),
+            "{recovered:?}"
+        );
+        let strict = analyze(&mut session, 1, &snapshot, false, &[]);
+        assert_eq!(strict.status, LuauStatus::PreflightRejected, "{strict:?}");
+
+        vfs.set_disk_file(
+            MAIN,
+            "type function NeverRun() return types.number end\nlocal incomplete = .\n",
+            VfsSourceKind::Tua,
+        );
+        let blocked = analyze(&mut session, 2, &vfs.snapshot(), true, &[]);
+        assert_eq!(blocked.status, LuauStatus::PreflightRejected, "{blocked:?}");
+        assert!(
+            blocked
+                .diagnostics
+                .iter()
+                .any(|error| error.origin == LuauDiagnosticOrigin::Target
+                    && error.message.contains("type functions")),
+            "{blocked:?}"
         );
     }
 }

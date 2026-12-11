@@ -954,7 +954,7 @@ inline void remapDomainProjection(Json& response, const ProjectionMapping& mappi
                         ++it;
             }
         }
-    for (const char* field : {"valueUses", "typeUses", "globalUses", "importBindings"})
+    for (const char* field : {"valueUses", "typeUses", "globalUses", "importBindings", "iteratorUses"})
         if (response.contains(field))
         {
             Json authored = Json::array();

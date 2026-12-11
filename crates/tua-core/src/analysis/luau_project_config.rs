@@ -1123,6 +1123,8 @@ mod tests {
                         snapshot: &snapshot,
                         source_paths: &paths,
                         source_overrides: &[],
+                        host_modules: &[],
+                        allow_incomplete: false,
                         edges: &[],
                         unresolved_requires: &[],
                         definitions: "",

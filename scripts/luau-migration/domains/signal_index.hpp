@@ -147,11 +147,12 @@ class Extractor
 public:
     using Resolve = std::function<const ModuleFacts*(const std::string&)>;
     Extractor(std::string module, const std::string& source,
-        const std::map<std::string, std::string>& edges, Resolve resolve)
+        const std::map<std::string, std::string>& edges, Resolve resolve, bool allowIncomplete)
         : module(std::move(module))
         , source(source)
         , edges(edges)
         , resolve(std::move(resolve))
+        , allowIncomplete(allowIncomplete)
     {
     }
 
@@ -160,7 +161,7 @@ public:
         Allocator allocator;
         AstNameTable names(allocator);
         auto parsed = Parser::parse(source.data(), source.size(), names, allocator);
-        if (!parsed.errors.empty())
+        if (!parsed.errors.empty() && !allowIncomplete)
             throw std::runtime_error("Signal index requires validated complete source");
         block(parsed.root, true);
         facts.exported.exportedTypes = std::move(exportedTypes);
@@ -172,6 +173,7 @@ private:
     const std::string& source;
     const std::map<std::string, std::string>& edges;
     Resolve resolve;
+    bool allowIncomplete;
     ModuleFacts facts;
     std::map<const AstLocal*, Value> bindings;
     std::map<std::string, Value> namedBindings;
@@ -601,6 +603,7 @@ public:
 
     void update(const Json& request)
     {
+        allowIncomplete = request.value("allowIncomplete", false);
         scanned = reused = moduleCycles = 0;
         scannedModules.clear();
         done.clear();
@@ -632,6 +635,7 @@ private:
     std::map<std::string, std::map<std::string, std::string>> edges;
     std::map<std::string, signal_index::CachedModule> modules;
     std::set<std::string> active, done;
+    bool allowIncomplete = false;
 
     const Facts* resolve(const std::string& module)
     {
@@ -663,7 +667,7 @@ private:
         else
         {
             signal_index::Extractor extract(module, sources.at(module), edges[module],
-                [&](const std::string& dependency) { return resolve(dependency); });
+                [&](const std::string& dependency) { return resolve(dependency); }, allowIncomplete);
             auto facts = extract.run();
             modules[module] = {sources.at(module), edges[module], std::move(facts)};
             ++scanned;

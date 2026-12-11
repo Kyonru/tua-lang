@@ -2530,6 +2530,8 @@ return { amount, choiceN, choiceS, hp, result, ok, first, second, magnitude, mea
                         snapshot: &vfs.snapshot(),
                         source_paths: &paths,
                         source_overrides: &[],
+                        host_modules: &[],
+                        allow_incomplete: false,
                         edges: &edges,
                         unresolved_requires: &[],
                         definitions: "",

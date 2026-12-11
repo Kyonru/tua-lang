@@ -21,6 +21,7 @@
 #include "ecs_magic.hpp"
 #include "store_magic.hpp"
 #include "love_magic.hpp"
+#include "host_environment.hpp"
 #include "session_delta.hpp"
 #include "../domains/signal_index.hpp"
 
@@ -217,13 +218,13 @@ Json scanRequires(const char* input, size_t length)
     for (const auto& error : result.errors)
         diagnostics.push_back(diagnostic("", "syntax", error.getLocation(), error.getMessage()));
     RequireScanner scanner;
-    if (result.errors.empty())
-    {
-        result.root->visit(&scanner);
-        diagnostics = std::move(scanner.diagnostics);
-    }
+    result.root->visit(&scanner);
+    for (auto& item : scanner.diagnostics)
+        diagnostics.push_back(std::move(item));
+    auto recovered = result.errors.empty() ? Json::array() : std::move(scanner.requires);
     return {{"version", 2}, {"status", result.errors.empty() ? "checked" : "syntax-rejected"},
-        {"diagnostics", std::move(diagnostics)}, {"requires", std::move(scanner.requires)}};
+        {"diagnostics", std::move(diagnostics)}, {"requires", result.errors.empty() ? std::move(scanner.requires) : Json::array()},
+        {"recoveredRequires", std::move(recovered)}};
 }
 
 struct Preflight : AstVisitor
@@ -232,11 +233,21 @@ struct Preflight : AstVisitor
     Json& diagnostics;
     bool ecsRoot = false;
     bool signalsRoot = false;
+    const Json& environment;
+    std::map<const AstLocal*, std::string> libraryAliases;
+    std::set<std::string> unavailable;
+    std::map<std::string, std::set<std::string>> members;
 
-    Preflight(const std::string& module, Json& diagnostics)
+    Preflight(const std::string& module, Json& diagnostics, const Json& environment)
         : module(module)
         , diagnostics(diagnostics)
+        , environment(environment)
     {
+        if (!environment.is_null())
+        {
+            unavailable = environment.at("unavailableGlobals").get<std::set<std::string>>();
+            members = environment.at("members").get<std::map<std::string, std::set<std::string>>>();
+        }
     }
 
     bool visit(AstType*) override
@@ -261,13 +272,98 @@ struct Preflight : AstVisitor
         // A local replacement of these globals cannot introduce a domain.
         ecsRoot |= name == "ECS";
         signalsRoot |= name == "signal";
-        if (name == "buffer" || name == "vector" || name == "bit32" || name == "typeof")
+        if (environment.is_null() ? (name == "buffer" || name == "vector" || name == "bit32" || name == "typeof")
+            : unavailable.count(std::string(name)) != 0)
             diagnostics.push_back(diagnostic(module, "target", node->location, "Unavailable runtime global: " + std::string(name)));
         return true;
     }
 
+    std::optional<std::string> library(AstExpr* receiver)
+    {
+        if (const auto global = receiver->as<AstExprGlobal>())
+        {
+            std::string name = global->name.value;
+            if (members.count(name) || name == "_G")
+                return name;
+        }
+        if (const auto local = receiver->as<AstExprLocal>())
+        {
+            if (auto it = libraryAliases.find(local->local); it != libraryAliases.end())
+                return it->second;
+        }
+        if (const auto group = receiver->as<AstExprGroup>())
+            return library(group->expr);
+        if (const auto cast = receiver->as<AstExprTypeAssertion>())
+            return library(cast->expr);
+        if (const auto indexed = receiver->as<AstExprIndexName>())
+            if (library(indexed->expr) == "_G" && members.count(indexed->index.value))
+                return indexed->index.value;
+        if (const auto indexed = receiver->as<AstExprIndexExpr>())
+            if (library(indexed->expr) == "_G")
+                if (const auto literal = indexed->index->as<AstExprConstantString>())
+                {
+                    std::string name(literal->value.data, literal->value.size);
+                    if (members.count(name))
+                        return name;
+                }
+        return std::nullopt;
+    }
+
+    bool visit(AstStatLocal* node) override
+    {
+        if (environment.is_null())
+            return true;
+        // Lexical AstLocal identity, not the local's spelling. Initializers
+        // are visited before installing the new aliases.
+        for (auto value : node->values)
+            value->visit(this);
+        for (size_t i = 0; i < node->vars.size && i < node->values.size; ++i)
+            if (auto name = library(node->values.data[i]))
+                libraryAliases.emplace(node->vars.data[i], *name);
+        for (auto local : node->vars)
+            if (local->annotation)
+                local->annotation->visit(this);
+        return false;
+    }
+
+    bool visit(AstStatAssign* node) override
+    {
+        if (environment.is_null())
+            return true;
+        std::vector<std::optional<std::string>> identities;
+        for (auto value : node->values)
+        {
+            value->visit(this);
+            identities.push_back(library(value));
+        }
+        for (size_t i = 0; i < node->vars.size; ++i)
+        {
+            auto variable = node->vars.data[i];
+            variable->visit(this);
+            if (const auto local = variable->as<AstExprLocal>())
+            {
+                libraryAliases.erase(local->local);
+                if (i < identities.size() && identities[i])
+                    libraryAliases.emplace(local->local, *identities[i]);
+            }
+        }
+        return false;
+    }
+
     void validateTableMember(AstExpr* receiver, std::string_view name, const Location& location)
     {
+        if (!environment.is_null())
+        {
+            if (auto root = library(receiver))
+            {
+                const bool missing = *root == "_G" ? unavailable.count(std::string(name)) != 0
+                    : !members.at(*root).count(std::string(name));
+                if (missing)
+                    diagnostics.push_back(diagnostic(module, "target", location,
+                        "Unavailable runtime member: " + *root + "." + std::string(name)));
+            }
+            return;
+        }
         const auto global = receiver->as<AstExprGlobal>();
         if (!global || std::string_view(global->name.value) != "table")
             return;
@@ -292,6 +388,9 @@ struct Preflight : AstVisitor
     {
         if (const auto literal = node->index->as<AstExprConstantString>())
             validateTableMember(node->expr, {literal->value.data, literal->value.size}, node->index->location);
+        else if (!environment.is_null() && library(node->expr))
+            diagnostics.push_back(diagnostic(module, "target", node->index->location,
+                "Computed stock library member is not statically qualified for the target"));
         return true;
     }
 };
@@ -303,9 +402,10 @@ struct ValidatedSource
     std::string text;
     bool ecsRoot = false;
     bool signalsRoot = false;
+    Json syntaxDiagnostics = Json::array();
 };
 
-ValidatedSource validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics)
+ValidatedSource validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics, const Json& environment)
 {
     Allocator allocator;
     AstNameTable names(allocator);
@@ -314,14 +414,14 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     ParseResult result = Parser::parse(source.data(), source.size(), names, allocator, options);
     for (const ParseError& error : result.errors)
         diagnostics.push_back(diagnostic(module, "syntax", error.getLocation(), error.getMessage()));
-    if (!result.errors.empty())
-        return {source};
-
+    // Even a recovered AST must pass the no-user-type-function and
+    // hard-target preflight. Frontend uses the same pinned parser; a
+    // parse error is never permission to evaluate authored type functions.
     const size_t before = diagnostics.size();
-    Preflight visitor(module, diagnostics);
+    Preflight visitor(module, diagnostics, environment);
     result.root->visit(&visitor);
     ValidatedSource validated{source, visitor.ecsRoot, visitor.signalsRoot};
-    if (diagnostics.size() != before || definition)
+    if (!result.errors.empty() || diagnostics.size() != before || definition)
         return validated;
 
     // Compilation verifies non-type semantic legality (but never loads or
@@ -391,12 +491,14 @@ struct UsageFacts : AstVisitor
     Json values = Json::array();
     Json types = Json::array();
     Json globals = Json::array();
+    Json iterators = Json::array();
     Json imports = Json::array();
     const Module& module;
     const SourceModule& source;
     const SnapshotResolver& resolver;
     bool production;
     size_t typeExpressionDepth = 0;
+    std::set<const AstExpr*> globalWrites;
 
     struct ImportCandidate
     {
@@ -442,8 +544,82 @@ struct UsageFacts : AstVisitor
             Json fact{{"name", node->name.value}, {"use", span(node->location)}};
             if (typeExpressionDepth)
                 fact["typeOnly"] = true;
+            if (globalWrites.count(node))
+                fact["write"] = true;
             globals.push_back(std::move(fact));
         }
+        return true;
+    }
+
+    void markGlobalWrite(AstExpr* node)
+    {
+        if (node->is<AstExprGlobal>())
+            globalWrites.insert(node);
+    }
+
+    bool visit(AstStatAssign* node) override
+    {
+        for (auto variable : node->vars)
+            markGlobalWrite(variable);
+        return true;
+    }
+
+    bool visit(AstStatCompoundAssign* node) override
+    {
+        markGlobalWrite(node->var);
+        return true;
+    }
+
+    bool visit(AstStatFunction* node) override
+    {
+        markGlobalWrite(node->name);
+        return true;
+    }
+
+    static bool luaIterator(TypeId type, size_t depth = 0)
+    {
+        if (depth > 16)
+            return false;
+        type = follow(type);
+        if (get<FunctionType>(type))
+            return true;
+        if (auto intersection = get<IntersectionType>(type))
+            return !intersection->parts.empty() && std::all_of(intersection->parts.begin(), intersection->parts.end(),
+                [&](TypeId part) { return luaIterator(part, depth + 1); });
+        if (auto unionType = get<UnionType>(type))
+            return !unionType->options.empty() && std::all_of(unionType->options.begin(), unionType->options.end(),
+                [&](TypeId part) { return luaIterator(part, depth + 1); });
+        return false;
+    }
+
+    bool visit(AstStatForIn* node) override
+    {
+        if (!production || node->values.size == 0)
+            return true;
+        const auto first = node->values.data[0];
+        bool qualified = first->is<AstExprFunction>();
+        // Use the first upstream result in the actual expression pack.
+        if (const auto type = module.astTypes.find(first))
+            qualified |= luaIterator(*type);
+        if (const auto pack = module.astTypePacks.find(first))
+        {
+            const auto head = flatten(*pack).first;
+            if (!head.empty())
+                qualified |= luaIterator(head.front());
+        }
+        // Standard iterator calls remain qualified in nocheck mode,
+        // subject to the emission owner's check for global writes.
+        std::string builtin;
+        if (auto call = first->as<AstExprCall>())
+            if (auto global = call->func->as<AstExprGlobal>())
+                if (global->name == "pairs" || global->name == "ipairs")
+                    builtin = global->name.value;
+        if (auto global = first->as<AstExprGlobal>())
+            if (global->name == "next")
+                builtin = global->name.value;
+        const auto last = node->values.data[node->values.size - 1];
+        iterators.push_back({{"use", span(Location{first->location.begin, last->location.end})},
+            {"qualified", qualified}, {"builtin", builtin}});
         return true;
     }
 
@@ -533,6 +709,7 @@ struct Session
     std::string strictness;
     std::map<std::string, std::string> moduleStrictness;
     std::set<std::string> nativeDomains;
+    Json hostEnvironment = nullptr;
     bool loveClearNative = false;
     tua_luau_boundary::DeltaSession delta;
     std::map<std::string, ValidatedSource> validated;
@@ -678,6 +855,7 @@ Json projectionInput(const Json& request, const SnapshotResolver& resolver,
         if (selected.count(edge.at("from").get<std::string>()) && selected.count(edge.at("to").get<std::string>()))
             edges.push_back(edge);
     return {{"domainProjection", mode}, {"production", productionRequest(request)},
+        {"allowIncomplete", request.value("allowIncomplete", false)},
         {"signalHostDefined", productionRequest(request) || request.value("signalHostDefined", false)},
         {"entry", entry}, {"sources", std::move(sources)},
         {"edges", std::move(edges)}, {"definitions", request.at("definitions")}};
@@ -763,18 +941,39 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     // Preflight cache is keyed by exact immutable bytes and role. Store only
     // current, valid inputs; deleted or malformed sources cannot retain a
     // stale validation result. The analyzer never receives unchecked input.
+    const auto environment = request.value("hostEnvironment", Json(nullptr));
+    const bool allowIncomplete = productionRequest(request) && request.value("allowIncomplete", false);
+    const auto roles = request.value("sourceRoles", Json::object());
+    auto blockingPreflight = [&] {
+        return std::any_of(diagnostics.begin(), diagnostics.end(), [&](const Json& item) {
+            const auto module = item.at("module").get<std::string>();
+            return !allowIncomplete || item.at("origin") != "syntax"
+                || module == "@host" || roles.value(module, "authored") != "authored";
+        });
+    };
     std::map<std::string, ValidatedSource> validated;
     auto validateInput = [&](const std::string& key, const std::string& module, const std::string& text, bool definition) {
         auto old = session.validated.find(key);
-        if (old != session.validated.end() && old->second.text == text)
+        if (old != session.validated.end() && old->second.text == text && session.hostEnvironment == environment)
         {
+            for (const auto& item : old->second.syntaxDiagnostics)
+                diagnostics.push_back(item);
             validated.emplace(key, old->second);
             return;
         }
         const auto before = diagnostics.size();
-        auto facts = validate(module, text, definition, diagnostics);
+        auto facts = validate(module, text, definition, diagnostics, environment);
         metrics["validatedModules"] = metrics["validatedModules"].get<size_t>() + 1;
-        if (diagnostics.size() == before)
+        // Recovered facts are required by the trusted domain index. Keep
+        // their syntax diagnostics with their exact bytes, so a subsequent
+        // strict request never mistakes cached recovery for valid syntax.
+        bool recoverable = !definition;
+        for (size_t i = before; i < diagnostics.size(); ++i)
+        {
+            recoverable &= diagnostics[i].at("origin") == "syntax";
+            facts.syntaxDiagnostics.push_back(diagnostics[i]);
+        }
+        if (diagnostics.size() == before || recoverable)
             validated.emplace(key, std::move(facts));
     };
 
@@ -800,7 +999,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     validateInput("authored:@host", "@host", definitions, true);
     for (const auto& [module, source] : resolver.sources)
         validateInput("authored:" + module, module, source, false);
-    if (!diagnostics.empty())
+    if (blockingPreflight())
     {
         session.validated = std::move(validated);
         response["status"] = "preflight-rejected";
@@ -857,7 +1056,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 validateInput("projected:" + module, module, source, false);
         }
         resolver = std::move(projected);
-        if (!diagnostics.empty())
+        if (blockingPreflight())
         {
             session.validated = std::move(validated);
             response["status"] = "preflight-rejected";
@@ -892,7 +1091,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         [&](const auto& item) { return !resolver.sources.count(item.first); });
     const bool rebuild = !session.frontend || removed || session.definitions != definitions || session.mode != mode ||
         session.strictness != strictness || session.moduleStrictness != moduleStrictness ||
-        session.nativeDomains != nativeDomains;
+        session.nativeDomains != nativeDomains || session.hostEnvironment != environment;
     if (rebuild)
     {
         session.frontend.reset();
@@ -910,9 +1109,11 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             session.config.modules.emplace(name, std::move(config));
         }
         session.nativeDomains = nativeDomains;
+        session.hostEnvironment = environment;
         session.frontend = std::make_unique<Frontend>(&session.resolver, &session.config, options);
         auto& frontend = *session.frontend;
         registerBuiltinGlobals(frontend, frontend.globals);
+        tua_host::restrictStockGlobals(frontend.globals, environment);
         unfreeze(frontend.globals.globalTypes);
         if (mode == "signals-index")
             tua_domain_spike::registerSignalConsensus(frontend.globals);
@@ -941,7 +1142,10 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         }
         unfreeze(frontend.globals.globalTypes);
         session.loveClearNative = nativeLove && tua_love::registerHooks(frontend.globals, frontend.builtinTypes);
-        restrictGlobals(frontend.globals);
+        if (environment.is_null())
+            restrictGlobals(frontend.globals);
+        else
+            tua_host::registerAugmentations(frontend.globals, environment);
     }
     else
     {
@@ -1027,7 +1231,9 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         throw std::runtime_error("Missing accumulated upstream check result");
     for (const auto& error : accumulated->errors)
     {
-        auto item = diagnostic(error.moduleName, "type", error.location, toString(error));
+        auto item = diagnostic(error.moduleName, get<SyntaxError>(error) ? "syntax" : "type", error.location, toString(error));
+        if (get<SyntaxError>(error) && std::find(diagnostics.begin(), diagnostics.end(), item) != diagnostics.end())
+            continue;
         if (production && get<ExtraInformation>(error))
             item["severity"] = "info";
         diagnostics.push_back(std::move(item));
@@ -1045,6 +1251,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     if (productionRequest(request))
     {
         response["globalUses"] = std::move(usage.globals);
+        response["iteratorUses"] = std::move(usage.iterators);
         response["importBindings"] = std::move(usage.imports);
     }
     response["imports"] = module->getModuleScope()->importedModules;
@@ -1073,6 +1280,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         response.erase("valueUses");
         response.erase("typeUses");
         response.erase("globalUses");
+        response.erase("iteratorUses");
         response.erase("importBindings");
         response.erase("imports");
         return response;

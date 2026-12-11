@@ -33,9 +33,10 @@ legacy deletion is authorized by a partial spike.
   verified on macOS arm64. M0 quiet representative/real-game baselines
   complete. Continue M2 remaining host native modules/target environment,
   complete shared semantics/config/source identity; independent M3 native
-  AST operation extraction and Rust provenance application in progress.
-  The explicit project marker selects one upstream retained engine for
-  `tua check`, while unsupported build/IDE/API/MCP operations fail closed
+  AST operation extraction and Rust provenance application verified in
+  separate commits; connect existing project build, stock target validation
+  and formatter next. The explicit project marker selects one upstream
+  retained engine for `tua check`, while unsupported IDE/API/MCP operations fail closed
   until their migrated paths are ready. Unmarked projects remain legacy.
   No production cutover or legacy deletion. All original M3–M8 and
   domain/host performance gates remain mandatory.
@@ -47,7 +48,7 @@ legacy deletion is authorized by a partial spike.
 | M0 | none | passed (frozen baseline) | Freeze actual baseline artifacts, full inventory, tests and measurements |
 | M1 | M0 | conditional go (bounded feasibility) | [Decision](luau-migration-architecture.md); retain source-backed lowering and qualified formatter, one upstream engine with trusted domain extensions |
 | M2 | M1 conditional go | in progress | Project source kinds, marker, resolver, host declarations and typed facts |
-| M3 | M1, M2 | pending | Target legality, lowering, maps, output ownership, formatter |
+| M3 | M1, M2 | in progress (independent slices) | Target legality, actual project emission, maps, output ownership, formatter |
 | M4 | M1, M2 | pending | All shared semantic queries, overlay/cancellation, editor and performance |
 | M5 | M3, M4 | pending | Game-domain/tool and native parity |
 | M6 | M2–M5 | pending | Full migration corpus, tutorials, docs, generators, rollback tooling |
@@ -213,7 +214,7 @@ been routed to the upstream engine; there is no legacy fallback.
   pass. Full feature core suite 2262 passed/1 ignored at Makefile's
   `RUST_MIN_STACK=16777216`; initial default-stack test overflow also
   reproduces identically on frozen baseline same test and passes both at
-  CI 8MiB; no new regression attributed. LSP full feature suite underway.
+  CI 8MiB; no new regression attributed. Full feature LSP suite 532/532 passed with the same Makefile stack.
   Remaining: generated native host module/target environment completeness,
   final source-role/optional modules, standard LSP/API/MCP adapter routing,
   complete domain and release gates.
@@ -245,10 +246,76 @@ been routed to the upstream engine; there is no legacy fallback.
   modules (including LOVE utf8, LuaJIT table.clear/new) distinguished from
   globals. Core manifest loader/tests and actual target enforcement/host
   module interfaces in progress.
-- M3 independent groundwork begun while M2 integration tests run:
-  upstream CST/AST source-backed operation extraction and Rust exact
-  provenance application; pending source/target/runtime/map proof and
-  actual build integration. M3 remains pending until M2 qualified. Do not claim complete LuaCATS or M2 yet.
+- **M3 independent native extraction** (`a6d2a980`): pinned upstream
+  parser/compiler/CST owned operation plan, C ABI linked into static/shared
+  adapter. Isolated differential suite 12 positive fixtures across actual
+  pinned Luau, PUC Lua 5.1, stock LÖVE-linked LuaJIT; 12 rejection fixtures,
+  CRLF/Unicode/comments and expanded runtime error frame mapped back to
+  authored source. Report `m3/native-operations-verify-05/report.json` SHA
+  `71a1febac64317b9ffb2458d951dfa1a30795ee8c0b72f061925381899ee193c`.
+  Floor division only finite nonzero literal arithmetic with proved helper;
+  general iterators require actual callable first result; no semantic
+  approximation. This is not full project build qualification.
+- **M3 shared provenance renderer** (`f375a261`): bound exact source revision,
+  UTF-8 range/CRLF checks, nested source copy/generated anchors, exact
+  bidirectional mapping and v3 UTF-16 points, unmapped synthetic prelude,
+  existing Tua traceback v1 format plus v3 atomic writer (unchanged legacy
+  writer). Actual feature FFI 8/8 pass
+  `m3/rust-provenance/native-feature.log` SHA
+  `7b1dc9707dc72b2f50cffe5547596ebc37e5e6872e74f85be406e4df2684da64`;
+  core default 7/7 and CLI maps 9/9 pass (core-final.log and cli-map.log
+  in same evidence path). Actual native nested canonical require composition
+  and full build integration underway.
+- **M2 measured stock host interfaces**: seven actual native require keys
+  (as applicable to Lua5.1/JIT/LÖVE) represented by typed virtual
+  `@tua-host-modules` interfaces, never authored VFS files or emitted
+  copies. Actual stock globals/members are selected from pinned measurement;
+  missing library bindings are installed via generated precise aliases,
+  existing precise upstream bindings are not overwritten. Trusted actual
+  function TypeId hooks provide fresh unsealed tables for `table.new`,
+  exact `string.buffer:get` pack cardinality and contextual buffer option
+  literal shapes. Existing FFI/data-dependent contracts retain explicitly
+  dynamic boundary only where runtime is genuinely dynamic. See
+  [contract doc](luau-host-modules.md). All 4 host tests pass including
+  actual native seven-module signatures, negative calls and typed
+  inference; `m2/host-module-contracts/final-core.log` SHA
+  `15153d37aedabbb8328095550522a024b9de2a145f377deda424c25caa51b3d5`.
+  Actual adopted release CLI check/build and stock LuaJIT example
+  `bit/table.new/table.clear/string.buffer/ffi` ran with no generated
+  native module files; project `bit` stock key collision diagnosed. M2
+  previous explicit marker verifier also re-passes (`m3/project-build/m2-mode-recheck.json`
+  SHA `62f3304d5f3106215a79d6c36f7e790ac1c47eae2a59d57675d786f458692478`).
+  Remaining stock dynamic/cross-module alias enforcement, complete Tua game
+  catalogs and M5 semantic parity still open.
+- **M3 host operation composition** (`04c75355`): actual native plans compose
+  canonical require source child anchors inside enclosing if/compound
+  lowering, fail closed on partial/lost/doubled effects; actual exact
+  canonical nested runtime trace on both stock VMs. Core 14/14 feature
+  tests including actual native FFI
+  `m3/rust-provenance/composer-core.log` SHA
+  `4efa9eb8ad49a15fa261888e2e770eeb89b11d3efef125cf9ed64132d9024667`.
+  Quoted unknown Luau escapes (e.g. escaped whitespace after `\z`)
+  now encoded from actual decoded pinned AST, not copied to incompatible JIT
+  syntax (`ff561e93`); 13 positive and 12 negative differential controls.
+- **M4 recovery groundwork:** same retained native session uses pinned
+  recovery AST for incomplete editor queries, not legacy syntax/type
+  fallback. Strict/target preflight remains mandatory; recovered syntax
+  errors cached with exact bytes and replayed, generated interfaces must
+  remain valid, UDTFs rejected before semantic evaluation even when
+  another authored line has a syntax error. Actual v2 direct recovery
+  `dep.` returns real upstream `value: { score: number }` completion,
+  same-revision strict request rejects, malformed UDTF request rejects:
+  `m3/editor-recovery-native.json` SHA
+  `23c5969ba660a4220c07dca31d1e6110f1522e0576b3fd9451566472fa93558d`.
+  First Rust recovery test found missing cached preflight facts at the
+  signal projection boundary; fixed and direct native recheck passed.
+  Final core and actual protocol tests pending. No false claim of complete
+  M4.
+- Disk housekeeping for ongoing native/test builds: removed 80 stale
+  rebuildable Cargo incremental cache directories older than seven days
+  (only Tua compiler-generated cached object state; no source, binaries,
+  baseline evidence or unrelated tracked changes). Recent build artifacts
+  retained; continue with `CARGO_INCREMENTAL=0`.
 
 ## Acceptance traceability
 
@@ -650,6 +717,11 @@ They are potential risks, not observed failures.
 | R.18 | Scope/schedule vs real qualification | M1.08 (bounded spike, no artificial go), M7/M8 gates |
 
 ## Commit and evidence log
+
+- M3 canonical host operation composition `04c75355`, string-escape runtime fix `ff561e93` (unsigned, requested identity).
+- M3 exact Rust renderer and debugger maps `f375a261` (unsigned, requested identity).
+- M3 pinned native lowering extraction `a6d2a980` (unsigned, requested identity).
+- M2 explicit adopted project model and real native check `a951c0cd` (unsigned, requested identity).
 
 - Native interface/source override/diagnostic identity commit `cebdff82` (unsigned, requested identity).
 - Stock target capability evidence commit `2dbda805` (unsigned, requested identity).

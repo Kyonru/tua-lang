@@ -11,13 +11,15 @@ use crate::{
     ResolvedLuauModule, VfsSnapshot,
 };
 
+use super::luau_host_modules::{generate_luau_host_modules, LuauHostModules, LuauHostNativeHook};
 use super::luau_project_config::EffectiveLuauConfig;
 use super::luau_sources::SourceCatalog;
 use super::luau_spike::{
     LuauAnalysis, LuauAnalysisSourceOverride, LuauCancellation, LuauDiagnostic,
-    LuauDiagnosticOrigin, LuauDiagnosticSeverity, LuauError, LuauModuleEdge, LuauProjectInput,
-    LuauProjectionDiagnostic, LuauQuery, LuauRequireIssue, LuauRequireIssueKind,
-    LuauRequireScanStatus, LuauSession, LuauSpan, LuauStatus,
+    LuauDiagnosticOrigin, LuauDiagnosticSeverity, LuauError, LuauHostEnvironment,
+    LuauHostModuleSource, LuauModuleEdge, LuauProjectInput, LuauProjectionDiagnostic, LuauQuery,
+    LuauRequireIssue, LuauRequireIssueKind, LuauRequireScanStatus, LuauSession, LuauSpan,
+    LuauStatus,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -26,6 +28,8 @@ pub struct LuauResolvedRequire {
     pub literal: String,
     pub span: LuauSpan,
     pub type_only: bool,
+    /// Stock native module, no authored runtime file and no emitted copy.
+    pub host_module: bool,
     pub module: ResolvedLuauModule,
 }
 
@@ -127,6 +131,15 @@ impl LuauProjectAnalysis {
                 LuauRequireIssueKind::InvalidSpecifier => {
                     format!("Invalid static module specifier {:?}", issue.literal)
                 }
+                LuauRequireIssueKind::UnavailableHostModule => format!(
+                    "Stock module {:?} is unavailable on this target",
+                    issue.literal
+                ),
+                LuauRequireIssueKind::HostRuntimeKeyConflict { candidate } => format!(
+                    "Module {:?} conflicts with the stock runtime key at {}",
+                    issue.literal,
+                    candidate.display()
+                ),
                 LuauRequireIssueKind::Ambiguous { candidates } => format!(
                     "Ambiguous module {:?}: {}",
                     issue.literal,
@@ -149,7 +162,13 @@ impl LuauProjectAnalysis {
                             span.end.line,
                             span.end.column,
                         )
-                        .with_code(DiagnosticCode::LINT_MISSING_REQUIRE),
+                        .with_code(match issue.kind {
+                            LuauRequireIssueKind::UnavailableHostModule
+                            | LuauRequireIssueKind::HostRuntimeKeyConflict { .. } => {
+                                DiagnosticCode::EMIT_UNSUPPORTED_SYNTAX
+                            }
+                            _ => DiagnosticCode::LINT_MISSING_REQUIRE,
+                        }),
                 );
             }
         }
@@ -172,6 +191,7 @@ impl LuauProjectAnalysis {
             .filter(|requirement| !requirement.type_only)
         {
             let message = match &requirement.module.runtime_path {
+                None if requirement.host_module => None,
                 None => Some(format!("Runtime require {:?} refers to an analysis-only module; use a real runtime module or an explicit shared type declaration", requirement.literal)),
                 Some(path) if runtime_keys.get(path.as_path()).is_some_and(|keys| keys.len() > 1) => Some(format!(
                     "Module {:?} has conflicting Lua runtime require keys; use a consistent key {:?}",
@@ -267,6 +287,7 @@ struct ResolvedRevision {
     sources: Vec<PathBuf>,
     declarations: BTreeMap<String, Vec<PathBuf>>,
     overrides: Vec<LuauAnalysisSourceOverride>,
+    host_modules: Vec<LuauHostModuleSource>,
     luacats_interfaces: Arc<BTreeMap<PathBuf, Arc<super::luau_luacats::LuaCatsProjection>>>,
     edges: Vec<LuauModuleEdge>,
     issues: Vec<LuauRequireIssue>,
@@ -294,6 +315,7 @@ pub(super) struct ProjectSession {
     resolution: Option<ResolvedRevision>,
     source_requires: BTreeMap<PathBuf, CachedRequires>,
     source_catalog: SourceCatalog,
+    host_catalog: Option<(String, LuauHostModules)>,
 }
 
 pub(super) struct ProjectRequest<'a> {
@@ -306,6 +328,7 @@ pub(super) struct ProjectRequest<'a> {
     pub queries: &'a [LuauQuery],
     pub definitions: &'a str,
     pub config: &'a EffectiveLuauConfig,
+    pub allow_incomplete: bool,
 }
 
 impl ProjectSession {
@@ -339,6 +362,24 @@ impl ProjectSession {
                 revision: request.revision,
             });
         }
+        let target = crate::ProjectTarget::parse(&request.workspace.config().target);
+        if self
+            .host_catalog
+            .as_ref()
+            .is_none_or(|(raw, _)| raw != &target.raw)
+        {
+            let catalog = generate_luau_host_modules(&target).map_err(LuauError::InvalidInput)?;
+            self.host_catalog = Some((target.raw.clone(), catalog));
+            self.source_requires.clear();
+        }
+        let host_catalog = &self
+            .host_catalog
+            .as_ref()
+            .expect("generated stock catalog")
+            .1;
+        let capabilities = target
+            .luau_runtime_capabilities()
+            .ok_or_else(|| LuauError::InvalidInput("unqualified Luau target".into()))?;
         let mut resolved_modules_recomputed = 0;
         if self
             .resolution
@@ -401,7 +442,7 @@ impl ProjectSession {
             let mut projection_diagnostics = Vec::new();
             self.source_requires
                 .retain(|path, _| admitted.contains(path));
-            for (importer, scan) in scans {
+            for (importer, mut scan) in scans {
                 let version = request.snapshot.source_version(&importer).ok_or_else(|| {
                     LuauError::InvalidInput("Require source is not in snapshot".into())
                 })?;
@@ -431,6 +472,18 @@ impl ProjectSession {
                         diagnostics: scan.diagnostics,
                         projection_diagnostics: scan.projection_diagnostics,
                     };
+                    // The pinned recovery parser may still identify complete
+                    // literal require nodes in a partially typed source. Use
+                    // only those exact nodes, not guessed dependency strings.
+                    // Strict requests will reject syntax before analysis.
+                    if scan.status == LuauRequireScanStatus::SyntaxRejected
+                        && request
+                            .workspace
+                            .source_classification(&importer)
+                            .is_typed()
+                    {
+                        scan.requires = scan.recovered_requires;
+                    }
                     for site in scan.requires {
                         let alias_base = site
                             .literal
@@ -438,49 +491,76 @@ impl ProjectSession {
                             .map(|alias| alias.split('/').next().unwrap_or(""))
                             .and_then(|alias| request.config.alias_target(&importer, alias))
                             .map(|target| target.path.as_path());
-                        match request.modules.resolve_luau_requirement_with_declarations(
+                        let authored = request.modules.resolve_luau_requirement_with_declarations(
                             &importer,
                             &site.literal,
                             &request.workspace.config().extension,
                             request.workspace.require_path_separator(),
                             alias_base,
                             &plan.declarations,
-                        ) {
+                        );
+                        let stock = host_catalog.modules.get(&site.literal);
+                        let resolved = match authored {
+                            Ok(module)
+                                if stock.is_some()
+                                    || host_catalog
+                                        .modules
+                                        .contains_key(&module.canonical_runtime_key) =>
+                            {
+                                Err(LuauRequireIssueKind::HostRuntimeKeyConflict {
+                                    candidate: module.analysis_path,
+                                })
+                            }
                             Ok(module) if admitted.contains(&module.analysis_path) => {
+                                Ok((module, false))
+                            }
+                            Err(LuauModuleResolutionError::Missing) if stock.is_some() => {
+                                let host = stock.expect("known stock module");
+                                Ok((
+                                    ResolvedLuauModule {
+                                        analysis_path: host.analysis_path.clone(),
+                                        runtime_path: None,
+                                        canonical_runtime_key: host.canonical_runtime_key.clone(),
+                                        authored_runtime_key: host.canonical_runtime_key.clone(),
+                                    },
+                                    true,
+                                ))
+                            }
+                            Err(LuauModuleResolutionError::Missing)
+                                if host_catalog.unavailable_modules.contains(&site.literal) =>
+                            {
+                                Err(LuauRequireIssueKind::UnavailableHostModule)
+                            }
+                            Ok(_) | Err(LuauModuleResolutionError::Missing) => {
+                                Err(LuauRequireIssueKind::Missing)
+                            }
+                            Err(LuauModuleResolutionError::OutsideWorkspace) => {
+                                Err(LuauRequireIssueKind::OutsideWorkspace)
+                            }
+                            Err(LuauModuleResolutionError::InvalidSpecifier) => {
+                                Err(LuauRequireIssueKind::InvalidSpecifier)
+                            }
+                            Err(LuauModuleResolutionError::Ambiguous { candidates }) => {
+                                Err(LuauRequireIssueKind::Ambiguous { candidates })
+                            }
+                        };
+                        match resolved {
+                            Ok((module, host_module)) => {
                                 cached.requires.push(LuauResolvedRequire {
                                     importer: importer.clone(),
                                     literal: site.literal,
                                     span: site.span,
                                     type_only: site.type_only,
+                                    host_module,
                                     module,
-                                });
+                                })
                             }
-                            result => {
-                                let error = match result {
-                                    Err(error) => error,
-                                    Ok(_) => LuauModuleResolutionError::Missing,
-                                };
-                                let kind = match error {
-                                    LuauModuleResolutionError::Missing => {
-                                        LuauRequireIssueKind::Missing
-                                    }
-                                    LuauModuleResolutionError::OutsideWorkspace => {
-                                        LuauRequireIssueKind::OutsideWorkspace
-                                    }
-                                    LuauModuleResolutionError::InvalidSpecifier => {
-                                        LuauRequireIssueKind::InvalidSpecifier
-                                    }
-                                    LuauModuleResolutionError::Ambiguous { candidates } => {
-                                        LuauRequireIssueKind::Ambiguous { candidates }
-                                    }
-                                };
-                                cached.issues.push(LuauRequireIssue {
-                                    importer: importer.clone(),
-                                    literal: site.literal,
-                                    span: site.span,
-                                    kind,
-                                });
-                            }
+                            Err(kind) => cached.issues.push(LuauRequireIssue {
+                                importer: importer.clone(),
+                                literal: site.literal,
+                                span: site.span,
+                                kind,
+                            }),
                         }
                     }
 
@@ -510,6 +590,14 @@ impl ProjectSession {
                 sources,
                 declarations: plan.declarations,
                 overrides: plan.overrides,
+                host_modules: host_catalog
+                    .modules
+                    .values()
+                    .map(|module| LuauHostModuleSource {
+                        module: module.analysis_path.clone(),
+                        analysis_source: Arc::from(module.analysis_source.as_str()),
+                    })
+                    .collect(),
                 luacats_interfaces: Arc::new(plan.projections),
                 edges: edges.into_iter().collect(),
                 issues,
@@ -521,6 +609,50 @@ impl ProjectSession {
         let resolved = self.resolution.as_ref().expect("resolved project revision");
         let admitted = resolved.sources.iter().collect::<BTreeSet<_>>();
         let mut settings = request.config.settings.clone();
+        settings.host_environment = Some(LuauHostEnvironment {
+            globals: capabilities.globals.keys().cloned().collect(),
+            members: capabilities
+                .members
+                .iter()
+                .map(|(name, members)| (name.clone(), members.keys().cloned().collect()))
+                .collect(),
+            unavailable_globals: [
+                "buffer",
+                "vector",
+                "bit32",
+                "typeof",
+                "utf8",
+                "bit",
+                "jit",
+                "love",
+                "game",
+                "workspace",
+                "Instance",
+                "Enum",
+                "Vector3",
+                "CFrame",
+                "task",
+                "shared",
+                "script",
+                "warn",
+            ]
+            .into_iter()
+            .filter(|name| !capabilities.has_global(name))
+            .map(str::to_owned)
+            .collect(),
+            augmentations: host_catalog
+                .augmentations
+                .iter()
+                .map(|entry| (entry.global.clone(), entry.alias.clone()))
+                .collect(),
+            fresh_table_alias: host_catalog
+                .modules
+                .values()
+                .find(|module| module.required_native_hook == Some(LuauHostNativeHook::FreshTable))
+                .map(|module| module.type_alias.clone()),
+        });
+        // Actual catalog definitions remain trusted, not VFS files.
+        let definitions = format!("{}\n{}", request.definitions, host_catalog.definitions);
         settings
             .module_strictness
             .retain(|path, _| admitted.contains(path));
@@ -530,9 +662,11 @@ impl ProjectSession {
                 snapshot: request.snapshot,
                 source_paths: &resolved.sources,
                 source_overrides: &resolved.overrides,
+                host_modules: &resolved.host_modules,
+                allow_incomplete: request.allow_incomplete,
                 edges: &resolved.edges,
                 unresolved_requires: &resolved.issues,
-                definitions: request.definitions,
+                definitions: &definitions,
                 settings: &settings,
                 entry: request.entry,
                 queries: request.queries,

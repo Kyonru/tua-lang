@@ -28,6 +28,8 @@ pub enum LuauAnalysisSourceRole {
     Authored,
     #[serde(rename = "luacats-interface")]
     LuaCatsInterface,
+    #[serde(rename = "host-interface")]
+    HostInterface,
 }
 
 /// A Tua-owned LuaCATS interface replacing the native analysis text of one

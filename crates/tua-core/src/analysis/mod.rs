@@ -111,6 +111,7 @@ mod editor_queries;
 mod host;
 mod inspector_queries;
 pub mod luau_definitions;
+pub mod luau_host_modules;
 pub mod luau_luacats;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_project;
