@@ -703,7 +703,7 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    pub fn luau_project_diagnostics(
+    pub fn luau_project_semantic_diagnostics(
         &self,
         analysis: &super::luau_project::LuauProjectAnalysis,
         workspace: &crate::ProjectWorkspace,
@@ -718,7 +718,51 @@ impl AnalysisHost {
             )
             .with_code(crate::DiagnosticCode::CONFIG_PARSE)];
         }
-        analysis.diagnostics(&snapshot, workspace.config_path())
+        let diagnostics = analysis.diagnostics(&snapshot, workspace.config_path());
+        super::luau_diagnostic_policy::apply_project_policy(
+            analysis,
+            &snapshot,
+            &workspace.config().diagnostics,
+            diagnostics,
+        )
+    }
+
+    /// Standard Luau and hard stock-runtime qualification have a shared
+    /// source owner. Build uses semantic diagnostics plus its emitted plan,
+    /// avoiding a second extraction just to check target requirements.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_project_diagnostics(
+        &self,
+        analysis: &super::luau_project::LuauProjectAnalysis,
+        workspace: &crate::ProjectWorkspace,
+    ) -> Vec<crate::Diagnostic> {
+        use super::luau_spike::{LuauDiagnosticOrigin, LuauStatus};
+        let mut diagnostics = self.luau_project_semantic_diagnostics(analysis, workspace);
+        let path = &analysis.analysis.entry;
+        if analysis.analysis.status == LuauStatus::Checked
+            && analysis
+                .analysis
+                .stamp
+                .matches(self.revision, &self.vfs.snapshot())
+            && workspace.source_classification(path)
+                == crate::project_model::ProjectSourceKind::Typed
+            && !analysis.analysis.diagnostics.iter().any(|item| {
+                item.module == *path
+                    && matches!(
+                        item.origin,
+                        LuauDiagnosticOrigin::Syntax
+                            | LuauDiagnosticOrigin::Compiler
+                            | LuauDiagnosticOrigin::Target
+                    )
+            })
+        {
+            if let Some(source) = self.source_text(path) {
+                diagnostics.extend(crate::emit::adopted::luau_target_diagnostics(
+                    path, source, workspace, analysis,
+                ));
+            }
+        }
+        diagnostics
     }
 
     pub fn snapshot(&self) -> AnalysisSnapshot {

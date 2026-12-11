@@ -479,6 +479,111 @@ been routed to the upstream engine; there is no legacy fallback.
   `prepareModuleScope` supplies concrete type packs for callback
   variadic context without adding an upstream general patch. Production
   integration/actual adapter regression and performance still pending.
+- **M5 Signal retained contract integration:** isolated proof
+  `c186250d` (SHA `3229db405024f3b743cbffd7d2ff9de269473e7325f0119ac56d8aec0b3506e4`)
+  advanced to actual native production adapter (`93109c43…` static,
+  `8678b684…` dylib). Expanded `verify_signal_index.py` report
+  `m5/signal-index-production-01` SHA
+  `ce96a1058e3f07d1bf9fa029bed8d61962d3eb90b8e76300b5b127ff40d272e8`
+  passes reverse/seeded SCC, actual heterogeneous callback packs including
+  nested/nonfinal/tail/vararg cases, source-mapped errors, warm and unrelated
+  zero checks, restore. Actual CLI fmt/check/build + stock Lua runtime and
+  API hover/completion/unsaved overlay restoration passed
+  `m5/signal-cli-01`. Subsequent off/declare exact contextual/native pack
+  repairs plus exact-record dedup PASS on final `ee41702f…` static/
+  `ff0db0bd…` dylib; complete production report SHA
+  `b031d073ce27533b3a7d2e5202a5ae3bd68161d2752b732b032804200f43f664`
+  (`m5/signal-index-production-final`), commit `94bceee1` plus doc
+  `a25017c2`. Seeded imported **record** cross-event SCC remains an
+  explicit unresolved case (scalar seeded SCC passed).
+  Dynamic unknown/free payloads, full GP case corpus and final performance
+  remain gated; no provisional contract publication.
+- **M4 native refs/rename:** lexical source-exact local/import namespace
+  reference and rename incl type prefix, shadowing, keyword/capture and
+  generated-origin rejection, UTF16 mapping, cancellation, Signal bus
+  references, warm zero checks. Actual native report
+  `m4/editor-intelligence/native-refs-v2.json` SHA
+  `5b08e514aeac5db76b1d554dac96af821e39d5f27360cf68e44592722d39010e`,
+  focused core 2/2 and LSP 13/13, commit `a6b05cc6`. Subsequent
+  cross-module exported aliases/property identity qualified in actual
+  native query: source-exact contextual constructor/read/write/bracket,
+  generic shadow and unrelated record exclusion, bounded reverse closure
+  checks only previously unchecked sibling, warm zero, explicit failure
+  on unqualified dynamic access, no second engine. Cross report SHA
+  `243bb1c601ac7a687212f9e6809912ff9c14ae62b8d856e0022d2f6626373c9a`;
+  final verifier with actual lazy Signal contextual reference SHA
+  `47607ebc619d56e02bdae26e569c21fd9328d479bda6713c6c24a85d15352d6c`.
+  Full core 2306 pass/1 ignored and LSP 546/546 pass; commit
+  `a6fc7cd7`. Separate document symbols/folding/selection/inlay proof
+  underway; no unqualified rename edits.
+- **M5 Save contracts:** exact minimal additional ordered hook patch
+  `b68dea4c` proves nested descriptor regions and resolved nonliteral
+  Store operands needed for early contextual callback inference (not
+  general-purpose type changes). Same baseline/new upstream 4481 cases,
+  29347 assertions. Qualified tagged descriptors, literal enum union,
+  nested arrays/optional/record, defaults and snapshot, historical
+  inline migration context even callbacks before schema, Store bind
+  callback and actual cross-module import. Integrated native V2 direct
+  report `m2/game-catalogs/save/integrated-native.json`: clean 3 positive
+  groups, negative groups 13/7/4, retained schema points:number→string
+  on source delta with actual contextual diagnostics and no frontend
+  rebuild (report SHA
+  `b6b090f4963ee7b53777ecfa7c323b455ccb747f6dcafec89156b3fbd4fc77c7`).
+  Actual 7/7 core game tests, formatted CLI Save contract and shape
+  projects check/build, PUC5.1 parse, stock PUC5.1 and LÖVE-linked LuaJIT
+  shape/runtime and existing save + migration runtime tests PASS,
+  `m2/game-catalogs/save/cli/`; commit `48f5abe6`. StateMachine
+  isolated native proof continues.
+- **M2/M4 shared target policy and actual diagnostic configuration:**
+  pinned config parser opposing-default metadata retains explicit
+  inherited lint bit settings, lintErrors/typeErrors and dynamic globals;
+  known host API types never downgraded by globals allow-list. Native
+  lint origin and mapped IDs, check/lint separation, deny warnings,
+  exact pinned lexer comment facts drive legacy inline ignores (string/
+  block comment fake directives do not suppress); target/syntax/
+  infrastructure hard failures never downgraded. Shared target plan
+  qualification now uses original cached project-wide upstream lexical
+  global writes including stock alias/member provenance across modules
+  and is used by CLI/build/LSP/API/MCP. Native archive
+  `356df686c1484a546808001bf8e0328c24270c128c12d115f1710deb736c9d36`,
+  dylib `23a9836838dad888de8ef94ee39b6b1589afc32f1b2927ad9b1de58f1fbbf7d4`.
+  Actual `verify_project_policy.py` PASS CLI and API overlay/revert,
+  target and syntax immunity under severity overrides, ignores, nocheck,
+  emit-on-error; report `m4/project-policy-01/policy.json` SHA
+  `2d91abcd9d0e371b1b97c588255042e4ebc60f5c3239afc18a69d85a2227ce3a`.
+  Final release repeat report SHA
+  `edde66d94434488fcc06e61c14674e10c8c2c88ca3384be2294aae197c2cd081`;
+  prior actual project-build verifier repeat SHA
+  `dfa03519ed8b06d44d93fe57f15934a4e6c2cebdc7ce72c01f109c72d3f6c108`
+  and API/MCP repeat SHA
+  `33f2afbcbf3d780a152451a432a0871f4b7b37612efabe281a5e746ef9587a58`.
+  Full documented TL-equivalence/intentional retirement, game/domain
+  lint migration, plain Lua IDE and origin/severity parity still open.
+- **M3/M4 actual tooling in progress:** package archive excludes typed
+  suffixes/declaration/config/maps/test/development artifacts, in-place
+  owned manifest preserves and packages nonowned authored Lua/assets.
+  Watch retains one native host and uses same build pipeline; dev
+  instrumentation updates exact ownership fingerprint, rejects authored
+  runtime conflict, validates generated Lua before hook install. Actual
+  formatted separate/in-place fixture produced same exact 6 archive
+  entries; polling watch and dev no-launch each reproduce hard failed
+  edit (old output retained) then 2 valid changes/reload, both layouts
+  pass, `m4/project-tooling-02/package-watch-debug.log`.
+  Stock installed LÖVE 11.5 actually ran separate .love fixture with
+  output `adopted-package-ok` (local host permission, no publication).
+  Busted test-only native environment uses existing catalog and
+  pinned AST test discovery; initial generic class declaration bug fixed
+  via ordinary upstream generic type alias (actual number/string type
+  query and wrong assignments prove precision). Latest end-to-end test
+  exposed documented `assert.equals` alias missing from the old static
+  catalog; added the real direct LuaAssert aliases to the authoritative
+  catalog. In-place test build then exposed pre-existing generated
+  helper mistaken for authored override when changing to isolated test
+  output; fixed using actual emitted/admitted runtime paths, separate
+  and in-place Busted actual tests now pass. Expanded watch deletion and
+  ancestor .luaurc edit controls exposed transient poll backend atomic
+  stage-file race; correction pending. Complete tooling verifier, test coverage backend, native file watch,
+  deletion/config edits and real launched hot reload still open.
 - Disk housekeeping for ongoing native/test builds: removed 80 stale
   rebuildable Cargo incremental cache directories older than seven days
   (only Tua compiler-generated cached object state; no source, binaries,
@@ -885,6 +990,10 @@ They are potential risks, not observed failures.
 | R.18 | Scope/schedule vs real qualification | M1.08 (bounded spike, no artificial go), M7/M8 gates |
 
 ## Commit and evidence log
+
+- M5 integrated Signal `94bceee1`, Save `48f5abe6`, Signal evidence `a25017c2`; M4 cross-module references `a6fc7cd7` (unsigned, requested identity).
+
+- M5 required-operands and Save proof `b68dea4c`; bounded Signal retained contract proof `c186250d`; M4 lexical references/rename `a6b05cc6` (unsigned, requested identity).
 
 - M4 upstream definition/type-definition/signature `7eadd436`; in-place LSP ownership `f6fa3777` (unsigned).
 - M5 exact ordered contextual patch/harness `bdd5a81d` (unsigned).

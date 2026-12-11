@@ -93,7 +93,7 @@ return Data
     invalid = read_owned(native.lib, "tua_luau_parse_config", '{"languageMode":"wrong"}')
     assert invalid["status"] == "config-rejected" and invalid["errors"], invalid
     unsupported = read_owned(native.lib, "tua_luau_parse_config", '{"typeErrors":false}')
-    assert unsupported["status"] == "checked" and "typeErrors" in unsupported["unsupportedSettings"], unsupported
+    assert unsupported["status"] == "checked" and unsupported["policy"]["typeErrors"] is False, unsupported
     return {"requires": scan, "config": config, "aliasOnly": alias_only, "unsupported": unsupported}
 
 

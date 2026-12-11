@@ -44,6 +44,8 @@ struct DeltaSession
     std::string definitions;
     std::string strictness;
     Json moduleStrictness = Json::object();
+    Json diagnosticPolicy = Json::object();
+    Json moduleDiagnosticPolicies = Json::object();
     Json nativeDomains = Json::array();
     std::string domainProjection;
     Json hostEnvironment = nullptr;
@@ -145,6 +147,39 @@ inline void updateSettings(DeltaSession& next, const Json& request, bool initial
     for (const auto& [module, value] : next.moduleStrictness.items())
         if (!next.sources.count(module))
             throw std::runtime_error("Module strictness references removed source");
+    auto validatePolicy = [&](const Json& policy) {
+        if (!policy.is_object())
+            throw std::runtime_error("Invalid diagnostic policy");
+        if (policy.contains("enabled")) unsignedInteger(policy.at("enabled"));
+        if (policy.contains("fatal")) unsignedInteger(policy.at("fatal"));
+        if (policy.contains("typeErrors")) policy.at("typeErrors").get<bool>();
+        if (policy.contains("lintErrors")) policy.at("lintErrors").get<bool>();
+        if (policy.contains("globals"))
+        {
+            const auto& globals = policy.at("globals");
+            if (!globals.is_array() || globals.size() > maxSources)
+                throw std::runtime_error("Invalid dynamic global list");
+            for (const auto& name : globals)
+                identifier(name);
+        }
+    };
+    if (request.contains("diagnosticPolicy"))
+    {
+        validatePolicy(request.at("diagnosticPolicy"));
+        next.diagnosticPolicy = request.at("diagnosticPolicy");
+    }
+    if (request.contains("moduleDiagnosticPolicies"))
+    {
+        const auto& policies = request.at("moduleDiagnosticPolicies");
+        if (!policies.is_object() || policies.size() > maxSources)
+            throw std::runtime_error("Invalid module diagnostic policies");
+        for (const auto& [module, policy] : policies.items())
+            validatePolicy(policy);
+        next.moduleDiagnosticPolicies = policies;
+    }
+    for (const auto& [module, policy] : next.moduleDiagnosticPolicies.items())
+        if (!next.sources.count(module))
+            throw std::runtime_error("Diagnostic policy references removed source");
     if (request.contains("nativeDomains"))
     {
         const auto& domains = request.at("nativeDomains");
@@ -224,7 +259,8 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
     // reference a source in this accepted VFS revision (never native disk).
     if (next.sources.size() > maxSources || next.edges.size() > maxEdges)
         throw std::runtime_error("Snapshot collection exceeds bound");
-    size_t bytes = next.definitions.size() + next.strictness.size() + next.domainProjection.size() + next.nativeDomains.dump().size() + next.moduleStrictness.dump().size() + next.hostEnvironment.dump().size();
+    size_t bytes = next.definitions.size() + next.strictness.size() + next.domainProjection.size() + next.nativeDomains.dump().size() + next.moduleStrictness.dump().size() + next.hostEnvironment.dump().size()
+        + next.diagnosticPolicy.dump().size() + next.moduleDiagnosticPolicies.dump().size();
     for (const auto& [module, source] : next.sources)
         bytes += module.size() + source.role.size() + source.text->size();
     for (const auto& [key, target] : next.edges)
@@ -259,6 +295,7 @@ inline Json materialize(const DeltaSession& session, const Json& request)
     return {{"version", 1}, {"production", true}, {"revision", *session.revision},
         {"entry", request.at("entry")}, {"sources", std::move(sources)}, {"sourceRoles", std::move(sourceRoles)}, {"edges", std::move(edges)},
         {"definitions", session.definitions}, {"strictness", session.strictness}, {"moduleStrictness", session.moduleStrictness},
+        {"diagnosticPolicy", session.diagnosticPolicy}, {"moduleDiagnosticPolicies", session.moduleDiagnosticPolicies},
         {"nativeDomains", session.nativeDomains}, {"domainProjection", session.domainProjection}, {"hostEnvironment", session.hostEnvironment},
         {"queries", request.at("queries")}, {"allowIncomplete", request.value("allowIncomplete", false)}, {"metrics", true}};
 }
@@ -289,7 +326,7 @@ Json applyDelta(DeltaSession& session, const char* input, size_t length, Cancell
         const auto entry = identifier(request.at("entry"));
         const bool initial = !session.revision;
         const bool changes = !request.at("sourceChanges").empty() || !request.at("removedSources").empty() || !request.at("edgeChanges").empty()
-            || request.contains("definitions") || request.contains("strictness") || request.contains("moduleStrictness") || request.contains("nativeDomains") || request.contains("domainProjection") || request.contains("hostEnvironment");
+            || request.contains("definitions") || request.contains("strictness") || request.contains("moduleStrictness") || request.contains("nativeDomains") || request.contains("domainProjection") || request.contains("hostEnvironment") || request.contains("diagnosticPolicy") || request.contains("moduleDiagnosticPolicies");
         if (!initial && revision == *session.revision && changes)
             return outcome(session, revision, "conflict");
 

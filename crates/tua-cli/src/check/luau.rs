@@ -1,7 +1,7 @@
 //! Explicit project-mode dispatch to the shared upstream semantic adapter.
 //! No legacy parser/type snapshot or project runtime is invoked here.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::diagnostics::sorted_diagnostics;
@@ -14,10 +14,12 @@ use tua_core::{
     ProjectSourceKind, ProjectWorkspace,
 };
 
-pub(super) fn run_luau_check(
+pub(crate) fn run_luau_check(
     cwd: &Path,
     loaded: LoadedConfig,
     deny_warnings: bool,
+    lint: bool,
+    strict_lint: bool,
 ) -> Result<String, CliError> {
     let workspace = ProjectWorkspace::from_loaded(cwd, loaded);
     // In this static operation, already-generated sources are inputs. Do not
@@ -106,7 +108,18 @@ pub(super) fn run_luau_check(
     }
     let source_paths = host.file_paths();
     let definitions = generate_project_definitions(workspace.config()).map_err(CliError::usage)?;
-    let settings = project_luau_settings(workspace.config());
+    let mut settings = project_luau_settings(workspace.config());
+    if lint {
+        // Keep expensive/opt-in unused and style rules separate in ordinary
+        // checks; lint explicitly asks Luau for its warning catalog. Strict
+        // lint also enables optional symbol checks.
+        let optional_symbols = (1u64 << 7) | (1u64 << 8) | (1u64 << 9);
+        settings.diagnostic_policy.enabled |= if strict_lint {
+            u64::MAX
+        } else {
+            u64::MAX & !optional_symbols
+        };
+    }
     let config_sources = workspace
         .luau_config_sources(&source_paths, &BTreeMap::new())
         .map_err(|diagnostic| {
@@ -142,50 +155,57 @@ pub(super) fn run_luau_check(
     // dependency closure only as it becomes needed. This is not a separate
     // per-file engine process or another project-wide solver pass.
     let mut analyses = Vec::new();
-    let mut global_writes = BTreeSet::new();
     for (entry, source) in &entries {
         let analysis = host
             .luau_project_analysis(&workspace, entry, &[], &definitions, &effective, None)
             .map_err(|error| CliError::usage(error.to_string()))?;
-        diagnostics.extend(host.luau_project_diagnostics(&analysis, &workspace));
-        global_writes.extend(
-            analysis
-                .analysis
-                .global_uses
-                .iter()
-                .filter(|usage| usage.write && !usage.type_only)
-                .map(|usage| usage.name.clone()),
-        );
-        if workspace.source_classification(entry) == ProjectSourceKind::Typed {
+        diagnostics.extend(host.luau_project_semantic_diagnostics(&analysis, &workspace));
+        if workspace.source_classification(entry) == ProjectSourceKind::Typed
+            && analysis.analysis.status == tua_core::analysis::luau_spike::LuauStatus::Checked
+        {
             analyses.push((entry, source, analysis));
         }
     }
     for (path, source, analysis) in analyses {
-        if let Err(errors) = tua_core::emit::adopted::emit_luau_project_module(
-            path,
-            source,
-            &workspace,
-            &analysis,
-            &global_writes,
-        ) {
+        if let Err(errors) =
+            tua_core::emit::adopted::emit_luau_project_module(path, source, &workspace, &analysis)
+        {
             diagnostics.extend(errors);
         }
     }
     let mut diagnostics = sorted_diagnostics(diagnostics);
     diagnostics.dedup();
+    if lint {
+        diagnostics.retain(|item| {
+            item.code.is_none_or(|code| {
+                matches!(
+                    code.category(),
+                    tua_core::DiagnosticCategory::Syntax
+                        | tua_core::DiagnosticCategory::Lint
+                        | tua_core::DiagnosticCategory::LoweringEmission
+                        | tua_core::DiagnosticCategory::ProjectConfig
+                )
+            })
+        });
+    }
+    let verb = if lint { "linted" } else { "checked" };
     if diagnostics.iter().any(|diagnostic| {
         diagnostic.severity == DiagnosticSeverity::Error
-            || deny_warnings && diagnostic.severity == DiagnosticSeverity::Warning
+            || (deny_warnings || lint) && diagnostic.severity == DiagnosticSeverity::Warning
     }) {
         Err(CliError::from_diagnostics(
-            "Luau project check failed",
+            if lint {
+                "Luau project lint failed"
+            } else {
+                "Luau project check failed"
+            },
             diagnostics,
         ))
     } else if diagnostics.is_empty() {
-        Ok(format!("checked {} file(s)", entries.len()))
+        Ok(format!("{verb} {} file(s)", entries.len()))
     } else {
         Ok(format!(
-            "{}\nchecked {} file(s)",
+            "{}\n{verb} {} file(s)",
             format_diagnostics_for_cli(&diagnostics),
             entries.len()
         ))

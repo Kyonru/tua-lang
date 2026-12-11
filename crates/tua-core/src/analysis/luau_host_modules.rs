@@ -1385,6 +1385,7 @@ return { mask, hex, running, feature, abi, length, left, right, concatenated, de
                     .map(|augmentation| (augmentation.global.clone(), augmentation.alias.clone()))
                     .collect(),
                 fresh_table_alias: Some(catalog.modules["table.new"].type_alias.clone()),
+                test_environment: None,
             }),
             ..LuauSettings::default()
         };

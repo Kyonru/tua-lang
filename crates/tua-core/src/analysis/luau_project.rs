@@ -16,8 +16,8 @@ use super::luau_host_modules::{generate_luau_host_modules, LuauHostModules, Luau
 use super::luau_project_config::EffectiveLuauConfig;
 use super::luau_sources::SourceCatalog;
 use super::luau_spike::{
-    LuauAnalysis, LuauAnalysisSourceOverride, LuauCancellation, LuauDiagnostic,
-    LuauDiagnosticOrigin, LuauDiagnosticSeverity, LuauError, LuauHostEnvironment,
+    LuauAnalysis, LuauAnalysisSourceOverride, LuauBustedEnvironment, LuauCancellation,
+    LuauDiagnostic, LuauDiagnosticOrigin, LuauDiagnosticSeverity, LuauError, LuauHostEnvironment,
     LuauHostModuleSource, LuauModuleEdge, LuauProjectInput, LuauProjectionDiagnostic, LuauQuery,
     LuauRequireIssue, LuauRequireIssueKind, LuauRequireScanStatus, LuauSession, LuauSpan,
     LuauStatus,
@@ -74,6 +74,9 @@ impl LuauProjectAnalysis {
                 LuauDiagnosticOrigin::Target => DiagnosticCode::EMIT_UNSUPPORTED_SYNTAX,
                 LuauDiagnosticOrigin::Definition => DiagnosticCode::CONFIG_PARSE,
                 LuauDiagnosticOrigin::Type => DiagnosticCode::TYPE_UPSTREAM_LUAU,
+                LuauDiagnosticOrigin::Lint => super::luau_diagnostic_policy::lint_code(
+                    diagnostic.code.as_deref().unwrap_or("Unknown"),
+                ),
                 LuauDiagnosticOrigin::Domain => diagnostic
                     .code
                     .as_deref()
@@ -645,6 +648,36 @@ impl ProjectSession {
         let resolved = self.resolution.as_ref().expect("resolved project revision");
         let admitted = resolved.sources.iter().collect::<BTreeSet<_>>();
         let mut settings = request.config.settings.clone();
+        let test_root = request.workspace.test_source_root();
+        let test_modules = resolved
+            .sources
+            .iter()
+            .filter(|path| {
+                !request.workspace.is_type_library_path(path)
+                    && !resolved
+                        .overrides
+                        .iter()
+                        .any(|source| source.module == **path)
+                    && (request.workspace.is_spec_path(path)
+                        || test_root
+                            .as_ref()
+                            .is_some_and(|root| path.starts_with(root)))
+                    && matches!(
+                        request.workspace.source_classification(path),
+                        ProjectSourceKind::Typed | ProjectSourceKind::Lua
+                    )
+            })
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        let test_environment = if test_modules.is_empty() {
+            None
+        } else {
+            Some(LuauBustedEnvironment {
+                modules: test_modules,
+                definitions: super::luau_definitions::generate_busted_definitions()
+                    .map_err(LuauError::InvalidInput)?,
+            })
+        };
         settings.host_environment = Some(LuauHostEnvironment {
             globals: capabilities.globals.keys().cloned().collect(),
             members: capabilities
@@ -686,11 +719,15 @@ impl ProjectSession {
                 .values()
                 .find(|module| module.required_native_hook == Some(LuauHostNativeHook::FreshTable))
                 .map(|module| module.type_alias.clone()),
+            test_environment,
         });
         // Actual catalog definitions remain trusted, not VFS files.
         let definitions = format!("{}\n{}", request.definitions, host_catalog.definitions);
         settings
             .module_strictness
+            .retain(|path, _| admitted.contains(path));
+        settings
+            .module_diagnostic_policies
             .retain(|path, _| admitted.contains(path));
         let mut analysis = self.native.analyze(
             LuauProjectInput {

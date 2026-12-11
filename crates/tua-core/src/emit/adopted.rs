@@ -1,7 +1,7 @@
 //! Adopted Luau target lowering. All project/module/binding facts come from
 //! the same owned upstream analysis result; this module never re-resolves
 //! names or invokes the legacy type engine.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::Path;
 
@@ -13,8 +13,9 @@ use crate::{Diagnostic, DiagnosticCode, ProjectTarget, ProjectWorkspace, SourceS
 
 use super::luau::{
     apply_luau_plan_with_host_operations, extract_luau_operation_plan_with_annotations,
-    LuauEmission, LuauEmissionPart, LuauLoweringOperation, LuauOperationKind, LuauPlanStatus,
-    LuauRequirementKind, LuauStandardRuntimeHelper,
+    LuauEmission, LuauEmissionPart, LuauLoweringOperation, LuauLoweringRequirement,
+    LuauOperationKind, LuauOperationPlan, LuauPlanStatus, LuauRequirementKind,
+    LuauStandardRuntimeHelper,
 };
 
 fn diagnostic(path: &Path, span: Option<SourceSpan>, message: impl Into<String>) -> Diagnostic {
@@ -78,17 +79,21 @@ fn known_game_helper(name: &str) -> bool {
             .any(|module| module.name == name)
 }
 
-/// Extract and qualify the source-backed target plan for this exact checked
-/// module. Standard iterator support requires a real upstream function TypeId
-/// (or a stock iterator identity in nocheck); generalized table iteration
-/// never silently becomes Lua 5.1's incompatible generic for.
-pub fn emit_luau_project_module(
+struct QualifiedLuauModule {
+    plan: LuauOperationPlan,
+    approved: Vec<LuauLoweringRequirement>,
+    host: Vec<LuauLoweringOperation>,
+}
+
+/// Extract and qualify a plan for the exact checked source. Shared by the
+/// emitter and static target diagnostics; neither asks a second type engine.
+fn qualify_luau_target(
     path: &Path,
     source: &str,
     workspace: &ProjectWorkspace,
     analysis: &LuauProjectAnalysis,
-    project_global_writes: &BTreeSet<String>,
-) -> Result<LuauEmission, Vec<Diagnostic>> {
+    annotations: bool,
+) -> Result<QualifiedLuauModule, Vec<Diagnostic>> {
     if analysis.analysis.entry != path || analysis.analysis.status != LuauStatus::Checked {
         return Err(vec![diagnostic(
             path,
@@ -96,11 +101,16 @@ pub fn emit_luau_project_module(
             "No qualified upstream facts for this authored module",
         )]);
     }
-    let plan = extract_luau_operation_plan_with_annotations(
-        source,
-        workspace.config().emit.annotation_mode == crate::AnnotationMode::Luacats,
-    )
-    .map_err(|error| vec![diagnostic(path, None, error.to_string())])?;
+    let project_global_writes = &analysis.analysis.project_global_writes;
+    let reassigned = |binding: &str| {
+        project_global_writes.contains("_G")
+            || project_global_writes.contains(binding)
+            || binding
+                .split_once('.')
+                .is_some_and(|(root, _)| project_global_writes.contains(root))
+    };
+    let plan = extract_luau_operation_plan_with_annotations(source, annotations)
+        .map_err(|error| vec![diagnostic(path, None, error.to_string())])?;
     if plan.status != LuauPlanStatus::Checked {
         let mut diagnostics = plan
             .diagnostics
@@ -132,18 +142,15 @@ pub fn emit_luau_project_module(
                     byte_range(source, fact.use_span).as_ref() == Some(&requirement.range)
                         && (fact.qualified
                             || (!fact.builtin.is_empty() && capabilities.has_global(&fact.builtin)))
-                        && (fact.builtin.is_empty()
-                            || !project_global_writes.contains(&fact.builtin))
+                        && (fact.builtin.is_empty() || !reassigned(&fact.builtin))
                 })
             }
             LuauRequirementKind::StandardRuntimeHelper => match requirement.helper {
                 Some(LuauStandardRuntimeHelper::ToString) => {
-                    capabilities.has_global("tostring")
-                        && !project_global_writes.contains("tostring")
+                    capabilities.has_global("tostring") && !reassigned("tostring")
                 }
                 Some(LuauStandardRuntimeHelper::MathFloor) => {
-                    capabilities.has_member("math", "floor")
-                        && !project_global_writes.contains("math")
+                    capabilities.has_member("math", "floor") && !reassigned("math.floor")
                 }
                 None => false,
             },
@@ -169,7 +176,7 @@ pub fn emit_luau_project_module(
         if require.literal == require.module.canonical_runtime_key {
             continue;
         }
-        if require.module.runtime_path.is_none() || project_global_writes.contains("require") {
+        if require.module.runtime_path.is_none() || reassigned("require") {
             errors.push(diagnostic(
                 path,
                 require.span.to_source_span(source),
@@ -214,8 +221,7 @@ pub fn emit_luau_project_module(
             ));
             continue;
         };
-        if project_global_writes.contains(&usage.name) || project_global_writes.contains("require")
-        {
+        if reassigned(&usage.name) || reassigned("require") {
             errors.push(diagnostic(
                 path,
                 usage.use_span.to_source_span(source),
@@ -248,6 +254,45 @@ pub fn emit_luau_project_module(
     if !errors.is_empty() {
         return Err(errors);
     }
+    Ok(QualifiedLuauModule {
+        plan,
+        approved,
+        host,
+    })
+}
+
+/// Hard target restrictions are the same in CLI, editor, API and MCP. This
+/// intentionally does not generate Lua or optional annotation metadata.
+pub fn luau_target_diagnostics(
+    path: &Path,
+    source: &str,
+    workspace: &ProjectWorkspace,
+    analysis: &LuauProjectAnalysis,
+) -> Vec<Diagnostic> {
+    qualify_luau_target(path, source, workspace, analysis, false)
+        .err()
+        .unwrap_or_default()
+}
+
+/// Standard iterator support requires an actual upstream function TypeId or
+/// a stock iterator identity in nocheck. Emit only exactly qualified plans.
+pub fn emit_luau_project_module(
+    path: &Path,
+    source: &str,
+    workspace: &ProjectWorkspace,
+    analysis: &LuauProjectAnalysis,
+) -> Result<LuauEmission, Vec<Diagnostic>> {
+    let QualifiedLuauModule {
+        plan,
+        approved,
+        host,
+    } = qualify_luau_target(
+        path,
+        source,
+        workspace,
+        analysis,
+        workspace.config().emit.annotation_mode == crate::AnnotationMode::Luacats,
+    )?;
     let emission = apply_luau_plan_with_host_operations(source, &plan, &approved, &host)
         .map_err(|error| vec![diagnostic(path, None, error.to_string())])?;
     // Full Moon is used only as the existing Lua 5.1 output validator, not

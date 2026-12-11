@@ -13,8 +13,8 @@ use crate::vfs::normalize_path;
 use crate::{ProjectLanguage, ProjectWorkspace};
 
 use super::luau_spike::{
-    parse_config, LuauBytePosition, LuauConfig, LuauConfigStatus, LuauError, LuauSettings,
-    LuauSpan, LuauStrictness,
+    parse_config, LuauBytePosition, LuauConfig, LuauConfigStatus, LuauDiagnosticPolicy, LuauError,
+    LuauSettings, LuauSpan, LuauStrictness,
 };
 
 const MAX_CONFIG_FILES: usize = 4096;
@@ -87,6 +87,7 @@ impl EffectiveLuauConfig {
 struct Layer {
     mode: Option<LuauStrictness>,
     aliases: Arc<Aliases>,
+    policy: LuauDiagnosticPolicy,
 }
 
 #[derive(Clone, Debug)]
@@ -265,12 +266,18 @@ pub fn effective_luau_config(
             continue;
         }
         let inherited = if directory == boundary {
-            Layer::default()
+            Layer {
+                policy: base.diagnostic_policy.clone(),
+                ..Layer::default()
+            }
         } else {
             parent_directory(&directory)
                 .and_then(|parent| nearest_layer(&layers, &parent, boundary))
                 .cloned()
-                .unwrap_or_default()
+                .unwrap_or_else(|| Layer {
+                    policy: base.diagnostic_policy.clone(),
+                    ..Layer::default()
+                })
         };
         let mut layer = inherited.clone();
         if text.len() > MAX_CONFIG_BYTES {
@@ -310,6 +317,7 @@ pub fn effective_luau_config(
                         ));
                     }
                     layer.mode = config.mode.or(inherited.mode);
+                    layer.policy.apply(&config.policy);
                     if config.aliases.len() > MAX_ALIASES_PER_CONFIG {
                         diagnostics.push(diagnostic(
                             path,
@@ -347,6 +355,9 @@ pub fn effective_luau_config(
     settings
         .module_strictness
         .retain(|path, _| known_sources.contains(path));
+    settings
+        .module_diagnostic_policies
+        .retain(|path, _| known_sources.contains(path));
     let mut source_aliases = BTreeMap::new();
     for source in source_paths {
         if normalize_path(source) != *source {
@@ -374,6 +385,11 @@ pub fn effective_luau_config(
         if let Some(layer) = nearest_layer(&layers, &directory, boundary) {
             if let Some(mode) = layer.mode {
                 settings.module_strictness.insert(source.clone(), mode);
+            }
+            if layer.policy != settings.diagnostic_policy {
+                settings
+                    .module_diagnostic_policies
+                    .insert(source.clone(), layer.policy.clone());
             }
             if !layer.aliases.is_empty() {
                 source_aliases.insert(source.clone(), Arc::clone(&layer.aliases));
@@ -1023,7 +1039,45 @@ mod tests {
     }
 
     #[test]
-    fn luau_project_config_rejects_conflicting_and_unsupported_settings() {
+    fn luau_project_config_inherits_exact_native_lint_and_global_policy() {
+        let workspace = workspace();
+        let paths = sources(&["src/main.tua", "src/ui/menu.luau", "src/ui/detail/view.tua"]);
+        let input = configs(&[
+            (
+                ".luaurc",
+                r#"{"lint":{"LocalUnused":true,"DuplicateLocal":true},"lintErrors":true,"typeErrors":false,"globals":["custom"]}"#,
+            ),
+            (
+                "src/ui/.luaurc",
+                r#"{"lint":{"LocalUnused":false},"lintErrors":false,"globals":["other"]}"#,
+            ),
+            (
+                "src/ui/detail/.luaurc",
+                r#"{"typeErrors":true,"lint":{"LocalUnused":true}}"#,
+            ),
+        ]);
+        let result =
+            effective_luau_config(&workspace, &input, &paths, &LuauSettings::default()).unwrap();
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let policies = &result.settings.module_diagnostic_policies;
+        let main = &policies[&paths[0]];
+        assert_eq!(main.enabled, (1 << 7) | (1 << 17));
+        assert!(main.lint_errors && !main.type_errors);
+        assert_eq!(main.globals, BTreeSet::from(["custom".into()]));
+        let menu = &policies[&paths[1]];
+        assert_eq!(menu.enabled, 1 << 17);
+        assert!(!menu.lint_errors && !menu.type_errors);
+        assert_eq!(
+            menu.globals,
+            BTreeSet::from(["custom".into(), "other".into()])
+        );
+        let view = &policies[&paths[2]];
+        assert_eq!(view.enabled, main.enabled);
+        assert!(!view.lint_errors && view.type_errors);
+    }
+
+    #[test]
+    fn luau_project_config_rejects_conflicting_and_invalid_paths() {
         let workspace = workspace();
         let paths = sources(&["src/main.tua"]);
         let mut config_sources = configs(&[
@@ -1059,7 +1113,6 @@ mod tests {
         for kind in [
             LuauProjectConfigDiagnosticKind::ConflictingAlias,
             LuauProjectConfigDiagnosticKind::ConflictingSetting,
-            LuauProjectConfigDiagnosticKind::UnsupportedSetting,
             LuauProjectConfigDiagnosticKind::OutsideWorkspace,
             LuauProjectConfigDiagnosticKind::InvalidPath,
         ] {

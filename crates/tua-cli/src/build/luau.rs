@@ -99,7 +99,6 @@ pub(super) fn prepare(
         return result;
     }
     let mut checked = Vec::new();
-    let mut global_writes = BTreeSet::new();
     for (path, source) in entries {
         let analysis = match host.luau_project_analysis(
             workspace,
@@ -115,15 +114,7 @@ pub(super) fn prepare(
                 continue;
             }
         };
-        diagnostics.extend(host.luau_project_diagnostics(&analysis, workspace));
-        global_writes.extend(
-            analysis
-                .analysis
-                .global_uses
-                .iter()
-                .filter(|usage| usage.write && !usage.type_only)
-                .map(|usage| usage.name.clone()),
-        );
+        diagnostics.extend(host.luau_project_semantic_diagnostics(&analysis, workspace));
         result.runtime_require_paths.extend(
             analysis
                 .requires
@@ -131,13 +122,15 @@ pub(super) fn prepare(
                 .filter(|require| !require.type_only)
                 .filter_map(|require| require.module.runtime_path.clone()),
         );
-        if workspace.source_classification(path) == ProjectSourceKind::Typed {
+        if workspace.source_classification(path) == ProjectSourceKind::Typed
+            && analysis.analysis.status == tua_core::analysis::luau_spike::LuauStatus::Checked
+        {
             checked.push((path, source, analysis));
         }
     }
 
     for (path, source, analysis) in checked {
-        match emit_luau_project_module(path, source, workspace, &analysis, &global_writes) {
+        match emit_luau_project_module(path, source, workspace, &analysis) {
             Ok(emission) => {
                 result.emissions.insert(path.clone(), emission);
             }

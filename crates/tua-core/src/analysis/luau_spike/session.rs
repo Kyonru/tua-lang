@@ -206,6 +206,7 @@ pub enum LuauDiagnosticOrigin {
     Target,
     Definition,
     Type,
+    Lint,
     Domain,
 }
 
@@ -457,6 +458,11 @@ pub struct LuauAnalysis {
     pub queries: Vec<LuauQueryResult>,
     pub value_uses: Vec<LuauValueUse>,
     pub global_uses: Vec<LuauGlobalUse>,
+    /// Actual authored global writes across the admitted source snapshot,
+    /// cached by exact source text during native preflight.
+    pub project_global_writes: BTreeSet<String>,
+    /// Lexer-owned authored line comments potentially containing directives.
+    pub inline_ignore_comments: BTreeMap<PathBuf, Vec<LuauSpan>>,
     pub iterator_uses: Vec<LuauIteratorUse>,
     pub type_uses: Vec<LuauTypeUse>,
     pub import_bindings: Vec<LuauImportBinding>,
@@ -487,6 +493,10 @@ struct WireAnalysis {
     value_uses: Vec<LuauValueUse>,
     #[serde(default)]
     global_uses: Vec<LuauGlobalUse>,
+    #[serde(default)]
+    project_global_writes: BTreeSet<String>,
+    #[serde(default)]
+    inline_ignore_comments: BTreeMap<PathBuf, Vec<LuauSpan>>,
     #[serde(default)]
     iterator_uses: Vec<LuauIteratorUse>,
     #[serde(default)]
@@ -530,6 +540,55 @@ pub struct LuauConfig {
     #[serde(default)]
     pub errors: Vec<String>,
     pub unsupported_settings: Vec<String>,
+    #[serde(default)]
+    pub policy: LuauDiagnosticPolicyPatch,
+}
+
+/// An explicitly authored .luaurc layer, decoded by the pinned upstream
+/// parser rather than by a parallel implementation of Luau lint settings.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LuauDiagnosticPolicyPatch {
+    pub enabled_set: u64,
+    pub enabled_clear: u64,
+    pub fatal_set: u64,
+    pub fatal_clear: u64,
+    pub lint_errors: Option<bool>,
+    pub type_errors: Option<bool>,
+    pub globals: Vec<String>,
+}
+
+/// Exact inherited checking/lint policy, separate from host definitions.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauDiagnosticPolicy {
+    pub enabled: u64,
+    pub fatal: u64,
+    pub lint_errors: bool,
+    pub type_errors: bool,
+    pub globals: BTreeSet<String>,
+}
+
+impl Default for LuauDiagnosticPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: 0,
+            fatal: 0,
+            lint_errors: false,
+            type_errors: true,
+            globals: BTreeSet::new(),
+        }
+    }
+}
+
+impl LuauDiagnosticPolicy {
+    pub fn apply(&mut self, patch: &LuauDiagnosticPolicyPatch) {
+        self.enabled = (self.enabled | patch.enabled_set) & !patch.enabled_clear;
+        self.fatal = (self.fatal | patch.fatal_set) & !patch.fatal_clear;
+        self.lint_errors = patch.lint_errors.unwrap_or(self.lint_errors);
+        self.type_errors = patch.type_errors.unwrap_or(self.type_errors);
+        self.globals.extend(patch.globals.iter().cloned());
+    }
 }
 
 pub fn parse_config(source: &str) -> Result<LuauConfig, LuauError> {
@@ -565,6 +624,15 @@ pub enum LuauDomainProjection {
     SignalsIndex,
 }
 
+/// A scoped test host environment, not production globals. The caller
+/// supplies exact admitted test module identities and trusted catalog text.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauBustedEnvironment {
+    pub modules: BTreeSet<PathBuf>,
+    pub definitions: String,
+}
+
 /// Measured target availability and trusted, generated augmentation aliases.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -574,12 +642,15 @@ pub struct LuauHostEnvironment {
     pub unavailable_globals: BTreeSet<String>,
     pub augmentations: BTreeMap<String, String>,
     pub fresh_table_alias: Option<String>,
+    pub test_environment: Option<LuauBustedEnvironment>,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct LuauSettings {
     pub strictness: LuauStrictness,
     pub module_strictness: BTreeMap<PathBuf, LuauStrictness>,
+    pub diagnostic_policy: LuauDiagnosticPolicy,
+    pub module_diagnostic_policies: BTreeMap<PathBuf, LuauDiagnosticPolicy>,
     pub native_domains: BTreeSet<LuauNativeDomain>,
     pub domain_projection: LuauDomainProjection,
     pub host_environment: Option<LuauHostEnvironment>,
@@ -712,6 +783,10 @@ struct WireDelta<'a> {
     strictness: Option<LuauStrictness>,
     #[serde(skip_serializing_if = "Option::is_none")]
     module_strictness: Option<&'a BTreeMap<PathBuf, LuauStrictness>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diagnostic_policy: Option<&'a LuauDiagnosticPolicy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    module_diagnostic_policies: Option<&'a BTreeMap<PathBuf, LuauDiagnosticPolicy>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     native_domains: Option<&'a BTreeSet<LuauNativeDomain>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1002,6 +1077,8 @@ impl LuauSession {
             queries: result.queries,
             value_uses: result.value_uses,
             global_uses: result.global_uses,
+            project_global_writes: result.project_global_writes,
+            inline_ignore_comments: result.inline_ignore_comments,
             iterator_uses: result.iterator_uses,
             type_uses: result.type_uses,
             import_bindings: result.import_bindings,
@@ -1218,6 +1295,48 @@ fn prepare_inputs(
         );
     }
 
+    if let Some(test) = input
+        .settings
+        .host_environment
+        .as_ref()
+        .and_then(|environment| environment.test_environment.as_ref())
+    {
+        if test.definitions.len() > MAX_DEFINITION_BYTES || test.modules.is_empty() {
+            return Err(invalid("invalid scoped test environment"));
+        }
+        bytes = bytes.saturating_add(test.definitions.len());
+        for path in &test.modules {
+            if !modules
+                .get(path)
+                .is_some_and(|module| module.role() == LuauAnalysisSourceRole::Authored)
+            {
+                return Err(invalid(
+                    "test environment references unclassified authored source",
+                ));
+            }
+            bytes = bytes.saturating_add(validate_path(path)?.len() + 16);
+        }
+    }
+
+    let policies = std::iter::once(&input.settings.diagnostic_policy)
+        .chain(input.settings.module_diagnostic_policies.values());
+    for policy in policies {
+        if policy.globals.len() > 4096
+            || policy
+                .globals
+                .iter()
+                .any(|name| name.is_empty() || name.len() > 4096 || name.contains('\0'))
+        {
+            return Err(invalid("invalid configured dynamic global names"));
+        }
+        bytes = bytes.saturating_add(32 + policy.globals.iter().map(String::len).sum::<usize>());
+    }
+    for path in input.settings.module_diagnostic_policies.keys() {
+        if !modules.contains_key(path) {
+            return Err(invalid("diagnostic policy references unclassified source"));
+        }
+        bytes = bytes.saturating_add(validate_path(path)?.len());
+    }
     for path in input.settings.module_strictness.keys() {
         if !modules.contains_key(path) {
             return Err(invalid("module strictness references unclassified source"));
@@ -1382,6 +1501,14 @@ fn make_delta<'a>(
         module_strictness: prior
             .is_none_or(|old| old.settings.module_strictness != input.settings.module_strictness)
             .then_some(&input.settings.module_strictness),
+        diagnostic_policy: prior
+            .is_none_or(|old| old.settings.diagnostic_policy != input.settings.diagnostic_policy)
+            .then_some(&input.settings.diagnostic_policy),
+        module_diagnostic_policies: prior
+            .is_none_or(|old| {
+                old.settings.module_diagnostic_policies != input.settings.module_diagnostic_policies
+            })
+            .then_some(&input.settings.module_diagnostic_policies),
         native_domains: prior
             .is_none_or(|old| old.settings.native_domains != input.settings.native_domains)
             .then_some(&input.settings.native_domains),
@@ -1419,6 +1546,38 @@ fn validate_result(
             return Err(transport(
                 "native result named a module outside the classified inputs",
             ));
+        }
+    }
+    let mut comment_count = 0usize;
+    for (path, comments) in &result.inline_ignore_comments {
+        let source = input
+            .snapshot
+            .source(path)
+            .ok_or_else(|| transport("inline ignore comment named an absent source"))?;
+        if !classified.contains(path)
+            || input
+                .source_overrides
+                .iter()
+                .any(|item| &item.module == path)
+        {
+            return Err(transport(
+                "inline ignore comment has no authored source identity",
+            ));
+        }
+        let lines = AuthoredLines::new(source);
+        comment_count = comment_count.saturating_add(comments.len());
+        if comment_count > 131_072
+            || comments.iter().any(|span| {
+                span.start.0 != span.end.0
+                    || !lines.contains(*span)
+                    || lines
+                        .0
+                        .get(span.start.0 as usize)
+                        .and_then(|line| line.get(span.start.1 as usize..span.end.1 as usize))
+                        .is_none_or(|text| !text.starts_with("--"))
+            })
+        {
+            return Err(transport("invalid authored inline ignore comment span"));
         }
     }
     let source = input

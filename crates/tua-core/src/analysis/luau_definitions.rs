@@ -503,6 +503,45 @@ fn generate_vec2(source: &mut String) -> Result<(), String> {
     Ok(())
 }
 
+/// Busted's test-only upstream environment uses the existing authoritative
+/// LuaAssert/test host catalog. The production global scope stays unchanged.
+pub(crate) fn generate_busted_definitions() -> Result<String, String> {
+    use crate::Type;
+    let substitutions = BTreeMap::new();
+    let mut source = String::from("-- Test-only Busted and LuaAssert contracts.\n");
+    for name in crate::busted::GLOBAL_NAMES {
+        let ty = crate::busted::global_type(name)
+            .ok_or_else(|| format!("Missing Busted catalog type for {name}"))?;
+        if *name == "assert" {
+            let Type::Table(table) = ty else {
+                return Err("Busted assertion catalog is not a callable table".into());
+            };
+            // Pinned Luau's declaration-class property resolver does not
+            // bind inline function generics. An ordinary named alias keeps
+            // the actual generic identity (and call return) intact.
+            source.push_str("type TuaBustedAssertCall = <T>(self: TuaBustedAssert, value: T, message: string?) -> T\ndeclare class TuaBustedAssert\n");
+            for (name, field) in table.fields() {
+                writeln!(
+                    source,
+                    "  {name}: {}",
+                    static_type(&field.ty, &substitutions)?
+                )
+                .unwrap();
+            }
+            source
+                .push_str("  __call: TuaBustedAssertCall\nend\ndeclare assert: TuaBustedAssert\n");
+        } else {
+            writeln!(
+                source,
+                "declare {name}: {}",
+                static_type(&ty, &substitutions)?
+            )
+            .unwrap();
+        }
+    }
+    Ok(source)
+}
+
 fn generate_store(source: &mut String) -> Result<(), String> {
     let crate::Type::Table(table) = crate::store::store_type(crate::Type::alias("S")) else {
         return Err("Store static catalog is not a record".into());
@@ -1146,6 +1185,7 @@ pub fn project_luau_settings(config: &crate::ProjectConfig) -> super::luau_spike
     }
     LuauSettings {
         native_domains,
+        diagnostic_policy: super::luau_diagnostic_policy::project_policy(&config.diagnostics),
         domain_projection: LuauDomainProjection::SignalsIndex,
         ..LuauSettings::default()
     }

@@ -29,6 +29,7 @@
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
 #include "love_conf_projection.hpp"
+#include "test_discovery.hpp"
 #include "session_delta.hpp"
 #include "../domains/signal_index.hpp"
 #include "../domains/signal_contract.hpp"
@@ -91,7 +92,11 @@ Json parseConfigMetadata(const char* input, size_t length)
     if (!input || length > tua_luau_boundary::maxSourceBytes)
         throw std::runtime_error("Luau config input exceeds bound");
     Config config;
-    const Config defaults;
+    // Parse with opposing defaults to identify exactly the settings this
+    // layer changed, including an explicit false/default-valued rule.
+    config.enabledLint.warningMask = 0;
+    config.fatalLint.warningMask = 0;
+    config.lintErrors = config.typeErrors = false;
     // A sentinel distinguishes absence of languageMode from an explicit
     // nonstrict setting without reimplementing upstream's JSON parser.
     config.mode = Mode::Definition;
@@ -102,6 +107,7 @@ Json parseConfigMetadata(const char* input, size_t length)
     Json originalCases = Json::object();
     Json errors = Json::array();
     Json unsupported = Json::array();
+    Json policy = Json::object();
     Json mode = nullptr;
     if (error)
         errors.push_back(*error);
@@ -119,21 +125,24 @@ Json parseConfigMetadata(const char* input, size_t length)
         case Mode::NoCheck: mode = "nocheck"; break;
         case Mode::Definition: break;
         }
-        // Do not silently equate accepted syntax with support for settings
-        // not yet carried by the revisioned host boundary.
-        if (!config.globals.empty())
-            unsupported.push_back("globals");
-        if (config.enabledLint.warningMask != defaults.enabledLint.warningMask ||
-            config.fatalLint.warningMask != defaults.fatalLint.warningMask)
-            unsupported.push_back("lint");
-        if (config.lintErrors != defaults.lintErrors)
-            unsupported.push_back("lintErrors");
-        if (config.typeErrors != defaults.typeErrors)
-            unsupported.push_back("typeErrors");
+        Config opposite;
+        opposite.enabledLint.warningMask = ~uint64_t(0);
+        opposite.fatalLint.warningMask = ~uint64_t(0);
+        opposite.lintErrors = opposite.typeErrors = true;
+        if (auto secondError = Luau::parseConfig(std::string(input, length), opposite, options))
+            throw std::runtime_error(*secondError);
+        policy = {{"enabledSet", config.enabledLint.warningMask},
+            {"enabledClear", ~opposite.enabledLint.warningMask},
+            {"fatalSet", config.fatalLint.warningMask},
+            {"fatalClear", ~opposite.fatalLint.warningMask},
+            {"lintErrors", config.lintErrors == opposite.lintErrors ? Json(config.lintErrors) : Json(nullptr)},
+            {"typeErrors", config.typeErrors == opposite.typeErrors ? Json(config.typeErrors) : Json(nullptr)},
+            {"globals", config.globals}};
+
     }
     return {{"version", 2}, {"status", error ? "config-rejected" : "checked"},
         {"aliases", std::move(aliases)}, {"aliasOriginalCase", std::move(originalCases)}, {"mode", std::move(mode)},
-        {"errors", std::move(errors)}, {"unsupportedSettings", std::move(unsupported)}};
+        {"errors", std::move(errors)}, {"unsupportedSettings", std::move(unsupported)}, {"policy", std::move(policy)}};
 }
 
 struct LiteralRequire
@@ -248,6 +257,8 @@ struct Preflight : AstVisitor
     using LibraryRoots = std::set<std::string>;
     using LibraryAliases = std::map<const AstLocal*, LibraryRoots>;
     LibraryAliases libraryAliases;
+    std::set<std::string> globalWrites;
+    size_t typeExpressionDepth = 0;
     std::set<std::string> unavailable;
     std::map<std::string, std::set<std::string>> members;
 
@@ -267,6 +278,14 @@ struct Preflight : AstVisitor
     {
         // Visit types as well as runtime expressions, including typeof(...).
         return true;
+    }
+
+    bool visit(AstTypeTypeof* node) override
+    {
+        ++typeExpressionDepth;
+        node->expr->visit(this);
+        --typeExpressionDepth;
+        return false;
     }
 
     bool visit(AstStatTypeFunction* node) override
@@ -418,8 +437,56 @@ struct Preflight : AstVisitor
         return false;
     }
 
+    void markGlobalWrite(AstExpr* target)
+    {
+        if (typeExpressionDepth)
+            return;
+        if (auto global = target->as<AstExprGlobal>())
+        {
+            globalWrites.insert(global->name.value);
+            return;
+        }
+        AstExpr* receiver = nullptr;
+        std::optional<std::string> member;
+        if (auto indexed = target->as<AstExprIndexName>())
+        {
+            receiver = indexed->expr;
+            member = indexed->index.value;
+        }
+        else if (auto indexed = target->as<AstExprIndexExpr>())
+        {
+            receiver = indexed->expr;
+            if (auto literal = indexed->index->as<AstExprConstantString>())
+                member = std::string(literal->value.data, literal->value.size);
+        }
+        if (receiver)
+            for (const auto& root : library(receiver))
+            {
+                if (root == "_G" && member)
+                    globalWrites.insert(*member);
+                else if (member)
+                    globalWrites.insert(root + "." + *member);
+                else
+                    globalWrites.insert(root);
+            }
+    }
+
+    bool visit(AstStatCompoundAssign* node) override
+    {
+        markGlobalWrite(node->var);
+        return true;
+    }
+
+    bool visit(AstStatFunction* node) override
+    {
+        markGlobalWrite(node->name);
+        return true;
+    }
+
     bool visit(AstStatAssign* node) override
     {
+        for (auto variable : node->vars)
+            markGlobalWrite(variable);
         if (environment.is_null())
             return true;
         std::vector<LibraryRoots> identities;
@@ -496,6 +563,8 @@ struct ValidatedSource
     bool signalsRoot = false;
     Json syntaxDiagnostics = Json::array();
     Json loveConfigEdits = Json::array();
+    Json inlineIgnoreComments = Json::array();
+    std::set<std::string> globalWrites;
 };
 
 ValidatedSource validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics, const Json& environment)
@@ -504,6 +573,7 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     AstNameTable names(allocator);
     ParseOptions options;
     options.allowDeclarationSyntax = definition;
+    options.captureComments = !definition;
     ParseResult result = Parser::parse(source.data(), source.size(), names, allocator, options);
     for (const ParseError& error : result.errors)
         diagnostics.push_back(diagnostic(module, "syntax", error.getLocation(), error.getMessage()));
@@ -514,6 +584,26 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     Preflight visitor(module, diagnostics, environment);
     result.root->visit(&visitor);
     ValidatedSource validated{source, visitor.ecsRoot, visitor.signalsRoot};
+    validated.globalWrites = std::move(visitor.globalWrites);
+    // Use only the pinned lexer's real comment ranges, not a scan that
+    // mistakes strings, interpolation or multiline comments for directives.
+    if (!definition && source.find("tua-ignore-") != std::string::npos)
+    {
+        std::vector<size_t> lines{0};
+        for (size_t i = 0; i < source.size(); ++i)
+            if (source[i] == '\n')
+                lines.push_back(i + 1);
+        for (const auto& comment : result.commentLocations)
+            if (comment.type == Lexeme::Comment && comment.location.begin.line == comment.location.end.line &&
+                comment.location.begin.line < lines.size())
+            {
+                const size_t first = lines[comment.location.begin.line] + comment.location.begin.column;
+                const size_t end = lines[comment.location.end.line] + comment.location.end.column;
+                if (first <= end && end <= source.size() &&
+                    std::string_view(source).substr(first, end-first).find("tua-ignore-") != std::string_view::npos)
+                    validated.inlineIgnoreComments.push_back(span(comment.location));
+            }
+    }
     if (!definition && source.find("love") != std::string::npos && source.find("conf") != std::string::npos)
         validated.loveConfigEdits = tua_love_conf::collect(source, result.root);
     if (!result.errors.empty() || diagnostics.size() != before || definition)
@@ -538,6 +628,12 @@ class SnapshotResolver : public FileResolver
 public:
     std::map<std::string, std::string> sources;
     std::map<std::pair<std::string, std::string>, std::string> edges;
+    std::set<std::string> testModules;
+
+    std::optional<std::string> getEnvironmentForModule(const ModuleName& name) const override
+    {
+        return testModules.count(name) ? std::optional<std::string>("tua-busted") : std::nullopt;
+    }
 
     std::optional<SourceCode> readSource(const ModuleName& name) override
     {
@@ -793,6 +889,15 @@ struct SnapshotConfigResolver : ConfigResolver
     }
 };
 
+void applyDiagnosticPolicy(Config& config, const Json& policy)
+{
+    config.enabledLint.warningMask = policy.value("enabled", uint64_t(0));
+    config.fatalLint.warningMask = policy.value("fatal", uint64_t(0));
+    config.lintErrors = policy.value("lintErrors", false);
+    config.typeErrors = policy.value("typeErrors", true);
+    config.globals = policy.value("globals", std::vector<std::string>{});
+}
+
 struct Session
 {
     // Destruction order matters: Frontend can reference these resolver/config
@@ -803,6 +908,8 @@ struct Session
     std::string mode;
     std::string strictness;
     std::map<std::string, std::string> moduleStrictness;
+    Json diagnosticPolicy = Json::object();
+    Json moduleDiagnosticPolicies = Json::object();
     std::set<std::string> nativeDomains;
     Json hostEnvironment = nullptr;
     bool loveClearNative = false;
@@ -839,6 +946,15 @@ SnapshotResolver resolverFrom(const Json& request)
         if (!resolver.edges.emplace(std::make_pair(edge.at("from").get<std::string>(), edge.at("literal").get<std::string>()), edge.at("to").get<std::string>()).second)
             throw std::runtime_error("Ambiguous snapshot edge");
     }
+    const auto environment = request.value("hostEnvironment", Json(nullptr));
+    if (!environment.is_null())
+        if (const auto test = environment.value("testEnvironment", Json(nullptr)); !test.is_null())
+        {
+            resolver.testModules = test.at("modules").get<std::set<std::string>>();
+            for (const auto& module : resolver.testModules)
+                if (!resolver.sources.count(module))
+                    throw std::runtime_error("Test environment names an absent source");
+        }
     return resolver;
 }
 
@@ -1105,6 +1221,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         (void)name;
         parseMode(mode);
     }
+    const auto diagnosticPolicy = request.value("diagnosticPolicy", Json::object());
+    const auto moduleDiagnosticPolicies = request.value("moduleDiagnosticPolicies", Json::object());
     const auto nativeDomains = selectNativeDomains(request, mode, definitions);
     const bool nativeEcs = nativeDomains.count("ecs") != 0;
     const bool nativeStore = nativeDomains.count("store") != 0;
@@ -1112,6 +1230,9 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     const bool nativeGame = nativeDomains.count("game") != 0;
     request["definitions"] = definitions;
     validateInput("authored:@host", "@host", definitions, true);
+    const auto testEnvironment = environment.is_null() ? Json(nullptr) : environment.value("testEnvironment", Json(nullptr));
+    if (!testEnvironment.is_null())
+        validateInput("test:@host", "@host", testEnvironment.at("definitions").get<std::string>(), true);
     for (const auto& [module, source] : resolver.sources)
         validateInput("authored:" + module, module, source, false);
     if (blockingPreflight())
@@ -1119,6 +1240,22 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         session.validated = std::move(validated);
         response["status"] = "preflight-rejected";
         return response;
+    }
+
+    if (productionRequest(request))
+    {
+        std::set<std::string> writes;
+        Json inlineIgnoreComments = Json::object();
+        for (const auto& [module, _] : resolver.sources)
+            if (roles.value(module, "authored") == "authored")
+            {
+                const auto& facts = validated.at("authored:" + module);
+                writes.insert(facts.globalWrites.begin(), facts.globalWrites.end());
+                if (!facts.inlineIgnoreComments.empty())
+                    inlineIgnoreComments[module] = facts.inlineIgnoreComments;
+            }
+        response["projectGlobalWrites"] = writes;
+        response["inlineIgnoreComments"] = std::move(inlineIgnoreComments);
     }
 
     // The trusted source-backed domain fixture prepass is not a second
@@ -1196,6 +1333,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
 
     FrontendOptions options;
     options.retainFullTypeGraphs = true;
+    options.runLintChecks = productionRequest(request);
     options.moduleTimeLimitSec = 2.0;
     options.cancellationToken = cancellation;
     auto changed = changedModules(session.resolver, resolver);
@@ -1206,12 +1344,16 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         [&](const auto& item) { return !resolver.sources.count(item.first); });
     const bool rebuild = !session.frontend || removed || session.definitions != definitions || session.mode != mode ||
         session.strictness != strictness || session.moduleStrictness != moduleStrictness ||
-        session.nativeDomains != nativeDomains || session.hostEnvironment != environment;
+        session.nativeDomains != nativeDomains || session.hostEnvironment != environment ||
+        session.diagnosticPolicy != diagnosticPolicy || session.moduleDiagnosticPolicies != moduleDiagnosticPolicies;
     if (rebuild)
     {
         session.resetFrontend();
         session.resolver = std::move(resolver);
         session.config.defaultConfig.mode = checkingMode;
+        applyDiagnosticPolicy(session.config.defaultConfig, diagnosticPolicy);
+        session.diagnosticPolicy = diagnosticPolicy;
+        session.moduleDiagnosticPolicies = moduleDiagnosticPolicies;
         session.definitions = definitions;
         session.mode = mode;
         session.strictness = strictness;
@@ -1222,6 +1364,11 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             Config config = session.config.defaultConfig;
             config.mode = parseMode(mode);
             session.config.modules.emplace(name, std::move(config));
+        }
+        for (const auto& [name, policy] : moduleDiagnosticPolicies.items())
+        {
+            auto [it, _] = session.config.modules.try_emplace(name, session.config.defaultConfig);
+            applyDiagnosticPolicy(it->second, policy);
         }
         session.nativeDomains = nativeDomains;
         session.hostEnvironment = environment;
@@ -1267,6 +1414,43 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             restrictGlobals(frontend.globals);
         else
             tua_host::registerAugmentations(frontend.globals, environment);
+        if (!testEnvironment.is_null())
+        {
+            auto scope = frontend.addEnvironment("tua-busted");
+            unfreeze(frontend.globals.globalTypes);
+            const auto loaded = frontend.loadDefinitionFile(frontend.globals, scope,
+                testEnvironment.at("definitions").get<std::string>(), "@host-tests", true);
+            freeze(frontend.globals.globalTypes);
+            if (!loaded.success)
+            {
+                if (loaded.module)
+                    for (const auto& error : loaded.module->errors)
+                        diagnostics.push_back(diagnostic("@host", "definition", error.location,
+                            "Busted definitions: " + toString(error)));
+                session.resetFrontend();
+                response["status"] = "definition-rejected";
+                tua_domain_spike::remapDomainProjection(response, projection);
+                return response;
+            }
+        }
+        // A globals allow-list describes dynamic *unknown* host names; never
+        // replace the precise generated or upstream types of existing APIs.
+        auto preserveKnown = [&](Config& config, const ScopePtr& scope) {
+            config.globals.erase(std::remove_if(config.globals.begin(), config.globals.end(), [&](const std::string& name) {
+                return scope->lookup(frontend.globals.globalNames.names->getOrAdd(name.c_str())).has_value();
+            }), config.globals.end());
+        };
+        preserveKnown(session.config.defaultConfig, frontend.globals.globalScope);
+        for (auto& [name, config] : session.config.modules)
+            preserveKnown(config, session.resolver.testModules.count(name)
+                ? frontend.getEnvironmentScope("tua-busted") : frontend.globals.globalScope);
+        for (const auto& name : session.resolver.testModules)
+            if (!session.config.modules.count(name))
+            {
+                auto config = session.config.defaultConfig;
+                preserveKnown(config, frontend.getEnvironmentScope("tua-busted"));
+                session.config.modules.emplace(name, std::move(config));
+            }
     }
     else
     {
@@ -1505,12 +1689,30 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                         accumulated->errors.push_back(error);
     for (const auto& error : accumulated->errors)
     {
+        if (production && !get<SyntaxError>(error) &&
+            !session.config.getConfig(error.moduleName, {}).typeErrors)
+            continue;
         auto item = diagnostic(error.moduleName, get<SyntaxError>(error) ? "syntax" : "type", error.location, toString(error));
         if (get<SyntaxError>(error) && std::find(diagnostics.begin(), diagnostics.end(), item) != diagnostics.end())
             continue;
         if (production && get<ExtraInformation>(error))
             item["severity"] = "info";
         diagnostics.push_back(std::move(item));
+    }
+    if (production)
+    {
+        // Upstream owns lint filtering (including --!nolint) and fatal
+        // classification. Publish the entry's retained exact lint facts.
+        auto addLint = [&](const LintWarning& lint, const char* severity) {
+            auto item = diagnostic(entry, "lint", lint.location, lint.text);
+            item["code"] = LintWarning::getName(lint.code);
+            item["severity"] = severity;
+            diagnostics.push_back(std::move(item));
+        };
+        for (const auto& lint : accumulated->lintResult.errors)
+            addLint(lint, "error");
+        for (const auto& lint : accumulated->lintResult.warnings)
+            addLint(lint, "warning");
     }
     metrics["retainedModules"] = frontend.sourceModules.size();
 
@@ -1710,6 +1912,20 @@ extern "C" char* tua_luau_parse_config(const char* input, size_t length)
     try
     {
         const auto bytes = parseConfigMetadata(input, length).dump();
+        auto output = std::make_unique<char[]>(bytes.size() + 1);
+        std::memcpy(output.get(), bytes.c_str(), bytes.size() + 1);
+        return output.release();
+    }
+    catch (...) { return nullptr; }
+}
+
+extern "C" char* tua_luau_test_discovery(const char* input, size_t length)
+{
+    try
+    {
+        auto bytes = tua_test_discovery::discover(input, length).dump();
+        if (bytes.size() > tua_luau_boundary::maxResponseBytes)
+            return nullptr;
         auto output = std::make_unique<char[]>(bytes.size() + 1);
         std::memcpy(output.get(), bytes.c_str(), bytes.size() + 1);
         return output.release();
