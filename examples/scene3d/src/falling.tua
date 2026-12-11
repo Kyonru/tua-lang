@@ -6,7 +6,9 @@ local function create(x: number, y: number, z: number)
   return { feet = { x = x, y = y, z = z }, velocityY = 0, grounded = false }
 end
 
-local function update(body, world, dt: number)
+type Body = typeof(create(0, 0, 0))
+
+local function update(body: Body, world: SceneWorld, dt: number)
   if dt <= 0 then
     return
   end
@@ -20,7 +22,7 @@ local function update(body, world, dt: number)
     (origin.y - feet.y) - delta
   )
   body.grounded = hit ~= nil and hit.normal.y > 0
-  if body.grounded then
+  if hit and hit.normal.y > 0 then
     feet.y = hit.point.y
     body.velocityY = 0
   else
