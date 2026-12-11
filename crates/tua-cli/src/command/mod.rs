@@ -60,7 +60,8 @@ pub fn run_command(
             )
         }
         CommandName::Fmt => {
-            let loaded = load_legacy_config(&cwd)?;
+            let loaded =
+                tua_core::load_config_from_dir(&cwd).map_err(CliError::from_config_error)?;
 
             run_fmt(
                 cwd,

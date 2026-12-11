@@ -142,6 +142,15 @@ fn format_string_literal(
             };
         }
         let quote_to_use = get_quote_to_use(ctx, literal);
+        // Pinned Luau accepts otherwise nonstandard escapes. Keep those
+        // authored boundaries: removing the slash in "\\z\\ " exposes a
+        // literal space to the preceding whitespace-skipping escape and
+        // changes the value. The adopted payload guard keeps these bytes
+        // opaque, while still allowing the configured quote delimiter.
+        #[cfg(feature = "luau")]
+        let preserve_luau_escapes = ctx.config().syntax == crate::LuaVersion::Luau;
+        #[cfg(not(feature = "luau"))]
+        let preserve_luau_escapes = false;
         let literal = RE
             .replace_all(literal, |caps: &regex::Captures| {
                 let quote = caps.get(1);
@@ -177,7 +186,7 @@ fn format_string_literal(
                         let text = escaped
                             .expect("have a match which was neither an escape or a quote")
                             .as_str();
-                        if UNNECESSARY_ESCAPES.is_match(text) {
+                        if !preserve_luau_escapes && UNNECESSARY_ESCAPES.is_match(text) {
                             text.to_owned()
                         } else {
                             format!("\\{}", text.to_owned())
