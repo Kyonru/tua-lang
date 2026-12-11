@@ -1,0 +1,324 @@
+#pragma once
+
+// Source-backed quick fixes from actual pinned upstream lint/type errors.
+// Preserve runtime require order and side effects. The upstream Luau-LSP
+// CodeAction implementation is the precedent; this narrower stock Lua
+// target deliberately does not sort runtime requires or delete call effects.
+#include "editor_source_index.hpp"
+#include "editor_references.hpp"
+#include <Luau/LinterConfig.h>
+#include <Luau/Error.h>
+
+namespace tua_editor
+{
+constexpr size_t maxCodeActions = 512;
+
+inline bool pureUnusedInitializer(AstExpr* value, size_t depth = 0)
+{
+    if (!value || depth > 32)
+        return false;
+    if (value->is<AstExprConstantNil>() || value->is<AstExprConstantBool>() ||
+        value->is<AstExprConstantNumber>() || value->is<AstExprConstantString>() || value->is<AstExprFunction>())
+        return true;
+    if (auto group = value->as<AstExprGroup>())
+        return pureUnusedInitializer(group->expr, depth + 1);
+    if (auto cast = value->as<AstExprTypeAssertion>())
+        return pureUnusedInitializer(cast->expr, depth + 1);
+    if (auto table = value->as<AstExprTable>())
+    {
+        // Literal table construction and closure creation do not invoke a
+        // project function. Computed reads/indexes/operators may metamethod.
+        for (const auto& item : table->items)
+            if ((item.key && !pureUnusedInitializer(item.key, depth + 1)) ||
+                !pureUnusedInitializer(item.value, depth + 1))
+                return false;
+        return true;
+    }
+    return false;
+}
+
+using CodeActionLocationKey = std::pair<Position, Position>;
+
+struct CodeActionNames : AstVisitor
+{
+    const std::shared_ptr<FrontendCancellationToken>& cancellation;
+    std::set<std::string> names;
+    std::map<CodeActionLocationKey, AstLocal*> locals;
+    std::map<CodeActionLocationKey, AstStat*> singleStatements;
+    size_t visited = 0;
+
+    explicit CodeActionNames(const std::shared_ptr<FrontendCancellationToken>& cancellation)
+        : cancellation(cancellation)
+    {
+    }
+
+    bool step()
+    {
+        if (++visited > 500000)
+            throw std::runtime_error("Code action AST visit bound exceeded");
+        return !cancellation->requested();
+    }
+    bool visit(AstNode*) override { return step(); }
+    bool visit(AstType*) override { return step(); }
+    bool visit(AstTypePack*) override { return step(); }
+
+    void local(AstLocal* local, AstStat* statement = nullptr)
+    {
+        if (!local || !local->name.value)
+            return;
+        const auto key = std::make_pair(local->location.begin, local->location.end);
+        names.emplace(local->name.value);
+        locals.emplace(key, local);
+        if (statement)
+            singleStatements.emplace(key, statement);
+    }
+    bool visit(AstStatLocal* node) override
+    {
+        for (auto variable : node->vars)
+            local(variable, node->vars.size == 1 ? node : nullptr);
+        return step();
+    }
+    bool visit(AstStatLocalFunction* node) override
+    {
+        local(node->name, node);
+        return step();
+    }
+    bool visit(AstExprFunction* node) override
+    {
+        local(node->self);
+        for (auto argument : node->args)
+            local(argument);
+        return step();
+    }
+    bool visit(AstStatFor* node) override
+    {
+        local(node->var);
+        return step();
+    }
+    bool visit(AstStatForIn* node) override
+    {
+        for (auto variable : node->vars)
+            local(variable);
+        return step();
+    }
+    bool visit(AstExprGlobal* node) override
+    {
+        if (node->name.value)
+            names.emplace(node->name.value);
+        return step();
+    }
+    bool visit(AstTypeReference* node) override
+    {
+        if (node->prefix && node->prefix->value)
+            names.emplace(node->prefix->value);
+        return step();
+    }
+};
+
+inline std::optional<Location> typoPropertyLocation(const SourceModule& source, const IndexedEditorSource& view,
+    const Location& error, const Name& key)
+{
+    auto ancestry = findAstAncestryOfPosition(source, error.begin, true);
+    for (auto it = ancestry.rbegin(); it != ancestry.rend(); ++it)
+    {
+        if (auto member = (*it)->as<AstExprIndexName>(); member && member->index.value &&
+            key == member->index.value && error.begin <= member->indexLocation.begin && member->indexLocation.end <= error.end)
+            return view.property(member->indexLocation, key);
+        if (auto member = (*it)->as<AstExprIndexExpr>())
+            if (auto literal = member->index->as<AstExprConstantString>(); literal &&
+                key == std::string(literal->value.data, literal->value.size) &&
+                error.begin <= literal->location.begin && literal->location.end <= error.end)
+                return view.property(literal->location, key);
+        if (auto table = (*it)->as<AstExprTable>())
+            for (const auto& item : table->items)
+                if (auto literal = item.key ? item.key->as<AstExprConstantString>() : nullptr;
+                    literal && key == std::string(literal->value.data, literal->value.size) &&
+                    error.begin <= literal->location.begin && literal->location.end <= error.end)
+                    return view.property(literal->location, key);
+    }
+    // Some upstream property diagnostics already identify the exact member.
+    // This is a verified AST diagnostic range, not a text search elsewhere.
+    return view.property(error, key);
+}
+
+struct CodeActionCollector
+{
+    const SourceModule& source;
+    const Module& module;
+    const IndexedEditorSource& view;
+    const Json& facts;
+    std::shared_ptr<FrontendCancellationToken> cancellation;
+    CodeActionNames names;
+    std::set<CodeActionLocationKey> usedBindings;
+    std::set<std::string> unqualifiedNamespaces;
+    Json actions = Json::array();
+
+    CodeActionCollector(const SourceModule& source, const Module& module, const IndexedEditorSource& view,
+        const Json& facts, std::shared_ptr<FrontendCancellationToken> cancellation)
+        : source(source), module(module), view(view), facts(facts), cancellation(std::move(cancellation)), names(this->cancellation)
+    {
+        source.root->visit(&names);
+        for (const char* field : {"valueUses", "typeUses"})
+            for (const auto& use : facts.at(field))
+                if (use.contains("binding"))
+                {
+                    const auto binding = readEditorSpan(use.at("binding"));
+                    usedBindings.emplace(binding.begin, binding.end);
+                }
+        for (const auto& use : facts.at("typeUses"))
+            if (!use.contains("binding"))
+                unqualifiedNamespaces.insert(use.at("namespace").get<std::string>());
+    }
+
+    std::optional<Json> diagnostic(const Location& location, const char* origin,
+        const std::string& message, const char* code = nullptr)
+    {
+        const auto authored = view.exact(location);
+        if (!authored || message.empty() || message.size() > maxLabelBytes)
+            return std::nullopt;
+        Json result{{"origin", origin}, {"span", span(*authored)}, {"message", message}};
+        if (code)
+            result["code"] = code;
+        return result;
+    }
+
+    void add(const std::string& title, const char* category, const Json& diagnostic,
+        const Location& authored, std::string replacement, bool safeForFixAll)
+    {
+        if (actions.size() >= maxCodeActions)
+            throw std::runtime_error("Code action result exceeds 512 qualified fixes");
+        if (title.empty() || title.size() > maxLabelBytes || replacement.size() > maxLabelBytes)
+            return;
+        if (!view.authored.offset(authored.begin) || !view.authored.offset(authored.end) || authored.end < authored.begin)
+            return;
+        Json result{{"title", title}, {"category", category}, {"diagnostic", diagnostic},
+            {"safeForFixAll", safeForFixAll}, {"edits", Json::array({{{"span", span(authored)}, {"newText", std::move(replacement)}}})}};
+        if (std::find(actions.begin(), actions.end(), result) == actions.end())
+            actions.push_back(std::move(result));
+    }
+
+    void unused(const LintWarning& lint, const Json& reason)
+    {
+        auto name = view.spelling(lint.location);
+        const auto key = std::make_pair(lint.location.begin, lint.location.end);
+        if (name.empty() || name.front() == '_' || name.size() >= 1024 || !validRenameIdentifier(std::string(name)) ||
+            usedBindings.count(key) || unqualifiedNamespaces.count(std::string(name)))
+            return;
+        const std::string replacement = "_" + std::string(name);
+        const auto local = names.locals.find(key);
+        if (local == names.locals.end() || !view.exact(local->second->location))
+            return;
+        // Same conservative capture policy as rename, indexed once for all
+        // actual diagnostics rather than a whole AST walk per candidate.
+        if (!names.names.count(replacement))
+            if (auto actual = view.exact(lint.location))
+                add("Prefix '" + std::string(name) + "' with '_'", "unused-prefix", reason,
+                    Location(actual->begin, actual->begin), "_", true);
+
+        const auto statementSite = names.singleStatements.find(key);
+        if (statementSite == names.singleStatements.end())
+            return;
+        auto statement = statementSite->second;
+        const auto authored = view.exact(statement->location);
+        if (!authored)
+            return;
+        if (statement->is<AstStatLocalFunction>())
+        {
+            add("Remove unused function '" + std::string(name) + "'", "unused-declaration", reason,
+                *authored, "", false);
+            return;
+        }
+        const auto localStatement = statement->as<AstStatLocal>();
+        if (!localStatement)
+            return;
+        if (localStatement->values.size == 0 || (localStatement->values.size == 1 &&
+            pureUnusedInitializer(localStatement->values.data[0])))
+            add("Remove unused local '" + std::string(name) + "'", "unused-declaration", reason,
+                *authored, "", false);
+
+        if (lint.code == LintWarning::Code_ImportUnused && facts.contains("importBindings"))
+            for (const auto& binding : facts.at("importBindings"))
+                if (binding.at("binding") == span(lint.location) && binding.at("statement") == span(statement->location))
+                {
+                    const auto call = readEditorSpan(binding.at("require"));
+                    const auto exactCall = view.exact(call);
+                    if (!exactCall || !(statement->location.begin < call.begin) || call.end > statement->location.end)
+                        continue;
+                    const auto prefix = view.spelling(Location(statement->location.begin, call.begin));
+                    const auto suffix = view.spelling(Location(call.end, statement->location.end));
+                    // Preserve comments and any authored statement suffix.
+                    // Remove only a plain local binding prefix: the exact
+                    // runtime require expression remains in its original order.
+                    if (prefix.find("--") != std::string_view::npos ||
+                        (!suffix.empty() && suffix != ";"))
+                        continue;
+                    add("Remove unused import binding '" + std::string(name) + "' (keep require)", "unused-import-binding",
+                        reason, Location(authored->begin, exactCall->begin), "", false);
+                }
+    }
+
+    void lint(const LintWarning& lint)
+    {
+        if (cancellation->requested())
+            return;
+        const auto reason = diagnostic(lint.location, "lint", lint.text, LintWarning::getName(lint.code));
+        if (!reason)
+            return;
+        switch (lint.code)
+        {
+        case LintWarning::Code_LocalUnused:
+        case LintWarning::Code_FunctionUnused:
+        case LintWarning::Code_ImportUnused:
+            unused(lint, *reason);
+            break;
+        case LintWarning::Code_UnreachableCode:
+            if (auto actual = view.exact(lint.location))
+                add("Remove unreachable statement", "unreachable", *reason, *actual, "", false);
+            break;
+        default:
+            break;
+        }
+    }
+
+    void typeError(const TypeError& error)
+    {
+        if (cancellation->requested() || error.moduleName != source.name)
+            return;
+        const auto suggestion = get<UnknownPropButFoundLikeProp>(error);
+        if (!suggestion)
+            return;
+        const auto reason = diagnostic(error.location, "type", toString(error));
+        if (!reason)
+            return;
+        const auto location = typoPropertyLocation(source, view, error.location, suggestion->key);
+        const auto actual = location ? view.exact(*location) : std::nullopt;
+        if (!actual)
+            return;
+        for (const auto& candidate : suggestion->candidates)
+            if (validRenameIdentifier(candidate))
+                add("Change '" + suggestion->key + "' to '" + candidate + "'", "property-typo", *reason,
+                    *actual, candidate, false);
+    }
+};
+
+inline Json codeActionDetails(const Module& module, const SourceModule& source, const ModuleName& entry,
+    const tua_domain_spike::ProjectionMapping& projection, const std::shared_ptr<FrontendCancellationToken>& cancellation,
+    const Json& request, const Json& facts, bool typeErrorsEnabled)
+{
+    if (!source.parseErrors.empty())
+        return {{"kind", "code-actions"}, {"actions", Json::array()}, {"omission", "Code edits require a complete authored syntax tree"}};
+    const auto text = request.at("sources").at(entry).get<std::string>();
+    const auto mapped = projection.modules.find(entry);
+    const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
+    IndexedEditorSource view{text, mapping};
+    CodeActionCollector collector{source, module, view, facts, cancellation};
+    for (const auto& warning : module.lintResult.warnings)
+        collector.lint(warning);
+    for (const auto& warning : module.lintResult.errors)
+        collector.lint(warning);
+    if (typeErrorsEnabled)
+        for (const auto& error : module.errors)
+            collector.typeError(error);
+    return {{"kind", "code-actions"}, {"actions", std::move(collector.actions)}};
+}
+} // namespace tua_editor

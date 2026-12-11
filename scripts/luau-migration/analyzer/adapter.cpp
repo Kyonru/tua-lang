@@ -35,6 +35,7 @@
 #include "editor_semantic.hpp"
 #include "editor_highlights.hpp"
 #include "editor_call_hierarchy.hpp"
+#include "editor_code_actions.hpp"
 #include "love_conf_projection.hpp"
 #include "test_discovery.hpp"
 #include "session_delta.hpp"
@@ -1879,6 +1880,9 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 operation == "call-hierarchy-outgoing")
                 result["details"] = tua_editor::callHierarchyDetails(frontend, *module, *source, entry,
                     position, operation, projection, cancellation, request);
+            else if (operation == "code-actions")
+                result["details"] = tua_editor::codeActionDetails(*module, *source, entry, projection,
+                    cancellation, request, response, session.config.getConfig(entry, {}).typeErrors);
             else
                 result["details"] = tua_editor::details(frontend, *module, *source, entry, position,
                     operation, projection, cancellation, request);

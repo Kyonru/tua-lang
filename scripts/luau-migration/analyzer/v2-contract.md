@@ -442,3 +442,28 @@ source scans.
 Reproduce the call hierarchy, lazy reverse checks, exact initializer/method
 selections, overlay changes and projected Signal callback proof with
 `verify_editor_call_hierarchy.py --library <prepared-shared-library> --output <report>`.
+
+The `code-actions` query uses actual upstream entry lint warnings and
+typed property-case diagnostic candidates, returning bounded owned edit
+proposals with their qualifying diagnostic identity and category. Unused
+local/function prefix fixes use one AST binding-use/capture index. Removal
+of a declaration is limited to a proven pure initializer/closure; removing
+an unused import binding retains the exact runtime require expression in
+its original position. Unknown/ambiguous type-namespace binding uses block
+removal. Actual upstream property correction candidates use exact authored
+member ranges; no message-text guess is a fix. Incomplete syntax returns an
+explicit no-edit omission.
+
+The core owner validates the edit/diagnostic relation, applies the same
+effective diagnostic/inline-ignore policy as checking, then composes
+disjoint source actions. Fix-all is limited to qualified unused-name prefix
+fixes; organize/remove-unused-imports remove proven unused bindings while
+preserving require calls, comments and runtime order. Sorting ordinary
+runtime requires is deliberately not offered because their effects/order
+are not generally interchangeable. The LSP returns only these validated
+same-document edits from the current revision. Additional legacy syntax
+refactors and domain-specific assists remain separate parity work.
+
+Reproduce the positive, capture/side-effect, disabled-policy, warm and
+updated-diagnostic controls with
+`verify_editor_code_actions.py --library <prepared-shared-library> --output <report>`.

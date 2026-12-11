@@ -360,7 +360,10 @@ impl LspServer {
             // Tua's own configuration syntax is not the adopted language.
             // The config editor is a separate TOML feature, not a legacy type engine.
             if !(is_config_uri(uri)
-                && matches!(request, RequestKind::Hover | RequestKind::Completion))
+                && matches!(
+                    request,
+                    RequestKind::Hover | RequestKind::Completion | RequestKind::CodeAction
+                ))
             {
                 return self.adopted_request_response(&message, request, cancelled, tokens);
             }
@@ -631,6 +634,7 @@ impl LspServer {
                     self.adopted_hierarchy_followup(message, request, tokens)
                 }
                 RequestKind::DocumentLink => self.adopted_document_links(message, tokens),
+                RequestKind::CodeAction => self.adopted_code_actions_response(message, tokens),
                 RequestKind::Formatting => {
                     response(id, self.formatting_response(message).unwrap_or(Value::Null))
                 }
@@ -1062,6 +1066,103 @@ impl LspServer {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    fn adopted_code_actions_response(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{
+            adopted_editor_code_actions, LuauEditorOperation, LuauQuery, LuauQueryDetails,
+            LuauStatus,
+        };
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(document) = self.document_request(message) else {
+            return error_response(id, -32602, "Expected open text document".into());
+        };
+        let Some(range) = document
+            .params
+            .get("range")
+            .and_then(|range| source_range_for_source(document.source, range))
+        else {
+            return error_response(id, -32602, "Expected code action source range".into());
+        };
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native Luau cancellation".into());
+        };
+        let kinds = code_action_kinds_from_request(message);
+        if kinds.is_empty()
+            && document
+                .params
+                .pointer("/context/only")
+                .and_then(Value::as_array)
+                .is_some_and(|only| !only.is_empty())
+        {
+            return response(id, json!([]));
+        }
+        let analysis = match self.analysis.luau_analysis(
+            &document.path,
+            &[LuauQuery {
+                id: "actions".into(),
+                position: range.start,
+                complete: false,
+                operation: Some(LuauEditorOperation::CodeActions),
+                options: None,
+            }],
+            cancellation,
+        ) {
+            Ok(analysis) => analysis,
+            Err(error) => return adopted_error(id, error),
+        };
+        if analysis.analysis.status != LuauStatus::Checked {
+            return error_response(
+                id,
+                -32803,
+                format!(
+                    "Native code actions are unqualified: {:?}",
+                    analysis.analysis.status
+                ),
+            );
+        }
+        let Some(LuauQueryDetails::CodeActions { actions, omission }) = analysis
+            .analysis
+            .queries
+            .first()
+            .and_then(|query| query.details.as_ref())
+        else {
+            return error_response(id, -32603, "Missing native code action result".into());
+        };
+        if let Some(reason) = omission {
+            return error_response(id, -32803, reason.clone());
+        }
+        let diagnostics = self.analysis.adopted_diagnostics_for_analysis(&analysis);
+        let actions = adopted_editor_code_actions(
+            actions,
+            &document.path,
+            document.source,
+            SourceSpan {
+                start: range.start,
+                end: range.end,
+            },
+            &kinds,
+            &diagnostics,
+        );
+        let Some(items) = actions
+            .into_iter()
+            .map(|action| {
+                super::protocol::lsp_code_action_for_source(action, &document.path, document.source)
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            return error_response(
+                id,
+                -32603,
+                "Native code action escaped its authored document".into(),
+            );
+        };
+        response(id, json!(items))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     fn adopted_document_links(
         &self,
         message: &Value,
@@ -1447,6 +1548,11 @@ impl LspServer {
                 }
                 response(id, json!(result))
             }
+            LuauQueryDetails::CodeActions { .. } => error_response(
+                id,
+                -32603,
+                "Code actions require current effective diagnostics".into(),
+            ),
             LuauQueryDetails::CallHierarchyPrepare { items } => {
                 match items
                     .iter()

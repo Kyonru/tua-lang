@@ -1323,6 +1323,30 @@ pub(super) fn lsp_code_action_from_core(action: CodeAction, sources: &AnalysisSn
     })
 }
 
+#[cfg(feature = "luau-migration-spike")]
+pub(super) fn lsp_code_action_for_source(
+    action: CodeAction,
+    path: &std::path::Path,
+    source: &str,
+) -> Option<Value> {
+    if !action.edit.create_files.is_empty() || action.edit.changes.len() != 1 {
+        return None;
+    }
+    let edits = action.edit.changes.into_iter().next()?;
+    if edits.0 != path || edits.1.iter().any(|edit| edit.path != path) {
+        return None;
+    }
+    let edits = edits
+        .1
+        .into_iter()
+        .map(|edit| lsp_text_edit(edit, source))
+        .collect::<Vec<_>>();
+    Some(
+        json!({"title":action.title,"kind":lsp_code_action_kind(action.kind),
+        "edit":{"changes":{(uri_from_path(path)):edits}}}),
+    )
+}
+
 fn lsp_code_action_kind(kind: CodeActionKind) -> &'static str {
     match kind {
         CodeActionKind::RefactorDialogueText => "refactor.rewrite.dialogueText",

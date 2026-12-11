@@ -178,6 +178,7 @@ pub(super) fn retain_adopted_capabilities(result: &mut Value) {
                     | "documentHighlightProvider"
                     | "callHierarchyProvider"
                     | "documentLinkProvider"
+                    | "codeActionProvider"
                     | "foldingRangeProvider"
                     | "selectionRangeProvider"
                     | "inlayHintProvider"
@@ -192,6 +193,12 @@ pub(super) fn retain_adopted_capabilities(result: &mut Value) {
     result["capabilities"]["workspace"]
         .as_object_mut()
         .map(|workspace| workspace.remove("fileOperations"));
+    result["capabilities"]["codeActionProvider"]["codeActionKinds"] = json!([
+        "quickfix",
+        "source.organizeImports",
+        "source.removeUnusedImports",
+        "source.fixAll"
+    ]);
     result["capabilities"]["completionProvider"]["resolveProvider"] = json!(false);
     result["capabilities"]["completionProvider"]["triggerCharacters"] = json!([".", ":"]);
 }

@@ -502,6 +502,16 @@ impl AnalysisHost {
     fn refresh_luau_inputs(&mut self, _force: bool) {}
 
     #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_diagnostics_for_analysis(
+        &self,
+        analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
+    ) -> Vec<Diagnostic> {
+        self.luau_workspace_for_path(&analysis.analysis.entry)
+            .map(|workspace| self.core.luau_project_diagnostics(analysis, workspace))
+            .unwrap_or_default()
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn luau_workspace_symbols(
         &self,
         query: &str,

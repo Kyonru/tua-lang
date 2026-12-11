@@ -1302,3 +1302,82 @@ return { player, legacy, missing }
     assert_eq!(range_text(source, &player["range"]), "./pl\\x61yer");
     assert_eq!(range_text(source, &legacy["range"]), "./legacy");
 }
+
+#[test]
+fn adopted_luau_code_actions_use_actual_diagnostics_and_preserve_require_side_effects() {
+    let project = TempProject::new("adopted-native-code-actions");
+    project.write("tua.toml", CONFIG);
+    project.write(
+        ".luaurc",
+        r#"{"lint":{"LocalUnused":true,"FunctionUnused":true,"ImportUnused":true}}"#,
+    );
+    project.write("src/dep.tua", "print(\"module side effect\")\nreturn {}\n");
+    let source = r#"--!strict
+local unused = 1
+local sideEffect = print("keep")
+local dep = require("./dep")
+local function unusedFunction(): number
+    return 1
+end
+local actor = { health = 10 }
+local value = actor.Health
+print(value)
+local clash = 1
+local _clash = 2
+print(_clash)
+"#;
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        code_action_request_with_only(2, &uri, &["quickfix"], vec![]),
+        code_action_request_with_only(3, &uri, &["source.organizeImports"], vec![]),
+        code_action_request_with_only(4, &uri, &["source.sortImports"], vec![]),
+        code_action_request_with_only(5, &uri, &["source.fixAll"], vec![]),
+    ]);
+    let reply = response_with_id(&output, 2);
+    let actions = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    let find = |title: &str| {
+        actions
+            .iter()
+            .find(|action| action["title"] == title)
+            .unwrap_or_else(|| panic!("missing {title}: {actions:?}"))
+    };
+    let typo = find("Change 'Health' to 'health'");
+    let edit = &typo["edit"]["changes"][uri.as_str()][0];
+    assert_eq!(range_text(source, &edit["range"]), "Health");
+    assert_eq!(edit["newText"], "health");
+    let unused = find("Remove unused local 'unused'");
+    assert_eq!(
+        range_text(source, &unused["edit"]["changes"][uri.as_str()][0]["range"]),
+        "local unused = 1"
+    );
+    assert!(!actions
+        .iter()
+        .any(|action| action["title"] == "Remove unused local 'sideEffect'"));
+    assert!(!actions
+        .iter()
+        .any(|action| action["title"] == "Prefix 'clash' with '_'"));
+    let prefix = find("Prefix 'sideEffect' with '_'");
+    assert_eq!(prefix["edit"]["changes"][uri.as_str()][0]["newText"], "_");
+    let reply = response_with_id(&output, 3);
+    let imports = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert_eq!(imports.len(), 1);
+    let edit = &imports[0]["edit"]["changes"][uri.as_str()][0];
+    assert_eq!(range_text(source, &edit["range"]), "local dep = ");
+    assert_eq!(edit["newText"], "");
+    assert_eq!(response_with_id(&output, 4)["result"], json!([]));
+    let reply = response_with_id(&output, 5);
+    let aggregate = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    let edits = aggregate[0]["edit"]["changes"][uri.as_str()]
+        .as_array()
+        .unwrap();
+    assert!(!edits.is_empty() && edits.iter().all(|edit| edit["newText"] == "_"));
+}

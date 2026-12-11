@@ -8,6 +8,10 @@ use super::document_details::{
 };
 #[path = "call_hierarchy_details.rs"]
 mod call_hierarchy_details;
+#[path = "code_action_details.rs"]
+mod code_action_details;
+use code_action_details::validate_code_actions;
+pub use code_action_details::*;
 #[path = "semantic_details.rs"]
 mod semantic_details;
 use super::{
@@ -46,6 +50,7 @@ pub enum LuauEditorOperation {
     CallHierarchyPrepare,
     CallHierarchyIncoming,
     CallHierarchyOutgoing,
+    CodeActions,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -188,6 +193,10 @@ pub enum LuauQueryDetails {
         calls: Vec<LuauCallHierarchyEdge>,
         omission: Option<String>,
     },
+    CodeActions {
+        actions: Vec<LuauCodeAction>,
+        omission: Option<String>,
+    },
     Signature {
         signatures: Vec<LuauSignature>,
         #[serde(rename = "activeSignature")]
@@ -215,6 +224,7 @@ impl LuauQueryDetails {
             Self::CallHierarchyPrepare { .. } => LuauEditorOperation::CallHierarchyPrepare,
             Self::CallHierarchyIncoming { .. } => LuauEditorOperation::CallHierarchyIncoming,
             Self::CallHierarchyOutgoing { .. } => LuauEditorOperation::CallHierarchyOutgoing,
+            Self::CodeActions { .. } => LuauEditorOperation::CodeActions,
         }
     }
 }
@@ -588,6 +598,9 @@ pub(super) fn validate_and_remap(
                 input,
                 stamp,
             )?,
+            Some(LuauQueryDetails::CodeActions { actions, omission }) => {
+                validate_code_actions(actions, omission.as_deref(), source)?
+            }
             None => {}
         }
     }
