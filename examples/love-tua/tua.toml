@@ -1,3 +1,4 @@
+language = "luau"
 source = "."
 out = "build"
 main = "main.tua"
