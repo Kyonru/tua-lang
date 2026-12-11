@@ -2110,4 +2110,3 @@ They are potential risks, not observed failures.
   must be reconciled against the exact final linked artifact. The final06
   broad run had outstanding host/shader and scalar regression failures; do
   not treat the passing domain subsets as a passing broad gate.
-
