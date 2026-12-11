@@ -63,7 +63,7 @@ legacy deletion is authorized by a partial spike.
 | M3 | M1, M2 | in progress (independent slices) | Target legality, actual project emission, maps, output ownership, formatter |
 | M4 | M1, M2 | in progress (first actual LSP route) | All shared semantic queries, overlay/cancellation, editor and performance |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
-| M6 | M2–M5 | in progress (13 canonical project adoptions) | Full migration corpus, tutorials, docs, generators, rollback tooling |
+| M6 | M2–M5 | in progress (27 canonical project adoptions) | Full migration corpus, tutorials, docs, generators, rollback tooling |
 | M7 | M3–M6 | pending | Preview artifacts, all supported hosts, final default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
@@ -987,6 +987,40 @@ been routed to the upstream engine; there is no legacy fallback.
   Native current a8b1e182db496522808a092c424765269a805455b1395d6977ab12680c83f7bf,
   Rust core/LSP lib test link passed; release/test execution ongoing.
 
+- Sprite production `739d6fb4` qualifies exact source-backed construction
+  and ordinary Lua helper composition. Actual production v2 native
+  completion/hover/signature/imported child definition/overlay/warm-zero
+  report SHA ba7d96c98740fdf449518c44089e3bba8e52ae1b7ab437a99ef5fa73478656b9.
+  Actual `verify_cli.py` clean source fmt/fmt-check/check/build, six
+  emitted/copied Lua files parse PUC5.1, stock graphical LÖVE real atlas
+  marker/onLoop/nested player callbacks and Canvas draw PASS, exact
+  authored order injected for parenthesized/commented and table-sugar
+  calls, nocheck invalid arity rejected (TL2010), local shadow includes
+  no Sprite/anim8 helper. m5/sprite-cli-final-01/report.json SHA
+  15853434bfed63ba7a7fccf3ad3d32308548afc39ffb9409b621516988104e64.
+  Nested local source-owned span validation unit passed.
+  Static preview/atlas validation/name reference routes still being
+  integrated; do not claim complete Sprite domain parity.
+- Actual combined broad core 2335 passed / 1 ignored and all 560
+  LSP tests passed in crate workdirs (m5/sprite-love-context-{core,lsp}-full.log);
+  corrected completion, UTF-16 Audio graph, type-only autoimport and
+  all earlier domain regressions included. Native release a8b1e182
+  stock-target and package checks remain separate.
+- Type-only generic inference exact upstream correction `54fe011a`:
+  one additional pinned Unifier2 translation unit, preserve actual
+  unresolved TypeIds in existing bounds only during real generic
+  substitutions; no general alternate checker or version upgrade.
+  Original pinned 88-source unit suite relinked with both new exact
+  solver and unifier PASS 4481/29347. Actual production static archive
+  confirmed one ConstraintSolver and one Unifier2 object; dylib
+  59d0effa50c9af8e0626482e18d79f29b8ee82107dfeb68173b4d0b5d50abc2f.
+  Actual native 12 positive/12 negative and recursive alias/pack/
+  overlay controls, broad ECS/Signal/shader/Sprite/Audio regressions
+  PASS. Remaining existing ordinary upstream map-callback limitation
+  reproduced identically in old and new pin, no weakened types added.
+  Strengthened actual final CLI/API/MCP/LSP cross-module array generic
+  regression next release.
+
 ## M6 independent conversion checkpoint
 
 - [Standalone conversion planner](../../scripts/luau-migration/conversion.md):
@@ -1143,6 +1177,118 @@ been routed to the upstream engine; there is no legacy fallback.
   832042cf778a3b50bf8cff606701bda5aa78ea2ed9a8c919e30853855939f5c8.
   Third-stage remaining Scene3D, sprite-backed tutorials, I18n/dialogue,
   Features and benchmarks still require full migration/runtime gates.
+- Five more canonical tutorials `083ed08b` (raw harness formatting),
+  `59575882` (playable character + enemy wave), `3192a8e7` arena
+  playable loop, `d0267ef6` combat waves, `a899041f` enemy decisions.
+  Standard Luau if-expression preserves contextual singleton animation
+  names (instead of widening and/or), standard arrays, actual generic
+  BehaviorRunner<Context> replaces the legacy Self alias. All five
+  actual typed fmt/fmt-check, separately raw Lua harness fmt/fmt-check,
+  check --deny-warnings, build, all original headless tests pass under
+  actual PUC5.1.5 and stock-LÖVE-linked LuaJIT, and original stock LÖVE
+  fixed-step scenario assertions and replay videos pass at documented
+  150/150/125/125/350 frames, seed71, fps30.
+  m6/third-stage/tutorial-*/provenance.json exact replay hashes:
+  ea685905fe5b408dcfdf6b250a1699db33b8c237bc03bc3c5070ece3bf6f5414,
+  4314ac9a992e8a00a8655e1a1be1bc8b19d737a47e77cf6bf058fbec42a97124,
+  696c674763f4f7ddfd6a395c0e75ba40b6cd85c5543d9ae1e46eed58d3f41965,
+  81479424dcb8cfcc3b12bd4f5d23d53a2f4e1fed02e949bd557f2387d6643a68,
+  cd1db2e52c99949553a1627f63b7677309a94f7cb335c03c84dd2fccd6728531.
+  Later checkpoints staged void return packs and nil-only reset defaults,
+  actual localization/dialogue and pcall failure-pack qualification pending.
+- Canonical arena Sound `79dcabf3`: real no-result callback contracts
+  use standard `()` pack instead of a single nil result. Actual
+  fmt/fmt-check typed/raw harness, check --deny-warnings, build,
+  all prior headless game assertions plus soundscape scene/cue/focus/
+  volume/mute/reset/disposal under PUC5.1 and stock-LÖVE-linked LuaJIT,
+  documented 350-frame seed71/fps30 stock graphical/audio replay PASS,
+  m6/third-stage/tutorial-04-sound-replay/provenance.json SHA
+  2512882a43fc494080e2a21c7d9725e2430457e0e5f21ca53a658ced2ce11801.
+  Matching actual sprite tutorial/runtime authoring prose `5e99c737`.
+  Current Scene3D input view and LÖVE stock overload corrections pending
+  actual combined compile. The real stock Lua pcall zero-success-result
+  error slot is unknown (arbitrary thrown value), so a narrow actual
+  host MagicFunction preserves the upstream nonempty typed success pack
+  and qualifies the existing zero-result/error-handling idiom; direct
+  native/stock PUC51/LuaJIT verifier PASS, production project replay next.
+
+- Host compatibility production commit `7c5587d9`: actual stock LÖVE
+  11.5 Canvas and ImageData overloads, getMode flags, read-only Scene3D
+  input option views (returned poses retain writes), exact single existing
+  upstream optional-read flag; actual full patched upstream 4,481 cases/
+  29,347 assertions PASS. Real zero-success-result pcall error pack
+  verified in PUC5.1 and LÖVE-linked LuaJIT; m5/pcall-pack-final/report.json
+  SHA 77e0139d3724a4bc191286730c940f8c5a81a4e057241f25936af44c3eb6a807.
+- Combined current native archive and Rust integration passed
+  2,340 core (1 ignored) and all 562 LSP library tests,
+  m5/i18n-sprite-require-{core,lsp}-full.log, actual release build
+  m5/i18n-sprite-require-release-03.log. Sprite preview actual first
+  transport passed geometry, Unicode/CRLF overlay, imported animation
+  definition and diagnostics using documented loop=false; narrow proven
+  strict nested source onLoop singleton correction pending final native
+  archive/release rerun. Do not mark GP.EDIT.07 fully passed yet.
+- Localization production commit `233f3392`: actual source-backed
+  catalogs, native inference incl literal/array/dynamic and placeholders,
+  cross-module wrapper identity, local source/locale deltas, read-only
+  LSP/API/MCP use/rename/hover/completion and unused runtime/collision
+  qualification. Actual CLI/runtime report m5/i18n-cli-01/report.json
+  SHA 0e116868e5df19a2515bf407a07231086f9f628e26f6ebd5298e9995ba6967c8;
+  API/MCP m5/i18n-api-mcp-01/report.json SHA
+  6eac2c642d4efa76d6b4756ab593c91366131889c66c57169616a1f6f207116f.
+  LSP all pre-Explorer controls passed; narrow Explorer global dispatch
+  gate fixed but final actual Explorer rerun remains.
+- Native typed require completion `5123df7e`; stronger erased generic
+  arrays and iterators proof `4cd6012d`; bounded broad 1,100-source
+  transport benchmark `399388e3`: exact 1,024 sorted candidates with
+  incomplete true, ten filtered candidates complete; six-warm medians
+  API43.35ms/MCP46.61ms/LSP43.75ms (protocol, not visible UI).
+  Initial request 94.57/98.69/96.78ms. Actual pure module file rename
+  candidate implementation and external root ownership pending combined
+  build and real transport.
+- Five canonical M6 projects now qualified: Scene3D beacon `a9c6e66b`,
+  Shove Scene3D `14839d20`, Salvage Yard `7422df70`, Courtyard tutorial
+  `d9775a98`, Arena visual feedback `b88399ce`. Ordinary typed helper
+  boundaries, standard type aliases/arrays, precise optional Canvas/hit
+  and callback packs; no weakened domain types. All actual fmt and
+  fmt-check, separate raw Lua harness checks, check --deny-warnings,
+  build and PUC5.1 parser for every emitted Lua source. Salvage and
+  arena all original headless assertions under PUC5.1.5 and
+  stock-LÖVE-linked LuaJIT. Stock graphical replay actual result PASS:
+  m6/third-stage/{scene3d-native-replay,shove-scene3d-native-replay,
+  courtyard-native-replay,salvage-native-replay,arena05-shader-native,
+  arena05-combat-native}/provenance.json respective SHA:
+  9aa97c3e415a4ac161365647d220320c4ec20a4de1231f8dcfdefe2e657d3aa0,
+  7e9bda718fbea718a3b525cc3833005538d9591887cda6cc9728b22d389b286e,
+  d9cfa8afd170b683cf1bdf2177890ef7e3785ecd6bd3e0762f061846c778b082,
+  26f0ee5d98ce31b3958d5ef26b565c55759f5ed3fd99726d3d93f7f8ad1cd4ee,
+  e623488ad1d40dc902eac4c18bd53bbeaaac6a31356ab0024c0ebf2aec9b541c,
+  d7c2d7f58c29dbc0ec1e0d687c6c9cbbf87b8916a14ed74e428d58e8cffe8797.
+  Distinct 12/12/12/520/50/350-frame scenarios; actual shader GPU
+  draw-scope/error/fallback/retry and full salvage delivery assertions.
+  Canonical source bytes copied from exact qualified clean staging
+  inputs; no overwritten unrelated generated outputs.
+- Scene3D actors/animation/model `1df1ed11`: clean source adoption,
+  typed empty placement storage, native actual load/import/render and
+  explicit original runtime geometry/actor/animation assertions PUC5.1
+  and LÖVE-linked LuaJIT. Six paired baseline/adopted stock LÖVE replays,
+  65/65 captured PNGs exactly identical. Evidence m6/third-stage/
+  scene3d-small-stock-replay-parity.json SHA
+  c996fbd6ee472c0b4f5f9925d9431f7cb4aaceeecd40a811615c0a5a21515372,
+  output-parity.json SHA
+  0447a8774c43672284129c5cb1118ec0a586948ed504ac3591946bb1ddfc00b8,
+  headless-runtime-parity.log SHA
+  03c640957c01a0a652bbca0f1c94e4719bf87c2c524df23ca918ae13ede524f3.
+- Resume now: 27 of 52 canonical project markers. Actual pending
+  Dialogue source-role projection uses existing dedicated asset parser
+  and unchanged stock data renderer, actual native imported registry
+  TypeIds, source provenance, cached edit-local domain diagnostics, no
+  generated analysis source written/executed. Invalid DSL docs are
+  explicit domain rejection, not parser fallback. Native Dialogue
+  context/event/action hook/postcheck under integration, not qualified
+  yet. Current shared combined compile pending Sprite preview, explicit
+  asset-project candidate closure, file rename, Dialogue roles and
+  localization Explorer. Continue remaining scenes, dialogue, features,
+  tutorials, benchmark corpus, model/docs contract; M7/M8 still open.
 
 ## Acceptance traceability
 
