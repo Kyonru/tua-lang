@@ -1,7 +1,7 @@
 local crate = require("generated.crate.model").load()
 local view = Scene3D.camera({ projection = "perspective", fovY = math.rad(55) })
 local world = Scene3D.world()
-local placements = {}
+local placements: { SceneMeshPose } = {}
 world:addPlane({ center = { x = 0, y = -0.01, z = 0 }, width = 6, depth = 6 })
 for _, x in ipairs({ -0.8, 0.8 }) do
   local box = {
