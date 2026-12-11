@@ -137,7 +137,14 @@ research code does not assume it exists or execute project plugins.
 
 Conditional source-backed domain projections are tested inside the adapter on
 actual ECS and Signals programs. They are not transformations of saved source
-or runtime code. Specialized configurations in the catalog probe use trusted
+or runtime code. The [nonliteral Signal experiment](../../scripts/luau-migration/domains/nonliteral/README.md)
+adds source-anchored analysis-only `typeof` exports at emitter sites and
+synthetic type-only dependencies for listener expectations; an ordinary
+method-body edit is inferred once by upstream and dirties only the emitter
+and dependent listener. The exact prototype tests both directions and a
+cycle rejection. It needs trusted resolution/site indexing, multiple
+establishing emitters and strongly connected domain-graph handling without
+introducing runtime edges or treating valid cyclic game modules as unsupported. Specialized configurations in the catalog probe use trusted
 syntax/catalog facts and bounded upstream type queries, not a general solver.
 They need shared incremental ownership before production; no whole-project
 second analysis or rescanning unrelated assets on each keystroke. The
