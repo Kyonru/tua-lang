@@ -2047,3 +2047,67 @@ They are potential risks, not observed failures.
 - Initial ledger slice: record baseline, open gates, dependency candidates,
   and acceptance IDs. No production changes. Commit is identified by its
   `M0` subject, `0bde50fc181a1e96fc07a83df57c91ab914f7384` (unsigned, requested author and committer).
+
+### Resumable domain qualification checkpoint (final06 and native07)
+
+- The actual release06 Dialogue editor verifier passes full LSP/API/MCP,
+  including precise registry field and character origins, incomplete-document
+  link recovery, wrong-kind registry rejection, authored placeholder navigation,
+  rich/voice/I18n references and rename, mock preview, and unsaved overlays.
+  Committed in e5c50730. Evidence
+  m6/dialogue-readonly-proof/editor-all-release-06/report.json SHA
+  1ffec9afef6109e61b31086699655fb59188757372e6e53924ab63b4d45768a9.
+- Readonly erased stock readers, generic forwarding, nested imported views and
+  mutable-owner identity pass the actual final06 CLI's 10 stock PUC Lua 5.1 /
+  LÖVE-linked LuaJIT fmt/check/build/runtime cases. Report
+  m6/readonly-proof/generic-wrapper-cli-release-06/report.json SHA
+  dc097a7087f99a820e34246ae2c901b75d25582a135c092ce6161851925dcf3d.
+  The final exact readonly Subtyping pin remains the tested marker-specific
+  correction in af970c40; no additional ordinary solver patch was introduced.
+- Authored output-only Lua diagnostics use actual canonical dependency reachability
+  (6cc4b668); disconnected malformed/unsupported source-backed interfaces remain
+  admitted for ownership/module graph identity but not invented native types
+  (bd08cad1). Actual direct/transitive invalid imports diagnose original EOF
+  source, preserve last-good output, and recover unsaved API overlays; existing
+  output authored module, watch, LSP, collision and stock runtime controls
+  pass. Evidence m4/authored-output-rejected-release-05b/report.json SHA
+  59615e26b5e33c0558a34f7b7681f6404a7300cd65049e10391683625d21e148.
+  Remaining distinction: global strict native target-preflight still validates
+  syntactically compatible admitted Lua; disconnected output-only Lua using a
+  target-unavailable API needs explicit preflight scope qualification.
+- All 13 migrated Core Dialogue integration tests (actions, conditions including
+  identified-event overlay, context, events, expressions, reveal and rich) run
+  the actual retained project analysis/emitter, never legacy Tua compilation of
+  migrated source, and pass the original runtime oracles on the host Lua 5.4,
+  PUC 5.1 and stock LÖVE-linked LuaJIT 2.1.1700008891. Commit 26064686;
+  per-suite logs m7/dialogue-core-release-06/. The ignored test-only launcher
+  m7/domain-runtime-hosts/luajit supports the suite's -e, stdin, -v and file
+  run modes using the measured linked library (not a standalone LuaJIT CLI).
+- The actual final06 CLI dialogue_contracts regression run found one remaining
+  scalar argument-map hole, 4/5 tests pass. The pinned ordinary contextual
+  dictionary call accepted an actual nested empty table in the scalar map.
+  The new trusted resolved Dialogue.NewPlayer leaf check (07a968fe) validates
+  actual checked map values against the existing resolved DialogueArguments
+  value TypeId; ordinary arity, key and options checks remain active. Native
+  isolated positive0/negative8, lexical shadow/aliases/imports and all four
+  constructor variants, existing native controls unchanged; actual formatted
+  fixtures pass. The frozen legacy checker rejects explicitly nil scalar
+  entries, preserved here. Actual **native07** v2 registry/scalar overlay
+  confirms 0/8 diagnostics, only the dirty consumer checked, warm no checks:
+  m7/dialogue-args-native/adapter-final-07.json SHA
+  24685cf4c6f73b3995cd5890ce2e2d00b9681bcd68277876f3cade6f23e10c9f.
+  Rebuilt exact native07 separately from the still-running final06 test archive:
+  m7/native07/static, shared adapter SHA
+  2ce63cd3d3d0b1ae91b0693eada694c64a80385fdd577b25864d26b36fb7e313,
+  build log m7/final-native-07-dialogue.log SHA
+  139c33b941e3b67f3852651088ef428993b81ad0e99fb9baadfb85f3ffc3e990.
+  Combined final CLI link and the actual previously failing dialogue_contracts
+  all-five rerun remain required before considering this additional gate closed.
+  Explicit authored raw localization catalog format gate committed 592b7c85;
+  the prior fixture's actual explicit Lua fmt --check passed.
+- No M7/M8 cutover or legacy retirement claim: current overall broad test,
+  representative responsiveness and final distribution/installed-host gates
+  must be reconciled against the exact final linked artifact. The final06
+  broad run had outstanding host/shader and scalar regression failures; do
+  not treat the passing domain subsets as a passing broad gate.
+
