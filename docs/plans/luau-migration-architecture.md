@@ -56,9 +56,19 @@ an exact payload from late `infer` cannot alone provide early contextual
 parameter types. This is confirmed by the real ECS, Signals and Store probes,
 not inferred just from the interface names. The current research projection
 feeds specialized expected signatures to the ordinary solver before this
-stage. An optional trusted early expected-argument hook is a narrow upstream
-extension candidate, subject to isolated tests and pin/ownership review; it
-must not alter ordinary inference or add another solver.
+stage. The [optional trusted early expected-argument hook](../../scripts/luau-migration/contextual_hook/README.md)
+now passes an isolated exact-pin experiment. One guarded RTTI cross-cast of
+the resolved magic object in FunctionCheckConstraint can specialize its
+local expected-argument vector; the ordinary solver still contextualizes
+callbacks. The existing MagicFunction and FunctionType layouts stay
+unchanged. Both unmodified and patched builds passed all 4481 pinned
+upstream unit cases and 29347 assertions. Actual heterogeneous ECS system
+and query, Store watcher, nested re-export, negative body and key checks,
+overlay dependency-only invalidation and cancellation passed without any
+source projection. This supports a narrow pinned extension, not a broad
+semantic fork. Production must maintain exact pin/digest checks, full
+upstream regression tests on upgrades, arena ownership and consistent RTTI
+toolchains on supported platforms.
 
 ## Platform reuse versus competing servers
 
