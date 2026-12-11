@@ -589,6 +589,16 @@ impl AdoptedInputs {
                     "range": hover.span.map(span_json), "definitions": definitions}),
                 );
             }
+            if let Some(field) = &query.schema_field {
+                let definitions = field.document().map(|(uri, _, span)|
+                    json!({"path":uri,"uri":uri,"range":span_json(span),"kind":"builtinSchema"}))
+                    .into_iter().collect::<Vec<_>>();
+                return Ok(json!({"analysisRevision":analysis.analysis.revision(),
+                    "path":display_path(path), "type":field.ty,
+                    "binding":Value::Null, "range":field.span.to_source_span(source).map(span_json),
+                    "documentation":format!("(field) {}: {}", field.field, field.ty),
+                    "definitions":definitions}));
+            }
             let binding = query.binding.as_ref().and_then(|binding| {
                 // The current wire binding contains a position but no
                 // origin module ID. Only a resolved local use/import

@@ -85,3 +85,87 @@ through Luau's actual definition parser.
 The separate later [Save required-operands extension](../save/README.md)
 builds on this exact ordered patch without changing the previous qualified
 materialization or standalone ObjectPool reproduction.
+
+## Shared lifecycle and ECS Explorer facts
+
+The adopted native path attaches metadata-only lifecycle markers to the
+actual generic ObjectPool alias and the constructor's actual instantiated
+return declaration. This identity survives upstream cloning, unlike
+comparing method-name spellings or structural table labels. Source-bound
+local declarations and immutable aliases identify separate pool instances;
+the same method extracted into a local can be associated with its explicit
+receiver. Visibility of a later release is a conservative authored
+same-file observation, not execution or a full ownership proof. An actual
+typed ECS add call can name the receiving component in TL5007. A release
+into another pool does not suppress that warning. The Explorer and CLI/LSP
+diagnostics use the identical retained authored fact; inactive views need
+not run a project graph scan on every edit.
+
+The source-backed ECS collector uses the actual trusted component/system,
+query and reader call markers. Upstream component type identity retains its
+source module and location through imported interfaces and re-exports,
+including known authored component names with omitted/dynamic schemas
+(the existing unknown payload boundary is retained). Exact literal fields,
+callback parameter binding identities, read/write/filter/unknown access,
+query order, wide-query allocation hints, per-callback source allocation
+and actual resource constructor markers supply the existing presentation
+model. Disconnected relevant graph roots are included on explicit requests;
+ordinary disconnected modules are not checked for the graph. Changed
+source and actual checked-module invalidation update only relevant retained
+facts. Warm graph requests perform zero checks and captures.
+
+The integrated retained v2 graph/lifecycle report on final native-05 is
+`dd081e4208d7ca65bcfcc238b90f4b167900d8025b63657a8d398cddbf3786d6`.
+Actual release-03 CLI formatting/check/build, LSP graph/navigation/overlay
+and stock PUC Lua5.1/LuaJIT pool behavior report
+`c34b8d3dda997ff6e9fd658406517115c3a51c578fdc08b36840b8960e5a67d4`.
+The later schema-less/dynamic imported component control retains actual
+mixed typed callback precision and rejects unknown payload as number,
+rather than manufacturing a fallback type.
+
+The option schema editor route resolves actual checked inline or immutable
+local configuration fields, supplies their actual upstream type labels, and
+opens a read-only page generated from the same generic standard Luau host
+definition. The explicit constructor wrapper assist requires repeated
+resolved zero-argument function calls on the same source-owned receiver;
+only a direct safe local declaration is offered as an edit. It is an
+advisory two-edit action, not a fabricated diagnostic or a fix-all.
+Shadowed host helper and unmatched ordinary constructors are not offered.
+Final native-05 schema/wrapper/unknown boundary report
+`fb5ab43cedb2a7ff05ff339ce842650d2138768897e9c5d12d9fa24278500aa0`.
+
+Reproduce the actual integrated proofs with the pinned native library and
+generated definitions, then optionally the matching adopted CLI:
+
+```sh
+e=internal/luau-migration-evidence
+python3 scripts/luau-migration/domains/object_pool/verify_graph.py \
+  --library "$e/m2/native-libs/libtua_luau_spike.dylib" \
+  --definitions "$e/m5/fifth-generated-host.d.luau" \
+  --tua target/release/tua \
+  --lua51 "$e/m0/projects/deps/lua-5.1.5/src/lua" \
+  --luajit "$e/m0/projects/luajit-runner" \
+  --out "$e/m5/game-graph-new"
+python3 scripts/luau-migration/domains/object_pool/verify_editor.py \
+  --library "$e/m2/native-libs/libtua_luau_spike.dylib" \
+  --definitions "$e/m5/fifth-generated-host.d.luau" \
+  --tua target/release/tua --out "$e/m5/pool-editor-new"
+```
+
+Final matching release-05b graph/diagnostic/source-navigation/overlay and
+stock PUC Lua5.1/LuaJIT proof
+`0aa3052ab01eb878db81845dede9bdb7ed6abc245460b63ba959cae03872e89f`.
+Actual fixed-schema hover/definition, generic generated read-only document,
+LSP/API and MCP advisory two-edit preview, no mutation by transport and
+explicitly applied inert fixture formatter/check/build proof
+`8bf9de1d0589415975789519f0c1bcce18ebf9904be7887cf180a71723755613`.
+
+The canonical Starfall fixture illustrates the intentionally conservative
+ownership boundary. Its acquired meteor crosses function boundaries through
+a mutable collection. The legacy same-spelling release heuristic hid this
+advisory; the actual lexical binding check does not claim a proof that a later
+same-named loop variable is the acquired object. The clean candidate check
+succeeds with TL5007; the source's established cleanup route is the existing
+documented case for an exact-code ownership-transfer suppression. The
+migrated fixture deliberately retains the visible warning rather than
+changing its diagnostics merely to pass a comparison.

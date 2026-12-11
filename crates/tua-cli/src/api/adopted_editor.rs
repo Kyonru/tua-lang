@@ -61,7 +61,10 @@ impl AdoptedInputs {
             )));
         }
         let Some(LuauQueryDetails::CodeActions {
-            actions, omission, ..
+            actions,
+            omission,
+            pool_wraps,
+            ..
         }) = analysis
             .analysis
             .queries
@@ -87,6 +90,9 @@ impl AdoptedInputs {
             ],
             &diagnostics,
         );
+        actions.extend(tua_core::analysis::luau_spike::adopted_pool_wrap_actions(
+            pool_wraps, path, source, selection,
+        ));
         actions.extend(host.luau_i18n_quick_fixes(&analysis, workspace, selection));
         let definitions = self
             .definitions

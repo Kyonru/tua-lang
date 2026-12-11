@@ -35,6 +35,10 @@
 #include "game_math.hpp"
 #include "vector_fusion.hpp"
 #include "vector_length.hpp"
+#include "pool_graph.hpp"
+#include "pool_editor.hpp"
+#include "ecs_graph.hpp"
+#include "game_graph_index.hpp"
 #include "asset_magic.hpp"
 #include "asset_project.hpp"
 #include "editor_intelligence.hpp"
@@ -1082,6 +1086,8 @@ struct Session
     std::map<std::string, Json> vectorFusions;
     std::map<std::string, std::vector<tua_vector_length::Site>> vectorLengths;
     tua_audio::GraphIndex audioGraph;
+    tua_game_graph::Index poolGraph{tua_game_graph::Kind::Pool};
+    tua_game_graph::Index ecsGraph{tua_game_graph::Kind::Ecs};
     tua_domain_spike::SignalContracts signalContracts;
     tua_domain_spike::SignalEditor signalEditor;
 
@@ -1110,6 +1116,8 @@ struct Session
         vectorFusions.clear();
         vectorLengths.clear();
         audioGraph.reset();
+        poolGraph.reset();
+        ecsGraph.reset();
         frontend.reset();
     }
 };
@@ -1636,6 +1644,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 session.gameMathAvailable = production && tua_game_math::registerBindings(frontend.globals);
                 if (production) session.vectorFusionType = tua_vector_fusion::registerConstructor(frontend.globals);
                 tua_pool::registerHook(frontend.globals);
+                if (production) tua_pool::registerLifecycle(frontend.globals);
                 tua_save::registerHooks(frontend.globals);
                 tua_dialogue::registerHooks(frontend.globals);
                 tua_state_machine::registerHooks(frontend.globals);
@@ -1815,6 +1824,13 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                     it = cache->erase(it);
                 else
                     ++it;
+    const bool poolGraphAvailable = production && nativeGame &&
+        bool(tua_ecs_spike::lookupHostBinding(frontend.globals, "objectPool"));
+    const bool ecsGraphAvailable = production && nativeEcs;
+    if (poolGraphAvailable)
+        session.poolGraph.synchronize(session.resolver.sources, changed, projection);
+    if (ecsGraphAvailable)
+        session.ecsGraph.synchronize(session.resolver.sources, changed, projection);
     if (audioGraphAvailable)
         session.audioGraph.synchronize(session.resolver.sources, roles, changed, session.projection);
     options.customModuleCheck = [&](const SourceModule& source, const Module& module) {
@@ -1828,6 +1844,10 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         }
         if (audioGraphAvailable)
             session.audioGraph.invalidate(source.name);
+        if (poolGraphAvailable)
+            session.poolGraph.invalidate(source.name);
+        if (ecsGraphAvailable)
+            session.ecsGraph.invalidate(source.name);
         if (nativeShaders && !cancellation->requested())
             session.shaderContracts.capture(source, module);
         if (nativeI18n && !cancellation->requested())
@@ -1967,6 +1987,21 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     {
         audioGraphTargets = session.audioGraph.targets(session.resolver.edges, roles);
         referenceTargets.insert(audioGraphTargets.begin(), audioGraphTargets.end());
+    }
+    const bool poolGraphRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
+        [](const Json& query) { return query.value("operation", std::string{}) == "object-pool-graph"; });
+    const bool ecsGraphRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
+        [](const Json& query) { return query.value("operation", std::string{}) == "ecs-graph"; });
+    std::set<ModuleName> poolGraphTargets, ecsGraphTargets;
+    if (poolGraphRequested && poolGraphAvailable)
+    {
+        poolGraphTargets = session.poolGraph.targets(session.resolver.edges, roles);
+        referenceTargets.insert(poolGraphTargets.begin(), poolGraphTargets.end());
+    }
+    if (ecsGraphRequested && ecsGraphAvailable)
+    {
+        ecsGraphTargets = session.ecsGraph.targets(session.resolver.edges, roles);
+        referenceTargets.insert(ecsGraphTargets.begin(), ecsGraphTargets.end());
     }
     const bool i18nUsesRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
         [](const Json& query) { return query.value("operation", std::string{}) == "i18n-uses"; });
@@ -2256,6 +2291,37 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         metrics["audioGraphModules"] = audioGraphTargets;
         metrics["audioGraphCapturedModules"] = captured;
     }
+    if (poolGraphRequested)
+    {
+        std::set<ModuleName> captured;
+        response["poolGraphs"] = poolGraphAvailable
+            ? session.poolGraph.graph(frontend, poolGraphTargets, session.resolver.sources, roles, projection,
+                cancellation, tua_pool::captureLifecycle, captured)
+            : Json::object();
+        metrics["poolGraphModules"] = poolGraphTargets;
+        metrics["poolGraphCapturedModules"] = captured;
+    }
+    if (ecsGraphRequested)
+    {
+        std::set<ModuleName> captured;
+        response["ecsGraphs"] = ecsGraphAvailable
+            ? session.ecsGraph.graph(frontend, ecsGraphTargets, session.resolver.sources, roles, projection,
+                cancellation, tua_ecs_graph::capture, captured)
+            : Json::object();
+        metrics["ecsGraphModules"] = ecsGraphTargets;
+        metrics["ecsGraphCapturedModules"] = captured;
+    }
+    // Lifecycle diagnostics and the explicit explorer consume identical
+    // retained authored facts. No project graph traversal on an edit.
+    Json poolInsights = Json::array();
+    if (poolGraphAvailable && request.at("queries").empty() && roles.value(entry, "authored") == "authored")
+    {
+        bool captured = false;
+        if (const auto facts = session.poolGraph.current(frontend, entry, session.resolver.sources, roles,
+                projection, cancellation, tua_pool::captureLifecycle, captured))
+            poolInsights = facts->at("insights");
+        metrics["poolLifecycleCaptured"] = captured;
+    }
     if (nativeI18n)
     {
         for (const auto& item : session.i18nCatalog.diagnosticsFor({entry}))
@@ -2390,7 +2456,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         Json result{{"id", query.at("id")}, {"type", nullptr}, {"binding", nullptr}, {"completions", Json::object()}};
         const bool modelFacts = query.value("operation", "") == "model-facts" || query.value("operation", "") == "module-exports" || query.value("operation", "") == "asset-project" ||
             query.value("operation", "") == "inspect" || query.value("operation", "") == "dialogue-registry" ||
-            query.value("operation", "") == "i18n-uses";
+            query.value("operation", "") == "i18n-uses" || query.value("operation", "") == "object-pool-graph" ||
+            query.value("operation", "") == "ecs-graph";
         // An explicit interface fact request has no authored cursor. It
         // must not return arbitrary generated LuaCATS body bindings.
         if (!modelFacts)
@@ -2399,6 +2466,19 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 result["type"] = editorTypeLabel(*type);
             if (auto binding = findBindingAtPosition(*module, *source, position))
                 result["binding"] = {{"type", editorTypeLabel(binding->typeId)}, {"span", span(binding->location)}};
+            if (poolGraphAvailable && roles.value(entry, "authored") == "authored" &&
+                !query.value("complete", false) && !cancellation->requested() &&
+                (!query.contains("operation") || query.value("operation", "") == "definition"))
+            {
+                const auto mapped = projection.modules.find(entry);
+                const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
+                auto schema = tua_pool::schemaField(*source, *module, position, session.resolver.sources.at(entry), mapping, cancellation);
+                if (!schema.is_null())
+                {
+                    result["type"] = schema.at("type");
+                    result["schemaField"] = std::move(schema);
+                }
+            }
             if (query.value("complete", false))
             {
                 auto items = autocomplete(frontend, entry, position, {});
@@ -2571,6 +2651,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 result["details"] = {{"kind", "signal-graph"}};
             else if (operation == "audio-graph")
                 result["details"] = {{"kind", "audio-graph"}};
+            else if (operation == "object-pool-graph" || operation == "ecs-graph")
+                result["details"] = {{"kind", operation}};
             else if (operation == "asset-project")
                 result["details"] = {{"kind", "asset-project"}};
             else if (operation == "inspect")
@@ -2590,6 +2672,14 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                         auto action = tua_vector_length::action(fact);
                         if (!action.is_null()) details["actions"].push_back(std::move(action));
                     }
+                if (!details.contains("omission") && poolGraphAvailable &&
+                    roles.value(entry, "authored") == "authored" && !cancellation->requested())
+                {
+                    const auto mapped = projection.modules.find(entry);
+                    const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
+                    details["poolWraps"] = tua_pool::wrapActions(frontend, *source, *module,
+                        session.resolver.sources.at(entry), mapping, cancellation);
+                }
                 result["details"] = std::move(details);
             }
             else
@@ -2618,6 +2708,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         response.erase("assetProjectComplete");
         response.erase("assetProjectCoverageComplete");
         response.erase("audioGraphs");
+        response.erase("poolGraphs");
+        response.erase("ecsGraphs");
         response.erase("spriteConstructions");
         response.erase("spritePreviews");
         response.erase("gameInspections");
@@ -2710,6 +2802,15 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             else fusions["operations"] = std::move(exact);
         }
     tua_domain_spike::remapDomainProjection(response, projection);
+    // These ownership facts are already in exact authored coordinates.
+    for (const auto& insight : poolInsights)
+    {
+        auto item = diagnostic(entry, "domain", tua_editor::editorSpanLocation(insight.at("span")),
+            insight.at("message").get<std::string>());
+        item["code"] = "TL5007";
+        item["severity"] = "warning";
+        diagnostics.push_back(std::move(item));
+    }
     // Solver and final checker may independently report exactly the same
     // trusted hook failure. Keep one identical final source-owned record;
     // never suppress a different origin, range, severity, code or message.

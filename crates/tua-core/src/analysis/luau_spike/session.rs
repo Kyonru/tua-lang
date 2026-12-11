@@ -329,6 +329,12 @@ pub struct LuauQueryResult {
     pub completion_incomplete: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<LuauQueryDetails>,
+    #[serde(
+        rename = "schemaField",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub schema_field: Option<LuauSchemaField>,
 }
 
 impl LuauQueryResult {
@@ -441,6 +447,16 @@ pub struct LuauMetrics {
     pub audio_graph_modules: Vec<PathBuf>,
     #[serde(default)]
     pub audio_graph_captured_modules: Vec<PathBuf>,
+    #[serde(default)]
+    pub pool_graph_modules: Vec<PathBuf>,
+    #[serde(default)]
+    pub pool_graph_captured_modules: Vec<PathBuf>,
+    #[serde(default)]
+    pub ecs_graph_modules: Vec<PathBuf>,
+    #[serde(default)]
+    pub ecs_graph_captured_modules: Vec<PathBuf>,
+    #[serde(default)]
+    pub pool_lifecycle_captured: bool,
     #[serde(default)]
     pub i18n_catalog_dirty_modules: Vec<PathBuf>,
     #[serde(default)]
@@ -615,6 +631,8 @@ pub struct LuauAnalysis {
     pub signal_catalog: super::super::luau_signal::LuauSignalCatalog,
     /// Source-static Workbench facts returned only on explicit graph queries.
     pub audio_graph: crate::AudioGraph,
+    pub object_pool_graph: crate::ObjectPoolGraph,
+    pub ecs_graph: crate::EcsGraph,
     pub i18n_uses: BTreeMap<PathBuf, Vec<super::super::luau_i18n::LuauI18nUse>>,
     /// Checked, source-ordered Sprite construction sites in this entry.
     pub sprite_constructions: Vec<LuauSpriteConstruction>,
@@ -682,6 +700,10 @@ struct WireAnalysis {
     signal_slots: Vec<super::super::luau_signal::LuauSignalSlotFact>,
     #[serde(default)]
     audio_graphs: BTreeMap<PathBuf, Vec<super::super::luau_audio::LuauAudioSystemFact>>,
+    #[serde(default)]
+    pool_graphs: BTreeMap<PathBuf, super::super::luau_game_graph::LuauPoolGraphFacts>,
+    #[serde(default)]
+    ecs_graphs: BTreeMap<PathBuf, super::super::luau_game_graph::LuauEcsGraphFacts>,
     #[serde(default)]
     i18n_uses: BTreeMap<PathBuf, Vec<super::super::luau_i18n::LuauI18nUse>>,
     #[serde(default)]
@@ -1487,6 +1509,26 @@ impl LuauSession {
                     return Err(transport(error));
                 }
             };
+        let object_pool_graph =
+            match super::super::luau_game_graph::build_pool_graph(&result.pool_graphs, |path| {
+                input.snapshot.source(path)
+            }) {
+                Ok(graph) => graph,
+                Err(error) => {
+                    self.reset();
+                    return Err(transport(error));
+                }
+            };
+        let ecs_graph =
+            match super::super::luau_game_graph::build_ecs_graph(&result.ecs_graphs, |path| {
+                input.snapshot.source(path)
+            }) {
+                Ok(graph) => graph,
+                Err(error) => {
+                    self.reset();
+                    return Err(transport(error));
+                }
+            };
         let signal_catalog = match super::super::luau_signal::LuauSignalCatalog::build(
             &result.signal_events,
             &result.signal_slots,
@@ -1528,6 +1570,8 @@ impl LuauSession {
             shader_project_loaders: result.shader_project_loaders,
             signal_catalog,
             audio_graph,
+            object_pool_graph,
+            ecs_graph,
             i18n_uses: result.i18n_uses,
             sprite_constructions: result.sprite_constructions,
             sprite_previews: result.sprite_previews,
@@ -2342,6 +2386,28 @@ fn validate_result(
                 .any(|path| !valid_signal_path(path)))
     {
         return Err(transport("invalid or unowned Audio graph fact"));
+    }
+    let valid_graph = |operation| {
+        result.status == LuauStatus::Checked
+            && input
+                .queries
+                .iter()
+                .any(|query| query.operation == Some(operation))
+    };
+    if (!result.pool_graphs.is_empty()
+        && (!valid_graph(LuauEditorOperation::ObjectPoolGraph)
+            || result
+                .pool_graphs
+                .keys()
+                .any(|path| !valid_signal_path(path))))
+        || (!result.ecs_graphs.is_empty()
+            && (!valid_graph(LuauEditorOperation::EcsGraph)
+                || result
+                    .ecs_graphs
+                    .keys()
+                    .any(|path| !valid_signal_path(path))))
+    {
+        return Err(transport("Invalid or unowned game graph facts"));
     }
     if !result.i18n_uses.is_empty() {
         let project_uses = input

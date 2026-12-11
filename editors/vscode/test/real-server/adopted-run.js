@@ -2,6 +2,7 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
@@ -16,6 +17,13 @@ async function main() {
     executable = await downloadAndUnzipVSCode();
   }
   assert(executable, "Set VSCODE_EXECUTABLE_PATH to a local editor or explicitly prepare a test editor");
+  const portServer = net.createServer();
+  await new Promise((resolve, reject) => {
+    portServer.once("error", reject);
+    portServer.listen(0, "127.0.0.1", resolve);
+  });
+  const cdpPort = portServer.address().port;
+  await new Promise(resolve => portServer.close(resolve));
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "tua-adopted-vsix-"));
   try {
     const project = path.join(temp, "project");
@@ -25,16 +33,29 @@ async function main() {
       'language = "luau"\nsource = "src"\nout = "build"\ntarget = "love11-luajit"\n');
     fs.writeFileSync(path.join(source, "factory.luau"),
       'local function create()\n  return { score = 4 }\nend\nreturn { create = create }\n');
+    fs.writeFileSync(path.join(source, "components.luau"),
+      'local Position = ECS.component("Position", { x = "number", y = "number" })\nreturn { Position = Position }\n');
     fs.writeFileSync(path.join(source, "main.tua"), `local Factory = require("./factory")
 local value = Factory.create()
 local score: number = value.score
-local Position = ECS.component("Position", { x = "number", y = "number" })
+local Components = require("./components")
+local Position = Components.Position
 local world = ECS.world()
 local system = ECS.system(world, { Position }, function(_, position, dt)
   position.x += dt
 end)
 world:add(world:create(), Position, { x = 2, y = 3 })
 system:update(0.1)
+local bullets = objectPool({
+  create = function()
+    return { x = 0, active = false }
+  end,
+  reset = function(bullet)
+    bullet.x = 0
+    bullet.active = false
+  end,
+})
+local bullet = bullets:acquire()
 `);
     const user = path.join(temp, "user");
     const extensions = path.join(temp, "extensions");
@@ -49,10 +70,13 @@ system:update(0.1)
       vscodeExecutablePath: executable,
       extensionDevelopmentPath: path.join(extensions, entry),
       extensionTestsPath: path.join(__dirname, "adopted-surface-suite.js"),
-      extensionTestsEnv: { TUA_EXPECTED_EXTENSION_PATH: path.join(extensions, entry) },
+      extensionTestsEnv: {
+        TUA_EXPECTED_EXTENSION_PATH: path.join(extensions, entry),
+        TUA_REAL_SERVER_CDP_PORT: String(cdpPort),
+      },
       launchArgs: [project, "--disable-workspace-trust", "--disable-extensions",
         "--user-data-dir=" + user, "--extensions-dir=" + extensions,
-        "--disable-updates", "--disable-telemetry"],
+        "--disable-updates", "--disable-telemetry", `--remote-debugging-port=${cdpPort}`],
       reuseMachineInstall: true,
     });
   } finally {

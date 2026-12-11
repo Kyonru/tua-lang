@@ -333,6 +333,8 @@ impl LspServer {
                     | "tua/signalGraph"
                     | "tua/moduleGraph"
                     | "tua/audioGraph"
+                    | "tua/objectPoolGraph"
+                    | "tua/ecsGraph"
                     | "tua/assetInventory"
                     | "workspace/willRenameFiles"
                     | "tua/localizationCatalog"
@@ -456,6 +458,24 @@ impl LspServer {
         if request == RequestKind::ModuleGraph && self.analysis.has_luau_projects() {
             #[cfg(feature = "luau-migration-spike")]
             return self.adopted_module_graph_response(id, tokens);
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            );
+        }
+        if matches!(
+            request,
+            RequestKind::ObjectPoolGraph | RequestKind::EcsGraph
+        ) && self.analysis.has_luau_projects()
+        {
+            #[cfg(feature = "luau-migration-spike")]
+            return self.adopted_game_graph_response(
+                id,
+                request == RequestKind::ObjectPoolGraph,
+                tokens,
+            );
             #[cfg(not(feature = "luau-migration-spike"))]
             return error_response(
                 id,
@@ -1142,6 +1162,26 @@ impl LspServer {
                     else {
                         return error_response(id, -32603, "Missing native editor result".into());
                     };
+                    if let Some(field) = &query.schema_field {
+                        if request == RequestKind::Definition {
+                            if let Some((uri, source, span)) = field.document() {
+                                return response(
+                                    id,
+                                    json!({"uri":uri, "range":
+                                    super::protocol::lsp_range_for_source(&source, span)}),
+                                );
+                            }
+                        }
+                        if request == RequestKind::Hover {
+                            return response(
+                                id,
+                                json!({"contents":{"kind":"markdown","value":
+                                format!("```luau\n(field) {}: {}\n```",field.field,field.ty)},
+                                "range":field.span.to_source_span(document.source)
+                                    .map(|span|super::protocol::lsp_range_for_source(document.source,span))}),
+                            );
+                        }
+                    }
                     if let Some(details) = query.details.as_ref() {
                         return self.adopted_details_response(id, details, document.source);
                     }
@@ -1783,7 +1823,10 @@ impl LspServer {
             );
         }
         let Some(LuauQueryDetails::CodeActions {
-            actions, omission, ..
+            actions,
+            omission,
+            pool_wraps,
+            ..
         }) = analysis
             .analysis
             .queries
@@ -1809,6 +1852,12 @@ impl LspServer {
             &diagnostics,
         );
         if kinds.is_empty() || kinds.contains(&tua_core::AssistKind::QuickFix) {
+            actions.extend(tua_core::analysis::luau_spike::adopted_pool_wrap_actions(
+                pool_wraps,
+                &document.path,
+                document.source,
+                selection,
+            ));
             match self.analysis.adopted_type_import_actions(
                 &analysis,
                 selection,
@@ -2295,6 +2344,11 @@ impl LspServer {
                 id,
                 -32603,
                 "Signal graph requires the workspace graph route".into(),
+            ),
+            LuauQueryDetails::ObjectPoolGraph {} | LuauQueryDetails::EcsGraph {} => error_response(
+                id,
+                -32603,
+                "Game graph requires the workspace graph route".into(),
             ),
             LuauQueryDetails::AudioGraph {} => error_response(
                 id,
@@ -4451,6 +4505,162 @@ impl LspServer {
             "analysisRevision": snapshot.revision(),
             "graph": lsp_object_pool_graph_from_core(snapshot.object_pool_graph(), &snapshot)
         })
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_game_graph_response(
+        &self,
+        id: Value,
+        pool: bool,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery, LuauStatus};
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(
+                id,
+                -32603,
+                "Could not allocate native game graph cancellation".into(),
+            );
+        };
+        // In a mixed workspace merge owned presentation facts only. The
+        // legacy route can never analyze adopted project sources.
+        let model = self.analysis.project_model();
+        let legacy = model
+            .as_ref()
+            .is_some_and(|model| {
+                model
+                    .workspaces()
+                    .iter()
+                    .any(|workspace| workspace.config().language != tua_core::ProjectLanguage::Luau)
+            })
+            .then(|| {
+                self.analysis
+                    .snapshot(&self.workspace_folders, &self.settings)
+            });
+        let mut pools = if pool {
+            legacy
+                .as_ref()
+                .map(|snapshot| snapshot.object_pool_graph())
+                .unwrap_or_default()
+        } else {
+            tua_core::ObjectPoolGraph::default()
+        };
+        let mut ecs = if pool {
+            tua_core::EcsGraph::default()
+        } else {
+            legacy
+                .as_ref()
+                .map(|snapshot| snapshot.ecs_graph())
+                .unwrap_or_default()
+        };
+        if let Some(model) = model {
+            let files = self.analysis.file_paths();
+            for workspace in model
+                .workspaces()
+                .iter()
+                .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
+            {
+                let Some(entry) = files.iter().find(|path| {
+                    self.analysis
+                        .luau_workspace_for_path(path)
+                        .is_some_and(|owner| owner.root() == workspace.root())
+                        && workspace.source_classification(path).is_typed()
+                }) else {
+                    continue;
+                };
+                let facts = match self.analysis.luau_analysis(
+                    entry,
+                    &[LuauQuery {
+                        id: "game-graph".into(),
+                        position: SourcePosition { line: 1, column: 1 },
+                        complete: false,
+                        operation: Some(if pool {
+                            LuauEditorOperation::ObjectPoolGraph
+                        } else {
+                            LuauEditorOperation::EcsGraph
+                        }),
+                        options: None,
+                    }],
+                    cancellation,
+                ) {
+                    Ok(facts) => facts,
+                    Err(error) => return adopted_error(id, error),
+                };
+                if facts.analysis.status != LuauStatus::Checked {
+                    return error_response(
+                        id,
+                        -32603,
+                        format!(
+                            "Upstream game graph was not qualified: {:?}",
+                            facts.analysis.status
+                        ),
+                    );
+                }
+                if pool {
+                    let graph = facts.analysis.object_pool_graph;
+                    pools.pools.extend(graph.pools);
+                    pools.operations.extend(graph.operations);
+                    pools.insights.extend(graph.insights);
+                } else {
+                    let graph = facts.analysis.ecs_graph;
+                    ecs.components.extend(graph.components);
+                    ecs.systems.extend(graph.systems);
+                    ecs.queries.extend(graph.queries);
+                    ecs.insights.extend(graph.insights);
+                }
+            }
+        }
+        let source = |path: &std::path::Path| {
+            self.analysis
+                .luau_source_text(path)
+                .or_else(|| legacy.as_ref().and_then(|snapshot| snapshot.source(path)))
+        };
+        let graph = if pool {
+            pools
+                .pools
+                .sort_by(|left, right| left.name.cmp(&right.name).then(left.id.cmp(&right.id)));
+            if pools
+                .pools
+                .iter()
+                .map(|fact| &fact.path)
+                .chain(pools.operations.iter().map(|fact| &fact.path))
+                .chain(pools.insights.iter().map(|fact| &fact.path))
+                .any(|path| source(path).is_none())
+            {
+                return error_response(
+                    id,
+                    -32603,
+                    "ObjectPool graph source is no longer available".into(),
+                );
+            }
+            crate::server::protocol::lsp_object_pool_graph_from_sources(pools, source)
+        } else {
+            ecs.components.sort_by(|left, right| {
+                left.runtime_name
+                    .cmp(&right.runtime_name)
+                    .then(left.id.cmp(&right.id))
+            });
+            if ecs
+                .components
+                .iter()
+                .map(|fact| &fact.path)
+                .chain(ecs.systems.iter().map(|fact| &fact.path))
+                .chain(ecs.queries.iter().map(|fact| &fact.path))
+                .chain(ecs.insights.iter().map(|fact| &fact.path))
+                .any(|path| source(path).is_none())
+            {
+                return error_response(
+                    id,
+                    -32603,
+                    "ECS graph source is no longer available".into(),
+                );
+            }
+            crate::server::protocol::lsp_ecs_graph_from_sources(ecs, source)
+        };
+        response(
+            id,
+            json!({"analysisRevision": self.analysis.revision(), "graph": graph}),
+        )
     }
 
     #[cfg(feature = "luau-migration-spike")]

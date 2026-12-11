@@ -962,6 +962,34 @@ fn generate_object_pool_definition() -> Result<String, String> {
     Ok(source)
 }
 
+/// The adopted editor's read-only schema page is the actual same generated
+/// generic definition consumed by the native checker.
+pub(crate) fn luau_object_pool_field_document(field: &str) -> Option<(String, crate::SourceSpan)> {
+    if !matches!(field, "create" | "reset" | "dispose" | "initial") {
+        return None;
+    }
+    let source = format!(
+        "-- Tua builtin schema: generated standard Luau definitions\n\n{}",
+        generate_object_pool_definition().ok()?
+    );
+    let marker = format!("  read {field}:");
+    let (index, _) = source
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.starts_with(&marker))?;
+    let span = crate::SourceSpan {
+        start: crate::SourcePosition {
+            line: index + 1,
+            column: 8,
+        },
+        end: crate::SourcePosition {
+            line: index + 1,
+            column: 8 + field.len(),
+        },
+    };
+    Some((source, span))
+}
+
 fn game_module_definitions(catalog: GameModuleCatalog) -> Result<String, String> {
     use super::luau_luacats::project_builtin_luacats_definitions;
     use std::path::Path;

@@ -32,6 +32,9 @@ pub use reference_category_details::*;
 mod model_details;
 pub use model_details::*;
 use model_details::{validate_model_facts, validate_module_exports};
+#[path = "pool_editor_details.rs"]
+mod pool_editor_details;
+pub use pool_editor_details::*;
 #[path = "semantic_details.rs"]
 mod semantic_details;
 use super::{
@@ -74,6 +77,8 @@ pub enum LuauEditorOperation {
     TypeImports,
     SignalGraph,
     AudioGraph,
+    ObjectPoolGraph,
+    EcsGraph,
     I18nUses,
     AssetProject,
     Inspect,
@@ -240,6 +245,8 @@ pub enum LuauQueryDetails {
     },
     SignalGraph {},
     AudioGraph {},
+    ObjectPoolGraph {},
+    EcsGraph {},
     I18nUses {},
     AssetProject {},
     Inspect {},
@@ -277,6 +284,8 @@ pub enum LuauQueryDetails {
         omission: Option<String>,
         #[serde(rename = "missingTypes", default)]
         missing_types: Vec<LuauMissingType>,
+        #[serde(rename = "poolWraps", default)]
+        pool_wraps: Vec<LuauPoolWrap>,
     },
     TypeImports {
         contracts: Vec<LuauTypeImportCandidate>,
@@ -312,6 +321,8 @@ impl LuauQueryDetails {
             Self::TypeImports { .. } => LuauEditorOperation::TypeImports,
             Self::SignalGraph {} => LuauEditorOperation::SignalGraph,
             Self::AudioGraph {} => LuauEditorOperation::AudioGraph,
+            Self::ObjectPoolGraph {} => LuauEditorOperation::ObjectPoolGraph,
+            Self::EcsGraph {} => LuauEditorOperation::EcsGraph,
             Self::I18nUses {} => LuauEditorOperation::I18nUses,
             Self::AssetProject {} => LuauEditorOperation::AssetProject,
             Self::Inspect {} => LuauEditorOperation::Inspect,
@@ -627,6 +638,17 @@ pub(super) fn validate_and_remap(
             expected.position,
             source,
         )?;
+        if let Some(field) = &query.schema_field {
+            if expected.complete
+                || !matches!(
+                    expected.operation,
+                    None | Some(LuauEditorOperation::Definition)
+                )
+                || !field.validate(source, expected.position)
+            {
+                return Err(transport("Invalid authored builtin schema field"));
+            }
+        }
         if query.details.as_ref().map(LuauQueryDetails::operation) != expected.operation {
             return Err(transport("native editor operation did not match request"));
         }
@@ -728,6 +750,8 @@ pub(super) fn validate_and_remap(
             Some(
                 LuauQueryDetails::SignalGraph {}
                 | LuauQueryDetails::AudioGraph {}
+                | LuauQueryDetails::ObjectPoolGraph {}
+                | LuauQueryDetails::EcsGraph {}
                 | LuauQueryDetails::I18nUses {}
                 | LuauQueryDetails::AssetProject {}
                 | LuauQueryDetails::Inspect {},
@@ -818,9 +842,11 @@ pub(super) fn validate_and_remap(
                 actions,
                 omission,
                 missing_types,
+                pool_wraps,
             }) => {
                 validate_code_actions(actions, omission.as_deref(), source)?;
                 validate_missing_types(missing_types, omission.as_deref(), source)?;
+                pool_editor_details::validate_pool_wraps(pool_wraps, omission.as_deref(), source)?;
             }
             Some(LuauQueryDetails::TypeImports { contracts }) => {
                 validate_type_import_contracts(

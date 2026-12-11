@@ -4,6 +4,8 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
 const vscode = require("vscode");
+const { previewContext } = require("./suite/graph-previews");
+const { waitFor } = require("../webview/cdp");
 
 function position(document, text, prefix) {
   const offset = document.getText().indexOf(text);
@@ -33,6 +35,60 @@ async function replace(document, text) {
   const edit = new vscode.WorkspaceEdit();
   edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), text);
   assert(await vscode.workspace.applyEdit(edit));
+}
+
+async function verifyAdoptedGraphs(main, root) {
+  const port = process.env.TUA_REAL_SERVER_CDP_PORT;
+  assert(port, "the adopted installed host must expose its local test CDP port");
+  const components = await vscode.workspace.openTextDocument(path.join(root, "src/components.luau"));
+  const originalMain = main.getText();
+  async function view(command, title, target, validate) {
+    await vscode.window.showTextDocument(main, { preview: false });
+    await vscode.commands.executeCommand(command, target);
+    return await waitFor(async () => {
+      const result = await previewContext(port, title);
+      const facts = await result.browser.evaluate(`({
+        text: document.body.textContent,
+        insights: document.getElementById("insight-count")?.textContent,
+        source: !!document.querySelector("#detail .detail-header button")
+      })`, result.context);
+      if (validate(facts)) return result;
+      result.browser.dispose();
+    }, "actual adopted " + title, 15000);
+  }
+  const sourceAction = async ({ browser, context }, expected, needle) => {
+    try {
+      const line = position(expected, needle, "").line;
+      await browser.evaluate('document.querySelector("#detail .detail-header button").click()', context);
+      await waitFor(() => {
+        const editor = vscode.window.activeTextEditor;
+        return editor?.document.uri.toString() === expected.uri.toString() && editor.selection.active.line === line;
+      }, "graph source navigation to " + expected.fileName, 10000);
+    } finally {
+      browser.dispose();
+    }
+  };
+  const ecs = await view("tua.showEcsExplorer", "ECS Explorer",
+    { focusUri: main.uri.toString(), componentName: "Position" },
+    facts => facts.source && facts.text.includes("Position") && facts.text.includes("system") && facts.text.includes("x"));
+  await sourceAction(ecs, components, "local Position");
+  await eventually(() => vscode.languages.getDiagnostics(main.uri),
+    result => result.some(item => String(item.code?.value ?? item.code) === "TL5007"),
+    "checked pool lifecycle warning");
+  const pool = await view("tua.showObjectPoolExplorer", "Object Pool Explorer", { uri: main.uri.toString(), name: "bullets" },
+    facts => facts.source && facts.text.includes("bullets") && facts.text.includes("acquire") &&
+      facts.text.includes("active: boolean") && facts.insights === "1");
+  await sourceAction(pool, main, "local bullets");
+  await replace(main, originalMain + "bullets:release(bullet)\n");
+  await eventually(() => vscode.languages.getDiagnostics(main.uri),
+    result => !result.some(item => String(item.code?.value ?? item.code) === "TL5007"),
+    "unsaved pool lifecycle cleanup");
+  const changed = await view("tua.showObjectPoolExplorer", "Object Pool Explorer", { uri: main.uri.toString(), name: "bullets" },
+    facts => facts.source && facts.text.includes("release") && facts.insights === "0");
+  changed.browser.dispose();
+  await replace(main, originalMain);
+  assert.equal(fs.readFileSync(main.uri.fsPath, "utf8"), originalMain, "graph overlay modified disk");
+  console.log("REAL_ADOPTED_GRAPH_PREVIEWS actual imported ECS/pool render, source navigation and unsaved lifecycle refresh");
 }
 
 async function run() {
@@ -74,6 +130,7 @@ async function run() {
   await eventually(() => vscode.commands.executeCommand("vscode.executeFormatDocumentProvider", provider.uri, { tabSize: 2, insertSpaces: true }),
     result => result?.length > 0, "upstream syntax formatting under .luau");
   await replace(provider, original);
+  await verifyAdoptedGraphs(main, root);
   console.log("Installed VSIX native .tua/.luau completion, ECS context, definitions, overlay diagnostics and format passed");
 }
 module.exports = { run };

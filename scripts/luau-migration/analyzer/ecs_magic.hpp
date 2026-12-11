@@ -99,37 +99,43 @@ struct Component final : NewSolverMagic
 {
     bool infer(const MagicFunctionCallContext& context) override
     {
-        if (context.callSite->args.size != 2)
+        if (context.callSite->self || context.callSite->args.size < 1 || context.callSite->args.size > 2)
             return false;
-        const auto schema = context.callSite->args.data[1]->as<AstExprTable>();
-        // The static facet is available only for known literal schemas. A
-        // dynamically chosen name doesn't prevent a literal schema from being
-        // precise, and a genuinely dynamic schema keeps its declared boundary.
-        if (!schema || schema->items.size > 64)
-            return false;
+        const auto schema = context.callSite->args.size == 2
+            ? context.callSite->args.data[1]->as<AstExprTable>() : nullptr;
+        // Actual omitted/dynamic schema retains the declared unknown payload,
+        // but the trusted constructor still establishes source identity.
+        // Literal schemas continue to supply their exact checked field shape.
+        bool precise = schema && schema->items.size <= 64;
         const auto& scope = context.constraint->scope;
         auto& arena = *context.solver->arena;
         auto builtins = context.solver->builtinTypes;
         TableType::Props fields;
-        for (const auto& item : schema->items)
+        if (precise)
         {
-            if (!item.key)
-                return false;
-            auto field = literal(item.key);
-            auto label = literal(item.value);
-            if (!field || !label)
-                return false;
-            auto ty = schemaType(scope, *label);
-            if (!ty)
+            for (const auto& item : schema->items)
             {
-                context.solver->reportError(GenericError{"Unknown ECS schema type '" + *label + "'"}, item.value->location);
-                return false;
+                auto field = item.key ? literal(item.key) : std::nullopt;
+                auto label = literal(item.value);
+                if (!field || !label)
+                {
+                    precise = false;
+                    break;
+                }
+                auto ty = schemaType(scope, *label);
+                if (!ty)
+                {
+                    context.solver->reportError(GenericError{"Unknown ECS schema type '" + *label + "'"}, item.value->location);
+                    return false;
+                }
+                Property property = Property::rw(*ty);
+                property.location = item.key->location;
+                fields.insert_or_assign(*field, std::move(property));
             }
-            Property property = Property::rw(*ty);
-            property.location = item.key->location;
-            fields.insert_or_assign(*field, std::move(property));
         }
-        TypeId payload = arena.addType(TableType{fields, std::nullopt, TypeLevel{}, TableState::Sealed});
+        TypeId payload = precise
+            ? arena.addType(TableType{fields, std::nullopt, TypeLevel{}, TableState::Sealed})
+            : builtins->unknownType;
         TypeId schemaTable = arena.addType(TableType{{}, TableIndexer{builtins->stringType, builtins->stringType}, TypeLevel{}, TableState::Sealed});
         TypeId name = builtins->stringType;
         if (auto value = literal(context.callSite->args.data[0]))
@@ -144,6 +150,7 @@ struct Component final : NewSolverMagic
         handle.name = "EcsComponent";
         handle.instantiatedTypeParams = {payload};
         handle.definitionLocation = context.callSite->location;
+        handle.definitionModuleName = context.solver->module->name;
         TypeId result = arena.addType(std::move(handle));
         attachTag(result, kComponentTag);
         bindResult(context, result);

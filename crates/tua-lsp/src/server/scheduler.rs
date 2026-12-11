@@ -269,6 +269,8 @@ impl RequestScheduler {
                 | "tua/signalGraph"
                 | "tua/moduleGraph"
                 | "tua/audioGraph"
+                | "tua/objectPoolGraph"
+                | "tua/ecsGraph"
                 | "tua/assetInventory"
                 | "workspace/willRenameFiles"
                 | "tua/localizationCatalog"
@@ -1482,6 +1484,8 @@ fn request_runs_in_background(method: &str) -> bool {
     method_is_background_refresh(method)
         || method == "tua/signalGraph"
         || method == "tua/audioGraph"
+        || method == "tua/objectPoolGraph"
+        || method == "tua/ecsGraph"
         || method == "tua/localizationCatalog"
         || cfg!(test) && method == "tua/testSlowBackground"
 }

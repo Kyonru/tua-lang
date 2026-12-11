@@ -507,6 +507,13 @@ pub(super) fn lsp_module_dependency_graph_from_core(
 }
 
 pub(super) fn lsp_ecs_graph_from_core(graph: EcsGraph, snapshot: &AnalysisSnapshot) -> Value {
+    lsp_ecs_graph_from_sources(graph, |path| snapshot.source(path))
+}
+
+pub(super) fn lsp_ecs_graph_from_sources<'a>(
+    graph: EcsGraph,
+    source: impl Fn(&Path) -> Option<&'a str>,
+) -> Value {
     json!({
         "components": graph.components.into_iter().map(|component| {
             json!({
@@ -514,13 +521,13 @@ pub(super) fn lsp_ecs_graph_from_core(graph: EcsGraph, snapshot: &AnalysisSnapsh
                 "uri": uri_from_path(&component.path),
                 "localName": component.local_name,
                 "runtimeName": component.runtime_name,
-                "range": lsp_range_for_source(snapshot.source(&component.path).unwrap_or(""), component.span),
-                "nameRange": lsp_range_for_source(snapshot.source(&component.path).unwrap_or(""), component.name_span),
+                "range": lsp_range_for_source(source(&component.path).unwrap_or(""), component.span),
+                "nameRange": lsp_range_for_source(source(&component.path).unwrap_or(""), component.name_span),
                 "fields": component.fields.into_iter().map(|field| {
                     json!({
                         "name": field.name,
                         "type": field.type_label,
-                        "range": lsp_range_for_source(snapshot.source(&component.path).unwrap_or(""), field.span)
+                        "range": lsp_range_for_source(source(&component.path).unwrap_or(""), field.span)
                     })
                 }).collect::<Vec<_>>()
             })
@@ -530,10 +537,10 @@ pub(super) fn lsp_ecs_graph_from_core(graph: EcsGraph, snapshot: &AnalysisSnapsh
                 "id": system.id,
                 "uri": uri_from_path(&system.path),
                 "name": system.name,
-                "range": lsp_range_for_source(snapshot.source(&system.path).unwrap_or(""), system.span),
-                "nameRange": system.name_span.map(|span| lsp_range_for_source(snapshot.source(&system.path).unwrap_or(""), span)),
-                "callbackRange": system.callback_span.map(|span| lsp_range_for_source(snapshot.source(&system.path).unwrap_or(""), span)),
-                "components": system.components.into_iter().map(|component| lsp_ecs_component_use(component, snapshot.source(&system.path).unwrap_or(""))).collect::<Vec<_>>()
+                "range": lsp_range_for_source(source(&system.path).unwrap_or(""), system.span),
+                "nameRange": system.name_span.map(|span| lsp_range_for_source(source(&system.path).unwrap_or(""), span)),
+                "callbackRange": system.callback_span.map(|span| lsp_range_for_source(source(&system.path).unwrap_or(""), span)),
+                "components": system.components.into_iter().map(|component| lsp_ecs_component_use(component, source(&system.path).unwrap_or(""))).collect::<Vec<_>>()
             })
         }).collect::<Vec<_>>(),
         "queries": graph.queries.into_iter().map(|query| {
@@ -547,9 +554,9 @@ pub(super) fn lsp_ecs_graph_from_core(graph: EcsGraph, snapshot: &AnalysisSnapsh
                     EcsQueryKind::Reader => "reader",
                 },
                 "ownerSystemId": query.owner_system_id,
-                "range": lsp_range_for_source(snapshot.source(&query.path).unwrap_or(""), query.span),
-                "nameRange": query.name_span.map(|span| lsp_range_for_source(snapshot.source(&query.path).unwrap_or(""), span)),
-                "components": query.components.into_iter().map(|component| lsp_ecs_component_use(component, snapshot.source(&query.path).unwrap_or(""))).collect::<Vec<_>>()
+                "range": lsp_range_for_source(source(&query.path).unwrap_or(""), query.span),
+                "nameRange": query.name_span.map(|span| lsp_range_for_source(source(&query.path).unwrap_or(""), span)),
+                "components": query.components.into_iter().map(|component| lsp_ecs_component_use(component, source(&query.path).unwrap_or(""))).collect::<Vec<_>>()
             })
         }).collect::<Vec<_>>(),
         "insights": graph.insights.into_iter().map(|insight| {
@@ -563,7 +570,7 @@ pub(super) fn lsp_ecs_graph_from_core(graph: EcsGraph, snapshot: &AnalysisSnapsh
                 "title": insight.title,
                 "message": insight.message,
                 "uri": uri_from_path(&insight.path),
-                "range": lsp_range_for_source(snapshot.source(&insight.path).unwrap_or(""), insight.span),
+                "range": lsp_range_for_source(source(&insight.path).unwrap_or(""), insight.span),
                 "subjectId": insight.subject_id
             })
         }).collect::<Vec<_>>()
@@ -574,6 +581,13 @@ pub(super) fn lsp_object_pool_graph_from_core(
     graph: ObjectPoolGraph,
     snapshot: &AnalysisSnapshot,
 ) -> Value {
+    lsp_object_pool_graph_from_sources(graph, |path| snapshot.source(path))
+}
+
+pub(super) fn lsp_object_pool_graph_from_sources<'a>(
+    graph: ObjectPoolGraph,
+    source: impl Fn(&Path) -> Option<&'a str>,
+) -> Value {
     json!({
         "pools": graph.pools.into_iter().map(|pool| {
             json!({
@@ -581,8 +595,8 @@ pub(super) fn lsp_object_pool_graph_from_core(
                 "uri": uri_from_path(&pool.path),
                 "name": pool.name,
                 "itemType": pool.item_type_label,
-                "range": lsp_range_for_source(snapshot.source(&pool.path).unwrap_or(""), pool.span),
-                "nameRange": lsp_range_for_source(snapshot.source(&pool.path).unwrap_or(""), pool.name_span)
+                "range": lsp_range_for_source(source(&pool.path).unwrap_or(""), pool.span),
+                "nameRange": lsp_range_for_source(source(&pool.path).unwrap_or(""), pool.name_span)
             })
         }).collect::<Vec<_>>(),
         "operations": graph.operations.into_iter().map(|operation| {
@@ -598,8 +612,8 @@ pub(super) fn lsp_object_pool_graph_from_core(
                     ObjectPoolOperationKind::Prewarm => "prewarm",
                 },
                 "itemName": operation.item_name,
-                "range": lsp_range_for_source(snapshot.source(&operation.path).unwrap_or(""), operation.span),
-                "itemRange": operation.item_span.map(|span| lsp_range_for_source(snapshot.source(&operation.path).unwrap_or(""), span))
+                "range": lsp_range_for_source(source(&operation.path).unwrap_or(""), operation.span),
+                "itemRange": operation.item_span.map(|span| lsp_range_for_source(source(&operation.path).unwrap_or(""), span))
             })
         }).collect::<Vec<_>>(),
         "insights": graph.insights.into_iter().map(|insight| {
@@ -611,7 +625,7 @@ pub(super) fn lsp_object_pool_graph_from_core(
                 "title": insight.title,
                 "message": insight.message,
                 "uri": uri_from_path(&insight.path),
-                "range": lsp_range_for_source(snapshot.source(&insight.path).unwrap_or(""), insight.span),
+                "range": lsp_range_for_source(source(&insight.path).unwrap_or(""), insight.span),
                 "poolId": insight.pool_id,
                 "acquireOperationId": insight.acquire_operation_id,
                 "itemName": insight.item_name
