@@ -2315,19 +2315,28 @@ impl LspServer {
                 response(id, json!(result))
             }
             LuauQueryDetails::InlayHints { hints } => {
-                use tua_core::analysis::luau_spike::LuauInlayKind;
-                let mut result = Vec::new();
+                use tua_core::analysis::luau_spike::{LuauBytePosition, LuauInlayKind};
+                // Native positions are byte offsets on the exact authored
+                // line. Index lines once rather than rescanning the entire
+                // prefix twice per hint (quadratic for large documents).
+                let lines = source.split('\n').collect::<Vec<_>>();
+                let mut result = Vec::with_capacity(hints.len());
                 for hint in hints {
-                    let Some(position) = hint.position.to_source_position(source) else {
+                    let LuauBytePosition(line, byte) = hint.position;
+                    let Some(prefix) = lines.get(line as usize).and_then(|text| {
+                        text.strip_suffix('\r').unwrap_or(text).get(..byte as usize)
+                    }) else {
                         return error_response(id, -32603, "Invalid native inlay position".into());
                     };
-                    result.push(json!({"position":lsp_position_for_source(source, position),
-                    "label":hint.label,"kind":match hint.kind {
-                        LuauInlayKind::Type => 1,
-                        LuauInlayKind::Parameter => 2,
-                    }}));
+                    result.push(
+                        json!({"position":{"line":line,"character":prefix.encode_utf16().count()},
+                        "label":hint.label,"kind":match hint.kind {
+                            LuauInlayKind::Type => 1,
+                            LuauInlayKind::Parameter => 2,
+                        }}),
+                    );
                 }
-                response(id, json!(result))
+                response(id, Value::Array(result))
             }
             LuauQueryDetails::TypeImports { .. } => error_response(
                 id,

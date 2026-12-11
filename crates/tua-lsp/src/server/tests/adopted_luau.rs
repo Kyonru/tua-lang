@@ -2098,3 +2098,40 @@ fn adopted_luau_hover_names_exact_reexported_and_shadowed_member_with_utf16_rang
         })
     );
 }
+
+#[test]
+fn adopted_luau_inlay_coordinates_preserve_unicode_and_crlf_in_dense_document() {
+    let project = TempProject::new("adopted-inlay-coordinates");
+    project.write("tua.toml", CONFIG);
+    let source = "local mark = \"🧪\"; local health = 1\r\nlocal score = health\r\n";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        json!({"jsonrpc":"2.0","id":2,"method":"textDocument/inlayHint","params":{
+            "textDocument":{"uri":uri},
+            "range":{"start":{"line":0,"character":0},"end":{"line":2,"character":0}}
+        }}),
+    ]);
+    let hints = response_with_id(&output, 2)["result"].as_array().unwrap();
+    let first_line = source.split('\n').next().unwrap();
+    let health_end = first_line[..first_line.find("health").unwrap() + "health".len()]
+        .encode_utf16()
+        .count();
+    assert!(
+        hints.iter().any(|hint| {
+            hint["label"] == ": number"
+                && hint["kind"] == 1
+                && hint["position"] == json!({"line":0,"character":health_end})
+        }),
+        "{hints:?}"
+    );
+    assert!(
+        hints.iter().any(|hint| {
+            hint["label"] == ": number"
+                && hint["position"] == json!({"line":1,"character":"local score".len()})
+        }),
+        "{hints:?}"
+    );
+}

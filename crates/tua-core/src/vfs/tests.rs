@@ -408,3 +408,32 @@ fn output_root_admits_only_explicit_authored_lua_paths() {
         .set_disk_file(&authored, "return 7\n", VfsSourceKind::Lua)
         .is_none());
 }
+
+#[test]
+fn cloned_vfs_shares_source_bytes_and_keeps_worker_overlay_revision_immutable() {
+    let mut coordinator = VirtualFileSystem::default();
+    coordinator.set_disk_file("src/main.tua", "return 1", VfsSourceKind::Tua);
+    coordinator.set_disk_file("src/dep.tua", "return 2", VfsSourceKind::Tua);
+    coordinator.open_file("src/main.tua", "return 3", VfsSourceKind::Tua);
+    let worker = coordinator.clone();
+    assert!(Arc::ptr_eq(&coordinator.disk_files, &worker.disk_files));
+    assert!(Arc::ptr_eq(&coordinator.open_files, &worker.open_files));
+    let old_version = worker.source_version("src/main.tua").unwrap();
+    let old_snapshot = worker.snapshot();
+    coordinator.open_file("src/main.tua", "return 4", VfsSourceKind::Tua);
+    assert!(!Arc::ptr_eq(&coordinator.open_files, &worker.open_files));
+    assert!(Arc::ptr_eq(&coordinator.disk_files, &worker.disk_files));
+    assert_eq!(worker.source("src/main.tua"), Some("return 3"));
+    assert_eq!(old_snapshot.source("src/main.tua"), Some("return 3"));
+    assert_eq!(worker.source_version("src/main.tua"), Some(old_version));
+    assert_ne!(
+        coordinator.source_version("src/main.tua"),
+        Some(old_version)
+    );
+    coordinator.set_disk_file("src/dep.tua", "return 5", VfsSourceKind::Tua);
+    assert_eq!(worker.source("src/dep.tua"), Some("return 2"));
+    assert_eq!(coordinator.source("src/dep.tua"), Some("return 5"));
+    coordinator.close_file("src/main.tua");
+    assert_eq!(coordinator.source("src/main.tua"), Some("return 1"));
+    assert_eq!(worker.source("src/main.tua"), Some("return 3"));
+}

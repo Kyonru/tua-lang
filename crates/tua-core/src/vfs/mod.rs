@@ -28,8 +28,10 @@ pub struct VfsOptions {
 #[derive(Debug)]
 pub struct VirtualFileSystem {
     options: VfsOptions,
-    disk_files: BTreeMap<PathBuf, VfsFileSource>,
-    open_files: BTreeMap<PathBuf, VfsFileSource>,
+    // Worker snapshots share immutable source bytes/maps. Only a mutation
+    // while a worker retains the prior revision clones the affected map.
+    disk_files: Arc<BTreeMap<PathBuf, VfsFileSource>>,
+    open_files: Arc<BTreeMap<PathBuf, VfsFileSource>>,
     effective_versions: Arc<VfsSourceVersionIndex>,
     version_allocator: Arc<AtomicU64>,
     lineage: VfsLineageId,
@@ -39,8 +41,8 @@ impl Clone for VirtualFileSystem {
     fn clone(&self) -> Self {
         Self {
             options: self.options.clone(),
-            disk_files: self.disk_files.clone(),
-            open_files: self.open_files.clone(),
+            disk_files: Arc::clone(&self.disk_files),
+            open_files: Arc::clone(&self.open_files),
             effective_versions: Arc::new(VfsSourceVersionIndex::from_shared(
                 self.effective_versions.share(),
             )),
@@ -67,7 +69,7 @@ pub struct VfsFileId(PathBuf);
 pub struct VfsFile {
     id: VfsFileId,
     path: PathBuf,
-    source: String,
+    source: Arc<str>,
     kind: VfsSourceKind,
     version: VfsSourceVersion,
     open: bool,
@@ -191,8 +193,8 @@ impl Default for VirtualFileSystem {
             .expect("VFS lineage allocator exhausted");
         Self {
             options: VfsOptions::default(),
-            disk_files: BTreeMap::new(),
-            open_files: BTreeMap::new(),
+            disk_files: Arc::new(BTreeMap::new()),
+            open_files: Arc::new(BTreeMap::new()),
             effective_versions: Arc::new(VfsSourceVersionIndex::default()),
             version_allocator: Arc::new(AtomicU64::new(0)),
             lineage: VfsLineageId(lineage),
@@ -212,7 +214,7 @@ impl VfsSourceVersion {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct VfsFileSource {
-    source: String,
+    source: Arc<str>,
     kind: VfsSourceKind,
 }
 
@@ -259,20 +261,26 @@ impl VirtualFileSystem {
     ) -> Option<VfsFileId> {
         let path = normalize_path(path);
         let source = VfsFileSource {
-            source: source.into(),
+            source: Arc::from(source.into()),
             kind,
         };
 
         if self.is_excluded(&path) {
-            self.disk_files.remove(&path);
-            self.open_files.remove(&path);
+            if self.disk_files.contains_key(&path) {
+                Arc::make_mut(&mut self.disk_files).remove(&path);
+            }
+            if self.open_files.contains_key(&path) {
+                Arc::make_mut(&mut self.open_files).remove(&path);
+            }
             self.effective_versions.remove(&path);
             return None;
         }
 
         let effective_changed =
             !self.open_files.contains_key(&path) && self.disk_files.get(&path) != Some(&source);
-        self.disk_files.insert(path.clone(), source);
+        if self.disk_files.get(&path) != Some(&source) {
+            Arc::make_mut(&mut self.disk_files).insert(path.clone(), source);
+        }
         if effective_changed {
             self.assign_effective_version(&path);
         }
@@ -292,7 +300,7 @@ impl VirtualFileSystem {
             && self
                 .disk_files
                 .get(&path)
-                .is_some_and(|file| file.source == source && file.kind == kind)
+                .is_some_and(|file| file.source.as_ref() == source && file.kind == kind)
     }
 
     pub fn open_file(
@@ -303,12 +311,14 @@ impl VirtualFileSystem {
     ) -> Option<VfsFileId> {
         let path = normalize_path(path);
         let source = VfsFileSource {
-            source: source.into(),
+            source: Arc::from(source.into()),
             kind,
         };
 
         if self.is_excluded(&path) {
-            self.open_files.remove(&path);
+            if self.open_files.contains_key(&path) {
+                Arc::make_mut(&mut self.open_files).remove(&path);
+            }
             if !self.disk_files.contains_key(&path) {
                 self.effective_versions.remove(&path);
             }
@@ -316,7 +326,9 @@ impl VirtualFileSystem {
         }
 
         let effective_changed = self.effective_source(&path) != Some(&source);
-        self.open_files.insert(path.clone(), source);
+        if self.open_files.get(&path) != Some(&source) {
+            Arc::make_mut(&mut self.open_files).insert(path.clone(), source);
+        }
         if effective_changed {
             self.assign_effective_version(&path);
         }
@@ -336,7 +348,7 @@ impl VirtualFileSystem {
             && self
                 .open_files
                 .get(&path)
-                .is_some_and(|file| file.source == source && file.kind == kind)
+                .is_some_and(|file| file.source.as_ref() == source && file.kind == kind)
     }
 
     pub fn close_file(&mut self, path: impl AsRef<Path>) {
@@ -345,7 +357,9 @@ impl VirtualFileSystem {
             .open_files
             .get(&path)
             .is_some_and(|open| self.disk_files.get(&path).is_none_or(|disk| disk != open));
-        self.open_files.remove(&path);
+        if self.open_files.contains_key(&path) {
+            Arc::make_mut(&mut self.open_files).remove(&path);
+        }
         if effective_changed {
             if self.disk_files.contains_key(&path) {
                 self.assign_effective_version(&path);
@@ -358,8 +372,12 @@ impl VirtualFileSystem {
     pub fn remove_file(&mut self, path: impl AsRef<Path>) {
         let path = normalize_path(path);
 
-        self.disk_files.remove(&path);
-        self.open_files.remove(&path);
+        if self.disk_files.contains_key(&path) {
+            Arc::make_mut(&mut self.disk_files).remove(&path);
+        }
+        if self.open_files.contains_key(&path) {
+            Arc::make_mut(&mut self.open_files).remove(&path);
+        }
         self.effective_versions.remove(&path);
     }
 
@@ -376,7 +394,7 @@ impl VirtualFileSystem {
         self.open_files
             .get(&path)
             .or_else(|| self.disk_files.get(&path))
-            .map(|file| file.source.as_str())
+            .map(|file| file.source.as_ref())
     }
 
     pub(crate) fn is_open(&self, path: impl AsRef<Path>) -> bool {
@@ -438,7 +456,7 @@ impl VirtualFileSystem {
         let mut files = BTreeMap::new();
         let source_identity = self.source_identity();
 
-        for (path, source) in &self.disk_files {
+        for (path, source) in self.disk_files.iter() {
             if self.is_excluded(path) || self.open_files.contains_key(path) {
                 continue;
             }
@@ -448,7 +466,7 @@ impl VirtualFileSystem {
             files.insert(path.clone(), vfs_file(path, source, version, false));
         }
 
-        for (path, source) in &self.open_files {
+        for (path, source) in self.open_files.iter() {
             if self.is_excluded(path) {
                 continue;
             }
@@ -469,10 +487,22 @@ impl VirtualFileSystem {
     fn retain_included_files(&mut self) {
         let options = self.options.clone();
 
-        self.disk_files
-            .retain(|path, _| !is_excluded_with_options(path, &options));
-        self.open_files
-            .retain(|path, _| !is_excluded_with_options(path, &options));
+        if self
+            .disk_files
+            .keys()
+            .any(|path| is_excluded_with_options(path, &options))
+        {
+            Arc::make_mut(&mut self.disk_files)
+                .retain(|path, _| !is_excluded_with_options(path, &options));
+        }
+        if self
+            .open_files
+            .keys()
+            .any(|path| is_excluded_with_options(path, &options))
+        {
+            Arc::make_mut(&mut self.open_files)
+                .retain(|path, _| !is_excluded_with_options(path, &options));
+        }
         let disk_files = &self.disk_files;
         let open_files = &self.open_files;
         self.effective_versions
