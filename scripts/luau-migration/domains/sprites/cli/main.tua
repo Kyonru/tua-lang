@@ -1,0 +1,65 @@
+local Hat = spriteSheet {
+  image = "assets/player.png",
+  frame = { width = 128, height = 128, border = 1 },
+  animations = {
+    blink = { column = 1, fps = 2 },
+    rest = { column = 2, fps = 1 },
+  },
+}
+
+local make = spriteSheet
+local Body = make(
+  {
+    image = "assets/player.png",
+    frame = { width = 128, height = 128, border = 1 },
+    origin = { x = 64, y = 128 },
+    animations = {
+      zebra = {
+        frames = { { from = 0, to = 1, row = 0 }, { column = 2, row = 0 } },
+        durations = { 0.1, 0.2, 0.3 },
+        markers = { { frame = 1, name = "step" } },
+        onLoop = function(animation, loops)
+          local n: number = loops
+          assert(n > 0)
+          animation:pause()
+        end,
+      },
+      alpha = { column = 3, row = 0, fps = 4, onLoop = "pauseAtEnd" },
+    },
+    children = {
+      hat = { sheet = Hat, initial = "blink", x = 4, y = -8 },
+    },
+  } -- Keep comments and source maps while lowering authored argument order.
+)
+
+local shadow = function(config: { value: number })
+  return config.value
+end
+assert(shadow({ value = 7 }) == 7)
+
+local first = Body:player()
+local second = Body:player("alpha")
+local count = 0
+first:on("step", function(player, marker, animation, frame)
+  assert(marker == "step" and animation == "zebra" and frame == 2)
+  assert(player.playing and player.speed == 1)
+  count += 1
+end)
+
+function love.load()
+  assert(first.name == "zebra" and second.name == "alpha")
+  assert(Body.animationOrder[1] == "zebra" and Body.animationOrder[2] == "alpha")
+  assert(first:child("hat").name == "blink")
+  first:child("hat"):play("rest")
+  first:update(0.15)
+  assert(count == 1 and second.playing)
+  first:update(0.5)
+  assert(not first.playing)
+  local canvas = love.graphics.newCanvas(256, 256, { dpiscale = 1 })
+  canvas:renderTo(function()
+    first:draw(128, 128)
+  end)
+  canvas:release()
+  print("ADOPTED_SPRITE_OK")
+  love.event.quit()
+end

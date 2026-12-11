@@ -173,6 +173,13 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: false,
     },
     BundledRuntime {
+        module: "tuaspritesheet",
+        file_name: "tuaspritesheet.lua",
+        source: || include_str!("../../../vendor/runtime/tuaspritesheet.lua"),
+        dependencies: &["anim8", "tuasprite"],
+        explicit_import: false,
+    },
+    BundledRuntime {
         module: "tuasignal",
         file_name: "tuasignal.lua",
         source: crate::tuasignal_runtime_source,

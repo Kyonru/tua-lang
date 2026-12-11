@@ -389,9 +389,14 @@ struct ConfigCheck
     Module& module;
     size_t remaining = 4096;
     bool exhausted = false;
+    std::string domain;
+    bool strictFields;
+    TypeId opaqueRecord;
 
-    explicit ConfigCheck(const MagicFunctionTypeCheckContext& context)
-        : context(context), module(*context.typechecker->module) {}
+    explicit ConfigCheck(const MagicFunctionTypeCheckContext& context, std::string domain = "Audio",
+                         bool strictFields = false, TypeId opaqueRecord = nullptr)
+        : context(context), module(*context.typechecker->module), domain(std::move(domain)),
+          strictFields(strictFields), opaqueRecord(opaqueRecord) {}
 
     void report(std::string message, Location location)
     {
@@ -411,7 +416,7 @@ struct ConfigCheck
         if (remaining == 0 || depth >= 32)
         {
             if (!exhausted)
-                report("Audio configuration exceeds its static contract qualification bound", location);
+                report(domain + " configuration exceeds its static contract qualification bound", location);
             exhausted = true;
             return;
         }
@@ -438,7 +443,7 @@ struct ConfigCheck
             if (auto alternative = soleRecordAlternative(expected))
                 expected = *alternative;
         const auto target = get<TableType>(follow(expected));
-        if (!target || !record)
+        if (!target || !record || (opaqueRecord && follow(expected) == follow(opaqueRecord)))
         {
             context.typechecker->testIsSubtype(value, expected, location);
             return;
@@ -446,7 +451,7 @@ struct ConfigCheck
         auto sourceTable = tableExpr(source);
         for (const auto& [name, property] : target->props)
             if (property.readTy && !record->props.count(name) && !isOptional(*property.readTy))
-                report("Audio configuration needs field '" + name + "'", location);
+                report(domain + " configuration needs field '" + name + "'", location);
         for (const auto& [name, property] : record->props)
         {
             if (!property.readTy)
@@ -465,7 +470,11 @@ struct ConfigCheck
                 auto member = field(sourceTable, name.c_str());
                 check(*targetType, *property.readTy, member, member ? member->location : location, depth + 1);
             }
+            else if (strictFields)
+                report(domain + " configuration has unknown field '" + name + "'", property.location.value_or(location));
         }
+        if (strictFields && record->indexer && !target->indexer)
+            report(domain + " configuration has unexpected indexed fields", location);
         if (record->indexer && target->indexer)
         {
             context.typechecker->testIsSubtype(record->indexer->indexType, target->indexer->indexType, location);

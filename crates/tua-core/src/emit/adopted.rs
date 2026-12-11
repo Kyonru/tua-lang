@@ -70,6 +70,7 @@ fn known_game_helper(name: &str) -> bool {
         crate::state_machine::CONSTRUCTOR_NAME,
         crate::input::CONSTRUCTOR_NAME,
         crate::audio::CONSTRUCTOR_NAME,
+        crate::sprite::HELPER_NAME,
         crate::save::MODULE_NAME,
         crate::i18n::MODULE_NAME,
     ]
@@ -166,6 +167,99 @@ fn qualify_luau_target(
     }
 
     let mut host = Vec::new();
+    // The checked native Sprite constructor carries authored animation and
+    // child order. Lua's hash iteration order cannot implement the first
+    // animation/default and nested draw-order contracts. Compose source-owned
+    // argument additions at the actual call tokens (including table-call
+    // sugar); do not rewrite or reevaluate the user's config expression.
+    for sprite in &analysis.analysis.sprite_constructions {
+        let span = sprite.call_span.to_source_span(source);
+        if !sprite.qualified {
+            errors.push(diagnostic(
+                path,
+                span,
+                sprite
+                    .reason
+                    .as_deref()
+                    .unwrap_or("Sprite construction is not source-qualified"),
+            ));
+            continue;
+        }
+        let Some(call) = byte_range(source, sprite.call_span) else {
+            errors.push(diagnostic(path, span, "Sprite call has no authored range"));
+            continue;
+        };
+        let Some(argument) = byte_range(source, sprite.argument_span) else {
+            errors.push(diagnostic(
+                path,
+                span,
+                "Sprite argument has no authored range",
+            ));
+            continue;
+        };
+        let order = |keys: &[crate::analysis::luau_spike::LuauSpriteKey]| {
+            format!(
+                "{{{}}}",
+                keys.iter()
+                    .map(|key| quote_lua(&key.name))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
+        let extra = format!(
+            ", {}, {}",
+            order(&sprite.animation_keys),
+            order(&sprite.child_keys)
+        );
+        let Some(close) = call.end.checked_sub(1).map(|start| start..call.end) else {
+            errors.push(diagnostic(path, span, "Sprite call has no closing token"));
+            continue;
+        };
+        let kind = LuauOperationKind::DomainArgument;
+        let generated = |text: String, anchor: Range<usize>| LuauEmissionPart::Generated {
+            text,
+            anchor: Some(anchor),
+            kind,
+        };
+        if sprite.parenthesized && source.get(close.clone()) == Some(")") {
+            host.push(LuauLoweringOperation {
+                kind,
+                range: close.clone(),
+                segments: vec![
+                    generated(extra, close.clone()),
+                    LuauEmissionPart::SourceCopy(close),
+                ],
+            });
+        } else if !sprite.parenthesized
+            && argument.end == call.end
+            && source.get(argument.start..argument.start + 1) == Some("{")
+            && source.get(close.clone()) == Some("}")
+        {
+            let open = argument.start..argument.start + 1;
+            host.push(LuauLoweringOperation {
+                kind,
+                range: open.clone(),
+                segments: vec![
+                    generated("(".to_owned(), open.clone()),
+                    LuauEmissionPart::SourceCopy(open),
+                ],
+            });
+            host.push(LuauLoweringOperation {
+                kind,
+                range: close.clone(),
+                segments: vec![
+                    LuauEmissionPart::SourceCopy(close.clone()),
+                    generated(extra + ")", close),
+                ],
+            });
+        } else {
+            errors.push(diagnostic(
+                path,
+                span,
+                "Sprite call tokens do not match checked source",
+            ));
+        }
+    }
     // Preserve normal runtime requires, including a binding used only by a
     // type alias. Only a require inside erased type syntax has no effect.
     for require in analysis

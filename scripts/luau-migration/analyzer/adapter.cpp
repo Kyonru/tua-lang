@@ -29,6 +29,7 @@
 #include "behavior_magic.hpp"
 #include "input_magic.hpp"
 #include "audio_magic.hpp"
+#include "sprite_magic.hpp"
 #include "asset_magic.hpp"
 #include "editor_intelligence.hpp"
 #include "editor_references.hpp"
@@ -969,6 +970,7 @@ struct Session
     // Retained contract arenas must be dropped before the upstream arena.
     tua_shader::ShaderContracts shaderContracts;
     std::map<std::string, Json> assetLoaders;
+    std::map<std::string, Json> spriteConstructions;
     tua_audio::GraphIndex audioGraph;
     tua_domain_spike::SignalContracts signalContracts;
     tua_domain_spike::SignalEditor signalEditor;
@@ -979,6 +981,7 @@ struct Session
         signalEditor.reset();
         shaderContracts.reset();
         assetLoaders.clear();
+        spriteConstructions.clear();
         audioGraph.reset();
         frontend.reset();
     }
@@ -1473,6 +1476,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             tua_behavior::registerHooks(frontend.globals);
             tua_input::registerHooks(frontend.globals);
             tua_audio::registerHooks(frontend.globals, frontend.builtinTypes);
+            tua_sprite::registerHooks(frontend.globals, frontend.builtinTypes);
         }
         if (environment.is_null())
             restrictGlobals(frontend.globals);
@@ -1575,6 +1579,14 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 ++it;
     const auto audioConstructor = nativeGame ? tua_ecs_spike::lookupHostBinding(frontend.globals, "audioSystem") : std::nullopt;
     const bool audioGraphAvailable = production && audioConstructor && tua_audio::constructorHook(*audioConstructor);
+    const auto spriteConstructor = nativeGame ? tua_ecs_spike::lookupHostBinding(frontend.globals, "spriteSheet") : std::nullopt;
+    const bool spriteAvailable = production && spriteConstructor && tua_sprite::constructorHook(*spriteConstructor);
+    if (spriteAvailable)
+        for (auto it = session.spriteConstructions.begin(); it != session.spriteConstructions.end();)
+            if (!session.resolver.sources.count(it->first))
+                it = session.spriteConstructions.erase(it);
+            else
+                ++it;
     if (audioGraphAvailable)
         session.audioGraph.synchronize(session.resolver.sources, roles, changed, session.projection);
     options.customModuleCheck = [&](const SourceModule& source, const Module& module) {
@@ -1585,6 +1597,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             session.shaderContracts.capture(source, module);
         if (nativeLove && production && !cancellation->requested())
             session.assetLoaders[source.name] = tua_assets::capture(source, module);
+        if (spriteAvailable && !cancellation->requested())
+            session.spriteConstructions[source.name] = tua_sprite::constructionFacts(source, module);
         if (mode == "signals-index" && production && !cancellation->requested())
             session.signalEditor.capture(session.signalIndex, session.projection, source, module, frontend.builtinTypes,
                 [&](TypeId type, const std::string& method) { return session.signalContracts.editorMethod(type, method); });
@@ -1839,6 +1853,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 tua_behavior::restoreExpectedTypes(*checkedSource, *checkedModule);
                 tua_input::restoreExpectedTypes(*checkedSource, *checkedModule);
                 tua_audio::restoreExpectedTypes(*checkedSource, *checkedModule, frontend.builtinTypes);
+                tua_sprite::restoreExpectedTypes(*checkedSource, *checkedModule);
             }
             if (production)
             {
@@ -1939,6 +1954,12 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             : Json::object();
         metrics["audioGraphModules"] = audioGraphTargets;
         metrics["audioGraphCapturedModules"] = captured;
+    }
+    if (spriteAvailable && request.at("queries").empty())
+    {
+        const auto found = session.spriteConstructions.find(entry);
+        response["spriteConstructions"] = found == session.spriteConstructions.end()
+            ? Json::array() : found->second;
     }
     metrics["retainedModules"] = frontend.sourceModules.size();
 
@@ -2087,6 +2108,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         response.erase("assetLoaders");
         response.erase("assetProjectLoaders");
         response.erase("audioGraphs");
+        response.erase("spriteConstructions");
         response.erase("signalEvents");
         response.erase("signalSlots");
         return response;
@@ -2126,6 +2148,16 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     if (projection.applied && response.contains("assetProjectLoaders"))
         for (auto& [name, loaders] : response.at("assetProjectLoaders").items())
             remapAssetLoaders(name, loaders);
+    if (projection.applied && response.contains("spriteConstructions"))
+        if (const auto found = projection.modules.find(entry); found != projection.modules.end())
+            for (auto& sprite : response.at("spriteConstructions"))
+            {
+                for (const auto field : {"callSpan", "argumentSpan", "configSpan"})
+                    sprite[field] = found->second.remap(sprite.at(field));
+                for (const auto collection : {"animationKeys", "childKeys", "markers"})
+                    for (auto& key : sprite.at(collection))
+                        key["span"] = found->second.remap(key.at("span"));
+            }
     tua_domain_spike::remapDomainProjection(response, projection);
     // Solver and final checker may independently report exactly the same
     // trusted hook failure. Keep one identical final source-owned record;

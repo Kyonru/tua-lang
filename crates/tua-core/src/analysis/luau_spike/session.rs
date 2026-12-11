@@ -25,6 +25,7 @@ pub use completion_details::*;
 mod document_details;
 mod projection;
 mod query_details;
+mod sprite_details;
 pub use document_details::*;
 use projection::{checked_overrides, remap_diagnostics};
 pub use projection::{
@@ -32,6 +33,7 @@ pub use projection::{
     LuauProjectionOrigin,
 };
 pub use query_details::*;
+pub use sprite_details::*;
 
 const VERSION: u32 = 2;
 const MAX_SOURCES: usize = 4096;
@@ -521,6 +523,8 @@ pub struct LuauAnalysis {
     pub signal_catalog: super::super::luau_signal::LuauSignalCatalog,
     /// Source-static Workbench facts returned only on explicit graph queries.
     pub audio_graph: crate::AudioGraph,
+    /// Checked, source-ordered Sprite construction sites in this entry.
+    pub sprite_constructions: Vec<LuauSpriteConstruction>,
     pub iterator_uses: Vec<LuauIteratorUse>,
     pub type_uses: Vec<LuauTypeUse>,
     pub import_bindings: Vec<LuauImportBinding>,
@@ -571,6 +575,8 @@ struct WireAnalysis {
     signal_slots: Vec<super::super::luau_signal::LuauSignalSlotFact>,
     #[serde(default)]
     audio_graphs: BTreeMap<PathBuf, Vec<super::super::luau_audio::LuauAudioSystemFact>>,
+    #[serde(default)]
+    sprite_constructions: Vec<LuauSpriteConstruction>,
     #[serde(default)]
     iterator_uses: Vec<LuauIteratorUse>,
     #[serde(default)]
@@ -1168,6 +1174,7 @@ impl LuauSession {
             result.asset_loaders.clear();
             result.shader_sends.clear();
             result.shader_loaders.clear();
+            result.sprite_constructions.clear();
         }
         for diagnostic in &mut result.diagnostics {
             if input
@@ -1235,6 +1242,7 @@ impl LuauSession {
             shader_project_loaders: result.shader_project_loaders,
             signal_catalog,
             audio_graph,
+            sprite_constructions: result.sprite_constructions,
             iterator_uses: result.iterator_uses,
             type_uses: result.type_uses,
             import_bindings: result.import_bindings,
@@ -1812,6 +1820,13 @@ fn validate_result(
         .source(input.entry)
         .ok_or_else(|| transport("analyzed entry source disappeared"))?;
     let lines = AuthoredLines::new(source);
+    if !sprite_details::validate_sprite_constructions(
+        &result.sprite_constructions,
+        &lines,
+        MAX_EDGES,
+    ) {
+        return Err(transport("invalid authored Sprite construction facts"));
+    }
     let validate_span = |span: LuauSpan| {
         if lines.contains(span) {
             Ok(())

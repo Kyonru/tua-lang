@@ -46,6 +46,7 @@ pub enum LuauOperationKind {
     RuntimePrelude,
     // Tua host operations share the same authored-range renderer.
     HostImport,
+    DomainArgument,
     CanonicalRequire,
     TypeOnlyImport,
     LuacatsAnnotation,
@@ -66,7 +67,7 @@ impl LuauOperationKind {
             Self::StringEscape => LoweringKind::StringEscape,
             Self::FloorDivision => LoweringKind::FloorDivision,
             Self::RuntimePrelude => LoweringKind::RuntimePrelude,
-            Self::HostImport => LoweringKind::BuiltinCall,
+            Self::HostImport | Self::DomainArgument => LoweringKind::BuiltinCall,
             Self::CanonicalRequire | Self::TypeOnlyImport => LoweringKind::Import,
             Self::LuacatsAnnotation => LoweringKind::Annotation,
         }

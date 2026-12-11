@@ -741,6 +741,9 @@ const INPUT_JOYSTICK_DEFINITION: &str =
 // The native extension derives configured names from actual upstream facts.
 const AUDIO_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuaaudio.contract.d.luau");
 
+const SPRITE_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tuaspritesheet.contract.d.luau");
+
 fn generate_input_enum_definitions() -> Result<String, String> {
     let mut source = String::new();
     let mut suggestions =
@@ -993,6 +996,11 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
             &[crate::audio::CONSTRUCTOR_NAME],
             true,
         ));
+        modules.push(game_runtime_interface(
+            "tuaspritesheet",
+            &[crate::sprite::HELPER_NAME],
+            false,
+        ));
     }
     modules.push(game_runtime_interface(
         crate::builtin_module::BEHAVIOR_TREE.runtime,
@@ -1041,6 +1049,13 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         {
             Some(crate::audio::RUNTIME_MODULE)
         }
+        crate::sprite::HELPER_NAME
+            if crate::ProjectTarget::parse(&config.target)
+                .love_version
+                .is_some() =>
+        {
+            Some("tuaspritesheet")
+        }
         "BehaviorTree" => Some(crate::builtin_module::BEHAVIOR_TREE.runtime),
         "BoundedQueue" => Some(crate::builtin_module::BOUNDED_QUEUE.runtime),
         crate::ecs::PREFERRED_MODULE_NAME | crate::ecs::MODULE_NAME if config.ecs.enabled => {
@@ -1075,6 +1090,8 @@ fn append_qualified_game_definitions(
         .is_some()
     {
         source.push_str(AUDIO_DEFINITION);
+        source.push('\n');
+        source.push_str(SPRITE_DEFINITION);
         source.push('\n');
     }
     for catalog in GAME_MODULE_CATALOGS
