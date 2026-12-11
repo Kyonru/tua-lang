@@ -623,8 +623,7 @@ public:
         const auto text = source.slice(range);
         if (source.token(node->location.begin).type == Lexeme::InterpStringSimple)
             add(range, "interpolation", {gen(quote({node->value.data, node->value.size}), range, "interpolation")});
-        else if (text.find("\\u") != std::string_view::npos || text.find("\\x") != std::string_view::npos ||
-            text.find("\\z") != std::string_view::npos)
+        else if (!portableQuotedEscapes(text))
             add(range, "string-escape", {gen(quote({node->value.data, node->value.size}), range, "string-escape")});
         return false;
     }
@@ -769,6 +768,42 @@ private:
         }
         result += '"';
         return result;
+    }
+
+    // The pinned Luau lexer accepts unknown escaped bytes (e.g. \q and
+    // escaped braces), which stock LuaJIT rejects. Classify the spelling
+    // only; the actual replacement value comes from the upstream AST's
+    // already-decoded bytes. Preserve ordinary portable escape spelling
+    // and don't misclassify a literal backslash followed by u/x/z/etc.
+    static bool portableQuotedEscapes(std::string_view text)
+    {
+        for (size_t i = 1; i + 1 < text.size(); ++i)
+        {
+            if (text[i] != '\\')
+                continue;
+            const char escape = text[++i];
+            if (escape >= '0' && escape <= '9')
+                continue;
+            switch (escape)
+            {
+            case 'a':
+            case 'b':
+            case 'f':
+            case 'n':
+            case 'r':
+            case 't':
+            case 'v':
+            case '\\':
+            case '"':
+            case '\'':
+            case '\n':
+            case '\r':
+                break;
+            default:
+                return false;
+            }
+        }
+        return true;
     }
 
     static std::string decimal(double value)

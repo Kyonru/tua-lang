@@ -233,6 +233,16 @@ assert(7 // -3 == -3)
 assert(7 // 3 == 2)
 print("numbers passed")
 ''',
+    "unknown-escapes": r'''local unknown = "\q\{text\}"
+local spaced = "\z\ "
+local unicode = "\é"
+local portable = "\\u\\q\010\t\"\'"
+assert(unknown == "q{text}")
+assert(#spaced == 1 and string.byte(spaced) == 32)
+assert(unicode == "é")
+assert(portable == string.char(92, 117, 92, 113, 10, 9, 34, 39))
+print("escape boundaries passed")
+''',
     "crlf": '''-- café 📌
 local name: string = "é"
 local count = 1
@@ -528,6 +538,9 @@ def main():
         if name == "comments":
             assert_copied(data, emitted, mapping, b"-- Comment on erased syntax.")
             assert_copied(data, emitted, mapping, b"-- Comment in retained compound assignment.")
+        if name == "unknown-escapes":
+            assert_copied(data, emitted, mapping, rb'"\\u\\q\010\t\"\'"')
+            assert sum(op["kind"] == "string-escape" for op in plan["operations"]) == 3
         print(f"PASS {name}: {len(plan['operations'])} source operations, all three VMs", flush=True)
 
     for name, (text, expected) in NEGATIVE.items():
