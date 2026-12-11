@@ -2627,3 +2627,40 @@ before any signal was sent. User also separately authorized temporary
 pause/resumption of the exact identified VS Code C++ tooling process.
 Verify identity, no other process, trap restoration, verify resume, and
 do not pause during unrelated work. No remote publication or dispatch.
+
+### Exact local release11 evidence
+
+- Immutable candidate at `m7/preview-arm64-11/extension/bin/tua`, SHA
+  `7d7613a394f7446a6f75bb47cb3b7cfcfee7070806e80a6239bd56f35f2b1ef8`;
+  built offline locked (`m7/final-release-11.log`). The packaged extension
+  JS is unchanged from release08 (`f5e808cfb46f418119970f7de34f4e800c0c876b5050c853ab4df7cf70b07cd5`).
+- All three local 61-second coverage-only native boundary campaigns pass:
+  source pipeline 18431 executions; configuration 114470; retained query
+  and transport 16498. Logs in `m7/fuzz-native-06/` named `*-native11.log`;
+  SHA respectively `3d0c4dfcdb756560401a8629fbb3391480d7c1f70c30367d528fc335c84e1bad`,
+  `72fc6e09529e87c7749e0fda03f56b352cd56ed47f2db481d9451fd3a4d74c18`,
+  `4ec3d4e25094d2899d5346bad0952c88764df691f2859900abe8b8481c101979`.
+  CI retains both transition and adopted sanitizer campaigns (`93fa6fbe`),
+  not claimed executed here. Only the generated local fuzz compilation
+  cache was reclaimed; campaign logs, corpora and regression evidence remain.
+- All 52 clean canonical projects, 971 emitted/copied Lua files, 0
+  failures: actual format/check/build/second format and both applicable
+  stock target syntax validators. `m7/canonical-final-11/report.json` SHA
+  `77c76d488165c3ef89808a2dcd3e66edc2333d71a11157afb186e484b58b7d66`.
+- Local native archive SHA `e2d666f1ad7beb3f585ebd030622aed459f0fa0902fcb4c7fcbc0b0b7d5688e7`,
+  VSIX SHA `101c264cadf9d9766326ac4733f01358f4489574d674289a6d66c0640d7c7d04`,
+  exact extracted native and legacy smoke passed; archive, VSIX, notices,
+  checksums, link inventory and smoke logs at `m7/preview-arm64-11/`.
+- Actual disposable installed VSIX passed mixed-suffix completion,
+  contextual ECS, definitions, overlays, formatting, source-owned graph
+  previews and lifecycle update. `m7/adopted-installed-graphs-release11.log`
+  SHA `ccf71493733cbf357adee330a9d3a1616bdba9288d4467e0cc937212f7ed41d2`.
+  Actual stock LÖVE runtime, package, inspector/profiler sample and source
+  origins passed (58 frames, 15 samples). `m7/adopted-runtime-host-release11.log`
+  SHA `c1fb8aea5eb0729a3261ae782c67d1d85f38d0be6a75b0c9b9878050395767f6`.
+- Native workspace `cargo clippy --workspace --all-targets` with warnings
+  denied, locked/offline and the adopted feature passed. Mechanical
+  lint corrections `95035c9d`; exact `m7/clippy-native-11c.log`.
+  Final broad test and quiet matched comparison pending. No
+  release/default switch or legacy deletion. Other native hosts remain
+  unavailable from this workspace.
