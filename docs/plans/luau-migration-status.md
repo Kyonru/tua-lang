@@ -2294,3 +2294,188 @@ still need a small typed options/request refactor or justified narrow
 lint policy. CLI/LSP all-target lint remained unqualified after Core
 failed. Re-run exact broad tests, lint, host and performance gates
 after any final source correction before M8 retirement.
+
+#### Exact release08 retained-editor and matched workloads
+
+All following paths are relative to the ignored migration evidence directory.
+The measured executable is immutable `m7/release08-binary/tua`, SHA-256
+`1d1d28ef70e8af5c1c4957a394b6531d22b5d5dbee013560e2d13ce098e0e819`,
+linked to `m7/native07/static`. Do not substitute the mutable
+`target/release/tua` (an older broad verification process also used it).
+The last presentation change `02703d6c` admits only fully qualified
+ordinary native authored definitions into a separate bounded exact
+revision/context/settings coordinator cache; domain/omitted/null locations
+never enter it. The actual protocol verifier
+`m7/native-presentation-memo-release08/report.json` (SHA-256
+`ec3120c0b4d522242ac9325e1df62afcbad5dedf4b2ae96ce67357ae23a91582`)
+passes repeated and varied real cursor, bounded eviction, alternate
+trigger, imported/source edit and moved-definition tests. Repeated
+completion p95 .167ms, varied 40 real misses .277ms, repeated definition
+.086ms and varied definition .177ms in discovery; no secondary semantic
+engine, no omitted/stale responses counted as successes.
+
+**Functional requalification.** Exact linked feature Core 2354 passed/1
+ignored (`m7/final-core-tests-08-compact.log` SHA
+`a9f123664bb45fba91c9c6b6bd5e41bc06cda3680c39bddb0b586c9dcd94d860`),
+LSP 576/576 (`m7/final-lsp-tests-08.log` SHA
+`21723342fd9285447db374e36a8d5448df1cef9785f021c46fe62a770429519f`),
+CLI library 115 passed/2 existing optional-host ignored
+(`m7/final-cli-lib-tests-08-compact.log` SHA
+`21a39479d360f3495c48a2f9c02f9276a54161107e897581e1af1df31e39cbce`).
+CLI integration 176/176 (explicit immutable release08 test override,
+serial actual host, `m7/final-cli-integration-08-serial.log` SHA
+`691cc17d413521bbe87742d161ff71e7057ea978082735ed3c1d2ea4ff65f952`);
+all 15 additional CLI integration suites passed
+(`m7/final-cli-other-integration-08/report.json` SHA
+`c8ff112c32ab3c7c1fda4e35df976eb746bf047a2e3896fb3eaf8ea50fe531ea`),
+plus 16 earlier exact release07 cache tests and final08 Dialogue 5/5 as
+recorded above. The six old shader unit failures and four old CLI host
+failures from final06 were rerun serially outside the restrictive host
+startup sandbox and passed, with original assertions
+(`m7/shader-host-serial-release08.log` SHA
+`6fc4a23ac8b5fa901cf009af4d015ab5c6f36d16215ec7423dc37704992fe2e2`).
+These are focused real-artifact requalifications, not a passing new
+whole-workspace `make ci-check`. Rustfmt all-check and the Node perf
+harness tests 7/7 passed. All 52 canonical project directories checked
+and formatted using the exact final08 executable; their emitted Lua
+passed real stock target syntax (PUC 5.1.5 / LÖVE-linked LuaJIT
+2.1.1700008891), no fixture failures
+(`m7/canonical-final-08/report.json` SHA
+`a0ee52fda76c0379db20f7820a525271d917ffd5b67c11607392b8f4b1a15394`).
+This syntax gate supplements, not replaces, previously recorded exact
+stock runtime/game-replay oracles.
+
+**Long-lived resource gate.** First final08 soak encountered host disk
+exhaustion after 44 cycles (retained failed report/log). Reclaimed only
+obsolete migration-created incremental-build outputs, preserved source,
+artifacts and raw evidence. Actual full retry **600.186s, 120 cycles,
+12 unsaved module churn cycles** passed: alternating cross-module Signal
+overlay facts and unique diagnostic overlays, exact authored types,
+zero stale results/failures, native health requiring zero validation
+and fresh checked modules on each warm query, exactly 3 retained modules.
+Initial 78.188 MiB, peak 83.969 MiB, first/last twelve median RSS
+81.156/83.906 MiB (growth 2.75 MiB). Resource-only, not quiet latency:
+`m7/retained-editor-final-release08-retry/report.json` SHA
+`f756092b4d4d4adae493cb6dd91462d56b2120e9ba2d101f6803200ec30cbc2c`.
+
+**Full-count matched discovery, NOT quiet qualification.** A pre-existing
+unrelated stock LÖVE renderer, PID 89045, PPID 1, started 02:39 in a
+separate detached Scene3D worktree, was still using approximately 74–80%
+of a CPU after all migration builds/tests/soaks were complete. Recorded
+host snapshots `m7/quiet-release08-processes-before.txt`,
+`m7/real-games08-renderer-active-host.txt` and
+`m7/visible08-renderer-active-retry-host-before.txt`. Do not kill,
+pause or modify that unrelated work without explicit permission.
+Consequently the following full-count comparisons are discovery only
+even where all numerical budgets pass:
+
+- Representative 100/1000 modules: original 5 cold, 20 warm, 20
+  contention, burst 32, unchanged 100-module source; 1000-module
+  standard Luau local-scope equivalent uses 14 additional scope
+  delimiters, unchanged 999 dependency edges. Zero workload/stale
+  failures, exact native closure health, no legacy solver. Both
+  absolute and every frozen M0 +5% bound pass. Report
+  `m7/representative-final08-renderer-active.json` SHA
+  `9e78ec01e10c7f503106bb9149223fb957eed82575effa86f6a3fa3dde520d0b`,
+  comparison `m7/representative-comparison08-renderer-active.json` SHA
+  `c1569092857d5caa03cc0d584282f8a88ce21fe863589161dc66c5f6db52f3d5`.
+
+| p95 ms (M0 → final08 discovery) | 100 | 1000 |
+| --- | ---: | ---: |
+| Warm completion | .457 → .064 | 10.420 → .098 |
+| Warm hover | 1.589 → .698 | 38.685 → 7.681 |
+| Warm definition | .271 → .048 | 2.259 → .071 |
+| Warm inlay | 1.297 → 1.154 | 27.686 → 10.749 |
+| Diagnostics | 24.057 → 12.685 | 5802.371 → 227.596 |
+
+Candidate contention p95 8.938/189.662ms, peak RSS 94.22/303.84MiB.
+Inline nonempty 20/20 small and 0/20 large matches the frozen baseline
+large inline control; this does not establish large inline suggestion
+quality.
+
+- Frozen Salvage Yard / Relay Room / Windward Run real games: all
+  original repetitions (5 fresh servers/CLI runs, 20 warm and unique
+  diagnostic overlays), no failures, every +5% budget passes.
+  `m7/real-games-final08-renderer-active/report.json` SHA
+  `ef85697cb2dfdae4c143b8ddfa0c96449d1d1845b7d806ddb04925102a24d56d`;
+  explicitly discovery-only, budgetStatus within-budget.
+
+| ms (M0 → final08 discovery) | Salvage | Relay | Windward |
+| --- | ---: | ---: | ---: |
+| Cached build median | 96.913 → 34.739 | 106.415 → 53.561 | 109.578 → 51.229 |
+| Check median | 5723.5 → 123.29 | 12159.839 → 762.615 | 8232.074 → 740.761 |
+| Uncached build median | 5597.318 → 208.896 | 14400.576 → 624.091 | 9389.466 → 489.469 |
+| Warm completion p95 | .205 → .123 | .565 → .110 | .203 → .094 |
+| Warm hover p95 | 16.407 → .221 | .878 → .437 | .497 → .267 |
+| Diagnostics p95 | 3817.835 → 22.283 | 5620.435 → 27.151 | 4197.151 → 31.188 |
+
+Candidate peak RSS 91.06/158.80/153.58MiB. All health, actual member and
+diagnostic-overlay assertions passed. No budget weakened.
+
+**Actual graphical VS Code still unqualified.** Two fresh paired original
+20+20 offline runs on VS Code 1.142.0, same M0 Windward visible member
+anchor and network policy: legacy both passed (completion/hover p95
+119.388/14.581 and 117.570/14.972ms), final08 both timed out waiting for
+the third suggestion-widget trigger (one measured sample, after one
+warmup; no hover samples). Raw failures/screenshots retained
+`m7/visible-{legacy,adopted}-final08-renderer-active{,-retry}/`.
+First candidate report SHA
+`7935ca8b0d252306d289a5cf095c367c40197cb7a7622e9386dc4ce22c323d23`;
+retry SHA
+`0165022eb7483e64bf3270095af3e8af2f8e27cd611661d4e1078eb4f3abd77c`.
+Actual unwrapped test-only completion-provider timing confirms all
+five requests return promptly, and a diagnostic-only extension trace
+records all five correct `create` lists (complete, not cancelled),
+including .395ms on the failed third widget invocation
+(`m7/visible-completion-detail08/trace.jsonl`, SHA
+`b4a670f2672fe1a57c45f09fd5932e26a869857d82b0e0fb31a927269493009a`).
+A separate instrumented child-stdio diagnostic produced 20+20 correct
+visible samples (p95 114.728/14.300ms), but client cancellation/retrigger
+bursts and instrumentation make it a diagnostic only, NOT a timing pass
+(`m7/visible-diagnostic08/report/report.json`, SHA
+`64dc791e491e0424a9c210fb9b7f36d4b10bd1962b7dd97ab8ea2e45a35ba661`).
+Extra actual diagnostic/inlay/symbol readiness and fresh focus/cursor
+reset experiments did not resolve the uninstrumented failure
+(`m7/visible-ready-diagnostic/`, `m7/visible-cycle-diagnostic/`).
+To distinguish a new final08 regression from the current host behavior,
+reran the previously passing release06 with the same unmodified suite:
+same third-trigger timeout, one measured sample
+(`m7/visible-release06-current-host-control/report.json` SHA
+`81b3211b25042dcfe94da6ee34eb4bd073cdb2912e9d4a7c79d3e33b3b3b0203`).
+Correct provider semantics and prior actual release06 passing discovery
+do not qualify final visible latency. Do not add sleeps to production,
+discard failed samples, or replace the visible gate by protocol timing.
+Reproduce and resolve the widget issue on a genuinely quiet host, with
+the original anchor, full samples and cold/warm semantics preserved.
+
+**Local final08 artifacts (not published).** Reused exact stage06 extension
+JS (SHA-256 `f5e808cfb46f418119970f7de34f4e800c0c876b5050c853ab4df7cf70b07cd5`)
+and replaced bundled server with immutable release08. Actual native archive
+and macOS ARM64 VSIX packaged locally with pinned dependency notices,
+formatter sources and checksums under `m7/preview-arm64-08/dist/`.
+Archive SHA `0272f73ad7a0dc01a542e7a5b098ee95c7c3572e33d4b86f7096195aa6e3be44`;
+VSIX SHA `207f93a6fd366421a19bfadf3e48bf040c7e98a79556056b871786d049768353`.
+Actual zip integrity and extracted standalone/VSIX native mixed-suffix
+and legacy init/fmt/check/build/LSP smoke passed
+(`m7/preview-arm64-08/smoke.log`). No changes to real user installation,
+no push, tag or publication.
+Actual final08 packaged VSIX installed in disposable offline local VS Code
+1.142.0 profile and passed mixed suffix completion, contextual ECS,
+definition, unsaved diagnostics and format, real imported ECS/pool DOM
+render, exact authored source-navigation actions and unsaved object-pool
+lifecycle refresh without modifying disk.
+`m7/adopted-installed-graphs-release08.log` SHA
+`f9004c576f66cde51faa9fa99440340c26c8a47f0a9c9feaf4703a6b245026c7`.
+This is an actual installed functional host test, not a visible timing pass.
+
+**Resume gates remain open.** The retained resource and exact local
+functional/packaged tests and all discovery numerical protocol/CLI budgets
+are qualified as described. Final M7/M8 still requires genuine quiet matched
+representative/real-game and visible widget checks; final broad clippy and
+full verification after any correction; remaining architecture and
+output-preflight scope reconciliation; native/release/editor/runtime
+qualification on every supported platform; and only then legacy-engine
+retirement. Keep explicit marker/legacy rollback intact until those gates
+pass. The previously started unrelated renderer is untouched; its owner
+must stop it, or explicitly authorize temporary pausing/restoration, to
+attest quiet conditions on this host. No final cutover or retirement claim.
