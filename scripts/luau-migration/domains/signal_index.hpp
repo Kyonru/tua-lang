@@ -720,6 +720,20 @@ public:
         }
         for (const auto& edge : request.at("edges"))
             graph[edge.at("from")].insert(edge.at("to"));
+        // Host lifecycle facts use the same authored-range projection
+        // and source-owner mapping as Signal contracts, with no second
+        // analyzer or emitted helper.
+        size_t loveConfigEdits = 0;
+        if (request.contains("loveConfigEdits"))
+            for (const auto& [module, edits] : request.at("loveConfigEdits").items())
+                for (const auto& edit : edits)
+                {
+                    const auto at = edit.at("at").get<size_t>();
+                    if (!mapping.modules.count(module) || !boundary(mapping.modules.at(module).original, at)
+                        || ++loveConfigEdits > editLimit)
+                        throw std::runtime_error("Invalid or excessive LÖVE configuration projection");
+                    insertions[module][at] += edit.at("text").get<std::string>();
+                }
         cache.update(request);
         size_t operations = 0;
         for (const auto& [module, record] : cache.facts())
@@ -757,7 +771,8 @@ public:
             {"syntheticEdges", 0}, {"nonliteralEvents", 0}, {"inferredConflicts", Json::array()},
             {"unqualifiedEvents", Json::array()},
         };
-        if (busNames.empty())
+        mapping.stats["loveConfigEdits"] = loveConfigEdits;
+        if (busNames.empty() && loveConfigEdits == 0)
             return;
         // Explicitly generated site constructors preserve the real resolved
         // bus identities. Source aliases still refer to the ordinary host
@@ -766,7 +781,7 @@ public:
         std::vector<std::string> all;
         for (const auto& [_, bus] : busNames)
             all.push_back(bus);
-        if (!request.value("signalHostDefined", false))
+        if (!busNames.empty() && !request.value("signalHostDefined", false))
             definitions += "declare function signal(): " + join(all, " | ") + "\n";
         size_t eventId = 0;
         for (const auto& [identity, sites] : groups)

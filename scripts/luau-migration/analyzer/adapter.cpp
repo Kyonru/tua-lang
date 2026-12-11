@@ -23,7 +23,9 @@
 #include "love_magic.hpp"
 #include "host_environment.hpp"
 #include "game_magic.hpp"
+#include "pool_magic.hpp"
 #include "editor_intelligence.hpp"
+#include "love_conf_projection.hpp"
 #include "session_delta.hpp"
 #include "../domains/signal_index.hpp"
 
@@ -489,6 +491,7 @@ struct ValidatedSource
     bool ecsRoot = false;
     bool signalsRoot = false;
     Json syntaxDiagnostics = Json::array();
+    Json loveConfigEdits = Json::array();
 };
 
 ValidatedSource validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics, const Json& environment)
@@ -507,6 +510,8 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     Preflight visitor(module, diagnostics, environment);
     result.root->visit(&visitor);
     ValidatedSource validated{source, visitor.ecsRoot, visitor.signalsRoot};
+    if (!definition && source.find("love") != std::string::npos && source.find("conf") != std::string::npos)
+        validated.loveConfigEdits = tua_love_conf::collect(source, result.root);
     if (!result.errors.empty() || diagnostics.size() != before || definition)
         return validated;
 
@@ -913,6 +918,10 @@ Json projectionInput(const Json& request, const SnapshotResolver& resolver,
         if (selected.insert(module).second)
             pending.push_back(module);
     };
+    Json loveConfigEdits = Json::object();
+    const auto nativeDomains = request.value("nativeDomains", Json::array());
+    const bool projectLoveConf = mode == "signals-index"
+        && std::find(nativeDomains.begin(), nativeDomains.end(), "love-config") != nativeDomains.end();
     for (const auto& [module, source] : resolver.sources)
     {
         // Keep the prototype's reserved-name check for all authored sources,
@@ -920,6 +929,11 @@ Json projectionInput(const Json& request, const SnapshotResolver& resolver,
         if (source.find(tua_domain_spike::prefix) != std::string::npos)
             throw std::runtime_error("Authored source collides with reserved domain experiment names");
         const auto& facts = validated.at("authored:" + module);
+        if (projectLoveConf && !facts.loveConfigEdits.empty())
+        {
+            loveConfigEdits[module] = facts.loveConfigEdits;
+            add(module);
+        }
         if ((mode == "ecs-context" && facts.ecsRoot) || ((mode == "signals-context" || mode == "signals-index") && facts.signalsRoot))
             add(module);
     }
@@ -944,6 +958,7 @@ Json projectionInput(const Json& request, const SnapshotResolver& resolver,
         {"allowIncomplete", request.value("allowIncomplete", false)},
         {"signalHostDefined", productionRequest(request) || request.value("signalHostDefined", false)},
         {"entry", entry}, {"sources", std::move(sources)},
+        {"loveConfigEdits", std::move(loveConfigEdits)},
         {"edges", std::move(edges)}, {"definitions", request.at("definitions")}};
 }
 
@@ -959,7 +974,7 @@ std::set<std::string> selectNativeDomains(const Json& request, const std::string
         for (const auto& item : request.at("nativeDomains"))
         {
             auto domain = item.get<std::string>();
-            if ((domain != "ecs" && domain != "store" && domain != "love" && domain != "game") || !domains.insert(domain).second)
+            if ((domain != "ecs" && domain != "store" && domain != "love" && domain != "love-config" && domain != "game") || !domains.insert(domain).second)
                 throw std::runtime_error("Invalid or duplicate native domain: " + domain);
         }
     }
@@ -1230,7 +1245,10 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         unfreeze(frontend.globals.globalTypes);
         session.loveClearNative = nativeLove && tua_love::registerHooks(frontend.globals, frontend.builtinTypes);
         if (nativeGame)
+        {
             tua_game::registerHooks(frontend.globals);
+            tua_pool::registerHook(frontend.globals);
+        }
         if (environment.is_null())
             restrictGlobals(frontend.globals);
         else
@@ -1360,7 +1378,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         {
             auto items = autocomplete(frontend, entry, position, {});
             for (const auto& [name, item] : items.entryMap)
-                result["completions"][name] = item.type ? Json(toString(*item.type)) : Json(nullptr);
+                if (name.find(tua_domain_spike::prefix) != 0)
+                    result["completions"][name] = item.type ? Json(toString(*item.type)) : Json(nullptr);
         }
         if (productionRequest(request) && query.contains("operation"))
             result["details"] = tua_editor::details(frontend, *module, *source, entry, position,

@@ -431,6 +431,54 @@ been routed to the upstream engine; there is no legacy fallback.
   29347/29347 assertions pass. `m2/game-catalogs/pool-order` and
   `upstream-tests`. Header/patch hardening and production integration
   pending; no broad flags or second type solver.
+- **M5 production ObjectPool and LÖVE config vertical slices:** exact
+  ordered upstream patch `bdd5a81d` now materializes only the pinned
+  additional solver/header changes (zero-context patch reissued
+  byte-identically; SHA
+  `8f02639a2f8335a5003f1d42f896f2c96df82eea41afc0eb1802fe0db528ddb6`).
+  Two full exact upstream suites pass, real contextual callback
+  create→reset/dispose and cross-module edited values/native subtype
+  negatives plus formatted 9-file fixture. Production generator and
+  native registration uses same actual static runtime catalog and
+  upstream TypeIds. LÖVE `love.conf` now generated precise config
+  write contract from existing host catalog plus trusted source-backed
+  entry facts: default window/audio/modules tables, initial numeric
+  width/height, union write contract allowing only nil/literal false,
+  invalidation after writes/calls/branches, early disable read errors
+  and no completion after disable or arbitrary mutation, actual
+  original-source typed negatives, no user annotations or runtime cast
+  code. Native proof `m4/love-conf-native-final.json` SHA
+  `5b6f11726ba8c6da34cf7a98dd1250a7cecd53a3cf84732818f5f11c0b8a12d1`.
+  Actual combined core game 5/5 tests and upstream editor DTO 2/2;
+  LSP 11/11 (including projected Signal signature) in
+  `m4/editor-intelligence/rust-focused-final.log` SHA
+  `db3f2f497ee4a54759faab78a1cc76ee9ac7ec76dca37f80803f3e2f72898ad1`.
+  Broader Save/StateMachine/BT/Signal-domain contracts and shader/
+  asset/preview integration remain open.
+- **M4 actual upstream definition/type-definition/signature** (`7eadd436`):
+  optional typed query operations using upstream checked AST identities,
+  property/type alias/module locations, exact checked function/overloads
+  incl generic, explicit varargs and implicit receiver suppression;
+  incomplete calls and generated Signal selectors retain exact authored
+  parameter slots. LuaCATS metadata origins mapped, generated-only
+  targets explicitly omitted, no fake locations. Actual v2 proof
+  `m4/editor-intelligence/native-v2.json` SHA
+  `b0320495839660ed7bdb5c31aa09fa32439dd680e1374b98a1562e9c27c1c9d4`.
+  In-place source ownership LSP 7/7 and full 539/539 pass
+  (`f6fa3777`); prior full core feature 2297/2298 (1 ignored)
+  separate recorded gate. Continue references/rename both lexical and
+  cross-module, symbols/tokens/actions/inlays/call hierarchy etc.
+- **M5 Signal native contract research in flight:** one retained
+  Frontend captures actual producer payload TypePacks after upstream
+  checked-module callback, arena-owned clones supply precise listener
+  expected argument types. Actual nested/non-final/tail packs including
+  finite heterogeneous and homogeneous varargs, reverse authored
+  dependency SCC, number→string overlay and restore, unrelated edit
+  zero solver checks, warm zero, seeded event cycle deletes sole seed
+  and refuses provisional facts then restores. Existing
+  `prepareModuleScope` supplies concrete type packs for callback
+  variadic context without adding an upstream general patch. Production
+  integration/actual adapter regression and performance still pending.
 - Disk housekeeping for ongoing native/test builds: removed 80 stale
   rebuildable Cargo incremental cache directories older than seven days
   (only Tua compiler-generated cached object state; no source, binaries,
@@ -837,6 +885,10 @@ They are potential risks, not observed failures.
 | R.18 | Scope/schedule vs real qualification | M1.08 (bounded spike, no artificial go), M7/M8 gates |
 
 ## Commit and evidence log
+
+- M4 upstream definition/type-definition/signature `7eadd436`; in-place LSP ownership `f6fa3777` (unsigned).
+- M5 exact ordered contextual patch/harness `bdd5a81d` (unsigned).
+- M3 actual adopted build pipeline `eb1091d4` (unsigned).
 
 - M3 optional LuaCATS annotation source projection `f4aa3da9` (unsigned).
 - M2 generated ordinary game catalogs and resolved native Tween hook `374488f9` (unsigned).

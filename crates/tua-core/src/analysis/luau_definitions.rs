@@ -124,6 +124,18 @@ impl Generator {
                 }
                 LuaItemKind::Function => {
                     let functions = self.signatures(item)?;
+                    if path == ["love"] && item.label == "conf" {
+                        // Use the existing precise host configuration
+                        // catalog rather than the upstream generic table
+                        // placeholder. Native source projection supplies
+                        // the real initial default-table state.
+                        writeln!(
+                            source,
+                            "{indent}conf: ((t: __TuaM1DomainLoveConfig) -> ())?,"
+                        )
+                        .unwrap();
+                        continue;
+                    }
                     let types = functions
                         .into_iter()
                         .map(|(params, returns)| {
@@ -310,6 +322,7 @@ pub fn generate_love_definitions() -> Result<GeneratedLoveDefinitions, String> {
     // LÖVE's channel/event variants are the ordinary primitive values and
     // transferable host objects/tables, not a new general type engine.
     source.push_str("export type TuaLoveVariant = nil | number | string | boolean | Object | TuaLoveCatalogTable | TuaLightUserdata\n\n");
+    generate_love_conf(&mut source)?;
     source.push_str("declare love: {\n");
     generator.module(&["love".to_owned()], 1, &mut source)?;
     source.push_str("}\n");
@@ -319,6 +332,48 @@ pub fn generate_love_definitions() -> Result<GeneratedLoveDefinitions, String> {
         classes: emitted.len(),
         enums: enums.len(),
     })
+}
+
+/// LÖVE callback entry/write contract is generated from the same catalog
+/// as existing Tua configuration intelligence. Initial flow facts remain
+/// separate from writable optional fields.
+fn generate_love_conf(source: &mut String) -> Result<(), String> {
+    let crate::Type::Table(config) = crate::love_conf::completion_config_type() else {
+        return Err("LÖVE configuration catalog is not a table".into());
+    };
+    let substitutions = BTreeMap::new();
+    for (field, alias) in [
+        ("window", "__TuaM1DomainLoveConfigWindow"),
+        ("modules", "__TuaM1DomainLoveConfigModules"),
+        ("audio", "__TuaM1DomainLoveConfigAudio"),
+    ] {
+        let field = config.field(field).ok_or("Missing LÖVE config field")?;
+        writeln!(
+            source,
+            "export type {alias} = {}",
+            static_type(&field.ty, &substitutions)?
+        )
+        .unwrap();
+    }
+    source.push_str("export type __TuaM1DomainLoveConfig = {\n");
+    for (name, field) in config.fields() {
+        let ty = match name {
+            "window" => "(__TuaM1DomainLoveConfigWindow | false)?".into(),
+            "modules" => "__TuaM1DomainLoveConfigModules?".into(),
+            "audio" => "__TuaM1DomainLoveConfigAudio?".into(),
+            _ => {
+                let ty = static_type(&field.ty, &substitutions)?;
+                if field.optional {
+                    format!("({ty})?")
+                } else {
+                    ty
+                }
+            }
+        };
+        writeln!(source, "  {name}: {ty},").unwrap();
+    }
+    source.push_str("}\n\n");
+    Ok(())
 }
 
 /// Translate static Tua library-catalog types, not inferred project types.
@@ -582,6 +637,54 @@ const GAME_MODULE_CATALOGS: &[GameModuleCatalog] = &[
 const BOUNDED_QUEUE_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuaboundedqueue.contract.d.luau");
 
+fn generate_object_pool_definition() -> Result<String, String> {
+    // The methods and receiver come from the existing static library
+    // catalog, not inferred authored project types. The factory result is
+    // supplied by the qualified contextual native rule.
+    let substitutions = BTreeMap::from([("ObjectPool", "ObjectPool<T>")]);
+    let pool = static_type(
+        &crate::object_pool::pool_type(crate::Type::alias("T")),
+        &substitutions,
+    )?;
+    let crate::Type::Table(options) = crate::object_pool::options_type() else {
+        return Err("ObjectPool options catalog is not a record".into());
+    };
+    let mut source =
+        format!("export type ObjectPool<T> = {pool}\nexport type ObjectPoolOptions<T> = {{\n");
+    for (name, field) in options.fields() {
+        let ty = match (name, &field.ty) {
+            ("create", crate::Type::Function(function))
+                if !field.optional
+                    && function.parameters.is_empty()
+                    && function.return_types == [crate::Type::Any] =>
+            {
+                "() -> T".to_owned()
+            }
+            ("reset" | "dispose", crate::Type::Function(function))
+                if field.optional
+                    && function.parameters.len() == 1
+                    && function.parameters[0].ty == crate::Type::Any
+                    && function.return_types == [crate::Type::nil()] =>
+            {
+                "((T) -> ())?".to_owned()
+            }
+            ("initial", ty) if field.optional && *ty == crate::Type::number() => {
+                "number?".to_owned()
+            }
+            _ => {
+                return Err(format!(
+                    "Unqualified ObjectPool option catalog change: {name}"
+                ))
+            }
+        };
+        writeln!(source, "  read {name}: {ty},").unwrap();
+    }
+    source.push_str(
+        "}\ndeclare function objectPool<T>(options: ObjectPoolOptions<T>): ObjectPool<T>\n\n",
+    );
+    Ok(source)
+}
+
 fn game_module_definitions(catalog: GameModuleCatalog) -> Result<String, String> {
     use super::luau_luacats::project_builtin_luacats_definitions;
     use std::path::Path;
@@ -674,6 +777,11 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         ));
     }
     modules.push(game_runtime_interface(
+        crate::object_pool::RUNTIME_MODULE,
+        &[crate::object_pool::CONSTRUCTOR_NAME],
+        true,
+    ));
+    modules.push(game_runtime_interface(
         crate::builtin_module::BOUNDED_QUEUE.runtime,
         &[crate::builtin_module::BOUNDED_QUEUE.name],
         true,
@@ -699,6 +807,7 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         crate::vector::CONSTRUCTOR_NAME => Some(crate::vector::RUNTIME_MODULE),
         crate::signal::CONSTRUCTOR_NAME => Some(crate::signal::RUNTIME_MODULE),
         crate::store::CONSTRUCTOR_NAME => Some(crate::store::RUNTIME_MODULE),
+        crate::object_pool::CONSTRUCTOR_NAME => Some(crate::object_pool::RUNTIME_MODULE),
         "BoundedQueue" => Some(crate::builtin_module::BOUNDED_QUEUE.runtime),
         crate::ecs::PREFERRED_MODULE_NAME | crate::ecs::MODULE_NAME if config.ecs.enabled => {
             Some(crate::ecs::RUNTIME_MODULE)
@@ -717,6 +826,7 @@ fn append_qualified_game_definitions(
     source: &mut String,
     config: &crate::ProjectConfig,
 ) -> Result<(), String> {
+    source.push_str(&generate_object_pool_definition()?);
     source.push_str(BOUNDED_QUEUE_DEFINITION);
     source.push('\n');
     for catalog in GAME_MODULE_CATALOGS
@@ -960,6 +1070,7 @@ pub fn project_luau_settings(config: &crate::ProjectConfig) -> super::luau_spike
         .is_some()
     {
         native_domains.insert(LuauNativeDomain::Love);
+        native_domains.insert(LuauNativeDomain::LoveConfig);
     }
     LuauSettings {
         native_domains,
@@ -1001,6 +1112,274 @@ mod tests {
         let source = generate_project_definitions(&config).unwrap();
         assert!(!source.contains("declare ECS"));
         assert!(!source.contains("declare love:"));
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn luau_game_catalog_native_ordinary_helpers() {
+        use crate::analysis::luau_spike::{LuauDiagnosticSeverity, LuauStatus};
+        use crate::{AnalysisHost, LoadedConfig, ProjectConfig, ProjectLanguage, ProjectWorkspace};
+        use std::path::PathBuf;
+
+        let root = PathBuf::from("fixture/native-game-catalog");
+        let mut config = ProjectConfig {
+            language: ProjectLanguage::Luau,
+            ..ProjectConfig::default()
+        };
+        config.scene3d.enabled = true;
+        let workspace = ProjectWorkspace::from_loaded(
+            &root,
+            LoadedConfig {
+                path: root.join("tua.toml"),
+                found: true,
+                config: config.clone(),
+            },
+        );
+        let mut host = AnalysisHost::with_config(config.clone());
+        host.set_source_roots(workspace.source_roots().iter().cloned());
+        host.set_module_path_workspaces([workspace.module_path_workspace()]);
+        let main = root.join("src/main.tua");
+        let source = r#"--!strict
+local target = { x = 0 }
+local animation = Tween.to(target, 1, { x = 3 }):ease("quadout")
+animation:after(1, { x = 4 })
+animation:after(target, 1, { x = 5 })
+local group = Tween.group()
+local grouped = group:to(target, 2, { x = 8 })
+local camera = Camera.new({ style = "platformer", smoothing = 8 })
+local x, y = camera:toWorld(8, 9)
+camera:draw(function()
+  print(x, y)
+end)
+local rng = Rot.Rng.stream(12, "items")
+local item = rng:choice({ { hp = 1 }, { hp = 2 } })
+local shuffled = rng:shuffle({ { name = "a" }, { name = "b" } })
+local total, dice = Rot.Dice.roll("2d6", rng)
+local grid = Rot.Map.generate(8, 8, "arena", rng)
+local visible = Rot.FOV.compute(8, 8, 2, 2, 3, function(px, py)
+  return grid:get(px, py)
+end)
+Log.scope("game").info("hp", item.hp)
+Log.configure({ screen = { lines = 6 } })
+local raster = PGM.decode("P2")
+local cue = AudioDesign.render({ waveform = "noise", duration = 0.1 })
+Shove.setResolution(320, 180, { fitMethod = "aspect" })
+local inside, vx, vy = Shove.screenToViewport(2, 3)
+local world = Scene3D.world()
+world:addBox({ center = { x = 0, y = 1, z = 0 }, size = { x = 1, y = 1, z = 1 } })
+local hit = world:raycast({ origin = { x = 0, y = 5, z = 0 }, direction = { x = 0, y = -1, z = 0 } }, 8)
+local queue = BoundedQueue.new(8, { { amount = 1 } })
+queue.drain(8, function(event)
+  print(event.amount + 1)
+end)
+local pending = queue.pop()
+if pending then
+  local amount: number = pending.amount
+  print(amount)
+end
+return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, inside, vx, vy, hit }
+"#;
+        host.set_file(&main, source);
+        let definitions = generate_project_definitions(&config).unwrap();
+        let effective = crate::analysis::luau_project_config::effective_luau_config(
+            &workspace,
+            &BTreeMap::new(),
+            &[main.clone()],
+            &project_luau_settings(&config),
+        )
+        .unwrap();
+        let first = host
+            .luau_project_analysis(&workspace, &main, &[], &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(first.analysis.status, LuauStatus::Checked);
+        assert!(
+            first.analysis.diagnostics.is_empty(),
+            "{:?}",
+            first.analysis.diagnostics
+        );
+
+        let negative = source
+            .replace(
+                "Tween.to(target, 1, { x = 3 })",
+                "Tween.to(target, 1, { x = \"wrong\" })",
+            )
+            .replace(
+                "animation:after(1, { x = 4 })",
+                "animation:after(1, { x = false })",
+            )
+            .replace(
+                "animation:after(target, 1, { x = 5 })",
+                "animation:after(target, 1, { x = \"wrong\" })",
+            )
+            .replace(
+                "group:to(target, 2, { x = 8 })",
+                "group:to(target, 2, { x = false })",
+            )
+            .replace("style = \"platformer\"", "style = \"invalid\"")
+            .replace(
+                "Log.configure({ screen = { lines = 6 } })",
+                "Log.configure({ screen = { lines = false } })",
+            )
+            .replace("PGM.decode(\"P2\")", "PGM.decode(false)")
+            .replace("waveform = \"noise\"", "waveform = \"invalid\"")
+            .replace("fitMethod = \"aspect\"", "fitMethod = \"invalid\"")
+            .replace(
+                "center = { x = 0, y = 1, z = 0 }",
+                "center = { x = 0, y = false, z = 0 }",
+            )
+            .replace("print(event.amount + 1)", "event.amount = \"wrong\"");
+        host.set_file(&main, &negative);
+        let edited = host
+            .luau_project_analysis(&workspace, &main, &[], &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(edited.analysis.status, LuauStatus::Checked);
+        let errors = edited
+            .analysis
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.severity == LuauDiagnosticSeverity::Error)
+            .collect::<Vec<_>>();
+        for needle in [
+            "Tween.to(target",
+            "animation:after(1",
+            "animation:after(target",
+            "group:to",
+            "Camera.new",
+            "Log.configure",
+            "PGM.decode",
+            "AudioDesign.render",
+            "Shove.setResolution",
+            "world:addBox",
+            "event.amount =",
+        ] {
+            let expected_line = negative[..negative.find(needle).unwrap()]
+                .bytes()
+                .filter(|byte| *byte == b'\n')
+                .count() as u32;
+            assert!(
+                errors.iter().any(|diagnostic| diagnostic.module == main
+                    && diagnostic.span.start.0 == expected_line),
+                "missing original-span type error on {needle}: {errors:?}"
+            );
+        }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn luau_game_catalog_object_pool_actual_context_and_cross_module_overlay() {
+        use crate::analysis::luau_spike::{LuauQuery, LuauStatus};
+        use crate::{AnalysisHost, LoadedConfig, ProjectConfig, ProjectLanguage, ProjectWorkspace};
+        use std::path::PathBuf;
+
+        let root = PathBuf::from("fixture/native-object-pool");
+        let config = ProjectConfig {
+            language: ProjectLanguage::Luau,
+            ..ProjectConfig::default()
+        };
+        let workspace = ProjectWorkspace::from_loaded(
+            &root,
+            LoadedConfig {
+                path: root.join("tua.toml"),
+                found: true,
+                config: config.clone(),
+            },
+        );
+        let mut host = AnalysisHost::with_config(config.clone());
+        host.set_source_roots(workspace.source_roots().iter().cloned());
+        host.set_module_path_workspaces([workspace.module_path_workspace()]);
+        let main = root.join("src/main.tua");
+        let factory = root.join("src/factory.luau");
+        let source = include_str!(
+            "../../../../scripts/luau-migration/domains/object_pool/fixtures/cross-main.luau"
+        )
+        .replace(
+            "local makePool = objectPool",
+            r#"local makePool = require("tuaobjectpool")"#,
+        );
+        host.set_file(&main, &source);
+        host.set_file(
+            &factory,
+            include_str!(
+                "../../../../scripts/luau-migration/domains/object_pool/fixtures/factory.luau"
+            ),
+        );
+        let definitions = generate_project_definitions(&config).unwrap();
+        let query = |id: &str, needle: &str| {
+            let offset = source.find(needle).unwrap() + "item.".len();
+            let before = &source[..offset];
+            LuauQuery {
+                id: id.to_owned(),
+                complete: true,
+                operation: None,
+                position: crate::SourcePosition {
+                    line: before.bytes().filter(|byte| *byte == b'\n').count() + 1,
+                    column: before.rsplit('\n').next().unwrap().chars().count() + 1,
+                },
+            }
+        };
+        let queries = [
+            query("callback", "item.hp +="),
+            query("label", "item.label"),
+            query("acquired", "item.hp\nreturn"),
+        ];
+        let effective = crate::analysis::luau_project_config::effective_luau_config(
+            &workspace,
+            &BTreeMap::new(),
+            &[main.clone(), factory.clone()],
+            &project_luau_settings(&config),
+        )
+        .unwrap();
+        let checked = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(checked.analysis.status, LuauStatus::Checked);
+        assert!(
+            checked.analysis.diagnostics.is_empty(),
+            "{:?}",
+            checked.analysis.diagnostics
+        );
+        let types = checked
+            .analysis
+            .queries
+            .iter()
+            .map(|query| (query.id.as_str(), query.ty.as_deref()))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(types["callback"], Some("number"));
+        assert_eq!(types["label"], Some("string"));
+        assert_eq!(types["acquired"], Some("number"));
+        assert!(checked
+            .requires
+            .iter()
+            .any(|edge| edge.module.canonical_runtime_key == "tuaobjectpool"));
+        host.set_file(&factory, include_str!("../../../../scripts/luau-migration/domains/object_pool/fixtures/factory-edited.luau"));
+        let edited = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(edited.analysis.status, LuauStatus::Checked);
+        let types = edited
+            .analysis
+            .queries
+            .iter()
+            .map(|query| (query.id.as_str(), query.ty.as_deref()))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(types["callback"], Some("string"));
+        assert_eq!(types["label"], Some("string"));
+        assert_eq!(types["acquired"], Some("string"));
+        let diagnostics = &edited.analysis.diagnostics;
+        assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
+        assert!(diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.module == main));
+        assert!(diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.message.contains("number")));
+        let metrics = edited
+            .analysis
+            .metrics
+            .as_ref()
+            .expect("native session metrics");
+        assert!(!metrics.frontend_rebuilt, "{metrics:?}");
+        assert_eq!(metrics.received_sources, 1, "{metrics:?}");
     }
 
     #[cfg(feature = "luau-migration-spike")]
@@ -1110,5 +1489,103 @@ return point
             .unwrap();
         assert_eq!(warm.analysis.diagnostics, facts.analysis.diagnostics);
         assert_eq!(warm.requires, facts.requires);
+    }
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn luau_game_catalog_love_conf_actual_initial_state_and_disable() {
+        use crate::analysis::luau_spike::{LuauQuery, LuauStatus};
+        use crate::{AnalysisHost, LoadedConfig, ProjectConfig, ProjectLanguage, ProjectWorkspace};
+        use std::path::PathBuf;
+
+        let root = PathBuf::from("fixture/native-love-conf");
+        let config = ProjectConfig {
+            language: ProjectLanguage::Luau,
+            target: "love11-luajit".into(),
+            ..ProjectConfig::default()
+        };
+        let workspace = ProjectWorkspace::from_loaded(
+            &root,
+            LoadedConfig {
+                path: root.join("tua.toml"),
+                found: true,
+                config: config.clone(),
+            },
+        );
+        let mut host = AnalysisHost::with_config(config.clone());
+        host.set_source_roots(workspace.source_roots().iter().cloned());
+        host.set_module_path_workspaces([workspace.module_path_workspace()]);
+        let path = root.join("src/conf.tua");
+        let definitions = generate_project_definitions(&config).unwrap();
+        let effective = crate::analysis::luau_project_config::effective_luau_config(
+            &workspace,
+            &BTreeMap::new(),
+            std::slice::from_ref(&path),
+            &project_luau_settings(&config),
+        )
+        .unwrap();
+        let good = "function love.conf(t)\n  t.window.width = 640\n  t.window.height = 480\n  t.modules.audio = false\n  local width: number = t.window.width\n  t.window = false\nend\n";
+        host.set_file(&path, good);
+        let checked = host
+            .luau_project_analysis(&workspace, &path, &[], &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(checked.analysis.status, LuauStatus::Checked);
+        assert!(
+            checked.analysis.diagnostics.is_empty(),
+            "{:?}",
+            checked.analysis.diagnostics
+        );
+
+        let bad = "function love.conf(t)\n  t.window.msaa = \"12\"\n  t.window.fullscreentype = \"borderless\"\n  local disabled: boolean = false\n  t.window = disabled\n  t.window = false\n  t.window.title = \"bad\"\nend\n";
+        host.set_file(&path, bad);
+        let checked = host
+            .luau_project_analysis(&workspace, &path, &[], &definitions, &effective, None)
+            .unwrap();
+        for line in [1, 2, 4, 6] {
+            assert!(
+                checked
+                    .analysis
+                    .diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.module == path && diagnostic.span.start.0 == line),
+                "{:?}",
+                checked.analysis.diagnostics
+            );
+        }
+        for (before, expected) in [
+            ("", true),
+            ("  t.window = false\n", false),
+            ("  t.window = nil\n", false),
+        ] {
+            let source = format!("function love.conf(t)\n{before}  local width = t.window.\nend\n");
+            let line = source
+                .lines()
+                .position(|line| line.ends_with("window."))
+                .unwrap();
+            host.set_file(&path, &source);
+            let query = LuauQuery {
+                id: "window".into(),
+                position: crate::SourcePosition {
+                    line: line + 1,
+                    column: source.lines().nth(line).unwrap().chars().count() + 1,
+                },
+                complete: true,
+                operation: None,
+            };
+            let result = host
+                .luau_editor_analysis(&workspace, &path, &[query], &definitions, &effective, None)
+                .unwrap();
+            assert_eq!(
+                result.analysis.status,
+                LuauStatus::Checked,
+                "{:?}",
+                result.analysis
+            );
+            assert_eq!(
+                result.analysis.queries[0].completions.contains_key("width"),
+                expected,
+                "{:?}",
+                result.analysis.queries
+            );
+        }
     }
 }

@@ -551,6 +551,8 @@ pub enum LuauNativeDomain {
     Ecs,
     Store,
     Love,
+    #[serde(rename = "love-config")]
+    LoveConfig,
     Game,
 }
 
