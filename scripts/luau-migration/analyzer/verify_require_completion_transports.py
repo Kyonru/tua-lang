@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sys
 import time
+from statistics import median
 from verify_core import Client
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
@@ -56,7 +57,7 @@ def measure(call):
         if last is not None:
             assert result == last, result
         last = result
-    return {"coldMs": values[0], "warmMedianMs": sorted(values[1:])[len(values[1:]) // 2],
+    return {"firstMs": values[0], "warmMedianMs": median(values[1:]),
             "samplesMs": values, "result": last}
 
 
