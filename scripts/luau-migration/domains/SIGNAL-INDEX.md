@@ -167,3 +167,75 @@ This is a **foundation**, not full production Signal parity.
   the actual Lua lowering/runtime and CLI/LSP/API/MCP integration gates.
   The existing game-domain feature/editor infrastructure remains until
   replacement parity is demonstrated.
+
+## M5 checked contract integration
+
+The source-backed ordinary static and acyclic projections above remain
+authoritative for shapes they already qualify. Nested emitters, actual
+multiple-result/variadic argument packs, reverse authored dependencies, and
+unannotated variadic callbacks now use the retained native contract path
+in `signal_contract.hpp` after the
+[isolated exact-pinned proof](SIGNAL-CONTRACT-SPIKE.md).
+
+- Actual resolved generated bus method identities and checked upstream
+  TypePacks establish contracts. Captures are cloned into closed owned
+  arenas; comparison uses upstream mutual subtyping. No generated
+  require edge is needed for this path.
+- Trusted upstream expected-arguments hooks provide finite parameter
+  types, including fixed parameters from a variadic pack. The existing
+  module-scope private pack/type binding extension supplies exact
+  context before constraint generation for authored ellipses and
+  optional/intersection callback forms. The generated annotations are
+  analysis-only source edits, never emitted, and unmapped generated
+  occurrences are filtered.
+- Exact payload context determines `on`/`once` handler results,
+  `listeners()` element types, and `off`/`declare` callback checks.
+  Known explicit static schemas retain precedence; exact representable
+  explicit schemas also contextualize an unannotated vararg callback.
+- Contract changes dirty only connected consumers. The event dependency
+  graph accounts for actual authored require reachability and same-module
+  influence; stale cyclic contracts are reset before rechecking an
+  affected overlay. Known seeds may establish a cycle internally; only
+  complete mutually consistent contracts qualify. Unresolved cycles
+  return an explicit unqualified status with no provisional editor facts.
+  Contradictory inferred schemas retain the documented legacy unknown
+  boundary. Upstream normalization exhaustion is not mislabeled as a
+  contradictory schema.
+- Warm queries reuse the retained contracts without repeating graph
+  comparison or checking modules. An unrelated disconnected edit cannot
+  trigger a type check of the event closure. All actual checked module
+  IDs, including bounded convergence rechecks, are measured in the
+  native metrics. Cancelled/failed Frontends discard their associated
+  owned contract arenas.
+
+The final integrated native verifier passed on arm64 macOS:
+- Dylib SHA-256
+  `ff0db0bdf0b4262b60c4240786a501eb7f867909a2ea6c2b7b0115592d338cad`.
+- Report SHA-256
+  `b031d073ce27533b3a7d2e5202a5ae3bd68161d2752b732b032804200f43f664`
+  in `internal/luau-migration-evidence/m5/signal-index-production-final/`.
+- Original M2 controls plus actual nested/reverse producer, uniform and
+  heterogeneous varargs, explicit schema varargs, subscription result,
+  removal/declaration context, exact negative diagnostics, UTF-8
+  same-line source mapping, seeded SCC removal/restore, v2 authored
+  facts and warm/isolated invalidation passed.
+
+An actual adopted project also passed the shared CLI, runtime, and API
+boundary (`verify_signal_cli.py`, ignored evidence
+`internal/luau-migration-evidence/m5/signal-cli-01/`): `fmt`,
+`fmt --check`, `check`, `build --no-cache`, emitted Lua 5.1 runtime
+`Ada<TAB>12`, no analysis-only names in emitted Lua, real cross-module
+hover and field completion, unsaved producer overlay diagnostics,
+restoration and unchanged authored disk bytes. Executable SHA-256
+`f3739757daca04d814e85c28b2ae06260df65c300642dcdb3517f71a19cf22f0`.
+
+This is not the final GP.SIG checklist: static explicit annotation shapes
+that cannot be represented by the existing index, open/unresolved payload
+graphs, and source-linked event-name navigation/rename/Signal Graph
+presentation still require independent qualification. Existing domain
+tooling must not be retired based only on these type-contract tests.
+
+The later cross-module editor-reference qualification also exposed an
+unqualified seeded **imported Actor table** event cycle. The scalar-seeded
+cycle above is proven; this broader typed record SCC is an explicit
+remaining payload-ownership/closure control and must not be marked passed.
