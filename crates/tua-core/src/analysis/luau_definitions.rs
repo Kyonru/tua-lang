@@ -123,7 +123,52 @@ impl Generator {
                     writeln!(source, "{indent}}},").unwrap();
                 }
                 LuaItemKind::Function => {
-                    let functions = self.signatures(item)?;
+                    let mut functions = self.signatures(item)?;
+                    if path == ["love", "graphics"] && item.label == "newCanvas" {
+                        // The two-argument signature is already included
+                        // in the optional settings form. Publishing both
+                        // makes a valid stock 11.x call ambiguous.
+                        if functions.len() != 4
+                            || functions[1].0 != ["width: number", "height: number"]
+                            || functions[2].0.len() != 3
+                            || !functions[2].0[2].starts_with("settings:")
+                            || functions.iter().any(|(_, result)| result != "Canvas")
+                        {
+                            return Err("Unexpected pinned newCanvas catalog shape".into());
+                        }
+                        functions.remove(1);
+                    }
+                    if path == ["love", "image"] && item.label == "newImageData" {
+                        // Stock LÖVE 11.5 accepts (w,h[,format[,bytes]]).
+                        // The legacy RGBA-bytes-as-third-argument variant
+                        // is no longer accepted by the target (it treats
+                        // that argument as a pixel-format string).
+                        if functions.len() != 5
+                            || functions[0].0 != ["width: number", "height: number"]
+                            || functions[1].0.len() != 4
+                            || !functions[1].0[2].starts_with("format:")
+                            || functions[2].0 != ["width: number", "height: number", "data: string"]
+                            || functions.iter().any(|(_, result)| result != "ImageData")
+                        {
+                            return Err("Unexpected pinned newImageData catalog shape".into());
+                        }
+                        functions.remove(2);
+                        functions.remove(0);
+                    }
+                    if path == ["love", "window"] && item.label == "getMode" {
+                        if functions.len() != 1
+                            || !functions[0].0.is_empty()
+                            || functions[0].1 != "(number, number, TuaLoveCatalogTable)"
+                        {
+                            return Err("Unexpected pinned getMode catalog shape".into());
+                        }
+                        writeln!(
+                            source,
+                            "{indent}getMode: (() -> (number, number, LoveWindowFlags)),"
+                        )
+                        .unwrap();
+                        continue;
+                    }
                     if path == ["love", "joystick"] && item.label == "getJoysticks" {
                         // The stock API returns the connected Joystick
                         // handles, not a generic map with unknown values.
@@ -365,6 +410,17 @@ pub fn generate_love_definitions() -> Result<GeneratedLoveDefinitions, String> {
     // transferable host objects/tables, not a new general type engine.
     source.push_str("export type TuaLoveVariant = nil | number | string | boolean | Object | TuaLoveCatalogTable | TuaLightUserdata\n\n");
     generate_love_conf(&mut source)?;
+    // Actual stock LÖVE window mode result, separate from the optional
+    // configuration input. The game may read and edit this returned table.
+    source.push_str(
+        "export type LoveWindowFlags = {\n\
+         borderless: boolean, centered: boolean, depth: number, display: number,\n\
+         fullscreen: boolean, fullscreentype: FullscreenType, highdpi: boolean,\n\
+         minheight: number, minwidth: number, msaa: number, refreshrate: number,\n\
+         resizable: boolean, stencil: boolean, usedpiscale: boolean, vsync: number,\n\
+         x: number, y: number,\n\
+         }\n",
+    );
     source.push_str("declare love: {\n");
     generator.module(&["love".to_owned()], 1, &mut source)?;
     source.push_str("}\n");
@@ -2638,6 +2694,101 @@ input({ controls = { confirm = { "button:a" } }, joystick = 42 })
         assert_eq!(
             invalid.analysis.diagnostics.len(),
             6,
+            "{:?}",
+            invalid.analysis.diagnostics
+        );
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn luau_game_catalog_stock_overloads_and_read_only_scene_inputs() {
+        use crate::analysis::luau_spike::{LuauDiagnosticOrigin, LuauStatus};
+        use crate::{AnalysisHost, LoadedConfig, ProjectConfig, ProjectLanguage, ProjectWorkspace};
+        use std::path::PathBuf;
+
+        let root = PathBuf::from("fixture/native-stock-options");
+        let mut config = ProjectConfig {
+            language: ProjectLanguage::Luau,
+            ..ProjectConfig::default()
+        };
+        config.scene3d.enabled = true;
+        let workspace = ProjectWorkspace::from_loaded(
+            &root,
+            LoadedConfig {
+                path: root.join("tua.toml"),
+                found: true,
+                config: config.clone(),
+            },
+        );
+        let mut host = AnalysisHost::with_config(config.clone());
+        host.set_source_roots(workspace.source_roots().iter().cloned());
+        host.set_module_path_workspaces([workspace.module_path_workspace()]);
+        let main = root.join("src/main.tua");
+        let definitions = generate_project_definitions(&config).unwrap();
+        let effective = crate::analysis::luau_project_config::effective_luau_config(
+            &workspace,
+            &BTreeMap::new(),
+            &[main.clone()],
+            &project_luau_settings(&config),
+        )
+        .unwrap();
+        let source = r#"local canvas = love.graphics.newCanvas(16, 16)
+local canvasWithSettings = love.graphics.newCanvas(16, 16, { dpiscale = 1 })
+local pixels = love.image.newImageData(2, 2)
+local typedPixels = love.image.newImageData(2, 2, "rgba8", string.rep("\0", 16))
+local _, _, flags = love.window.getMode()
+local vsync: number = flags.vsync
+function love.update(dt)
+  print(dt * 60)
+end
+local material = { color = { 1, 0, 0 }, ditherLevels = 5 }
+local box = {
+  center = { x = 0, y = 1, z = 0 },
+  size = { x = 1, y = 2, z = 1 },
+  material = material,
+  layer = "crate",
+  visible = false,
+  yaw = 0,
+}
+local world = Scene3D.world()
+world:addBox(box)
+local function draw(model: SceneStaticModel, frame: SceneFrame)
+  local pose = model:fitBox(box)
+  pose.yaw = 1 -- Returned pose remains mutable.
+  model:draw(frame, pose)
+  local inferredPose = { position = { x = 2, y = 0, z = 1 }, yaw = 0 }
+  model:draw(frame, inferredPose)
+end
+return canvas, canvasWithSettings, pixels, typedPixels, vsync, draw
+"#;
+        host.set_file(&main, source);
+        let checked = host
+            .luau_project_analysis(&workspace, &main, &[], &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(checked.analysis.status, LuauStatus::Checked);
+        assert!(
+            checked.analysis.diagnostics.is_empty(),
+            "{:?}",
+            checked.analysis.diagnostics
+        );
+        let invalid_source = source
+            .replace("print(dt * 60)", "local wrong: string = dt")
+            .replace("\"rgba8\"", "\"not-a-pixel-format\"")
+            .replace("color = { 1, 0, 0 }", "color = { false, 0, 0 }")
+            .replace("pose.yaw = 1", "pose.yaw = false");
+        host.set_file(&main, invalid_source);
+        let invalid = host
+            .luau_project_analysis(&workspace, &main, &[], &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(invalid.analysis.status, LuauStatus::Checked);
+        assert!(
+            invalid
+                .analysis
+                .diagnostics
+                .iter()
+                .filter(|error| error.origin == LuauDiagnosticOrigin::Type)
+                .count()
+                >= 4,
             "{:?}",
             invalid.analysis.diagnostics
         );

@@ -10,6 +10,32 @@ namespace tua_host
 using namespace Luau;
 using Json = nlohmann::json;
 
+// Upstream's normal pcall pack is (boolean, R...). A stock Lua callback
+// with zero results still yields the thrown value on failure, so the
+// common local ok, problem = pcall(render) idiom is valid. Preserve
+// upstream inference for every nonempty or unresolved success pack; the
+// additional slot is unknown because Lua can throw any value.
+struct ZeroResultProtectedCall final : tua_ecs_spike::NewSolverMagic
+{
+    bool infer(const MagicFunctionCallContext& context) override
+    {
+        const auto [arguments, tail] = flatten(context.arguments);
+        if (arguments.empty())
+            return false;
+        const auto callback = get<FunctionType>(follow(arguments.front()));
+        if (!callback)
+            return false;
+        const auto [returns, rest] = flatten(callback->retTypes);
+        if (!returns.empty() || rest)
+            return false;
+        auto& arena = *context.solver->arena;
+        auto builtins = context.solver->builtinTypes;
+        asMutable(context.result)->ty.emplace<BoundTypePack>(
+            arena.addTypePack({builtins->booleanType, builtins->unknownType}));
+        return true;
+    }
+};
+
 struct FreshTable final : tua_ecs_spike::NewSolverMagic
 {
     bool infer(const MagicFunctionCallContext& context) override
@@ -115,6 +141,13 @@ inline void registerAugmentations(GlobalTypes& globals, const Json& environment)
     if (environment.is_null())
         return;
     unfreeze(globals.globalTypes);
+    if (const auto binding = tryGetGlobalBindingRef(globals, "pcall"))
+    {
+        const auto function = get<FunctionType>(follow(binding->typeId));
+        if (!function || function->magic)
+            throw std::runtime_error("Unexpected upstream protected call binding");
+        attachMagicFunction(follow(binding->typeId), std::make_shared<ZeroResultProtectedCall>());
+    }
     const auto augmentations = environment.at("augmentations").get<std::map<std::string, std::string>>();
     for (const auto& [global, alias] : augmentations)
     {

@@ -64,6 +64,7 @@
 #include <vector>
 
 LUAU_FASTFLAG(LuauSolverV2)
+LUAU_FASTFLAG(LuauSubtypingMissingPropertiesAsNil)
 
 using Json = nlohmann::json;
 using namespace Luau;
@@ -76,7 +77,12 @@ constexpr size_t maxSources = 128;
 void initializeSolver()
 {
     static std::once_flag flags;
-    std::call_once(flags, [] { FFlag::LuauSolverV2.value = true; });
+    std::call_once(flags, [] {
+        FFlag::LuauSolverV2.value = true;
+        // Standard optional read properties accept absent table members
+        // as nil without permitting an unsafe write through that view.
+        FFlag::LuauSubtypingMissingPropertiesAsNil.value = true;
+    });
 }
 
 bool productionRequest(const Json& request)

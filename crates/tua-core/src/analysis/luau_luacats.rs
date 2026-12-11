@@ -1507,17 +1507,39 @@ fn returns_type(returns: Vec<String>) -> String {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn render_type(
     ty: &TuaType,
     receiver: Option<&str>,
     depth: usize,
 ) -> Result<String, String> {
+    render_type_with_views(ty, receiver, depth, &BTreeSet::new(), false)
+}
+
+// A qualified host input record is read by the runtime, not written
+// through the caller's reference. Use its readonly view in parameter
+// positions, while the original public alias and all returned records
+// remain mutable. Ordinary authored LuaCATS projections have no views.
+fn render_type_with_views(
+    ty: &TuaType,
+    receiver: Option<&str>,
+    depth: usize,
+    views: &BTreeSet<String>,
+    input: bool,
+) -> Result<String, String> {
     if depth > MAX_DEPTH {
         return Err("LuaCATS type nesting exceeds bound".into());
     }
-    let recurse = |ty: &TuaType| render_type(ty, receiver, depth + 1);
+    let recurse = |ty: &TuaType| render_type_with_views(ty, receiver, depth + 1, views, input);
+    let named = |name: &str| {
+        if input && views.contains(name) {
+            Ok(format!("{name}Input"))
+        } else {
+            named_type(name, receiver)
+        }
+    };
     Ok(match ty {
-        TuaType::Named(name) | TuaType::Parameter { name, .. } => named_type(name, receiver)?,
+        TuaType::Named(name) | TuaType::Parameter { name, .. } => named(name)?,
         TuaType::Applied {
             name, arguments, ..
         } => {
@@ -1525,7 +1547,7 @@ pub(crate) fn render_type(
                 .iter()
                 .map(recurse)
                 .collect::<Result<Vec<_>, _>>()?;
-            format!("{}<{}>", named_type(name, receiver)?, args.join(", "))
+            format!("{}<{}>", named(name)?, args.join(", "))
         }
         TuaType::StringLiteral(value) => {
             if value.contains('\\') {
@@ -1541,13 +1563,22 @@ pub(crate) fn render_type(
                 .collect::<Result<Vec<_>, _>>()?
                 .join(" | ")
         ),
-        TuaType::Array(item) => format!("{{ {} }}", recurse(item)?),
+        // Luau indexers are invariant. Do not silently change mutable
+        // collection contracts into views of their element types.
+        TuaType::Array(item) => format!(
+            "{{ {} }}",
+            render_type_with_views(item, receiver, depth + 1, views, false)?
+        ),
         TuaType::Tuple(_) => return Err(
             "heterogeneous positional LuaCATS tuple has no qualified Luau record representation"
                 .into(),
         ),
         TuaType::Dictionary { key, value } => {
-            format!("{{ [{}]: {} }}", recurse(key)?, recurse(value)?)
+            format!(
+                "{{ [{}]: {} }}",
+                render_type_with_views(key, receiver, depth + 1, views, false)?,
+                render_type_with_views(value, receiver, depth + 1, views, false)?
+            )
         }
         TuaType::Table(fields) => {
             let fields = fields
@@ -1569,7 +1600,10 @@ pub(crate) fn render_type(
             let parameters = parameters
                 .iter()
                 .map(|parameter| {
-                    let ty = optional_type(recurse(&parameter.ty)?, parameter.optional);
+                    let ty = optional_type(
+                        render_type_with_views(&parameter.ty, receiver, depth + 1, views, !input)?,
+                        parameter.optional,
+                    );
                     if parameter.variadic {
                         Ok(format!("...{ty}"))
                     } else if let Some(name) = &parameter.name {
@@ -1592,6 +1626,7 @@ pub(crate) fn render_type(
 struct Writer {
     source: String,
     origins: Vec<LuaCatsOrigin>,
+    input_views: BTreeSet<String>,
 }
 
 impl Writer {
@@ -1626,7 +1661,16 @@ impl Writer {
         name: &str,
         optional: bool,
     ) -> Result<(), String> {
-        let ty = optional_type(render_type(&contract.ty, receiver, 0)?, optional);
+        let ty = optional_type(
+            render_type_with_views(
+                &contract.ty,
+                receiver,
+                0,
+                &self.input_views,
+                kind == LuaCatsOriginKind::Parameter,
+            )?,
+            optional,
+        );
         self.anchored(
             &ty,
             contract.source.clone(),
@@ -1828,6 +1872,50 @@ impl Writer {
                 self.text(")?");
             }
             self.text(",\n");
+        }
+        self.text("}\n\n");
+        Ok(())
+    }
+
+    fn input_view(
+        &mut self,
+        extractor: &Extractor<'_>,
+        record: &Record,
+    ) -> Result<(), LuaCatsIssue> {
+        if record.parent.is_some() || record.dynamic.is_some() {
+            return Err(extractor.unsupported(
+                Some(record.origin.clone()),
+                "unqualified host input record inheritance or dynamic fields",
+            ));
+        }
+        self.text(&format!("export type {}Input = {{\n", record.name));
+        for (name, property) in &record.fields {
+            let Value::Types(contracts) = &property.value else {
+                return Err(extractor.unsupported(
+                    Some(property.origin.clone()),
+                    "unqualified host input record property",
+                ));
+            };
+            let [contract] = contracts.as_slice() else {
+                return Err(extractor.unsupported(
+                    Some(property.origin.clone()),
+                    "unqualified overloaded host input record property",
+                ));
+            };
+            let key = type_key(name, 0)
+                .map_err(|reason| extractor.unsupported(Some(property.origin.clone()), reason))?;
+            let ty = render_type_with_views(
+                &contract.ty,
+                Some(&record.name),
+                0,
+                &self.input_views,
+                true,
+            )
+            .map_err(|reason| extractor.unsupported(Some(contract.source.clone()), reason))?;
+            self.text(&format!(
+                "  read {key}: {},\n",
+                optional_type(ty, property.optional)
+            ));
         }
         self.text("}\n\n");
         Ok(())
@@ -2111,6 +2199,30 @@ pub(crate) fn project_builtin_luacats_definitions(
         .first()
         .copied()
         .ok_or_else(|| extractor.unsupported(None, "missing builtin module global"))?;
+    if globals == ["Scene3D"] {
+        // The Scene3D runtime reads/copies these authored placements and
+        // draw options. In particular fitBox returns a mutable pose, and
+        // draw must accept that pose as well as an inferred finite record
+        // with only its present optional fields. Keep both surfaces.
+        for name in [
+            "SceneMeshPose",
+            "SceneModelBox",
+            "SceneSolidPlacement",
+            "SceneMaterial",
+            "SceneStackPose",
+            "SceneStackSize",
+            "SceneBillboardStyle",
+            "ScenePlacementTransform",
+        ] {
+            if !extractor.classes.contains_key(name) {
+                return Err(extractor.unsupported(
+                    None,
+                    format!("missing qualified Scene3D input record {name}"),
+                ));
+            }
+            writer.input_views.insert(name.to_owned());
+        }
+    }
     writer.text(&format!("-- {} runtime LuaDoc contracts\n", namespace));
     for alias in &extractor.aliases {
         writer.text(&format!("export type {} = ", alias.name));
@@ -2121,6 +2233,9 @@ pub(crate) fn project_builtin_luacats_definitions(
     }
     for id in reachable_records(&extractor, &returned) {
         writer.record(&extractor, &extractor.records[id])?;
+    }
+    for name in writer.input_views.clone() {
+        writer.input_view(&extractor, &extractor.records[extractor.classes[&name]])?;
     }
     for name in globals {
         if !identifier(name) {

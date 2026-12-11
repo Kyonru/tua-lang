@@ -16,7 +16,7 @@
     "url": "https://codeload.github.com/luau-lang/luau/tar.gz/54a2ea00831df4c791e6cfc896a98da75d1ae126",
     "sha256": "574ce5c8cac019463d081464a2072f0d15542182b4e348ba29180a277c0438da",
     "license": "MIT",
-    "flags": {"LuauSolverV2": true},
+    "flags": {"LuauSolverV2": true, "LuauSubtypingMissingPropertiesAsNil": true},
     "build_options": {"LUAU_BUILD_TESTS": "OFF", "LUAU_BUILD_CLI": "ON"}
   },
   "boundary": {
