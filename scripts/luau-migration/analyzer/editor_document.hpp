@@ -4,6 +4,7 @@
 // graph. The Luau-LSP cfa5c378 document symbols, folding and inlay visitors
 // are the design precedent. All public positions refer to authored source.
 #include "editor_source_index.hpp"
+#include <tuple>
 
 namespace tua_editor
 {
@@ -456,6 +457,10 @@ struct HintVisitor : DocumentTraversal
     const Module& module;
     std::optional<Location> requested;
     Json hints = Json::array();
+    // Preserve first-occurrence AST order, but deduplicate by the exact
+    // public authored identity in O(log n), not an O(n²) JSON array scan.
+    // The existing DocumentTraversal element bound also bounds this set.
+    std::set<std::tuple<unsigned, unsigned, std::string, std::string_view>> seenHints;
     ToStringOptions options;
 
     HintVisitor(DocumentSourceView view, std::shared_ptr<FrontendCancellationToken> cancellation, const Module& module,
@@ -486,11 +491,10 @@ struct HintVisitor : DocumentTraversal
         auto original = view.point(position);
         if (!original)
             return;
-        Json hint{{"position", {original->line, original->column}}, {"label", std::move(label)}, {"kind", kind}};
-        if (std::find(hints.begin(), hints.end(), hint) != hints.end())
+        if (!seenHints.emplace(original->line, original->column, label, std::string_view(kind)).second)
             return;
         element();
-        hints.push_back(std::move(hint));
+        hints.push_back({{"position", {original->line, original->column}}, {"label", std::move(label)}, {"kind", kind}});
     }
 
     void localType(AstLocal* local, TypeId type)
