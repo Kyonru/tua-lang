@@ -1,5 +1,7 @@
 #pragma once
 
+#include "source_text_gate.hpp"
+
 // Static Busted registration discovery from the exact authoring grammar.
 // Only literal names and upstream lexical global bindings are recognized.
 #include <Luau/Allocator.h>
@@ -89,6 +91,9 @@ inline Json discover(const char* input, size_t length)
 {
     if (!input || length > 1024 * 1024)
         throw std::runtime_error("Test discovery source exceeds bound");
+    if (auto where = tua_source_text::rawZero({input, length}))
+        return {{"version", 1}, {"diagnostics", Json::array({{{"message", tua_source_text::rawZeroMessage},
+            {"position", position(where->begin)}}})}, {"cases", Json::array()}, {"suites", Json::array()}};
     Allocator allocator;
     AstNameTable names(allocator);
     auto parsed = Parser::parse(input, length, names, allocator);

@@ -64,6 +64,7 @@
 #include "i18n_magic.hpp"
 #include "dialogue_editor.hpp"
 #include "readonly_library.hpp"
+#include "source_text_gate.hpp"
 
 #include <cstring>
 #include <iostream>
@@ -339,6 +340,16 @@ Json scanRequires(const char* input, size_t length)
 {
     if (!input || length > tua_luau_boundary::maxSourceBytes)
         throw std::runtime_error("Require scan source exceeds bound");
+    if (auto where = tua_source_text::rawZero({input, length}))
+    {
+        auto fact = diagnostic("", "syntax", *where, tua_source_text::rawZeroMessage);
+        fact["code"] = "FatalParse";
+        return {{"version", 2}, {"status", "syntax-rejected"}, {"diagnostics", Json::array({fact})},
+            {"requires", Json::array()}, {"recoveredRequires", Json::array()},
+            {"rawStringLiterals", Json::array()}, {"memberUses", Json::array()},
+            {"symbols", Json::array()}, {"symbolsStatus", "unqualified"},
+            {"symbolsMessage", "Source text is not admitted by the upstream parser boundary"}};
+    }
     Allocator allocator;
     AstNameTable names(allocator);
     // Literal extraction is syntax-only; invalid sources provide no guessed
@@ -720,6 +731,13 @@ struct ValidatedSource
 
 ValidatedSource validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics, const Json& environment)
 {
+    if (auto where = tua_source_text::rawZero(source))
+    {
+        auto fact = diagnostic(module, "syntax", *where, tua_source_text::rawZeroMessage);
+        fact["code"] = "FatalParse";
+        diagnostics.push_back(std::move(fact));
+        return ValidatedSource{source};
+    }
     Allocator allocator;
     AstNameTable names(allocator);
     ParseOptions options;

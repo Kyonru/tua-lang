@@ -53,7 +53,9 @@ user-defined type functions.
 A Tua project owns the source suffix, output layout and compiler/IDE
 experience. Upstream Luau owns general-purpose syntax and semantics.
 Tua supplies generated stock-runtime library definitions and trusted,
-source-aware inference rules for game-specific APIs.
+source-aware inference rules for game-specific APIs. Source files are UTF-8
+text; use a string escape such as `"\0"` to represent a zero byte in a
+string rather than inserting a raw zero byte in the file.
 
 - Ordinary Lua and stock LÖVE remain available.
 - Type information erases; no runtime type objects or new VM.

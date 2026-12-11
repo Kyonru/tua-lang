@@ -141,6 +141,26 @@ def verify_fatal_parse(library):
         return {"scan": scan, "rejected": rejected, "repaired": result}
 
 
+def verify_source_text(library):
+    # Typed files are UTF-8 text, and escaped zero values are normal
+    # literals. An actual raw zero must not truncate the analyzed input.
+    with Session(library) as session:
+        source = "local score = 1\n" + chr(0) + "\nreturn score\n"
+        scan = read_owned(session.lib, "tua_luau_scan_requires", source)
+        assert scan["status"] == "syntax-rejected", scan
+        assert scan["diagnostics"][0]["span"]["start"] == [1, 0], scan
+        rejected = session(initial(source, allowIncomplete=True))
+        assert rejected["status"] == "preflight-rejected", rejected
+        lowering = read_owned(session.lib, "tua_luau_lowering_plan", source)
+        assert lowering["status"] == "syntax-rejected", lowering
+        escaped = 'local zero = "\\0"\nreturn zero\n'
+        valid = read_owned(session.lib, "tua_luau_scan_requires", escaped)
+        assert valid["status"] == "checked", valid
+        plan = read_owned(session.lib, "tua_luau_lowering_plan", escaped)
+        assert plan["status"] == "checked", plan
+        return {"scan": scan, "rejected": rejected, "lowering": lowering, "escaped": plan}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--library", required=True, type=Path)
@@ -148,7 +168,8 @@ def main():
     args = parser.parse_args()
     report = {"target": verify_target(args.library), "recovery": verify_recovery(args.library),
               "stockDotRecovery": verify_stock_dot_recovery(args.library),
-              "fatalParse": verify_fatal_parse(args.library)}
+              "fatalParse": verify_fatal_parse(args.library),
+              "sourceText": verify_source_text(args.library)}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(f"PASS {args.output}: {hashlib.sha256(args.output.read_bytes()).hexdigest()}")

@@ -2,6 +2,7 @@
 // parser, lexer, CST and bytecode legality check. No filesystem resolver,
 // project code execution, type inference or generated-text source matching.
 #include "native_operations.hpp"
+#include "../analyzer/source_text_gate.hpp"
 
 #include <Luau/Allocator.h>
 #include <Luau/Ast.h>
@@ -1085,6 +1086,12 @@ Json extract(const std::string& text, bool annotations = false, const Json& fusi
 {
     if (text.size() > maxSourceBytes)
         throw std::runtime_error("Source exceeds the bounded extraction size");
+    if (auto where = tua_source_text::rawZero(text))
+        return {{"version", 1}, {"status", "syntax-rejected"},
+            {"diagnostics", Json::array({{{"origin", "syntax"}, {"message", tua_source_text::rawZeroMessage},
+                {"span", {{"start", {where->begin.line, where->begin.column}},
+                    {"end", {where->end.line, where->end.column}}}}}})},
+            {"requirements", Json::array()}, {"operations", Json::array()}};
     Allocator allocator;
     AstNameTable names(allocator);
     ParseOptions options;
