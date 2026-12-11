@@ -81,6 +81,56 @@ pub(crate) fn all_items() -> impl Iterator<Item = LuaItem> {
         .flat_map(|namespace| items(namespace, ""))
 }
 
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) fn qualified_helper(label: &str) -> Option<GameMathHelper> {
+    HELPERS.iter().copied().find(|helper| helper.label == label)
+}
+
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) fn qualified_helper_names() -> impl Iterator<Item = &'static str> {
+    HELPERS.iter().map(|helper| helper.label)
+}
+
+pub(crate) fn native_definition() -> Result<String, String> {
+    use std::fmt::Write;
+    let mut source = String::from("export type __TuaGameMath = {\n");
+    for helper in HELPERS {
+        let ty = if helper.kind == LuaItemKind::Value {
+            helper.math_detail.to_owned()
+        } else {
+            let prefix = format!("function math.{}(", helper.label);
+            let (parameters, returns) = helper
+                .math_detail
+                .strip_prefix(&prefix)
+                .and_then(|signature| signature.split_once("): "))
+                .ok_or_else(|| format!("Unexpected game math signature: {}", helper.math_detail))?;
+            let parameters = parameters
+                .split(", ")
+                .map(|parameter| {
+                    let (name, ty) = parameter
+                        .split_once(": ")
+                        .ok_or_else(|| format!("Unexpected game math parameter: {parameter}"))?;
+                    Ok(if let Some(name) = name.strip_suffix('?') {
+                        format!("{name}: {ty}?")
+                    } else {
+                        parameter.to_owned()
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?
+                .join(", ");
+            let returns = match returns {
+                "table" if matches!(helper.label, "rgb" | "rgba") => "{ number }",
+                "number" => returns,
+                _ => return Err(format!("Unexpected game math return: {returns}")),
+            };
+            format!("({parameters}) -> {returns}")
+        };
+        writeln!(source, "  {}: {ty},", helper.label).unwrap();
+    }
+    source.push_str("}\n");
+    Ok(source)
+}
+
 pub(crate) fn used_helpers(parsed: &ParsedSource) -> Vec<UsedGameMathHelper> {
     let scope = scope_map_parsed_source(parsed);
     let mut chains = HelperChains::default();

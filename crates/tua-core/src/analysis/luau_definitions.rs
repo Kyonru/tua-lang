@@ -1741,6 +1741,7 @@ pub fn generate_project_definitions(config: &crate::ProjectConfig) -> Result<Str
     } else {
         String::new()
     };
+    source.push_str(&crate::game_math::native_definition()?);
     generate_vec2(&mut source)?;
     generate_store(&mut source)?;
     generate_signal(&mut source)?;

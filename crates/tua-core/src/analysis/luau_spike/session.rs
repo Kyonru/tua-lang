@@ -23,6 +23,8 @@ use std::sync::Arc;
 mod completion_details;
 pub use completion_details::*;
 mod document_details;
+mod inspector_details;
+pub use inspector_details::*;
 mod projection;
 mod query_details;
 mod require_completion_details;
@@ -343,6 +345,14 @@ pub struct LuauGlobalUse {
     pub write: bool,
 }
 
+/// Actual checked property identity of a stock-compatible game math helper.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauMathHelperUse {
+    pub namespace: String,
+    pub name: String,
+    pub span: LuauSpan,
+}
+
 /// Upstream result type of a for-in expression pack, with the exact
 /// authored expression range. Table/generalized iteration is not approved.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -531,6 +541,7 @@ pub struct LuauAnalysis {
     pub queries: Vec<LuauQueryResult>,
     pub value_uses: Vec<LuauValueUse>,
     pub global_uses: Vec<LuauGlobalUse>,
+    pub math_helpers: Vec<LuauMathHelperUse>,
     /// Actual authored global writes across the admitted source snapshot,
     /// cached by exact source text during native preflight.
     pub project_global_writes: BTreeSet<String>,
@@ -556,6 +567,8 @@ pub struct LuauAnalysis {
     pub sprite_constructions: Vec<LuauSpriteConstruction>,
     /// Source-owned static geometry for the checked entry (diagnostic/preview requests).
     pub sprite_previews: Vec<LuauSpritePreviewFact>,
+    /// Static native domain previews, captured only on explicit inspect.
+    pub game_inspections: LuauGameInspections,
     pub iterator_uses: Vec<LuauIteratorUse>,
     pub type_uses: Vec<LuauTypeUse>,
     pub import_bindings: Vec<LuauImportBinding>,
@@ -587,6 +600,8 @@ struct WireAnalysis {
     #[serde(default)]
     global_uses: Vec<LuauGlobalUse>,
     #[serde(default)]
+    math_helpers: Vec<LuauMathHelperUse>,
+    #[serde(default)]
     project_global_writes: BTreeSet<String>,
     #[serde(default)]
     inline_ignore_comments: BTreeMap<PathBuf, Vec<LuauSpan>>,
@@ -616,6 +631,8 @@ struct WireAnalysis {
     sprite_constructions: Vec<LuauSpriteConstruction>,
     #[serde(default)]
     sprite_previews: Vec<LuauSpritePreviewFact>,
+    #[serde(default)]
+    game_inspections: LuauGameInspections,
     #[serde(default)]
     iterator_uses: Vec<LuauIteratorUse>,
     #[serde(default)]
@@ -1229,6 +1246,7 @@ impl LuauSession {
             result.import_bindings.clear();
             result.value_uses.clear();
             result.global_uses.clear();
+            result.math_helpers.clear();
             result.iterator_uses.clear();
             result.type_uses.clear();
             result.asset_loaders.clear();
@@ -1236,6 +1254,7 @@ impl LuauSession {
             result.shader_loaders.clear();
             result.sprite_constructions.clear();
             result.sprite_previews.clear();
+            result.game_inspections = LuauGameInspections::default();
         }
         for diagnostic in &mut result.diagnostics {
             if input
@@ -1294,6 +1313,7 @@ impl LuauSession {
             queries: result.queries,
             value_uses: result.value_uses,
             global_uses: result.global_uses,
+            math_helpers: result.math_helpers,
             project_global_writes: result.project_global_writes,
             inline_ignore_comments: result.inline_ignore_comments,
             asset_loaders: result.asset_loaders,
@@ -1308,6 +1328,7 @@ impl LuauSession {
             i18n_uses: result.i18n_uses,
             sprite_constructions: result.sprite_constructions,
             sprite_previews: result.sprite_previews,
+            game_inspections: result.game_inspections,
             iterator_uses: result.iterator_uses,
             type_uses: result.type_uses,
             import_bindings: result.import_bindings,
@@ -1927,6 +1948,15 @@ fn validate_result(
         .source(input.entry)
         .ok_or_else(|| transport("analyzed entry source disappeared"))?;
     let lines = AuthoredLines::new(source);
+    if result.math_helpers.len() > MAX_EDGES
+        || result.math_helpers.iter().any(|helper| {
+            !matches!(helper.namespace.as_str(), "math" | "love.math")
+                || crate::game_math::qualified_helper(&helper.name).is_none()
+                || !lines.contains(helper.span)
+        })
+    {
+        return Err(transport("invalid authored game math helper facts"));
+    }
     if !sprite_details::validate_sprite_constructions(
         &result.sprite_constructions,
         &lines,
@@ -1936,6 +1966,19 @@ fn validate_result(
     }
     if !sprite_details::validate_sprite_previews(&result.sprite_previews, &lines, MAX_EDGES) {
         return Err(transport("invalid authored Sprite preview facts"));
+    }
+    let inspect_requested = input
+        .queries
+        .iter()
+        .any(|query| query.operation == Some(LuauEditorOperation::Inspect));
+    if (!inspect_requested && result.game_inspections != LuauGameInspections::default())
+        || !inspector_details::validate_game_inspections(
+            &result.game_inspections,
+            &lines,
+            MAX_EDGES,
+        )
+    {
+        return Err(transport("invalid authored game inspector facts"));
     }
     let validate_span = |span: LuauSpan| {
         if lines.contains(span) {

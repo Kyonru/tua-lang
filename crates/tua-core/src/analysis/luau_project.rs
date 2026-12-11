@@ -976,13 +976,20 @@ impl ProjectSession {
                     .map_err(LuauError::InvalidInput)?,
             })
         };
+        let mut members: BTreeMap<String, BTreeSet<String>> = capabilities
+            .members
+            .iter()
+            .map(|(name, members)| (name.clone(), members.keys().cloned().collect()))
+            .collect();
+        // These exact Tua helpers are separately qualified and lowered;
+        // the measured stock Lua capability manifest stays unchanged.
+        members
+            .entry("math".into())
+            .or_default()
+            .extend(crate::game_math::qualified_helper_names().map(str::to_owned));
         settings.host_environment = Some(LuauHostEnvironment {
             globals: capabilities.globals.keys().cloned().collect(),
-            members: capabilities
-                .members
-                .iter()
-                .map(|(name, members)| (name.clone(), members.keys().cloned().collect()))
-                .collect(),
+            members,
             unavailable_globals: [
                 "buffer",
                 "vector",

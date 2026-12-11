@@ -122,6 +122,8 @@ mod luau_dialogue_source;
 pub mod luau_host_modules;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_i18n;
+#[cfg(feature = "luau-migration-spike")]
+mod luau_inspectors;
 pub mod luau_luacats;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_project;

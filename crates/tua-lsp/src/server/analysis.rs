@@ -628,16 +628,13 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    pub(super) fn adopted_sprite_inspections(
+    pub(super) fn adopted_inspections(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
         position: Option<SourcePosition>,
     ) -> Vec<tua_core::InspectorItem> {
         self.luau_workspace_for_path(&analysis.analysis.entry)
-            .map(|workspace| {
-                self.core
-                    .adopted_sprite_inspections(analysis, workspace, position)
-            })
+            .map(|workspace| self.core.adopted_inspections(analysis, workspace, position))
             .unwrap_or_default()
     }
 

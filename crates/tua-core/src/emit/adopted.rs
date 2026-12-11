@@ -297,6 +297,69 @@ fn qualify_luau_target(
         });
     }
 
+    // Exact helper reads come from actual upstream property identity.
+    // Reuse the established stock Lua initializer, including the ordinary
+    // project's replacement policy, and emit no unused helper.
+    let mut math_helpers = BTreeMap::new();
+    for usage in &analysis.analysis.math_helpers {
+        let namespace = match usage.namespace.as_str() {
+            "math" => crate::game_math::MathNamespace::Math,
+            "love.math" if target.love_version.is_some() => {
+                crate::game_math::MathNamespace::LoveMath
+            }
+            _ => {
+                errors.push(diagnostic(
+                    path,
+                    usage.span.to_source_span(source),
+                    "Game math namespace unavailable on target",
+                ));
+                continue;
+            }
+        };
+        let Some(helper) = crate::game_math::qualified_helper(&usage.name) else {
+            errors.push(diagnostic(
+                path,
+                usage.span.to_source_span(source),
+                "Unqualified game math helper",
+            ));
+            continue;
+        };
+        let Some(range) = byte_range(source, usage.span) else {
+            errors.push(diagnostic(
+                path,
+                None,
+                "Game math helper has no authored range",
+            ));
+            continue;
+        };
+        if reassigned(if namespace == crate::game_math::MathNamespace::Math {
+            "math"
+        } else {
+            "love.math"
+        }) {
+            errors.push(diagnostic(
+                path,
+                usage.span.to_source_span(source),
+                "Cannot qualify game math namespace with a reassigned runtime binding",
+            ));
+            continue;
+        }
+        math_helpers
+            .entry((namespace, helper.label))
+            .or_insert((helper, range));
+    }
+    for ((namespace, _), (helper, range)) in math_helpers {
+        host.push(LuauLoweringOperation {
+            kind: LuauOperationKind::HostImport,
+            range: 0..0,
+            segments: vec![LuauEmissionPart::Generated {
+                text: helper.definition(namespace),
+                anchor: Some(range),
+                kind: LuauOperationKind::HostImport,
+            }],
+        });
+    }
+
     let mut asset_helpers = BTreeMap::new();
     for usage in analysis
         .analysis

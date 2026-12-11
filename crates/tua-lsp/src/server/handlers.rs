@@ -324,6 +324,7 @@ impl LspServer {
                 "workspace/symbol"
                     | "tua/signalGraph"
                     | "tua/audioGraph"
+                    | "tua/assetInventory"
                     | "workspace/willRenameFiles"
                     | "tua/localizationCatalog"
             ) && self.analysis.has_luau_projects());
@@ -2177,6 +2178,11 @@ impl LspServer {
                 id,
                 -32603,
                 "Audio graph requires the workspace graph route".into(),
+            ),
+            LuauQueryDetails::Inspect {} => error_response(
+                id,
+                -32601,
+                "Static game inspection requires the inspector request".into(),
             ),
             LuauQueryDetails::AssetProject {} => error_response(
                 id,
@@ -4479,18 +4485,6 @@ impl LspServer {
         let Some(request) = self.document_request(message) else {
             return error_response(id, -32602, "Expected open text document".into());
         };
-        if request
-            .params
-            .get("kind")
-            .and_then(Value::as_str)
-            .is_some_and(|kind| kind != "spriteSheet")
-        {
-            return error_response(
-                id,
-                -32601,
-                "This adopted inspector kind is not yet available".into(),
-            );
-        }
         let Some(cancellation) = tokens.luau.as_ref() else {
             return error_response(
                 id,
@@ -4498,10 +4492,18 @@ impl LspServer {
                 "Could not allocate native preview cancellation".into(),
             );
         };
-        let analysis = match self
-            .analysis
-            .luau_analysis(&request.path, &[], cancellation)
-        {
+        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery};
+        let analysis = match self.analysis.luau_analysis(
+            &request.path,
+            &[LuauQuery {
+                id: "inspect".into(),
+                position: SourcePosition { line: 1, column: 1 },
+                complete: false,
+                operation: Some(LuauEditorOperation::Inspect),
+                options: None,
+            }],
+            cancellation,
+        ) {
             Ok(analysis) => analysis,
             Err(error) => return adopted_error(id, error),
         };
@@ -4515,15 +4517,28 @@ impl LspServer {
                 ),
             );
         }
+        let kind = request.params.get("kind").and_then(Value::as_str);
+        let inspect = |position| {
+            let mut items = self.analysis.adopted_inspections(&analysis, position);
+            if let Some(kind) = kind {
+                items.retain(|item| {
+                    matches!(
+                        (kind, item),
+                        ("spriteSheet", InspectorItem::SpriteSheet(_))
+                            | ("stateMachine", InspectorItem::StateMachine(_))
+                            | ("behaviorTree", InspectorItem::BehaviorTree(_))
+                    )
+                });
+            }
+            items
+        };
         let position = request.position();
-        let mut items = self
-            .analysis
-            .adopted_sprite_inspections(&analysis, position);
+        let mut items = inspect(position);
         let fallback_applied = position.is_some()
             && items.is_empty()
             && request.params.get("fallbackToAll").and_then(Value::as_bool) == Some(true);
         if fallback_applied {
-            items = self.analysis.adopted_sprite_inspections(&analysis, None);
+            items = inspect(None);
         }
         response(
             id,
