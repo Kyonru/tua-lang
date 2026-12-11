@@ -2028,6 +2028,11 @@ impl LspServer {
                 }
                 response(id, json!(result))
             }
+            LuauQueryDetails::ModelFacts { .. } => error_response(
+                id,
+                -32603,
+                "Native model facts require the model API route".into(),
+            ),
             LuauQueryDetails::SignalGraph {} => error_response(
                 id,
                 -32603,

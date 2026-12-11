@@ -34,6 +34,7 @@
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
 #include "editor_document.hpp"
+#include "editor_model_facts.hpp"
 #include "editor_semantic.hpp"
 #include "editor_highlights.hpp"
 #include "editor_call_hierarchy.hpp"
@@ -1925,20 +1926,26 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     {
         Position position(query.at("line"), query.at("column"));
         Json result{{"id", query.at("id")}, {"type", nullptr}, {"binding", nullptr}, {"completions", Json::object()}};
-        if (auto type = findTypeAtPosition(*module, *source, position))
-            result["type"] = editorTypeLabel(*type);
-        if (auto binding = findBindingAtPosition(*module, *source, position))
-            result["binding"] = {{"type", editorTypeLabel(binding->typeId)}, {"span", span(binding->location)}};
-        if (query.value("complete", false))
+        const bool modelFacts = query.value("operation", "") == "model-facts";
+        // An explicit interface fact request has no authored cursor. It
+        // must not return arbitrary generated LuaCATS body bindings.
+        if (!modelFacts)
         {
-            auto items = autocomplete(frontend, entry, position, {});
-            if (productionRequest(request))
-                result["completionMetadata"] = tua_editor::ownedCompletionMetadata(frontend, *module, items, entry,
-                    position, request, projection, cancellation);
-            for (const auto& [name, item] : items.entryMap)
-                if (name.find(tua_domain_spike::prefix) != 0 &&
-                    (!productionRequest(request) || result["completionMetadata"].contains(name)))
-                    result["completions"][name] = item.type ? Json(editorTypeLabel(*item.type)) : Json(nullptr);
+            if (auto type = findTypeAtPosition(*module, *source, position))
+                result["type"] = editorTypeLabel(*type);
+            if (auto binding = findBindingAtPosition(*module, *source, position))
+                result["binding"] = {{"type", editorTypeLabel(binding->typeId)}, {"span", span(binding->location)}};
+            if (query.value("complete", false))
+            {
+                auto items = autocomplete(frontend, entry, position, {});
+                if (productionRequest(request))
+                    result["completionMetadata"] = tua_editor::ownedCompletionMetadata(frontend, *module, items, entry,
+                        position, request, projection, cancellation);
+                for (const auto& [name, item] : items.entryMap)
+                    if (name.find(tua_domain_spike::prefix) != 0 &&
+                        (!productionRequest(request) || result["completionMetadata"].contains(name)))
+                        result["completions"][name] = item.type ? Json(editorTypeLabel(*item.type)) : Json(nullptr);
+            }
         }
         if (productionRequest(request) && query.contains("operation"))
         {
@@ -1992,6 +1999,9 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 operation == "call-hierarchy-outgoing")
                 result["details"] = tua_editor::callHierarchyDetails(frontend, *module, *source, entry,
                     position, operation, projection, cancellation, request);
+            else if (operation == "model-facts")
+                result["details"] = tua_editor::modelFactsDetails(*module, *source, entry,
+                    projection, cancellation, request);
             else if (operation == "code-lenses")
                 result["details"] = tua_editor::codeLensDetails(frontend, *module, *source, entry,
                     projection, cancellation, request);

@@ -21,6 +21,9 @@ use crate::source::{discover_lua_files, discover_project_files, read_source_file
 
 use super::{diagnostic_json, display_path, span_json, ApiError};
 
+#[path = "adopted_editor.rs"]
+mod editor;
+
 const MAX_NATIVE_SOURCE_BYTES: usize = 1024 * 1024;
 const MAX_NATIVE_PROJECT_BYTES: usize = 32 * 1024 * 1024;
 const MAX_NATIVE_SOURCE_COUNT: usize = 4096;
@@ -37,6 +40,10 @@ pub(super) const METHODS: &[&str] = &[
     "completion",
     "formatPreview",
     "assetMetadata",
+    "codeActions",
+    "semanticFacts",
+    "moduleGraph",
+    "references",
 ];
 
 #[derive(Debug)]
@@ -379,12 +386,26 @@ impl AdoptedInputs {
                     "items": items, "isIncomplete": false}),
                 );
             }
-            // No synthesized kinds, source excerpts, completions or snippets.
+            // Actual upstream candidate identity, type preference and source
+            // edit. Source documentation has its own privacy boundary;
+            // stock catalog docs can be selected by a real native symbol.
             let items = query
                 .completions
                 .iter()
-                .map(|(label, ty)| json!({"label":label,"type":ty}))
-                .collect::<Vec<_>>();
+                .map(|(label, ty)| {
+                    let fact = query.completion_metadata.get(label)
+                        .ok_or_else(|| ApiError::internal("missing upstream completion metadata"))?;
+                    let documentation = fact.documentation_symbol.as_ref()
+                        .filter(|_| fact.documentation.is_none())
+                        .and_then(|_| fact.documentation());
+                    Ok(json!({"label":label,"type":ty,"kind":fact.kind,
+                        "callable":fact.callable,"deprecated":fact.deprecated,
+                        "wrongIndexType":fact.wrong_index_type,"typeCorrect":fact.type_correct,
+                        "parentheses":fact.parentheses,"indexedWithSelf":fact.indexed_with_self,
+                        "insertText":fact.insert_text,"range":fact.replacement.and_then(|span| span.to_source_span(source)).map(span_json),
+                        "documentation":documentation}))
+                })
+                .collect::<Result<Vec<_>, ApiError>>()?;
             Ok(json!({
                 "analysisRevision": analysis.analysis.revision(),
                 "path": display_path(path),

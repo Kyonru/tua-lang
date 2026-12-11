@@ -124,7 +124,7 @@ def api_checks(executable, project, evidence):
         caps = init["capabilities"]
         assert caps["language"] == "luau" and caps["readOnly"]
         assert {"diagnostics", "hover", "completion", "formatPreview"} <= set(caps["supportedMethods"])
-        assert "semanticFacts" not in caps["supportedMethods"]
+        assert {"semanticFacts", "moduleGraph", "references", "codeActions"} <= set(caps["supportedMethods"])
         summary = api.result("tua.api/projectSummary")
         assert summary["language"] == "luau"
         assert any(path.endswith("dep.luau") for path in summary["files"])
@@ -189,10 +189,28 @@ def api_checks(executable, project, evidence):
         plain = api.result("tua.api/formatPreview", {"path": "src/host.lua"})
         assert plain["formatted"] == "local value = 0x1.fp3\nreturn value\n"
         clear("src/main.tua")
+        # The adopted preview is the exact same diagnostic-qualified
+        # native edit as LSP and never mutates authored/overlay text.
+        typo = "local record = { health = 1 }\nreturn record.Health\n"
+        overlay("src/main.tua", typo)
+        actions = api.result("tua.api/codeActions", {"path": "src/main.tua"})
+        assert actions["applied"] is False
+        assert any(edit["newText"] == "health" for action in actions["actions"]
+                   for change in action["preview"]["changes"] for edit in change["edits"]), actions
+        assert main.read_bytes() == original
+        clear("src/main.tua")
         inventory = api.result("tua.api/assetMetadata", {})
         assert "assets" in inventory and "diagnostics" in inventory, inventory
-        for method in ("languageContract", "semanticFacts", "moduleGraph", "references",
-                       "completionContext", "validateCompletion", "codeActions"):
+        facts = api.result("tua.api/semanticFacts", {"path": "src/main.tua"})
+        assert any(binding["name"] == "total" and binding["type"] == "number" for binding in facts["bindings"]), facts
+        graph = api.result("tua.api/moduleGraph", {})
+        dep_module = next(module for module in graph["modules"] if module["path"].endswith("dep.luau"))
+        assert set(dep_module["exports"]) == {"score", "label"}, graph
+        main_module = next(module for module in graph["modules"] if module["path"].endswith("main.tua"))
+        assert any(edge["module"] == "./dep" and edge["status"] == "resolved" for edge in main_module["requires"]), graph
+        refs = api.result("tua.api/references", queried)
+        assert len(refs["references"]) >= 3 and all(ref["kind"] == "TableField" for ref in refs["references"]), refs
+        for method in ("languageContract", "completionContext", "validateCompletion"):
             api.error(f"tua.api/{method}", queried, -32011)
 
         api.error("tua.api/hover", {"path": "../outside.luau", "position": {"line": 0, "character": 0}}, -32602)
@@ -232,7 +250,8 @@ def mcp_checks(executable, project, evidence):
         tools = mcp.result("tools/list")["tools"]
         names = {tool["name"] for tool in tools}
         assert names == {"tua_project_summary", "tua_refresh", "tua_diagnostics",
-                         "tua_format_preview", "tua_hover", "tua_completion", "tua_asset_metadata"}
+                         "tua_format_preview", "tua_hover", "tua_completion", "tua_asset_metadata", "tua_code_actions",
+                         "tua_semantic_facts", "tua_module_graph", "tua_references"}
 
         def tool(name, arguments, error=False):
             result = mcp.result("tools/call", {"name": name, "arguments": arguments})
@@ -248,7 +267,10 @@ def mcp_checks(executable, project, evidence):
         assert any(item["label"] == "score" for item in completed["items"]), completed
         preview = tool("tua_format_preview", {"path": "src/host.lua"})
         assert "0x1.fp3" in preview["formatted"]
-        tool("tua_semantic_facts", queried, error=True)
+        assert any(binding["name"] == "total" and binding["type"] == "number"
+                   for binding in tool("tua_semantic_facts", {"path": "src/main.tua"})["bindings"])
+        assert tool("tua_module_graph", {})["modules"]
+        assert tool("tua_references", queried)["references"]
         tool("tua_format_preview", {"path": "../outside.luau"}, error=True)
         mcp.close()
     except BaseException:

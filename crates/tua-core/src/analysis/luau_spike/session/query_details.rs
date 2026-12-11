@@ -20,6 +20,10 @@ pub use code_lens_details::*;
 #[path = "reference_category_details.rs"]
 mod reference_category_details;
 pub use reference_category_details::*;
+#[path = "model_details.rs"]
+mod model_details;
+use model_details::validate_model_facts;
+pub use model_details::*;
 #[path = "semantic_details.rs"]
 mod semantic_details;
 use super::{
@@ -61,6 +65,7 @@ pub enum LuauEditorOperation {
     CodeActions,
     SignalGraph,
     CodeLenses,
+    ModelFacts,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -209,6 +214,16 @@ pub enum LuauQueryDetails {
     CodeLenses {
         lenses: Vec<LuauCodeLensFact>,
     },
+    ModelFacts {
+        bindings: Vec<LuauModelBinding>,
+        exports: Vec<String>,
+        #[serde(rename = "typeExports")]
+        type_exports: Vec<String>,
+        coverage: LuauModelExportCoverage,
+        #[serde(rename = "authoredBindings")]
+        authored_bindings: bool,
+        symbols: Vec<LuauDocumentSymbol>,
+    },
     CodeActions {
         actions: Vec<LuauCodeAction>,
         omission: Option<String>,
@@ -243,6 +258,7 @@ impl LuauQueryDetails {
             Self::CodeActions { .. } => LuauEditorOperation::CodeActions,
             Self::SignalGraph {} => LuauEditorOperation::SignalGraph,
             Self::CodeLenses { .. } => LuauEditorOperation::CodeLenses,
+            Self::ModelFacts { .. } => LuauEditorOperation::ModelFacts,
         }
     }
 }
@@ -626,6 +642,29 @@ pub(super) fn validate_and_remap(
             )?,
             Some(LuauQueryDetails::SignalGraph {}) => {}
             Some(LuauQueryDetails::CodeLenses { lenses }) => validate_code_lenses(lenses, source)?,
+            Some(LuauQueryDetails::ModelFacts {
+                bindings,
+                exports,
+                type_exports,
+                coverage,
+                authored_bindings,
+                symbols,
+            }) => {
+                validate_model_facts(
+                    bindings,
+                    exports,
+                    type_exports,
+                    *coverage,
+                    *authored_bindings,
+                    symbols,
+                    source,
+                    !input
+                        .source_overrides
+                        .iter()
+                        .any(|item| item.module == input.entry),
+                )?;
+            }
+
             Some(LuauQueryDetails::CodeActions { actions, omission }) => {
                 validate_code_actions(actions, omission.as_deref(), source)?
             }

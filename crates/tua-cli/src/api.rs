@@ -414,13 +414,45 @@ impl ApiSession {
                 self.require_source_context()?;
                 adopted::format_preview(&self.workspace, &self.host, &self.required_path(params)?)
             }
-            "completionContext" | "codeActions" => {
+            "codeActions" => {
+                self.require_source_context()?;
+                let range = optional_range(params).unwrap_or(AssistRange {
+                    start: SourcePosition { line: 1, column: 1 },
+                    end: SourcePosition {
+                        line: usize::MAX,
+                        column: usize::MAX,
+                    },
+                });
+                inputs.code_actions(
+                    &self.workspace,
+                    &self.host,
+                    &self.required_path(params)?,
+                    SourceSpan {
+                        start: range.start,
+                        end: range.end,
+                    },
+                )
+            }
+            "completionContext" => {
                 self.require_source_context()?;
                 Err(ApiError::not_migrated(method))
             }
             "assetMetadata" => inputs.asset_inventory(&self.workspace, &self.host),
-            "languageContract" | "semanticFacts" | "moduleGraph" | "references"
-            | "validateCompletion" => Err(ApiError::not_migrated(method)),
+            "semanticFacts" => {
+                inputs.semantic_facts(&self.workspace, &self.host, &self.required_path(params)?)
+            }
+            "moduleGraph" => inputs.module_graph(&self.workspace, &self.host),
+            "references" => inputs.references(
+                &self.workspace,
+                &self.host,
+                &self.required_path(params)?,
+                required_position(params)?,
+                params
+                    .get("includeDeclaration")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true),
+            ),
+            "languageContract" | "validateCompletion" => Err(ApiError::not_migrated(method)),
             _ => Err(ApiError::method_not_found(method)),
         }
     }
@@ -1130,6 +1162,10 @@ fn adopted_mcp_tools() -> Vec<Value> {
                         | "tua_diagnostics"
                         | "tua_format_preview"
                         | "tua_asset_metadata"
+                        | "tua_code_actions"
+                        | "tua_semantic_facts"
+                        | "tua_module_graph"
+                        | "tua_references"
                 )
             )
         })

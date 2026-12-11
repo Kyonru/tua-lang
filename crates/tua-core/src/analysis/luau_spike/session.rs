@@ -1339,7 +1339,12 @@ fn prepare_inputs(
     if raw_bytes > MAX_SNAPSHOT_BYTES {
         return Err(invalid("authored override snapshot exceeds 32 MiB"));
     }
-    if projections.contains_key(input.entry) && !input.queries.is_empty() {
+    if projections.contains_key(input.entry)
+        && input
+            .queries
+            .iter()
+            .any(|query| query.complete || query.operation != Some(LuauEditorOperation::ModelFacts))
+    {
         return Err(invalid(
             "authored queries inside LuaCATS projected interfaces are not yet qualified",
         ));
