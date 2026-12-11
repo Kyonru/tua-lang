@@ -1,0 +1,318 @@
+#pragma once
+
+// Cross-module type alias reference identity over checked upstream scopes.
+// Resolve only the explicit reverse require closure for a requested alias;
+// no project-wide recurrent analysis or spelling-based references.
+#include "editor_references.hpp"
+
+namespace tua_editor
+{
+struct TypeAliasIdentity
+{
+    ModuleName module;
+    std::string name;
+    Location declaration;
+    Location selection;
+};
+
+inline std::optional<TypeAliasIdentity> resolvedAlias(Frontend& frontend, const Module& module,
+    const ModuleName& entry, const AstTypeReference& reference)
+{
+    auto scope = findScopeAtPosition(module, reference.nameLocation.begin);
+    if (!scope)
+        return std::nullopt;
+    if (reference.prefix)
+    {
+        auto owner = importedModule(*scope, reference.prefix->value);
+        auto dependency = owner ? frontend.moduleResolver.getModule(*owner) : nullptr;
+        if (!dependency)
+            return std::nullopt;
+        auto binding = dependency->exportedTypeBindings.find(reference.name.value);
+        if (binding != dependency->exportedTypeBindings.end() && binding->second.definitionLocation)
+            return TypeAliasIdentity{*owner, reference.name.value, *binding->second.definitionLocation, reference.nameLocation};
+    }
+    else
+    {
+        // Scope alias-location maps intentionally omit generic parameters.
+        // A resolved generic identity shadows an outer same-name alias.
+        if (auto type = module.astResolvedTypes.find(&reference); type && get<GenericType>(follow(*type)))
+            return std::nullopt;
+        if (auto location = aliasLocation(*scope, reference.name.value))
+            return TypeAliasIdentity{entry, reference.name.value, *location, reference.nameLocation};
+    }
+    return std::nullopt;
+}
+
+inline std::optional<TypeAliasIdentity> selectedAlias(Frontend& frontend, const Module& module,
+    const SourceModule& source, const ModuleName& entry, Position position)
+{
+    auto chain = findAstAncestryOfPosition(source, position, true);
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it)
+    {
+        if (auto reference = (*it)->as<AstTypeReference>(); reference && reference->nameLocation.contains(position))
+            return resolvedAlias(frontend, module, entry, *reference);
+        if (auto declaration = (*it)->as<AstStatTypeAlias>(); declaration && declaration->nameLocation.contains(position))
+            return TypeAliasIdentity{entry, declaration->name.value, declaration->location, declaration->nameLocation};
+    }
+    return std::nullopt;
+}
+
+inline bool sameAlias(const TypeAliasIdentity& a, const TypeAliasIdentity& b)
+{
+    return a.module == b.module && a.name == b.name && a.declaration == b.declaration;
+}
+
+struct AliasDeclaration : AstVisitor
+{
+    const TypeAliasIdentity& alias;
+    AstStatTypeAlias* found = nullptr;
+    size_t visited = 0;
+
+    explicit AliasDeclaration(const TypeAliasIdentity& alias)
+        : alias(alias)
+    {
+    }
+
+    bool visit(AstNode*) override
+    {
+        if (++visited > 500000)
+            throw std::runtime_error("Editor type declaration search exceeds bound");
+        return !found;
+    }
+
+    bool visit(AstType*) override { return false; }
+
+    bool visit(AstStatTypeAlias* declaration) override
+    {
+        if (declaration->name.value == alias.name && declaration->location == alias.declaration)
+            found = declaration;
+        return false;
+    }
+};
+
+inline AstStatTypeAlias* authoredAliasDeclaration(Frontend& frontend, const TypeAliasIdentity& identity)
+{
+    const SourceModule* source = frontend.getSourceModule(identity.module);
+    if (!source || !source->root)
+        return nullptr;
+    AliasDeclaration find{identity};
+    source->root->visit(&find);
+    return find.found;
+}
+
+constexpr size_t maxReferenceModules = 256;
+
+inline std::optional<std::set<ModuleName>> reverseReferenceClosure(const ModuleName& owner, const Json& request)
+{
+    std::set<ModuleName> modules{owner};
+    std::map<ModuleName, std::vector<ModuleName>> reverse;
+    for (const auto& edge : request.at("edges"))
+        reverse[edge.at("to").get<ModuleName>()].push_back(edge.at("from").get<ModuleName>());
+    std::vector<ModuleName> pending{owner};
+    for (size_t cursor = 0; cursor < pending.size(); ++cursor)
+    {
+        auto dependents = reverse.find(pending[cursor]);
+        if (dependents == reverse.end())
+            continue;
+        for (const auto& dependent : dependents->second)
+        {
+            if (modules.insert(dependent).second)
+            {
+                if (modules.size() > maxReferenceModules)
+                    return std::nullopt;
+                pending.push_back(dependent);
+            }
+        }
+    }
+    return modules;
+}
+
+inline std::optional<std::set<ModuleName>> aliasReferenceModules(Frontend& frontend, const TypeAliasIdentity& identity, const Json& request)
+{
+    auto declaration = authoredAliasDeclaration(frontend, identity);
+    if (!declaration)
+        return std::nullopt;
+    if (!declaration->exported)
+        return std::set<ModuleName>{identity.module};
+    return reverseReferenceClosure(identity.module, request);
+}
+
+// Adapter uses this before its usual post-check native metadata restoration,
+// and checks this exact set using the same Frontend/options/cancellation/
+// customModuleCheck metrics. No check is required for lexical locals.
+inline std::set<ModuleName> typeReferenceCheckTargets(Frontend& frontend, const Module& module, const SourceModule& source,
+    const ModuleName& entry, Position position, const Json& request)
+{
+    auto alias = selectedAlias(frontend, module, source, entry, position);
+    if (!alias)
+        return {};
+    return aliasReferenceModules(frontend, *alias, request).value_or(std::set<ModuleName>{});
+}
+
+struct AliasOccurrences : AstVisitor
+{
+    Frontend& frontend;
+    const Module& module;
+    const ModuleName& entry;
+    const TypeAliasIdentity& identity;
+    LocationCollector& collector;
+    const std::shared_ptr<FrontendCancellationToken>& cancellation;
+    size_t visited = 0;
+    bool unqualified = false;
+
+    AliasOccurrences(Frontend& frontend, const Module& module, const ModuleName& entry, const TypeAliasIdentity& identity,
+        LocationCollector& collector, const std::shared_ptr<FrontendCancellationToken>& cancellation)
+        : frontend(frontend), module(module), entry(entry), identity(identity), collector(collector), cancellation(cancellation)
+    {
+    }
+
+    bool visit(AstNode*) override
+    {
+        if (++visited > 500000)
+            throw std::runtime_error("Editor type reference AST visit bound exceeded");
+        return !cancellation->requested();
+    }
+
+    bool visit(AstType* type) override { return visit(static_cast<AstNode*>(type)); }
+
+    bool visit(AstTypeReference* reference) override
+    {
+        if (reference->name.value == identity.name)
+        {
+            auto candidate = resolvedAlias(frontend, module, entry, *reference);
+            if (generatedSpan(collector.projection, entry, reference->nameLocation))
+                return visit(static_cast<AstNode*>(reference));
+            if (candidate && sameAlias(*candidate, identity))
+                collector.add(entry, reference->nameLocation);
+            else if (!candidate)
+            {
+                // An actual generic parameter belongs to another upstream
+                // identity. An otherwise unresolved same-name type use
+                // could denote this alias; do not silently omit it.
+                const auto type = module.astResolvedTypes.find(reference);
+                if (!type || !get<GenericType>(follow(*type)))
+                    unqualified = true;
+            }
+        }
+        return visit(static_cast<AstNode*>(reference));
+    }
+};
+
+struct AliasRenameConflict : AstVisitor
+{
+    const std::string& replacement;
+    const std::shared_ptr<FrontendCancellationToken>& cancellation;
+    bool conflict = false;
+    size_t visited = 0;
+
+    AliasRenameConflict(const std::string& replacement, const std::shared_ptr<FrontendCancellationToken>& cancellation)
+        : replacement(replacement), cancellation(cancellation)
+    {
+    }
+
+    bool visit(AstNode*) override
+    {
+        if (++visited > 500000)
+            throw std::runtime_error("Editor type rename AST visit bound exceeded");
+        return !conflict && !cancellation->requested();
+    }
+
+    bool visit(AstType* type) override { return visit(static_cast<AstNode*>(type)); }
+    bool visit(AstStatTypeAlias* value) override
+    {
+        conflict |= replacement == value->name.value;
+        return visit(static_cast<AstNode*>(value));
+    }
+    bool visit(AstTypeReference* value) override
+    {
+        conflict |= replacement == value->name.value;
+        return visit(static_cast<AstNode*>(value));
+    }
+    bool visit(AstGenericType* value) override
+    {
+        conflict |= replacement == value->name.value;
+        return visit(static_cast<AstNode*>(value));
+    }
+    bool visit(AstGenericTypePack* value) override
+    {
+        conflict |= replacement == value->name.value;
+        return visit(static_cast<AstNode*>(value));
+    }
+};
+
+inline std::optional<Json> typeReferenceDetails(Frontend& frontend, const Module& module, const SourceModule& source,
+    const ModuleName& entry, Position position, const std::string& operation,
+    const tua_domain_spike::ProjectionMapping& projection, const std::shared_ptr<FrontendCancellationToken>& cancellation,
+    const Json& request, const Json& query)
+{
+    const auto identity = selectedAlias(frontend, module, source, entry, position);
+    if (!identity)
+        return std::nullopt;
+    const auto unqualified = [&](const std::string& reason) {
+        if (operation == "references")
+            return Json{{"kind", operation}, {"locations", Json::array()}, {"omittedTargets", Json::array({{{"reason", reason}}})}};
+        if (operation == "prepare-rename")
+            return Json{{"kind", operation}, {"target", nullptr}, {"omission", reason}};
+        return Json{{"kind", operation}, {"edits", Json::array()}, {"omission", reason}};
+    };
+    auto declaration = authoredAliasDeclaration(frontend, *identity);
+    if (!declaration)
+        return unqualified("Upstream type alias declaration identity is unavailable");
+    const Json roles = request.value("sourceRoles", Json::object());
+    const bool rename = operation == "rename";
+    const bool prepare = operation == "prepare-rename";
+    if ((rename || prepare) && roles.value(identity->module, "authored") != "authored")
+        return unqualified("Generated type interface has no exact authored rename contract");
+    LocationCollector collector{projection, request.at("sources")};
+    if (prepare)
+    {
+        if (!source.parseErrors.empty())
+            return unqualified("Rename requires valid source syntax");
+        collector.add(entry, identity->selection);
+        if (collector.locations.size() != 1)
+            return unqualified("Alias selection has no exact authored range");
+        return Json{{"kind", operation}, {"target", collector.locations.at(0)}, {"placeholder", identity->name}};
+    }
+    auto modules = aliasReferenceModules(frontend, *identity, request);
+    if (!modules)
+        return unqualified("Type alias reverse dependency closure exceeds editor limit or has no declaration");
+    const std::string replacement = rename ? query.at("newName").get<std::string>() : "";
+    if (rename && !validRenameIdentifier(replacement))
+        return unqualified("Invalid Luau replacement identifier");
+    if (rename && replacement == identity->name)
+        return Json{{"kind", operation}, {"edits", Json::array()}, {"oldName", identity->name}};
+    if (rename || query.value("includeDeclaration", false))
+        collector.add(identity->module, declaration->nameLocation);
+    for (const ModuleName& candidate : *modules)
+    {
+        if (cancellation->requested())
+            return unqualified("Request cancelled");
+        const auto checked = frontend.moduleResolver.getModule(candidate);
+        const auto candidateSource = frontend.getSourceModule(candidate);
+        if (!checked || !candidateSource || !candidateSource->root || !candidateSource->parseErrors.empty())
+            return unqualified("A dependent module has no complete checked source tree");
+        const size_t before = collector.locations.size();
+        AliasOccurrences occurrences{frontend, *checked, candidate, *identity, collector, cancellation};
+        candidateSource->root->visit(&occurrences);
+        if (occurrences.unqualified)
+            return unqualified("A same-name type occurrence has unresolved upstream identity");
+        if (rename && roles.value(candidate, "authored") != "authored" && collector.locations.size() != before)
+            return unqualified("Dependent generated type interface has no exact authored rename contract");
+        if (rename && (candidate == identity->module || collector.locations.size() != before))
+        {
+            AliasRenameConflict conflicts{replacement, cancellation};
+            candidateSource->root->visit(&conflicts);
+            if (conflicts.conflict)
+                return unqualified("Replacement type name already occurs in the affected source");
+        }
+    }
+    if (!rename)
+        return std::move(collector).finish(operation);
+    if (!collector.omissions.empty())
+        return unqualified("At least one type occurrence has no exact authored replacement range");
+    Json edits = Json::array();
+    for (const auto& location : collector.locations)
+        edits.push_back({{"location", location}, {"newText", replacement}});
+    return Json{{"kind", operation}, {"edits", std::move(edits)}, {"oldName", identity->name}};
+}
+} // namespace tua_editor

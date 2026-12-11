@@ -654,9 +654,8 @@ print(value)
         rename(4, "unused", "print(val"),
         rename(5, "print", "print(val"),
         rename(6, "local", "print(val"),
-        // Imported table property rename requires qualified cross-module
-        // identity and is not silently reduced to local text occurrences.
-        rename(7, "other", "Types.val"),
+        // Host globals have no qualified authored rename identity.
+        rename(7, "other", "pri"),
     ]);
     let prepare = &response_with_id(&output, 2)["result"];
     assert_eq!(prepare["placeholder"], "Types", "{prepare}");
@@ -678,4 +677,117 @@ print(value)
         assert_eq!(reply["error"]["code"], -32803, "{reply}");
         assert!(reply["result"].is_null());
     }
+}
+
+#[test]
+fn adopted_luau_cross_module_alias_and_property_refs_rename_actual_source_identities() {
+    let project = TempProject::new("adopted-cross-reference");
+    project.write("tua.toml", CONFIG);
+    project.write(
+        "src/dep.tua",
+        "--!strict\nexport type Actor = { hp: number }\nlocal actor: Actor = { hp = 1 }\nreturn actor\n",
+    );
+    let source = r#"--!strict
+local Dep = require("./dep")
+local actor: Dep.Actor = Dep
+local current = actor.hp
+actor.hp = 2
+local function id<Actor>(value: Actor): Actor
+    return value
+end
+return current
+"#;
+    project.write("src/main.luau", source);
+    let sibling = r#"--!strict
+local D = require("./dep")
+local sibling: D.Actor = D
+local current = sibling["hp"]
+local unrelated = { hp = "string" }
+local other = unrelated.hp
+return {current, other}
+"#;
+    project.write("src/sibling.tua", sibling);
+    project.write(
+        "src/unrelated.tua",
+        "type Actor = { hp: boolean }\nreturn { hp = false }\n",
+    );
+    let uri = project.uri_for("src/main.luau");
+    let dep_uri = project.uri_for("src/dep.tua");
+    let sibling_uri = project.uri_for("src/sibling.tua");
+    let refs = |id, needle: &str| {
+        let mut request = request_after(id, "textDocument/references", &uri, source, needle);
+        request["params"]["context"] = json!({"includeDeclaration":true});
+        request
+    };
+    let rename = |id, needle: &str, replacement: &str| {
+        let mut request = request_after(id, "textDocument/rename", &uri, source, needle);
+        request["params"]["newName"] = json!(replacement);
+        request
+    };
+
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(refs(2, "Dep.Ac"));
+    server.send_without_drain(rename(3, "Dep.Ac", "Player"));
+    server.send_without_drain(refs(4, "actor.h"));
+    server.send_without_drain(rename(5, "actor.h", "health"));
+    for (reference_id, rename_id, count, replacement) in [(2, 3, 4, "Player"), (4, 5, 5, "health")]
+    {
+        let reply = response_with_id(server.output(), reference_id);
+        let references = reply["result"]
+            .as_array()
+            .unwrap_or_else(|| panic!("expected actual refs: {reply}"));
+        assert_eq!(references.len(), count, "{references:?}");
+        assert_eq!(
+            references
+                .iter()
+                .map(|location| location["uri"].as_str().unwrap())
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from([uri.as_str(), dep_uri.as_str(), sibling_uri.as_str()])
+        );
+        let reply = response_with_id(server.output(), rename_id);
+        let edits = reply["result"]["changes"]
+            .as_object()
+            .unwrap_or_else(|| panic!("expected workspace edit: {reply}"));
+        assert_eq!(
+            edits
+                .values()
+                .map(|items| items.as_array().unwrap().len())
+                .sum::<usize>(),
+            count
+        );
+        assert!(edits
+            .values()
+            .flat_map(|items| items.as_array().unwrap())
+            .all(|edit| edit["newText"] == replacement));
+        assert_eq!(edits.len(), 3);
+    }
+    let edits = &response_with_id(server.output(), 5)["result"]["changes"][sibling_uri.as_str()];
+    assert_eq!(
+        edits[0]["range"]["start"],
+        lsp_position_after(sibling, "sibling[\"")
+    );
+    assert_eq!(
+        edits[0]["range"]["end"],
+        lsp_position_after(sibling, "sibling[\"hp")
+    );
+
+    // An unsaved dependent computed access makes a supposedly complete
+    // property rename unsafe. No stale cross-module edit may escape.
+    let changed = sibling.replace(
+        "return {current, other}",
+        "local key: string = \"hp\"\nlocal dynamic = sibling[key]\nreturn {current, other, dynamic}",
+    );
+    server.send_without_drain(did_open(&sibling_uri, &changed));
+    server.send_without_drain(rename(6, "actor.h", "health"));
+    let rejected = response_with_id(server.output(), 6);
+    assert_eq!(rejected["error"]["code"], -32803, "{rejected}");
+    assert!(rejected["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("computed"));
+    server.send_without_drain(did_close(&sibling_uri));
+    server.send_without_drain(rename(7, "actor.h", "health"));
+    assert!(response_with_id(server.output(), 7)["result"]["changes"].is_object());
 }

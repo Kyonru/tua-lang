@@ -51,7 +51,7 @@ local other = Types.value
         rename(source, "unusedConflict", "print(value.hp)", 8, "unused"),
         rename(source, "globalConflict", "print(value.hp)", 8, "print"),
         rename(source, "keywordConflict", "print(value.hp)", 8, "local"),
-        rename(source, "propertyUnavailable", "Types.value", 8, "other"),
+        rename(source, "globalUnavailable", "print(value.hp)", 2, "other"),
     ]
     request = initial(
         sources, "main.tua", queries,
@@ -73,7 +73,7 @@ local other = Types.value
         edits = replies["rename"]["details"]
         assert edits["oldName"] == "Types" and len(edits["edits"]) == 3, edits
         assert all(item["newText"] == "Library" and source_bytes(sources, item["location"]) == b"Types" for item in edits["edits"]), edits
-        for name in ("unusedConflict", "globalConflict", "keywordConflict", "propertyUnavailable"):
+        for name in ("unusedConflict", "globalConflict", "keywordConflict", "globalUnavailable"):
             rejected = replies[name]["details"]
             assert rejected["omission"] and not rejected["edits"], rejected
 

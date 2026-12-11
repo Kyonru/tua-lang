@@ -338,3 +338,29 @@ dependency-revision changes. The lexical slice does not yet claim
 cross-module exported type/property references, general globals, or
 generic type-parameter rename. Reproduce with
 `verify_editor_references.py` against the prepared native library.
+
+The cross-module reference slice qualifies exported and local type aliases
+by upstream scope/declaration module+span identity, and named/literal-key
+properties by checked upstream property-location metadata (including
+contextual table constructors). Same-name but distinct structural properties
+and generic parameter shadows are not references. A quoted bracket edit
+requires the exact unescaped interior spelling; computed keys or ambiguous
+receiver/property identities explicitly block a complete reference/rename
+result.
+
+An explicit reference/rename query can lazily check the reverse closure of
+the resolved declaration module (bounded to 256 modules, with a local
+additional-check deadline). The same retained Frontend and Signal contract
+lifecycle check only dirty/missing dependents, restore freshly checked
+domain metadata and converge the bounded requested set before publishing.
+Ordinary hover/completion/diagnostics do not check reverse dependents.
+Metrics retain the actual checker work list and Signal producer/module
+metadata; warm reference queries check no modules. No second resolver or
+general language pass is involved. Generated interfaces without exact
+authored identifier spans remain non-renamable; missing or ambiguous
+reference completeness is explicit.
+
+Reproduce the targeted reverse-check, distinct alias/property identity,
+contextual constructor, exact bracket edit, dirty dependent computed-key
+rejection and warm reuse controls with
+`verify_editor_cross_references.py --library <prepared-shared-library> --output <report>`.

@@ -27,6 +27,7 @@
 #include "save_magic.hpp"
 #include "editor_intelligence.hpp"
 #include "editor_references.hpp"
+#include "editor_property_references.hpp"
 #include "love_conf_projection.hpp"
 #include "session_delta.hpp"
 #include "../domains/signal_index.hpp"
@@ -1324,6 +1325,123 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         tua_domain_spike::remapDomainProjection(response, projection);
         return response;
     }
+    // Explicit cross-module reference/rename requests may need importers
+    // outside the entry's dependency closure. Check only the exact reverse
+    // require closure of qualified declaration identities, never for hover,
+    // completion or ordinary diagnostics. The same retained Frontend and
+    // host Signal contract lifecycle own these incremental checks.
+    std::set<ModuleName> referenceTargets;
+    if (productionRequest(request))
+    {
+        auto entryModule = frontend.moduleResolver.getModule(entry);
+        auto entrySource = frontend.getSourceModule(entry);
+        if (entryModule && entrySource)
+            for (const auto& query : request.at("queries"))
+            {
+                const auto operation = query.value("operation", std::string{});
+                if (operation != "references" && operation != "rename")
+                    continue;
+                const Position position(query.at("line"), query.at("column"));
+                auto aliases = tua_editor::typeReferenceCheckTargets(frontend, *entryModule, *entrySource, entry, position, request);
+                auto properties = tua_editor::propertyReferenceCheckTargets(*entryModule, *entrySource, entry, position, request);
+                referenceTargets.insert(aliases.begin(), aliases.end());
+                referenceTargets.insert(properties.begin(), properties.end());
+                if (referenceTargets.size() > tua_editor::maxReferenceModules)
+                    throw std::runtime_error("Aggregate editor reverse-reference scope exceeds bound");
+            }
+    }
+    if (!referenceTargets.empty())
+    {
+        referenceTargets.insert(entry);
+        metrics["editorReferenceModules"] = referenceTargets;
+        const double deadline = TimeTrace::getClock() + 2.0;
+        auto mergeSignalMetrics = [&](const Json& extra) {
+            for (const char* key : {"signalContractModules", "signalContractProducerModules"})
+                if (extra.contains(key))
+                {
+                    auto names = metrics.value(key, Json::array()).get<std::set<std::string>>();
+                    auto other = extra.at(key).get<std::set<std::string>>();
+                    names.insert(other.begin(), other.end());
+                    metrics[key] = names;
+                }
+            if (extra.contains("signalContractRounds"))
+                metrics["signalContractRounds"] = metrics.value("signalContractRounds", size_t(0)) +
+                    extra.at("signalContractRounds").get<size_t>();
+            // These counters describe the same retained contract lifecycle;
+            // its latest values already include earlier target work.
+            for (const char* key : {"signalContractCaptures", "signalContractChanges", "signalContractResets"})
+                if (extra.contains(key))
+                    metrics[key] = extra.at(key);
+        };
+        bool stable = false;
+        // A newly checked importer can change a connected Signal contract
+        // and dirty an earlier module. Stabilize this bounded explicit
+        // target set before exporting any reference/rename location facts.
+        for (size_t round = 0; round < 8 && !stable; ++round)
+        {
+            for (const auto& target : referenceTargets)
+            {
+                if (cancellation->requested())
+                {
+                    session.resetFrontend();
+                    response["status"] = "cancelled";
+                    return response;
+                }
+                if (TimeTrace::getClock() >= deadline)
+                {
+                    session.resetFrontend();
+                    response["status"] = "timeout";
+                    return response;
+                }
+                if (!frontend.isDirty(target) && frontend.moduleResolver.getModule(target) && frontend.getSourceModule(target))
+                    continue;
+                FrontendOptions referenceOptions = options;
+                referenceOptions.moduleTimeLimitSec = std::min(options.moduleTimeLimitSec.value_or(2.0), deadline - TimeTrace::getClock());
+                Json extraMetrics = Json::object();
+                auto related = mode == "signals-index"
+                    ? session.signalContracts.check(frontend, target, referenceOptions, projection, extraMetrics)
+                    : frontend.check(target, referenceOptions);
+                mergeSignalMetrics(extraMetrics);
+                if (cancellation->requested())
+                {
+                    session.resetFrontend();
+                    response["status"] = "cancelled";
+                    return response;
+                }
+                if (!related.timeoutHits.empty())
+                {
+                    session.resetFrontend();
+                    response["status"] = "timeout";
+                    return response;
+                }
+                if (mode == "signals-index" && projection.stats.contains("unqualifiedEvents") &&
+                    !projection.stats.at("unqualifiedEvents").empty())
+                {
+                    response["status"] = "domain-unqualified";
+                    tua_domain_spike::remapDomainProjection(response, projection);
+                    return response;
+                }
+            }
+            stable = std::none_of(referenceTargets.begin(), referenceTargets.end(),
+                [&](const auto& target) { return frontend.isDirty(target); });
+        }
+        if (!stable)
+        {
+            session.resetFrontend();
+            response["status"] = "timeout";
+            return response;
+        }
+        for (const char* key : {"inferredConflicts", "unqualifiedEvents"})
+            if (projection.stats.contains(key))
+            {
+                auto& events = projection.stats[key];
+                Json unique = Json::array();
+                for (const auto& item : events)
+                    if (std::find(unique.begin(), unique.end(), item) == unique.end())
+                        unique.push_back(item);
+                events = std::move(unique);
+            }
+    }
     // Upstream has finished its final checker pass. Re-attach exact native
     // expectations only in freshly checked modules; also retain diagnostic
     // ownership for upstream secondary errors that omit moduleName.
@@ -1430,8 +1548,20 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         {
             const auto operation = query.at("operation").get<std::string>();
             if (operation == "references" || operation == "prepare-rename" || operation == "rename")
-                result["details"] = tua_editor::lexicalReferenceDetails(*source, entry, position,
-                    operation, projection, cancellation, request, response, query);
+            {
+                std::optional<Json> details;
+                if (!tua_editor::lexicalTarget(*source, position, response))
+                {
+                    details = tua_editor::typeReferenceDetails(frontend, *module, *source, entry, position,
+                        operation, projection, cancellation, request, query);
+                    if (!details)
+                        details = tua_editor::propertyReferenceDetails(*module, *source, entry, position,
+                            operation, projection, cancellation, request, query, frontend);
+                }
+                result["details"] = details ? std::move(*details) :
+                    tua_editor::lexicalReferenceDetails(*source, entry, position,
+                        operation, projection, cancellation, request, response, query);
+            }
             else
                 result["details"] = tua_editor::details(frontend, *module, *source, entry, position,
                     operation, projection, cancellation, request);
