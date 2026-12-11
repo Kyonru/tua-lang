@@ -117,8 +117,9 @@ def main():
               "format": command(binary, game, "fmt"),
               "formatCheck": command(binary, game, "fmt", "--check"),
               "build": command(binary, game, "build")}
+    report["plainLuaFormat"] = command(binary, game, "fmt", "--check", "src/locales/en.lua", "src/locales/fr.lua")
     if args.stylua:
-        report["plainLuaFormat"] = command(args.stylua.resolve(), game, "--check", "src/locales")
+        report["standaloneStyLua"] = command(args.stylua.resolve(), game, "--check", "src/locales")
     runtime = game / "build"
     assert (runtime / "tuai18n.lua").is_file()
     assert (runtime / "tuai18n_config.lua").is_file()
