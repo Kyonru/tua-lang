@@ -194,7 +194,7 @@ impl AdoptedInputs {
         let mut diagnostic_bytes = 0usize;
         for path in paths {
             let role = workspace.source_classification(path);
-            if !role.is_typed() {
+            if !role.is_typed() && role != ProjectSourceKind::Dialogue {
                 if requested.is_some() {
                     return Err(ApiError::not_migrated("diagnostics for this source kind"));
                 }
@@ -206,8 +206,24 @@ impl AdoptedInputs {
                 }
                 continue;
             }
-            let analysis = self.analyze(host, workspace, path, &[], false)?;
-            for diagnostic in host.luau_project_diagnostics(&analysis, workspace) {
+            let result = host.luau_project_analysis(
+                workspace,
+                path,
+                &[],
+                self.definitions
+                    .as_ref()
+                    .map_err(|message| ApiError::internal(message.clone()))?,
+                self.effective
+                    .as_ref()
+                    .ok_or_else(|| ApiError::internal("missing captured Luau configuration"))?,
+                None,
+            );
+            let current = match result {
+                Ok(analysis) => host.luau_project_diagnostics(&analysis, workspace),
+                Err(tua_core::analysis::luau_spike::LuauError::DomainRejected(errors)) => errors,
+                Err(error) => return Err(ApiError::internal(error.to_string())),
+            };
+            for diagnostic in current {
                 // The dependency closure may report the same issue from
                 // multiple entries. Deduplicate before accumulating a
                 // project-wide response, not after allocating every copy.

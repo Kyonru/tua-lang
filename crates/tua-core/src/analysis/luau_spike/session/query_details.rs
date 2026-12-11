@@ -782,7 +782,7 @@ mod tests {
         let origin_start = authored.find("original").unwrap();
         let generated_start = generated.find("projected").unwrap();
         let projection = LuauAnalysisSourceOverride {
-            role: super::LuauAnalysisSourceRole::LuaCatsInterface,
+            role: super::super::LuauAnalysisSourceRole::LuaCatsInterface,
             module: dependency.clone(),
             authored_path: dependency.clone(),
             authored_version: snapshot.source_version(&dependency).unwrap(),

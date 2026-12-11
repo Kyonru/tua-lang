@@ -63,11 +63,53 @@ pub struct LuauProjectAnalysis {
     /// Rich source-backed LuaCATS interface facts retained for every
     /// consumer, not just the native projected source and byte map.
     pub luacats_interfaces: Arc<BTreeMap<PathBuf, Arc<super::luau_luacats::LuaCatsProjection>>>,
+    dialogue_projections:
+        Arc<BTreeMap<PathBuf, Arc<super::luau_dialogue_source::DialogueProjection>>>,
+    dialogue_diagnostics: Arc<Vec<crate::Diagnostic>>,
     pub shader_catalog: Arc<LuauShaderCatalog>,
     pub i18n_catalog: Option<Arc<super::luau_i18n::LuauI18nCatalog>>,
 }
 
 impl LuauProjectAnalysis {
+    /// Stock runtime data from the same source-owned projection and checked
+    /// canonical require facts. No generated analysis text is emitted.
+    pub fn emit_dialogue_module(
+        &self,
+        path: &Path,
+    ) -> Result<crate::emit::LuaEmission, Vec<crate::Diagnostic>> {
+        if self.analysis.entry != path
+            || self.analysis.status != LuauStatus::Checked
+            || self.analysis.entry_role
+                != super::luau_spike::LuauAnalysisSourceRole::DialogueInterface
+        {
+            return Err(vec![crate::Diagnostic::error(
+                path,
+                1,
+                1,
+                "Dialogue module has no completed upstream analysis",
+            )
+            .with_code(crate::DiagnosticCode::DOMAIN_UPSTREAM_LUAU)]);
+        }
+        let projection = self.dialogue_projections.get(path).ok_or_else(|| {
+            vec![
+                crate::Diagnostic::error(path, 1, 1, "Missing checked dialogue projection")
+                    .with_code(crate::DiagnosticCode::DOMAIN_UPSTREAM_LUAU),
+            ]
+        })?;
+        let keys = self
+            .requires
+            .iter()
+            .filter(|require| require.importer == path && !require.type_only)
+            .map(|require| {
+                (
+                    require.literal.clone(),
+                    require.module.canonical_runtime_key.clone(),
+                )
+            })
+            .collect();
+        projection.runtime_emission(path, &keys)
+    }
+
     /// Exact links from the already-resolved authored require facts.
     pub fn document_links(&self, path: &Path, source: &str) -> Vec<crate::ModuleLink> {
         document_links::links_for_module(self, path, source)
@@ -82,7 +124,7 @@ impl LuauProjectAnalysis {
         config_path: &Path,
     ) -> Vec<crate::Diagnostic> {
         use crate::{Diagnostic, DiagnosticCode, DiagnosticSeverity};
-        let mut result = Vec::new();
+        let mut result = self.dialogue_diagnostics.as_ref().clone();
         for diagnostic in &self.analysis.diagnostics {
             let code = match diagnostic.origin {
                 LuauDiagnosticOrigin::Syntax | LuauDiagnosticOrigin::Compiler => {
@@ -332,6 +374,10 @@ struct ResolvedRevision {
     overrides: Vec<LuauAnalysisSourceOverride>,
     host_modules: Vec<LuauHostModuleSource>,
     luacats_interfaces: Arc<BTreeMap<PathBuf, Arc<super::luau_luacats::LuaCatsProjection>>>,
+    dialogue_projections:
+        Arc<BTreeMap<PathBuf, Arc<super::luau_dialogue_source::DialogueProjection>>>,
+    dialogue_diagnostics: Arc<Vec<crate::Diagnostic>>,
+    rejected_dialogues: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
     shader_catalog: Arc<LuauShaderCatalog>,
     shader_assets: Option<Arc<LuauShaderAssets>>,
     i18n_catalog: Option<Arc<super::luau_i18n::LuauI18nCatalog>>,
@@ -862,6 +908,9 @@ impl ProjectSession {
                     }))
                     .collect(),
                 luacats_interfaces: Arc::new(plan.projections),
+                dialogue_projections: Arc::new(plan.dialogues),
+                dialogue_diagnostics: Arc::new(plan.dialogue_diagnostics),
+                rejected_dialogues: plan.rejected_dialogues,
                 shader_catalog,
                 shader_assets,
                 i18n_catalog,
@@ -880,6 +929,16 @@ impl ProjectSession {
             .expect("generated stock catalog")
             .1;
         let resolved = self.resolution.as_ref().expect("resolved project revision");
+        if let Some(errors) = resolved.rejected_dialogues.get(request.entry) {
+            return Err(LuauError::DomainRejected(errors.clone()));
+        }
+        if request.workspace.source_classification(request.entry) == ProjectSourceKind::Dialogue
+            && !request.queries.is_empty()
+        {
+            return Err(LuauError::InvalidInput(
+                "Dialogue editor queries require authored domain cursor facts".into(),
+            ));
+        }
         let admitted = resolved.sources.iter().collect::<BTreeSet<_>>();
         let mut settings = request.config.settings.clone();
         settings.shader_assets = resolved.shader_assets.clone();
@@ -1013,6 +1072,8 @@ impl ProjectSession {
             requires: Arc::clone(&resolved.requires),
             resolved_modules_recomputed,
             luacats_interfaces: Arc::clone(&resolved.luacats_interfaces),
+            dialogue_projections: Arc::clone(&resolved.dialogue_projections),
+            dialogue_diagnostics: Arc::clone(&resolved.dialogue_diagnostics),
             shader_catalog: Arc::clone(&resolved.shader_catalog),
             i18n_catalog: resolved.i18n_catalog.clone(),
         })

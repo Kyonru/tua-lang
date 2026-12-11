@@ -122,13 +122,12 @@ pub(crate) fn run_luau_check(
         let kind = match role {
             ProjectSourceKind::Typed | ProjectSourceKind::Declaration => AnalysisSourceKind::Tua,
             ProjectSourceKind::Lua => AnalysisSourceKind::Lua,
-            // Dialogue and asset checks have their own domain tooling; they
-            // are not Luau source text.
+            ProjectSourceKind::Dialogue => AnalysisSourceKind::Dialogue,
             _ => continue,
         };
         match read_source_file(&source.path) {
             Ok(text) => {
-                if role.is_typed() {
+                if role.is_typed() || role == ProjectSourceKind::Dialogue {
                     entries.insert(source.path.clone(), text.clone());
                 }
                 host.set_file_with_kind(&source.path, text, kind);
@@ -199,9 +198,21 @@ pub(crate) fn run_luau_check(
     let mut shader_requests: BTreeMap<_, tua_core::shader_validation::ShaderValidationRequest> =
         BTreeMap::new();
     for (entry, source) in &entries {
-        let analysis = host
-            .luau_project_analysis(&workspace, entry, &[], &definitions, &effective, None)
-            .map_err(|error| CliError::usage(error.to_string()))?;
+        let analysis = match host.luau_project_analysis(
+            &workspace,
+            entry,
+            &[],
+            &definitions,
+            &effective,
+            None,
+        ) {
+            Ok(analysis) => analysis,
+            Err(tua_core::analysis::luau_spike::LuauError::DomainRejected(errors)) => {
+                diagnostics.extend(errors);
+                continue;
+            }
+            Err(error) => return Err(CliError::usage(error.to_string())),
+        };
         diagnostics.extend(host.luau_project_semantic_diagnostics(&analysis, &workspace));
         if !lint {
             for request in analysis
@@ -224,6 +235,13 @@ pub(crate) fn run_luau_check(
                 } else {
                     shader_requests.insert(key, request);
                 }
+            }
+        }
+        if workspace.source_classification(entry) == ProjectSourceKind::Dialogue
+            && analysis.analysis.status == tua_core::analysis::luau_spike::LuauStatus::Checked
+        {
+            if let Err(errors) = analysis.emit_dialogue_module(entry) {
+                diagnostics.extend(errors);
             }
         }
         if workspace.source_classification(entry) == ProjectSourceKind::Typed

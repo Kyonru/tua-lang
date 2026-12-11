@@ -28,15 +28,18 @@ pub enum LuauAnalysisSourceRole {
     Authored,
     #[serde(rename = "luacats-interface")]
     LuaCatsInterface,
+    #[serde(rename = "dialogue-interface")]
+    DialogueInterface,
     #[serde(rename = "host-interface")]
     HostInterface,
 }
 
-/// A Tua-owned LuaCATS interface replacing the native analysis text of one
-/// admitted module. The authored Lua/annotation source remains unchanged.
+/// A Tua-owned interface replacing the native analysis text of one
+/// admitted module. The authored Lua/annotation or dialogue source stays unchanged.
 /// Source identities are verified against the same frozen VFS revision.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LuauAnalysisSourceOverride {
+    pub role: LuauAnalysisSourceRole,
     pub module: PathBuf,
     pub authored_path: PathBuf,
     pub authored_version: VfsSourceVersion,
@@ -95,7 +98,17 @@ pub(super) fn checked_overrides<'a>(
                 "analysis override does not match current VFS source version",
             ));
         }
-        if !matches!(authored.kind(), VfsSourceKind::Lua | VfsSourceKind::Tua) {
+        let correct_role = match projection.role {
+            LuauAnalysisSourceRole::LuaCatsInterface => {
+                matches!(authored.kind(), VfsSourceKind::Lua | VfsSourceKind::Tua)
+            }
+            LuauAnalysisSourceRole::DialogueInterface => {
+                authored.kind() == VfsSourceKind::Dialogue
+                    && projection.module == projection.authored_path
+            }
+            _ => false,
+        };
+        if !correct_role {
             return Err(invalid(
                 "analysis override uses a non-language authored source",
             ));
@@ -128,6 +141,19 @@ pub(super) fn checked_overrides<'a>(
             .is_some()
         {
             return Err(invalid("duplicate analysis override module"));
+        }
+    }
+    for module in modules.keys() {
+        if snapshot
+            .file(module)
+            .is_some_and(|file| file.kind() == VfsSourceKind::Dialogue)
+            && !result
+                .get(module)
+                .is_some_and(|source| source.role == LuauAnalysisSourceRole::DialogueInterface)
+        {
+            return Err(invalid(
+                "dialogue source has no qualified analysis projection",
+            ));
         }
     }
     Ok(result)
@@ -276,8 +302,9 @@ pub(super) fn remap_diagnostics(
                 severity: diagnostic.severity,
                 code: diagnostic.code,
                 message: diagnostic.message,
-                reason: "generated LuaCATS interface diagnostic has no unique source-backed origin"
-                    .into(),
+                reason:
+                    "generated analysis interface diagnostic has no unique source-backed origin"
+                        .into(),
             });
         }
     }

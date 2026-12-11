@@ -1,6 +1,6 @@
 //! Lower validated dialogue sections to ordinary Lua data, never executable text.
 use super::{lua_string_literal, LoweringKind, LuaEmission, LuaLineProvenance};
-use crate::dialogue_asset::{parse_dialogue_source, DialogueLine, DialogueSection};
+use crate::dialogue_asset::{parse_dialogue_source, DialogueLine, DialogueSection, DialogueSource};
 use crate::{Diagnostic, SourceSpan};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -15,6 +15,28 @@ pub fn emit_dialogue_source(
 ) -> Result<LuaEmission, Vec<Diagnostic>> {
     let _profile = crate::profile::span("dialogue.emit");
     let document = parse_dialogue_source(path, source)?;
+    Ok(emit_dialogue_document(&document, str::to_owned))
+}
+
+/// Render an already validated dialogue document. The shared project
+/// resolver may provide qualified canonical module keys for its authored
+/// imports, without parsing the asset again or changing the data model.
+pub(crate) fn emit_dialogue_document(
+    document: &DialogueSource,
+    module_key: impl Fn(&str) -> String,
+) -> LuaEmission {
+    emit_dialogue_document_with_reader(document, module_key, |receiver, field| {
+        format!("{receiver}.{field}")
+    })
+}
+
+/// The analysis-only projection can use a structurally checked optional
+/// character view. Runtime data rendering always uses ordinary Lua reads.
+pub(crate) fn emit_dialogue_document_with_reader(
+    document: &DialogueSource,
+    module_key: impl Fn(&str) -> String,
+    character_field: impl Fn(&str, &str) -> String,
+) -> LuaEmission {
     let entry = &document.sections[0].label;
     let speakers: BTreeMap<_, _> = document
         .speakers
@@ -30,7 +52,7 @@ pub fn emit_dialogue_source(
             &format!(
                 "local __tua_characters_{} = require({})",
                 index + 1,
-                lua_string_literal(&import.module.value)
+                lua_string_literal(&module_key(&import.module.value))
             ),
             import.module.span,
         );
@@ -39,7 +61,7 @@ pub fn emit_dialogue_source(
         output.line(
             &format!(
                 "local __tua_context = require({})",
-                lua_string_literal(&context.module.value)
+                lua_string_literal(&module_key(&context.module.value))
             ),
             context.module.span,
         );
@@ -48,7 +70,7 @@ pub fn emit_dialogue_source(
         output.line(
             &format!(
                 "local __tua_events = require({})",
-                lua_string_literal(&events.module.value)
+                lua_string_literal(&module_key(&events.module.value))
             ),
             events.module.span,
         );
@@ -57,7 +79,7 @@ pub fn emit_dialogue_source(
         output.line(
             &format!(
                 "local __tua_actions = require({})",
-                lua_string_literal(&actions.module.value)
+                lua_string_literal(&module_key(&actions.module.value))
             ),
             actions.module.span,
         );
@@ -253,30 +275,24 @@ pub fn emit_dialogue_source(
                         .iter()
                         .position(|import| import.alias.value == alias)
                         .expect("validated character alias");
-                    output.line(
-                        &format!(
-                            "      speaker = __tua_characters_{}[{}].name,",
-                            index + 1,
-                            lua_string_literal(member)
-                        ),
-                        speaker.span,
+                    let receiver = format!(
+                        "__tua_characters_{}[{}]",
+                        index + 1,
+                        lua_string_literal(member)
                     );
-                    output.line(
-                        &format!(
-                            "      speakerKey = __tua_characters_{}[{}].nameKey,",
-                            index + 1,
-                            lua_string_literal(member)
-                        ),
-                        speaker.span,
-                    );
-                    output.line(
-                        &format!(
-                            "      portrait = __tua_characters_{}[{}].portrait,",
-                            index + 1,
-                            lua_string_literal(member)
-                        ),
-                        speaker.span,
-                    );
+                    for (output_field, source_field) in [
+                        ("speaker", "name"),
+                        ("speakerKey", "nameKey"),
+                        ("portrait", "portrait"),
+                    ] {
+                        output.line(
+                            &format!(
+                                "      {output_field} = {},",
+                                character_field(&receiver, source_field)
+                            ),
+                            speaker.span,
+                        );
+                    }
                 }
             }
             if let Some(expression) = &line.expression {
@@ -385,7 +401,7 @@ pub fn emit_dialogue_source(
     output.line("    [\"@end\"] = { kind = \"end\" },", entry.span);
     output.line("  },", entry.span);
     output.line("}", entry.span);
-    Ok(output.0)
+    output.0
 }
 
 // Authored labels cannot contain '@'; generated IDs cannot collide with them.

@@ -302,7 +302,7 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
         auto version = unsignedInteger(item.at("version"));
         auto text = item.at("text").get<std::string>();
         const auto role = item.value("role", std::string("authored"));
-        if (role != "authored" && role != "luacats-interface" && role != "host-interface")
+        if (role != "authored" && role != "luacats-interface" && role != "host-interface" && role != "dialogue-interface")
             throw std::runtime_error("Unsupported analysis source role");
         const bool reserved = module.rfind("@tua-host-modules/", 0) == 0;
         if (reserved != (role == "host-interface"))
@@ -344,7 +344,7 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
     {
         if (!next.sources.count(key.first) || !next.sources.count(target))
             throw std::runtime_error("Resolution edge references removed or missing source");
-        if (next.sources.at(key.first).role != "authored")
+        if (next.sources.at(key.first).role != "authored" && next.sources.at(key.first).role != "dialogue-interface")
             throw std::runtime_error("Generated interface has unqualified require edge");
         bytes += key.first.size() + key.second.size() + target.size();
         if (bytes > maxSnapshotBytes)

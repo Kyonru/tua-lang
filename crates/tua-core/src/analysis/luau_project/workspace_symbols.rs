@@ -116,6 +116,21 @@ pub(super) fn workspace_symbol_facts(
     };
     for (module, scan) in scans {
         search.cancelled()?;
+        if let Some(projection) = plan.dialogues.get(module) {
+            let container = workspace.module_name_for_path(module);
+            for section in &projection.document.sections {
+                search.cancelled()?;
+                search.add(WorkspaceSymbol {
+                    name: section.label.value.clone(),
+                    kind: WorkspaceSymbolKind::Field,
+                    path: module.clone(),
+                    range: section.label.span,
+                    selection_range: section.label.span,
+                    container_name: container.clone(),
+                })?;
+            }
+            continue;
+        }
         if let Some(projection) = plan.projections.get(module) {
             // The interface writer already records source-backed origins
             // for the public contract. No synthetic LuaCATS helper names or

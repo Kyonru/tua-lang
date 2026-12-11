@@ -552,6 +552,9 @@ fn build_project_files(
         for emission in prepared.emissions.values() {
             collect_required_bundled_runtimes(&emission.lua.code, &mut required);
         }
+        for emission in prepared.dialogue_emissions.values() {
+            collect_required_bundled_runtimes(&emission.code, &mut required);
+        }
         let mut paths = Vec::new();
         for unit in &units {
             match unit {
@@ -738,6 +741,21 @@ fn build_project_files(
                     .extension()
                     .is_some_and(|extension| extension == "tdialogue")
                 {
+                    #[cfg(feature = "luau-migration-spike")]
+                    if adopted {
+                        let Some(emission) = native
+                            .as_mut()
+                            .expect("adopted emission preparation")
+                            .dialogue_emissions
+                            .remove(&source_path)
+                        else {
+                            continue;
+                        };
+                        Ok(emission)
+                    } else {
+                        tua_core::emit::emit_dialogue_source(&source_path, &source)
+                    }
+                    #[cfg(not(feature = "luau-migration-spike"))]
                     tua_core::emit::emit_dialogue_source(&source_path, &source)
                 } else {
                     match environment.as_ref() {

@@ -117,6 +117,8 @@ pub mod luau_audio;
 pub mod luau_definitions;
 #[cfg(feature = "luau-migration-spike")]
 mod luau_diagnostic_policy;
+#[cfg(feature = "luau-migration-spike")]
+mod luau_dialogue_source;
 pub mod luau_host_modules;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_i18n;

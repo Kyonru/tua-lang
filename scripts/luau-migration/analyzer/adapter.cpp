@@ -54,6 +54,7 @@
 #include "../domains/signal_diagnostic.hpp"
 #include "../domains/shader/shader_contract.hpp"
 #include "i18n_magic.hpp"
+#include "dialogue_document.hpp"
 
 #include <cstring>
 #include <iostream>
@@ -1034,6 +1035,8 @@ struct Session
     // Retained contract arenas must be dropped before the upstream arena.
     tua_shader::ShaderContracts shaderContracts;
     tua_i18n::Catalog i18nCatalog;
+    std::map<ModuleName, ErrorVec> dialogueErrors;
+    std::map<ModuleName, Json> dialogueContracts;
     std::map<std::string, Json> assetLoaders;
     std::optional<uint64_t> assetProjectRevision;
     tua_assets::AssetRoots assetProjectModules;
@@ -1051,6 +1054,8 @@ struct Session
         signalEditor.reset();
         shaderContracts.reset();
         i18nCatalog.reset();
+        dialogueErrors.clear();
+        dialogueContracts.clear();
         assetLoaders.clear();
         assetProjectRevision.reset();
         assetProjectModules.clear();
@@ -1555,6 +1560,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             tua_game::registerHooks(frontend.globals);
             tua_pool::registerHook(frontend.globals);
             tua_save::registerHooks(frontend.globals);
+            tua_dialogue::registerHooks(frontend.globals);
             tua_state_machine::registerHooks(frontend.globals);
             tua_behavior::registerHooks(frontend.globals);
             tua_input::registerHooks(frontend.globals);
@@ -2001,6 +2007,24 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 tua_input::restoreExpectedTypes(*checkedSource, *checkedModule);
                 tua_audio::restoreExpectedTypes(*checkedSource, *checkedModule, frontend.builtinTypes);
                 tua_sprite::restoreExpectedTypes(*checkedSource, *checkedModule);
+                auto& dialogueErrors = session.dialogueErrors[name];
+                dialogueErrors = tua_dialogue::readOnlyWrites(*checkedSource, *checkedModule, frontend.globals);
+                if (roles.value(name, "authored") == "dialogue-interface")
+                {
+                    auto facts = tua_dialogue::documentContractFacts(*checkedSource, *checkedModule, frontend.builtinTypes, cancellation);
+                    dialogueErrors.insert(dialogueErrors.end(), facts.errors.begin(), facts.errors.end());
+                    session.dialogueContracts[name] = {{"contextFields", std::move(facts.contextFields)},
+                        {"events", std::move(facts.events)}, {"actions", std::move(facts.actions)}, {"origins", std::move(facts.origins)}};
+                }
+                else
+                {
+                    session.dialogueContracts.erase(name);
+                    auto errors = tua_dialogue::programmaticDocumentDiagnostics(*checkedSource, *checkedModule, frontend.builtinTypes, cancellation);
+                    dialogueErrors.insert(dialogueErrors.end(), errors.begin(), errors.end());
+                }
+                for (const auto& error : dialogueErrors)
+                    if (std::find(checkedModule->errors.begin(), checkedModule->errors.end(), error) == checkedModule->errors.end())
+                        checkedModule->errors.push_back(error);
             }
             if (production)
             {
@@ -2036,6 +2060,12 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             continue;
         auto item = diagnostic(error.moduleName, get<SyntaxError>(error) ? "syntax" : "type", error.location,
             production && mode == "signals-index" ? tua_domain_spike::signal_editor::publicDiagnostic(error, frontend, projection, session.signalEditor) : toString(error));
+        if (auto domain = session.dialogueErrors.find(error.moduleName); domain != session.dialogueErrors.end() &&
+            std::find(domain->second.begin(), domain->second.end(), error) != domain->second.end())
+        {
+            item["origin"] = "domain";
+            item["code"] = "TL5012";
+        }
         if (get<SyntaxError>(error) && std::find(diagnostics.begin(), diagnostics.end(), item) != diagnostics.end())
             continue;
         if (production && get<ExtraInformation>(error))
@@ -2126,6 +2156,14 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                                 use[field] = found->second.remap(use.at(field));
         if (i18nUsesRequested)
             metrics["i18nUseModules"] = targets;
+    }
+    if (auto facts = session.dialogueContracts.find(entry); facts != session.dialogueContracts.end())
+    {
+        response["dialogueContracts"] = facts->second;
+        if (projection.applied)
+            for (auto& origin : response["dialogueContracts"]["origins"])
+                if (auto found = projection.modules.find(origin.at("module").get<std::string>()); found != projection.modules.end())
+                    origin["span"] = found->second.remap(origin.at("span"));
     }
     if (spriteAvailable && request.at("queries").empty())
     {

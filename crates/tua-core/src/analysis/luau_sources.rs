@@ -11,11 +11,14 @@ use crate::{
     ProjectSourceKind, ProjectTypeLibrary, ProjectWorkspace, ResolvedLuauModule, VfsSnapshot,
 };
 
+use super::luau_dialogue_source::{self, DialogueProjection};
 use super::luau_luacats::{
     luacats_declared_module_key, project_luacats_interface, project_static_lua_interface,
     LuaCatsDeclarationMapping, LuaCatsInput, LuaCatsIssue, LuaCatsProjection,
 };
-use super::luau_spike::{LuauAnalysisSourceOverride, LuauError, LuauProjectionOrigin};
+use super::luau_spike::{
+    LuauAnalysisSourceOverride, LuauAnalysisSourceRole, LuauError, LuauProjectionOrigin,
+};
 
 #[derive(Debug)]
 struct CachedMapping {
@@ -37,6 +40,14 @@ struct CachedInterface {
 pub(super) struct SourceCatalog {
     mappings: BTreeMap<PathBuf, CachedMapping>,
     interfaces: BTreeMap<PathBuf, CachedInterface>,
+    dialogues: BTreeMap<
+        PathBuf,
+        (
+            VfsSourceVersion,
+            Result<Arc<DialogueProjection>, Vec<crate::Diagnostic>>,
+        ),
+    >,
+    dialogue_duplicates: Arc<Vec<crate::Diagnostic>>,
 }
 
 #[derive(Debug)]
@@ -45,6 +56,9 @@ pub(super) struct SourcePlan {
     pub declarations: BTreeMap<String, Vec<PathBuf>>,
     pub overrides: Vec<LuauAnalysisSourceOverride>,
     pub projections: BTreeMap<PathBuf, Arc<LuaCatsProjection>>,
+    pub dialogues: BTreeMap<PathBuf, Arc<DialogueProjection>>,
+    pub dialogue_diagnostics: Vec<crate::Diagnostic>,
+    pub rejected_dialogues: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
 }
 
 fn library_for<'a>(workspace: &'a ProjectWorkspace, path: &Path) -> Option<&'a ProjectTypeLibrary> {
@@ -96,6 +110,7 @@ impl SourceCatalog {
         .map_err(|issue| issue_error(path, issue))?;
         let projection = Arc::new(projection);
         let override_source = LuauAnalysisSourceOverride {
+            role: LuauAnalysisSourceRole::LuaCatsInterface,
             module: path.to_path_buf(),
             authored_path: projection.declaration_path.clone(),
             authored_version: cached.version,
@@ -136,6 +151,7 @@ impl SourceCatalog {
                                 workspace.source_classification(path),
                                 ProjectSourceKind::Typed
                                     | ProjectSourceKind::Declaration
+                                    | ProjectSourceKind::Dialogue
                                     | ProjectSourceKind::Lua
                             ))
             })
@@ -148,6 +164,12 @@ impl SourceCatalog {
             .retain(|path, _| active.contains(path.as_path()));
         self.interfaces
             .retain(|path, _| active.contains(path.as_path()));
+        let prior_dialogues = self.dialogues.len();
+        self.dialogues.retain(|path, _| {
+            active.contains(path.as_path())
+                && workspace.source_classification(path) == ProjectSourceKind::Dialogue
+        });
+        let mut dialogue_changed = self.dialogues.len() != prior_dialogues;
         let mut declarations: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
         let mut mapped_keys = BTreeMap::new();
         for file in &files {
@@ -199,10 +221,45 @@ impl SourceCatalog {
         let mut paths = Vec::new();
         let mut overrides = Vec::new();
         let mut projections = BTreeMap::new();
+        let mut dialogues = BTreeMap::new();
+        let mut rejected_dialogues = BTreeMap::new();
         for file in files {
             let path = file.path();
             let library = library_for(workspace, path);
             let role = workspace.source_classification(path);
+            if role == ProjectSourceKind::Dialogue && library.is_none() {
+                let version = file.version();
+                if self
+                    .dialogues
+                    .get(path)
+                    .is_none_or(|(prior, _)| *prior != version)
+                {
+                    let projected =
+                        luau_dialogue_source::project_dialogue_source(path, file.source())
+                            .map(Arc::new);
+                    self.dialogues
+                        .insert(path.to_path_buf(), (version, projected));
+                    dialogue_changed = true;
+                }
+                match &self.dialogues[path].1 {
+                    Ok(projection) => {
+                        paths.push(path.to_path_buf());
+                        overrides.push(LuauAnalysisSourceOverride {
+                            role: LuauAnalysisSourceRole::DialogueInterface,
+                            module: path.to_path_buf(),
+                            authored_path: path.to_path_buf(),
+                            authored_version: version,
+                            analysis_source: projection.analysis_source.clone(),
+                            origins: projection.origins.clone(),
+                        });
+                        dialogues.insert(path.to_path_buf(), projection.clone());
+                    }
+                    Err(errors) => {
+                        rejected_dialogues.insert(path.to_path_buf(), errors.clone());
+                    }
+                }
+                continue;
+            }
             // A declaration library may contain auxiliary type annotations
             // without a module @meta. They are not runtime module candidates.
             // Cross-file auxiliary alias aggregation remains a domain gate.
@@ -264,6 +321,7 @@ impl SourceCatalog {
                     projection
                         .as_ref()
                         .map(|projection| LuauAnalysisSourceOverride {
+                            role: LuauAnalysisSourceRole::LuaCatsInterface,
                             module: path.to_path_buf(),
                             authored_path: projection.declaration_path.clone(),
                             authored_version: version,
@@ -298,6 +356,21 @@ impl SourceCatalog {
                 projections.insert(path.to_path_buf(), projection);
             }
         }
+        if dialogue_changed {
+            self.dialogue_duplicates = Arc::new(luau_dialogue_source::duplicate_text_ids(
+                &dialogues
+                    .iter()
+                    .map(|(path, projection)| (path.clone(), projection.document.clone()))
+                    .collect(),
+            ));
+        }
+        let mut dialogue_diagnostics = self.dialogue_duplicates.as_ref().clone();
+        dialogue_diagnostics.extend(rejected_dialogues.values().flatten().cloned());
+        dialogue_diagnostics.extend(
+            dialogues
+                .values()
+                .flat_map(|projection| projection.diagnostics.iter().cloned()),
+        );
         paths.sort();
         overrides.sort_by(|left, right| left.module.cmp(&right.module));
         Ok(SourcePlan {
@@ -305,6 +378,9 @@ impl SourceCatalog {
             declarations,
             overrides,
             projections,
+            dialogues,
+            rejected_dialogues,
+            dialogue_diagnostics,
         })
     }
 }

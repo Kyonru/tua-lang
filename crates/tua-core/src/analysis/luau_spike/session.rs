@@ -62,6 +62,7 @@ unsafe extern "C" {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LuauError {
     InvalidInput(String),
+    DomainRejected(Vec<crate::Diagnostic>),
     Transport(String),
     Cancelled,
     Stale {
@@ -77,6 +78,11 @@ impl fmt::Display for LuauError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidInput(message) => write!(f, "invalid Luau input: {message}"),
+            Self::DomainRejected(diagnostics) => write!(
+                f,
+                "domain source rejected ({} diagnostics)",
+                diagnostics.len()
+            ),
             Self::Transport(message) => write!(f, "Luau native boundary: {message}"),
             Self::Cancelled => f.write_str("Luau request cancelled"),
             Self::Stale {
@@ -837,8 +843,8 @@ impl AnalysisModule {
     fn role(&self) -> LuauAnalysisSourceRole {
         if self.host_source.is_some() {
             LuauAnalysisSourceRole::HostInterface
-        } else if self.projection.is_some() {
-            LuauAnalysisSourceRole::LuaCatsInterface
+        } else if let Some(projection) = &self.projection {
+            projection.role
         } else {
             LuauAnalysisSourceRole::Authored
         }
@@ -1032,10 +1038,23 @@ impl LuauSession {
                     scan.raw_string_literals.clear();
                     // M2's qualified LuaCATS projection is a module interface,
                     // never an implicit dependency or synthesized runtime load.
-                    if !scan.requires.is_empty() {
+                    if projection.role == LuauAnalysisSourceRole::LuaCatsInterface
+                        && !scan.requires.is_empty()
+                    {
                         return Err(invalid(
                             "generated LuaCATS interface has an unqualified require dependency",
                         ));
+                    }
+                    if projection.role == LuauAnalysisSourceRole::DialogueInterface {
+                        for site in scan.requires.iter_mut().chain(&mut scan.recovered_requires) {
+                            site.span = projection
+                                .map_generated_span(snapshot, site.span)
+                                .ok_or_else(|| invalid("dialogue import has no authored origin"))?;
+                        }
+                        // The generated local bindings are not authored symbols.
+                        scan.symbols = Arc::new(Vec::new());
+                        scan.symbols_status = None;
+                        scan.symbols_message = None;
                     }
                     scan.projection_diagnostics = remap_diagnostics(
                         snapshot,
@@ -1197,13 +1216,17 @@ impl LuauSession {
         // Never publish generated stub uses as authored runtime/erasure facts.
         // M2 qualifies imported interfaces; editor queries inside generated
         // bodies require source-backed query mapping and native navigation.
-        if entry_role == LuauAnalysisSourceRole::LuaCatsInterface {
-            if !result.imports.is_empty() || !result.import_bindings.is_empty() {
+        if entry_role != LuauAnalysisSourceRole::Authored {
+            if entry_role == LuauAnalysisSourceRole::LuaCatsInterface
+                && (!result.imports.is_empty() || !result.import_bindings.is_empty())
+            {
                 self.reset();
                 return Err(transport(
                     "generated LuaCATS interface returned unqualified imports",
                 ));
             }
+            result.imports.clear();
+            result.import_bindings.clear();
             result.value_uses.clear();
             result.global_uses.clear();
             result.iterator_uses.clear();
@@ -1353,7 +1376,10 @@ fn source_versions(
         let file = snapshot
             .file(path)
             .ok_or_else(|| invalid(format!("missing classified source: {id}")))?;
-        if !matches!(file.kind(), VfsSourceKind::Tua | VfsSourceKind::Lua) {
+        if !matches!(
+            file.kind(),
+            VfsSourceKind::Tua | VfsSourceKind::Lua | VfsSourceKind::Dialogue
+        ) {
             return Err(invalid(format!(
                 "non-language source classified for Luau: {id}"
             )));
@@ -1634,7 +1660,10 @@ fn prepare_inputs(
         if !modules.contains_key(&edge.importer) || !modules.contains_key(&edge.target) {
             return Err(invalid("resolution edge has unclassified endpoint"));
         }
-        if modules[&edge.importer].role() != LuauAnalysisSourceRole::Authored {
+        if !matches!(
+            modules[&edge.importer].role(),
+            LuauAnalysisSourceRole::Authored | LuauAnalysisSourceRole::DialogueInterface
+        ) {
             return Err(invalid(
                 "generated interfaces cannot introduce unqualified require edges",
             ));
@@ -1654,10 +1683,12 @@ fn prepare_inputs(
         return Err(invalid("resolved analysis snapshot exceeds 32 MiB"));
     }
     for issue in input.unresolved_requires {
-        if !modules
-            .get(&issue.importer)
-            .is_some_and(|module| module.role() == LuauAnalysisSourceRole::Authored)
-        {
+        if !modules.get(&issue.importer).is_some_and(|module| {
+            matches!(
+                module.role(),
+                LuauAnalysisSourceRole::Authored | LuauAnalysisSourceRole::DialogueInterface
+            )
+        }) {
             return Err(invalid("unresolved require in unclassified source"));
         }
         if edges.contains_key(&(issue.importer.clone(), issue.literal.clone())) {
@@ -2605,6 +2636,7 @@ mod tests {
         let generated_start = generated.find(&format!("score: {generated_type}")).unwrap();
         let generated_type_start = generated_start + "score: ".len();
         LuauAnalysisSourceOverride {
+            role: LuauAnalysisSourceRole::LuaCatsInterface,
             module: PROJECTED_MODULE.into(),
             authored_path: PROJECTED_DECL.into(),
             authored_version: snapshot.source_version(PROJECTED_DECL).unwrap(),

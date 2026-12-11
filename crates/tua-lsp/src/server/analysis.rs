@@ -1051,8 +1051,13 @@ impl AnalysisHost {
         {
             return Ok(diagnostics);
         }
-        let analysis = self.luau_analysis(path, &[], cancellation)?;
-        diagnostics.extend(self.core.luau_project_diagnostics(&analysis, workspace));
+        match self.luau_analysis(path, &[], cancellation) {
+            Ok(analysis) => {
+                diagnostics.extend(self.core.luau_project_diagnostics(&analysis, workspace))
+            }
+            Err(LuauError::DomainRejected(errors)) => diagnostics.extend(errors),
+            Err(error) => return Err(error),
+        }
         Ok(diagnostics)
     }
 

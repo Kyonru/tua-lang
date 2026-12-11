@@ -18,6 +18,7 @@ use crate::source::load_type_libraries_with_paths;
 #[derive(Default)]
 pub(super) struct Prepared {
     pub emissions: BTreeMap<PathBuf, LuauEmission>,
+    pub dialogue_emissions: BTreeMap<PathBuf, tua_core::emit::LuaEmission>,
     pub runtime_require_paths: BTreeSet<PathBuf>,
     pub shader_dependencies: BTreeSet<super::ShaderDependency>,
 }
@@ -68,9 +69,18 @@ pub(super) fn prepare(
                 source_path,
                 source,
                 ..
-            } if workspace.source_classification(source_path).is_typed() => {
+            } if workspace.source_classification(source_path).is_typed()
+                || workspace.source_classification(source_path) == ProjectSourceKind::Dialogue =>
+            {
                 admitted.insert(source_path.clone());
-                host.set_file_with_kind(source_path, source.clone(), AnalysisSourceKind::Tua);
+                let kind = if workspace.source_classification(source_path)
+                    == ProjectSourceKind::Dialogue
+                {
+                    AnalysisSourceKind::Dialogue
+                } else {
+                    AnalysisSourceKind::Tua
+                };
+                host.set_file_with_kind(source_path, source.clone(), kind);
                 entries.push((source_path, source.as_str()));
             }
             SourceUnit::Asset {
@@ -146,6 +156,10 @@ pub(super) fn prepare(
             None,
         ) {
             Ok(analysis) => analysis,
+            Err(tua_core::analysis::luau_spike::LuauError::DomainRejected(errors)) => {
+                diagnostics.extend(errors);
+                continue;
+            }
             Err(error) => {
                 diagnostics.push(config_error(workspace, error.to_string()));
                 continue;
@@ -179,6 +193,16 @@ pub(super) fn prepare(
                 .filter(|require| !require.type_only)
                 .filter_map(|require| require.module.runtime_path.clone()),
         );
+        if workspace.source_classification(path) == ProjectSourceKind::Dialogue
+            && analysis.analysis.status == tua_core::analysis::luau_spike::LuauStatus::Checked
+        {
+            match analysis.emit_dialogue_module(path) {
+                Ok(emission) => {
+                    result.dialogue_emissions.insert(path.clone(), emission);
+                }
+                Err(errors) => diagnostics.extend(errors),
+            }
+        }
         if workspace.source_classification(path) == ProjectSourceKind::Typed
             && analysis.analysis.status == tua_core::analysis::luau_spike::LuauStatus::Checked
         {

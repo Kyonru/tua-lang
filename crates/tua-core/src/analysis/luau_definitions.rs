@@ -1068,6 +1068,11 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         &[crate::save::MODULE_NAME],
         true,
     ));
+    modules.push(game_runtime_interface(
+        crate::builtin_module::DIALOGUE.runtime,
+        &[crate::builtin_module::DIALOGUE.name],
+        true,
+    ));
     // Unlike callable runtime helpers, tuastatemachine returns its full
     // method table. Its create member is typeof(stateMachine), retaining
     // the same resolved native constructor hook.
@@ -1138,6 +1143,7 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         crate::store::CONSTRUCTOR_NAME => Some(crate::store::RUNTIME_MODULE),
         crate::object_pool::CONSTRUCTOR_NAME => Some(crate::object_pool::RUNTIME_MODULE),
         crate::save::MODULE_NAME => Some(crate::save::RUNTIME_MODULE),
+        "Dialogue" => Some(crate::builtin_module::DIALOGUE.runtime),
         crate::state_machine::CONSTRUCTOR_NAME => Some(crate::state_machine::RUNTIME_MODULE),
         crate::input::CONSTRUCTOR_NAME => Some(crate::input::RUNTIME_MODULE),
         crate::i18n::MODULE_NAME if config.i18n.enabled => Some(crate::i18n::RUNTIME_MODULE),
@@ -1178,6 +1184,10 @@ fn append_qualified_game_definitions(
     source.push_str(BOUNDED_QUEUE_DEFINITION);
     source.push('\n');
     source.push_str(SAVE_DEFINITION);
+    source.push('\n');
+    source.push_str(include_str!(
+        "../../../../vendor/runtime/tuadialogue.contract.d.luau"
+    ));
     source.push('\n');
     source.push_str(STATE_MACHINE_DEFINITION);
     source.push('\n');
