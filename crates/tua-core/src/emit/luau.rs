@@ -174,6 +174,8 @@ pub struct LuauOperationPlan {
     pub diagnostics: Vec<LuauLoweringDiagnostic>,
     pub requirements: Vec<LuauLoweringRequirement>,
     pub operations: Vec<LuauLoweringOperation>,
+    /// Optional exact source-derived LuaCATS/documentation insertions.
+    pub annotations: Vec<LuauLoweringOperation>,
     pub message: Option<String>,
 }
 
@@ -331,6 +333,8 @@ struct WirePlan {
     diagnostics: Vec<WireDiagnostic>,
     requirements: Vec<WireRequirement>,
     operations: Vec<WireOperation>,
+    #[serde(default)]
+    annotations: Vec<WireOperation>,
     message: Option<String>,
 }
 
@@ -486,11 +490,20 @@ fn scalar_span(index: &SourcePositionIndex, range: &Range<usize>) -> SourceSpan 
 /// rendering. This bounded parse/compile-legality call never executes source.
 #[cfg(feature = "luau-migration-spike")]
 pub fn extract_luau_operation_plan(source: &str) -> Result<LuauOperationPlan, LuauLoweringError> {
+    extract_luau_operation_plan_with_annotations(source, false)
+}
+
+#[cfg(feature = "luau-migration-spike")]
+pub fn extract_luau_operation_plan_with_annotations(
+    source: &str,
+    annotations: bool,
+) -> Result<LuauOperationPlan, LuauLoweringError> {
     use std::ffi::{c_char, CStr};
     use std::ptr::NonNull;
 
     unsafe extern "C" {
         fn tua_luau_lowering_plan(input: *const c_char, length: usize) -> *mut c_char;
+        fn tua_luau_lowering_plan_luacats(input: *const c_char, length: usize) -> *mut c_char;
         fn tua_luau_spike_free(result: *mut c_char);
     }
 
@@ -509,8 +522,14 @@ pub fn extract_luau_operation_plan(source: &str) -> Result<LuauOperationPlan, Lu
         ));
     }
     let response = OwnedPlan(
-        NonNull::new(unsafe { tua_luau_lowering_plan(source.as_ptr().cast(), source.len()) })
-            .ok_or_else(|| LuauLoweringError::NativeExtraction("no owned plan returned".into()))?,
+        NonNull::new(unsafe {
+            if annotations {
+                tua_luau_lowering_plan_luacats(source.as_ptr().cast(), source.len())
+            } else {
+                tua_luau_lowering_plan(source.as_ptr().cast(), source.len())
+            }
+        })
+        .ok_or_else(|| LuauLoweringError::NativeExtraction("no owned plan returned".into()))?,
     );
     // SAFETY: the pinned response is a NUL-terminated allocation with a
     // native 32 MiB bound. Decode while its owner is still alive.
@@ -540,7 +559,7 @@ pub fn decode_luau_operation_plan(
     if wire.version != PLAN_VERSION {
         return Err(LuauLoweringError::PlanVersion(wire.version));
     }
-    if wire.operations.len() > MAX_OPERATIONS
+    if wire.operations.len().saturating_add(wire.annotations.len()) > MAX_OPERATIONS
         || wire.requirements.len() > MAX_OPERATIONS
         || wire.diagnostics.len() > MAX_OPERATIONS
     {
@@ -586,61 +605,86 @@ pub fn decode_luau_operation_plan(
             range,
         });
     }
-    let mut operations = Vec::new();
     let mut pieces = 0usize;
-    for item in wire.operations {
-        let operation_range = range(item.range);
-        lines.verify(&operation_range, item.span)?;
-        pieces = pieces.saturating_add(item.segments.len());
-        if pieces > MAX_SEGMENTS {
-            return Err(LuauLoweringError::ResourceLimit(
-                "operation segment count limit",
-            ));
-        }
-        let mut segments = Vec::new();
-        for part in item.segments {
-            segments.push(match part {
-                WirePart::SourceCopy(WireCopy { copy, span }) => {
-                    let copy = range(copy);
-                    lines.verify(&copy, span)?;
-                    LuauEmissionPart::SourceCopy(copy)
+    let mut decode_operations =
+        |items: Vec<WireOperation>| -> Result<Vec<LuauLoweringOperation>, LuauLoweringError> {
+            let mut operations = Vec::new();
+            for item in items {
+                let operation_range = range(item.range);
+                lines.verify(&operation_range, item.span)?;
+                pieces = pieces.saturating_add(item.segments.len());
+                if pieces > MAX_SEGMENTS {
+                    return Err(LuauLoweringError::ResourceLimit(
+                        "operation segment count limit",
+                    ));
                 }
-                WirePart::Generated(WireGenerated {
-                    text,
-                    kind,
-                    anchor,
-                    span,
-                }) => {
-                    let anchor = match (anchor, span) {
-                        (Some(anchor), Some(span)) => {
-                            let anchor = range(anchor);
-                            lines.verify(&anchor, span)?;
-                            Some(anchor)
+                let mut segments = Vec::new();
+                for part in item.segments {
+                    segments.push(match part {
+                        WirePart::SourceCopy(WireCopy { copy, span }) => {
+                            let copy = range(copy);
+                            lines.verify(&copy, span)?;
+                            LuauEmissionPart::SourceCopy(copy)
                         }
-                        (None, None) => None,
-                        _ => {
-                            return Err(LuauLoweringError::PlanDecode(
-                                "generated anchor/span presence mismatch".into(),
-                            ))
+                        WirePart::Generated(WireGenerated {
+                            text,
+                            kind,
+                            anchor,
+                            span,
+                        }) => {
+                            let anchor = match (anchor, span) {
+                                (Some(anchor), Some(span)) => {
+                                    let anchor = range(anchor);
+                                    lines.verify(&anchor, span)?;
+                                    Some(anchor)
+                                }
+                                (None, None) => None,
+                                _ => {
+                                    return Err(LuauLoweringError::PlanDecode(
+                                        "generated anchor/span presence mismatch".into(),
+                                    ))
+                                }
+                            };
+                            LuauEmissionPart::Generated { text, kind, anchor }
                         }
-                    };
-                    LuauEmissionPart::Generated { text, kind, anchor }
+                    });
                 }
-            });
-        }
-        operations.push(LuauLoweringOperation {
-            kind: item.kind,
-            range: operation_range,
-            segments,
-        });
+                operations.push(LuauLoweringOperation {
+                    kind: item.kind,
+                    range: operation_range,
+                    segments,
+                });
+            }
+            validate_operations(source, &operations)?;
+            Ok(operations)
+        };
+    let operations = decode_operations(wire.operations)?;
+    let annotations = decode_operations(wire.annotations)?;
+    if annotations.iter().any(|operation| {
+        operation.kind != LuauOperationKind::LuacatsAnnotation
+            || !operation.range.is_empty()
+            || operation.segments.iter().any(|segment| {
+                !matches!(
+                    segment,
+                    LuauEmissionPart::Generated {
+                        anchor: Some(_),
+                        kind: LuauOperationKind::LuacatsAnnotation,
+                        ..
+                    }
+                )
+            })
+    }) {
+        return Err(LuauLoweringError::PlanDecode(
+            "Invalid LuaCATS annotation operation".into(),
+        ));
     }
-    validate_operations(source, &operations)?;
     Ok(LuauOperationPlan {
         source: Arc::from(source),
         status: wire.status,
         diagnostics,
         requirements,
         operations,
+        annotations,
         message: wire.message,
     })
 }
@@ -979,10 +1023,15 @@ pub fn apply_luau_plan_with_host_operations(
             ));
         }
     }
-    if host.is_empty() {
+    if host.is_empty() && plan.annotations.is_empty() {
         return apply_luau_operations(source, &plan.operations);
     }
-    let operations = compose_luau_operations(source, &plan.operations, host)?;
+    let all_host = host
+        .iter()
+        .chain(&plan.annotations)
+        .cloned()
+        .collect::<Vec<_>>();
+    let operations = compose_luau_operations(source, &plan.operations, &all_host)?;
     apply_luau_operations(source, &operations)
 }
 
@@ -1706,5 +1755,50 @@ mod tests {
         assert!(emission.mappings.is_empty());
         assert!(emission.lua.provenance.is_empty());
         assert!(emission.generated_at_source_byte(0).is_empty());
+    }
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn luau_emission_optional_luacats_comes_from_the_pinned_ast() {
+        let source = r#"--!strict
+export type Record = { score: number }
+type Exact = typeof({ score = 7 })
+local value: number = 7
+local function id<T>(item: T): T
+  return item
+end
+local function pair(x: number): (number, string)
+  return x, "ok"
+end
+local score, name = pair(id(value))
+print(score, name)
+"#;
+        let plain = extract_luau_operation_plan(source).unwrap();
+        let annotated = extract_luau_operation_plan_with_annotations(source, true).unwrap();
+        assert_eq!(plain.operations, annotated.operations);
+        assert_eq!(plain.requirements, annotated.requirements);
+        assert!(plain.annotations.is_empty());
+        assert_eq!(annotated.annotations.len(), 5);
+        let emission = apply_luau_plan(source, &annotated, &[]).unwrap();
+        let lua = &emission.lua.code;
+        for expected in [
+            "---@alias Record { score: number }",
+            "-- Luau type alias: type Exact = typeof({ score = 7 })",
+            "---@type number",
+            "---@generic T",
+            "---@param item T",
+            "---@return T",
+            "---@param x number",
+            "---@return number, string",
+        ] {
+            assert!(lua.contains(expected), "{lua}");
+        }
+        full_moon::parse_fallible(lua, full_moon::ast::LuaVersion::lua51())
+            .into_result()
+            .unwrap();
+        assert!(emission
+            .lua
+            .provenance
+            .iter()
+            .any(|origin| origin.lowering == LoweringKind::Annotation));
     }
 }

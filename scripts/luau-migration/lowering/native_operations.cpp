@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstring>
 #include <iomanip>
 #include <iostream>
@@ -1075,7 +1076,9 @@ private:
     }
 };
 
-Json extract(const std::string& text)
+#include "luacats_annotations.hpp"
+
+Json extract(const std::string& text, bool annotations = false)
 {
     if (text.size() > maxSourceBytes)
         throw std::runtime_error("Source exceeds the bounded extraction size");
@@ -1125,6 +1128,12 @@ Json extract(const std::string& text)
     Composer compose{authored, planner.operations};
     response["operations"] = compose.run(planner.prelude);
     response["requirements"] = std::move(planner.requirements);
+    if (annotations)
+    {
+        LuaCatsAnnotations collector{authored};
+        parsed.root->visit(&collector);
+        response["annotations"] = std::move(collector.operations);
+    }
     return response;
 }
 } // namespace
@@ -1163,6 +1172,25 @@ extern "C" char* tua_luau_lowering_plan(const char* input, size_t length)
         return nullptr;
     }
 }
+extern "C" char* tua_luau_lowering_plan_luacats(const char* input, size_t length)
+{
+    try
+    {
+        if (!input || length > maxSourceBytes)
+            return nullptr;
+        const auto bytes = extract(std::string(input, length), true).dump();
+        if (bytes.size() > maxPlanBytes)
+            return nullptr;
+        auto output = std::make_unique<char[]>(bytes.size() + 1);
+        std::memcpy(output.get(), bytes.c_str(), bytes.size() + 1);
+        return output.release();
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
 #else
 int main()
 {
