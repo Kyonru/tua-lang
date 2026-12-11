@@ -1882,6 +1882,177 @@ fn adopted_luau_require_paths_use_actual_native_context_and_confined_resolver() 
 }
 
 #[test]
+fn adopted_luau_coalesces_diagnostics_on_retained_worker_and_discards_old_actual_result() {
+    let project = TempProject::new("adopted-native-diagnostic-coalesce");
+    project.write("tua.toml", CONFIG);
+    let initial = "local value: number = 7\nreturn value\n";
+    let invalid = "local old: number = \"wrong\"\nreturn old\n";
+    let restored = "local fresh: number = 9\nreturn fresh\n";
+    project.write("src/main.tua", initial);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = LspServer::default();
+    server.handle_message(initialize_with_root(1, project.uri()));
+    server.handle_message(did_open(&uri, initial));
+    server.handle_message(did_change(&uri, invalid, 2));
+    let due = server.next_slow_diagnostics_due().unwrap();
+    assert!(due <= Instant::now() + Duration::from_millis(10));
+    let (pending_uri, pending) = server.take_next_due_slow_diagnostic(due).unwrap();
+    assert_eq!(pending_uri, uri);
+    assert_eq!(pending.version, Some(2));
+    // Compute the actual upstream diagnostic for the old captured revision,
+    // then simulate the worker result arriving after a newer edit.
+    let tokens = super::super::scheduler::RequestCancellation::new(true);
+    let result = server.adopted_diagnostic_response(
+        &json!({"params":{"textDocument":{"uri":uri}}}),
+        &tokens,
+        false,
+    );
+    let old = result["result"].as_array().unwrap().clone();
+    assert!(old.iter().any(|item| item["code"] == "TL1100"), "{old:?}");
+    server.handle_message(did_change(&uri, restored, 3));
+    assert!(server.finish_slow_diagnostics(&uri, pending, old).is_none());
+    let due = server.next_slow_diagnostics_due().unwrap();
+    assert!(due <= Instant::now() + Duration::from_millis(10));
+    let (_, current) = server.take_next_due_slow_diagnostic(due).unwrap();
+    assert_eq!(current.version, Some(3));
+    let result = server.adopted_diagnostic_response(
+        &json!({"params":{"textDocument":{"uri":uri}}}),
+        &tokens,
+        false,
+    );
+    let diagnostics = result["result"].as_array().unwrap().clone();
+    assert!(!diagnostics.iter().any(|item| item["code"] == "TL1100"));
+    assert_eq!(server.analysis.cache_stats().type_environment_misses, 0);
+}
+
+#[test]
+fn adopted_luau_completion_memo_is_exact_and_invalidates_on_dependency_edit() {
+    let project = TempProject::new("adopted-completion-memo");
+    project.write("tua.toml", CONFIG);
+    project.write("src/player.tua", "return { hp = 1, old = true }\n");
+    let source =
+        "local player = require(\"./player\")\nlocal hp = player.hp\nlocal other = player.hp\n";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let dependency = project.uri_for("src/player.tua");
+    let mut server = LspServer::default();
+    server.handle_message(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.handle_message(did_open(&uri, source));
+    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
+    let fresh = |scheduler: &mut RequestScheduler, server: &mut LspServer, request: Value| {
+        assert!(scheduler.dispatch(server, request, Some(1)).is_empty());
+        let ServerEvent::RequestFinished(result) =
+            event_rx.recv_timeout(Duration::from_secs(10)).unwrap()
+        else {
+            panic!("expected actual native completion");
+        };
+        scheduler.finish(server, *result)
+    };
+
+    let initial = fresh(
+        &mut scheduler,
+        &mut server,
+        completion_request(2, &uri, source, "local hp = player."),
+    );
+    let initial_result = response_with_id(&initial, 2)["result"].clone();
+    assert!(native_items(&initial, 2)
+        .iter()
+        .any(|item| item["label"] == "old"));
+    assert_eq!(
+        serde_json::to_value(scheduler.native_completion_cache_stats()).unwrap()["entries"],
+        1
+    );
+
+    let repeated = scheduler.dispatch(
+        &mut server,
+        completion_request(3, &uri, source, "local hp = player."),
+        Some(1),
+    );
+    assert_eq!(response_with_id(&repeated, 3)["result"], initial_result);
+    assert_eq!(
+        serde_json::to_value(scheduler.native_completion_cache_stats()).unwrap()["hits"],
+        1
+    );
+
+    // A distinct cursor goes through the actual upstream completion again.
+    let varied = fresh(
+        &mut scheduler,
+        &mut server,
+        completion_request(4, &uri, source, "local other = player."),
+    );
+    assert!(native_items(&varied, 4)
+        .iter()
+        .any(|item| item["label"] == "old"));
+    assert_eq!(
+        serde_json::to_value(scheduler.native_completion_cache_stats()).unwrap()["entries"],
+        2
+    );
+
+    server.handle_message(did_open(
+        &dependency,
+        "return { hp = \"full\", fresh = true }\n",
+    ));
+    scheduler.cancel_stale_native_requests(server.analysis.revision());
+    assert_eq!(
+        serde_json::to_value(scheduler.native_completion_cache_stats()).unwrap()["entries"],
+        0
+    );
+    let edited = fresh(
+        &mut scheduler,
+        &mut server,
+        completion_request(5, &uri, source, "local hp = player."),
+    );
+    assert!(native_items(&edited, 5)
+        .iter()
+        .any(|item| item["label"] == "hp" && item["detail"] == "string"));
+    assert!(native_items(&edited, 5)
+        .iter()
+        .any(|item| item["label"] == "fresh"));
+    assert!(!native_items(&edited, 5)
+        .iter()
+        .any(|item| item["label"] == "old"));
+    let edited_repeat = scheduler.dispatch(
+        &mut server,
+        completion_request(6, &uri, source, "local hp = player."),
+        Some(1),
+    );
+    assert_eq!(
+        response_with_id(&edited_repeat, 6)["result"],
+        response_with_id(&edited, 5)["result"]
+    );
+
+    // Presentation policy is part of identity even without a source edit.
+    server.client_completion_snippets = !server.client_completion_snippets;
+    let _ = fresh(
+        &mut scheduler,
+        &mut server,
+        completion_request(7, &uri, source, "local hp = player."),
+    );
+    assert_eq!(
+        serde_json::to_value(scheduler.native_completion_cache_stats()).unwrap()["hits"],
+        2
+    );
+
+    let request = completion_request(8, &uri, source, "local other = player.");
+    assert!(scheduler.dispatch(&mut server, request, Some(1)).is_empty());
+    assert_eq!(
+        response_with_id(&scheduler.cancel(&json!(8)), 8)["error"]["code"],
+        -32800
+    );
+    let ServerEvent::RequestFinished(cancelled) =
+        event_rx.recv_timeout(Duration::from_secs(10)).unwrap()
+    else {
+        panic!("cancelled native worker");
+    };
+    assert!(scheduler.finish(&mut server, *cancelled).is_empty());
+    assert_eq!(
+        serde_json::to_value(scheduler.native_completion_cache_stats()).unwrap()["entries"],
+        1
+    );
+}
+
+#[test]
 fn adopted_luau_hover_names_exact_reexported_and_shadowed_member_with_utf16_range() {
     let project = TempProject::new("adopted-hover-label");
     project.write("tua.toml", CONFIG);

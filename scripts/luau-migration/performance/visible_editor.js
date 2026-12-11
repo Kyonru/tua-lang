@@ -16,6 +16,15 @@ const extensionTools = path.resolve(__dirname, "../../../editors/vscode");
 const { runTests } = require(path.join(extensionTools, "node_modules/@vscode/test-electron"));
 const { localVSCodeExecutable } = require(path.join(extensionTools, "test/vscode-executable"));
 
+// Same network-isolation policy as the existing real editor replay. CDP
+// loopback remains available; built-in host services cannot contact a
+// remote model, account, telemetry or update endpoint.
+const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
+const NETWORK_POLICY = '(version 1) (allow default) (deny network-outbound (require-not (remote ip "localhost:*")))';
+function shellQuote(value) {
+  return "'" + value.replaceAll("'", "'\"'\"'") + "'";
+}
+
 function sha(file) {
   return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 }
@@ -48,6 +57,8 @@ async function main() {
   assert(game, "unknown real-game project");
   const vscodeExecutablePath = localVSCodeExecutable();
   assert(vscodeExecutablePath, "installed VS Code executable required; do not download an unspecified host");
+  assert(process.platform === "darwin" && fs.existsSync(SANDBOX_EXEC),
+    "matched real-editor host requires macOS loopback-only sandbox isolation");
   const extensionDevelopmentPath = path.resolve(values.extension);
   const server = path.join(extensionDevelopmentPath, "bin", process.platform === "win32" ? "tua.exe" : "tua");
   const manifestPath = path.join(extensionDevelopmentPath, "package.json");
@@ -63,6 +74,7 @@ async function main() {
     conditions: values.conditions,
     project: game.project,
     vscodeExecutablePath,
+    networkIsolation: { mechanism: SANDBOX_EXEC, policy: NETWORK_POLICY },
     extensionId: `${extensionManifest.publisher}.${extensionManifest.name}`,
     extensionVersion: extensionManifest.version,
     extensionManifestSha256: sha(manifestPath),
@@ -114,11 +126,15 @@ async function main() {
       "extensions.autoCheckUpdates": false,
     }));
     const port = await freePort();
+    const launcher = path.join(root, "sandboxed-code");
+    fs.writeFileSync(launcher,
+      `#!/bin/sh\nexec ${shellQuote(SANDBOX_EXEC)} -p ${shellQuote(NETWORK_POLICY)} ${shellQuote(vscodeExecutablePath)} "$@"\n`,
+      { mode: 0o700 });
     try {
       await runTests({
         extensionDevelopmentPath,
         extensionTestsPath: path.join(__dirname, "visible_editor_suite.js"),
-        vscodeExecutablePath,
+        vscodeExecutablePath: launcher,
         reuseMachineInstall: true,
         extensionTestsEnv: {
           TUA_VISIBLE_CDP_PORT: String(port),
@@ -145,6 +161,11 @@ async function main() {
         const baseline = JSON.parse(fs.readFileSync(values.baseline, "utf8"));
         report.baselineSha256 = sha(values.baseline);
         assert.equal(baseline.vscode, report.vscode, "visible host version mismatch");
+        assert.equal(baseline.conditions, report.conditions, "visible conditions must match");
+        assert.deepEqual(baseline.host, report.host, "visible physical host/OS must match");
+        assert.deepEqual(baseline.networkIsolation, report.networkIsolation, "visible network policy mismatch");
+        assert.equal(baseline.harnessSha256, report.harnessSha256, "rerun baseline with the same harness");
+        assert.equal(baseline.suiteSha256, report.suiteSha256, "rerun baseline with the same widget suite");
         for (const key of ["completionNeedle", "hoverNeedle", "repeat"]) {
           assert.equal(baseline[key], report[key], `visible workload mismatch: ${key}`);
         }
@@ -165,6 +186,10 @@ async function main() {
           }
         }
       }
+      report.status = report.failures.length || report.hostFailure ? "failed-workload"
+        : values.conditions === "discovery" ? "discovery-only"
+        : report.comparison && Object.values(report.comparison).some((row) => row.status !== "within-budget")
+          ? "budget-review-required" : report.comparison ? "within-budget" : "measured";
       fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + "\n");
       if (report.comparison && Object.values(report.comparison).some((row) => row.status !== "within-budget")) {
         process.exitCode = 2;

@@ -18,7 +18,7 @@ exports.run = async () => {
     repeat: 20,
     completionNeedle: game.completion,
     hoverNeedle: game.hover,
-    completion: [], hover: [], failures: [],
+    completion: [], hover: [], failures: [], transitionReadinessMs: {},
   };
   const persist = () => fs.writeFileSync(out, JSON.stringify(report, null, 2) + "\n");
   persist();
@@ -26,10 +26,22 @@ exports.run = async () => {
   let document;
   let editor;
   let source;
-  async function wait(predicate, label) {
-    const until = performance.now() + 10_000;
+  async function wait(predicate, label, timeoutMs = 10_000) {
+    const until = performance.now() + timeoutMs;
     while (performance.now() < until) {
-      if (await predicate()) return;
+      let timer;
+      try {
+        const result = await Promise.race([
+          predicate(),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`timeout waiting for ${label}`)),
+              Math.max(1, until - performance.now()));
+          }),
+        ]);
+        if (result) return;
+      } finally {
+        clearTimeout(timer);
+      }
       await delay(10);
     }
     throw new Error(`timeout waiting for ${label}`);
@@ -84,10 +96,12 @@ exports.run = async () => {
         uri, methodPosition(game.completion));
       return result?.items?.some((item) =>
         (typeof item.label === "string" ? item.label : item.label.label) === game.completionLabel);
-    }, "Tua member completion readiness");
-    const readyHover = await vscode.commands.executeCommand("vscode.executeHoverProvider",
-      uri, methodPosition(game.hover));
-    assert(readyHover?.length > 0, "Tua hover must exist at probe");
+    }, "Tua member completion readiness", 60_000);
+    await wait(async () => {
+      const result = await vscode.commands.executeCommand("vscode.executeHoverProvider",
+        uri, methodPosition(game.hover));
+      return result?.length > 0;
+    }, "Tua hover provider readiness", 60_000);
 
     for (const [label, needle, trigger, hide, visible] of [
       ["completion", game.completion, "editor.action.triggerSuggest", "hideSuggestWidget", suggest],
@@ -102,6 +116,26 @@ exports.run = async () => {
           new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), source)));
       }
       const position = methodPosition(needle);
+      // editor.edit resolves before the language server has necessarily
+      // consumed the new document revision. Warm the *actual overlay*
+      // provider, not the prior buffer. Especially after restoring the
+      // full hover token, a result at that token proves the new source was
+      // observed. This preparation is reported separately from widget time.
+      if (label === "hover") {
+        try { await vscode.commands.executeCommand("hideSuggestWidget"); } catch {}
+      }
+      const readinessStart = performance.now();
+      await wait(async () => {
+        if (label === "completion") {
+          const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider", uri, position);
+          return result?.items?.some((item) =>
+            (typeof item.label === "string" ? item.label : item.label.label) === game.completionLabel);
+        }
+        const result = await vscode.commands.executeCommand("vscode.executeHoverProvider", uri, position);
+        return result?.length > 0;
+      }, `${label} provider readiness after source transition`, 60_000);
+      report.transitionReadinessMs[label] = performance.now() - readinessStart;
+      persist();
       editor.selection = new vscode.Selection(position, position);
       editor.revealRange(new vscode.Range(position, position));
       await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");

@@ -13,6 +13,10 @@ use serde_json::json;
 use serde_json::Value;
 
 use super::analysis::AnalysisHost;
+use super::completion_response_cache::{
+    CacheStats as NativeCompletionCacheStats, NativeCompletionCache,
+    RequestKey as CompletionCacheKey,
+};
 use super::handlers::{LocalInlineCompletionWork, RequestTrace};
 use super::protocol::{error_response, response};
 use super::{
@@ -66,6 +70,7 @@ pub(super) struct RequestScheduler {
     speculative_priority_until: Option<Instant>,
     received_input: SharedReceivedInputState,
     next_job_id: u64,
+    native_completion_cache: NativeCompletionCache,
 }
 
 pub(super) struct WorkerResult {
@@ -169,6 +174,7 @@ struct WorkerJob {
 
 struct InFlightJob {
     native_revision: Option<u64>,
+    native_completion_key: Option<CompletionCacheKey>,
     non_interactive: bool,
     uri: Option<String>,
     generation: Option<u64>,
@@ -233,6 +239,7 @@ impl RequestScheduler {
             speculative_priority_until: None,
             received_input,
             next_job_id: 0,
+            native_completion_cache: NativeCompletionCache::default(),
         }
     }
 
@@ -341,6 +348,45 @@ impl RequestScheduler {
             return outbound;
         }
 
+        // Only already-published completions at the exact current document
+        // generation and revision can bypass a worker. All source-changing
+        // input still goes through ordinary scheduler freshness/cancellation.
+        let native_completion_key = if cfg!(feature = "luau-migration-spike")
+            && adopted
+            && method == "textDocument/completion"
+            && !server.input_backlog_active
+        {
+            uri.as_deref()
+                .zip(generation)
+                .zip(document_version)
+                .and_then(|((uri, generation), version)| {
+                    let path = super::uri::path_from_uri(uri);
+                    if !server.analysis.is_luau_typed_path(&path)
+                        || server.document_versions.get(uri) != Some(&version)
+                        || self.received_document_version_is_stale(uri, Some(version))
+                    {
+                        return None;
+                    }
+                    Some(self.native_completion_cache.key(
+                        server,
+                        message.get("params")?,
+                        generation,
+                        version,
+                    ))
+                })
+        } else {
+            None
+        };
+        if let Some(result) = native_completion_key
+            .as_ref()
+            .and_then(|key| self.native_completion_cache.get(key))
+        {
+            let response = response(id, result);
+            outbound.extend(server.finish_request_trace(trace, &response));
+            outbound.push(response);
+            return outbound;
+        }
+
         if speculative && !server.local_inline_completion_is_enabled() {
             let result = if method == "textDocument/inlineCompletion" {
                 json!([])
@@ -429,6 +475,7 @@ impl RequestScheduler {
         };
         let in_flight = InFlightJob {
             native_revision: adopted.then(|| server.analysis.revision()),
+            native_completion_key,
             non_interactive,
             uri,
             generation,
@@ -531,6 +578,7 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
+                native_completion_key: None,
                 native_revision: adopted.then(|| server.analysis.revision()),
                 non_interactive: true,
                 uri: Some(uri.clone()),
@@ -585,6 +633,7 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
+                native_completion_key: None,
                 native_revision: None,
                 non_interactive: true,
                 uri: Some(uri.clone()),
@@ -632,6 +681,7 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
+                native_completion_key: None,
                 native_revision: None,
                 non_interactive: true,
                 uri: None,
@@ -687,6 +737,7 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
+                native_completion_key: None,
                 native_revision: None,
                 non_interactive: true,
                 uri: None,
@@ -722,7 +773,8 @@ impl RequestScheduler {
         }
     }
 
-    pub(super) fn cancel_stale_native_requests(&self, revision: u64) {
+    pub(super) fn cancel_stale_native_requests(&mut self, revision: u64) {
+        self.native_completion_cache.invalidate_revision(revision);
         for job in self.jobs.values() {
             if job.native_revision.is_some_and(|old| old != revision) {
                 job.cancelled.cancel();
@@ -991,6 +1043,7 @@ impl RequestScheduler {
             return outbound;
         }
 
+        let mut native_completion_key = job.native_completion_key;
         for waiter in job.waiters {
             self.request_jobs.remove(&request_id_key(&waiter.id));
             if waiter.cancelled {
@@ -1013,6 +1066,14 @@ impl RequestScheduler {
                 continue;
             }
 
+            if !job.cancelled.load(Ordering::Acquire) {
+                if let Some((key, completed)) = native_completion_key
+                    .take()
+                    .zip(result.response.get("result"))
+                {
+                    self.native_completion_cache.store(server, key, completed);
+                }
+            }
             let mut response = result.response.clone();
             response["id"] = waiter.id;
             outbound.extend(server.finish_request_trace(waiter.trace, &response));
@@ -1024,6 +1085,10 @@ impl RequestScheduler {
 
     pub(super) fn has_in_flight(&self) -> bool {
         !self.jobs.is_empty() || !self.deferred.is_empty()
+    }
+
+    pub(super) fn native_completion_cache_stats(&self) -> NativeCompletionCacheStats {
+        self.native_completion_cache.stats()
     }
 
     pub(super) fn in_flight_count(&self) -> usize {

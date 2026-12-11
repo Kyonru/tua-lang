@@ -419,11 +419,20 @@ async function waitForNativeRetainedEntry(client, main, root, fixture) {
   const deadline = Date.now() + workspaceWarmTimeoutMs;
   let polls = 0;
   let state = null;
-  const completion = representativeRequestPlan(main).find((item) => item.label === "completion");
+  const plan = representativeRequestPlan(main);
+  const completion = plan.find((item) => item.label === "completion");
+  const hover = plan.find((item) => item.label === "hover");
   do {
     const sample = await timedRequest(client, completion);
     if (!validNativeCompletion(sample.result)) {
       throw new Error(`${fixture.name}: no actual typed native completion at retained-entry probe`);
+    }
+    // The coordinator may now retain an exact already-published native
+    // completion presentation. Verify that the underlying same-entry
+    // Frontend is genuinely warm with a non-memoized upstream cursor.
+    const nativeHover = await timedRequest(client, hover);
+    if (!nativeHover.result) {
+      throw new Error(`${fixture.name}: no actual native hover at retained-entry probe`);
     }
     const stats = await client.request("tua/cacheStats", null);
     polls += 1;

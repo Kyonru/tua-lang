@@ -1,0 +1,165 @@
+#!/usr/bin/env node
+"use strict";
+
+// Actual production stdio LSP: the presentation memo must accelerate only
+// exact already-checked requests and must not turn an edit into a cache hit.
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const { parseArgs } = require("node:util");
+const {
+  LspClient, completionItems, pathToFileURL, positionAfter, statsForValues,
+} = require("../../../editors/vscode/scripts/lsp-profile-common");
+
+async function main() {
+  const { values } = parseArgs({ options: {
+    tua: { type: "string" }, out: { type: "string" },
+  } });
+  assert(values.tua && values.out, "required --tua PATH --out NEW_DIRECTORY");
+  const command = path.resolve(values.tua);
+  const root = path.resolve(values.out);
+  fs.mkdirSync(root);
+  fs.mkdirSync(path.join(root, "src"));
+  const mainPath = path.join(root, "src/main.luau");
+  const depPath = path.join(root, "src/player.tua");
+  const mainUri = pathToFileURL(mainPath).href;
+  const depUri = pathToFileURL(depPath).href;
+  const source = 'local player = require("./player")\n'
+    + Array.from({ length: 41 }, (_, index) => `local row${index} = player.hp\n`).join("")
+    + "return player.hp\n";
+  const before = 'return { hp = 1, old = true }\n';
+  const after = 'return { hp = "full", fresh = true }\n';
+  fs.writeFileSync(mainPath, source);
+  fs.writeFileSync(depPath, before);
+  fs.writeFileSync(path.join(root, "tua.toml"),
+    'language = "luau"\nsource = "src"\nout = "build"\ntarget = "luajit"\n');
+  const env = { ...process.env };
+  delete env.TUA_LUAU_MIGRATION_SPIKE;
+  delete env.TUA_PROFILE_STREAM;
+  const client = new LspClient(command, root, { env, requestTimeoutMs: 60_000 });
+  const report = {
+    scope: "Actual production protocol discovery, not quiet matched timing or visible UI",
+    binarySha256: crypto.createHash("sha256").update(fs.readFileSync(command)).digest("hex"),
+    operations: {}, failures: [],
+  };
+  const persist = () => fs.writeFileSync(path.join(root, "report.json"), JSON.stringify(report, null, 2) + "\n");
+  async function health() {
+    const response = await client.request("tua/cacheStats", null);
+    const memo = response.nativeCompletionCache;
+    assert(memo, "missing actual native completion memo counters");
+    assert(memo.entries <= 32 && memo.approximateBytes <= 1024 * 1024, JSON.stringify(memo));
+    for (const key of ["parse", "hir", "scope", "typeEnvironment"]) {
+      assert.equal(Number(response[key].hits) + Number(response[key].misses), 0);
+    }
+    return { memo, native: response.nativeLuau };
+  }
+  async function query(text, index, expected, triggerKind = 1) {
+    const start = performance.now();
+    const result = await client.request("textDocument/completion", {
+      textDocument: { uri: mainUri },
+      position: positionAfter(text, `local row${index} = player.`),
+      context: { triggerKind, ...(triggerKind === 2 ? { triggerCharacter: "." } : {}) },
+    });
+    const ms = performance.now() - start;
+    assert.equal(result.isIncomplete, false);
+    assert.equal(result.usageRankingLimited, false);
+    const items = completionItems(result);
+    const hp = items.find((item) => item.label === "hp");
+    assert(hp && hp.detail === expected && hp.data?.tuaNativeCompletion === true, JSON.stringify(result));
+    const previous = expected === "number";
+    assert(items.some((item) => item.label === (previous ? "old" : "fresh")));
+    assert(!items.some((item) => item.label === (previous ? "fresh" : "old")));
+    return { result, ms, revision: hp.data.tuaNativeRevision };
+  }
+  await client.start();
+  try {
+    const rootUri = pathToFileURL(root).href;
+    await client.request("initialize", {
+      processId: process.pid, rootUri, capabilities: {},
+      workspaceFolders: [{ uri: rootUri, name: path.basename(root) }],
+    });
+    client.notify("initialized", {});
+    client.notify("textDocument/didOpen", {
+      textDocument: { uri: mainUri, languageId: "luau", version: 1, text: source },
+    });
+    // Readiness is an actual uncached native cursor, not a fabricated hit.
+    const hover = await client.request("textDocument/hover", {
+      textDocument: { uri: mainUri }, position: positionAfter(source, "local row0 = player.h"),
+    });
+    assert(hover);
+    const initial = await query(source, 0, "number");
+    const beforeRepeat = await health();
+    const repeated = [];
+    for (let index = 0; index < 20; index++) {
+      const sample = await query(source, 0, "number");
+      assert.deepEqual(sample.result, initial.result);
+      repeated.push(sample.ms);
+    }
+    const afterRepeat = await health();
+    assert(afterRepeat.memo.hits >= beforeRepeat.memo.hits + 19, JSON.stringify(afterRepeat.memo));
+    report.operations.repeated = { samples: repeated, stats: statsForValues(repeated), beforeRepeat, afterRepeat };
+
+    const varied = [];
+    for (let cursor = 1; cursor <= 40; cursor++) {
+      varied.push((await query(source, cursor, "number")).ms);
+    }
+    const afterVaried = await health();
+    assert(afterVaried.memo.misses >= afterRepeat.memo.misses + 40);
+    const evicted = await query(source, 0, "number");
+    assert.deepEqual(evicted.result, initial.result);
+    const afterEviction = await health();
+    assert.equal(afterEviction.memo.misses, afterVaried.memo.misses + 1);
+    report.operations.varied = { samples: varied, stats: statsForValues(varied), afterVaried, afterEviction };
+
+    client.notify("textDocument/didOpen", {
+      textDocument: { uri: depUri, languageId: "tua", version: 1, text: after },
+    });
+    const dependencyEdit = await query(source, 0, "string");
+    assert(dependencyEdit.revision > initial.revision);
+    const afterDependency = await health();
+    assert(afterDependency.memo.entries <= 1, JSON.stringify(afterDependency.memo));
+    const repeatEdit = await query(source, 0, "string");
+    assert.deepEqual(repeatEdit.result, dependencyEdit.result);
+    const afterDependencyRepeat = await health();
+    report.operations.dependencyEdit = {
+      firstMs: dependencyEdit.ms, repeatMs: repeatEdit.ms, afterDependency, afterDependencyRepeat,
+    };
+
+    const editedSource = "-- actual authored overlay\n" + source;
+    client.notify("textDocument/didChange", {
+      textDocument: { uri: mainUri, version: 2 }, contentChanges: [{ text: editedSource }],
+    });
+    const sourceEdit = await query(editedSource, 0, "string");
+    assert(sourceEdit.revision > dependencyEdit.revision);
+    const afterSource = await health();
+    assert(afterSource.memo.entries <= 1);
+    // Full request context is part of memo identity, even when native
+    // suggestions are identical for two different trigger kinds.
+    const alternate = await query(editedSource, 0, "string", 2);
+    const afterAlternate = await health();
+    assert(afterAlternate.memo.misses >= afterSource.memo.misses + 1);
+    const alternateRepeat = await query(editedSource, 0, "string", 2);
+    assert.deepEqual(alternateRepeat.result, alternate.result);
+    report.operations.sourceEdit = { firstMs: sourceEdit.ms, afterSource, afterAlternate, final: await health() };
+    assert.equal(fs.readFileSync(mainPath, "utf8"), source);
+    assert.equal(fs.readFileSync(depPath, "utf8"), before);
+    report.status = "passed";
+  } catch (error) {
+    report.failures.push(error.message);
+    report.status = "failed";
+    throw error;
+  } finally {
+    persist();
+    await client.request("shutdown", null);
+    const done = client.done();
+    client.notify("exit", null);
+    await done;
+  }
+  console.log("PASS actual exact completion memo, varied misses, LRU eviction, dependency and source overlays");
+}
+
+main().catch((error) => {
+  console.error(error.stack);
+  process.exitCode = 1;
+});

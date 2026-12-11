@@ -333,6 +333,13 @@ async function main() {
           save();
           console.log(game.project, "warm", method, stats(entry.lsp.warm[method]));
         }
+        if (values.language === "luau") {
+          // Measured requests above are unchanged. Report the exact
+          // presentation memo counters separately from native solver state.
+          const stats = await client.request("tua/cacheStats", null);
+          entry.warmNativeHealth = stats.nativeLuau;
+          entry.warmCompletionMemo = stats.nativeCompletionCache;
+        }
         for (let i = 0; i < warmRepeat; i++) {
           const prefix = text + "\n".repeat(i + 1);
           entry.lsp.warm.diagnostics.push(await diagnostic(client, uri, prefix, i + 2, report.diagnosticCode));
@@ -360,14 +367,16 @@ async function main() {
     save();
     console.log(game.project, "complete", JSON.stringify(entry.summaries));
   }
-  report.status = report.projects.some((entry) => entry.failures.length)
+  report.budgetStatus = report.projects.some((entry) => entry.failures.length)
     ? "failed-workload"
     : report.projects.some((entry) => Object.values(entry.comparison || {})
       .some((row) => row.status === "over-budget" || row.status === "unqualified"))
       ? "budget-review-required" : baseline ? "within-budget" : "measured";
+  report.status = values.conditions === "discovery" && report.budgetStatus !== "failed-workload"
+    ? "discovery-only" : report.budgetStatus;
   save();
-  if (report.status === "failed-workload") process.exitCode = 1;
-  else if (report.status === "budget-review-required") process.exitCode = 2;
+  if (report.budgetStatus === "failed-workload") process.exitCode = 1;
+  else if (report.budgetStatus === "budget-review-required") process.exitCode = 2;
   console.log(report.status);
 }
 

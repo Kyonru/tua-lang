@@ -1,6 +1,7 @@
 mod analysis;
 mod auto_import;
 mod capabilities;
+mod completion_response_cache;
 mod completion_stats;
 mod config;
 mod configuration;
@@ -558,6 +559,7 @@ struct LspServer {
 struct SchedulerHealthState {
     coordinator_queue_depth: usize,
     in_flight_jobs: usize,
+    native_completion: completion_response_cache::CacheStats,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1145,6 +1147,7 @@ impl LspServer {
         self.scheduler_health = SchedulerHealthState {
             coordinator_queue_depth,
             in_flight_jobs: scheduler.in_flight_count(),
+            native_completion: scheduler.native_completion_cache_stats(),
         };
     }
 

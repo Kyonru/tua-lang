@@ -42,6 +42,10 @@ use super::{
 
 const TRACE_LOG_SUMMARY_THRESHOLD: usize = 8;
 const ACTIVE_EDIT_BACKGROUND_REQUEST_COOLDOWN: Duration = Duration::from_millis(1500);
+// Adopted diagnostics are the single retained upstream check, not the
+// legacy second-stage slow semantics pass. Coalesce a single input burst
+// briefly while preserving cancellable worker dispatch and revision gates.
+const ADOPTED_DIAGNOSTICS_COALESCE: Duration = Duration::from_millis(5);
 const LOCAL_INLINE_COMPLETION_BUDGET: Duration = Duration::from_millis(10);
 
 struct DocumentRequest<'a> {
@@ -3257,13 +3261,18 @@ impl LspServer {
             return;
         }
 
+        let delay = if self.analysis.is_luau_path(&path_from_uri(&uri)) {
+            ADOPTED_DIAGNOSTICS_COALESCE
+        } else {
+            SLOW_DIAGNOSTICS_DEBOUNCE
+        };
         self.pending_slow_diagnostics.insert(
             uri,
             PendingDiagnostics {
                 generation,
                 version,
                 analysis_revision: self.analysis.revision(),
-                due_at: now + SLOW_DIAGNOSTICS_DEBOUNCE,
+                due_at: now + delay,
             },
         );
     }
@@ -3305,13 +3314,18 @@ impl LspServer {
             return;
         }
 
+        let delay = if self.analysis.is_luau_path(&path_from_uri(&uri)) {
+            ADOPTED_DIAGNOSTICS_COALESCE
+        } else {
+            SLOW_DIAGNOSTICS_DEBOUNCE
+        };
         self.pending_pull_fast_diagnostics.insert(
             uri,
             PendingDiagnostics {
                 generation,
                 version,
                 analysis_revision: self.analysis.revision(),
-                due_at: now + SLOW_DIAGNOSTICS_DEBOUNCE,
+                due_at: now + delay,
             },
         );
     }
@@ -4021,7 +4035,7 @@ impl LspServer {
             .expect("pattern corpus disposal queue lock poisoned")
             .len();
 
-        json!({
+        let mut result = json!({
             "parse": {
                 "hits": stats.parse_hits,
                 "misses": stats.parse_misses
@@ -4127,7 +4141,9 @@ impl LspServer {
             },
             "invalidations": stats.invalidations,
             "dependentInvalidations": stats.dependent_invalidations
-        })
+        });
+        result["nativeCompletionCache"] = json!(self.scheduler_health.native_completion);
+        result
     }
 
     fn health_response(&self) -> Value {
@@ -4158,7 +4174,7 @@ impl LspServer {
             + corpus_queued
             + corpus_disposals;
 
-        json!({
+        let mut result = json!({
             "revision": self.analysis.revision(),
             "documents": {
                 "open": self.document_versions.len(),
@@ -4259,7 +4275,9 @@ impl LspServer {
                     + self.pattern_corpus.generation_rejections
             },
             "latency": latency
-        })
+        });
+        result["nativeCompletionCache"] = json!(self.scheduler_health.native_completion);
+        result
     }
 
     fn reset_completion_stats_response(&mut self) -> Value {

@@ -202,12 +202,19 @@ not an LSP simulation or a mock server. It uses the M0 Windward Run actual
 member completion/hover positions, one warmup and twenty samples per
 operation, the same explicit command, 75ms delay between attempts, 10ms
 DOM poll interval, and verifies an actual expected completion label and
-hover token in the visible widget. It saves actual screenshots separately.
+hover token in the visible widget. Before each measured sequence it
+verifies the real provider against the newly edited/restored source;
+that transition readiness is recorded separately from widget latency,
+so a stale pre-transition provider response or cold restore is not
+misreported as a warm widget failure. It saves actual screenshots separately.
 This includes extension-host and renderer scheduling; it is **not** physical
 keyboard/pointer-to-paint latency. Tua's automatic/model suggestions are
 disabled for the matched workflow. Use an installed VS Code executable
 (`VSCODE_EXECUTABLE_PATH` may select it); the runner does not download a
 different editor, access an existing user profile, or make model requests.
+The matching macOS launcher uses the existing editor replay's sandbox
+policy: outbound networking is denied except loopback CDP, including
+built-in editor services. Both final comparison hosts use this same policy.
 
 M0's original UI measurement was provisional, so repeat it in a quiet
 window before comparing the candidate. Both runs must use the same editor
@@ -307,3 +314,32 @@ node scripts/luau-migration/performance/retained_editor_soak.js \
 A short `--discovery-seconds` run exercises the fixture without claiming
 the ten-minute gate. Actual RSS requires host permission for `ps`; a
 missing sample fails explicitly rather than becoming a zero-memory pass.
+
+### Exact native completion presentation memo
+
+The coordinator retains at most 32 already-published, complete ordinary
+native completion lists within a 1 MiB approximate payload/allocation budget
+(plus one immutable settings policy). The key includes the current project
+revision, open-document generation and version, full request parameters,
+workspace settings and client presentation capabilities. It is invalidated
+on source/dependency/config revisions. Incomplete or ranking-limited lists,
+domain-specialized lists, errors, cancelled requests and stale responses
+are not stored. This is an LSP presentation cache, not another analyzer;
+`tua/cacheStats.nativeCompletionCache` reports its actual hits, misses,
+entries and approximate bytes separately from completed native Frontend
+health. Representative warm-up explicitly proves a genuinely retained
+upstream hover check even when completion presentation is memoized.
+
+Run the real stdio LSP memo verification with the production binary:
+
+```sh
+node scripts/luau-migration/performance/verify_completion_memo.js \
+  --tua target/release/tua \
+  --out internal/luau-migration-evidence/m7/completion-memo
+```
+
+This checks identical repeated results, forty genuinely distinct cursor
+misses, capacity eviction, changed dependency types and members, an
+authored overlay, and distinct trigger context. Raw repeated and varied
+round-trip samples are explicitly discovery evidence, not a replacement for
+the matched quiet M0 comparisons.
