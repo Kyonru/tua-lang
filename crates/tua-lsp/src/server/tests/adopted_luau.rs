@@ -1304,6 +1304,81 @@ return { player, legacy, missing }
 }
 
 #[test]
+fn adopted_luau_asset_queries_use_checked_loader_identity_and_captured_index() {
+    let project = TempProject::new("adopted-native-asset-query");
+    project.write(
+        "tua.toml",
+        "language = \"luau\"\nsource = \".\"\nout = \"build\"\n",
+    );
+    project.write("assets/player.png", "");
+    project.write("assets/pulse.wav", "");
+    project.write("build/assets/generated.png", "");
+    let source = r#"--!strict
+local texture = image("assets/player.png")
+local loader = love.graphics.newImage
+local alias = loader("assets/player.png")
+local partial = image("assets/p")
+local function image(path: string): string
+    return path
+end
+local fake = image("assets/player.png")
+return {texture, alias, partial, fake}
+"#;
+    project.write("main.luau", source);
+    let uri = project.uri_for("main.luau");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        hover_after(2, &uri, source, "local texture = image(\"assets/player"),
+        hover_after(3, &uri, source, "local alias = loader(\"assets/player"),
+        completion_request(4, &uri, source, "local partial = image(\"assets/p"),
+        request_after(
+            5,
+            "textDocument/definition",
+            &uri,
+            source,
+            "local alias = loader(\"assets/player",
+        ),
+        hover_after(6, &uri, source, "local fake = image(\"assets/player"),
+    ]);
+    for id in [2, 3] {
+        let reply = response_with_id(&output, id);
+        let hover = reply["result"]["contents"]["value"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{reply}"));
+        assert!(
+            hover.contains("assets/player.png")
+                && hover.contains("Image")
+                && hover.contains("valid"),
+            "{hover}"
+        );
+    }
+    let items = native_items(&output, 4);
+    assert_eq!(
+        items
+            .iter()
+            .map(|item| item["label"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["assets/player.png"]
+    );
+    assert_eq!(items[0]["textEdit"]["newText"], "assets/player.png");
+    assert_eq!(items[0]["detail"], "image asset path -> Image");
+    assert!(items[0]["documentation"]["value"]
+        .as_str()
+        .unwrap()
+        .contains("Supported image asset"));
+    assert!(items[0]["data"].is_null());
+    let reply = response_with_id(&output, 5);
+    assert_eq!(
+        reply["result"]["uri"],
+        project.uri_for("assets/player.png"),
+        "{reply}"
+    );
+    let shadow = response_with_id(&output, 6);
+    assert!(!shadow.to_string().contains("status: valid"), "{shadow}");
+}
+
+#[test]
 fn adopted_luau_code_actions_use_actual_diagnostics_and_preserve_require_side_effects() {
     let project = TempProject::new("adopted-native-code-actions");
     project.write("tua.toml", CONFIG);

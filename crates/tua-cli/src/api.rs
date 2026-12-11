@@ -418,8 +418,9 @@ impl ApiSession {
                 self.require_source_context()?;
                 Err(ApiError::not_migrated(method))
             }
+            "assetMetadata" => inputs.asset_inventory(&self.workspace, &self.host),
             "languageContract" | "semanticFacts" | "moduleGraph" | "references"
-            | "assetMetadata" | "validateCompletion" => Err(ApiError::not_migrated(method)),
+            | "validateCompletion" => Err(ApiError::not_migrated(method)),
             _ => Err(ApiError::method_not_found(method)),
         }
     }
@@ -1128,6 +1129,7 @@ fn adopted_mcp_tools() -> Vec<Value> {
                         | "tua_refresh"
                         | "tua_diagnostics"
                         | "tua_format_preview"
+                        | "tua_asset_metadata"
                 )
             )
         })

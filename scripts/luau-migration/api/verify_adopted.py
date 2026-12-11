@@ -189,8 +189,10 @@ def api_checks(executable, project, evidence):
         plain = api.result("tua.api/formatPreview", {"path": "src/host.lua"})
         assert plain["formatted"] == "local value = 0x1.fp3\nreturn value\n"
         clear("src/main.tua")
+        inventory = api.result("tua.api/assetMetadata", {})
+        assert "assets" in inventory and "diagnostics" in inventory, inventory
         for method in ("languageContract", "semanticFacts", "moduleGraph", "references",
-                       "assetMetadata", "completionContext", "validateCompletion", "codeActions"):
+                       "completionContext", "validateCompletion", "codeActions"):
             api.error(f"tua.api/{method}", queried, -32011)
 
         api.error("tua.api/hover", {"path": "../outside.luau", "position": {"line": 0, "character": 0}}, -32602)
@@ -230,7 +232,7 @@ def mcp_checks(executable, project, evidence):
         tools = mcp.result("tools/list")["tools"]
         names = {tool["name"] for tool in tools}
         assert names == {"tua_project_summary", "tua_refresh", "tua_diagnostics",
-                         "tua_format_preview", "tua_hover", "tua_completion"}
+                         "tua_format_preview", "tua_hover", "tua_completion", "tua_asset_metadata"}
 
         def tool(name, arguments, error=False):
             result = mcp.result("tools/call", {"name": name, "arguments": arguments})
@@ -238,6 +240,7 @@ def mcp_checks(executable, project, evidence):
             return result.get("structuredContent")
 
         assert tool("tua_diagnostics", {})["diagnostics"] == []
+        assert "assets" in tool("tua_asset_metadata", {})
         queried = {"path": "src/main.tua", "position": position(MAIN, "dep.score", 5, last=True)}
         assert tool("tua_hover", queried)["type"] == "number"
         # A completed field prefix still returns actual upstream candidates.

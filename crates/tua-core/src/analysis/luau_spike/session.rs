@@ -496,6 +496,9 @@ pub struct LuauAnalysis {
     pub project_global_writes: BTreeSet<String>,
     /// Lexer-owned authored line comments potentially containing directives.
     pub inline_ignore_comments: BTreeMap<PathBuf, Vec<LuauSpan>>,
+    pub asset_loaders: Vec<super::super::luau_assets::LuauAssetLoaderFact>,
+    pub asset_project_loaders:
+        BTreeMap<PathBuf, Vec<super::super::luau_assets::LuauAssetLoaderFact>>,
     pub shader_sends: Vec<LuauShaderSendFact>,
     pub shader_loaders: Vec<LuauShaderLoaderFact>,
     /// Current facts of clean, retained authored modules on diagnostic
@@ -535,6 +538,10 @@ struct WireAnalysis {
     project_global_writes: BTreeSet<String>,
     #[serde(default)]
     inline_ignore_comments: BTreeMap<PathBuf, Vec<LuauSpan>>,
+    #[serde(default)]
+    asset_loaders: Vec<super::super::luau_assets::LuauAssetLoaderFact>,
+    #[serde(default)]
+    asset_project_loaders: BTreeMap<PathBuf, Vec<super::super::luau_assets::LuauAssetLoaderFact>>,
     #[serde(default)]
     shader_sends: Vec<LuauShaderSendFact>,
     #[serde(default)]
@@ -1130,6 +1137,7 @@ impl LuauSession {
             result.global_uses.clear();
             result.iterator_uses.clear();
             result.type_uses.clear();
+            result.asset_loaders.clear();
             result.shader_sends.clear();
             result.shader_loaders.clear();
         }
@@ -1171,6 +1179,8 @@ impl LuauSession {
             global_uses: result.global_uses,
             project_global_writes: result.project_global_writes,
             inline_ignore_comments: result.inline_ignore_comments,
+            asset_loaders: result.asset_loaders,
+            asset_project_loaders: result.asset_project_loaders,
             shader_sends: result.shader_sends,
             shader_loaders: result.shader_loaders,
             shader_project_loaders: result.shader_project_loaders,
@@ -1734,6 +1744,49 @@ fn validate_result(
             ))
         }
     };
+    let valid_asset = |fact: &super::super::luau_assets::LuauAssetLoaderFact,
+                       lines: &AuthoredLines| {
+        fact.kind.has_asset_path()
+            && fact.kind != crate::AssetLoaderKind::Shader
+            && (!fact.invalid_utf8 || fact.literal.is_none())
+            && fact
+                .literal
+                .as_ref()
+                .is_none_or(|literal| literal.len() <= 1024 * 1024)
+            && lines.contains(fact.span)
+            && lines.contains(fact.call_span)
+    };
+    if result.asset_loaders.len() > MAX_EDGES
+        || result
+            .asset_loaders
+            .iter()
+            .any(|fact| !valid_asset(fact, &lines))
+    {
+        return Err(transport("invalid authored asset loader fact"));
+    }
+    let mut asset_count = 0usize;
+    for (path, loaders) in &result.asset_project_loaders {
+        if !input.queries.is_empty()
+            || !input.source_paths.contains(path)
+            || input
+                .source_overrides
+                .iter()
+                .any(|item| &item.module == path)
+        {
+            return Err(transport(
+                "asset project facts lack authored module identity",
+            ));
+        }
+        let source = input
+            .snapshot
+            .source(path)
+            .ok_or_else(|| transport("asset project facts named absent source"))?;
+        let lines = AuthoredLines::new(source);
+        asset_count = asset_count.saturating_add(loaders.len());
+        if asset_count > MAX_EDGES || loaders.iter().any(|fact| !valid_asset(fact, &lines)) {
+            return Err(transport("invalid retained asset project loader fact"));
+        }
+    }
     let shader_ids = input
         .settings
         .shader_assets

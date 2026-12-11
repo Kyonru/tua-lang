@@ -19,7 +19,10 @@ use full_moon::visitors::Visitor;
 use crate::types::{FunctionType, Type};
 use crate::{Diagnostic, ParsedSource, SourcePosition, SourceSpan};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, serde::Deserialize, serde::Serialize,
+)]
+#[serde(rename_all = "camelCase")]
 pub enum AssetLoaderKind {
     Image,
     Sound,
@@ -765,6 +768,18 @@ impl AssetIndex {
             .as_ref()?;
 
         self.by_relative.get(canonical).map(|entry| (entry, true))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(crate) fn resolved_indexed_path(&self, metadata: &AssetMetadata) -> Option<PathBuf> {
+        if !matches!(
+            metadata.status,
+            AssetValidationStatus::Valid | AssetValidationStatus::PathCaseMismatch
+        ) {
+            return None;
+        }
+        self.entry_for_path(&metadata.relative_path)
+            .map(|entry| entry.absolute_path.clone())
     }
 
     pub(crate) fn files(&self) -> impl Iterator<Item = (&Path, &str, &str, Option<(u32, u32)>)> {

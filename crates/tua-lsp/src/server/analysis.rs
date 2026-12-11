@@ -512,6 +512,45 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_asset_hover(
+        &self,
+        analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
+        position: SourcePosition,
+    ) -> Option<tua_core::Hover> {
+        self.core.adopted_asset_hover(
+            analysis,
+            self.luau_workspace_for_path(&analysis.analysis.entry)?,
+            position,
+        )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_asset_completions(
+        &self,
+        analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
+        position: SourcePosition,
+    ) -> Option<Vec<Completion>> {
+        self.core.adopted_asset_completions(
+            analysis,
+            self.luau_workspace_for_path(&analysis.analysis.entry)?,
+            position,
+        )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_asset_definition(
+        &self,
+        analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
+        position: SourcePosition,
+    ) -> Option<tua_core::Definition> {
+        self.core.adopted_asset_definition(
+            analysis,
+            self.luau_workspace_for_path(&analysis.analysis.entry)?,
+            position,
+        )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn luau_workspace_symbols(
         &self,
         query: &str,

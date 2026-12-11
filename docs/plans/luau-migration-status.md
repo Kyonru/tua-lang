@@ -756,6 +756,70 @@ been routed to the upstream engine; there is no legacy fallback.
   incremental); no authored sources, baseline evidence or retained
   qualification artifacts removed.
 
+### M5 standard asset metadata and explicit Signal schema checkpoint
+
+- Actual native nonshader path loader markers are attached to resolved
+  stock constructors/implicit globals, not text names; retain exact
+  source call/literal facts per clean checked module. Real cross-module
+  re-exported constructor, stock overload (font size is not a path),
+  stream mode, shadowed local negative, UTF-8-invalid path diagnostic,
+  recovered incomplete path completion. Shared captured AssetIndex
+  provides diagnostics, dimensions, hover, definition and filtered
+  completion; no request-time filesystem fallback or extra semantic
+  engine. Explicit asset inventory checks only unvisited/dirty admitted
+  typed modules in the same Frontend, exact referenced/unused paths,
+  reports partial coverage rather than falsely declaring unused for
+  projected untyped Lua inputs. Actual release API/MCP asset metadata
+  and overlay regression m5/asset-native-api-mcp-final/report.json SHA
+  01520e7d8a9ccc289f126d0d242156ac41ce6256710d1e8c572c4acb9dcb98f3.
+  LSP adopted asset query protocol test passes (implicit/real alias,
+  shadow, incomplete string, generated-output exclusion), full adopted
+  tests 23/23 with code action slice. General asset rename/reference
+  routing, file preview and plain Lua/project inventory still pending.
+- Explicit Signal schema commit ab02e135: closed callback argument packs
+  captured from actual checked upstream FunctionType for imported
+  generic Box<number> and function payload, explicit precedence,
+  partial annotation context, optional nil/function, typed variadic
+  tails/zero trailing values, contextual unannotated emitted lambda,
+  disconnected declaration module, cross-module alias edit/restoration,
+  conflict original range, wrong payload/arity negatives. No upstream
+  patch or separate solver. Full actual native effbdafa... report
+  SHA 14e9c32273b447f6ac0fdbeb3a8932add31f3f0905601dbdd3605a4fce341913;
+  cyclic Actor reverse reference regression actual SHA
+  f7c6b1e9c014967ad192b8b27586b9f07e311cdf5adce97dfb747874dff3f27f.
+  Graph/editor facts and shorthand slot precision next.
+- M4 ordinary native code actions use actual upstream diagnostics,
+  exact source declaration/value identity and effective policy.
+  Unused prefix/removal only for proved pure declarations, import
+  binding removes binding without removing runtime require call or
+  changing require order; actual case-property typo fix and disjoint
+  safe source fix-all, no unsafe sort. Direct report
+  m4/code-actions/native-v2.json SHA
+  2cc7d696751062feb1f475ff4003555d7887fb4d45b5d1ade8eb3cf02dafea80.
+  Adopted LSP 23/23 SHA
+  55d3580efcf23aaf8ae92ad7966496437a6970bf4822565df5ed600831bfd53a.
+  All LSP 556/556; full domain quickfixes and API/model gates open.
+
+### M2 authored output-only runtime modules
+
+- M6 Love Full baseline owns plain Lua and assets directly in its game
+  output root. Initial adopted check correctly found source type syntax
+  edits but exposed missing legitimate runtime modules due blanket
+  generated-output exclusion. Native admission now fingerprints the
+  exact output manifest and explicitly admits only confined authored
+  plain Lua module paths (not generated outputs), reserves their existing
+  runtime paths against typed collisions, never copies/emits those
+  authored runtime modules. Source/VFS ownership shared by CLI, build,
+  LSP, API, watch. Watch output root path edits trigger same retained
+  checker and preserve last-good output. Actual CLI fmt/check/build
+  twice, stock Lua5.1 and LÖVE-linked LuaJIT identical output, exact API
+  overlay/restore, generated-output overlay rejected, actual hover,
+  polling watch invalid -> restore, authored collision fails without
+  overwrite. Repro m4/authored-output-final-01/report.json SHA
+  7cbbbdcf9a3f7d976b7f21c5882c52b89c8820b878e060d4d1130ecb9c1658f8.
+  Core authored-output ownership/reservation and explicit VFS admission
+  regression included. Full M2/GP module corpus remains open.
+
 ## M6 independent conversion checkpoint
 
 - [Standalone conversion planner](../../scripts/luau-migration/conversion.md):
@@ -785,6 +849,23 @@ been routed to the upstream engine; there is no legacy fallback.
   df3a60734853ae71714f2d228834c2f33bd3fc904f3b45ee1208e222b7b98fe4.
   The independently staged fixture establishes the mechanical scope of
   MIG.01/MIG.02/MIG.07 only, not M6 completion.
+
+- First staged project copies (not canonical project cutover): Love
+  Minimal format/check/build all 3 typed files and actual installed
+  stock LÖVE exit 0; Project Model format/check/build 2 typed plus
+  unchanged plain Lua, stock PUC5.1 and LÖVE-linked LuaJIT both
+  player:Ada/100. Evidence m6/love-minimal/project-verification.log and
+  stock-love-final.log, m6/project-model/project-verification.log.
+- Love Full staged independent exact archived project reuses all authored
+  assets and plain Lua; mechanical proposal converted 4 files and
+  explicit idiomatic unsealed local record/typed storage migration
+  removes existing any annotations in typed modules. Initial native
+  check exposed legitimate output runtime module exclusion (fixed and
+  independently verified above), then a generated LÖVE config receiver
+  cast could concatenate with previous RHS at statement start. Added
+  narrow source-owned delimiter regression; next native build/actual
+  corpus verification pending. Do not claim Love Full passed or change
+  tracked projects until tests and stock replay pass.
 
 ## Acceptance traceability
 

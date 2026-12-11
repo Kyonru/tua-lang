@@ -762,47 +762,11 @@ impl LspServer {
                             if let Some(completions) =
                                 shader.completions(document.source, position, sends)
                             {
-                                let metadata = completions
-                                    .iter()
-                                    .map(|item| {
-                                        (
-                                            item.label.clone(),
-                                            (item.detail.clone(), item.documentation.clone()),
-                                        )
-                                    })
-                                    .collect::<std::collections::BTreeMap<_, _>>();
-                                let mut items = lsp_completion_array(
-                                    document.uri,
-                                    position,
-                                    document.source,
-                                    completions,
-                                    self.client_completion_label_details,
-                                    self.client_completion_snippets,
-                                );
-                                if let Some(items) = items.as_array_mut() {
-                                    for item in items {
-                                        let label = item
-                                            .get("label")
-                                            .and_then(Value::as_str)
-                                            .unwrap_or_default();
-                                        if let Some((detail, documentation)) = metadata.get(label) {
-                                            if let Some(detail) = detail {
-                                                item["detail"] = json!(detail);
-                                            }
-                                            if let Some(documentation) = documentation {
-                                                item["documentation"] = json!({"kind": "markdown", "value": documentation});
-                                            }
-                                        }
-                                        // These items are already resolved; do not
-                                        // route a later resolve through legacy data.
-                                        if let Some(object) = item.as_object_mut() {
-                                            object.remove("data");
-                                        }
-                                    }
-                                }
-                                return response(
+                                return self.adopted_resolved_completions(
                                     id,
-                                    json!({"isIncomplete": false, "items": items}),
+                                    &document,
+                                    position,
+                                    completions,
                                 );
                             }
                         }
@@ -830,6 +794,43 @@ impl LspServer {
                                         1 => locations.into_iter().next().unwrap(),
                                         _ => Value::Array(locations),
                                     },
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
+                    // General asset facts come from the same checked
+                    // loader identity and captured index as CLI/API/MCP.
+                    match request {
+                        RequestKind::Hover => {
+                            if let Some(hover) =
+                                self.analysis.adopted_asset_hover(&analysis, position)
+                            {
+                                return response(id, lsp_hover_from_core(hover, document.source));
+                            }
+                        }
+                        RequestKind::Completion => {
+                            if let Some(completions) =
+                                self.analysis.adopted_asset_completions(&analysis, position)
+                            {
+                                return self.adopted_resolved_completions(
+                                    id,
+                                    &document,
+                                    position,
+                                    completions,
+                                );
+                            }
+                        }
+                        RequestKind::Definition => {
+                            if let Some(definition) =
+                                self.analysis.adopted_asset_definition(&analysis, position)
+                            {
+                                // Binary asset navigation targets the actual
+                                // indexed file entry, not a typed declaration.
+                                return response(
+                                    id,
+                                    json!({"uri":uri_from_path(&definition.path),
+                                    "range":lsp_range_for_source("",definition.span)}),
                                 );
                             }
                         }
@@ -873,6 +874,56 @@ impl LspServer {
                 ),
             }
         }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_resolved_completions(
+        &self,
+        id: Value,
+        document: &DocumentRequest<'_>,
+        position: SourcePosition,
+        completions: Vec<tua_core::Completion>,
+    ) -> Value {
+        let metadata = completions
+            .iter()
+            .map(|item| {
+                (
+                    item.label.clone(),
+                    (item.detail.clone(), item.documentation.clone()),
+                )
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let mut items = lsp_completion_array(
+            document.uri,
+            position,
+            document.source,
+            completions,
+            self.client_completion_label_details,
+            self.client_completion_snippets,
+        );
+        if let Some(items) = items.as_array_mut() {
+            for item in items {
+                let label = item
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if let Some((detail, documentation)) = metadata.get(label) {
+                    if let Some(detail) = detail {
+                        item["detail"] = json!(detail);
+                    }
+                    if let Some(documentation) = documentation {
+                        item["documentation"] =
+                            json!({"kind": "markdown", "value": documentation} );
+                    }
+                }
+                // These items are already resolved; do not
+                // route a later resolve through legacy data.
+                if let Some(object) = item.as_object_mut() {
+                    object.remove("data");
+                }
+            }
+        }
+        response(id, json!({"isIncomplete": false, "items": items}))
     }
 
     #[cfg(feature = "luau-migration-spike")]

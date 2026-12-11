@@ -110,6 +110,8 @@ mod ecs_queries;
 mod editor_queries;
 mod host;
 mod inspector_queries;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_assets;
 pub mod luau_definitions;
 #[cfg(feature = "luau-migration-spike")]
 mod luau_diagnostic_policy;

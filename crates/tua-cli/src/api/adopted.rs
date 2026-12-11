@@ -36,6 +36,7 @@ pub(super) const METHODS: &[&str] = &[
     "hover",
     "completion",
     "formatPreview",
+    "assetMetadata",
 ];
 
 #[derive(Debug)]
@@ -229,6 +230,48 @@ impl AdoptedInputs {
         }))
     }
 
+    pub(super) fn asset_inventory(
+        &self,
+        workspace: &ProjectWorkspace,
+        host: &AnalysisHost,
+    ) -> Result<Value, ApiError> {
+        let mut latest = None;
+        let mut complete = true;
+        // This is an explicit project inventory request, not an edit or
+        // cursor query. The same retained frontend checks only dirty or
+        // previously unseen admitted entries.
+        for path in host.file_paths() {
+            let role = workspace.source_classification(&path);
+            if role == ProjectSourceKind::Lua {
+                // LuaCATS interface bodies erase authored dynamic Lua.
+                // Do not make an unused assertion about those references.
+                complete = false;
+            }
+            if !role.is_typed() {
+                continue;
+            }
+            let analysis = self.analyze(host, workspace, &path, &[], false)?;
+            if analysis.analysis.status == LuauStatus::Checked {
+                latest = Some(analysis);
+            } else {
+                complete = false;
+            }
+        }
+        let inventory = host.adopted_asset_inventory(latest.as_ref(), workspace, complete);
+        let assets = inventory.assets.into_iter().map(|asset| json!({
+            "path": display_path(&asset.path), "relativePath": asset.relative_path,
+            "category": asset.category.name(), "extension": asset.extension,
+            "dimensions": asset.dimensions.map(|(width,height)| json!({"width":width,"height":height})),
+            "references": asset.references.into_iter().map(|reference| json!({
+                "path": display_path(&reference.path), "range": span_json(reference.span)
+            })).collect::<Vec<_>>()
+        })).collect::<Vec<_>>();
+        Ok(
+            json!({"analysisRevision": host.revision(), "coverage": if complete {"static-typed"} else {"checked-typed-partial"},
+            "assets": assets, "diagnostics": inventory.diagnostics.into_iter().map(diagnostic_json).collect::<Vec<_>>() }),
+        )
+    }
+
     pub(super) fn query(
         &self,
         workspace: &ProjectWorkspace,
@@ -303,6 +346,23 @@ impl AdoptedInputs {
                     "path": display_path(path), "items": items, "isIncomplete": false
                 }));
             }
+            if let Some(completions) =
+                host.adopted_asset_completions(&analysis, workspace, position)
+            {
+                let items = completions
+                    .into_iter()
+                    .map(|item| {
+                        json!({
+                            "label": item.label, "type": Value::Null, "detail": item.detail,
+                            "documentation": item.documentation, "insertText": item.insert_text
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                return Ok(
+                    json!({"analysisRevision": analysis.analysis.revision(), "path": display_path(path),
+                    "items": items, "isIncomplete": false}),
+                );
+            }
             // No synthesized kinds, source excerpts, completions or snippets.
             let items = query
                 .completions
@@ -342,6 +402,18 @@ impl AdoptedInputs {
                         "range": hover.span.map(span_json), "definitions": definitions
                     }));
                 }
+            }
+            if let Some(hover) = host.adopted_asset_hover(&analysis, workspace, position) {
+                let definitions = host.adopted_asset_definition(&analysis, workspace, position)
+                    .filter(|definition| definition.path.starts_with(workspace.root()))
+                    .into_iter().map(|definition| json!({
+                        "path": display_path(&definition.path), "range": span_json(definition.span)
+                    })).collect::<Vec<_>>();
+                return Ok(
+                    json!({"analysisRevision": analysis.analysis.revision(), "path": display_path(path),
+                    "type": query.ty, "binding": Value::Null, "documentation": hover.contents,
+                    "range": hover.span.map(span_json), "definitions": definitions}),
+                );
             }
             let binding = query.binding.as_ref().and_then(|binding| {
                 // The current wire binding contains a position but no

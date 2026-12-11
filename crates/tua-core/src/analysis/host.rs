@@ -759,6 +759,7 @@ impl AnalysisHost {
             .with_code(crate::DiagnosticCode::CONFIG_PARSE)];
         }
         let mut diagnostics = analysis.diagnostics(&snapshot, workspace.config_path());
+        diagnostics.extend(self.adopted_asset_diagnostics(analysis, workspace));
         if let Some(source) = snapshot.source(&analysis.analysis.entry) {
             diagnostics.extend(analysis.shader_catalog.loader_diagnostics(
                 self.asset_index.as_ref(),

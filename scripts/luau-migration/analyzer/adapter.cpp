@@ -28,6 +28,7 @@
 #include "state_machine_magic.hpp"
 #include "behavior_magic.hpp"
 #include "input_magic.hpp"
+#include "asset_magic.hpp"
 #include "editor_intelligence.hpp"
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
@@ -961,12 +962,14 @@ struct Session
     std::unique_ptr<Frontend> frontend;
     // Retained contract arenas must be dropped before the upstream arena.
     tua_shader::ShaderContracts shaderContracts;
+    std::map<std::string, Json> assetLoaders;
     tua_domain_spike::SignalContracts signalContracts;
 
     void resetFrontend()
     {
         signalContracts.reset();
         shaderContracts.reset();
+        assetLoaders.clear();
         frontend.reset();
     }
 };
@@ -1268,6 +1271,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     const bool nativeStore = nativeDomains.count("store") != 0;
     const bool nativeLove = nativeDomains.count("love") != 0;
     const bool nativeGame = nativeDomains.count("game") != 0;
+    const bool production = productionRequest(request);
     const auto shaderAssets = request.value("shaderAssets", Json(nullptr));
     const bool nativeShaders = nativeLove && !shaderAssets.is_null();
     request["definitions"] = definitions;
@@ -1448,6 +1452,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         }
         unfreeze(frontend.globals.globalTypes);
         session.loveClearNative = nativeLove && tua_love::registerHooks(frontend.globals, frontend.builtinTypes);
+        if (nativeLove && production)
+            tua_assets::registerHooks(frontend.globals);
         if (nativeGame)
         {
             tua_game::registerHooks(frontend.globals);
@@ -1548,10 +1554,18 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     const std::string entry = request.at("entry");
     if (!session.resolver.sources.count(entry))
         throw std::runtime_error("Entry source unavailable");
+    if (nativeLove && production)
+        for (auto it = session.assetLoaders.begin(); it != session.assetLoaders.end();)
+            if (!session.resolver.sources.count(it->first))
+                it = session.assetLoaders.erase(it);
+            else
+                ++it;
     options.customModuleCheck = [&](const SourceModule& source, const Module& module) {
         metrics["checkedModules"].push_back(source.name);
         if (nativeShaders && !cancellation->requested())
             session.shaderContracts.capture(source, module);
+        if (nativeLove && production && !cancellation->requested())
+            session.assetLoaders[source.name] = tua_assets::capture(source, module);
     };
     auto checked = mode == "signals-index"
         ? session.signalContracts.check(frontend, entry, options, projection, metrics)
@@ -1704,7 +1718,6 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
     // expectations only in freshly checked modules; also retain diagnostic
     // ownership for upstream secondary errors that omit moduleName.
     // Warm queries reuse these retained facts without another graph walk.
-    const bool production = productionRequest(request);
     if (production)
         metrics["attributedDiagnostics"] = 0;
     if (production || nativeEcs || session.loveClearNative || nativeGame)
@@ -1816,6 +1829,19 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         metrics["shaderConstructorCalls"] = session.shaderContracts.calls;
         metrics["shaderHandlesCreated"] = session.shaderContracts.created;
     }
+    if (nativeLove && production)
+    {
+        auto facts = session.assetLoaders.find(entry);
+        response["assetLoaders"] = facts == session.assetLoaders.end() ? Json::array() : facts->second;
+        if (request.at("queries").empty())
+        {
+            auto projectLoaders = Json::object();
+            for (const auto& [name, loaders] : session.assetLoaders)
+                if (roles.value(name, "authored") == "authored" && !frontend.isDirty(name) && !loaders.empty())
+                    projectLoaders[name] = loaders;
+            response["assetProjectLoaders"] = std::move(projectLoaders);
+        }
+    }
     metrics["retainedModules"] = frontend.sourceModules.size();
 
     auto module = frontend.moduleResolver.getModule(entry);
@@ -1904,6 +1930,8 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
         response.erase("shaderSends");
         response.erase("shaderLoaders");
         response.erase("shaderProjectLoaders");
+        response.erase("assetLoaders");
+        response.erase("assetProjectLoaders");
         return response;
     }
     response["status"] = "checked";
@@ -1928,6 +1956,19 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                     for (auto& literal : loader.at("literals"))
                         literal["span"] = found->second.remap(literal.at("span"));
                 }
+    const auto remapAssetLoaders = [&](const std::string& name, Json& loaders) {
+        if (auto found = projection.modules.find(name); found != projection.modules.end())
+            for (auto& loader : loaders)
+            {
+                loader["span"] = found->second.remap(loader.at("span"));
+                loader["callSpan"] = found->second.remap(loader.at("callSpan"));
+            }
+    };
+    if (projection.applied && response.contains("assetLoaders"))
+        remapAssetLoaders(entry, response.at("assetLoaders"));
+    if (projection.applied && response.contains("assetProjectLoaders"))
+        for (auto& [name, loaders] : response.at("assetProjectLoaders").items())
+            remapAssetLoaders(name, loaders);
     tua_domain_spike::remapDomainProjection(response, projection);
     // Solver and final checker may independently report exactly the same
     // trusted hook failure. Keep one identical final source-owned record;
