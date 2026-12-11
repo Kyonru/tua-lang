@@ -1,3 +1,4 @@
+language = "luau"
 source = "src"
 out = "build"
 target = "lua51"
