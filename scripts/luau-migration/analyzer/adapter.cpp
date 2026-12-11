@@ -252,6 +252,16 @@ struct RequireScanner : AstVisitor
     Json diagnostics = Json::array();
     size_t typeExpressionDepth = 0;
     bool requireWrite = false;
+    tua_editor::MemberUsageScan memberUsage;
+
+    explicit RequireScanner(const std::string& source) : memberUsage(source) {}
+
+    bool visit(AstExprIndexName* node) override
+    {
+        if (!typeExpressionDepth)
+            memberUsage.noteMember(node);
+        return true;
+    }
 
     bool visit(AstStatAssign* node) override
     {
@@ -285,6 +295,8 @@ struct RequireScanner : AstVisitor
 
     bool visit(AstExprCall* node) override
     {
+        if (!typeExpressionDepth)
+            memberUsage.noteCall(node);
         if (!typeExpressionDepth)
             for (auto arg : node->args)
                 if (auto literal = tua_assets::staticExpression(arg)->as<AstExprConstantString>(); literal && literal->quoteStyle == AstExprConstantString::QuoteStyle::QuotedRaw)
@@ -328,7 +340,8 @@ Json scanRequires(const char* input, size_t length)
     Json diagnostics = Json::array();
     for (const auto& error : result.errors)
         diagnostics.push_back(diagnostic("", "syntax", error.getLocation(), error.getMessage()));
-    RequireScanner scanner;
+    const std::string source(input, length);
+    RequireScanner scanner(source);
     result.root->visit(&scanner);
     for (auto& item : scanner.diagnostics)
         diagnostics.push_back(std::move(item));
@@ -336,10 +349,11 @@ Json scanRequires(const char* input, size_t length)
     Json response = {{"version", 2}, {"status", result.errors.empty() ? "checked" : "syntax-rejected"},
         {"diagnostics", std::move(diagnostics)}, {"requires", result.errors.empty() ? std::move(scanner.requires) : Json::array()},
         {"recoveredRequires", std::move(recovered)}, {"rawStringLiterals", std::move(scanner.rawStringLiterals)},
-        {"requireWrite",scanner.requireWrite}};
+        {"requireWrite",scanner.requireWrite},
+        {"memberUses",std::move(scanner.memberUsage.uses)}, {"memberUsageLimited",scanner.memberUsage.limited}};
     try
     {
-        response["symbols"] = tua_editor::documentSymbols(result.root, std::string(input, length));
+        response["symbols"] = tua_editor::documentSymbols(result.root, source);
         response["symbolsStatus"] = "checked";
     }
     catch (const std::runtime_error& error)
@@ -2262,8 +2276,11 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
                 auto items = autocomplete(frontend, entry, position, {});
                 if (productionRequest(request))
                 {
+                    std::optional<Json> memberContext;
                     result["completionMetadata"] = tua_editor::ownedCompletionMetadata(frontend, *module, items, entry,
-                        position, request, projection, cancellation);
+                        position, request, projection, cancellation, &memberContext);
+                    if (memberContext)
+                        result["memberContext"] = std::move(*memberContext);
                     if (auto context = tua_editor::ownedRequireCompletionContext(*module, items, entry, position,
                             request, projection, response))
                         result["requireContext"] = std::move(*context);

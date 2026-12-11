@@ -2089,7 +2089,6 @@ pub(super) fn lsp_native_completion_item(
 ) -> Option<Value> {
     use tua_core::analysis::luau_spike::{
         LuauCompletionEntryKind as Kind, LuauCompletionParentheses as Parens,
-        LuauCompletionTypeCorrect as Correct,
     };
     let kind = if facts.callable {
         if facts.indexed_with_self {
@@ -2110,18 +2109,10 @@ pub(super) fn lsp_native_completion_item(
             Kind::HotComment => 15,
         }
     };
-    let rank = if facts.deprecated {
-        9
-    } else if facts.wrong_index_type {
-        8
-    } else {
-        match facts.type_correct {
-            Correct::Correct => 0,
-            Correct::CorrectFunctionResult => 1,
-            Correct::None => 2,
-        }
-    };
-    let mut item = json!({"label":label,"kind":kind,"sortText":format!("{rank}{label}")});
+    let rank = facts.ranking_group();
+    let usage = u32::MAX - facts.usage_score;
+    let mut item =
+        json!({"label":label,"kind":kind,"sortText":format!("{rank}{usage:010}{label}")});
     if let Some(detail) = detail {
         item["detail"] = json!(detail);
     }

@@ -1093,8 +1093,8 @@ impl LspServer {
                     }
                     if complete {
                         let items = query
-                            .completions
-                            .iter()
+                            .ordered_completions()
+                            .into_iter()
                             .filter_map(|(label, ty)| {
                                 let facts = query.completion_metadata.get(label)?;
                                 let mut item = super::protocol::lsp_native_completion_item(
@@ -1116,7 +1116,8 @@ impl LspServer {
                             .collect::<Vec<_>>();
                         response(
                             id,
-                            json!({"isIncomplete":query.completion_incomplete,"items":items}),
+                            json!({"isIncomplete":query.completion_incomplete,
+                                "usageRankingLimited":query.usage_ranking_limited,"items":items}),
                         )
                     } else {
                         let hover = query.ty.as_ref().or_else(|| query.binding.as_ref().map(|binding| &binding.ty)).map(|ty| json!({"contents":{"kind":"markdown","value":format!("```luau\n{ty}\n```")}}));

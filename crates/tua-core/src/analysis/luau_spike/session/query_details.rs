@@ -7,6 +7,7 @@ use super::document_details::{
     validate_document_symbols, validate_folding_ranges, validate_inlay_hints,
     validate_selection_ranges, LuauDocumentSymbol, LuauFoldingRange, LuauInlayHint,
 };
+use super::member_usage_details::validate_member_context;
 use super::require_completion_details::validate_require_completion_context;
 #[path = "call_hierarchy_details.rs"]
 mod call_hierarchy_details;
@@ -582,6 +583,12 @@ pub(super) fn validate_and_remap(
         )?;
         validate_require_completion_context(
             query.require_context.as_ref(),
+            expected.complete,
+            expected.position,
+            source,
+        )?;
+        validate_member_context(
+            query.member_context.as_ref(),
             expected.complete,
             expected.position,
             source,

@@ -441,8 +441,8 @@ impl AdoptedInputs {
             // edit. Source documentation has its own privacy boundary;
             // stock catalog docs can be selected by a real native symbol.
             let items = query
-                .completions
-                .iter()
+                .ordered_completions()
+                .into_iter()
                 .map(|(label, ty)| {
                     let fact = query.completion_metadata.get(label)
                         .ok_or_else(|| ApiError::internal("missing upstream completion metadata"))?;
@@ -461,7 +461,8 @@ impl AdoptedInputs {
                 "analysisRevision": analysis.analysis.revision(),
                 "path": display_path(path),
                 "items": items,
-                "isIncomplete": query.completion_incomplete
+                "isIncomplete": query.completion_incomplete,
+                "usageRankingLimited": query.usage_ranking_limited
             }))
         } else {
             if let Some(hover) = signals.hover(path, position) {

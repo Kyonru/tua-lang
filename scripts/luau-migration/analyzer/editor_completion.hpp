@@ -4,6 +4,7 @@
 // autocomplete entries. Keep the historical label/type map for probes and
 // non-editor consumers, but never infer entry kinds from presentation text.
 #include "editor_source_index.hpp"
+#include "editor_member_usage.hpp"
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
 #include <Luau/AutocompleteTypes.h>
@@ -340,7 +341,8 @@ struct CompletionDocumentation
 // can safely present; no second autocomplete or checker pass.
 inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, const AutocompleteResult& result, const ModuleName& entry,
     Position cursor, const Json& request, const tua_domain_spike::ProjectionMapping& projection,
-    const std::shared_ptr<FrontendCancellationToken>& cancellation)
+    const std::shared_ptr<FrontendCancellationToken>& cancellation,
+    std::optional<Json>* memberContext = nullptr)
 {
     if (result.entryMap.size() > maxCompletionItems)
         throw std::runtime_error("Native completion candidates exceed editor bound");
@@ -349,6 +351,8 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
     const auto mapped = projection.modules.find(entry);
     const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
     IndexedEditorSource view{text, mapping};
+    if (memberContext && request.value("sourceRoles", Json::object()).value(entry, "authored") == "authored")
+        *memberContext = memberUsageContext(result, view, cursor);
     CompletionDocumentation documentation{frontend, request, projection, cancellation};
     auto last = result.ancestry.empty() ? nullptr : result.ancestry.back();
     for (const auto& [name, item] : result.entryMap)

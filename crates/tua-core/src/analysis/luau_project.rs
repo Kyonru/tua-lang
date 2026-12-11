@@ -13,6 +13,7 @@ use crate::{
 
 mod document_links;
 mod file_rename;
+mod member_usage;
 mod require_completion;
 pub(super) mod type_imports;
 mod workspace_symbols;
@@ -411,6 +412,7 @@ pub(super) struct ProjectSession {
     source_catalog: SourceCatalog,
     i18n_catalog: super::luau_i18n::LuauI18nCatalogCache,
     host_catalog: Option<(String, LuauHostModules)>,
+    member_usage: member_usage::MemberUsageIndex,
     scan_revision: Option<u64>,
 }
 
@@ -663,6 +665,7 @@ impl ProjectSession {
                 request.modules,
                 cancellation,
             )?;
+            self.member_usage.synchronize(&scans);
             if self.resolution.as_ref().is_some_and(|resolved| {
                 resolved.sources != plan.paths || resolved.declarations != plan.declarations
             }) {
@@ -1062,6 +1065,14 @@ impl ProjectSession {
                     host_catalog,
                     cancellation,
                 )?;
+                if let Some(expected) = request
+                    .queries
+                    .iter()
+                    .find(|expected| expected.id == query.id)
+                {
+                    self.member_usage
+                        .rank(query, request.entry, expected.position);
+                }
             }
         }
         for diagnostic in &resolved.scan_diagnostics {

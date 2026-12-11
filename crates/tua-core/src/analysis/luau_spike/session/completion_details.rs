@@ -45,6 +45,9 @@ pub struct LuauCompletionFact {
     pub type_correct: LuauCompletionTypeCorrect,
     pub parentheses: LuauCompletionParentheses,
     pub indexed_with_self: bool,
+    /// Host-owned lexical ranking signal, never native type evidence.
+    #[serde(skip)]
+    pub usage_score: u32,
     #[serde(default)]
     pub insert_text: Option<String>,
     #[serde(default)]
@@ -56,6 +59,20 @@ pub struct LuauCompletionFact {
 }
 
 impl LuauCompletionFact {
+    pub fn ranking_group(&self) -> u8 {
+        if self.deprecated {
+            9
+        } else if self.wrong_index_type {
+            8
+        } else {
+            match self.type_correct {
+                LuauCompletionTypeCorrect::Correct => 0,
+                LuauCompletionTypeCorrect::CorrectFunctionResult => 1,
+                LuauCompletionTypeCorrect::None => 2,
+            }
+        }
+    }
+
     /// An actual upstream documentation identity can use the shared stock
     /// catalog. A local function named `print`, or a member reached via a
     /// structurally similar table, cannot acquire standard-library docs.
@@ -150,6 +167,7 @@ mod tests {
             type_correct: LuauCompletionTypeCorrect::None,
             parentheses: LuauCompletionParentheses::CursorInside,
             indexed_with_self: false,
+            usage_score: 0,
             insert_text: Some("[\"attack-miss\"]".into()),
             replacement: Some(LuauSpan {
                 start: LuauBytePosition(0, 15),

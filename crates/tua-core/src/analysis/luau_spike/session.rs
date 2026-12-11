@@ -25,7 +25,9 @@ pub use completion_details::*;
 mod document_details;
 mod inspector_details;
 pub use inspector_details::*;
+mod member_usage_details;
 mod projection;
+pub use member_usage_details::*;
 mod query_details;
 mod require_completion_details;
 pub use require_completion_details::*;
@@ -311,12 +313,37 @@ pub struct LuauQueryResult {
         skip_serializing_if = "Option::is_none"
     )]
     pub require_context: Option<LuauRequireCompletionContext>,
+    #[serde(
+        rename = "memberContext",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub member_context: Option<LuauMemberCompletionContext>,
+    #[serde(skip)]
+    pub usage_ranking_limited: bool,
     // The shared resolver may bound very broad path candidate lists.
     // This is a host-owned completion list fact, not native input data.
     #[serde(skip)]
     pub completion_incomplete: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<LuauQueryDetails>,
+}
+
+impl LuauQueryResult {
+    /// Preserve the upstream semantic priority groups, then rank equally
+    /// qualified candidates using the shared actual lexical usage score.
+    pub fn ordered_completions(&self) -> Vec<(&String, &Option<String>)> {
+        let mut items = self.completions.iter().collect::<Vec<_>>();
+        items.sort_by_key(|(label, _)| {
+            let fact = self.completion_metadata.get(*label);
+            (
+                fact.map_or(2, LuauCompletionFact::ranking_group),
+                std::cmp::Reverse(fact.map_or(0, |fact| fact.usage_score)),
+                *label,
+            )
+        });
+        items
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -445,6 +472,14 @@ pub struct LuauRequireScan {
     pub raw_string_literals: Vec<LuauShaderRawLiteral>,
     #[serde(rename = "requireWrite", default)]
     pub require_write: bool,
+    #[serde(
+        default,
+        rename = "memberUses",
+        with = "member_usage_details::serde_arc"
+    )]
+    pub member_uses: LuauMemberUses,
+    #[serde(default, rename = "memberUsageLimited")]
+    pub member_usage_limited: bool,
     #[serde(default)]
     pub diagnostics: Vec<LuauDiagnostic>,
     #[serde(default)]
@@ -954,6 +989,9 @@ struct ScanCacheEntry {
     projection: Option<LuauAnalysisSourceOverride>,
     scan: LuauRequireScan,
     symbol_cache_weight: usize,
+    member_cache_weight: usize,
+    // Distinguish native per-source limits from retained cache pressure.
+    member_cache_omitted: bool,
 }
 
 /// A persistent native frontend for exactly one current VFS lineage. Owners
@@ -1000,10 +1038,20 @@ impl LuauSession {
         check_cancelled(cancellation)?;
         let versions = source_versions(snapshot, paths)?;
         let projections = checked_overrides(snapshot, &versions, overrides)?;
+        let mut released_member_bytes = false;
         self.require_cache.retain(|path, entry| {
-            versions.get(path) == Some(&entry.version)
-                && projections.get(path).copied() == entry.projection.as_ref()
+            let unchanged = versions.get(path) == Some(&entry.version)
+                && projections.get(path).copied() == entry.projection.as_ref();
+            released_member_bytes |= !unchanged && entry.member_cache_weight > 0;
+            unchanged
         });
+        if released_member_bytes {
+            // Retry only capacity-omitted rows when a formerly retained source
+            // changes or leaves the inventory. Warm requests and native
+            // per-source limits never repeatedly scan identical input.
+            self.require_cache
+                .retain(|_, entry| !entry.member_cache_omitted);
+        }
         let mut result = BTreeMap::new();
         let mut sites = 0usize;
         // The AST outline shares the incrementally retained lexical scan,
@@ -1013,6 +1061,11 @@ impl LuauSession {
             .require_cache
             .values()
             .map(|entry| entry.symbol_cache_weight)
+            .sum::<usize>();
+        let mut retained_member_bytes = self
+            .require_cache
+            .values()
+            .map(|entry| entry.member_cache_weight)
             .sum::<usize>();
         for (path, version) in versions {
             check_cancelled(cancellation)?;
@@ -1037,6 +1090,11 @@ impl LuauSession {
                     diagnostic.module = path.clone();
                 }
                 let lines = AuthoredLines::new(source);
+                member_usage_details::validate_member_uses(
+                    &scan.member_uses,
+                    scan.member_usage_limited,
+                    &lines,
+                )?;
                 if scan.requires.iter().any(|site| !lines.contains(site.span)) {
                     return Err(transport("require scan returned an invalid analysis span"));
                 }
@@ -1053,6 +1111,9 @@ impl LuauSession {
                 }
                 if let Some(projection) = projection {
                     scan.raw_string_literals.clear();
+                    // Interface glue is not authored usage evidence.
+                    scan.member_uses = Arc::new(Vec::new());
+                    scan.member_usage_limited = false;
                     // M2's qualified LuaCATS projection is a module interface,
                     // never an implicit dependency or synthesized runtime load.
                     if projection.role == LuauAnalysisSourceRole::LuaCatsInterface
@@ -1092,6 +1153,17 @@ impl LuauSession {
                     symbol_cache_weight = 0;
                 }
                 retained_symbol_bytes += symbol_cache_weight;
+                let mut member_cache_weight =
+                    member_usage_details::member_cache_weight(&scan.member_uses);
+                let member_cache_omitted = retained_member_bytes
+                    .saturating_add(member_cache_weight)
+                    > member_usage_details::MAX_MEMBER_CACHE_BYTES;
+                if member_cache_omitted {
+                    scan.member_uses = Arc::new(Vec::new());
+                    scan.member_usage_limited = true;
+                    member_cache_weight = 0;
+                }
+                retained_member_bytes += member_cache_weight;
                 self.require_cache.insert(
                     path.clone(),
                     ScanCacheEntry {
@@ -1099,6 +1171,8 @@ impl LuauSession {
                         projection: projection.cloned(),
                         scan,
                         symbol_cache_weight,
+                        member_cache_weight,
+                        member_cache_omitted,
                     },
                 );
             }
@@ -2528,6 +2602,49 @@ mod tests {
                 .unwrap(),
             scans
         );
+    }
+
+    #[test]
+    fn luau_session_member_cache_omission_retries_after_releasing_capacity_only() {
+        let mut vfs = fixture();
+        let mut session = LuauSession::new();
+        let snapshot = vfs.snapshot();
+        let dep_only = vec![PathBuf::from(DEP)];
+        session.require_sites(&snapshot, &dep_only, None).unwrap();
+        // Simulate an exhausted accounting budget without constructing
+        // megabytes of unrelated syntax purely to trigger this cache policy.
+        session
+            .require_cache
+            .get_mut(Path::new(DEP))
+            .unwrap()
+            .member_cache_weight = member_usage_details::MAX_MEMBER_CACHE_BYTES;
+        let names = paths(DEP);
+        let first = session.require_sites(&snapshot, &names, None).unwrap();
+        assert!(first[Path::new(MAIN)].member_usage_limited);
+        assert!(session.require_cache[Path::new(MAIN)].member_cache_omitted);
+        let again = session.require_sites(&snapshot, &names, None).unwrap();
+        assert!(Arc::ptr_eq(
+            &first[Path::new(MAIN)].member_uses,
+            &again[Path::new(MAIN)].member_uses
+        ));
+
+        // Release the weighted entry by inventory change. MAIN's immutable
+        // version is unchanged, but its omitted actual AST facts must return.
+        let restored = session
+            .require_sites(&snapshot, &[PathBuf::from(MAIN)], None)
+            .unwrap();
+        assert!(!restored[Path::new(MAIN)].member_usage_limited);
+        assert!(!restored[Path::new(MAIN)].member_uses.is_empty());
+        assert!(!session.require_cache[Path::new(MAIN)].member_cache_omitted);
+        assert_eq!(
+            session.require_cache[Path::new(MAIN)].version,
+            snapshot.source_version(Path::new(MAIN)).unwrap()
+        );
+        vfs.open_file(MAIN, "local x = {}\n", VfsSourceKind::Tua);
+        let edited = session
+            .require_sites(&vfs.snapshot(), &[PathBuf::from(MAIN)], None)
+            .unwrap();
+        assert!(edited[Path::new(MAIN)].member_uses.is_empty());
     }
 
     #[test]

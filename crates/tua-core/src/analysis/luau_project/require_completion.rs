@@ -214,6 +214,7 @@ fn completion(context: &LuauRequireCompletionContext, literal: &str) -> LuauComp
         type_correct: LuauCompletionTypeCorrect::None,
         parentheses: LuauCompletionParentheses::None,
         indexed_with_self: false,
+        usage_score: 0,
         insert_text: Some(context.quote.literal(literal)),
         replacement: Some(context.replace),
         documentation_symbol: None,
