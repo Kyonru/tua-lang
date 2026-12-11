@@ -14,6 +14,7 @@ use crate::{
 mod document_links;
 mod file_rename;
 mod member_usage;
+mod output_scope;
 mod require_completion;
 pub(super) mod type_imports;
 mod workspace_symbols;
@@ -59,6 +60,9 @@ pub struct LuauResolvedRequire {
 pub struct LuauProjectAnalysis {
     pub analysis: LuauAnalysis,
     pub requires: Arc<Vec<LuauResolvedRequire>>,
+    // Keep all actual resolver facts for graph/navigation, but do not
+    // publish diagnostics from unreferenced output-only authored Lua.
+    disconnected_output_modules: Arc<BTreeSet<PathBuf>>,
     /// Number of source-local require facts resolved for this request.
     pub resolved_modules_recomputed: usize,
     /// Rich source-backed LuaCATS interface facts retained for every
@@ -127,6 +131,12 @@ impl LuauProjectAnalysis {
         use crate::{Diagnostic, DiagnosticCode, DiagnosticSeverity};
         let mut result = self.dialogue_diagnostics.as_ref().clone();
         for diagnostic in &self.analysis.diagnostics {
+            if self
+                .disconnected_output_modules
+                .contains(&diagnostic.module)
+            {
+                continue;
+            }
             let code = match diagnostic.origin {
                 LuauDiagnosticOrigin::Syntax | LuauDiagnosticOrigin::Compiler => {
                     DiagnosticCode::SYNTAX_PARSE
@@ -203,6 +213,9 @@ impl LuauProjectAnalysis {
             }
         }
         for issue in &self.analysis.unresolved_requires {
+            if self.disconnected_output_modules.contains(&issue.importer) {
+                continue;
+            }
             let message = match &issue.kind {
                 LuauRequireIssueKind::Missing => {
                     format!("Cannot resolve module {:?}", issue.literal)
@@ -256,11 +269,12 @@ impl LuauProjectAnalysis {
             }
         }
         let mut runtime_keys: BTreeMap<&Path, BTreeSet<&str>> = BTreeMap::new();
-        for requirement in self
-            .requires
-            .iter()
-            .filter(|requirement| !requirement.type_only)
-        {
+        for requirement in self.requires.iter().filter(|requirement| {
+            !requirement.type_only
+                && !self
+                    .disconnected_output_modules
+                    .contains(&requirement.importer)
+        }) {
             if let Some(path) = &requirement.module.runtime_path {
                 runtime_keys
                     .entry(path)
@@ -268,11 +282,12 @@ impl LuauProjectAnalysis {
                     .insert(&requirement.module.authored_runtime_key);
             }
         }
-        for requirement in self
-            .requires
-            .iter()
-            .filter(|requirement| !requirement.type_only)
-        {
+        for requirement in self.requires.iter().filter(|requirement| {
+            !requirement.type_only
+                && !self
+                    .disconnected_output_modules
+                    .contains(&requirement.importer)
+        }) {
             let message = match &requirement.module.runtime_path {
                 None if requirement.origin != LuauRequireOrigin::Authored => None,
                 None => Some(format!("Runtime require {:?} refers to an analysis-only module; use a real runtime module or an explicit shared type declaration", requirement.literal)),
@@ -306,6 +321,12 @@ impl LuauProjectAnalysis {
             }
         }
         for unqualified in &self.analysis.unqualified_domains {
+            if self
+                .disconnected_output_modules
+                .contains(&unqualified.module)
+            {
+                continue;
+            }
             if let Some(span) = snapshot
                 .source(&unqualified.module)
                 .and_then(|source| unqualified.span.to_source_span(source))
@@ -331,6 +352,12 @@ impl LuauProjectAnalysis {
             }
         }
         for diagnostic in &self.analysis.projection_diagnostics {
+            if self
+                .disconnected_output_modules
+                .contains(&diagnostic.module)
+            {
+                continue;
+            }
             result.push(
                 Diagnostic::error(
                     config_path,
@@ -407,6 +434,7 @@ struct ResolvedRevision {
     shader_asset_generation: u64,
     shader_inline_keys: BTreeMap<PathBuf, Vec<LuauShaderRawLiteral>>,
     edges: Vec<LuauModuleEdge>,
+    output_diagnostic_scope: output_scope::OutputDiagnosticScope,
     issues: Vec<LuauRequireIssue>,
     scan_diagnostics: Vec<LuauDiagnostic>,
     projection_diagnostics: Vec<LuauProjectionDiagnostic>,
@@ -431,6 +459,7 @@ pub(super) struct ProjectSession {
     native: LuauSession,
     resolution: Option<ResolvedRevision>,
     source_requires: BTreeMap<PathBuf, CachedRequires>,
+    output_diagnostics_cache: Option<(u64, PathBuf, Arc<BTreeSet<PathBuf>>)>,
     source_catalog: SourceCatalog,
     i18n_catalog: super::luau_i18n::LuauI18nCatalogCache,
     host_catalog: Option<(String, LuauHostModules)>,
@@ -956,6 +985,10 @@ impl ProjectSession {
                 i18n_catalog,
                 shader_asset_generation: request.asset_index_generation,
                 shader_inline_keys,
+                output_diagnostic_scope: output_scope::OutputDiagnosticScope::new(
+                    &request.snapshot.options().authored_output_paths,
+                    &edges,
+                ),
                 edges: edges.into_iter().collect(),
                 issues,
                 scan_diagnostics,
@@ -1178,9 +1211,30 @@ impl ProjectSession {
             usage_facts_included: analysis.usage_facts_included,
             metrics: analysis.metrics.clone(),
         });
+        if !self
+            .output_diagnostics_cache
+            .as_ref()
+            .is_some_and(|(revision, entry, _)| {
+                *revision == request.revision && entry == request.entry
+            })
+        {
+            self.output_diagnostics_cache = Some((
+                request.revision,
+                request.entry.to_path_buf(),
+                Arc::new(resolved.output_diagnostic_scope.disconnected(request.entry)),
+            ));
+        }
+        let disconnected_output_modules = Arc::clone(
+            &self
+                .output_diagnostics_cache
+                .as_ref()
+                .expect("scoped output diagnostics")
+                .2,
+        );
         Ok(LuauProjectAnalysis {
             analysis,
             requires: Arc::clone(&resolved.requires),
+            disconnected_output_modules,
             resolved_modules_recomputed,
             luacats_interfaces: Arc::clone(&resolved.luacats_interfaces),
             dialogue_projections: Arc::clone(&resolved.dialogue_projections),

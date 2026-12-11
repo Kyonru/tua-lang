@@ -76,13 +76,39 @@ def main():
         result = subprocess.run([runtime, emitted], cwd=built, text=True, capture_output=True, timeout=15, check=True)
         assert result.stdout == "authored-output\t6\n", result
         traces.append(result.stdout)
+    # A disconnected authored Lua utility remains admitted/reserved, but
+    # its unresolved private dependency must not poison unrelated typed
+    # entries. Direct and transitive actual imports report its own issue.
+    oracle, bridge = built / "oracle.lua", built / "bridge.lua"
+    oracle_source = 'return require("private_runtime_only_dependency")\n'
+    oracle.write_text(oracle_source)
+    bridge_source = 'return require("oracle")\n'
+    bridge.write_text(bridge_source)
+    source = main.read_text()
+    for command in (["fmt", "--check", "game/oracle.lua", "game/bridge.lua"],
+                    ["check"], ["build"]):
+        commands.append(run(tua, project, command))
+    for module in ("oracle", "bridge"):
+        main.write_text(f'return require("{module}")\n')
+        for command in (["check"], ["build"]):
+            result = run(tua, project, command, None)
+            assert "oracle.lua:1" in result["stderr"] and "private_runtime_only_dependency" in result["stderr"], result
+            commands.append(result)
+            assert emitted.read_bytes() == before
+    main.write_text(source)
+    commands.extend(run(tua, project, command) for command in (["check"], ["build"]))
+    assert oracle.read_text() == oracle_source and bridge.read_text() == bridge_source
     # A generated output is not admitted as a source after rebuild. An
     # actual authored output may be edited as a source-backed overlay.
-    source = main.read_text()
     point = {"path": "src/main.tua", "position": position(source, "Host.twice", 6)}
     api = Session(tua, project, "api", out)
     try:
         api.result("tua.api/initialize", {"capabilities": {"sourceContext": False}})
+        assert api.result("tua.api/diagnostics", {})["diagnostics"] == []
+        api.result("tua.api/setOverlay", {"path": "src/main.tua", "source": 'return require("bridge")\n'})
+        broken = api.result("tua.api/diagnostics", {})["diagnostics"]
+        assert any(diag["severity"] == "error" and "private_runtime_only_dependency" in diag["message"] for diag in broken), broken
+        api.result("tua.api/clearOverlay", {"path": "src/main.tua"})
         assert api.result("tua.api/diagnostics", {})["diagnostics"] == []
         api.result("tua.api/setOverlay", {"path": "game/host.lua", "source": CHANGED})
         assert any(diag["severity"] == "error" for diag in api.result("tua.api/diagnostics", {})["diagnostics"])
@@ -145,7 +171,7 @@ def main():
               "api": hashlib.sha256((out / "api.jsonl").read_bytes()).hexdigest(),
               "watch": hashlib.sha256(log.read_bytes()).hexdigest()}
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-    print("PASS authored output-only runtime modules, CLI/LSP/API/watch and collision ownership")
+    print("PASS authored output-only runtime modules, scoped diagnostics, CLI/LSP/API/watch and collision ownership")
 
 
 if __name__ == "__main__":
