@@ -2,7 +2,10 @@
 
 `analyzer/state_machine_magic.hpp` is a trusted native contract attached to
 the actual resolved `stateMachine` function TypeId, including aliases and
-the canonical runtime module's `.create` member. No authored project Lua
+the canonical runtime module's `.create` member. The runtime's exported
+dot-call methods also forward the actual typed instance method argument and
+return packs, so `Runtime.can(machine, "event")` has the same exact event
+constraint and nullable state result as `machine:can("event")`. No authored project Lua
 runs. The analysis-only public runtime declarations are in
 `vendor/runtime/tuastatemachine.contract.d.luau`. Static direct configuration
 literals supply exact state/event names, including wildcard and multi-source
@@ -133,7 +136,7 @@ in `machine.luau`. Editing only that imported configuration changes the
 actual current union to `"idle" | "playing"` and rejects the original
 `can("start")` and `:start()` uses, without a second general checker.
 
-The 14 authored Luau fixtures pass the shared adopted formatter and
+The 16 authored Luau fixtures pass the shared adopted formatter and
 `fmt --check`. This native qualification does not establish the full
 runtime static preview/inspector combination, callback-name snippets,
 project package/CLI/LSP/API/MCP qualification, or every editor scenario.

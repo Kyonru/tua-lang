@@ -245,7 +245,15 @@ fn qualify_luau_target(
             kind: LuauOperationKind::HostImport,
             range: 0..0,
             segments: vec![LuauEmissionPart::Generated {
-                text: format!("local {name} = require({})\n", quote_lua(runtime)),
+                text: format!(
+                    "local {name} = require({}){}\n",
+                    quote_lua(runtime),
+                    if name == crate::state_machine::CONSTRUCTOR_NAME {
+                        ".create"
+                    } else {
+                        ""
+                    }
+                ),
                 anchor: Some(range),
                 kind: LuauOperationKind::HostImport,
             }],

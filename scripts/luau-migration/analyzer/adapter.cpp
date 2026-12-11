@@ -25,6 +25,7 @@
 #include "game_magic.hpp"
 #include "pool_magic.hpp"
 #include "save_magic.hpp"
+#include "state_machine_magic.hpp"
 #include "editor_intelligence.hpp"
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
@@ -1409,6 +1410,7 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             tua_game::registerHooks(frontend.globals);
             tua_pool::registerHook(frontend.globals);
             tua_save::registerHooks(frontend.globals);
+            tua_state_machine::registerHooks(frontend.globals);
         }
         if (environment.is_null())
             restrictGlobals(frontend.globals);
@@ -1659,7 +1661,10 @@ Json analyze(Session& session, Json request, const std::shared_ptr<FrontendCance
             if (session.loveClearNative)
                 metrics["checkedLoveClearCalls"][name] = tua_love::checkOverloadedCalls(*checkedSource, *checkedModule, frontend.builtinTypes);
             if (nativeGame)
+            {
                 metrics["checkedGameCalls"][name] = tua_game::checkNativeCalls(*checkedSource, *checkedModule, frontend.builtinTypes);
+                metrics["restoredStateMachineExpectations"][name] = tua_state_machine::restoreExpectedTypes(*checkedSource, *checkedModule);
+            }
             if (production)
             {
                 // TypeChecker2 can construct ExtraInformation{Available

@@ -75,6 +75,10 @@ def main():
     for name in ("conditional", "conditional-import"):
         fixture((name,), (0,), ('from: "closed" | "open"', 'to: "closed" | "open"', "restored=1"))
     fixture(("extra-return",), (0,), ('event: "open"',))
+    fixture(("module-method",), (0,), ('destination: ("closed" | "open")?', "restored=2"))
+    fixture(("module-method-negative",), (5,), ("State-machine runtime method needs a StateMachine receiver",
+                                             "could not be converted into", '"open"'))
+
     for name in ("dynamic", "computed"):
         fixture((name,), (0,), ("current: string", "destination: string?", "restored=0"))
     fixture(("shadow",), (0,), ("current: number", "restored=0"))

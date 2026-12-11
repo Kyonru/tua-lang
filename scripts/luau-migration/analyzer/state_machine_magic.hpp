@@ -676,6 +676,87 @@ struct Constructor final : tua_ecs_spike::NewSolverMagic, MagicFunctionExpectedA
     }
 };
 
+// The runtime exports its metatable methods as ordinary dot-call fields.
+// Forward those through the actual instance method TypeId, preserving
+// exact event/state argument and result packs without structural comparison
+// against the deliberately broad dynamic StateMachine alias.
+struct ModuleMethod final : tua_ecs_spike::NewSolverMagic, MagicFunctionExpectedArguments
+{
+    const char* member;
+    explicit ModuleMethod(const char* member): member(member) {}
+
+    const FunctionType* instanceMethod(TypeId receiver) const
+    {
+        receiver = follow(receiver);
+        if (!hasTag(receiver, kMachine) && !hasTag(receiver, kBaseMachine))
+            return nullptr;
+        const auto method = tua_pool::property(receiver, member);
+        return method ? get<FunctionType>(follow(*method)) : nullptr;
+    }
+
+    bool infer(const MagicFunctionCallContext& context) override
+    {
+        const auto [args, tail] = flatten(context.arguments);
+        if (context.callSite->self || tail || args.size() != 2)
+            return false;
+        if (const auto method = instanceMethod(args.front()))
+        {
+            asMutable(context.result)->ty.emplace<BoundTypePack>(method->retTypes);
+            return true;
+        }
+        return false;
+    }
+
+    void expectedArguments(NotNull<ConstraintSolver>, NotNull<const Constraint>,
+                           const FunctionCheckConstraint& call, std::vector<TypeId>& expected) const override
+    {
+        if (call.callSite->self || call.callSite->args.size != 2 || expected.size() != 2)
+            return;
+        if (const auto receiver = call.astTypes->find(unwrapGroup(call.callSite->args.data[0])))
+            if (const auto method = instanceMethod(*receiver))
+            {
+                const auto arguments = flatten(method->argTypes).first;
+                if (arguments.size() == 2)
+                    expected[1] = arguments[1];
+            }
+    }
+
+    bool typeCheck(const MagicFunctionTypeCheckContext& context) override
+    {
+        const auto [args, tail] = flatten(context.arguments);
+        if (context.callSite->self || context.callSite->args.size != 2 || tail || args.size() != 2)
+            return false;
+        const auto& actual = context.typechecker->module->astTypes;
+        auto source = context.callSite->args.data[0];
+        const auto receiver = actual.find(unwrapGroup(source));
+        auto type = follow(receiver ? *receiver : args.front());
+        if (get<AnyType>(type) || get<ErrorType>(type))
+            return false;
+        const auto method = instanceMethod(type);
+        if (!method)
+        {
+            context.typechecker->reportError(GenericError{"State-machine runtime method needs a StateMachine receiver"}, source->location);
+            return true;
+        }
+        const auto expected = flatten(method->argTypes).first;
+        if (expected.size() != 2)
+            throw std::runtime_error("Invalid trusted state-machine instance method");
+        auto operand = context.callSite->args.data[1];
+        const auto value = actual.find(unwrapGroup(operand));
+        TypeId arg = value ? *value : args[1];
+        if (auto name = literal(operand))
+            arg = context.typechecker->module->internalTypes.addType(SingletonType{StringSingleton{*name}});
+        context.typechecker->testIsSubtype(arg, expected[1], operand->location);
+        return true;
+    }
+};
+
+inline const ModuleMethod* moduleMethodHook(TypeId type)
+{
+    const auto fn = get<FunctionType>(follow(type));
+    return fn && fn->magic ? dynamic_cast<const ModuleMethod*>(fn->magic.get()) : nullptr;
+}
+
 inline const Constructor* constructorHook(TypeId type)
 {
     const auto fn = get<FunctionType>(follow(type));
@@ -686,7 +767,7 @@ inline size_t restoreExpectedTypes(const SourceModule& source, Module& module)
 {
     bool hasConstructor = false;
     for (const auto& [_, type] : module.astOriginalCallTypes)
-        if (constructorHook(type))
+        if (constructorHook(type) || moduleMethodHook(type))
         {
             hasConstructor = true;
             break;
@@ -708,7 +789,21 @@ inline size_t restoreExpectedTypes(const SourceModule& source, Module& module)
             const auto original = module.astOriginalCallTypes.find(call->func);
             const auto hook = original ? constructorHook(*original) : nullptr;
             if (!hook)
+            {
+                if (const auto member = original ? moduleMethodHook(*original) : nullptr;
+                    member && !call->self && call->args.size == 2)
+                    if (const auto receiver = module.astTypes.find(unwrapGroup(call->args.data[0])))
+                        if (const auto method = member->instanceMethod(*receiver))
+                        {
+                            const auto parameters = flatten(method->argTypes).first;
+                            if (parameters.size() == 2)
+                            {
+                                module.astExpectedTypes[unwrapGroup(call->args.data[1])] = parameters[1];
+                                ++restored;
+                            }
+                        }
                 return true;
+            }
             auto config = options(*call);
             if (!config)
                 return true;
@@ -766,5 +861,10 @@ inline void registerHooks(GlobalTypes& globals)
         throw std::runtime_error("Missing trusted stateMachine host definitions");
     attachTag(machine->type, kBaseMachine);
     attachMagicFunction(*function, std::make_shared<Constructor>(options->type, machine->type, event->type));
+    const auto runtime = globals.globalScope->lookupType("StateMachineRuntime");
+    if (!runtime)
+        throw std::runtime_error("Missing trusted StateMachineRuntime alias");
+    for (const auto* name : {"is", "can", "cannot", "todot", "transition", "cancelTransition"})
+        attachMagicFunction(tua_ecs_spike::requiredMember(runtime->type, name), std::make_shared<ModuleMethod>(name));
 }
 } // namespace tua_state_machine

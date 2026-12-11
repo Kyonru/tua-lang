@@ -58,6 +58,7 @@ candidates and must take precedence over generated bundled interfaces.
 | BoundedQueue | Generic payload, nullable pop, contextual drain callback | `tuaboundedqueue` |
 | ObjectPool | Factory-derived item shape, lifecycle callbacks and ordinary methods | `tuaobjectpool` |
 | Save | Schema-derived shape/snapshot, typed issues, historical migrations, Store selectors | `tuasave` |
+| stateMachine | Source-static state/event unions, event methods, contextual callback inputs/results | `tuastatemachine` |
 
 This table is an ordinary contract qualification, not a claim that the
 end-to-end examples, Scene3D assets, runtime inspector, or editor tools
@@ -107,6 +108,11 @@ proofs, negative cases, exact upstream regression suite and remaining runtime
 and editor gates are documented in
 [ObjectPool](../../scripts/luau-migration/domains/object_pool/README.md) and
 [Save](../../scripts/luau-migration/domains/save/README.md).
+The [state-machine qualification](../../scripts/luau-migration/domains/state_machine/README.md)
+adds source-static event/route facts and exact callback context. The
+additional narrow reference-retention pin prevents the actual free callback
+parameters from generalizing before the existing upstream expected-argument
+gate can supply their types. All upstream tests pass on the exact pin.
 
 ## Evidence
 
@@ -128,7 +134,7 @@ the ignored `internal/luau-migration-evidence/m2/game-catalogs/`.
 ## Remaining specialized gates
 
 BehaviorTree actor context
-through combinators, stateMachine event names/callbacks, Input control and
+through combinators, Input control and
 pair names, AudioSystem configured names/handles/events, I18n catalog-dependent keys/return values,
 Dialogue context/actions/events and shader source/uniform propagation are
 domain contracts, not generic dynamic library fallbacks. Keep these gates

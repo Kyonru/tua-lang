@@ -24,6 +24,7 @@ export type StateMachine = {
   todot: (self: StateMachine, filename: string) -> (),
   transition: (self: StateMachine, event: string) -> boolean?,
   cancelTransition: (self: StateMachine, event: string) -> (),
+  onstatechange: StateMachineCallback?,
 }
 export type StateMachineCallback = (self: StateMachine, event: string, from: string, to: string, ...any) -> (...(boolean | "async" | nil))
 -- The read-only event array relation is validated against StateMachineEvent
@@ -39,10 +40,10 @@ export type StateMachineRuntime = {
   create: typeof(stateMachine),
   NONE: "none",
   ASYNC: "async",
-  is: (self: StateMachine, state: string) -> boolean,
-  can: (self: StateMachine, event: string) -> (boolean, string?),
-  cannot: (self: StateMachine, event: string) -> boolean,
-  todot: (self: StateMachine, filename: string) -> (),
-  transition: (self: StateMachine, event: string) -> boolean?,
-  cancelTransition: (self: StateMachine, event: string) -> (),
+  is: (self: unknown, state: string) -> boolean,
+  can: (self: unknown, event: string) -> (boolean, string?),
+  cannot: (self: unknown, event: string) -> boolean,
+  todot: (self: unknown, filename: string) -> (),
+  transition: (self: unknown, event: string) -> boolean?,
+  cancelTransition: (self: unknown, event: string) -> (),
 }

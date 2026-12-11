@@ -681,6 +681,11 @@ const BOUNDED_QUEUE_DEFINITION: &str =
 // No per-edit legacy type inference or Lua execution.
 const SAVE_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuasave.contract.d.luau");
 
+// The ordinary state-machine catalog and native source-static callback
+// relationships are shared by the implicit factory and explicit module.
+const STATE_MACHINE_DEFINITION: &str =
+    include_str!("../../../../vendor/runtime/tuastatemachine.contract.d.luau");
+
 fn generate_object_pool_definition() -> Result<String, String> {
     // The methods and receiver come from the existing static library
     // catalog, not inferred authored project types. The factory result is
@@ -825,6 +830,16 @@ pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<Luau
         &[crate::save::MODULE_NAME],
         true,
     ));
+    // Unlike callable runtime helpers, tuastatemachine returns its full
+    // method table. Its create member is typeof(stateMachine), retaining
+    // the same resolved native constructor hook.
+    let mut state_machine = game_runtime_interface(
+        crate::state_machine::RUNTIME_MODULE,
+        &[crate::state_machine::CONSTRUCTOR_NAME],
+        true,
+    );
+    state_machine.analysis_source = "--!strict\nlocal function __TuaGameModule(): StateMachineRuntime\n  error(\"analysis-only bundled runtime interface\")\nend\nreturn __TuaGameModule()\n".to_owned();
+    modules.push(state_machine);
     modules.push(game_runtime_interface(
         crate::object_pool::RUNTIME_MODULE,
         &[crate::object_pool::CONSTRUCTOR_NAME],
@@ -858,6 +873,7 @@ pub fn qualified_game_runtime(config: &crate::ProjectConfig, global: &str) -> Op
         crate::store::CONSTRUCTOR_NAME => Some(crate::store::RUNTIME_MODULE),
         crate::object_pool::CONSTRUCTOR_NAME => Some(crate::object_pool::RUNTIME_MODULE),
         crate::save::MODULE_NAME => Some(crate::save::RUNTIME_MODULE),
+        crate::state_machine::CONSTRUCTOR_NAME => Some(crate::state_machine::RUNTIME_MODULE),
         "BoundedQueue" => Some(crate::builtin_module::BOUNDED_QUEUE.runtime),
         crate::ecs::PREFERRED_MODULE_NAME | crate::ecs::MODULE_NAME if config.ecs.enabled => {
             Some(crate::ecs::RUNTIME_MODULE)
@@ -880,6 +896,8 @@ fn append_qualified_game_definitions(
     source.push_str(BOUNDED_QUEUE_DEFINITION);
     source.push('\n');
     source.push_str(SAVE_DEFINITION);
+    source.push('\n');
+    source.push_str(STATE_MACHINE_DEFINITION);
     source.push('\n');
     for catalog in GAME_MODULE_CATALOGS
         .iter()
@@ -1073,6 +1091,51 @@ fn luau_game_catalog_save_contract_artifact_matches_static_fields() {
     assert!(qualified_game_runtime_modules(&config)
         .iter()
         .any(|module| { module.canonical_runtime_key == "tuasave" && module.explicit_qualified }));
+}
+
+#[test]
+fn luau_game_catalog_state_machine_contract_matches_static_catalog() {
+    for (alias, ty) in crate::state_machine::builtin_aliases() {
+        let crate::Type::Table(record) = ty else {
+            continue; // the callback itself is a function signature
+        };
+        let prefix = format!("export type {alias} = {{\n");
+        let section = STATE_MACHINE_DEFINITION
+            .split_once(&prefix)
+            .expect("native state-machine alias")
+            .1
+            .split_once("\n}")
+            .expect("native state-machine fields")
+            .0;
+        let actual = section
+            .lines()
+            .map(|line| {
+                line.trim()
+                    .trim_start_matches("read ")
+                    .split_once(':')
+                    .unwrap()
+                    .0
+            })
+            .collect::<BTreeSet<_>>();
+        let expected = record
+            .fields()
+            .map(|(name, _)| name)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(actual, expected, "state-machine alias {alias}");
+    }
+    let config = crate::ProjectConfig::default();
+    assert_eq!(
+        qualified_game_runtime(&config, "stateMachine"),
+        Some("tuastatemachine")
+    );
+    let modules = qualified_game_runtime_modules(&config);
+    let runtime = modules
+        .iter()
+        .find(|module| module.canonical_runtime_key == "tuastatemachine")
+        .unwrap();
+    assert!(runtime.explicit_qualified);
+    assert!(runtime.analysis_source.contains("StateMachineRuntime"));
+    assert!(STATE_MACHINE_DEFINITION.contains("create: typeof(stateMachine)"));
 }
 
 #[test]
@@ -1619,6 +1682,193 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
         assert!(diagnostics
             .iter()
             .any(|diagnostic| diagnostic.message.contains("number")));
+        let metrics = edited
+            .analysis
+            .metrics
+            .as_ref()
+            .expect("native session metrics");
+        assert!(!metrics.frontend_rebuilt, "{metrics:?}");
+        assert_eq!(metrics.received_sources, 1, "{metrics:?}");
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn luau_game_catalog_state_machine_actual_context_and_overlay() {
+        use crate::analysis::luau_spike::{
+            LuauEditorOperation, LuauQuery, LuauQueryDetails, LuauStatus,
+        };
+        use crate::{AnalysisHost, LoadedConfig, ProjectConfig, ProjectLanguage, ProjectWorkspace};
+        use std::path::PathBuf;
+
+        let root = PathBuf::from("fixture/native-state-machine");
+        let config = ProjectConfig {
+            language: ProjectLanguage::Luau,
+            ..ProjectConfig::default()
+        };
+        let workspace = ProjectWorkspace::from_loaded(
+            &root,
+            LoadedConfig {
+                path: root.join("tua.toml"),
+                found: true,
+                config: config.clone(),
+            },
+        );
+        let mut host = AnalysisHost::with_config(config.clone());
+        host.set_source_roots(workspace.source_roots().iter().cloned());
+        host.set_module_path_workspaces([workspace.module_path_workspace()]);
+        let main = root.join("src/main.tua");
+        let provider = root.join("src/machine.luau");
+        let definitions = generate_project_definitions(&config).unwrap();
+        let effective = crate::analysis::luau_project_config::effective_luau_config(
+            &workspace,
+            &BTreeMap::new(),
+            &[main.clone(), provider.clone()],
+            &project_luau_settings(&config),
+        )
+        .unwrap();
+        let query = |source: &str, id: &str, needle: &str, relative: usize, operation| {
+            let offset = source.find(needle).unwrap() + relative;
+            let before = &source[..offset];
+            LuauQuery {
+                id: id.to_owned(),
+                complete: true,
+                operation,
+                options: None,
+                position: crate::SourcePosition {
+                    line: before.bytes().filter(|byte| *byte == b'\n').count() + 1,
+                    column: before.rsplit('\n').next().unwrap().chars().count() + 1,
+                },
+            }
+        };
+        let conditional = include_str!(
+            "../../../../scripts/luau-migration/domains/state_machine/fixtures/conditional-import.luau"
+        );
+        host.set_file(&main, conditional);
+        host.set_file(&provider, "return {}\n");
+        let queries = [
+            query(conditional, "from", "from ==", 1, None),
+            query(conditional, "to", "to ==", 1, None),
+        ];
+        let context = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(context.analysis.status, LuauStatus::Checked);
+        assert!(
+            context.analysis.diagnostics.is_empty(),
+            "{:?}",
+            context.analysis.diagnostics
+        );
+        for answer in &context.analysis.queries {
+            assert_eq!(answer.ty.as_deref(), Some("\"closed\" | \"open\""));
+        }
+        assert!(context
+            .requires
+            .iter()
+            .any(|edge| edge.module.canonical_runtime_key == "tuastatemachine"));
+
+        let static_methods = include_str!(
+            "../../../../scripts/luau-migration/domains/state_machine/fixtures/module-method.luau"
+        );
+        host.set_file(&main, static_methods);
+        let queries = [query(
+            static_methods,
+            "destination",
+            "return result, canOpen, destination",
+            26,
+            None,
+        )];
+        let methods = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert!(
+            methods.analysis.diagnostics.is_empty(),
+            "{:?}",
+            methods.analysis.diagnostics
+        );
+        assert_eq!(
+            methods.analysis.queries[0].ty.as_deref(),
+            Some("(\"closed\" | \"open\")?")
+        );
+
+        let cross = include_str!(
+            "../../../../scripts/luau-migration/domains/state_machine/fixtures/cross-main.luau"
+        );
+        let authored_provider = include_str!(
+            "../../../../scripts/luau-migration/domains/state_machine/fixtures/machine.luau"
+        );
+        host.set_file(&main, cross);
+        host.set_file(&provider, authored_provider);
+        let queries = [
+            query(cross, "current", "machine.current", 8, None),
+            query(
+                cross,
+                "origin",
+                "machine:start",
+                9,
+                Some(LuauEditorOperation::Definition),
+            ),
+        ];
+        let initial = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(initial.analysis.status, LuauStatus::Checked);
+        assert!(
+            initial.analysis.diagnostics.is_empty(),
+            "{:?}",
+            initial.analysis.diagnostics
+        );
+        assert_eq!(
+            initial.analysis.queries[0].ty.as_deref(),
+            Some("\"idle\" | \"running\"")
+        );
+        let Some(LuauQueryDetails::Definition { locations, .. }) =
+            &initial.analysis.queries[1].details
+        else {
+            panic!(
+                "missing derived event definition: {:?}",
+                initial.analysis.queries[1]
+            );
+        };
+        assert!(
+            locations.iter().any(|location| {
+                let crate::analysis::luau_spike::LuauBytePosition(line, col) = location.span.start;
+                let crate::analysis::luau_spike::LuauBytePosition(end_line, end_col) =
+                    location.span.end;
+                location.module == provider
+                    && line == end_line
+                    && authored_provider
+                        .lines()
+                        .nth(line as usize)
+                        .and_then(|line| line.get(col as usize..end_col as usize))
+                        == Some("\"start\"")
+            }),
+            "{locations:?}"
+        );
+        host.set_file(
+            &provider,
+            include_str!(
+            "../../../../scripts/luau-migration/domains/state_machine/fixtures/machine-edited.luau"
+        ),
+        );
+        let edited = host
+            .luau_project_analysis(&workspace, &main, &queries, &definitions, &effective, None)
+            .unwrap();
+        assert_eq!(edited.analysis.status, LuauStatus::Checked);
+        assert_eq!(
+            edited.analysis.queries[0].ty.as_deref(),
+            Some("\"idle\" | \"playing\"")
+        );
+        assert_eq!(
+            edited.analysis.diagnostics.len(),
+            2,
+            "{:?}",
+            edited.analysis.diagnostics
+        );
+        assert!(edited
+            .analysis
+            .diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.module == main));
         let metrics = edited
             .analysis
             .metrics
