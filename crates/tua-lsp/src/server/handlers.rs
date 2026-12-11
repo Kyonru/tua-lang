@@ -1197,7 +1197,7 @@ impl LspServer {
                                     locations, omitted_targets
                                 } if !locations.is_empty() && omitted_targets.is_empty())
                         {
-                            tokens.qualify_native_definition_memo();
+                            tokens.qualify_native_presentation_memo();
                         }
                         return self.adopted_details_response(id, details, document.source);
                     }
@@ -1609,7 +1609,17 @@ impl LspServer {
                     }
                     response(id, json!(result))
                 }
-                Some(details) => self.adopted_details_response(id, details, document.source),
+                Some(details) => {
+                    if matches!(details, LuauQueryDetails::InlayHints { .. })
+                        && analysis.analysis.diagnostics.is_empty()
+                        && analysis.analysis.projection_diagnostics.is_empty()
+                        && analysis.analysis.unresolved_requires.is_empty()
+                        && analysis.analysis.unqualified_domains.is_empty()
+                    {
+                        tokens.qualify_native_presentation_memo();
+                    }
+                    self.adopted_details_response(id, details, document.source)
+                }
                 None => error_response(id, -32603, "Missing native document result".into()),
             }
         }
@@ -4165,6 +4175,7 @@ impl LspServer {
         });
         result["nativeCompletionCache"] = json!(self.scheduler_health.native_completion);
         result["nativeDefinitionCache"] = json!(self.scheduler_health.native_definition);
+        result["nativeInlayCache"] = json!(self.scheduler_health.native_inlay);
         result
     }
 
@@ -4300,6 +4311,7 @@ impl LspServer {
         });
         result["nativeCompletionCache"] = json!(self.scheduler_health.native_completion);
         result["nativeDefinitionCache"] = json!(self.scheduler_health.native_definition);
+        result["nativeInlayCache"] = json!(self.scheduler_health.native_inlay);
         result
     }
 

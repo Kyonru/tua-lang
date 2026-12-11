@@ -2923,3 +2923,24 @@ jobs were run.
   `m7/collection-ownership-integrated14/report.json`, SHA
   `0b1c9705bb8619eb95a256dcce3c7f2241c45b00d02ffe819d97a3752bb8d983`.
   Documentation and feature mapping checks passed.
+- All 52 canonical projects passed format, check, build, and the relevant
+  stock target syntax checks on 971 emitted Lua files
+  (`m7/canonical-final-14/report.json`, SHA
+  `d13f66098040abdcdfd047abb8ba5e96bcd4c28c5ac624b8bdfaf2eeb36c31f1`).
+
+### Exact inlay response reuse (2026-12-11)
+
+- The LSP coordinator now reuses a clean native inlay response at the same
+  project revision, open-document generation and version, policy, and range.
+  Changes to imported source or policy invalidate it. The scheduler test
+  covers an imported type change, different range, a degraded dependency,
+  and UTF-16 positions in CRLF source. All 577 native-enabled LSP tests
+  passed with bounded concurrency from the crate directory.
+- Actual release15 stdio LSP verified 20 identical inlay hits, a different
+  range miss and a dependency-edit miss with a fresh inferred type.
+  Repeated round-trip p95 was 0.0805 ms on the focused fixture. The three
+  presentation caches remained bounded and the legacy semantic counters
+  stayed at zero. Report `m7/native-presentation15/report.json`, SHA
+  `898c1a77f6066b292434601c2e288860bed64a545ae9ffdfb71b7048e0352e66`.
+  This focused protocol result leaves the matched performance and
+  installed-editor gates open.

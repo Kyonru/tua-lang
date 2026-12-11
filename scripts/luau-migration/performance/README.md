@@ -315,7 +315,7 @@ A short `--discovery-seconds` run exercises the fixture without claiming
 the ten-minute gate. Actual RSS requires host permission for `ps`; a
 missing sample fails explicitly rather than becoming a zero-memory pass.
 
-### Exact native completion presentation memo
+### Exact native editor response reuse
 
 The coordinator retains at most 32 already-published, complete ordinary
 native completion lists within a 1 MiB approximate payload/allocation budget
@@ -333,6 +333,12 @@ authored locations. Source-specialized Signal, asset, shader and builtin
 schema navigation, nulls and partially resolved requests are never stored. Representative warm-up explicitly proves a genuinely retained
 upstream hover check even when completion presentation is memoized.
 
+The equally bounded `nativeInlayCache` retains checked inlay responses for
+the exact requested range. The producer requires clean native diagnostics,
+resolved imports, and qualified domain facts. Editing a dependency
+invalidates the complete response even when the requesting file and range
+are unchanged.
+
 Run the real stdio LSP memo verification with the production binary:
 
 ```sh
@@ -344,6 +350,7 @@ node scripts/luau-migration/performance/verify_completion_memo.js \
 This checks identical repeated results, forty genuinely distinct cursor
 misses, capacity eviction, changed dependency types and members, an
 authored overlay, distinct trigger context, and exact authored definition
-locations before and after a dependency's declaration moves. Raw repeated and varied
-round-trip samples are explicitly discovery evidence, not a replacement for
-the matched quiet M0 comparisons.
+locations before and after a dependency's declaration moves. It also measures
+twenty inlay hits, verifies that a different range misses, and checks a fresh
+imported type after a dependency edit. The matched quiet M0 comparisons use
+their own workload and record separate results from these protocol samples.

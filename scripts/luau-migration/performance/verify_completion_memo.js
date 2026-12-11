@@ -48,14 +48,15 @@ async function main() {
     const response = await client.request("tua/cacheStats", null);
     const memo = response.nativeCompletionCache;
     const definition = response.nativeDefinitionCache;
-    assert(memo && definition, "missing actual native presentation memo counters");
-    for (const cache of [memo, definition]) {
+    const inlay = response.nativeInlayCache;
+    assert(memo && definition && inlay, "missing actual native presentation memo counters");
+    for (const cache of [memo, definition, inlay]) {
       assert(cache.entries <= 32 && cache.approximateBytes <= 1024 * 1024, JSON.stringify(cache));
     }
     for (const key of ["parse", "hir", "scope", "typeEnvironment"]) {
       assert.equal(Number(response[key].hits) + Number(response[key].misses), 0);
     }
-    return { memo, definition, native: response.nativeLuau };
+    return { memo, definition, inlay, native: response.nativeLuau };
   }
   async function query(text, index, expected, triggerKind = 1) {
     const start = performance.now();
@@ -184,6 +185,41 @@ async function main() {
       variedMs: variedDefinition.ms, movedMs: movedDefinition.ms,
       beforeDefinitions, afterDefinitions, afterVariedDefinition, afterMove,
     };
+
+    async function inlays(line, expected) {
+      const start = performance.now();
+      const result = await client.request("textDocument/inlayHint", {
+        textDocument: { uri: mainUri },
+        range: { start: { line, character: 0 }, end: { line: line + 1, character: 0 } },
+      });
+      assert(result.some((item) => item.label === expected && item.position.line === line), JSON.stringify(result));
+      return { result, ms: performance.now() - start };
+    }
+    const firstInlay = await inlays(2, ": string");
+    const beforeInlays = await health();
+    const repeatedInlays = [];
+    for (let index = 0; index < 20; index++) {
+      const value = await inlays(2, ": string");
+      assert.deepEqual(value.result, firstInlay.result);
+      repeatedInlays.push(value.ms);
+    }
+    const afterInlays = await health();
+    assert.equal(afterInlays.inlay.hits, beforeInlays.inlay.hits + 20);
+    const otherRange = await inlays(3, ": string");
+    const afterRange = await health();
+    assert.equal(afterRange.inlay.misses, afterInlays.inlay.misses + 1);
+    client.notify("textDocument/didChange", {
+      textDocument: { uri: depUri, version: 3 },
+      contentChanges: [{ text: "return { hp = false }\n" }],
+    });
+    const editedInlay = await inlays(2, ": boolean");
+    const afterEdit = await health();
+    assert.equal(afterEdit.inlay.misses, afterRange.inlay.misses + 1);
+    assert.equal(afterEdit.inlay.entries, 1);
+    report.operations.inlay = {
+      firstMs: firstInlay.ms, repeatedSamplesMs: repeatedInlays, repeatedStats: statsForValues(repeatedInlays),
+      otherRangeMs: otherRange.ms, editedMs: editedInlay.ms, afterInlays, afterRange, afterEdit,
+    };
     assert.equal(fs.readFileSync(mainPath, "utf8"), source);
     assert.equal(fs.readFileSync(depPath, "utf8"), before);
     report.status = "passed";
@@ -198,7 +234,7 @@ async function main() {
     client.notify("exit", null);
     await done;
   }
-  console.log("PASS actual exact completion/definition memo, varied misses, LRU eviction, dependency and source overlays");
+  console.log("PASS exact completion, definition and inlay memo, varied misses, LRU eviction, dependency and source overlays");
 }
 
 main().catch((error) => {

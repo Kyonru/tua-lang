@@ -154,6 +154,17 @@ impl NativeResponseCache {
         self.store_qualified(server, key, result);
     }
 
+    pub(super) fn store_inlay_hints(
+        &mut self,
+        server: &LspServer,
+        key: RequestKey,
+        result: &Value,
+    ) {
+        if result.is_array() {
+            self.store_qualified(server, key, result);
+        }
+    }
+
     fn store_qualified(&mut self, server: &LspServer, key: RequestKey, result: &Value) {
         self.sync_policy(server);
         if key.epoch != self.epoch {

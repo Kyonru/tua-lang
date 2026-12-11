@@ -71,6 +71,7 @@ pub(super) struct RequestScheduler {
     next_job_id: u64,
     native_completion_cache: NativeResponseCache,
     native_definition_cache: NativeResponseCache,
+    native_inlay_cache: NativeResponseCache,
 }
 
 pub(super) struct WorkerResult {
@@ -126,7 +127,7 @@ struct WorkspaceWarmResult {
 /// token. No polling thread or second project analysis is involved.
 pub(super) struct RequestCancellation {
     flag: AtomicBool,
-    native_definition_qualified: AtomicBool,
+    native_presentation_qualified: AtomicBool,
     #[cfg(feature = "luau-migration-spike")]
     pub(super) luau: Option<tua_core::analysis::luau_spike::LuauCancellation>,
 }
@@ -137,7 +138,7 @@ impl RequestCancellation {
         let _ = adopted;
         Self {
             flag: AtomicBool::new(false),
-            native_definition_qualified: AtomicBool::new(false),
+            native_presentation_qualified: AtomicBool::new(false),
             #[cfg(feature = "luau-migration-spike")]
             luau: adopted
                 .then(tua_core::analysis::luau_spike::LuauCancellation::new)
@@ -146,8 +147,8 @@ impl RequestCancellation {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    pub(super) fn qualify_native_definition_memo(&self) {
-        self.native_definition_qualified
+    pub(super) fn qualify_native_presentation_memo(&self) {
+        self.native_presentation_qualified
             .store(true, Ordering::Release);
     }
 
@@ -184,6 +185,7 @@ struct WorkerJob {
 enum NativePresentationKind {
     Completion,
     Definition,
+    InlayHints,
 }
 
 struct InFlightJob {
@@ -255,6 +257,7 @@ impl RequestScheduler {
             next_job_id: 0,
             native_completion_cache: NativeResponseCache::default(),
             native_definition_cache: NativeResponseCache::default(),
+            native_inlay_cache: NativeResponseCache::default(),
         }
     }
 
@@ -369,6 +372,7 @@ impl RequestScheduler {
         let presentation_kind = match method.as_str() {
             "textDocument/completion" => Some(NativePresentationKind::Completion),
             "textDocument/definition" => Some(NativePresentationKind::Definition),
+            "textDocument/inlayHint" => Some(NativePresentationKind::InlayHints),
             _ => None,
         };
         let native_presentation_key = if cfg!(feature = "luau-migration-spike")
@@ -391,6 +395,7 @@ impl RequestScheduler {
                     let cache = match kind {
                         NativePresentationKind::Completion => &mut self.native_completion_cache,
                         NativePresentationKind::Definition => &mut self.native_definition_cache,
+                        NativePresentationKind::InlayHints => &mut self.native_inlay_cache,
                     };
                     Some((
                         kind,
@@ -405,6 +410,7 @@ impl RequestScheduler {
             .and_then(|(kind, key)| match kind {
                 NativePresentationKind::Completion => self.native_completion_cache.get(key),
                 NativePresentationKind::Definition => self.native_definition_cache.get(key),
+                NativePresentationKind::InlayHints => self.native_inlay_cache.get(key),
             })
         {
             let response = response(id, result);
@@ -802,6 +808,7 @@ impl RequestScheduler {
     pub(super) fn cancel_stale_native_requests(&mut self, revision: u64) {
         self.native_completion_cache.invalidate_revision(revision);
         self.native_definition_cache.invalidate_revision(revision);
+        self.native_inlay_cache.invalidate_revision(revision);
         for job in self.jobs.values() {
             if job.native_revision.is_some_and(|old| old != revision) {
                 job.cancelled.cancel();
@@ -1105,13 +1112,23 @@ impl RequestScheduler {
                         NativePresentationKind::Definition
                             if job
                                 .cancelled
-                                .native_definition_qualified
+                                .native_presentation_qualified
                                 .load(Ordering::Acquire) =>
                         {
                             self.native_definition_cache
                                 .store_definition(server, key, completed)
                         }
-                        NativePresentationKind::Definition => {}
+                        NativePresentationKind::InlayHints
+                            if job
+                                .cancelled
+                                .native_presentation_qualified
+                                .load(Ordering::Acquire) =>
+                        {
+                            self.native_inlay_cache
+                                .store_inlay_hints(server, key, completed)
+                        }
+                        NativePresentationKind::Definition | NativePresentationKind::InlayHints => {
+                        }
                     }
                 }
             }
@@ -1134,6 +1151,10 @@ impl RequestScheduler {
 
     pub(super) fn native_definition_cache_stats(&self) -> NativeResponseCacheStats {
         self.native_definition_cache.stats()
+    }
+
+    pub(super) fn native_inlay_cache_stats(&self) -> NativeResponseCacheStats {
+        self.native_inlay_cache.stats()
     }
 
     pub(super) fn in_flight_count(&self) -> usize {

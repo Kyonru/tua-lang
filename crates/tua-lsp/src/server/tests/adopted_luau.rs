@@ -2136,6 +2136,74 @@ fn adopted_luau_inlay_coordinates_preserve_unicode_and_crlf_in_dense_document() 
 }
 
 #[test]
+fn adopted_luau_inlay_memo_is_range_specific_and_refreshes_imported_types() {
+    let project = TempProject::new("adopted-inlay-memo");
+    project.write("tua.toml", CONFIG);
+    project.write("src/dep.tua", "return { hp = 1 }\n");
+    let source = "local dep = require(\"./dep\")\r\nlocal mark = \"🧪\"; local health = dep.hp\r\n";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let dependency = project.uri_for("src/dep.tua");
+    let mut server = LspServer::default();
+    server.handle_message(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.handle_message(did_open(&uri, source));
+    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
+    let request = |id, start, end| {
+        json!({"jsonrpc":"2.0","id":id,"method":"textDocument/inlayHint","params":{
+            "textDocument":{"uri":uri},
+            "range":{"start":{"line":start,"character":0},"end":{"line":end,"character":0}}
+        }})
+    };
+    let fresh = |scheduler: &mut RequestScheduler, server: &mut LspServer, message: Value| {
+        let id = message["id"].as_u64().unwrap();
+        assert!(scheduler.dispatch(server, message, Some(1)).is_empty());
+        let ServerEvent::RequestFinished(result) =
+            event_rx.recv_timeout(Duration::from_secs(10)).unwrap()
+        else {
+            panic!("expected native inlay worker");
+        };
+        response_with_id(&scheduler.finish(server, *result), id)["result"].clone()
+    };
+    let stats = |scheduler: &RequestScheduler| {
+        serde_json::to_value(scheduler.native_inlay_cache_stats()).unwrap()
+    };
+    let health_end = source
+        .lines()
+        .nth(1)
+        .unwrap()
+        .split(" = dep.hp")
+        .next()
+        .unwrap()
+        .encode_utf16()
+        .count();
+    let has_hint = |items: &Value, label| {
+        items.as_array().unwrap().iter().any(|hint| {
+            hint["label"] == label && hint["position"] == json!({"line":1,"character":health_end})
+        })
+    };
+    let initial = fresh(&mut scheduler, &mut server, request(2, 1, 2));
+    assert!(has_hint(&initial, ": number"));
+    let hit = scheduler.dispatch(&mut server, request(3, 1, 2), Some(1));
+    assert_eq!(response_with_id(&hit, 3)["result"], initial);
+    assert_eq!(stats(&scheduler)["hits"], 1);
+    let other_range = fresh(&mut scheduler, &mut server, request(4, 0, 1));
+    assert!(!has_hint(&other_range, ": number"));
+
+    server.handle_message(did_open(&dependency, "return { hp = \"healthy\" }\n"));
+    scheduler.cancel_stale_native_requests(server.analysis.revision());
+    assert_eq!(stats(&scheduler)["entries"], 0);
+    let updated = fresh(&mut scheduler, &mut server, request(5, 1, 2));
+    assert!(has_hint(&updated, ": string"));
+
+    server.handle_message(did_change(&dependency, "return { armor = 1 }\n", 2));
+    scheduler.cancel_stale_native_requests(server.analysis.revision());
+    let degraded = fresh(&mut scheduler, &mut server, request(6, 1, 2));
+    assert!(!has_hint(&degraded, ": string"));
+    assert_eq!(stats(&scheduler)["entries"], 0);
+}
+
+#[test]
 fn adopted_luau_definition_memo_retains_only_qualified_authored_locations() {
     let project = TempProject::new("adopted-definition-memo");
     project.write("tua.toml", CONFIG);
