@@ -1,0 +1,35 @@
+--- a/Analysis/src/Unifier2.cpp
++++ b/Analysis/src/Unifier2.cpp
+@@ -167,0 +168,11 @@
++    // A call's generic substitutions are fresh FreeTypes. Their bounds
++    // must retain the actual (possibly nested) argument TypeId even when
++    // that TypeId is blocked on a typeof expression or type function.
++    // Instantiation can run before the deferred subtyping constraint; an
++    // untouched never..unknown interval would permanently lose this type.
++    // Keep the usual deferred constraint, and only preserve its bound on
++    // the generic substitution, not on arbitrary free types.
++    auto unresolved = [&](TypeId ty) {
++        return isIrresolvable(ty) && !(uninhabitedTypeFunctions && uninhabitedTypeFunctions->contains(ty));
++    };
++
+@@ -169 +180,10 @@
+-        return unify_(*subGen, superTy);
++    {
++        TypeId substitution = follow(*subGen);
++        if (unresolved(superTy))
++            if (auto free = getMutable<FreeType>(substitution))
++            {
++                free->upperBound = mkIntersection(free->upperBound, superTy);
++                expandedFreeTypes[substitution].push_back(superTy);
++            }
++        return unify_(substitution, superTy);
++    }
+@@ -172 +192,7 @@
+-        return unify_(subTy, *superGen);
++    {
++        TypeId substitution = follow(*superGen);
++        if (unresolved(subTy))
++            if (auto free = getMutable<FreeType>(substitution))
++                free->lowerBound = mkUnion(free->lowerBound, subTy);
++        return unify_(subTy, substitution);
++    }

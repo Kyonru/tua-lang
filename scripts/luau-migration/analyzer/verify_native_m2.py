@@ -193,7 +193,11 @@ return added.x
     assert "x" not in missing["queries"][0]["completions"], missing
     with Session(library) as session:
         first = session(initial(partial))
-        assert first["queries"] == missing["queries"], first
+        # V2 additionally owns exact upstream completion metadata. Preserve
+        # every historical V1 query field, then compare the complete V2
+        # payload across the warm request below.
+        assert [{key: query[key] for key in ("id", "type", "binding", "completions")}
+                for query in first["queries"]] == missing["queries"], first
         assert first["metrics"]["restoredNativeExpectations"] == {"main.tua": 1}, first["metrics"]
         warm = session({
             "version": 2, "revision": 1, "baseRevision": 1, "entry": "main.tua",

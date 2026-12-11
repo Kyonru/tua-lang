@@ -20,6 +20,7 @@ from prepare_required_operands import prepare_required_operands  # noqa: E402
 from prepare_retained_context import prepare_retained_context  # noqa: E402
 from prepare_contextual_assignment import prepare_contextual_assignment  # noqa: E402
 from prepare_contextual_declaration import prepare_contextual_declaration  # noqa: E402
+from prepare_late_generic_bounds import prepare_late_generic_bounds  # noqa: E402
 
 
 
@@ -31,7 +32,8 @@ def prepare_native_context(luau, work):
     required = prepare_required_operands(ordered, work / "context-required")
     retained = prepare_retained_context(required, work / "context-retained")
     assignment = prepare_contextual_assignment(retained, work / "context-assignment")
-    return prepare_contextual_declaration(assignment, work / "context")
+    context = prepare_contextual_declaration(assignment, work / "context")
+    return prepare_late_generic_bounds(luau, context)
 
 
 def run(*args):

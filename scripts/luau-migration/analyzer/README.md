@@ -225,13 +225,39 @@ final solver SHA-256
 The full upstream suite relinked with that solver passed all 4,481 cases
 and 29,347 assertions.
 
-The final `context` directory contains the verified headers and solver;
-identical input does not rewrite output timestamps. CMake verifies the exact
-final files and compiles only that copy in the original Luau.Analysis target
-instead of the original solver translation unit. It does not rely on archive
-extraction order for production native linking. The original extraction,
-M1 unpatched upstream libraries, independently reproducible early-context
-patch and exact M1 test binaries remain available as controls.
+A separate late generic-bound fix is pinned against the unchanged upstream
+`Analysis/src/Unifier2.cpp` (original SHA-256
+`2c4daf2695580ee26f79072b7255fbd266bc8a187418f5a6b2b70ffe0ff08698`;
+patch SHA-256 `98ecd291a3cf8da15de992ff4bec26cd86206c00dfcbfbd7dd0cdfaf6434fc90`;
+prepared SHA-256 `04599452bc73f7ca10dcecd94c72109a91e02f7110c55bfe3fbc8de3a71667a4`).
+The pinned DCR unifier normally defers a blocked subtype comparison. In
+ordinary generic calls, however, `instantiate2` can run before the deferred
+comparison contributes bounds, replacing a nested late type with
+`unknown`. This affects both local built-in type functions and standard
+erased aliases such as `index<typeof(require("./types")), "Meteor">`
+when passed through arrays, generic record fields, and `pairs`/`ipairs`.
+The narrow fix retains the actual unresolved upstream TypeId on the existing
+fresh generic substitution's bound and still submits the usual deferred
+comparison. It does not change source, execute requires, add casts,
+specialize names, introduce another solver or add a type-graph traversal.
+The same 88 upstream test objects relinked with the declaration solver and
+Unifier2 replacement passed all 4,481 cases and 29,347 assertions. The
+actual native regression `verify_late_generic_bounds.py` tests 12 positive
+alias variants, their precision negatives, recursive aliases, actual returned
+field vs same-name export mismatch, generic result packs and retained overlay
+invalidation. A separate generic higher-order map field-return callback
+limitation reproduces for plain aliases on the unmodified pin as well as
+late aliases; it is not a capability claim of this patch. The trusted ECS,
+Store, Signal and other domain callback acceptance tests remain separate.
+
+The final `context` directory contains the verified headers, solver and
+independently prepared Unifier2 source; identical input does not rewrite
+output timestamps. CMake verifies the exact final files and compiles only
+those two replacement translation units in the original Luau.Analysis target.
+It does not rely on archive extraction order for production native linking.
+The original extraction, M1 unpatched upstream libraries, independently
+reproducible early-context patch and exact M1 test binaries remain available
+as controls.
 
 See [ObjectPool ordered contextual inference](../domains/object_pool/README.md)
 for actual factory-derived callback evidence and exact upstream baseline versus
