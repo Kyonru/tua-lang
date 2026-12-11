@@ -63,9 +63,19 @@ print(wrong)
         !invalid.status.success(),
         "invalid imported contracts accepted"
     );
-    for expected in ["read-only", "expected string"] {
-        assert!(diagnostics.contains(expected), "{diagnostics}");
-    }
+    assert!(
+        diagnostics.contains("Property coins") && diagnostics.contains("is read-only"),
+        "{diagnostics}"
+    );
+    assert!(
+        diagnostics.contains("Type 'number' could not be converted into 'string'"),
+        "{diagnostics}"
+    );
+    assert_eq!(
+        diagnostics.matches("error TL1100").count(),
+        2,
+        "{diagnostics}"
+    );
 
     fs::write(
         temp.path().join("src/main.tua"),
@@ -264,7 +274,17 @@ if intent then intent.committed = "wrong" end
         !output.status.success(),
         "invalid imported journal types accepted"
     );
-    assert!(diagnostics.matches("TL1003").count() >= 3, "{diagnostics}");
+    assert!(
+        diagnostics.matches("error TL1100").count() >= 3,
+        "{diagnostics}"
+    );
+    for mismatch in [
+        "Type 'string' could not be converted into 'number'",
+        "Type 'number' could not be converted into 'string'",
+        "Type 'string' could not be converted into 'boolean'",
+    ] {
+        assert!(diagnostics.contains(mismatch), "{diagnostics}");
+    }
 }
 
 #[test]
@@ -311,5 +331,19 @@ player:restore("wrong")
         !output.status.success(),
         "invalid forwarded player types accepted"
     );
-    assert!(diagnostics.matches("TL1003").count() >= 3, "{diagnostics}");
+    assert!(
+        diagnostics.matches("error TL1100").count() >= 3,
+        "{diagnostics}"
+    );
+    assert_eq!(
+        diagnostics
+            .matches("Type 'string' could not be converted into 'number'")
+            .count(),
+        2,
+        "{diagnostics}"
+    );
+    assert!(
+        diagnostics.contains("locals: { read visits: number }"),
+        "{diagnostics}"
+    );
 }

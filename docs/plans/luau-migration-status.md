@@ -2110,3 +2110,27 @@ They are potential risks, not observed failures.
   must be reconciled against the exact final linked artifact. The final06
   broad run had outstanding host/shader and scalar regression failures; do
   not treat the passing domain subsets as a passing broad gate.
+
+#### Exact linked native07 domain requalification
+
+The subsequent combined release07 uses the native07 static archive and
+the retained COW/editor-response performance changes. Immutable binary:
+m7/release07-binary/tua SHA
+587db0796b7306728678dc17f22610eadecc38f8e67cad36c8c3e3ad0c0683bf.
+The previously pending scalar-argument CLI contract gate now passes all
+five migrated tests on that exact binary and the stock linked LuaJIT host;
+the assertions require actual upstream TL1100 type mismatch and read-only
+diagnostics, not obsolete legacy wording. Evidence
+m7/dialogue-final-release-07/cli-dialogue-contracts.log SHA
+afb48372dabdc0ac50a56a7022ae42a01fffe99dbcb9070e4ccfb09e60a10f84.
+The same immutable artifact reruns the full DSL LSP/API/MCP verifier
+(editor/report.json SHA c256485223fbcabb978fd50334494a8515be0db65a26cdb642878d9cf21d9da3),
+authored-output strict malformed/import/overlay/watch/ownership gate
+(output/report.json SHA cd6e7325d489ef8b8d980bbc3ed841696664af9d664df315cd482fbcd121be7f),
+and all ten Readonly PUC5.1/LuaJIT CLI/runtime/format cases
+(readonly/report.json SHA dc097a7087f99a820e34246ae2c901b75d25582a135c092ce6161851925dcf3d)
+under m7/dialogue-final-release-07/. All pass, including unsaved overlay
+freshness with the new retained VFS implementation. The linked final06
+workspace's dedicated authored-output regression also passed. These domain
+gates do not certify the remaining representative performance, host-wide
+test and final installed distribution/retirement gates.
