@@ -1,5 +1,5 @@
 -- A pressure plate owns the two handles it creates in the supplied world.
-local function place(world, base, plate)
+local function place(world: SceneWorld, base: ScenePoint, plate: ScenePoint)
   local gate = world:addBox({
     center = { x = base.x, y = base.y + 1, z = base.z },
     size = { x = 3, y = 2, z = 0.4 },
@@ -21,7 +21,7 @@ local function place(world, base, plate)
     gate:setTransform({ center = { x = base.x, y = base.y + (value and 3 or 1), z = base.z } })
     open = value
   end
-  local function observe(center)
+  local function observe(center: ScenePoint)
     local hits = world:overlapSphere(center, 0.35, { mask = { switch = true }, sensors = "only" })
     for _, hit in ipairs(hits) do
       if hit.instance == switch then
