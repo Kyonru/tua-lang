@@ -11,7 +11,7 @@ local function new()
       ring.age = 0
     end,
   })
-  local items: Ring[] = {}
+  local items: { Ring } = {}
   local disposed = false
   local function spawn(x: number, y: number): boolean
     if disposed or #items >= 16 then
