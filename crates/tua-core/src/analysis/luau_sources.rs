@@ -36,17 +36,16 @@ struct CachedInterface {
     projection: Option<Arc<LuaCatsProjection>>,
 }
 
+type CachedDialogueProjection = (
+    VfsSourceVersion,
+    Result<Arc<DialogueProjection>, Vec<crate::Diagnostic>>,
+);
+
 #[derive(Debug, Default)]
 pub(super) struct SourceCatalog {
     mappings: BTreeMap<PathBuf, CachedMapping>,
     interfaces: BTreeMap<PathBuf, CachedInterface>,
-    dialogues: BTreeMap<
-        PathBuf,
-        (
-            VfsSourceVersion,
-            Result<Arc<DialogueProjection>, Vec<crate::Diagnostic>>,
-        ),
-    >,
+    dialogues: BTreeMap<PathBuf, CachedDialogueProjection>,
     dialogue_duplicates: Arc<Vec<crate::Diagnostic>>,
     rejected_output: BTreeMap<PathBuf, (VfsSourceVersion, Vec<crate::Diagnostic>)>,
 }

@@ -196,6 +196,9 @@ struct InlineStatisticalScopeEntry {
     pinned_open_document: bool,
 }
 
+#[cfg(feature = "luau-migration-spike")]
+type CachedLuauVfsSnapshot = Arc<Mutex<Option<(u64, Arc<VfsSnapshot>)>>>;
+
 #[derive(Clone, Debug, Default)]
 pub struct AnalysisHost {
     #[cfg(feature = "luau-migration-spike")]
@@ -203,7 +206,7 @@ pub struct AnalysisHost {
     #[cfg(feature = "luau-migration-spike")]
     luau_projects: Arc<Mutex<BTreeMap<PathBuf, luau_project::ProjectSession>>>,
     #[cfg(feature = "luau-migration-spike")]
-    luau_vfs_snapshot: Arc<Mutex<Option<(u64, Arc<VfsSnapshot>)>>>,
+    luau_vfs_snapshot: CachedLuauVfsSnapshot,
     shader_overlays: BTreeMap<PathBuf, String>,
     input_sizes: BTreeMap<PathBuf, usize>,
     input_errors: BTreeMap<PathBuf, Diagnostic>,

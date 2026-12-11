@@ -405,7 +405,7 @@ pub(super) fn rename_edits(
                 explicit_extension,
             ));
         } else if let Some(alias) = (!raw_lua)
-            .then(|| edge.literal.as_str())
+            .then_some(edge.literal.as_str())
             .and_then(|literal| literal.strip_prefix('@'))
             .and_then(|path| path.split('/').next())
         {

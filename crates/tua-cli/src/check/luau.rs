@@ -157,7 +157,7 @@ pub(crate) fn run_luau_check(
         settings.diagnostic_policy.enabled |= if strict_lint {
             u64::MAX
         } else {
-            u64::MAX & !optional_symbols
+            !optional_symbols
         };
     }
     let config_sources = workspace

@@ -256,6 +256,7 @@ pub(crate) fn build_project_excluding(
     )
 }
 
+#[allow(clippy::too_many_arguments)] // Same build/cache/pipeline inputs across language modes.
 fn build_project_after_pipelines(
     cwd: &Path,
     loaded: LoadedConfig,
@@ -295,6 +296,7 @@ fn build_project_after_pipelines(
     ))
 }
 
+#[allow(clippy::too_many_arguments)] // Explicit output ownership and build options.
 fn build_project_files(
     cwd: &Path,
     loaded: LoadedConfig,
@@ -938,7 +940,6 @@ fn build_project_files(
         diagnostics,
         package_exclusions,
         shader_dependencies,
-        ..BuildOutcome::default()
     }
 }
 
@@ -1266,6 +1267,7 @@ fn write_required_bundled_runtimes(
     preserved
 }
 
+#[allow(clippy::too_many_arguments)] // Runtime ownership, output guard and diagnostic sink.
 fn write_bundled_runtime(
     guard: &OutputGuard,
     workspace: &ProjectWorkspace,

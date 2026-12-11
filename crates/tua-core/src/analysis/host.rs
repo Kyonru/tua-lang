@@ -950,6 +950,7 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    #[allow(clippy::too_many_arguments)] // Explicit immutable shared snapshot inputs and query policy.
     fn luau_project_analysis_impl(
         &self,
         workspace: &crate::ProjectWorkspace,

@@ -704,6 +704,7 @@ impl ProjectSession {
     /// scans already used for the current project resolution. This step
     /// does not type-check candidate modules; the explicit native operation
     /// will check only the bounded returned set in the retained Frontend.
+    #[allow(clippy::too_many_arguments)] // Shared revision, snapshot, resolver, and bounded query.
     pub(super) fn type_import_targets(
         &mut self,
         revision: u64,

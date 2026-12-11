@@ -334,7 +334,7 @@ impl AnalysisHost {
     pub(super) fn luau_session_health(&self) -> serde_json::Value {
         #[cfg(feature = "luau-migration-spike")]
         {
-            return match self.core.luau_session_health() {
+            match self.core.luau_session_health() {
                 Ok(Some(sessions)) => serde_json::json!({
                     "revision": self.core.revision(),
                     "sessions": sessions,
@@ -347,7 +347,7 @@ impl AnalysisHost {
                     "revision": self.core.revision(),
                     "error": error.to_string(),
                 }),
-            };
+            }
         }
         #[cfg(not(feature = "luau-migration-spike"))]
         serde_json::Value::Null

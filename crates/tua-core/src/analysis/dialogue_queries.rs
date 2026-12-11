@@ -550,8 +550,6 @@ fn contains(span: SourceSpan, position: SourcePosition) -> bool {
         && position.column <= span.end.column
 }
 
-/// Only the speaker position is a character reference, never arbitrary dialogue prose.
-
 fn character_error(path: &Path, span: SourceSpan, message: String) -> Diagnostic {
     Diagnostic::error(path, span.start.line, span.start.column, message)
         .with_code(crate::DiagnosticCode::DOMAIN_DIALOGUE)

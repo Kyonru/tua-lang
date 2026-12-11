@@ -279,10 +279,10 @@ impl ModulePathIndex {
             // Upstream's module identity for init files is their directory.
             // Relative requires start from that module's parent; @self
             // below is the explicit path to children of the init directory.
-            if importer.file_stem().is_some_and(|stem| stem == "init") {
-                if base == *importer_root || !base.pop() || !base.starts_with(importer_root) {
-                    return Err(Error::OutsideWorkspace);
-                }
+            if importer.file_stem().is_some_and(|stem| stem == "init")
+                && (base == *importer_root || !base.pop() || !base.starts_with(importer_root))
+            {
+                return Err(Error::OutsideWorkspace);
             }
             for part in Path::new(literal).components() {
                 match part {

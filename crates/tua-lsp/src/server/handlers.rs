@@ -1034,37 +1034,37 @@ impl LspServer {
                                 );
                             }
                         }
-                        RequestKind::Rename => {
-                            if signals.prepare_rename(&document.path, position).is_some() {
-                                let Some(new_name) =
-                                    document.params.get("newName").and_then(Value::as_str)
+                        RequestKind::Rename
+                            if signals.prepare_rename(&document.path, position).is_some() =>
+                        {
+                            let Some(new_name) =
+                                document.params.get("newName").and_then(Value::as_str)
+                            else {
+                                return error_response(
+                                    id,
+                                    -32602,
+                                    "Expected Signal event replacement".into(),
+                                );
+                            };
+                            let Some(edit) = signals.rename(&document.path, position, new_name)
+                            else {
+                                return response(id, Value::Null);
+                            };
+                            let mut changes: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+                            for edit in edit.edits {
+                                let Some(source) = self.analysis.luau_source_text(&edit.path)
                                 else {
                                     return error_response(
                                         id,
-                                        -32602,
-                                        "Expected Signal event replacement".into(),
+                                        -32603,
+                                        "Missing current Signal rename source".into(),
                                     );
                                 };
-                                let Some(edit) = signals.rename(&document.path, position, new_name)
-                                else {
-                                    return response(id, Value::Null);
-                                };
-                                let mut changes: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-                                for edit in edit.edits {
-                                    let Some(source) = self.analysis.luau_source_text(&edit.path)
-                                    else {
-                                        return error_response(
-                                            id,
-                                            -32603,
-                                            "Missing current Signal rename source".into(),
-                                        );
-                                    };
-                                    changes.entry(uri_from_path(&edit.path)).or_default().push(json!({
+                                changes.entry(uri_from_path(&edit.path)).or_default().push(json!({
                                         "range": lsp_range_for_source(source, edit.span), "newText": edit.new_text,
                                     }));
-                                }
-                                return response(id, json!({"changes": changes}));
                             }
+                            return response(id, json!({"changes": changes}));
                         }
                         _ => {}
                     }

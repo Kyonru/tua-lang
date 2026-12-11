@@ -196,11 +196,13 @@ fn candidate_spellings(
                 .module_name_for_path(target)
                 .map(|key| canonical_spelling(&key, prefix)),
         );
-        result.extend(resolved.declarations.iter().filter_map(|(key, paths)| {
-            paths
-                .contains(&target.to_path_buf())
-                .then(|| canonical_spelling(key, prefix))
-        }));
+        result.extend(
+            resolved
+                .declarations
+                .iter()
+                .filter(|(_, paths)| paths.iter().any(|path| path == target))
+                .map(|(key, _)| canonical_spelling(key, prefix)),
+        );
     }
     result
 }

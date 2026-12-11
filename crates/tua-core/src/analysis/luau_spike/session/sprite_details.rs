@@ -178,7 +178,11 @@ mod tests {
             reason: None,
         };
         let lines = AuthoredLines::new(source);
-        assert!(validate_sprite_constructions(&[fact.clone()], &lines, 20));
+        assert!(validate_sprite_constructions(
+            std::slice::from_ref(&fact),
+            &lines,
+            20
+        ));
         let mut invalid = fact;
         invalid.animation_keys[0].span = span(2, 0, 2);
         assert!(!validate_sprite_constructions(&[invalid], &lines, 20));

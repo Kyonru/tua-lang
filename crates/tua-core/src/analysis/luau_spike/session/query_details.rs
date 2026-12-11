@@ -896,9 +896,9 @@ mod tests {
             }],
             active_parameter: Some(0),
         };
-        assert!(validate_signatures(&[signature.clone()], Some(0), Some(0)).is_ok());
-        assert!(validate_signatures(&[signature.clone()], Some(1), Some(0)).is_err());
-        assert!(validate_signatures(&[signature.clone()], Some(0), Some(1)).is_err());
+        assert!(validate_signatures(std::slice::from_ref(&signature), Some(0), Some(0)).is_ok());
+        assert!(validate_signatures(std::slice::from_ref(&signature), Some(1), Some(0)).is_err());
+        assert!(validate_signatures(std::slice::from_ref(&signature), Some(0), Some(1)).is_err());
         assert!(validate_signatures(&[signature], None, Some(0)).is_err());
     }
     #[test]
@@ -997,7 +997,7 @@ mod tests {
             new_text: "result".into(),
         };
         assert!(validate_rename_edits(
-            &[edit.clone()],
+            std::slice::from_ref(&edit),
             Some("return"),
             None,
             Some("result"),
@@ -1015,7 +1015,7 @@ mod tests {
         )
         .is_err());
         assert!(validate_rename_edits(
-            &[edit.clone()],
+            std::slice::from_ref(&edit),
             Some("wrong"),
             None,
             Some("result"),

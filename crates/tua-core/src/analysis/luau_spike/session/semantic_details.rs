@@ -192,7 +192,7 @@ mod tests {
             kind: LuauSemanticTokenKind::Variable,
             modifiers: vec![LuauSemanticTokenModifier::Declaration],
         };
-        assert!(validate_semantic_tokens(&[token.clone()], None, source).is_ok());
+        assert!(validate_semantic_tokens(std::slice::from_ref(&token), None, source).is_ok());
         assert!(validate_semantic_tokens(&[token.clone(), token.clone()], None, source).is_err());
         let mut invalid = token;
         invalid.span = LuauSpan {

@@ -2046,8 +2046,8 @@ fn make_delta<'a>(
     for query in input.queries {
         validate_id(&query.id)?;
         LuauEditorOptions::validate(query.operation, query.options.as_ref())?;
-        if query.operation == Some(LuauEditorOperation::TypeImports) {
-            if query.complete
+        if query.operation == Some(LuauEditorOperation::TypeImports)
+            && (query.complete
                 || query.options.as_ref().is_some_and(|options| {
                     options.type_import_candidates.iter().any(|candidate| {
                         candidate.module == input.entry
@@ -2057,10 +2057,9 @@ fn make_delta<'a>(
                                 .iter()
                                 .any(|source| source.module == candidate.module)
                     })
-                })
-            {
-                return Err(invalid("type import candidate outside authored snapshot"));
-            }
+                }))
+        {
+            return Err(invalid("type import candidate outside authored snapshot"));
         }
         if !ids.insert(query.id.as_str()) {
             return Err(invalid("duplicate query ID"));
@@ -2497,7 +2496,7 @@ fn validate_result(
         }
     }
     for slot in &result.signal_slots {
-        if &slot.module != input.entry
+        if slot.module != input.entry
             || !valid_signal_path(&slot.module)
             || slot.bus_id.is_empty()
             || slot.bus_id.len() > 8192

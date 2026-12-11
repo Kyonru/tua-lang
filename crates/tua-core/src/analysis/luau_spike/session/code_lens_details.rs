@@ -58,7 +58,7 @@ mod tests {
                 end: LuauBytePosition(1, 17),
             },
         };
-        assert!(validate_code_lenses(&[lens.clone()], source).is_ok());
+        assert!(validate_code_lenses(std::slice::from_ref(&lens), source).is_ok());
         assert!(validate_code_lenses(&[lens.clone(), lens.clone()], source).is_err());
         let mut invalid = lens;
         invalid.span.start = LuauBytePosition(0, 4);

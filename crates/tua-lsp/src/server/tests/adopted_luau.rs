@@ -218,11 +218,10 @@ fn adopted_luau_unicode_crlf_hover_and_push_diagnostics_do_not_warm_legacy() {
     let published = server
         .output()
         .iter()
-        .filter(|message| {
+        .rfind(|message| {
             message["method"] == "textDocument/publishDiagnostics"
                 && message["params"]["uri"] == uri
         })
-        .last()
         .expect("native push diagnostics");
     assert!(
         published["params"]["diagnostics"]
@@ -509,7 +508,7 @@ fn adopted_luau_luacats_definition_targets_authored_metadata() {
     assert_eq!(target["uri"], project.uri_for("src/legacy.lua"), "{target}");
     let line = target["range"]["start"]["line"].as_u64().unwrap() as usize;
     assert!(
-        line >= 3 && line <= 5,
+        (3..=5).contains(&line),
         "must navigate source-backed LuaCATS/function declaration, got {target}"
     );
     let signature = &response_with_id(&output, 3)["result"];

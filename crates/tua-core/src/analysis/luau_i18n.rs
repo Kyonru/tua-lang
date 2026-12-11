@@ -828,104 +828,6 @@ impl LuauI18nCatalogCache {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{I18nCatalogConfig, VfsSourceKind, VirtualFileSystem};
-
-    fn config() -> I18nConfig {
-        I18nConfig {
-            enabled: true,
-            default_locale: "fr".into(),
-            fallback_locale: "en".into(),
-            catalogs: vec![
-                I18nCatalogConfig {
-                    locale: "en".into(),
-                    path: "en.lua".into(),
-                },
-                I18nCatalogConfig {
-                    locale: "fr".into(),
-                    path: "fr.lua".into(),
-                },
-            ],
-        }
-    }
-
-    #[test]
-    fn catalog_prose_and_source_versions_are_independent_of_type_contracts() {
-        let root = Path::new("/game/src");
-        let en = root.join("en.lua");
-        let fr = root.join("fr.lua");
-        let main = root.join("main.luau");
-        let mut vfs = VirtualFileSystem::new();
-        let english = r#"return { en = { greeting = "Hi %{name}", lines = {"hello", "world"},
-            coins = { one = "%{count} coin", other = "%{count} coins" },
-            mixed = "text", computed = some_call() } }"#;
-        let french = r#"return { fr = { greeting = "Bonjour %{name}", lines = {"salut"},
-            mixed = {"ligne"} } }"#;
-        vfs.set_disk_file(&en, english, VfsSourceKind::Lua);
-        vfs.set_disk_file(&fr, french, VfsSourceKind::Lua);
-        vfs.set_disk_file(&main, "return I18n.t(\"greeting\")\n", VfsSourceKind::Tua);
-        let config = config();
-        let mut cache = LuauI18nCatalogCache::default();
-        let first = cache
-            .synchronize(&vfs.snapshot(), root, &config, &[])
-            .unwrap()
-            .unwrap();
-        assert_eq!(cache.parses, 2);
-        assert_eq!(first.wire.keys["greeting"].shape, LuauI18nShape::Text);
-        assert_eq!(first.wire.keys["lines"].shape, LuauI18nShape::Dialogue);
-        assert_eq!(first.wire.keys["mixed"].shape, LuauI18nShape::Dynamic);
-        assert_eq!(first.wire.keys["computed"].shape, LuauI18nShape::Dynamic);
-        assert!(first.wire.keys["coins"].plural);
-        assert_eq!(first.entry("greeting", Some("fr-CA")).unwrap().path, fr);
-        assert_eq!(
-            first.page("greeting", 0, 10).rows[0].cells[1]
-                .preview
-                .as_deref(),
-            Some("Bonjour %{name}")
-        );
-        assert_eq!(first.definition_sites("greeting").len(), 2);
-
-        vfs.set_disk_file(&main, "return 2\n", VfsSourceKind::Tua);
-        let second = cache
-            .synchronize(&vfs.snapshot(), root, &config, &[])
-            .unwrap()
-            .unwrap();
-        assert_eq!(cache.parses, 2);
-        assert!(Arc::ptr_eq(&first, &second));
-        vfs.set_disk_file(
-            &fr,
-            french.replace("Bonjour", "Salut 😀"),
-            VfsSourceKind::Lua,
-        );
-        let prose = cache
-            .synchronize(&vfs.snapshot(), root, &config, &[])
-            .unwrap()
-            .unwrap();
-        assert_eq!(cache.parses, 3);
-        assert!(!Arc::ptr_eq(&second, &prose));
-        assert!(Arc::ptr_eq(&first.wire, &prose.wire));
-
-        vfs.set_disk_file(
-            &en,
-            english.replace("Hi %{name}", "Hi %{player}"),
-            VfsSourceKind::Lua,
-        );
-        let edit = cache
-            .synchronize(&vfs.snapshot(), root, &config, &[])
-            .unwrap()
-            .unwrap();
-        assert_eq!(cache.parses, 4);
-        assert!(!Arc::ptr_eq(&prose.wire, &edit.wire));
-        assert!(edit.wire.keys["greeting"].placeholders.contains("player"));
-        assert!(edit
-            .diagnostics()
-            .iter()
-            .any(|diagnostic| diagnostic.message.contains("placeholders")));
-    }
-}
-
 impl super::AnalysisHost {
     /// Source-only Localization Explorer uses the same per-project cache as
     /// native call contracts, not a general semantic snapshot.
@@ -1046,5 +948,103 @@ impl super::AnalysisHost {
                 })
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{I18nCatalogConfig, VfsSourceKind, VirtualFileSystem};
+
+    fn config() -> I18nConfig {
+        I18nConfig {
+            enabled: true,
+            default_locale: "fr".into(),
+            fallback_locale: "en".into(),
+            catalogs: vec![
+                I18nCatalogConfig {
+                    locale: "en".into(),
+                    path: "en.lua".into(),
+                },
+                I18nCatalogConfig {
+                    locale: "fr".into(),
+                    path: "fr.lua".into(),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn catalog_prose_and_source_versions_are_independent_of_type_contracts() {
+        let root = Path::new("/game/src");
+        let en = root.join("en.lua");
+        let fr = root.join("fr.lua");
+        let main = root.join("main.luau");
+        let mut vfs = VirtualFileSystem::new();
+        let english = r#"return { en = { greeting = "Hi %{name}", lines = {"hello", "world"},
+            coins = { one = "%{count} coin", other = "%{count} coins" },
+            mixed = "text", computed = some_call() } }"#;
+        let french = r#"return { fr = { greeting = "Bonjour %{name}", lines = {"salut"},
+            mixed = {"ligne"} } }"#;
+        vfs.set_disk_file(&en, english, VfsSourceKind::Lua);
+        vfs.set_disk_file(&fr, french, VfsSourceKind::Lua);
+        vfs.set_disk_file(&main, "return I18n.t(\"greeting\")\n", VfsSourceKind::Tua);
+        let config = config();
+        let mut cache = LuauI18nCatalogCache::default();
+        let first = cache
+            .synchronize(&vfs.snapshot(), root, &config, &[])
+            .unwrap()
+            .unwrap();
+        assert_eq!(cache.parses, 2);
+        assert_eq!(first.wire.keys["greeting"].shape, LuauI18nShape::Text);
+        assert_eq!(first.wire.keys["lines"].shape, LuauI18nShape::Dialogue);
+        assert_eq!(first.wire.keys["mixed"].shape, LuauI18nShape::Dynamic);
+        assert_eq!(first.wire.keys["computed"].shape, LuauI18nShape::Dynamic);
+        assert!(first.wire.keys["coins"].plural);
+        assert_eq!(first.entry("greeting", Some("fr-CA")).unwrap().path, fr);
+        assert_eq!(
+            first.page("greeting", 0, 10).rows[0].cells[1]
+                .preview
+                .as_deref(),
+            Some("Bonjour %{name}")
+        );
+        assert_eq!(first.definition_sites("greeting").len(), 2);
+
+        vfs.set_disk_file(&main, "return 2\n", VfsSourceKind::Tua);
+        let second = cache
+            .synchronize(&vfs.snapshot(), root, &config, &[])
+            .unwrap()
+            .unwrap();
+        assert_eq!(cache.parses, 2);
+        assert!(Arc::ptr_eq(&first, &second));
+        vfs.set_disk_file(
+            &fr,
+            french.replace("Bonjour", "Salut 😀"),
+            VfsSourceKind::Lua,
+        );
+        let prose = cache
+            .synchronize(&vfs.snapshot(), root, &config, &[])
+            .unwrap()
+            .unwrap();
+        assert_eq!(cache.parses, 3);
+        assert!(!Arc::ptr_eq(&second, &prose));
+        assert!(Arc::ptr_eq(&first.wire, &prose.wire));
+
+        vfs.set_disk_file(
+            &en,
+            english.replace("Hi %{name}", "Hi %{player}"),
+            VfsSourceKind::Lua,
+        );
+        let edit = cache
+            .synchronize(&vfs.snapshot(), root, &config, &[])
+            .unwrap()
+            .unwrap();
+        assert_eq!(cache.parses, 4);
+        assert!(!Arc::ptr_eq(&prose.wire, &edit.wire));
+        assert!(edit.wire.keys["greeting"].placeholders.contains("player"));
+        assert!(edit
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("placeholders")));
     }
 }

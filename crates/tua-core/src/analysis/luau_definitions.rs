@@ -1823,8 +1823,10 @@ mod tests {
 
     #[test]
     fn project_definitions_use_native_domain_contracts_and_catalog_gates() {
-        let mut config = crate::ProjectConfig::default();
-        config.language = crate::ProjectLanguage::Luau;
+        let mut config = crate::ProjectConfig {
+            language: crate::ProjectLanguage::Luau,
+            ..Default::default()
+        };
         let source = generate_project_definitions(&config).unwrap();
         assert!(source.contains("declare class Vec2"));
         assert!(source.contains("revision: "));
@@ -1907,7 +1909,7 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
         let effective = crate::analysis::luau_project_config::effective_luau_config(
             &workspace,
             &BTreeMap::new(),
-            &[main.clone()],
+            std::slice::from_ref(&main),
             &project_luau_settings(&config),
         )
         .unwrap();
@@ -2741,7 +2743,7 @@ return { grouped, camera, item, shuffled, total, dice, visible, raster, cue, ins
         let effective = crate::analysis::luau_project_config::effective_luau_config(
             &workspace,
             &BTreeMap::new(),
-            &[main.clone()],
+            std::slice::from_ref(&main),
             &project_luau_settings(&config),
         )
         .unwrap();
@@ -2816,7 +2818,7 @@ input({ controls = { confirm = { "button:a" } }, joystick = 42 })
         let effective = crate::analysis::luau_project_config::effective_luau_config(
             &workspace,
             &BTreeMap::new(),
-            &[main.clone()],
+            std::slice::from_ref(&main),
             &project_luau_settings(&config),
         )
         .unwrap();

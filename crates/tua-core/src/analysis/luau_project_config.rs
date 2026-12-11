@@ -856,8 +856,10 @@ mod tests {
             }"#,
             ),
         ]);
-        let mut base = LuauSettings::default();
-        base.strictness = LuauStrictness::Nocheck;
+        let base = LuauSettings {
+            strictness: LuauStrictness::Nocheck,
+            ..Default::default()
+        };
         let effective = effective_luau_config(&workspace, &config_sources, &paths, &base).unwrap();
         assert!(
             effective.diagnostics.is_empty(),
