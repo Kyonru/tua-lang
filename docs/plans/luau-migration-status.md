@@ -20,6 +20,10 @@ legacy deletion is authorized by a partial spike.
   migration commits go on `migration/luau`. Existing experiment worktrees unchanged.
 - Git identity: Roberto Amarante <robertamarantec@gmail.com>. Use unsigned
   commits, no attribution trailers. No push/tag/publication.
+  Final audit found one earlier local migration commit (`8a1b94ff`) with
+  an extra `o` in both Git email fields. It is unsigned; preserve the
+  history rather than silently rewriting it. Later commits use the exact
+  requested identity.
 - Host: macOS 26.6.1 build 25G76, arm64; Rust/Cargo 1.97.1, Node 24.15.0,
   Python 3.14.4, Lua 5.4.8, stock LÖVE 11.5, VS Code 1.142.0 arm64.
   Standalone `luajit` is not on PATH. The host's bundled Lua framework is
@@ -344,7 +348,7 @@ milestones or switch branches.
 | M4 | M1, M2 | in progress (first actual LSP route) | All shared semantic queries, overlay/cancellation, editor and performance |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
 | M6 | M2–M5 | in progress (52/52 canonical project adoptions; final gates pending) | Full migration corpus, tutorials, docs, generators, rollback tooling |
-| M7 | M3–M6 | in progress (local preview, native host/broad verification; cutover gated) | Actual final artifacts, all supported hosts, performance, default and migration marker |
+| M7 | M3–M6 | in progress (macOS ARM64 preview and broad local CI pass; cutover gated) | All supported hosts, actual quiet/visible performance, remaining parity, default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
 ## M0 baseline evidence and qualification
@@ -396,14 +400,14 @@ explicitly authorized non-publishing native test facilities.
 
 | ID | Target | Baseline | Final candidate / open qualification |
 | --- | --- | --- | --- |
-| HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | CLI release build passed, other gates pending | Native tool/link, VSIX/archive install, LÖVE, debugger/profile |
+| HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | CLI release build passed, other gates pending | Exact local preview link/archive/installed VSIX and stock LÖVE functional checks pass (release13); quiet/visible gate open |
 | HOST.02 | `x86_64-apple-darwin`, darwin-x64 | pending (Intel host unavailable here) | native runner, artifacts and native tests |
 | HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | pending (Linux host unavailable here) | native runner, artifacts and native tests |
 | HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | pending (Windows host unavailable here) | native runner, artifacts and native tests |
 | GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | final candidate archive and actual stock launch pending |
 | GAME.02 | Windows desktop fused | pending | matching native LÖVE and actual package launch |
 | GAME.03 | macOS desktop fused | pending | matching native LÖVE and actual package launch |
-| GAME.04 | web standalone player | pending | compatible player and runtime qualification |
+| GAME.04 | web standalone player | pending | Actual release13 deterministic assembly with pinned 2dengine 11.5 player passed; browser playback open |
 | GAME.05 | custom configured pipeline | pending | explicit invocation, failure/previous artifact preservation |
 
 ## M1 candidate evidence (not approved production dependencies)
@@ -2858,7 +2862,34 @@ Cached dependency audit returned success with warnings; not a new fetch.
   SHA `d5349c310c7371dc87a4453ace2bfe450b7ed7eb726019e65780590b9a376227`).
   All 52 clean canonical projects passed again (`m7/canonical-final-13/report.json`,
   SHA `b6b98f3bbd6d32c90e4643670efd63632d0e8e70eb5a4143e10ef762bef2f06e`).
-  Full final local test and CI replay is running `m7/make-verify-ci-13.log`.
+  Exact full Rust replay passed 3,315 tests across 35 targets, with three
+  ignored and no failures, and Clippy passed with warnings denied. Both
+  bundled-runtime suites passed 14/14 on PUC Lua 5.1 and stock-LÖVE-linked
+  LuaJIT (`m7/runtime-{puc51,luajit}-release13.log`). Combined local
+  `make -k verify ci-check` returned **0** on the corrected staged
+  candidate: 329 extension tests, Features LSP smoke, all eight Arena
+  chapters, docs, offline model checks, profiler smoke and the other
+  declared gates passed, `m7/make-verify-ci-13.log` SHA
+  `a379e3a1afebd1ba40ec5160e651bbc2be053d4afd993148f3f6b9875b108118`.
+  Cached audit warnings are retained, not evidence of a fresh advisory
+  fetch. This normal local CI smoke is not quiet comparative or full
+  cross-platform release qualification.
+- GAME.04 local web package assembly: explicitly acquired the documented
+  [2dengine LÖVE 11.5 player](https://github.com/2dengine/love.js) from
+  exact public revision `87c5645cfb7b70a0b58e9ab0d656e0fb4c0960d7`,
+  archive SHA `c7ecffba0e482c42bcb3a558ce4b2b80b936986d1ffe8b1372013c2ed9f8994c`.
+  Exact release13 formatted, checked and built an annotation-free mixed
+  `.tua`/`.luau` ECS fixture; two actual packages were byte-identical
+  (`m7/web-player-11.5/package-1.sha256`, SHA
+  `1931015d8cf61a01ae9aaaeb0f2241ad77dd2a0d77edde6472211c2e10170df7`).
+  The `.love` contained only emitted Lua and runtime assets, no typed source,
+  analyzer or debug maps. This is assembly, not browser playback. A cached
+  disposable Chromium with loopback-only networking could not initialize
+  its browser sandbox on this host (`m7/web-player-11.5/browser-{run,host}.log`).
+  Do not weaken sandboxing or relaunch Chromium in this migration session.
+  No installation, real browser profile, credential helper or Keychain
+  access was requested, and the local test server was stopped. Actual web
+  playback is still a gate; no user approval for Chrome is needed.
 
 **Cutover remains gated.** No quiet-host numerical or visible release
 qualification, Linux/Windows/Intel macOS native artifact qualification, or
@@ -2872,4 +2903,5 @@ lexical collection identity instead of spelling-based suppression. Exact
 release11 visible timeout and inlay miss remain outstanding; re-test the
 final implementation on a truly quiet host, not a looser harness. Host
 observation after release12b still showed the system background service
-busy; no processes were suspended or signaled and no remote jobs were run.
+busy; no unrelated processes were suspended or signaled and no remote
+jobs were run.
