@@ -150,6 +150,15 @@ impl AnalysisHost {
         self.project_model.clone()
     }
 
+    pub(super) fn has_luau_projects(&self) -> bool {
+        self.project_model.as_ref().is_some_and(|model| {
+            model
+                .workspaces()
+                .iter()
+                .any(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
+        })
+    }
+
     pub(super) fn prepare_project_pattern_file(
         &self,
         path: &Path,
@@ -669,6 +678,13 @@ impl AnalysisHost {
             self.core.reset_completion_adaptive_stats();
             return;
         };
+
+        // M2 routes the native core query first. Until the standard editor
+        // adapter is migrated, never warm the legacy semantic/corpus engine
+        // for an explicitly opted-in workspace.
+        if self.has_luau_projects() {
+            return;
+        }
 
         let now = current_epoch();
         let mut combined_adaptive_stats = CompletionAdaptiveStats::default();

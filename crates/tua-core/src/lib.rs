@@ -237,8 +237,11 @@ pub use parser::{
 pub use project::project_description;
 pub use project_model::ProjectTypeLibrary;
 pub use project_model::{
-    is_tua_declaration_path, LoveVersion, LuaVersion, ProjectFileAssociation, ProjectModel,
-    ProjectModelOptions, ProjectTarget, ProjectWorkspace,
+    classify_source_path, is_tua_declaration_path, LoveVersion, LuaVersion,
+    LuauModuleResolutionError, LuauModuleResolver, LuauOutputConflict, LuauOutputPlan,
+    LuauRuntimeCapabilities, PlannedLuauOutput, ProjectFileAssociation, ProjectLanguage,
+    ProjectModel, ProjectModelOptions, ProjectSourceKind, ProjectTarget, ProjectWorkspace,
+    ResolvedLuauModule,
 };
 pub use references::{
     global_function_definition_count, global_function_name_for_definition,

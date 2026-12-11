@@ -108,6 +108,7 @@ the behavior and tradeoffs of each option.
 <!-- tua-config-schema:start -->
 | TOML path | Type | Default | VS Code override |
 | --- | --- | --- | --- |
+| `language` | string | `"legacy"` | - |
 | `source` | string | `"src"` | - |
 | `out` | string | `"build"` | - |
 | `main` | string | `"main.tua"` | - |

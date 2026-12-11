@@ -1020,6 +1020,12 @@ pub(super) fn source_fingerprint(source: &str) -> SourceFingerprint {
 }
 
 pub(super) fn infer_source_kind(path: &Path, config: &ProjectConfig) -> AnalysisSourceKind {
+    if config.language == crate::ProjectLanguage::Luau {
+        return crate::classify_source_path(path, config.language, &config.extension)
+            .vfs_kind()
+            .map(analysis_source_kind)
+            .unwrap_or(AnalysisSourceKind::Tua);
+    }
     match path.extension().and_then(|extension| extension.to_str()) {
         Some("lua") => AnalysisSourceKind::Lua,
         Some("tdialogue") => AnalysisSourceKind::Dialogue,

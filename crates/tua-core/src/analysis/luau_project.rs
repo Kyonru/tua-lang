@@ -1,0 +1,559 @@
+//! Project-wide Luau query routing. Adapters must not resolve module spellings
+//! or select a language engine independently.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::module_path_index::ModulePathIndex;
+use crate::{
+    LuauModuleResolutionError, ProjectLanguage, ProjectSourceKind, ProjectWorkspace,
+    ResolvedLuauModule, VfsSnapshot,
+};
+
+use super::luau_project_config::EffectiveLuauConfig;
+use super::luau_sources::SourceCatalog;
+use super::luau_spike::{
+    LuauAnalysis, LuauAnalysisSourceOverride, LuauCancellation, LuauDiagnostic,
+    LuauDiagnosticOrigin, LuauDiagnosticSeverity, LuauError, LuauModuleEdge, LuauProjectInput,
+    LuauProjectionDiagnostic, LuauQuery, LuauRequireIssue, LuauRequireIssueKind,
+    LuauRequireScanStatus, LuauSession, LuauSpan, LuauStatus,
+};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LuauResolvedRequire {
+    pub importer: PathBuf,
+    pub literal: String,
+    pub span: LuauSpan,
+    pub type_only: bool,
+    pub module: ResolvedLuauModule,
+}
+
+/// Actual checker facts plus canonical runtime identities of the original
+/// snapshot, so emission need not run a second name/type resolver.
+#[derive(Clone, Debug)]
+pub struct LuauProjectAnalysis {
+    pub analysis: LuauAnalysis,
+    pub requires: Arc<Vec<LuauResolvedRequire>>,
+    /// Number of source-local require facts resolved for this request.
+    pub resolved_modules_recomputed: usize,
+    /// Rich source-backed LuaCATS interface facts retained for every
+    /// consumer, not just the native projected source and byte map.
+    pub luacats_interfaces: Arc<BTreeMap<PathBuf, Arc<super::luau_luacats::LuaCatsProjection>>>,
+}
+
+impl LuauProjectAnalysis {
+    /// Convert upstream owned facts at the shared core boundary. Syntax,
+    /// target and definition diagnostics remain hard failures independently
+    /// of the ordinary source check mode.
+    pub fn diagnostics(
+        &self,
+        snapshot: &VfsSnapshot,
+        config_path: &Path,
+    ) -> Vec<crate::Diagnostic> {
+        use crate::{Diagnostic, DiagnosticCode, DiagnosticSeverity};
+        let mut result = Vec::new();
+        for diagnostic in &self.analysis.diagnostics {
+            let code = match diagnostic.origin {
+                LuauDiagnosticOrigin::Syntax | LuauDiagnosticOrigin::Compiler => {
+                    DiagnosticCode::SYNTAX_PARSE
+                }
+                LuauDiagnosticOrigin::Target => DiagnosticCode::EMIT_UNSUPPORTED_SYNTAX,
+                LuauDiagnosticOrigin::Definition => DiagnosticCode::CONFIG_PARSE,
+                LuauDiagnosticOrigin::Type => DiagnosticCode::TYPE_UPSTREAM_LUAU,
+                LuauDiagnosticOrigin::Domain => diagnostic
+                    .code
+                    .as_deref()
+                    .and_then(|code| code.strip_prefix("TL"))
+                    .and_then(|number| number.parse().ok())
+                    .and_then(DiagnosticCode::new)
+                    .filter(|code| code.category() == crate::DiagnosticCategory::Domain)
+                    .unwrap_or(DiagnosticCode::DOMAIN_UPSTREAM_LUAU),
+            };
+            let severity = match diagnostic.severity {
+                LuauDiagnosticSeverity::Error => DiagnosticSeverity::Error,
+                LuauDiagnosticSeverity::Warning => DiagnosticSeverity::Warning,
+                LuauDiagnosticSeverity::Info => DiagnosticSeverity::Info,
+                LuauDiagnosticSeverity::Hint => DiagnosticSeverity::Hint,
+            };
+            if let Some(span) = snapshot
+                .source(&diagnostic.module)
+                .and_then(|source| diagnostic.span.to_source_span(source))
+            {
+                result.push(
+                    Diagnostic::new(
+                        &diagnostic.module,
+                        span.start.line,
+                        span.start.column,
+                        severity,
+                        &diagnostic.message,
+                    )
+                    .with_range(
+                        span.start.line,
+                        span.start.column,
+                        span.end.line,
+                        span.end.column,
+                    )
+                    .with_code(code),
+                );
+            } else {
+                // Generated host definitions have no authored file range.
+                // Report their failure on the project config, with the
+                // original origin preserved in the owned upstream facts.
+                result.push(
+                    Diagnostic::error(
+                        config_path,
+                        1,
+                        1,
+                        format!(
+                            "Luau {}: {}",
+                            diagnostic.module.display(),
+                            diagnostic.message
+                        ),
+                    )
+                    .with_code(code),
+                );
+            }
+        }
+        for issue in &self.analysis.unresolved_requires {
+            let message = match &issue.kind {
+                LuauRequireIssueKind::Missing => {
+                    format!("Cannot resolve module {:?}", issue.literal)
+                }
+                LuauRequireIssueKind::OutsideWorkspace => format!(
+                    "Module {:?} escapes the configured require roots",
+                    issue.literal
+                ),
+                LuauRequireIssueKind::InvalidSpecifier => {
+                    format!("Invalid static module specifier {:?}", issue.literal)
+                }
+                LuauRequireIssueKind::Ambiguous { candidates } => format!(
+                    "Ambiguous module {:?}: {}",
+                    issue.literal,
+                    candidates
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            };
+            if let Some(span) = snapshot
+                .source(&issue.importer)
+                .and_then(|source| issue.span.to_source_span(source))
+            {
+                result.push(
+                    Diagnostic::error(&issue.importer, span.start.line, span.start.column, message)
+                        .with_range(
+                            span.start.line,
+                            span.start.column,
+                            span.end.line,
+                            span.end.column,
+                        )
+                        .with_code(DiagnosticCode::LINT_MISSING_REQUIRE),
+                );
+            }
+        }
+        let mut runtime_keys: BTreeMap<&Path, BTreeSet<&str>> = BTreeMap::new();
+        for requirement in self
+            .requires
+            .iter()
+            .filter(|requirement| !requirement.type_only)
+        {
+            if let Some(path) = &requirement.module.runtime_path {
+                runtime_keys
+                    .entry(path)
+                    .or_default()
+                    .insert(&requirement.module.authored_runtime_key);
+            }
+        }
+        for requirement in self
+            .requires
+            .iter()
+            .filter(|requirement| !requirement.type_only)
+        {
+            let message = match &requirement.module.runtime_path {
+                None => Some(format!("Runtime require {:?} refers to an analysis-only module; use a real runtime module or an explicit shared type declaration", requirement.literal)),
+                Some(path) if runtime_keys.get(path.as_path()).is_some_and(|keys| keys.len() > 1) => Some(format!(
+                    "Module {:?} has conflicting Lua runtime require keys; use a consistent key {:?}",
+                    requirement.literal, requirement.module.canonical_runtime_key
+                )),
+                _ => None,
+            };
+            if let Some(message) = message {
+                if let Some(span) = snapshot
+                    .source(&requirement.importer)
+                    .and_then(|source| requirement.span.to_source_span(source))
+                {
+                    result.push(
+                        Diagnostic::error(
+                            &requirement.importer,
+                            span.start.line,
+                            span.start.column,
+                            message,
+                        )
+                        .with_range(
+                            span.start.line,
+                            span.start.column,
+                            span.end.line,
+                            span.end.column,
+                        )
+                        .with_code(DiagnosticCode::EMIT_UNSUPPORTED_SYNTAX),
+                    );
+                }
+            }
+        }
+        for unqualified in &self.analysis.unqualified_domains {
+            if let Some(span) = snapshot
+                .source(&unqualified.module)
+                .and_then(|source| unqualified.span.to_source_span(source))
+            {
+                result.push(
+                    Diagnostic::error(
+                        &unqualified.module,
+                        span.start.line,
+                        span.start.column,
+                        format!(
+                            "Signal event {:?} is not yet qualified by the Luau domain engine: {}",
+                            unqualified.event, unqualified.reason
+                        ),
+                    )
+                    .with_range(
+                        span.start.line,
+                        span.start.column,
+                        span.end.line,
+                        span.end.column,
+                    )
+                    .with_code(DiagnosticCode::DOMAIN_UPSTREAM_LUAU),
+                );
+            }
+        }
+        for diagnostic in &self.analysis.projection_diagnostics {
+            result.push(
+                Diagnostic::error(
+                    config_path,
+                    1,
+                    1,
+                    format!(
+                        "Luau analysis interface {}: {} ({})",
+                        diagnostic.authored_path.display(),
+                        diagnostic.message,
+                        diagnostic.reason
+                    ),
+                )
+                .with_code(DiagnosticCode::CONFIG_PARSE),
+            );
+        }
+        if self.analysis.status != LuauStatus::Checked && result.is_empty() {
+            result.push(
+                Diagnostic::error(
+                    config_path,
+                    1,
+                    1,
+                    format!("Luau analysis did not complete: {:?}", self.analysis.status),
+                )
+                .with_code(DiagnosticCode::CONFIG_PARSE),
+            );
+        }
+        result
+    }
+}
+
+#[derive(Debug)]
+struct ResolvedRevision {
+    revision: u64,
+    config: EffectiveLuauConfig,
+    workspace_config: crate::ProjectConfig,
+    module_path_revision: u64,
+    sources: Vec<PathBuf>,
+    declarations: BTreeMap<String, Vec<PathBuf>>,
+    overrides: Vec<LuauAnalysisSourceOverride>,
+    luacats_interfaces: Arc<BTreeMap<PathBuf, Arc<super::luau_luacats::LuaCatsProjection>>>,
+    edges: Vec<LuauModuleEdge>,
+    issues: Vec<LuauRequireIssue>,
+    scan_diagnostics: Vec<LuauDiagnostic>,
+    projection_diagnostics: Vec<LuauProjectionDiagnostic>,
+    requires: Arc<Vec<LuauResolvedRequire>>,
+}
+
+#[derive(Debug)]
+struct CachedRequires {
+    version: crate::vfs::VfsSourceVersion,
+    module_path_revision: u64,
+    aliases: Option<BTreeMap<String, super::luau_project_config::LuauAliasTarget>>,
+    extension: String,
+    projection: Option<LuauAnalysisSourceOverride>,
+    requires: Vec<LuauResolvedRequire>,
+    issues: Vec<LuauRequireIssue>,
+    diagnostics: Vec<LuauDiagnostic>,
+    projection_diagnostics: Vec<LuauProjectionDiagnostic>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct ProjectSession {
+    native: LuauSession,
+    resolution: Option<ResolvedRevision>,
+    source_requires: BTreeMap<PathBuf, CachedRequires>,
+    source_catalog: SourceCatalog,
+}
+
+pub(super) struct ProjectRequest<'a> {
+    pub revision: u64,
+    pub module_path_revision: u64,
+    pub snapshot: &'a VfsSnapshot,
+    pub modules: &'a ModulePathIndex,
+    pub workspace: &'a ProjectWorkspace,
+    pub entry: &'a Path,
+    pub queries: &'a [LuauQuery],
+    pub definitions: &'a str,
+    pub config: &'a EffectiveLuauConfig,
+}
+
+impl ProjectSession {
+    pub fn analyze(
+        &mut self,
+        request: ProjectRequest<'_>,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<LuauProjectAnalysis, LuauError> {
+        if request.workspace.config().language != ProjectLanguage::Luau {
+            return Err(LuauError::InvalidInput(
+                "Luau analysis requires an explicitly adopted project".into(),
+            ));
+        }
+        if let Some(resolved) = self
+            .resolution
+            .as_ref()
+            .filter(|resolved| resolved.revision > request.revision)
+        {
+            return Err(LuauError::Stale {
+                revision: request.revision,
+                accepted_revision: resolved.revision,
+            });
+        }
+        if self.resolution.as_ref().is_some_and(|resolved| {
+            resolved.revision == request.revision
+                && (resolved.config != *request.config
+                    || resolved.workspace_config != *request.workspace.config()
+                    || resolved.module_path_revision != request.module_path_revision)
+        }) {
+            return Err(LuauError::Conflict {
+                revision: request.revision,
+            });
+        }
+        let mut resolved_modules_recomputed = 0;
+        if self
+            .resolution
+            .as_ref()
+            .is_none_or(|resolved| resolved.revision != request.revision)
+        {
+            let mut plan = self.source_catalog.prepare(
+                request.snapshot,
+                request.workspace,
+                request.modules,
+            )?;
+            if self.resolution.as_ref().is_some_and(|resolved| {
+                resolved.sources != plan.paths || resolved.declarations != plan.declarations
+            }) {
+                self.source_requires.clear();
+            }
+            let mut scans = self.native.require_sites_with_overrides(
+                request.snapshot,
+                &plan.paths,
+                &plan.overrides,
+                cancellation,
+            )?;
+            let mut projected_static_lua = false;
+            // A plain Lua module may use LuaJIT syntax not accepted by the
+            // Luau grammar. Only after an upstream syntax rejection use the
+            // explicit, source-backed static interface path; ordinary
+            // compatible Lua retains actual upstream body inference.
+            for (path, scan) in &scans {
+                if scan.status == LuauRequireScanStatus::SyntaxRejected
+                    && request.workspace.source_classification(path) == ProjectSourceKind::Lua
+                    && !plan.overrides.iter().any(|source| source.module == *path)
+                {
+                    if let Some(source) =
+                        self.source_catalog.project_static(request.snapshot, path)?
+                    {
+                        plan.overrides.push(source);
+                        if let Some(projection) = self.source_catalog.projection(path) {
+                            plan.projections.insert(path.clone(), projection);
+                        }
+                        projected_static_lua = true;
+                    }
+                }
+            }
+            if projected_static_lua {
+                plan.overrides
+                    .sort_by(|left, right| left.module.cmp(&right.module));
+                scans = self.native.require_sites_with_overrides(
+                    request.snapshot,
+                    &plan.paths,
+                    &plan.overrides,
+                    cancellation,
+                )?;
+            }
+            let sources = plan.paths;
+            let admitted = sources.iter().collect::<BTreeSet<_>>();
+            let mut edges = BTreeSet::new();
+            let mut issues = Vec::new();
+            let mut requires = Vec::new();
+            let mut scan_diagnostics = Vec::new();
+            let mut projection_diagnostics = Vec::new();
+            self.source_requires
+                .retain(|path, _| admitted.contains(path));
+            for (importer, scan) in scans {
+                let version = request.snapshot.source_version(&importer).ok_or_else(|| {
+                    LuauError::InvalidInput("Require source is not in snapshot".into())
+                })?;
+                let aliases = request.config.aliases_for_source(&importer);
+                let extension = &request.workspace.config().extension;
+                let projection = plan
+                    .overrides
+                    .iter()
+                    .find(|source| source.module == importer);
+                let reused = self.source_requires.get(&importer).is_some_and(|cached| {
+                    cached.version == version
+                        && cached.module_path_revision == request.module_path_revision
+                        && cached.aliases.as_ref() == aliases
+                        && cached.extension == *extension
+                        && cached.projection.as_ref() == projection
+                });
+                if !reused {
+                    resolved_modules_recomputed += 1;
+                    let mut cached = CachedRequires {
+                        version,
+                        module_path_revision: request.module_path_revision,
+                        aliases: aliases.cloned(),
+                        extension: extension.clone(),
+                        projection: projection.cloned(),
+                        requires: Vec::new(),
+                        issues: Vec::new(),
+                        diagnostics: scan.diagnostics,
+                        projection_diagnostics: scan.projection_diagnostics,
+                    };
+                    for site in scan.requires {
+                        let alias_base = site
+                            .literal
+                            .strip_prefix('@')
+                            .map(|alias| alias.split('/').next().unwrap_or(""))
+                            .and_then(|alias| request.config.alias_target(&importer, alias))
+                            .map(|target| target.path.as_path());
+                        match request.modules.resolve_luau_requirement_with_declarations(
+                            &importer,
+                            &site.literal,
+                            &request.workspace.config().extension,
+                            request.workspace.require_path_separator(),
+                            alias_base,
+                            &plan.declarations,
+                        ) {
+                            Ok(module) if admitted.contains(&module.analysis_path) => {
+                                cached.requires.push(LuauResolvedRequire {
+                                    importer: importer.clone(),
+                                    literal: site.literal,
+                                    span: site.span,
+                                    type_only: site.type_only,
+                                    module,
+                                });
+                            }
+                            result => {
+                                let error = match result {
+                                    Err(error) => error,
+                                    Ok(_) => LuauModuleResolutionError::Missing,
+                                };
+                                let kind = match error {
+                                    LuauModuleResolutionError::Missing => {
+                                        LuauRequireIssueKind::Missing
+                                    }
+                                    LuauModuleResolutionError::OutsideWorkspace => {
+                                        LuauRequireIssueKind::OutsideWorkspace
+                                    }
+                                    LuauModuleResolutionError::InvalidSpecifier => {
+                                        LuauRequireIssueKind::InvalidSpecifier
+                                    }
+                                    LuauModuleResolutionError::Ambiguous { candidates } => {
+                                        LuauRequireIssueKind::Ambiguous { candidates }
+                                    }
+                                };
+                                cached.issues.push(LuauRequireIssue {
+                                    importer: importer.clone(),
+                                    literal: site.literal,
+                                    span: site.span,
+                                    kind,
+                                });
+                            }
+                        }
+                    }
+
+                    self.source_requires.insert(importer.clone(), cached);
+                }
+                let cached = self
+                    .source_requires
+                    .get(&importer)
+                    .expect("cached require scan");
+                for require in &cached.requires {
+                    edges.insert(LuauModuleEdge {
+                        importer: require.importer.clone(),
+                        literal: require.literal.clone(),
+                        target: require.module.analysis_path.clone(),
+                    });
+                }
+                requires.extend(cached.requires.iter().cloned());
+                issues.extend(cached.issues.iter().cloned());
+                scan_diagnostics.extend(cached.diagnostics.iter().cloned());
+                projection_diagnostics.extend(cached.projection_diagnostics.iter().cloned());
+            }
+            self.resolution = Some(ResolvedRevision {
+                revision: request.revision,
+                config: request.config.clone(),
+                workspace_config: request.workspace.config().clone(),
+                module_path_revision: request.module_path_revision,
+                sources,
+                declarations: plan.declarations,
+                overrides: plan.overrides,
+                luacats_interfaces: Arc::new(plan.projections),
+                edges: edges.into_iter().collect(),
+                issues,
+                scan_diagnostics,
+                projection_diagnostics,
+                requires: Arc::new(requires),
+            });
+        }
+        let resolved = self.resolution.as_ref().expect("resolved project revision");
+        let admitted = resolved.sources.iter().collect::<BTreeSet<_>>();
+        let mut settings = request.config.settings.clone();
+        settings
+            .module_strictness
+            .retain(|path, _| admitted.contains(path));
+        let mut analysis = self.native.analyze(
+            LuauProjectInput {
+                revision: request.revision,
+                snapshot: request.snapshot,
+                source_paths: &resolved.sources,
+                source_overrides: &resolved.overrides,
+                edges: &resolved.edges,
+                unresolved_requires: &resolved.issues,
+                definitions: request.definitions,
+                settings: &settings,
+                entry: request.entry,
+                queries: request.queries,
+            },
+            cancellation,
+        )?;
+        for diagnostic in &resolved.scan_diagnostics {
+            if !analysis.diagnostics.contains(diagnostic) {
+                analysis.diagnostics.push(diagnostic.clone());
+            }
+        }
+        for diagnostic in &resolved.projection_diagnostics {
+            if !analysis.projection_diagnostics.contains(diagnostic) {
+                analysis.projection_diagnostics.push(diagnostic.clone());
+            }
+        }
+        Ok(LuauProjectAnalysis {
+            analysis,
+            requires: Arc::clone(&resolved.requires),
+            resolved_modules_recomputed,
+            luacats_interfaces: Arc::clone(&resolved.luacats_interfaces),
+        })
+    }
+}

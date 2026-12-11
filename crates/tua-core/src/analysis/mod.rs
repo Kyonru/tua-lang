@@ -110,6 +110,14 @@ mod ecs_queries;
 mod editor_queries;
 mod host;
 mod inspector_queries;
+pub mod luau_definitions;
+pub mod luau_luacats;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_project;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_project_config;
+#[cfg(feature = "luau-migration-spike")]
+mod luau_sources;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_spike;
 mod module_queries;
@@ -165,6 +173,8 @@ struct InlineStatisticalScopeEntry {
 pub struct AnalysisHost {
     #[cfg(feature = "luau-migration-spike")]
     luau_spike_session: Arc<Mutex<luau_spike::NativeSession>>,
+    #[cfg(feature = "luau-migration-spike")]
+    luau_projects: Arc<Mutex<BTreeMap<PathBuf, luau_project::ProjectSession>>>,
     shader_overlays: BTreeMap<PathBuf, String>,
     input_sizes: BTreeMap<PathBuf, usize>,
     input_errors: BTreeMap<PathBuf, Diagnostic>,

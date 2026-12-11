@@ -8,6 +8,25 @@ struct TempDir {
     path: PathBuf,
 }
 
+#[test]
+fn luau_marker_is_explicit_and_rejects_typed_plain_lua() {
+    assert_eq!(parse_config("").unwrap().language, ProjectLanguage::Legacy);
+    assert_eq!(
+        parse_config("language = \"legacy\"").unwrap().language,
+        ProjectLanguage::Legacy
+    );
+    let adopted = parse_config("language = \"luau\"\nmain = \"main.luau\"").unwrap();
+    assert_eq!(adopted.language, ProjectLanguage::Luau);
+    assert_eq!(adopted.main, Path::new("main.luau"));
+    for extension in ["lua", "tdialogue", "", "bad/path"] {
+        let error =
+            parse_config(&format!("language = \"luau\"\nextension = \"{extension}\"")).unwrap_err();
+        assert!(error.message.contains("Luau typed extensions"));
+    }
+    assert!(parse_config("extension = \"lua\"").is_ok());
+    assert!(parse_config("language = \"unknown\"").is_err());
+}
+
 impl TempDir {
     fn new(name: &str) -> Self {
         let unique = SystemTime::now()
@@ -37,6 +56,7 @@ fn default_config_matches_spec() {
     assert_eq!(
         ProjectConfig::default(),
         ProjectConfig {
+            language: ProjectLanguage::Legacy,
             source: PathBuf::from("src"),
             out: PathBuf::from("build"),
             main: PathBuf::from("main.tua"),
@@ -294,6 +314,7 @@ severity = { TL1003 = "warning", TL4035 = "allow" }
     assert_eq!(
         config,
         ProjectConfig {
+            language: ProjectLanguage::Legacy,
             source: PathBuf::from("game"),
             out: PathBuf::from("dist"),
             main: PathBuf::from("love/boot.tua"),

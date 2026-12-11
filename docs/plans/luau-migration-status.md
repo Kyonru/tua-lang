@@ -29,18 +29,16 @@ legacy deletion is authorized by a partial spike.
 - Evidence root (ignored): `internal/luau-migration-evidence/`. In the
   tables below paths are relative to that root. Do not commit private/bulky
   logs, binaries, assets or downloaded sources. Retain them for comparison.
-- **Resume:** M1 conditional go for implementation and M2 native/Rust ABI commits, based on tested
-  in-process retained Luau Frontend, exact pinned narrow early expected-
-  argument hook, source-backed domain/provenance proofs and matched
-  incremental measurements. M0 quiet representative and 3-game runs passed. Continue M2 on `migration/luau`: native CMake/static artifact and
-  Rust owned delta contracts committed. Working tree has uncommitted
-  marker/classification/resolver, legacy isolation, generated LÖVE catalog,
-  shared project query and CLI check, effective .luaurc, LuaCATS projection.
-  Finish their focused native/core/CLI tests and commit; keep unsupported
-  mode operations fail-closed until M3/M4. The incremental Signals
-  nonliteral SCC/other domain gaps remain mandatory M5 blockers. See
-  [architecture decision](luau-migration-architecture.md). No production
-  cutover, no deletion. All final performance, domain and host gates remain.
+- **Resume:** M1 conditional go and M2 actual opt-in project checking now
+  verified on macOS arm64. M0 quiet representative/real-game baselines
+  complete. Continue M2 remaining host native modules/target environment,
+  complete shared semantics/config/source identity; independent M3 native
+  AST operation extraction and Rust provenance application in progress.
+  The explicit project marker selects one upstream retained engine for
+  `tua check`, while unsupported build/IDE/API/MCP operations fail closed
+  until their migrated paths are ready. Unmarked projects remain legacy.
+  No production cutover or legacy deletion. All original M3–M8 and
+  domain/host performance gates remain mandatory.
 
 ## Milestone state
 
@@ -200,9 +198,25 @@ been routed to the upstream engine; there is no legacy fallback.
   Final combined feature core tests 44/44 and LuaCATS 21/21 pass
   (`m2/project-model/combined-final-tests.log`,
   `combined-final-luacats.log`), including actual full generated catalog
-  and native game-domain controls. Pending real CLI project-mode harness, generated
-  target capability completeness, source override/provenance and declaration
-  library identity wiring.
+  and native game-domain controls. Actual release feature CLI binary
+  SHA `27f36bd5b9b2cf277f415e2628d34d63eff0b76e8027855b7aa33066665faac9`
+  passes explicit marker without research env, mixed suffixes, .luaurc
+  aliases, actual generated LÖVE/Vec2/ECS/Store/Signal, real paired Feel
+  LuaCATS and static LuaJIT source interface; negative checker, paired
+  interface, output collision, runtime require of declaration-only module,
+  literal erased typeof require, conflicting package.loaded keys and
+  target/typed-Lua config controls. Expanded report
+  `m2/project-model/project-mode-expanded.json` SHA
+  `628e641320bbcb342adfc822b0d800de39d5ef93893f9d80209321f59f34d38e`.
+  Native static-only actual CLI system linkage (`otool -L`), unmarked
+  legacy Features check 56 files, M1 actual shared CLI/LSP probe regression
+  pass. Full feature core suite 2262 passed/1 ignored at Makefile's
+  `RUST_MIN_STACK=16777216`; initial default-stack test overflow also
+  reproduces identically on frozen baseline same test and passes both at
+  CI 8MiB; no new regression attributed. LSP full feature suite underway.
+  Remaining: generated native host module/target environment completeness,
+  final source-role/optional modules, standard LSP/API/MCP adapter routing,
+  complete domain and release gates.
 - LuaCATS production-core source interface generator in development
   (`analysis/luau_luacats.rs`), focused 18 default tests passed including
   actual Feel/Hump and exact declaration/annotation anchors; actual native
@@ -637,6 +651,7 @@ They are potential risks, not observed failures.
 
 ## Commit and evidence log
 
+- Native interface/source override/diagnostic identity commit `cebdff82` (unsigned, requested identity).
 - Stock target capability evidence commit `2dbda805` (unsigned, requested identity).
 - Native LÖVE checked variadic/primitive host extension commit `4a1b9f68` (unsigned, requested identity).
 - M2 Rust owned revisioned semantic delta boundary commit `d4846c74` (unsigned, requested identity).

@@ -2,6 +2,14 @@
   "schemaVersion": 1,
   "settings": [
     {
+      "path": "language",
+      "type": "string",
+      "default": "legacy",
+      "enum": ["legacy", "luau"],
+      "template": false,
+      "description": "Project-wide language selection during the migration. Absent or legacy retains the original language; luau explicitly selects the Luau migration engine. Never selects the mode from individual file suffixes."
+    },
+    {
       "path": "source",
       "type": "string",
       "default": "src",

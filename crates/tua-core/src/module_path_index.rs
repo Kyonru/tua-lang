@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound::{Included, Unbounded};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
+use crate::project_model::{classify_source_path, ProjectLanguage, ProjectSourceKind};
 use crate::vfs::{module_name_for_path, normalize_path, ModulePathSeparator};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -20,7 +21,29 @@ pub(crate) struct ModulePathIndex {
 #[derive(Clone, Debug)]
 struct ModulePathWorkspace {
     root: PathBuf,
+    require_roots: Vec<PathBuf>,
     modules: BTreeMap<String, PathBuf>,
+    candidates: BTreeMap<String, Vec<PathBuf>>,
+    declaration_roots: Vec<PathBuf>,
+}
+
+/// A static module identity from one immutable source snapshot. A plain Lua
+/// module may have an analysis-only interface; the runtime identity remains
+/// its actual authored Lua source and package.loaded key.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ResolvedLuauModule {
+    pub analysis_path: PathBuf,
+    pub runtime_path: Option<PathBuf>,
+    pub canonical_runtime_key: String,
+    pub authored_runtime_key: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum LuauModuleResolutionError {
+    OutsideWorkspace,
+    InvalidSpecifier,
+    Missing,
+    Ambiguous { candidates: Vec<PathBuf> },
 }
 
 impl ProjectModuleWorkspace {
@@ -85,9 +108,27 @@ impl ModulePathIndex {
         };
         let mut workspaces = configured_workspaces
             .iter()
-            .map(|workspace| ModulePathWorkspace {
-                root: workspace.root.clone(),
-                modules: project_modules(&paths, &workspace.require_roots, separator),
+            .map(|workspace| {
+                let candidates =
+                    project_module_candidates(&paths, &workspace.require_roots, separator);
+                // Preserve the legacy lookup's historical precedence until
+                // that mode is retired. The Luau resolver uses every
+                // candidate instead, and never picks an ambiguous path.
+                let modules = candidates
+                    .iter()
+                    .filter_map(|(key, paths)| Some((key.clone(), paths.first()?.clone())))
+                    .collect();
+                ModulePathWorkspace {
+                    root: workspace.root.clone(),
+                    require_roots: workspace.require_roots.clone(),
+                    modules,
+                    candidates,
+                    declaration_roots: workspace
+                        .type_libraries
+                        .iter()
+                        .map(|library| library.root().to_path_buf())
+                        .collect(),
+                }
             })
             .collect::<Vec<_>>();
 
@@ -116,14 +157,248 @@ impl ModulePathIndex {
             .or_else(|| self.workspaces.first())
             .map(|workspace| &workspace.modules)
     }
+
+    /// Resolve an actual literal require site, supplied by upstream analysis,
+    /// without accessing the filesystem. Relative paths may move upward only
+    /// within their containing require root. A known canonical collision is
+    /// an error even if an explicit extension names just one conflicting
+    /// source; two authored runtime modules cannot share a package key.
+    pub(crate) fn resolve_luau_requirement(
+        &self,
+        importer: &Path,
+        literal: &str,
+        configured_extension: &str,
+        separator: ModulePathSeparator,
+    ) -> Result<ResolvedLuauModule, LuauModuleResolutionError> {
+        self.resolve_luau_requirement_with_alias(
+            importer,
+            literal,
+            configured_extension,
+            separator,
+            None,
+        )
+    }
+
+    /// An alias base is a trusted, already confined path from the shared
+    /// upstream .luaurc configuration model, not an ambient disk lookup.
+    pub(crate) fn resolve_luau_requirement_with_alias(
+        &self,
+        importer: &Path,
+        literal: &str,
+        configured_extension: &str,
+        separator: ModulePathSeparator,
+        alias_base: Option<&Path>,
+    ) -> Result<ResolvedLuauModule, LuauModuleResolutionError> {
+        self.resolve_luau_requirement_with_declarations(
+            importer,
+            literal,
+            configured_extension,
+            separator,
+            alias_base,
+            &BTreeMap::new(),
+        )
+    }
+
+    /// Explicit source-derived declaration library namespace overlays are
+    /// analysis-only and cannot replace an authored typed implementation.
+    pub(crate) fn resolve_luau_requirement_with_declarations(
+        &self,
+        importer: &Path,
+        literal: &str,
+        configured_extension: &str,
+        separator: ModulePathSeparator,
+        alias_base: Option<&Path>,
+        declaration_modules: &BTreeMap<String, Vec<PathBuf>>,
+    ) -> Result<ResolvedLuauModule, LuauModuleResolutionError> {
+        use LuauModuleResolutionError as Error;
+        let importer = normalize_path(importer);
+        let workspace = self
+            .workspaces
+            .iter()
+            .filter(|workspace| importer.starts_with(&workspace.root))
+            .max_by_key(|workspace| workspace.root.components().count())
+            .ok_or(Error::OutsideWorkspace)?;
+        // Reject ambiguous platform separators and drive/absolute paths
+        // before normalization, even when running on a Unix development host.
+        if literal.is_empty() || literal.contains(['\0', '\\', ':']) || literal.starts_with('/') {
+            return Err(Error::InvalidSpecifier);
+        }
+
+        let relative = literal.starts_with("./") || literal.starts_with("../");
+        let mut explicit_path = None;
+        let relative_base = if relative {
+            let importer_root = workspace
+                .require_roots
+                .iter()
+                .filter(|root| importer.starts_with(root))
+                .max_by_key(|root| root.components().count())
+                .ok_or(Error::OutsideWorkspace)?;
+            let mut base = importer
+                .parent()
+                .ok_or(Error::OutsideWorkspace)?
+                .to_path_buf();
+            // Upstream's module identity for init files is their directory.
+            // Relative requires start from that module's parent; @self
+            // below is the explicit path to children of the init directory.
+            if importer.file_stem().is_some_and(|stem| stem == "init") {
+                if base == *importer_root || !base.pop() || !base.starts_with(importer_root) {
+                    return Err(Error::OutsideWorkspace);
+                }
+            }
+            for part in Path::new(literal).components() {
+                match part {
+                    Component::CurDir => {}
+                    Component::Normal(name) => base.push(name),
+                    Component::ParentDir if base != *importer_root => {
+                        if !base.pop() || !base.starts_with(importer_root) {
+                            return Err(Error::OutsideWorkspace);
+                        }
+                    }
+                    Component::ParentDir => return Err(Error::OutsideWorkspace),
+                    _ => return Err(Error::InvalidSpecifier),
+                }
+            }
+            Some((base, importer_root))
+        } else if let Some(alias) = literal.strip_prefix('@') {
+            let (name, suffix) = alias.split_once('/').unwrap_or((alias, ""));
+            if name.is_empty() {
+                return Err(Error::InvalidSpecifier);
+            }
+            let mut base = alias_base
+                .or_else(|| {
+                    name.eq_ignore_ascii_case("self")
+                        .then(|| importer.parent())
+                        .flatten()
+                })
+                .ok_or(Error::Missing)?
+                .to_path_buf();
+            for part in Path::new(suffix).components() {
+                match part {
+                    Component::Normal(name) => base.push(name),
+                    Component::CurDir => {}
+                    Component::ParentDir => return Err(Error::OutsideWorkspace),
+                    _ => return Err(Error::InvalidSpecifier),
+                }
+            }
+            let root = workspace
+                .require_roots
+                .iter()
+                .filter(|root| base.starts_with(root))
+                .max_by_key(|root| root.components().count())
+                .ok_or(Error::OutsideWorkspace)?;
+            Some((base, root))
+        } else {
+            None
+        };
+        let key = if let Some((base, root)) = relative_base {
+            let role = classify_source_path(&base, ProjectLanguage::Luau, configured_extension);
+            if role != ProjectSourceKind::Other {
+                explicit_path = Some(base.clone());
+                module_name_for_path(root, &base, separator).ok_or(Error::InvalidSpecifier)?
+            } else {
+                // module_name_for_path removes a filename suffix; append a
+                // fictitious extension for an extensionless relative module
+                // key, preserving dots inside actual directory names.
+                let mut named = base.as_os_str().to_os_string();
+                named.push(".tua");
+                module_name_for_path(root, PathBuf::from(named), separator)
+                    .ok_or(Error::InvalidSpecifier)?
+            }
+        } else {
+            if literal.starts_with('.') || literal.split(['.', '/']).any(str::is_empty) {
+                return Err(Error::InvalidSpecifier);
+            }
+            match separator {
+                ModulePathSeparator::Dot => literal.replace('/', "."),
+                ModulePathSeparator::Slash => literal.replace('.', "/"),
+            }
+        };
+        let paths = workspace
+            .candidates
+            .get(&key)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let mut runtime = Vec::new();
+        let mut declarations = Vec::new();
+        for path in paths {
+            if workspace
+                .declaration_roots
+                .iter()
+                .any(|root| path.starts_with(root))
+            {
+                continue;
+            }
+            let role = classify_source_path(path, ProjectLanguage::Luau, configured_extension);
+            if role.has_runtime_module() {
+                runtime.push(path.clone());
+            } else if role == ProjectSourceKind::Declaration {
+                declarations.push(path.clone());
+            }
+        }
+        if let Some(mapped) = declaration_modules.get(&key) {
+            declarations.extend(
+                mapped
+                    .iter()
+                    .filter(|path| {
+                        self.paths.contains(*path)
+                            && workspace
+                                .declaration_roots
+                                .iter()
+                                .any(|root| path.starts_with(root))
+                    })
+                    .cloned(),
+            );
+            declarations.sort();
+            declarations.dedup();
+        }
+        if explicit_path
+            .as_ref()
+            .is_some_and(|explicit| !runtime.contains(explicit) && !declarations.contains(explicit))
+        {
+            return Err(Error::Missing);
+        }
+        // A single declaration can describe ordinary Lua or a declaration-
+        // only module. It cannot override a second typed implementation.
+        let typed_runtime = runtime.first().is_some_and(|path| {
+            classify_source_path(path, ProjectLanguage::Luau, configured_extension)
+                != ProjectSourceKind::Lua
+        });
+        if runtime.len() > 1 || declarations.len() > 1 || typed_runtime && !declarations.is_empty()
+        {
+            let mut candidates = runtime;
+            candidates.extend(declarations);
+            candidates.sort();
+            return Err(Error::Ambiguous { candidates });
+        }
+        let analysis_path = declarations
+            .into_iter()
+            .next()
+            .or_else(|| runtime.first().cloned())
+            .ok_or(Error::Missing)?;
+        let runtime_path = runtime.into_iter().next();
+        let authored_runtime_key =
+            if classify_source_path(&importer, ProjectLanguage::Luau, configured_extension)
+                == ProjectSourceKind::Lua
+            {
+                literal.to_owned()
+            } else {
+                key.clone()
+            };
+        Ok(ResolvedLuauModule {
+            analysis_path,
+            runtime_path,
+            canonical_runtime_key: key,
+            authored_runtime_key,
+        })
+    }
 }
 
-fn project_modules(
+fn project_module_candidates(
     paths: &BTreeSet<PathBuf>,
     require_roots: &[PathBuf],
     separator: ModulePathSeparator,
-) -> BTreeMap<String, PathBuf> {
-    let mut modules = BTreeMap::new();
+) -> BTreeMap<String, Vec<PathBuf>> {
+    let mut modules: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
 
     for root in require_roots {
         for path in paths
@@ -141,7 +416,7 @@ fn project_modules(
                 continue;
             };
 
-            modules.entry(name).or_insert_with(|| path.clone());
+            modules.entry(name).or_default().push(path.clone());
         }
     }
 
@@ -151,6 +426,145 @@ fn project_modules(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn luau_index(paths: &[&str]) -> ModulePathIndex {
+        let workspaces = [ProjectModuleWorkspace::new("game", ["game/src".into()])];
+        ModulePathIndex::build(
+            &workspaces,
+            paths.iter().map(Path::new),
+            &[],
+            ModulePathSeparator::Dot,
+        )
+    }
+
+    #[test]
+    fn luau_module_lookup_shares_canonical_identity_and_plain_lua_key() {
+        let index = luau_index(&[
+            "game/src/main.tua",
+            "game/src/player/init.luau",
+            "game/src/player/render.tua",
+            "game/src/legacy.lua",
+            "game/src/other.lua",
+        ]);
+        let resolve = |from, literal| {
+            index.resolve_luau_requirement(
+                Path::new(from),
+                literal,
+                "tua",
+                ModulePathSeparator::Dot,
+            )
+        };
+        let dotted = resolve("game/src/main.tua", "player").unwrap();
+        let relative = resolve("game/src/player/render.tua", "../player").unwrap();
+        let explicit = resolve("game/src/main.tua", "./player/init.luau").unwrap();
+        assert_eq!(dotted, explicit);
+        assert_eq!(dotted, relative);
+        assert_eq!(dotted.analysis_path, Path::new("game/src/player/init.luau"));
+        assert_eq!(dotted.canonical_runtime_key, "player");
+        assert_eq!(
+            resolve("game/src/player/init.luau", "./other")
+                .unwrap()
+                .analysis_path,
+            Path::new("game/src/other.lua"),
+        );
+        assert_eq!(
+            resolve("game/src/player/init.luau", "@self/render")
+                .unwrap()
+                .analysis_path,
+            Path::new("game/src/player/render.tua"),
+        );
+        assert_eq!(
+            index
+                .resolve_luau_requirement_with_alias(
+                    Path::new("game/src/main.tua"),
+                    "@Game/player",
+                    "tua",
+                    ModulePathSeparator::Dot,
+                    Some(Path::new("game/src")),
+                )
+                .unwrap(),
+            dotted,
+        );
+        assert_eq!(
+            index.resolve_luau_requirement_with_alias(
+                Path::new("game/src/main.tua"),
+                "@Game/../other",
+                "tua",
+                ModulePathSeparator::Dot,
+                Some(Path::new("game/src")),
+            ),
+            Err(LuauModuleResolutionError::OutsideWorkspace),
+        );
+        let ordinary = resolve("game/src/legacy.lua", "player/render").unwrap();
+        assert_eq!(ordinary.canonical_runtime_key, "player.render");
+        assert_eq!(ordinary.authored_runtime_key, "player/render");
+        assert_eq!(
+            resolve("game/src/main.tua", "../src/player"),
+            Err(LuauModuleResolutionError::OutsideWorkspace)
+        );
+        assert_eq!(
+            resolve("game/src/main.tua", "./player/init.tua"),
+            Err(LuauModuleResolutionError::Missing)
+        );
+        assert_eq!(
+            resolve("game/src/main.tua", "C:/game/src/player"),
+            Err(LuauModuleResolutionError::InvalidSpecifier)
+        );
+        assert_eq!(
+            resolve("other/src/main.tua", "player"),
+            Err(LuauModuleResolutionError::OutsideWorkspace)
+        );
+    }
+
+    #[test]
+    fn luau_module_lookup_does_not_choose_ambiguous_runtime_or_declarations() {
+        let index = luau_index(&[
+            "game/src/main.tua",
+            "game/src/collision.tua",
+            "game/src/collision.luau",
+            "game/src/legacy.lua",
+            "game/src/legacy.d.luau",
+            "game/src/contracts.d.luau",
+            "game/src/duplicate.d.tua",
+            "game/src/duplicate.d.luau",
+            "game/src/typed.tua",
+            "game/src/typed.d.luau",
+            "game/src/init_collision.lua",
+            "game/src/init_collision/init.luau",
+        ]);
+        let resolve = |literal| {
+            index.resolve_luau_requirement(
+                Path::new("game/src/main.tua"),
+                literal,
+                "tua",
+                ModulePathSeparator::Dot,
+            )
+        };
+        for literal in [
+            "collision",
+            "./collision.tua",
+            "duplicate",
+            "typed",
+            "init_collision",
+        ] {
+            let Err(LuauModuleResolutionError::Ambiguous { candidates }) = resolve(literal) else {
+                panic!("expected a collision for {literal}");
+            };
+            assert_eq!(candidates.len(), 2);
+        }
+        let legacy = resolve("legacy").unwrap();
+        assert_eq!(legacy.analysis_path, Path::new("game/src/legacy.d.luau"));
+        assert_eq!(
+            legacy.runtime_path.as_deref(),
+            Some(Path::new("game/src/legacy.lua"))
+        );
+        let declaration = resolve("contracts").unwrap();
+        assert_eq!(
+            declaration.analysis_path,
+            Path::new("game/src/contracts.d.luau")
+        );
+        assert_eq!(declaration.runtime_path, None);
+    }
 
     #[test]
     fn scopes_module_names_to_the_nearest_workspace_and_all_of_its_require_roots() {

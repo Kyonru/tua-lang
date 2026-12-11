@@ -447,6 +447,18 @@ impl AnalysisHost {
             return false;
         }
 
+        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
+            // The native semantic session consumes VFS source versions and
+            // resolves its own upstream dependency invalidation. Do not run
+            // the legacy parser/export comparison on an opted-in edit.
+            self.vfs.set_disk_file(&path, source, vfs_kind);
+            if had_module_path != self.has_module_path(&path) {
+                self.bump_module_path_revision();
+            }
+            self.bump_revision();
+            return true;
+        }
+
         self.adopt_current_snapshot_files();
         let config = self.config_for_path(&path);
         let invalidated_dependents = self
@@ -515,6 +527,15 @@ impl AnalysisHost {
         let had_module_path = self.has_module_path(&path);
 
         if self.vfs.open_file_matches(&path, &source, vfs_kind) {
+            return;
+        }
+
+        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
+            self.vfs.open_file(&path, source, vfs_kind);
+            if had_module_path != self.has_module_path(&path) {
+                self.bump_module_path_revision();
+            }
+            self.bump_revision();
             return;
         }
 
@@ -594,6 +615,65 @@ impl AnalysisHost {
         )
     }
 
+    /// Project-wide upstream semantic query, with one retained session per
+    /// configured workspace. The caller supplies trusted generated catalog
+    /// definitions and effective project settings, never legacy type facts.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_project_analysis(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        queries: &[super::luau_spike::LuauQuery],
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<super::luau_project::LuauProjectAnalysis, super::luau_spike::LuauError> {
+        use super::luau_project::ProjectRequest;
+        use super::luau_spike::LuauError;
+        let vfs = self.vfs.snapshot();
+        let modules = self.module_path_index(&vfs);
+        let mut projects = self
+            .luau_projects
+            .lock()
+            .map_err(|_| LuauError::Transport("Luau project session lock poisoned".to_owned()))?;
+        projects
+            .entry(workspace.root().to_path_buf())
+            .or_default()
+            .analyze(
+                ProjectRequest {
+                    revision: self.revision,
+                    module_path_revision: self.module_path_revision,
+                    snapshot: &vfs,
+                    modules: &modules,
+                    workspace,
+                    entry: path,
+                    queries,
+                    definitions,
+                    config,
+                },
+                cancellation,
+            )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_project_diagnostics(
+        &self,
+        analysis: &super::luau_project::LuauProjectAnalysis,
+        workspace: &crate::ProjectWorkspace,
+    ) -> Vec<crate::Diagnostic> {
+        let snapshot = self.vfs.snapshot();
+        if !analysis.analysis.stamp.matches(self.revision, &snapshot) {
+            return vec![crate::Diagnostic::error(
+                workspace.config_path(),
+                1,
+                1,
+                "Stale Luau analysis result was discarded",
+            )
+            .with_code(crate::DiagnosticCode::CONFIG_PARSE)];
+        }
+        analysis.diagnostics(&snapshot, workspace.config_path())
+    }
+
     pub fn snapshot(&self) -> AnalysisSnapshot {
         let _profile = profile::span("analysis.snapshot");
         if let Some(cached) = self
@@ -611,6 +691,9 @@ impl AnalysisHost {
         let source_roots = vfs.source_roots().to_vec();
         let live_paths = vfs
             .files()
+            .filter(|file| {
+                self.config_for_path(file.path()).language == crate::ProjectLanguage::Legacy
+            })
             .map(|file| file.path().to_path_buf())
             .collect::<BTreeSet<_>>();
         let files = {
@@ -619,6 +702,7 @@ impl AnalysisHost {
             cache.retain_paths(&live_paths);
 
             vfs.files()
+                .filter(|file| live_paths.contains(file.path()))
                 .map(|file| {
                     let analysis_file = cache.cached_file(
                         file.path(),
@@ -770,9 +854,23 @@ impl AnalysisHost {
         drop(last_good_files);
         self.refresh_last_good_files(&files);
 
+        let mut input_errors = self.input_errors.clone();
+        for file in vfs.files() {
+            if !live_paths.contains(file.path()) {
+                input_errors.entry(file.path().to_path_buf()).or_insert_with(|| {
+                    crate::Diagnostic::error(
+                        file.path(),
+                        1,
+                        1,
+                        "Luau projects require the upstream semantic query; legacy analysis is disabled",
+                    )
+                    .with_code(crate::DiagnosticCode::CONFIG_PARSE)
+                });
+            }
+        }
         let snapshot = AnalysisSnapshot {
             dialogue_diagnostics: Arc::new(OnceLock::new()),
-            input_errors: self.input_errors.clone(),
+            input_errors,
             revision: self.revision,
             config: self.config.clone(),
             workspace_configs: self.workspace_configs.clone(),
@@ -842,6 +940,7 @@ impl AnalysisHost {
         #[cfg(feature = "luau-migration-spike")]
         {
             detached.luau_spike_session = Arc::new(Mutex::new(Default::default()));
+            detached.luau_projects = Arc::new(Mutex::new(Default::default()));
         }
         // Keep the VFS clone intact: its source-version allocator is shared by
         // one VFS lineage, so coordinator and ephemeral edits cannot assign
@@ -1048,6 +1147,15 @@ impl AnalysisHost {
 
     pub fn fast_diagnostics(&self, path: impl AsRef<Path>) -> Vec<Diagnostic> {
         let path = normalize_path(path.as_ref());
+        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
+            return vec![crate::Diagnostic::error(
+                &path,
+                1,
+                1,
+                "Luau projects require the upstream diagnostic query; legacy analysis is disabled",
+            )
+            .with_code(crate::DiagnosticCode::CONFIG_PARSE)];
+        }
         let Some(source) = self.vfs.source(&path) else {
             return Vec::new();
         };
@@ -1756,6 +1864,9 @@ impl AnalysisHost {
         include_statistical: bool,
     ) -> Option<crate::PreparedInlineCompletion> {
         let path = normalize_path(path.as_ref());
+        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
+            return None;
+        }
         let source = self.vfs.source(&path)?.to_owned();
         let kind = self.vfs.kind(&path).map(analysis_source_kind)?;
         let baseline_parse_errors = self.peek_current_parse_errors(&path);
@@ -2175,6 +2286,9 @@ impl AnalysisHost {
 
     fn current_analysis_file(&self, path: &Path) -> Option<AnalysisFile> {
         let path = normalize_path(path);
+        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
+            return None;
+        }
         let _profile = profile::span_for_path("analysis.current_file", &path);
         let source = self.vfs.source(&path)?;
         let kind = analysis_source_kind(self.vfs.kind(&path)?);

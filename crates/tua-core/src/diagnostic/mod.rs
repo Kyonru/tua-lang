@@ -54,6 +54,8 @@ impl DiagnosticCode {
     pub const TYPE_GENERIC_ALIAS_RECURSION: Self = Self(1014);
     pub const TYPE_GENERIC_INFERENCE: Self = Self(1015);
     pub const TYPE_UNKNOWN_CLOSED_FIELD: Self = Self(1016);
+    /// Ordinary upstream Luau type-analysis diagnostic (not a legacy rule).
+    pub const TYPE_UPSTREAM_LUAU: Self = Self(1100);
     pub const LOWERING_COMPOUND_ASSIGNMENT: Self = Self(2001);
     pub const EMIT_IO: Self = Self(2002);
     pub const EMIT_OUTPUT_COLLISION: Self = Self(2003);
@@ -157,6 +159,7 @@ impl DiagnosticCode {
     pub const DOMAIN_I18N: Self = Self(5010);
     pub const DOMAIN_SAVE: Self = Self(5011);
     pub const DOMAIN_DIALOGUE: Self = Self(5012);
+    pub const DOMAIN_UPSTREAM_LUAU: Self = Self(5099);
 
     pub fn new(number: u16) -> Option<Self> {
         if (1..=5999).contains(&number) {
@@ -205,6 +208,7 @@ impl DiagnosticCode {
                 | Self::TYPE_GENERIC_ALIAS_RECURSION
                 | Self::TYPE_GENERIC_INFERENCE
                 | Self::TYPE_UNKNOWN_CLOSED_FIELD
+                | Self::TYPE_UPSTREAM_LUAU
                 | Self::LOWERING_COMPOUND_ASSIGNMENT
                 | Self::EMIT_IO
                 | Self::EMIT_OUTPUT_COLLISION
@@ -307,6 +311,7 @@ impl DiagnosticCode {
                 | Self::DOMAIN_I18N
                 | Self::DOMAIN_SAVE
                 | Self::DOMAIN_DIALOGUE
+                | Self::DOMAIN_UPSTREAM_LUAU
         )
     }
 }

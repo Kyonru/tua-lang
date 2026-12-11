@@ -7,6 +7,9 @@ use crate::source::{discover_project_files, load_type_libraries, read_source_fil
 use tua_core::{format_diagnostics_for_cli, DiagnosticCategory, DiagnosticSeverity};
 use tua_core::{profile, AnalysisHost, AnalysisSourceKind, LoadedConfig, ProjectWorkspace};
 
+#[cfg(feature = "luau-migration-spike")]
+mod luau;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ProjectDiagnosticMode {
     Check,
@@ -19,6 +22,14 @@ pub(crate) fn run_check(
     deny_warnings: bool,
     love: Option<&Path>,
 ) -> Result<String, CliError> {
+    if loaded.config.language == tua_core::ProjectLanguage::Luau {
+        #[cfg(feature = "luau-migration-spike")]
+        return luau::run_luau_check(cwd.as_ref(), loaded, deny_warnings);
+        #[cfg(not(feature = "luau-migration-spike"))]
+        return Err(CliError::usage(
+            "This build does not contain the upstream Luau analyzer; the adopted project cannot fall back to legacy Tua",
+        ));
+    }
     run_project_diagnostics(
         cwd,
         loaded,

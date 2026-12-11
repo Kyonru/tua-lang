@@ -1,0 +1,310 @@
+//! Source roles and analysis-only LuaCATS interfaces. Runtime Lua bytes and
+//! canonical package identity never change when their interface is projected.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::module_path_index::ModulePathIndex;
+use crate::vfs::{ModulePathSeparator, VfsSourceVersion};
+use crate::{
+    ProjectSourceKind, ProjectTypeLibrary, ProjectWorkspace, ResolvedLuauModule, VfsSnapshot,
+};
+
+use super::luau_luacats::{
+    luacats_declared_module_key, project_luacats_interface, project_static_lua_interface,
+    LuaCatsDeclarationMapping, LuaCatsInput, LuaCatsIssue, LuaCatsProjection,
+};
+use super::luau_spike::{LuauAnalysisSourceOverride, LuauError, LuauProjectionOrigin};
+
+#[derive(Debug)]
+struct CachedMapping {
+    version: VfsSourceVersion,
+    library: ProjectTypeLibrary,
+    mapping: Option<LuaCatsDeclarationMapping>,
+}
+
+#[derive(Debug)]
+struct CachedInterface {
+    version: VfsSourceVersion,
+    module: ResolvedLuauModule,
+    library: Option<ProjectTypeLibrary>,
+    source_override: Option<LuauAnalysisSourceOverride>,
+    projection: Option<Arc<LuaCatsProjection>>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct SourceCatalog {
+    mappings: BTreeMap<PathBuf, CachedMapping>,
+    interfaces: BTreeMap<PathBuf, CachedInterface>,
+}
+
+#[derive(Debug)]
+pub(super) struct SourcePlan {
+    pub paths: Vec<PathBuf>,
+    pub declarations: BTreeMap<String, Vec<PathBuf>>,
+    pub overrides: Vec<LuauAnalysisSourceOverride>,
+    pub projections: BTreeMap<PathBuf, Arc<LuaCatsProjection>>,
+}
+
+fn library_for<'a>(workspace: &'a ProjectWorkspace, path: &Path) -> Option<&'a ProjectTypeLibrary> {
+    workspace
+        .type_libraries()
+        .iter()
+        .filter(|library| path.starts_with(library.root()))
+        .max_by_key(|library| library.root().components().count())
+}
+
+fn issue_error(path: &Path, issue: LuaCatsIssue) -> LuauError {
+    LuauError::InvalidInput(format!(
+        "LuaCATS interface {} is not qualified: {issue:?}",
+        path.display()
+    ))
+}
+
+fn canonical_key(key: &str, separator: ModulePathSeparator) -> String {
+    match separator {
+        ModulePathSeparator::Dot => key.replace('/', "."),
+        ModulePathSeparator::Slash => key.replace('.', "/"),
+    }
+}
+
+impl SourceCatalog {
+    pub fn projection(&self, path: &Path) -> Option<Arc<LuaCatsProjection>> {
+        self.interfaces.get(path)?.projection.clone()
+    }
+    pub fn project_static(
+        &mut self,
+        snapshot: &VfsSnapshot,
+        path: &Path,
+    ) -> Result<Option<LuauAnalysisSourceOverride>, LuauError> {
+        let Some(cached) = self.interfaces.get_mut(path) else {
+            return Ok(None);
+        };
+        if let Some(source_override) = &cached.source_override {
+            return Ok(Some(source_override.clone()));
+        }
+        let Some(source) = snapshot.source(path) else {
+            return Ok(None);
+        };
+        let projection = project_static_lua_interface(LuaCatsInput {
+            module: &cached.module,
+            declaration_path: path,
+            source,
+            library: cached.library.as_ref(),
+        })
+        .map_err(|issue| issue_error(path, issue))?;
+        let projection = Arc::new(projection);
+        let override_source = LuauAnalysisSourceOverride {
+            module: path.to_path_buf(),
+            authored_path: projection.declaration_path.clone(),
+            authored_version: cached.version,
+            analysis_source: Arc::from(projection.analysis_source.as_str()),
+            origins: Arc::new(
+                projection
+                    .origins
+                    .iter()
+                    .map(|origin| LuauProjectionOrigin {
+                        authored: origin.source.clone(),
+                        generated: origin.projected.clone(),
+                    })
+                    .collect(),
+            ),
+        };
+        cached.source_override = Some(override_source.clone());
+        cached.projection = Some(projection);
+        Ok(Some(override_source))
+    }
+
+    pub fn prepare(
+        &mut self,
+        snapshot: &VfsSnapshot,
+        workspace: &ProjectWorkspace,
+        modules: &ModulePathIndex,
+    ) -> Result<SourcePlan, LuauError> {
+        let files = snapshot
+            .files()
+            .filter(|file| {
+                let path = file.path();
+                !workspace.is_ignored(path)
+                    && (library_for(workspace, path).is_some()
+                        || workspace
+                            .require_roots()
+                            .iter()
+                            .any(|root| path.starts_with(root))
+                            && matches!(
+                                workspace.source_classification(path),
+                                ProjectSourceKind::Typed
+                                    | ProjectSourceKind::Declaration
+                                    | ProjectSourceKind::Lua
+                            ))
+            })
+            .collect::<Vec<_>>();
+        let active = files
+            .iter()
+            .map(|file| file.path())
+            .collect::<BTreeSet<_>>();
+        self.mappings
+            .retain(|path, _| active.contains(path.as_path()));
+        self.interfaces
+            .retain(|path, _| active.contains(path.as_path()));
+        let mut declarations: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+        let mut mapped_keys = BTreeMap::new();
+        for file in &files {
+            let path = file.path();
+            let Some(library) = library_for(workspace, path) else {
+                continue;
+            };
+            let version = file.version();
+            if self
+                .mappings
+                .get(path)
+                .is_none_or(|cached| cached.version != version || cached.library != *library)
+            {
+                let mapping = match luacats_declared_module_key(path, file.source(), library) {
+                    Ok(mapping) => Some(mapping),
+                    Err(LuaCatsIssue::NoContract) => None,
+                    Err(issue) => return Err(issue_error(path, issue)),
+                };
+                self.mappings.insert(
+                    path.to_path_buf(),
+                    CachedMapping {
+                        version,
+                        library: library.clone(),
+                        mapping,
+                    },
+                );
+            }
+            if let Some(mapping) = self.mappings[path].mapping.as_ref() {
+                let key = canonical_key(&mapping.runtime_key, workspace.require_path_separator());
+                declarations
+                    .entry(key.clone())
+                    .or_default()
+                    .push(path.to_path_buf());
+                mapped_keys.insert(path.to_path_buf(), key);
+            }
+        }
+        for (key, paths) in &declarations {
+            if paths.len() > 1 {
+                return Err(LuauError::InvalidInput(format!(
+                    "Duplicate LuaCATS module identity {key:?}: {}",
+                    paths
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )));
+            }
+        }
+        let mut paths = Vec::new();
+        let mut overrides = Vec::new();
+        let mut projections = BTreeMap::new();
+        for file in files {
+            let path = file.path();
+            let library = library_for(workspace, path);
+            let role = workspace.source_classification(path);
+            // A declaration library may contain auxiliary type annotations
+            // without a module @meta. They are not runtime module candidates.
+            // Cross-file auxiliary alias aggregation remains a domain gate.
+            let key = if library.is_some() {
+                let Some(key) = mapped_keys.get(path) else {
+                    continue;
+                };
+                Some(key.clone())
+            } else {
+                workspace.module_name_for_path(path)
+            };
+            if role != ProjectSourceKind::Lua && library.is_none() {
+                paths.push(path.to_path_buf());
+                continue;
+            }
+            let Some(key) = key else {
+                // A root entry Lua source has no require identity but may
+                // still be ordinary compatible source.
+                paths.push(path.to_path_buf());
+                continue;
+            };
+            let module = modules
+                .resolve_luau_requirement_with_declarations(
+                    &workspace.configured_main_source_path(),
+                    &key,
+                    &workspace.config().extension,
+                    workspace.require_path_separator(),
+                    None,
+                    &declarations,
+                )
+                .map_err(|error| {
+                    LuauError::InvalidInput(format!(
+                        "Cannot resolve Lua analysis identity {key:?}: {error:?}"
+                    ))
+                })?;
+            if module.analysis_path != path {
+                // A paired declaration supplies the actual analyzer
+                // interface. Never feed unrelated LuaJIT-only runtime text
+                // to the typed parser merely to recreate its interface.
+                continue;
+            }
+            let version = file.version();
+            if self.interfaces.get(path).is_none_or(|cached| {
+                cached.version != version
+                    || cached.module != module
+                    || cached.library.as_ref() != library
+            }) {
+                let projection = match project_luacats_interface(LuaCatsInput {
+                    module: &module,
+                    declaration_path: path,
+                    source: file.source(),
+                    library,
+                }) {
+                    Ok(projection) => Some(Arc::new(projection)),
+                    Err(LuaCatsIssue::NoContract) => None,
+                    Err(issue) => return Err(issue_error(path, issue)),
+                };
+                let source_override =
+                    projection
+                        .as_ref()
+                        .map(|projection| LuauAnalysisSourceOverride {
+                            module: path.to_path_buf(),
+                            authored_path: projection.declaration_path.clone(),
+                            authored_version: version,
+                            analysis_source: Arc::from(projection.analysis_source.as_str()),
+                            origins: Arc::new(
+                                projection
+                                    .origins
+                                    .iter()
+                                    .map(|origin| LuauProjectionOrigin {
+                                        authored: origin.source.clone(),
+                                        generated: origin.projected.clone(),
+                                    })
+                                    .collect(),
+                            ),
+                        });
+                self.interfaces.insert(
+                    path.to_path_buf(),
+                    CachedInterface {
+                        version,
+                        module,
+                        library: library.cloned(),
+                        source_override,
+                        projection,
+                    },
+                );
+            }
+            paths.push(path.to_path_buf());
+            if let Some(source_override) = self.interfaces[path].source_override.as_ref() {
+                overrides.push(source_override.clone());
+            }
+            if let Some(projection) = self.projection(path) {
+                projections.insert(path.to_path_buf(), projection);
+            }
+        }
+        paths.sort();
+        overrides.sort_by(|left, right| left.module.cmp(&right.module));
+        Ok(SourcePlan {
+            paths,
+            declarations,
+            overrides,
+            projections,
+        })
+    }
+}

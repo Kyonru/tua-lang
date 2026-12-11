@@ -9,6 +9,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 
 use crate::formatter::{FormatOptions, IndentStyle, LineEnding, QuoteStyle};
+use crate::project_model::ProjectLanguage;
 use crate::{Diagnostic, DiagnosticCode, DiagnosticSeverity};
 
 mod parser;
@@ -116,6 +117,7 @@ print(message)
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct ProjectConfig {
+    pub language: ProjectLanguage,
     pub source: PathBuf,
     pub out: PathBuf,
     pub main: PathBuf,
@@ -139,6 +141,7 @@ pub struct ProjectConfig {
 impl Default for ProjectConfig {
     fn default() -> Self {
         Self {
+            language: ProjectLanguage::Legacy,
             source: PathBuf::from("src"),
             out: PathBuf::from("build"),
             main: PathBuf::from("main.tua"),

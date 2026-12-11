@@ -318,6 +318,12 @@ impl LspServer {
             return error_response(id, -32601, format!("method not found: {method}"));
         };
 
+        if self.analysis.has_luau_projects()
+            && !matches!(request, RequestKind::Initialize | RequestKind::Shutdown)
+        {
+            return error_response(id, -32603, "Upstream Luau editor queries are not enabled in this migration build; legacy analysis is disabled for the adopted project".into());
+        }
+
         #[cfg(feature = "luau-migration-spike")]
         if tua_core::analysis::luau_spike::enabled()
             && !matches!(
@@ -333,6 +339,9 @@ impl LspServer {
                 self.workspace_folders = workspace_folders_from_initialize(&message);
                 self.analysis
                     .reindex_workspace(&self.workspace_folders, &self.settings);
+                if self.analysis.has_luau_projects() {
+                    return error_response(id, -32603, "Upstream Luau editor queries are not enabled in this migration build; legacy analysis is disabled for the adopted project".into());
+                }
                 #[cfg(feature = "luau-migration-spike")]
                 if tua_core::analysis::luau_spike::enabled() {
                     // No legacy warm/diagnostic/corpus work in the explicitly
@@ -517,6 +526,9 @@ impl LspServer {
 
     fn handle_notification(&mut self, message: &Value, method: &str) -> Option<Vec<Value>> {
         let kind = NotificationKind::from_method(method)?;
+        if self.analysis.has_luau_projects() && !matches!(kind, NotificationKind::Exit) {
+            return None;
+        }
         #[cfg(feature = "luau-migration-spike")]
         if tua_core::analysis::luau_spike::enabled()
             && !matches!(

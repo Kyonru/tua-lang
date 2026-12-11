@@ -655,6 +655,11 @@ fn refresh_analysis(
 ) -> Result<(ProjectWorkspace, Vec<PathBuf>), CliError> {
     let loaded =
         tua_core::load_config_from_dir(workspace_root).map_err(CliError::from_config_error)?;
+    if loaded.config.language == tua_core::ProjectLanguage::Luau {
+        return Err(CliError::usage(
+            "This migration build has not enabled upstream API/MCP queries; language = \"luau\" will never fall back to legacy Tua",
+        ));
+    }
     let workspace = ProjectWorkspace::from_loaded(workspace_root, loaded);
     for path in host.file_paths() {
         host.remove_file(path);

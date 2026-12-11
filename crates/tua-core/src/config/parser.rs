@@ -72,6 +72,20 @@ fn parse_config_inner(input: &str) -> Result<ProjectConfig, ConfigParseError> {
 
     let config: ProjectConfig =
         toml::from_str(input).map_err(|error| parse_error(input, error.span(), error.message()))?;
+    if config.language == crate::ProjectLanguage::Luau
+        && (config.extension.is_empty()
+            || matches!(config.extension.as_str(), "lua" | "tdialogue")
+            || !config
+                .extension
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'))
+    {
+        return Err(parse_error(
+            input,
+            document.get("extension").and_then(|item| item.span()),
+            "Luau typed extensions must be nonempty ASCII names other than lua or tdialogue; rename formerly typed .lua sources before migration",
+        ));
+    }
     if config.package_pipelines.len() > 64 {
         return Err(parse_error(
             input,

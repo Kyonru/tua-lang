@@ -34,6 +34,16 @@ pub(crate) fn discover_build_files_with_exclusions(
     extension: &str,
     excluded_dirs: &[&Path],
 ) -> Result<Vec<SourceFile>, Diagnostic> {
+    discover_classified_files(source_dir, excluded_dirs, |path| {
+        SourceKind::for_path(path, extension)
+    })
+}
+
+fn discover_classified_files(
+    source_dir: &Path,
+    excluded_dirs: &[&Path],
+    classify: impl Fn(&Path) -> SourceKind,
+) -> Result<Vec<SourceFile>, Diagnostic> {
     let mut files = Vec::new();
 
     discover_files_into(
@@ -42,7 +52,7 @@ pub(crate) fn discover_build_files_with_exclusions(
         &|path| {
             Some(SourceFile {
                 path: path.to_path_buf(),
-                kind: SourceKind::for_path(path, extension),
+                kind: classify(path),
             })
         },
         &mut files,
@@ -65,19 +75,21 @@ pub(crate) fn discover_project_files(
             excluded.push(root);
         }
     }
-    let mut files = discover_build_files_with_exclusions(
-        workspace.primary_source_root(),
-        &workspace.config().extension,
-        &excluded,
-    )?;
+    let classify = |path: &Path| {
+        // Preserve explicit M1 probe extension discovery until that
+        // research interface is retired.
+        if workspace.config().language == tua_core::ProjectLanguage::Legacy {
+            SourceKind::for_path(path, &workspace.config().extension)
+        } else {
+            SourceKind::from_project_kind(workspace.source_classification(path))
+        }
+    };
+    let mut files =
+        discover_classified_files(workspace.primary_source_root(), &excluded, classify)?;
     if include_tests {
         if let Some(root) = &test_root {
             if !root.starts_with(workspace.primary_source_root()) {
-                files.extend(discover_build_files_with_exclusions(
-                    root,
-                    &workspace.config().extension,
-                    &excluded,
-                )?);
+                files.extend(discover_classified_files(root, &excluded, classify)?);
             }
         }
     }
@@ -193,12 +205,22 @@ impl SourceKind {
         {
             return Self::Tua;
         }
-        if has_extension(path, "tdialogue") {
-            Self::Dialogue
-        } else if has_extension(path, extension) {
-            Self::Tua
-        } else {
-            Self::Asset
+        Self::from_project_kind(tua_core::classify_source_path(
+            path,
+            tua_core::ProjectLanguage::Legacy,
+            extension,
+        ))
+    }
+
+    fn from_project_kind(kind: tua_core::ProjectSourceKind) -> Self {
+        match kind {
+            tua_core::ProjectSourceKind::Typed | tua_core::ProjectSourceKind::Declaration => {
+                Self::Tua
+            }
+            tua_core::ProjectSourceKind::Dialogue => Self::Dialogue,
+            tua_core::ProjectSourceKind::Lua
+            | tua_core::ProjectSourceKind::Configuration
+            | tua_core::ProjectSourceKind::Other => Self::Asset,
         }
     }
 }

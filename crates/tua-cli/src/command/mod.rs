@@ -18,8 +18,7 @@ pub fn run_command(
 ) -> Result<String, CliError> {
     match command {
         CommandName::Test => {
-            let loaded =
-                tua_core::load_config_from_dir(&cwd).map_err(CliError::from_config_error)?;
+            let loaded = load_legacy_config(&cwd)?;
             crate::testing::run_tests(cwd.as_ref(), loaded, &options.test)
         }
         CommandName::DialogueExtract => crate::dialogue_extract::run(cwd.as_ref()),
@@ -29,8 +28,7 @@ pub fn run_command(
             .map_err(CliError::from_config_error),
         CommandName::Actions => crate::github_actions::init_game_workflow(cwd.as_ref()),
         CommandName::Build => {
-            let loaded =
-                tua_core::load_config_from_dir(&cwd).map_err(CliError::from_config_error)?;
+            let loaded = load_legacy_config(&cwd)?;
 
             run_build_with_cache(
                 cwd,
@@ -41,14 +39,12 @@ pub fn run_command(
             )
         }
         CommandName::Package => {
-            let loaded =
-                tua_core::load_config_from_dir(&cwd).map_err(CliError::from_config_error)?;
+            let loaded = load_legacy_config(&cwd)?;
 
             run_package(cwd, loaded, &options.package)
         }
         CommandName::Traceback => {
-            let loaded =
-                tua_core::load_config_from_dir(&cwd).map_err(CliError::from_config_error)?;
+            let loaded = load_legacy_config(&cwd)?;
 
             run_traceback(cwd, loaded, options)
         }
@@ -64,8 +60,7 @@ pub fn run_command(
             )
         }
         CommandName::Fmt => {
-            let loaded =
-                tua_core::load_config_from_dir(&cwd).map_err(CliError::from_config_error)?;
+            let loaded = load_legacy_config(&cwd)?;
 
             run_fmt(
                 cwd,
@@ -76,8 +71,7 @@ pub fn run_command(
             )
         }
         CommandName::Lint => {
-            let loaded =
-                tua_core::load_config_from_dir(&cwd).map_err(CliError::from_config_error)?;
+            let loaded = load_legacy_config(&cwd)?;
 
             run_lint(cwd, loaded, options.lint_strict)
         }
@@ -87,8 +81,7 @@ pub fn run_command(
             Ok("watch stopped".to_owned())
         }
         CommandName::Dev => {
-            let loaded =
-                tua_core::load_config_from_dir(&cwd).map_err(CliError::from_config_error)?;
+            let loaded = load_legacy_config(&cwd)?;
             run_dev(cwd, loaded, options.love_executable, options.dev_no_launch)?;
 
             Ok("dev stopped".to_owned())
@@ -104,8 +97,21 @@ pub fn run_command(
     }
 }
 
+/// During the opt-in transition, a command not yet routed to upstream
+/// analysis must fail rather than silently interpreting an adopted project
+/// with the legacy compiler.
+fn load_legacy_config(cwd: impl AsRef<Path>) -> Result<tua_core::LoadedConfig, CliError> {
+    let loaded = tua_core::load_config_from_dir(cwd).map_err(CliError::from_config_error)?;
+    if loaded.config.language == tua_core::ProjectLanguage::Luau {
+        return Err(CliError::usage(
+            "This migration build has not enabled the upstream engine for this command; language = \"luau\" will never fall back to legacy Tua",
+        ));
+    }
+    Ok(loaded)
+}
+
 pub fn run_watch_command(cwd: impl AsRef<Path>) -> Result<(), CliError> {
-    let loaded = tua_core::load_config_from_dir(&cwd).map_err(CliError::from_config_error)?;
+    let loaded = load_legacy_config(&cwd)?;
 
     run_watch(cwd, loaded)
 }
