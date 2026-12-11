@@ -1,7 +1,8 @@
 # Luau migration execution ledger
 
 This is the execution record for [the plan](luau-migration.md) and
-[execution prompt](luau-migration-prompt.md). Neither this ledger nor a spike
+[execution prompt](luau-migration-prompt.md), and supplemental
+[game-domain parity plan](luau-game-domain-parity.md). Neither this ledger nor a spike
 changes the supported language. An item passes only on recorded evidence;
 a passed baseline is not qualification of the replacement. No cutover or
 legacy deletion is authorized by a partial spike.
@@ -12,6 +13,10 @@ legacy deletion is authorized by a partial spike.
   unstaged and untracked status at start (2026-12-11). Both plans already
   committed. `origin/main` was 139 commits behind. No changes to other branches
   or worktrees (`experiment/luau` at `aad0d1d8`, `experiment/scene3d` preserved).
+- Branch steering (2026-12-11): user requested migration on its own branch.
+  Created `migration/luau` at the first ledger commit `0bde50fc181a1e96fc07a83df57c91ab914f7384`.
+  Main retains that planning-only commit; no history was rewritten. All further
+  migration commits go on `migration/luau`. Existing experiment worktrees unchanged.
 - Git identity: Roberto Amarante <robertamarantec@gmail.com>. Use unsigned
   commits, no attribution trailers. No push/tag/publication.
 - Host: macOS 26.6.1 build 25G76, arm64; Rust/Cargo 1.97.1, Node 24.15.0,
@@ -25,7 +30,7 @@ legacy deletion is authorized by a partial spike.
   logs, binaries, assets or downloaded sources. Retain them for comparison.
 - **Resume:** M0 inventory and qualification in progress. M1 dependency
   feasibility work can run independently; M2 must wait for the M1 decision.
-  Main still uses legacy Tua. No default/mode changes, rewritten example or
+  The branch still uses legacy Tua. No default/mode changes, rewritten example or
   semantic replacement has landed.
 
 ## Milestone state
@@ -113,6 +118,7 @@ explicitly authorized non-publishing native test facilities.
 | M1.06 | pending | Upstream StyLua vs fork, plain Lua and typed fixture, style and idempotence |
 | M1.07 | pending | No user-defined type-function evaluation, including every input/overlay/definition, non-bypassable target validity |
 | M1.08 | pending | Evidence-backed go/conditional-go/no-go; mapping fallback if needed, portability and dependency licenses |
+| M1.09 | pending | Supplemental P0 vertical slice: annotation-free ECS heterogeneous ordered callbacks, project-aware Signals, LÖVE catalog, module/LuaCATS precision and shader uniform domain projection. Demonstrate hard relationships early; do not infer parity from declarations alone |
 
 ## Acceptance traceability
 
@@ -211,6 +217,235 @@ actual result, evidence hash/path and candidate revision for any changed row.
 | REL.04 | M8 | Delete old lowering/formatter forks only after parity; retain source-backed maps, structural parsing and domains justified by evidence |
 | REL.05 | M8 | Re-run M7 on actual final HEAD and staged artifacts; unchanged stock LÖVE game without analyzer/VM |
 
+## Supplemental game-domain parity (M1, M4–M8)
+
+The user added [this acceptance checklist](luau-game-domain-parity.md) during
+M1. The previous baseline revision and milestone results remain valid; no
+restart or reduction in scope. All IDs here are **pending** for the migrated
+candidate until automated type/diagnostic/IDE regressions **and** actual editor
+host qualification demonstrate equivalent or better behavior. M0's frozen
+binary, `docs/llms.txt`, `examples/features/coverage.json`, focused feature
+pages, runnable fixtures and inventory provide the baseline. The legacy
+implementation of each domain stays until its individual gates close, and M8
+cannot begin until all required domains and compositions pass. Prioritize P0
+in M1; remaining work is mandatory, not deferred post-cutover.
+
+Upstream Luau remains the general semantic authority. Keep game-domain fact
+extraction with resolved source/binding identity in core, project facts into
+standard Luau types where qualified, and preserve domain diagnostics/navigation.
+Do not replace existing precision with `any`, casts, repetitive annotations,
+user-defined type-function execution or an independent general type solver.
+Compare before/after inferred types, negative cases and actual editor assistance,
+not just runtime output, declaration presence or completion item counts.
+
+### Specialized inference (plan §1)
+
+| ID | Priority, baseline fixture | Required candidate evidence |
+| --- | --- | --- |
+| GP.ECS.01 | P0, `ecs.tua` | Literal field schemas derive payloads incl strings naming local aliases/imported types; type-ref navigation and unused type/import behavior |
+| GP.ECS.02 | P0, `ecs.tua` | `world:add` payload validation and typed field completion |
+| GP.ECS.03 | P0, `ecs.tua` | `add` returns payload; `get`, `remove`, `reader` nullable results |
+| GP.ECS.04 | P0, `ecs.tua` | Heterogeneous ordered query/system callback inference, entity ID and dt; distinct component shapes expose swaps; no annotations |
+| GP.ECS.05 | P0, `ecs.tua` | Readers/queries preserve payload through exported, nested and re-exported handles, nullable guards and wrapper functions |
+| GP.ECS.06 | P0, `ecs.tua` | Dynamic schemas stay permissive without dropping proven static facts or inventing shapes |
+| GP.ECS.07 | P0, `ecs.tua` | ECS Explorer/source links, schema/access facts, unknown component/query diagnostics, disabled ECS and shadowed bindings |
+| GP.SIG.01 | P0, `signals.tua` | Event names derived from handlers/declarations/emitters |
+| GP.SIG.02 | P0, `signals.tua` | Bidirectional schema/listener/emit typing; unannotated listeners inferred from consistent emitters, typed listener schemas propagate to emit |
+| GP.SIG.03 | P0, `signals.tua` | Schema precedence/conflicting payload diagnostics; dynamic/contradictory behavior conservative; variadic/multiple payloads |
+| GP.SIG.04 | P0, `signals.tua` | Alias/export/re-export/cross-file bus identity; same event names on separate buses do not merge |
+| GP.SIG.05 | P0, `signals.tua` | Registration/removal, pattern operations and signatures; event completion/hover/definition/references/rename |
+| GP.SIG.06 | P0, `signals.tua` | Source-linked graph and unsaved refresh |
+| GP.STORE.01 | P1, `store.tua` | Initial table determines entire state shape |
+| GP.STORE.02 | P1, `store.tua` | Contextual get/set/update/subscribe and unannotated state callbacks |
+| GP.STORE.03 | P1, `store.tua` | Key-specific watch current/previous/state types, valid key completion and field navigation |
+| GP.STORE.04 | P1, `store.tua` | Specialized state through nested exports |
+| GP.STORE.05 | P1, `store.tua` | Revisions, unsubscribe, Runtime Inspector and causal-trace presentation |
+| GP.STATE.01 | P1, `state_machine.tua` | Exact state/event unions from static definitions |
+| GP.STATE.02 | P1, `state_machine.tua` | Config-derived named event methods |
+| GP.STATE.03 | P1, `state_machine.tua` | Validate names/transitions/multi-source/wildcard routes/callback names; contextual lifecycle signatures |
+| GP.STATE.04 | P1, `state_machine.tua` | Completion/signature/hover/definition from real declaration through imports |
+| GP.STATE.05 | P1, `state_machine.tua` | Dynamic config fallback and static preview |
+| GP.SPRITE.01 | P1, `sprites.tua` | Exact animation keys and typed animation collections |
+| GP.SPRITE.02 | P1, `sprites.tua` | Typed player/play/gotoAndPlay/gotoAndStop names |
+| GP.SPRITE.03 | P1, `sprites.tua` | Marker names and contextual callbacks |
+| GP.SPRITE.04 | P1, `sprites.tua` | Named child sheets and recursively specialized players |
+| GP.SPRITE.05 | P1, `sprites.tua` | Frame geometry/dimensions/atlas bounds/origins/durations/fps/markers/path validation |
+| GP.SPRITE.06 | P1, `sprites.tua` | Source-linked preview/scrubbing; unsaved edits refresh same facts as diagnostics/completion |
+| GP.SPRITE.07 | P1, `sprites.tua` | Shared frame/interval data/runtime ownership |
+| GP.SAVE.01 | P1, `save_contracts.tua` | Schema-derived record/array/scalar/optional/nested/enum snapshot shapes; no duplicate schema |
+| GP.SAVE.02 | P1, `save_contracts.tua` | Defaults, Save.shape validation/copy, typed load/save/issue/result |
+| GP.SAVE.03 | P1, `save_contracts.tua` | Historical migration input/output contracts and dynamic old payload fallback |
+| GP.SAVE.04 | P1, `save_contracts.tua` | Store binding/selection callback types plus persistence/validation/recovery |
+| GP.SAVE.05 | P1, `save_contracts.tua` | Composed schemas cross module boundary |
+| GP.BT.01 | P1, `behavior_tree.tua`, `behavior_tree_ecs.tua` | Actor context from typed actions/conditions through combinators/decorators/new/tree/runner.context |
+| GP.BT.02 | P1, same | Reject incompatible actor contracts, allow context-free waits |
+| GP.BT.03 | P1, same | Contextual callback/status types, imported trees, ECS schema alias references |
+| GP.BT.04 | P1, same | Dynamic empty-new/setRoot, extracted constructors and unknown callbacks as documented |
+| GP.BT.05 | P1, same | Authored tree preview and source-linked node selection |
+| GP.INPUT.01 | P2, `input.tua` | Config-derived valid control/directional-pair names |
+| GP.INPUT.02 | P2, `input.tua` | Scalar vs two-number `get` returns |
+| GP.INPUT.03 | P2, `input.tua` | Keyboard/gamepad source completion/validation/device types |
+| GP.INPUT.04 | P2, `input.tua` | Cross-module specialization and dynamic config fallback |
+| GP.AUDIO.01 | P1, `audio.tua`, `audio_design.tua` | Exact bus/cue/scene/layer/effect/event names |
+| GP.AUDIO.02 | P1, same | Name-specific completion/relationships/voice and bus handles/event payloads |
+| GP.AUDIO.03 | P1, same | Asset metadata/analysis catalog typing/authored settings/Workbench links and isolated audition |
+| GP.AUDIO.04 | P1, same | Config/playback/voice/fade, procedural AudioDesign option/result types |
+| GP.GLSL.01 | P0, `assets.tua`, `shaders.tua`, `shader_preload.tua` | Uniform names/types/vector/matrix/array dimensions/spans from assets and inline strings |
+| GP.GLSL.02 | P0, same | send/sendColor checking/completion/hover/definition and optional uniforms |
+| GP.GLSL.03 | P0, same | Includes original paths/ranges, confined roots and shader/source overlays |
+| GP.GLSL.04 | P0, same | Actual stock LÖVE-backed compiler diagnostics |
+| GP.GLSL.05 | P0, same | ShaderScan nullable handles/path checks/preload/hot reload/last-working recovery; preserve independent GLSL analysis |
+| GP.I18N.01 | P1, `localization.tua` | Catalog-derived keys/locale names completion |
+| GP.I18N.02 | P1, same | Named placeholder/plural argument completion/checking |
+| GP.I18N.03 | P1, same | Precise guaranteed string/dialogue returns, broader dynamic returns |
+| GP.I18N.04 | P1, same | Missing key/locale/placeholder/plural errors, missing translation fixes |
+| GP.I18N.05 | P1, same | Navigation/refs/rename in catalog/literal/dialogue, conflict checks |
+| GP.I18N.06 | P1, same | Explorer and runtime fallback |
+| GP.DLG.01 | P1, `dialogue.tua`, dialogue projects | Separate `.tdialogue` grammar/generated typed modules/provenance |
+| GP.DLG.02 | P1, same | Schema context/local state/bindings/readonly and field completion/navigation |
+| GP.DLG.03 | P1, same | Typed actions/payloads/outcomes/events/characters/expressions |
+| GP.DLG.04 | P1, same | Flow labels/nav/completion/rename/reachability/conditions |
+| GP.DLG.05 | P1, same | Text IDs/placeholders/voice cues/character-locale relationships/authored text |
+| GP.DLG.06 | P1, same | Checkpoint/history/context refresh without replaying events after successful edits |
+| GP.DLG.07 | P1, same | Static preview vs live inspection, prose-preserving formatter |
+| GP.DLG.08 | P1, same | No project module execution during analysis |
+| GP.POOL.01 | P2, `object_pool.tua` | Factory payload inference to acquire/release/reset/cleanup callbacks/imported pools |
+| GP.POOL.02 | P2, same | Option schema source links and constructor wrapper fixes |
+| GP.POOL.03 | P2, same | Conservative unreleased acquisition/ECS ownership hints (not a complete ownership proof) |
+| GP.POOL.04 | P2, same | Explorer, duplicate/foreign release, cleanup, active/available ownership |
+| GP.READ.01 | P1, `readonly.tua` | Deep readonly borrowed records/arrays/nested payloads incl iteration/imported aliases |
+| GP.READ.02 | P1, same | Reject nested writes, table mutations and unsafe mutable parameter escapes previously detectable |
+| GP.READ.03 | P1, same | Erased view; no new copies/freezing/identity change/mutation of mutable aliases |
+| GP.READ.04 | P1, same | Explicit dynamic trust boundaries; dialogue/store reliance; shallow readonly not equivalent |
+
+### Typed runtime and library contracts (plan §2)
+
+| ID | Required inference and behavior (fixture in Features unless linked otherwise) |
+| --- | --- |
+| GP.LIB.01 | Vec2 factory, numeric fields, operators (including both operand directions), normalized/method results, fusion and inferred arithmetic; `vectors.tua` |
+| GP.LIB.02 | Camera options, enum/follow modes, handles, zoom/rotation and conversions; `camera.tua` |
+| GP.LIB.03 | Tween numeric values/easing names/fluent chains/groups/callbacks; `tweening.tua` |
+| GP.LIB.04 | Rot procedural structures/map/path/FOV callbacks/generic choice/shuffle and deterministic seeded/named streams; `roguelike.tua` |
+| GP.LIB.05 | Scene3D world/character/collider/camera/mesh/pose/material/particle/motion/query propagation, signed/nullable/multi-results and annotation types incl ScenePoint, SceneCapsuleContact, SceneMeshAsset, SceneMeshPose, SceneMeshVertex; real game replays |
+| GP.LIB.06 | Object pools factory/payload/contextual ownership callbacks (GP.POOL.*) |
+| GP.LIB.07 | BoundedQueue generic payload, nullable pops/drain callbacks, false valid not nil |
+| GP.LIB.08 | Shove viewport config/conversions and multiple results |
+| GP.LIB.09 | PGM/authored-level raster/access/generated modules |
+| GP.LIB.10 | Log typed scope/level/config/methods (`logging.tua`) |
+| GP.LIB.11 | AudioDesign waveform/envelope/filter options and native LÖVE Source |
+| GP.LIB.12 | ShaderScan typed shader handles, nullable lookup, preload/hot reload callbacks |
+| GP.LIB.13 | Existing math/love.math helpers/colors/optional args (`game_math.tua`) |
+
+### Compiler and runtime invariants (plan §3)
+
+| ID | Acceptance |
+| --- | --- |
+| GP.RUN.01 | Implicit ECS/Tween/Camera/Scene3D/Rot/BehaviorTree and other module globals; no manual imports |
+| GP.RUN.02 | Factories vec2/store/signal/spriteSheet/objectPool/stateMachine/input/audioSystem and asset helpers |
+| GP.RUN.03 | Native asset lowering image/font/sound/music/shader/imageData/canvas/quad/spriteBatch/particles |
+| GP.RUN.04 | Reference/transitive helper inclusion only; ordinary Lua/LÖVE output no unused runtime |
+| GP.RUN.05 | Disabled domains expose and inject no unavailable APIs |
+| GP.RUN.06 | Project-compatible runtime replacements and explicit literal imports |
+| GP.RUN.07 | Local/shadowed bindings not mistaken for builtins or special methods |
+| GP.RUN.08 | Vec2 allocation-saving fusion/evaluation order/unknown operand fallback |
+| GP.RUN.09 | Existing game math semantics when Luau native names/signatures differ |
+| GP.RUN.10 | Generated glTF/FBX/OBJ, level, audio analysis and declaration modules from migrated producers |
+| GP.RUN.11 | LuaCATS emitted annotations and third-party declaration library prefix mappings |
+| GP.RUN.12 | Plain Lua/LuaJIT unchanged; module identity, LuaDoc receiver/constructor/return/overload precision and navigation |
+| GP.RUN.13 | Erased deep readonly views (GP.READ.*) |
+| GP.RUN.14 | Both source maps, generated Lua navigation, traceback/breakpoint/profiler origins |
+| GP.RUN.15 | Lua5.1 output, LuaJIT and stock LÖVE, analyzer/VM not packaged |
+
+### LÖVE typing and editor assistance (plan §4, P0)
+
+| ID | Acceptance |
+| --- | --- |
+| GP.LOVE.01 | Generate definitions from authoritative catalog; inheritance, constructors, self, overloads, packs, docs, parameter names, enums |
+| GP.LOVE.02 | Contextual lifecycle/input callback inference/checking/signatures, typed love.conf |
+| GP.LOVE.03 | Native object propagation through helpers/imported tables/inferred and multi-return functions; image methods, getDimensions two numbers |
+| GP.LOVE.04 | Native/helper asset path completion/checks/format, metadata hover/nav/refs/previews |
+| GP.LOVE.05 | Actual LuaJIT/LÖVE target globals/signatures/availability/platform caveats, no Roblox assumptions |
+| GP.LOVE.06 | Dynamic Lua interop and optional helpers |
+
+### Native/editor tools (plan §5)
+
+M4/M5/M7/M8: installed editor on both extensions, original source navigation,
+unsaved freshness and runtime behavior; static vs sampled live state, nonblocking
+background work, ordinary Lua editor workflows and single language/diagnostic owner.
+
+| ID | Tool pairs (both required; automation and actual host) |
+| --- | --- |
+| GP.EDIT.01 | ECS Explorer; run/stop/restart/configuration commands |
+| GP.EDIT.02 | Signal graph/event nav; hot reload and mapped errors |
+| GP.EDIT.03 | Module Explorer; source-mapped debugger |
+| GP.EDIT.04 | Object Pool Explorer; console/logging |
+| GP.EDIT.05 | State Machine Preview; Runtime Inspector with supported sampled state |
+| GP.EDIT.06 | Behavior Tree Preview; Store causal traces |
+| GP.EDIT.07 | Sprite preview/animation/scrubbing; frame presentation timing |
+| GP.EDIT.08 | Audio Workbench; CPU profiler/stack sample heatmaps |
+| GP.EDIT.09 | Localization Explorer; native LÖVE test scenarios |
+| GP.EDIT.10 | Dialogue preview/context/authoring; Test Explorer/coverage |
+| GP.EDIT.11 | Asset inventory/previews; game packaging supported targets |
+| GP.EDIT.12 | LÖVE API reference/shader help; generated Lua/source navigation/traceback |
+| GP.EDIT.13 | Procedural previews/level authoring; reproducible asset gen/build/watch |
+
+### Specialized diagnostics and fixes (plan §6)
+
+Test existing rule origin/code/severity/suppression and safe migration, with
+source-linked code actions, completion and navigation. Every row requires actual
+correctness checks rather than matching diagnostic counts.
+
+| ID | Required preserved diagnostic/validation contract |
+| --- | --- |
+| GP.DIAG.01 | ECS schema/value/query/ordered callback checks |
+| GP.DIAG.02 | Signal payload conflicts and bus-specific events |
+| GP.DIAG.03 | Conservative pool lifecycle/ECS transfer hints |
+| GP.DIAG.04 | Asset path/format/source roots |
+| GP.DIAG.05 | Sprites frame/atlas/timing |
+| GP.DIAG.06 | Shader uniform names/types/includes/compilation |
+| GP.DIAG.07 | Save schema/migration signatures |
+| GP.DIAG.08 | Dialogue labels/reachability/context/contracts/conditions |
+| GP.DIAG.09 | Localization catalogs/missing translations/placeholders |
+| GP.DIAG.10 | Input binding sources/config names |
+| GP.DIAG.11 | State/event/transition validation |
+| GP.DIAG.12 | Audio config relationships/asset status |
+| GP.DIAG.13 | LÖVE callbacks and target API checks |
+| GP.DIAG.14 | Optional LuaJIT guidance/hot-loop/table-shape hints |
+| GP.DIAG.15 | @nodiscard/deprecation hints and fixes |
+| GP.DIAG.16 | Unsupported target/runtime failures immune to nocheck/severity overrides |
+| GP.DIAG.17 | Config schema completion/hover/diagnostics/fixes |
+
+### Composition and cross-module gates (plan §7)
+
+For each row, test direct calls, aliases/shadowing, nested exports, re-exports,
+imports, inferred callbacks, invalid payloads, incomplete and unsaved editor
+changes as applicable. Preserve intentionally dynamic boundaries without
+widening previously precise cases. Use real migrated workflows, not mock APIs.
+
+| ID | Combination and expected result |
+| --- | --- |
+| GP.COMBO.01 | ECS + BehaviorTree: actor/runner contexts in components/systems |
+| GP.COMBO.02 | ECS + ObjectPool: acquired payload matches component/lifecycle hints |
+| GP.COMBO.03 | ECS + Vec2: vector operations on component fields |
+| GP.COMBO.04 | Store + Save: connected state/persistence types |
+| GP.COMBO.05 | Store + Signals: accurate state/emitted/listened payloads |
+| GP.COMBO.06 | Save + Dialogue: schema context/locals/checkpoints |
+| GP.COMBO.07 | Dialogue + Localization: placeholders/text identity sync |
+| GP.COMBO.08 | Sprite + ECS: specialized animation APIs on player components |
+| GP.COMBO.09 | Camera + Tween: camera values and fluent animation |
+| GP.COMBO.10 | Scene3D + generated assets: model/pose/animation/geometry types |
+| GP.COMBO.11 | Shove + Scene3D: viewport/picking arg/return contracts |
+| GP.COMBO.12 | Shader + asset pipeline: generated assets/uniform navigation/checking |
+
+### Additional priority and retirement gate (plan §§8–10)
+
+| ID | Gate |
+| --- | --- |
+| GP.GATE.01 | M1 P0 early upstream inference slice includes ECS, Signals, LÖVE, modules, LuaCATS, shaders; test heterogeneous list-to-callback and bidirectional cross-file graph rather than assume generics suffice |
+| GP.GATE.02 | M2–M5 upstream syntax/type/narrowing/generic/pack/structural/navigation authority; accurate generated ordinary declarations plus minimal specialized domain projection, no independent general solver |
+| GP.GATE.03 | M4–M7 one resolved snapshot/binding/index for CLI/LSP/API/domain; non-executing source analysis including type functions; correct precision/IDE responsiveness/low-friction workflows |
+| GP.GATE.04 | M8 remove legacy only after each GP row has baseline/candidate type precision, negative tests, runtime where relevant and actual editor-host proof; no any/casts/mandatory annotations or weakened definition substitutes |
+
 ### Risk closure
 
 Track these independently: each is open until the linked rows are qualified.
@@ -241,4 +476,4 @@ They are potential risks, not observed failures.
 
 - Initial ledger slice: record baseline, open gates, dependency candidates,
   and acceptance IDs. No production changes. Commit is identified by its
-  `M0` subject; record actual hash after commit.
+  `M0` subject, `0bde50fc181a1e96fc07a83df57c91ab914f7384` (unsigned, requested author and committer).
