@@ -20,6 +20,7 @@ mod builtin_calls;
 mod dialogue;
 pub use dialogue::emit_dialogue_source;
 pub(crate) mod lowering;
+pub mod luau;
 mod vec2_fusion;
 
 pub use lowering::{LoweringKind, LuaEmission, LuaLineProvenance};

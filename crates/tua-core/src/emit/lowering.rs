@@ -25,6 +25,17 @@ pub enum LoweringKind {
     Sprite,
     Annotation,
     Dialogue,
+    TypeErasure,
+    TypeCast,
+    IfExpression,
+    Continue,
+    ContinueLocal,
+    ContinueHoist,
+    Interpolation,
+    NumberLiteral,
+    StringEscape,
+    FloorDivision,
+    RuntimePrelude,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

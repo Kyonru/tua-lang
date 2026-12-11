@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
+use tua_core::emit::luau::{LuauDebuggerMappingPoint, LuauEmission};
 use tua_core::{Diagnostic, LuaLineProvenance};
 
 use crate::error::CliError;
@@ -43,6 +44,32 @@ pub(crate) fn write_source_map(
 ) -> Result<(), Diagnostic> {
     let mappings = line_mappings(provenance);
     let map = source_map_json(cwd, source_path, output_path, mappings.clone());
+    let debugger_map = debugger_source_map_json(cwd, source_path, output_path, &mappings);
+    write_source_map_artifacts(project_root, output_path, map, debugger_map)
+}
+
+/// The Luau renderer supplies exact source-backed byte segments. Preserve the
+/// existing traceback JSON contract and serialize standard v3 column points
+/// from the same artifact (including explicitly unmapped runtime preludes).
+pub(crate) fn write_luau_source_map(
+    project_root: &Path,
+    cwd: &Path,
+    source_path: &Path,
+    output_path: &Path,
+    emission: &LuauEmission,
+) -> Result<(), Diagnostic> {
+    let mappings = line_mappings(&emission.lua.provenance);
+    let map = source_map_json(cwd, source_path, output_path, mappings);
+    let debugger_map = luau_debugger_source_map_json(cwd, source_path, output_path, emission);
+    write_source_map_artifacts(project_root, output_path, map, debugger_map)
+}
+
+fn write_source_map_artifacts(
+    project_root: &Path,
+    output_path: &Path,
+    map: Value,
+    debugger_map: Value,
+) -> Result<(), Diagnostic> {
     let map_path = source_map_path_for(output_path);
     let serialized = serde_json::to_string_pretty(&map)
         .expect("source map JSON should serialize from literal values");
@@ -58,7 +85,6 @@ pub(crate) fn write_source_map(
     crate::atomic_fs::write(&map_path, format!("{serialized}\n"))
         .map_err(|source| io_diagnostic(&map_path, source))?;
 
-    let debugger_map = debugger_source_map_json(cwd, source_path, output_path, &mappings);
     let debugger_map_path = debugger_source_map_path_for(output_path);
     let serialized = serde_json::to_string(&debugger_map)
         .expect("debugger source map JSON should serialize from literal values");
@@ -232,6 +258,29 @@ fn debugger_source_map_json(
     output_path: &Path,
     mappings: &[LineMapping],
 ) -> Value {
+    debugger_source_map_with_mappings(cwd, source_path, output_path, debugger_mappings(mappings))
+}
+
+fn luau_debugger_source_map_json(
+    cwd: &Path,
+    source_path: &Path,
+    output_path: &Path,
+    emission: &LuauEmission,
+) -> Value {
+    debugger_source_map_with_mappings(
+        cwd,
+        source_path,
+        output_path,
+        debugger_point_mappings(&emission.debugger_points()),
+    )
+}
+
+fn debugger_source_map_with_mappings(
+    cwd: &Path,
+    source_path: &Path,
+    output_path: &Path,
+    mappings: String,
+) -> Value {
     let (source_root, source) = debugger_source_reference(cwd, source_path, output_path);
 
     json!({
@@ -243,7 +292,7 @@ fn debugger_source_map_json(
         "sourceRoot": source_root,
         "sources": [source],
         "names": [],
-        "mappings": debugger_mappings(mappings),
+        "mappings": mappings,
     })
 }
 
@@ -301,6 +350,47 @@ fn debugger_mappings(mappings: &[LineMapping]) -> String {
         }
     }
 
+    output
+}
+
+// V3 mapping points are emitted in generated order by the core renderer.
+// The generated column delta resets each line; source line/column delta state
+// is retained across lines and unmapped segments, as required by V3.
+fn debugger_point_mappings(points: &[LuauDebuggerMappingPoint]) -> String {
+    let mut output = String::new();
+    let mut line = 1;
+    let mut previous_generated_column = 0_i64;
+    let mut previous_source_line = 0_i64;
+    let mut previous_source_column = 0_i64;
+    let mut first = true;
+
+    for point in points {
+        while line < point.generated_line {
+            output.push(';');
+            line += 1;
+            previous_generated_column = 0;
+            first = true;
+        }
+        if !first {
+            output.push(',');
+        }
+        first = false;
+
+        let generated_column = point.generated_column as i64;
+        output.push_str(&encode_vlq(generated_column - previous_generated_column));
+        previous_generated_column = generated_column;
+        if let Some(source) = point.source {
+            // A single original source per Lua module. V3 source index is 0.
+            let source_line = source.line.saturating_sub(1) as i64;
+            let source_column = source.column as i64;
+            output.push_str(&encode_vlq(0));
+            output.push_str(&encode_vlq(source_line - previous_source_line));
+            output.push_str(&encode_vlq(source_column - previous_source_column));
+            previous_source_line = source_line;
+            previous_source_column = source_column;
+        }
+        // No source means the standard one-field unmapped generated segment.
+    }
     output
 }
 
