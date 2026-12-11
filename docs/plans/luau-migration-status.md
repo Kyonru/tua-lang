@@ -2897,11 +2897,29 @@ M8 retirement is implied by these results. Port opt-in project retrieval
 and statistical lexical inputs in `inline_completion/project_corpus.rs` and
 `inline_completion/statistical.rs` to retained Luau source identities and
 local binding facts before enabling that adopted route; keep the existing
-legacy-only path until it is proven. For the conservative Starfall pool
-diagnostic, prove collection-transfer ownership with actual typed pool and
-lexical collection identity instead of spelling-based suppression. Exact
+legacy-only path until it is proven. Exact
 release11 visible timeout and inlay miss remain outstanding; re-test the
 final implementation on a truly quiet host, not a looser harness. Host
 observation after release12b still showed the system background service
 busy; no unrelated processes were suspended or signaled and no remote
 jobs were run.
+
+### Starfall pool ownership parity (2026-12-11)
+
+- The retained native pool graph now associates a same-block append with a
+  reverse loop that releases and removes the same indexed entry. A full
+  `ipairs` drain followed by a field reset also qualifies. The same checked
+  pool and lexical collection binding are required throughout. Different
+  pool instances remain distinct even when their item types match.
+- Canonical Starfall reproduces TL5007 with release13 and checks all six
+  files without that warning using the updated compiler. Starfall's authored
+  source and runtime behavior are unchanged. Native overlay cases compare
+  the diagnostic and Explorer span and assert retained graph reuse.
+  Missing, conditional, wrong-index, shadowed and foreign-pool cleanup,
+  unmatched writes/removals, and duplicate handoffs still warn.
+- The integrated classifier, CLI check, LSP Explorer and overlay, shared
+  formatter, and emitted Lua runtime checks passed on PUC Lua 5.1 and
+  stock-LÖVE-linked LuaJIT. Evidence is
+  `m7/collection-ownership-integrated14/report.json`, SHA
+  `0b1c9705bb8619eb95a256dcce3c7f2241c45b00d02ffe819d97a3752bb8d983`.
+  Documentation and feature mapping checks passed.

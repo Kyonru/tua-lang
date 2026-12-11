@@ -236,7 +236,7 @@ The language server keeps object-pool facts in the shared semantic snapshot:
   selected call to `bulletPool:acquire()`;
 - `TL5007` warns when a directly acquired same-file local, such as
   `local bullet = bullets:acquire()`, has no later same-file
-  `bullets:release(bullet)` or `bullets:clear()` call;
+  release, clear, or recognized collection cleanup;
 - `Tua: Show Object Pool Explorer` opens a compiler-backed view of pool
   declarations, `acquire`, `release`, `clear`, and `prewarm` calls, and
   lifecycle warnings.
@@ -247,7 +247,18 @@ value binding identities. In a standard Luau project an immutable local alias
 and an extracted lifecycle method can be associated with the same pool; a
 foreign or shadowed pool does not count as its release. Dynamic identity
 changes, ownership crossing module boundaries, and arbitrary control flow are
-not proofs of cleanup. When Tua sees a directly acquired local passed to a
+not proofs of cleanup.
+
+Tua also recognizes a same-file array owner. Use `table.insert(active, item)`
+in the same block as the acquisition. In a reverse loop over that array,
+read `active[index]` and put the pool release immediately before
+`table.remove(active, index)` on the same branch. A record field such as
+`state.items` can serve as the array. A full reset can release each item in an
+`ipairs(state.items)` loop and immediately replace that field with `{}`.
+Both cleanup forms must use the original pool. Unmatched collection writes or
+removals keep the warning visible.
+
+When Tua sees a directly acquired local passed to a
 typed ECS `world:add`, the warning names the receiving component and asks for
 the release in component removal or cleanup. It remains a warning until you
 add the exact-code suppression: passing a value to ECS does not prove that the

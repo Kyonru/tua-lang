@@ -84,6 +84,8 @@ struct PoolOrigins final : tua_editor::DocumentTraversal
     std::map<const AstLocal*, const AstExpr*> initializers;
     std::map<const AstExprCall*, const AstLocal*> bindings;
     std::set<const AstLocal*> writes;
+    std::vector<std::pair<const AstExpr*, const AstStat*>> tableWrites;
+    std::set<std::string_view> changedLibraryBindings;
 
     using DocumentTraversal::DocumentTraversal;
     bool visit(AstType*) override { return false; }
@@ -104,10 +106,15 @@ struct PoolOrigins final : tua_editor::DocumentTraversal
         return true;
     }
 
-    void write(AstExpr* expression)
+    void write(AstExpr* expression, const AstStat* statement)
     {
-        if (auto local = expression->as<AstExprLocal>())
+        expression = unwrapGroup(expression);
+        if (const auto local = expression->as<AstExprLocal>())
             writes.insert(local->local);
+        else if (const auto global = expression->as<AstExprGlobal>())
+            changedLibraryBindings.insert(global->name.value);
+        else if (expression->is<AstExprIndexName>() || expression->is<AstExprIndexExpr>())
+            tableWrites.emplace_back(expression, statement);
     }
     bool visit(AstStatLocalFunction* statement) override
     {
@@ -117,17 +124,17 @@ struct PoolOrigins final : tua_editor::DocumentTraversal
     bool visit(AstStatAssign* statement) override
     {
         for (auto target : statement->vars)
-            write(target);
+            write(target, statement);
         return step();
     }
     bool visit(AstStatCompoundAssign* statement) override
     {
-        write(statement->var);
+        write(statement->var, statement);
         return step();
     }
     bool visit(AstStatFunction* statement) override
     {
-        write(statement->name);
+        write(statement->name, statement);
         return step();
     }
 
@@ -150,6 +157,56 @@ struct PoolOrigins final : tua_editor::DocumentTraversal
     }
 };
 
+using Collection = std::pair<const AstLocal*, std::string_view>;
+
+inline const AstExpr* ungroup(const AstExpr* expression)
+{
+    while (const auto group = expression->as<AstExprGroup>())
+        expression = group->expr;
+    return expression;
+}
+
+inline std::optional<Collection> collection(const PoolOrigins& origins, const AstExpr* expression)
+{
+    expression = ungroup(expression);
+    if (const auto local = origins.origin(expression))
+        return Collection{local, {}};
+    if (const auto field = expression->as<AstExprIndexName>())
+        if (const auto local = origins.origin(field->expr))
+            return Collection{local, field->index.value};
+    return std::nullopt;
+}
+
+inline bool globalNamed(const AstExpr* expression, const char* name)
+{
+    if (const auto global = ungroup(expression)->as<AstExprGlobal>())
+        return global->name == name;
+    return false;
+}
+
+inline const AstExprCall* statementCall(const AstStat* statement)
+{
+    if (const auto expression = statement->as<AstStatExpr>())
+        return unwrapGroup(expression->expr)->as<AstExprCall>();
+    return nullptr;
+}
+
+inline bool tableCall(const AstExprCall* call, const char* method)
+{
+    if (!call || call->self || call->args.size != 2)
+        return false;
+    if (const auto member = unwrapGroup(call->func)->as<AstExprIndexName>())
+        return member->index == method && globalNamed(member->expr, "table");
+    return false;
+}
+
+inline bool number(const AstExpr* expression, double value)
+{
+    if (const auto literal = ungroup(expression)->as<AstExprConstantNumber>())
+        return literal->value == value;
+    return false;
+}
+
 struct PoolDeclaration
 {
     const AstLocal* binding;
@@ -170,6 +227,13 @@ struct EcsHandoff
     std::string component;
 };
 
+struct CollectionAppend
+{
+    Collection owner;
+    const AstStatBlock* block;
+    Position position;
+};
+
 class PoolCapture final : public tua_editor::DocumentTraversal
 {
     const Module& module;
@@ -177,6 +241,13 @@ class PoolCapture final : public tua_editor::DocumentTraversal
     std::map<const AstLocal*, PoolDeclaration> declarations;
     std::vector<LifecycleSite> sites;
     std::map<const AstLocal*, std::vector<EcsHandoff>> handoffs;
+    std::map<const AstLocal*, const AstStatBlock*> localBlocks;
+    std::map<const AstLocal*, std::vector<CollectionAppend>> appends;
+    std::map<Collection, std::set<const AstLocal*>> cleanupPools;
+    std::map<const AstStat*, const AstLocal*> resets;
+    std::map<const AstExprCall*, const AstLocal*> removals;
+    std::vector<std::pair<Collection, const AstExprCall*>> tableMutations;
+
     const AstExpr* receiver(const AstExprCall& call) const
     {
         if (call.self)
@@ -186,6 +257,146 @@ class PoolCapture final : public tua_editor::DocumentTraversal
             return nullptr;
         }
         return call.args.size ? call.args.data[0] : nullptr;
+    }
+    const AstLocal* releasedBy(const AstExprCall* call, const AstLocal* item) const
+    {
+        if (!call || !item)
+            return nullptr;
+        const auto marker = callMarker<LifecycleMethod>(module, *call);
+        const size_t index = call->self ? 0 : 1;
+        if (!marker || marker->kind != Lifecycle::Release || call->args.size <= index ||
+            origins.origin(call->args.data[index]) != item)
+            return nullptr;
+        return origins.origin(receiver(*call));
+    }
+
+    // A reverse traversal visits each matching slot once. A release and its
+    // removal must be adjacent in the same block, including a guarded branch.
+    void collectRemovals(const AstStatBlock& block, const Collection& owner, const AstLocal* index,
+        const Location& loop, bool allowGuard)
+    {
+        for (size_t i = 0; i < block.body.size && step(); ++i)
+        {
+            const auto statement = block.body.data[i];
+            if (allowGuard)
+                if (const auto guard = statement->as<AstStatIf>())
+                {
+                    collectRemovals(*guard->thenbody, owner, index, loop, false);
+                    if (const auto other = guard->elsebody ? guard->elsebody->as<AstStatBlock>() : nullptr)
+                        collectRemovals(*other, owner, index, loop, false);
+                }
+            const auto remove = statementCall(statement);
+            if (i == 0 || !tableCall(remove, "remove") || origins.origin(remove->args.data[1]) != index ||
+                collection(origins, remove->args.data[0]) != owner)
+                continue;
+            const auto release = statementCall(block.body.data[i - 1]);
+            if (!release)
+                continue;
+            const size_t argument = release->self ? 0 : 1;
+            if (release->args.size <= argument)
+                continue;
+            const auto item = origins.origin(release->args.data[argument]);
+            const auto initializer = origins.initializers.find(item);
+            if (initializer == origins.initializers.end() || !(loop.begin < initializer->second->location.begin))
+                continue;
+            const auto lookup = initializer->second->as<AstExprIndexExpr>();
+            if (!lookup || origins.origin(lookup->index) != index || collection(origins, lookup->expr) != owner)
+                continue;
+            if (const auto pool = releasedBy(release, item))
+            {
+                cleanupPools[owner].insert(pool);
+                removals.emplace(remove, pool);
+            }
+        }
+    }
+
+    // Some games replace a collection after releasing everything in ipairs.
+    // Recognize just this same-block reset before checking other field writes.
+    void collectReset(const AstStatForIn& each, const AstStat* next)
+    {
+        if (origins.changedLibraryBindings.count("ipairs") || each.vars.size != 2 || each.values.size != 1 ||
+            each.body->body.size != 1)
+            return;
+        const auto iterator = unwrapGroup(each.values.data[0])->as<AstExprCall>();
+        const auto assignment = next->as<AstStatAssign>();
+        if (!iterator || iterator->args.size != 1 || !globalNamed(iterator->func, "ipairs") ||
+            !assignment || assignment->vars.size != 1 || assignment->values.size != 1)
+            return;
+        const auto owner = collection(origins, iterator->args.data[0]);
+        const auto empty = unwrapGroup(assignment->values.data[0])->as<AstExprTable>();
+        if (!owner || owner->second.empty() || collection(origins, assignment->vars.data[0]) != owner ||
+            !empty || empty->items.size != 0 || origins.writes.count(each.vars.data[1]))
+            return;
+        if (const auto pool = releasedBy(statementCall(each.body->body.data[0]), each.vars.data[1]))
+        {
+            resets.emplace(assignment, pool);
+            cleanupPools[*owner].insert(pool);
+        }
+    }
+
+    bool hasCollectionCleanup(const LifecycleSite& acquire,
+        const std::map<Collection, std::set<const AstLocal*>>& mutations) const
+    {
+        const auto found = appends.find(acquire.item);
+        const auto declared = localBlocks.find(acquire.item);
+        if (found == appends.end() || found->second.size() != 1 || declared == localBlocks.end())
+            return false;
+        const auto& [owner, block, position] = found->second.front();
+        if (declared->second != block || !(acquire.projected.begin < position))
+            return false;
+        const auto cleanup = cleanupPools.find(owner);
+        // Different pools with identical item types remain distinct.
+        if (cleanup == cleanupPools.end() || cleanup->second.size() != 1 || !cleanup->second.count(acquire.pool))
+            return false;
+        const auto changed = mutations.find(owner);
+        return changed == mutations.end() || (changed->second.size() == 1 && changed->second.count(acquire.pool));
+    }
+
+    std::map<Collection, std::set<const AstLocal*>> collectionMutations(bool& tableUnchanged)
+    {
+        std::map<Collection, std::set<const AstLocal*>> mutations;
+        std::set<const AstLocal*> dynamicRecords;
+        for (const auto& [target, statement] : origins.tableWrites)
+        {
+            if (!step())
+                break;
+            if (const auto field = target->as<AstExprIndexName>())
+            {
+                if (globalNamed(field->expr, "table") && (field->index == "insert" || field->index == "remove"))
+                    tableUnchanged = false;
+                if (const auto owner = collection(origins, field))
+                {
+                    const auto reset = resets.find(statement);
+                    mutations[*owner].insert(reset == resets.end() ? nullptr : reset->second);
+                }
+            }
+            else if (const auto index = target->as<AstExprIndexExpr>())
+            {
+                if (globalNamed(index->expr, "table"))
+                    tableUnchanged = false;
+                if (const auto owner = collection(origins, index->expr))
+                {
+                    mutations[*owner].insert(nullptr);
+                    if (owner->second.empty())
+                        dynamicRecords.insert(owner->first);
+                }
+            }
+        }
+        for (const auto& [owner, _] : cleanupPools)
+        {
+            if (!step())
+                break;
+            if (!owner.second.empty() && dynamicRecords.count(owner.first))
+                mutations[owner].insert(nullptr);
+        }
+        for (const auto& [owner, call] : tableMutations)
+        {
+            if (!step())
+                break;
+            const auto removal = removals.find(call);
+            mutations[owner].insert(removal == removals.end() ? nullptr : removal->second);
+        }
+        return mutations;
     }
     std::optional<std::string> spelling(const AstExpr* expression) const
     {
@@ -305,6 +516,42 @@ public:
 
     bool visit(AstType*) override { return false; }
     bool visit(AstTypePack*) override { return false; }
+    bool visit(AstStatFor* loop) override
+    {
+        if (!step())
+            return false;
+        const auto length = unwrapGroup(loop->from)->as<AstExprUnary>();
+        const auto stride = loop->step ? unwrapGroup(loop->step)->as<AstExprUnary>() : nullptr;
+        if (length && length->op == AstExprUnary::Len && stride && stride->op == AstExprUnary::Minus &&
+            number(stride->expr, 1) && number(loop->to, 1) && !origins.writes.count(loop->var))
+            if (const auto owner = collection(origins, length->expr))
+                collectRemovals(*loop->body, *owner, loop->var, loop->location, true);
+        return true;
+    }
+    bool visit(AstStatBlock* block) override
+    {
+        if (!step())
+            return false;
+        for (size_t i = 0; i < block->body.size && step(); ++i)
+        {
+            const auto statement = block->body.data[i];
+            if (const auto declaration = statement->as<AstStatLocal>())
+                for (const auto expression : declaration->values)
+                    if (const auto call = unwrapGroup(expression)->as<AstExprCall>())
+                        if (const auto method = callMarker<LifecycleMethod>(module, *call);
+                            method && method->kind == Lifecycle::Acquire)
+                            if (const auto local = origins.bindings.find(call); local != origins.bindings.end())
+                                localBlocks.emplace(local->second, block);
+            if (const auto each = statement->as<AstStatForIn>(); each && i + 1 < block->body.size)
+                collectReset(*each, block->body.data[i + 1]);
+            const auto call = statementCall(statement);
+            if (tableCall(call, "insert"))
+                if (const auto item = origins.origin(call->args.data[1]))
+                    if (const auto owner = collection(origins, call->args.data[0]))
+                        appends[item].push_back({*owner, block, call->location.begin});
+        }
+        return true;
+    }
     bool visit(AstExprCall* call) override
     {
         if (!step())
@@ -314,12 +561,29 @@ public:
         else if (auto method = callMarker<LifecycleMethod>(module, *call))
             operation(*call, method->kind);
         else
+        {
+            if (call->args.size && !call->self)
+                if (const auto method = unwrapGroup(call->func)->as<AstExprIndexName>();
+                    method && globalNamed(method->expr, "table"))
+                {
+                    if (method->index == "remove" || method->index == "clear" || method->index == "sort" ||
+                        method->index == "move" || (method->index == "insert" && call->args.size != 2))
+                        if (const auto owner = collection(origins, call->args.data[0]))
+                            tableMutations.emplace_back(*owner, call);
+                    if (method->index == "move" && call->args.size == 5)
+                        if (const auto owner = collection(origins, call->args.data[4]))
+                            tableMutations.emplace_back(*owner, call);
+                }
             handoff(*call);
+        }
         return true;
     }
 
     Json finish()
     {
+        bool tableUnchanged = !origins.changedLibraryBindings.count("table");
+        const auto mutations = appends.empty() || cleanupPools.empty() ?
+            std::map<Collection, std::set<const AstLocal*>>{} : collectionMutations(tableUnchanged);
         std::map<const AstLocal*, Position> latestClear;
         std::map<std::pair<const AstLocal*, const AstLocal*>, Position> latestRelease;
         for (const auto& site : sites)
@@ -348,6 +612,8 @@ public:
             if (auto clear = latestClear.find(acquire.pool); clear != latestClear.end() && acquire.projected.begin < clear->second)
                 continue;
             if (auto release = latestRelease.find({acquire.pool, acquire.item}); release != latestRelease.end() && acquire.projected.begin < release->second)
+                continue;
+            if (tableUnchanged && hasCollectionCleanup(acquire, mutations))
                 continue;
             const auto& operation = facts["operations"][acquire.ordinal];
             if (!operation["itemName"].is_string() || operation["itemSpan"].is_null())

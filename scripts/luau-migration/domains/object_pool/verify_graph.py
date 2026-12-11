@@ -68,6 +68,31 @@ local value = other:acquire()
 other:clear()
 return other
 '''
+COLLECTION = '''local pool = objectPool({create = function() return {hp = 10} end})
+local foreign = objectPool({create = function() return {hp = 10} end})
+local active = {pool:acquire()}
+local state = {items = active}
+local function reset()
+  for _, item in ipairs(state.items) do
+    pool:release(item)
+  end
+  state.items = {}
+end
+local function spawn()
+  local spawned = pool:acquire()
+  table.insert(state.items, spawned)
+end
+local function retire()
+  for index = #state.items, 1, -1 do
+    local expired = state.items[index]
+    if expired.hp == 0 then
+      pool:release(expired)
+      table.remove(state.items, index)
+    end
+  end
+end
+return {spawn = spawn, reset = reset, retire = retire}
+'''
 
 
 def query(name):
@@ -123,6 +148,76 @@ def native(args, report):
         fields = update["ecsGraphs"]["components.luau"]["components"][0]["fields"]
         assert {item["name"]: item["type"] for item in fields}["label"] == "string", fields
         assert "ordinary.tua" not in update["metrics"]["checkedModules"]
+
+
+def collection_ownership(args, report):
+    spawn = "  table.insert(state.items, spawned)"
+    release = "      pool:release(expired)"
+    removal = "      table.remove(state.items, index)"
+    reset = """  for _, item in ipairs(state.items) do
+    pool:release(item)
+  end
+  state.items = {}
+"""
+    indexed = COLLECTION.replace(reset, "")
+    cases = [
+        ("recordWithReset", COLLECTION, False),
+        ("recordWithIndexedCleanup", indexed, False),
+        ("recordWithResetOnly", COLLECTION.replace(release + "\n" + removal, "      break"), False),
+        ("localArray", indexed.replace("state.items", "active"), False),
+        ("localArrayAlias", indexed.replace("state.items", "active").replace(
+            "local function retire()", "local owner = active\nlocal function retire()"
+        ).replace("local expired = active[index]", "local expired = owner[index]"), False),
+        ("foreignPool", indexed.replace(release, release.replace("pool", "foreign")), True),
+        ("shadowedArray", indexed.replace(
+            "local function retire()", "local function retire()\n  local state = {items = {pool:acquire()}}"
+        ), True),
+        ("differentField", indexed.replace("items = active", "items = active, backups = {pool:acquire()}").replace(
+            "local expired = state.items[index]", "local expired = state.backups[index]"
+        ), True),
+        ("conditionalAppend", indexed.replace(spawn, "  if spawned.hp > 0 then\n  " + spawn + "\n  end"), True),
+        ("noRemoval", indexed.replace(removal, ""), True),
+        ("differentBranch", indexed.replace(removal, "    else\n" + removal), True),
+        ("wrongIndex", indexed.replace("table.remove(state.items, index)", "table.remove(state.items, 1)"), True),
+        ("forwardLoop", indexed.replace("#state.items, 1, -1", "1, #state.items"), True),
+        ("droppedWithoutRelease", indexed.replace(release, ""), True),
+        ("uncheckedReset", COLLECTION.replace("    pool:release(item)", "    foreign:release(item)"), True),
+        ("outsideRemoval", indexed.replace("local function reset()\n", "local function reset()\n  table.remove(state.items)\n"), True),
+        ("overwrittenField", indexed.replace("local function reset()\n", "local function reset()\n  state.items = {}\n"), True),
+        ("overwrittenSlot", indexed.replace("local function reset()\n", "local function reset()\n  state.items[1] = {hp = 0}\n"), True),
+        ("secondOwner", indexed.replace(spawn, spawn + "\n  table.insert(active, spawned)"), True),
+        ("positionedInsert", indexed.replace(spawn, spawn + "\n  table.insert(state.items, 1, {hp = 1})"), True),
+        ("shadowedLibrary", indexed.replace(
+            "local function spawn()", "local table = {insert = function(items, item) end, remove = table.remove}\nlocal function spawn()"
+        ), True),
+    ]
+    sources = {"main.tua": cases[0][1], "ordinary.luau": "return 1\n"}
+    definitions = args.definitions.read_text()
+    with Session(args.library.resolve()) as session:
+        start = initial(sources, "main.tua", [], definitions=definitions)
+        start["nativeDomains"] = ["ecs", "game", "love"]
+        for revision, (name, source, warning) in enumerate(cases, 1):
+            if revision == 1:
+                request = start
+            else:
+                request = delta(revision, revision - 1)
+                request.update({"entry": "main.tua", "queries": [],
+                    "sourceChanges": {"main.tua": {"version": revision, "text": source}}})
+            result = session(request)
+            assert result["status"] == "checked", (name, result)
+            assert not [item for item in result["diagnostics"] if item["severity"] == "error"], (name, result["diagnostics"])
+            warnings = [item for item in result["diagnostics"] if item.get("code") == "TL5007"]
+            graph_request = delta(revision, revision)
+            graph_request.update({"entry": "main.tua", "queries": query("object-pool-graph")})
+            graph = session(graph_request)
+            assert graph["status"] == "checked" and not graph["metrics"]["checkedModules"], (name, graph)
+            insights = graph["poolGraphs"]["main.tua"]["insights"]
+            report[name] = {"warnings": warnings, "insights": insights, "checked": result["metrics"]["checkedModules"]}
+            assert len(warnings) == len(insights) == int(warning), (name, warnings, insights)
+            if warning:
+                assert "spawned" in warnings[0]["message"] and warnings[0]["span"] == insights[0]["span"], (name, warnings)
+            if revision > 1:
+                assert "ordinary.luau" not in result["metrics"]["checkedModules"], result["metrics"]
 
 
 def run(command, cwd):
@@ -202,6 +297,8 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     report = {"library": hashlib.sha256(args.library.read_bytes()).hexdigest()}
     native(args, report)
+    report["collectionOwnership"] = {}
+    collection_ownership(args, report["collectionOwnership"])
     if args.tua:
         editor(args, report)
     result = args.out / "report.json"

@@ -160,15 +160,12 @@ LSP/API and MCP advisory two-edit preview, no mutation by transport and
 explicitly applied inert fixture formatter/check/build proof
 `8bf9de1d0589415975789519f0c1bcce18ebf9904be7887cf180a71723755613`.
 
-The canonical Starfall fixture illustrates the intentionally conservative
-ownership boundary. Its acquired meteor crosses function boundaries through
-a mutable collection. The legacy same-spelling release heuristic hid this
-advisory; the actual lexical binding check does not claim a proof that a later
-same-named loop variable is the acquired object. The clean candidate check
-succeeds with TL5007; the source's established cleanup route is the existing
-documented case for an exact-code ownership-transfer suppression. The
-migrated fixture deliberately retains the visible warning rather than
-changing its diagnostics merely to pass a comparison.
+The canonical Starfall fixture exercises array ownership across functions.
+The native graph links the checked pool and the lexical collection field
+through the append, reverse-loop release and removal, and full reset. The
+overlay matrix verifies that a foreign pool, shadowed owner, different
+field, incomplete cleanup, or unmatched mutation leaves TL5007 visible in
+both diagnostics and the Explorer.
 
 The final release-06 rerun passed the actual native and all transport/runtime
 regressions (graph `2819a1a0d7e5d61b955275146b35b363d3206cda8aeb66bed05da320ab0622e6`,
