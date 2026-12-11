@@ -41,9 +41,26 @@ pub(super) fn prepare(
     host.set_output_roots(workspace.analysis_output_roots());
     host.set_asset_roots(workspace.asset_roots());
     host.set_module_path_workspaces([workspace.module_path_workspace()]);
+    let output_modules = match crate::source::authored_output_lua_paths(workspace) {
+        Ok(paths) => paths,
+        Err(error) => {
+            diagnostics.push(error);
+            return result;
+        }
+    };
+    host.set_authored_output_paths(output_modules.iter().cloned());
     let (library_diagnostics, mut admitted) = load_type_libraries_with_paths(host, workspace);
     diagnostics.extend(library_diagnostics);
 
+    for path in output_modules {
+        match crate::source::read_source_file(&path) {
+            Ok(source) => {
+                admitted.insert(path.clone());
+                host.set_file_with_kind(&path, source, AnalysisSourceKind::Lua);
+            }
+            Err(diagnostic) => diagnostics.push(diagnostic),
+        }
+    }
     let mut entries = Vec::new();
     for unit in units {
         match unit {

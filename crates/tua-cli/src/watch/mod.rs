@@ -136,6 +136,12 @@ impl WatchLayout {
         self.type_library_roots
             .iter()
             .chain(&self.pipeline_watch_roots)
+            .chain(
+                (self.project_config.language == tua_core::ProjectLanguage::Luau
+                    && self.out_dir.is_dir()
+                    && !self.in_place)
+                    .then_some(&self.out_dir),
+            )
             .cloned()
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -420,7 +426,7 @@ fn snapshot_watch_tree(
                 config: layout.project_config.clone(),
             },
         );
-        crate::source::discover_project_files(
+        let mut files = crate::source::discover_project_files(
             &workspace,
             false,
             &if layout.in_place {
@@ -428,7 +434,16 @@ fn snapshot_watch_tree(
             } else {
                 vec![layout.out_dir.as_path()]
             },
-        )?
+        )?;
+        files.extend(
+            crate::source::authored_output_lua_paths(&workspace)?
+                .into_iter()
+                .map(|path| crate::source::SourceFile {
+                    path,
+                    kind: crate::source::SourceKind::Asset,
+                }),
+        );
+        files
     } else {
         match fs::metadata(&layout.source_dir) {
             Ok(metadata) if metadata.is_dir() => discover_build_files(

@@ -236,6 +236,38 @@ impl AnalysisHost {
         self.bump_revision();
     }
 
+    pub fn set_authored_output_paths(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
+        let paths = paths
+            .into_iter()
+            .map(normalize_path)
+            .collect::<BTreeSet<_>>();
+        if self.vfs.options().authored_output_paths == paths {
+            return;
+        }
+        self.vfs.set_authored_output_paths(paths);
+        self.bump_module_path_revision();
+        self.invalidate_all_analysis();
+        self.bump_revision();
+    }
+
+    pub fn is_authored_output_path(&self, path: &Path) -> bool {
+        self.vfs.options().authored_output_paths.contains(path)
+    }
+
+    pub fn set_authored_output_path(&mut self, path: &Path, admitted: bool) {
+        let path = normalize_path(path);
+        if self.is_authored_output_path(&path) == admitted {
+            return;
+        }
+        let mut paths = self.vfs.options().authored_output_paths.clone();
+        if admitted {
+            paths.insert(path);
+        } else {
+            paths.remove(&path);
+        }
+        self.set_authored_output_paths(paths);
+    }
+
     pub fn asset_roots(&self) -> &[PathBuf] {
         &self.asset_roots
     }

@@ -39,9 +39,14 @@ pub(crate) fn run_luau_check(
     let sources = discover_project_files(&workspace, true, &excluded).map_err(|diagnostic| {
         CliError::from_diagnostics("failed to discover Luau project sources", vec![diagnostic])
     })?;
+    let output_modules =
+        crate::source::authored_output_lua_paths(&workspace).map_err(|diagnostic| {
+            CliError::from_diagnostics("failed to admit authored output Lua", vec![diagnostic])
+        })?;
     let mut host = AnalysisHost::with_config(workspace.config().clone());
     host.set_source_roots(workspace.source_roots().iter().cloned());
     host.set_output_roots(workspace.analysis_output_roots());
+    host.set_authored_output_paths(output_modules.iter().cloned());
     host.set_asset_roots(workspace.asset_roots());
     host.set_module_path_workspaces([workspace.module_path_workspace()]);
     host.set_type_libraries(workspace.type_libraries().iter().cloned());
@@ -51,7 +56,13 @@ pub(crate) fn run_luau_check(
     // in-place. Authored or edited Lua and sidecars still collide.
     {
         let plan = workspace
-            .plan_luau_outputs(sources.iter().map(|source| source.path.clone()), [])
+            .plan_luau_outputs(
+                sources
+                    .iter()
+                    .map(|source| source.path.clone())
+                    .chain(output_modules.iter().cloned()),
+                [],
+            )
             .map_err(CliError::usage)?;
         for conflict in plan.conflicts {
             let message = format!(
@@ -107,6 +118,14 @@ pub(crate) fn run_luau_check(
             }
             Err(diagnostic) => diagnostics.push(diagnostic),
         }
+    }
+    for path in output_modules {
+        match read_source_file(&path) {
+            Ok(source) => {
+                host.set_file_with_kind(&path, source, AnalysisSourceKind::Lua);
+            }
+            Err(diagnostic) => diagnostics.push(diagnostic),
+        };
     }
     if workspace.target().love_version.is_some() {
         host.refresh_asset_index_from_disk();

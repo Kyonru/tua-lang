@@ -534,19 +534,28 @@ pub(super) fn refresh_workspace(
     let files = discover_project_files(workspace, true, &excluded).map_err(|diagnostic| {
         CliError::from_diagnostics("failed to discover API workspace", vec![diagnostic])
     })?;
+    let output_modules =
+        crate::source::authored_output_lua_paths(workspace).map_err(|diagnostic| {
+            CliError::from_diagnostics("failed to discover authored output Lua", vec![diagnostic])
+        })?;
+    host.set_authored_output_paths(output_modules.iter().cloned());
     let mut indexed = BTreeSet::new();
-    for file in files {
-        if workspace.is_ignored(&file.path) || workspace.is_type_library_path(&file.path) {
+    for file in files
+        .into_iter()
+        .map(|file| file.path)
+        .chain(output_modules)
+    {
+        if workspace.is_ignored(&file) || workspace.is_type_library_path(&file) {
             continue;
         }
-        let kind = match workspace.source_classification(&file.path) {
+        let kind = match workspace.source_classification(&file) {
             ProjectSourceKind::Typed | ProjectSourceKind::Declaration => AnalysisSourceKind::Tua,
             ProjectSourceKind::Lua => AnalysisSourceKind::Lua,
             ProjectSourceKind::Dialogue => AnalysisSourceKind::Dialogue,
             _ => continue,
         };
-        reject_symlink_path(workspace.root(), &file.path).map_err(CliError::usage)?;
-        let source = read_source_file(&file.path).map_err(|diagnostic| {
+        reject_symlink_path(workspace.root(), &file).map_err(CliError::usage)?;
+        let source = read_source_file(&file).map_err(|diagnostic| {
             CliError::from_diagnostics("failed to read API workspace", vec![diagnostic])
         })?;
         bytes = bytes.saturating_add(source.len());
@@ -558,8 +567,8 @@ pub(super) fn refresh_workspace(
                 "Luau API workspace exceeds native source resource limits",
             ));
         }
-        host.set_file_with_kind(&file.path, source, kind);
-        indexed.insert(file.path);
+        host.set_file_with_kind(&file, source, kind);
+        indexed.insert(file);
     }
     if workspace.target().love_version.is_some() {
         host.refresh_asset_index_from_disk();
@@ -633,7 +642,18 @@ pub(super) fn open_overlay(
     path: &Path,
     source: &str,
 ) -> Result<(), ApiError> {
-    let kind = overlay_kind(workspace, path)?;
+    let kind = if workspace.source_classification(path) == ProjectSourceKind::Lua
+        && workspace
+            .analysis_output_roots()
+            .iter()
+            .any(|root| path.starts_with(root))
+        && host.source_text(path).is_some()
+    {
+        reject_symlink_path(workspace.root(), path).map_err(ApiError::invalid_params)?;
+        Some(AnalysisSourceKind::Lua)
+    } else {
+        overlay_kind(workspace, path)?
+    };
     if source.len() > MAX_NATIVE_SOURCE_BYTES {
         return Err(ApiError::invalid_params("Luau overlay exceeds 1 MiB"));
     }

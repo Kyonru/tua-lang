@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Qualify authored output-only module admission without claiming generated Lua."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "api"))
+from verify_adopted import Session, position
+sys.path.insert(0, str(HERE.parent / "analyzer"))
+from verify_core import Client
+
+MAIN = """local Host = require("host")
+local doubled: number = Host.twice(3)
+print("authored-output", doubled)
+"""
+HOST = """local M = {}
+
+---@param value number
+---@return number
+function M.twice(value)
+  return value * 2
+end
+
+return M
+"""
+CHANGED = HOST.replace("---@return number", "---@return string").replace("return value * 2", "return tostring(value)")
+
+
+def run(tua, project, args, expected=0):
+    result = subprocess.run([tua, *args], cwd=project, capture_output=True, text=True, timeout=50)
+    if expected is None:
+        assert result.returncode != 0, result
+    else:
+        assert result.returncode == expected, result
+    return {"args": list(args), "stdout": result.stdout, "stderr": result.stderr, "exit": result.returncode}
+
+
+def wait_for(condition, process, log):
+    until = time.monotonic() + 25
+    while time.monotonic() < until:
+        if process.poll() is not None:
+            raise AssertionError(log.read_text())
+        if condition():
+            return
+        time.sleep(.1)
+    raise AssertionError(log.read_text())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for option in ("tua", "puc51", "luajit", "out"):
+        parser.add_argument("--" + option, type=Path, required=True)
+    args = parser.parse_args()
+    tua, puc51, luajit, out = (getattr(args, name).resolve() for name in ("tua", "puc51", "luajit", "out"))
+    project = out / "project"
+    src, built = project / "src", project / "game"
+    src.mkdir(parents=True, exist_ok=False)
+    built.mkdir()
+    main, host = src / "main.tua", built / "host.lua"
+    main.write_text(MAIN)
+    host.write_text(HOST)
+    (project / "tua.toml").write_text('language = "luau"\nsource = "src"\nout = "game"\ntarget = "luajit"\n')
+    commands = [run(tua, project, command)
+                for command in (["fmt"], ["fmt", "--check"], ["check"], ["build"], ["check"], ["build"])]
+    assert host.read_text() == HOST
+    emitted = built / "main.lua"
+    before = emitted.read_bytes()
+    traces = []
+    for runtime in (puc51, luajit):
+        result = subprocess.run([runtime, emitted], cwd=built, text=True, capture_output=True, timeout=15, check=True)
+        assert result.stdout == "authored-output\t6\n", result
+        traces.append(result.stdout)
+    # A generated output is not admitted as a source after rebuild. An
+    # actual authored output may be edited as a source-backed overlay.
+    source = main.read_text()
+    point = {"path": "src/main.tua", "position": position(source, "Host.twice", 6)}
+    api = Session(tua, project, "api", out)
+    try:
+        api.result("tua.api/initialize", {"capabilities": {"sourceContext": False}})
+        assert api.result("tua.api/diagnostics", {})["diagnostics"] == []
+        api.result("tua.api/setOverlay", {"path": "game/host.lua", "source": CHANGED})
+        assert any(diag["severity"] == "error" for diag in api.result("tua.api/diagnostics", {})["diagnostics"])
+        api.error("tua.api/setOverlay", {"path": "game/main.lua", "source": "return 42"}, -32602)
+        api.result("tua.api/clearOverlay", {"path": "game/host.lua"})
+        assert api.result("tua.api/diagnostics", {})["diagnostics"] == []
+        assert host.read_text() == HOST and emitted.read_bytes() == before
+        api.close()
+    except BaseException:
+        api.abort()
+        raise
+
+    client = Client(tua, project, os.environ.copy())
+    try:
+        client.request("initialize", {"processId": os.getpid(), "rootUri": project.as_uri(),
+            "workspaceFolders": [{"uri": project.as_uri(), "name": "authored-output"}], "capabilities": {}})
+        client.notify("initialized", {})
+        client.notify("textDocument/didOpen", {"textDocument": {"uri": main.as_uri(),
+            "languageId": "tua", "version": 1, "text": source}})
+        result = client.request("textDocument/hover", {"textDocument": {"uri": main.as_uri()},
+            "position": point["position"]})
+        assert result and "number" in json.dumps(result), result
+        client.close()
+    finally:
+        if client.process.poll() is None:
+            client.process.kill()
+            client.process.wait(timeout=10)
+
+    # Normal watcher sees authored output Lua edits, but the subsequent
+    # generated main.lua and manifest publications cannot become inputs.
+    log = out / "watch.log"
+    with log.open("w") as output:
+        env = dict(os.environ, TUA_WATCH_FORCE_POLL="1", TUA_WATCH_POLL_INTERVAL_MS="100",
+                   TUA_WATCH_DEBOUNCE_MS="50")
+        process = subprocess.Popen([tua, "watch"], cwd=project, env=env, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            wait_for(lambda: "initial build:" in log.read_text(), process, log)
+            host.write_text(CHANGED)
+            wait_for(lambda: "emitted with errors" in log.read_text(), process, log)
+            assert emitted.read_bytes() == before
+            host.write_text(HOST)
+            main.write_text(MAIN.replace("authored-output", "authored-restored"))
+            wait_for(lambda: "authored-restored" in emitted.read_text(), process, log)
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+    # An authored runtime module reserves its path against a typed output.
+    collision = src / "host.luau"
+    collision.write_text("return {}\n")
+    rejected = run(tua, project, ["check"], None)
+    assert "Conflicting Luau output" in rejected["stderr"], rejected
+    assert host.read_text() == HOST
+    commands.append(rejected)
+    report = {"commands": commands, "traces": traces,
+              "tua": hashlib.sha256(tua.read_bytes()).hexdigest(),
+              "api": hashlib.sha256((out / "api.jsonl").read_bytes()).hexdigest(),
+              "watch": hashlib.sha256(log.read_bytes()).hexdigest()}
+    (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print("PASS authored output-only runtime modules, CLI/LSP/API/watch and collision ownership")
+
+
+if __name__ == "__main__":
+    main()

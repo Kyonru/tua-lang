@@ -21,6 +21,7 @@ pub enum ModulePathSeparator {
 pub struct VfsOptions {
     pub source_roots: Vec<PathBuf>,
     pub output_roots: Vec<PathBuf>,
+    pub authored_output_paths: BTreeSet<PathBuf>,
     pub ignored_paths: Vec<String>,
 }
 
@@ -231,6 +232,13 @@ impl VirtualFileSystem {
 
     pub fn set_output_roots(&mut self, roots: impl IntoIterator<Item = PathBuf>) {
         self.options.output_roots = roots.into_iter().map(normalize_path).collect();
+        self.retain_included_files();
+    }
+
+    /// Explicit read-only authored Lua paths admitted by project output
+    /// ownership. The default remains exclusion of generated output roots.
+    pub fn set_authored_output_paths(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
+        self.options.authored_output_paths = paths.into_iter().map(normalize_path).collect();
         self.retain_included_files();
     }
 
@@ -693,10 +701,11 @@ fn vfs_file(path: &Path, source: &VfsFileSource, version: VfsSourceVersion, open
 }
 
 fn is_excluded_with_options(path: &Path, options: &VfsOptions) -> bool {
-    options
+    (options
         .output_roots
         .iter()
         .any(|root| path.starts_with(root))
+        && !options.authored_output_paths.contains(path))
         || options
             .ignored_paths
             .iter()

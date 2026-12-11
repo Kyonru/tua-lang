@@ -48,6 +48,20 @@ impl ProjectWorkspace {
             ) {
                 continue;
             }
+            if role == ProjectSourceKind::Lua
+                && self
+                    .analysis_output_roots()
+                    .iter()
+                    .any(|root| source.starts_with(root))
+            {
+                // Authored output-only Lua is an input for analysis and
+                // reserves its existing runtime path, never copied/emitted.
+                outputs.push(PlannedLuauOutput {
+                    source: source.clone(),
+                    output: source,
+                });
+                continue;
+            }
             let mirrored = self.luau_mirrored_output(&source).ok_or_else(|| {
                 format!(
                     "Source {} is not within a configured source root",

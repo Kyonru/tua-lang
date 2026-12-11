@@ -94,9 +94,9 @@ pub fn matches_captured_bytes(root: &Path, path: &Path, previous: &Manifest, byt
         .is_some_and(|expected| extend_fingerprint(FNV_OFFSET, bytes) == expected)
 }
 
-/// Read-only ownership scope used by adopted source discovery. Output-only
-/// directories are already excluded by the project model; only a build
-/// overlapping authored source roots needs fingerprint discrimination.
+/// Read-only ownership scope used by adopted source discovery. A separate
+/// output directory can also contain user-authored Lua runtime modules;
+/// exact manifest fingerprints distinguish these from generated inputs.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProjectOutputOwnership {
     root: PathBuf,
@@ -106,18 +106,86 @@ pub struct ProjectOutputOwnership {
 impl ProjectOutputOwnership {
     pub fn load(workspace: &super::ProjectWorkspace) -> io::Result<Option<Self>> {
         let out = workspace.primary_output_root();
-        if workspace.config().language != super::ProjectLanguage::Luau
-            || !workspace
-                .source_roots()
-                .iter()
-                .any(|root| out.starts_with(root) || root.starts_with(out))
-        {
+        if workspace.config().language != super::ProjectLanguage::Luau {
             return Ok(None);
         }
+        crate::path_security::reject_symlink_path(workspace.root(), out)
+            .map_err(io::Error::other)?;
         Ok(Some(Self {
             root: out.to_path_buf(),
             previous: load(out)?,
         }))
+    }
+
+    /// Admit only exact authored plain Lua outside normal source discovery.
+    /// The output root remains excluded in the VFS by default; callers add
+    /// these individual paths. Generated outputs, temporary files, symlink
+    /// targets, metadata and unrelated binary assets never become Lua inputs.
+    pub fn authored_lua_paths(
+        &self,
+        workspace: &super::ProjectWorkspace,
+    ) -> io::Result<Vec<PathBuf>> {
+        if !workspace.analysis_output_roots().contains(&self.root) || !self.root.exists() {
+            return Ok(Vec::new());
+        }
+        crate::path_security::reject_symlink_path(workspace.root(), &self.root)
+            .map_err(io::Error::other)?;
+        let mut directories = vec![(self.root.clone(), 0usize)];
+        let mut paths = Vec::new();
+        let mut visited = 0usize;
+        while let Some((directory, depth)) = directories.pop() {
+            if depth > 128 {
+                return Err(io::Error::other(
+                    "authored output Lua tree exceeds nesting bound",
+                ));
+            }
+            for item in fs::read_dir(&directory)? {
+                let item = item?;
+                let path = item.path();
+                let kind = match item.file_type() {
+                    Ok(kind) => kind,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                    Err(error) => return Err(error),
+                };
+                visited += 1;
+                if visited > 131072 {
+                    return Err(io::Error::other(
+                        "authored output tree exceeds discovery bound",
+                    ));
+                }
+                let name = item.file_name();
+                let name = name.to_string_lossy();
+                if workspace.is_ignored(&path)
+                    || name.starts_with(".tua-stage-")
+                    || matches!(
+                        name.as_ref(),
+                        ".git" | ".hg" | ".svn" | ".tua" | "__tua_tests__"
+                    )
+                {
+                    continue;
+                }
+                if kind.is_dir() {
+                    crate::path_security::reject_symlink_path(&self.root, &path)
+                        .map_err(io::Error::other)?;
+                    directories.push((path, depth + 1));
+                } else if kind.is_file()
+                    && workspace.source_classification(&path) == super::ProjectSourceKind::Lua
+                {
+                    crate::path_security::reject_symlink_path(&self.root, &path)
+                        .map_err(io::Error::other)?;
+                    if !self.is_owned_unchanged(&path)? {
+                        paths.push(path);
+                        if paths.len() > 4096 {
+                            return Err(io::Error::other(
+                                "authored output Lua exceeds module limit",
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        paths.sort();
+        Ok(paths)
     }
 
     pub fn manifest_path(&self) -> PathBuf {
@@ -139,6 +207,61 @@ impl ProjectOutputOwnership {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn authored_output_lua_admission_is_exact_and_reserves_runtime_collision() {
+        let root = std::env::temp_dir().join(format!(
+            "tua-authored-output-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let output = root.join("build");
+        fs::create_dir_all(&output).unwrap();
+        fs::create_dir_all(root.join("src")).unwrap();
+        let generated = output.join("main.lua");
+        let authored = output.join("host.lua");
+        let edited = output.join("edited.lua");
+        fs::write(&generated, "return 1").unwrap();
+        fs::write(&authored, "return 2").unwrap();
+        fs::write(&edited, "return 3").unwrap();
+        fs::write(output.join("sidecar.lua.map"), "metadata").unwrap();
+        fs::write(output.join(".tua-stage-temp.lua"), "staging").unwrap();
+        let previous = Manifest::from([
+            ("main.lua".into(), Some(fingerprint(&generated).unwrap())),
+            ("host.lua".into(), None),
+            ("edited.lua".into(), Some(0)),
+        ]);
+        fs::write(
+            output.join(MANIFEST),
+            serde_json::to_vec(&previous).unwrap(),
+        )
+        .unwrap();
+        let workspace = crate::ProjectWorkspace::from_loaded(
+            &root,
+            crate::LoadedConfig {
+                path: root.join("tua.toml"),
+                found: true,
+                config: crate::ProjectConfig {
+                    language: crate::ProjectLanguage::Luau,
+                    ..Default::default()
+                },
+            },
+        );
+        let ownership = ProjectOutputOwnership::load(&workspace).unwrap().unwrap();
+        assert_eq!(
+            ownership.authored_lua_paths(&workspace).unwrap(),
+            vec![edited.clone(), authored.clone()]
+        );
+        let plan = workspace
+            .plan_luau_outputs([root.join("src/host.tua"), authored.clone()], [])
+            .unwrap();
+        assert_eq!(plan.conflicts.len(), 1);
+        assert!(plan.conflicts[0].sources.contains(&authored));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn captured_bytes_share_build_fingerprint_and_preserve_null_or_edited_files() {

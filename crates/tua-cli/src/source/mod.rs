@@ -133,6 +133,23 @@ pub(crate) fn discover_project_files(
     Ok(files)
 }
 
+/// Output-only authored Lua is analysis input, not an emission/copy unit.
+/// The exact build manifest is the authority; never admit generated files.
+pub(crate) fn authored_output_lua_paths(
+    workspace: &ProjectWorkspace,
+) -> Result<Vec<PathBuf>, Diagnostic> {
+    use tua_core::project_model::output_ownership::{ProjectOutputOwnership, MANIFEST};
+    let manifest = workspace.primary_output_root().join(MANIFEST);
+    match ProjectOutputOwnership::load(workspace)
+        .map_err(|error| io_diagnostic(&manifest, error))?
+    {
+        Some(ownership) => ownership
+            .authored_lua_paths(workspace)
+            .map_err(|error| io_diagnostic(&manifest, error)),
+        None => Ok(Vec::new()),
+    }
+}
+
 pub(crate) fn read_source_file(path: &Path) -> Result<String, Diagnostic> {
     tua_core::input_limits::read_source(path).map_err(|source| io_diagnostic(path, source))
 }

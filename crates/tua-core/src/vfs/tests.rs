@@ -385,3 +385,26 @@ fn cloning_shares_the_version_map_until_the_next_mutation() {
     assert_eq!(worker.source_version(&enemy), None);
     assert!(coordinator.source_version(&enemy).is_some());
 }
+
+#[test]
+fn output_root_admits_only_explicit_authored_lua_paths() {
+    let mut vfs = VirtualFileSystem::new();
+    let authored = PathBuf::from("game/build/host.lua");
+    let generated = PathBuf::from("game/build/main.lua");
+    vfs.set_source_roots([PathBuf::from("game/src")]);
+    vfs.set_output_roots([PathBuf::from("game/build")]);
+    vfs.set_authored_output_paths([authored.clone()]);
+    assert!(vfs
+        .set_disk_file(&authored, "return 7\n", VfsSourceKind::Lua)
+        .is_some());
+    assert!(vfs
+        .set_disk_file(&generated, "return 9\n", VfsSourceKind::Lua)
+        .is_none());
+    assert!(vfs.snapshot().file(&authored).is_some());
+    assert!(vfs.snapshot().file(&generated).is_none());
+    vfs.set_authored_output_paths([]);
+    assert!(vfs.snapshot().file(&authored).is_none());
+    assert!(vfs
+        .set_disk_file(&authored, "return 7\n", VfsSourceKind::Lua)
+        .is_none());
+}

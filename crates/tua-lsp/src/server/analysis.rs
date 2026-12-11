@@ -305,6 +305,7 @@ impl AnalysisHost {
     }
 
     fn refresh_output_ownership(&mut self) {
+        let mut authored = BTreeSet::new();
         self.adopted_outputs = self
             .project_model
             .as_ref()
@@ -312,9 +313,16 @@ impl AnalysisHost {
             .flat_map(|model| model.workspaces())
             .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
             .map(|workspace| {
+                let capture = (|| {
+                    let ownership = ProjectOutputOwnership::load(workspace)?;
+                    if let Some(ownership) = &ownership {
+                        authored.extend(ownership.authored_lua_paths(workspace)?);
+                    }
+                    Ok::<_, std::io::Error>(ownership)
+                })();
                 (
                     workspace.root().to_path_buf(),
-                    Arc::new(ProjectOutputOwnership::load(workspace).map_err(|error| {
+                    Arc::new(capture.map_err(|error| {
                         Diagnostic::error(
                             workspace.primary_output_root().join(BUILD_MANIFEST),
                             1,
@@ -326,6 +334,22 @@ impl AnalysisHost {
                 )
             })
             .collect();
+        self.core.set_authored_output_paths(authored);
+    }
+
+    fn refresh_authored_output_path(&mut self, path: &Path, source: Option<&str>) {
+        let admitted = self.luau_workspace_for_path(path).is_some_and(|workspace| {
+            workspace
+                .analysis_output_roots()
+                .iter()
+                .any(|root| path.starts_with(root))
+                && workspace.source_classification(path) == tua_core::ProjectSourceKind::Lua
+                && !workspace.is_ignored(path)
+                && source.is_some_and(|source| !self.is_owned_output_text(path, source))
+                && tua_core::path_security::reject_symlink_path(workspace.root(), path).is_ok()
+                && path.is_file()
+        });
+        self.core.set_authored_output_path(path, admitted);
     }
 
     fn is_owned_output_text(&self, path: &Path, source: &str) -> bool {
@@ -1352,6 +1376,7 @@ impl AnalysisHost {
         let path = path_from_uri(uri);
 
         self.documents.remove(uri);
+        self.core.set_authored_output_path(&path, false);
         self.remove_completion_adaptive_source(&path);
         self.core.remove_file(&path);
         self.refresh_luau_inputs(false);
@@ -1405,6 +1430,7 @@ impl AnalysisHost {
                 return;
             }
             if let Ok(source) = self.read_source_input(&path) {
+                self.refresh_authored_output_path(&path, Some(&source));
                 if self.is_owned_output_text(&path, &source) {
                     if open_text.is_none() {
                         self.core.remove_file(&path);
@@ -1555,6 +1581,7 @@ impl AnalysisHost {
                             .analysis_output_roots()
                             .iter()
                             .any(|root| path.starts_with(root))
+                        && !self.core.is_authored_output_path(&path)
                     {
                         continue;
                     }
@@ -1624,6 +1651,7 @@ impl AnalysisHost {
                             .analysis_output_roots()
                             .iter()
                             .any(|root| path.starts_with(root))
+                            && !self.core.is_authored_output_path(&path)
                             || !indexed_module_paths.insert(path.clone())
                         {
                             continue;
