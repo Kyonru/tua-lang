@@ -2,7 +2,8 @@
 
 This is the execution record for [the plan](luau-migration.md) and
 [execution prompt](luau-migration-prompt.md), and supplemental
-[game-domain parity plan](luau-game-domain-parity.md). Neither this ledger nor a spike
+[game-domain parity plan](luau-game-domain-parity.md), and
+[extension strategy](luau-extension-strategy.md). Neither this ledger nor a spike
 changes the supported language. An item passes only on recorded evidence;
 a passed baseline is not qualification of the replacement. No cutover or
 legacy deletion is authorized by a partial spike.
@@ -60,7 +61,7 @@ legacy deletion is authorized by a partial spike.
 | M0.07 | passed (baseline host) | Frozen isolated VSIX darwin-arm64 SHA `13ec26fe7f60eeda476ed3adbe4dbcd4d1d31f3af0a24780d4acb498e78ec372`; standalone archive SHA `d6203f1d4a888077d2fe2cedc3ea16574b2d69aca73d71d17f9834112a31af06`. `vsce package --target darwin-arm64`, `package_release.py archive`, `unzip -t`, `smoke_release.py`, `npm run test:vscode-real` (local VS Code 1.142 disposable profiles with staged VSIX) passed. `m0/extension-artifacts/native-vscode-real.log` SHA `02aa3235098ed1fa538081fd3276d2214d089f3c86cf3ed464047489d6a84a63`. Windward actual command-to-visible-widget timing, 20 cycles after warmup: suggest median/p95 918.35/945.76 ms, hover 29.93/44.96 ms; report SHA `46dacbf28a5e65c31814adf221978faf53487f0dec07429ebff5f2e840d0f04e`. Provisional concurrent load, not physical trigger-to-paint latency |
 | M0.08 | pending | Rust and repository integration tests, offline model corpus, baseline failures and existing fuzz coverage |
 | M0.09 | passed (plan/matrix prepared, not executed) | Release workflow and installation doc agree on Linux x64, Windows x64, macOS Intel and Apple silicon. `.github/workflows/luau-migration-qualification.yml` prepares a manual read-only native offline Rust build/test and staged archive smoke matrix; not dispatched. Native analyzer libs, actual editor/LÖVE hosts and final platform results still mandatory M7/M8 |
-| M0.10 | pending | Pinned baseline rollback/migration tool (read-only inventory and retained baseline binary are not yet a qualified converter) |
+| M0.10 | passed (baseline artifact only) | Frozen source revision, independent release binary and VSIX retained; reproduce via locked offline build of that revision. Separate converter and rollback/adoption qualification remain MIG.07/M6–M8 |
 
 ### Frozen comparison protocol
 
@@ -230,9 +231,13 @@ implementation of each domain stays until its individual gates close, and M8
 cannot begin until all required domains and compositions pass. Prioritize P0
 in M1; remaining work is mandatory, not deferred post-cutover.
 
-Upstream Luau remains the general semantic authority. Keep game-domain fact
-extraction with resolved source/binding identity in core, project facts into
-standard Luau types where qualified, and preserve domain diagnostics/navigation.
+Upstream Luau remains the general semantic authority. The later explicit
+architecture clarification permits trusted Tua native `MagicFunction` hooks,
+contextual inference, specialized checking, and bounded source-aware domain
+projections. Keep game-domain fact extraction with resolved source/binding
+identity in core, feed real types into the same Luau frontend, and preserve
+domain diagnostics/navigation. Do not mistake domain-specific type construction
+for a prohibited independent general-purpose language solver.
 Do not replace existing precision with `any`, casts, repetitive annotations,
 user-defined type-function execution or an independent general type solver.
 Compare before/after inferred types, negative cases and actual editor assistance,
@@ -446,6 +451,49 @@ widening previously precise cases. Use real migrated workflows, not mock APIs.
 | GP.GATE.03 | M4–M7 one resolved snapshot/binding/index for CLI/LSP/API/domain; non-executing source analysis including type functions; correct precision/IDE responsiveness/low-friction workflows |
 | GP.GATE.04 | M8 remove legacy only after each GP row has baseline/candidate type precision, negative tests, runtime where relevant and actual editor-host proof; no any/casts/mandatory annotations or weakened definition substitutes |
 
+## Supplemental extension strategy (M1-EXT)
+
+The user clarified the architecture after the original M1 probes. Preserve
+all completed evidence, baseline and branch. This supersedes any suggestion
+that Tua must force every existing domain into handwritten generic signatures.
+The preferred layers are upstream Luau (general language), generated host
+and library definitions, trusted Tua-specific type/checking extensions and
+specialized projections, and Tua game-specific integration/diagnostics/tools.
+Use the smallest mechanism preserving precision in real checking and IDE
+queries. Do not use arbitrary project plug-ins or user-defined type functions.
+
+| ID | Status | Prerequisites / required evidence / open action |
+| --- | --- | --- |
+| M1-EXT-01 | in progress | Exact pinned native `MagicFunction` registration (`infer`, `refine`, `typeCheck`, `attachMagicFunction`); specialized return used by checking, hover and downstream inference; aliases, lexical shadowing, dynamic cases. Test within actual shared adapter |
+| M1-EXT-02 | in progress | ECS schema→payload and generic get/add/remove/reader, nullable narrowing, invalid payloads, exported module handles. Existing generated projection verifies some precise relationships but nullable wrapper parity still unresolved; trusted domain hooks/projection allowed |
+| M1-EXT-03 | in progress | ECS heterogeneous ordered query/system callback types inside bodies, fields completion and wrong argument rejection, exported/re-exported distinct component identities. Verify actual early contextual typing in shared frontend, not just return hook; compare native magic, expected constraints and source-backed projection |
+| M1-EXT-04 | in progress | Bidirectional cross-module signal schemas: inferred emit/listener, declared listener→emit, conflicts, same event names on separate buses, aliases/reexports, unsaved payload edits. Bounded incremental project fact phase before contextual typing if needed |
+| M1-EXT-05 | in progress | State machine or sprite config-derived members **and** Store key-specific watcher contextual callback types; checker and completion both see real types |
+| M1-EXT-06 | in progress | GLSL/asset-derived typed signatures, LÖVE object/overloads/contextual callbacks, rejected wrong names/types with original positions, representative LuaCATS/mixed Lua interface |
+| M1-EXT-07 | in progress | Compare existing core C ABI/worker, native magic infer/refine/typeCheck, LSPPlatform/RobloxPlatform pattern and declaration/projection path; smallest maintainable shared engine and resolver serving CLI/LSP/API/MCP/emission; no forced TuaPlatform or upgrade |
+| M1-EXT-08 | pending | Cancellation, overlay revisions, stable source/binding identity, incremental invalidation, bounded retained snapshots/time/CPU/memory, exact projection maps; measure matched ordinary and domain-heavy candidate/upstream/baseline (cold/warm/post-edit/incomplete/contended/visible/long session) under same frozen budgets |
+| M1-EXT-09 | in progress | This ledger records all new requirements and original GP rows; update actual evidence, outcomes and unresolved M2–M8 obligations before deciding M1. No unqualified partial go |
+
+### Integration guardrails (extension strategy §§2–7)
+
+| ID | Status | Required proof |
+| --- | --- | --- |
+| EXT.01 | pending | Generated definitions from existing authoritative catalogs for ordinary relationships; use upstream generic/subtyping/narrowing/packs/checker/navigation; retain normal language semantics |
+| EXT.02 | pending | Trusted domain-specific infer/refine/check functions register on actual resolved upstream function type, not string matching; respect aliases, local replacements, explicit imports, feature gates and legitimate dynamic behavior |
+| EXT.03 | pending | Contextual constraints available before callback body typing; if late magic insufficient use qualified earlier specialization (known domain facts only), with standard types and correct body/error/editor facts |
+| EXT.04 | pending | Incremental bounded domain facts and dependency invalidation on relevant revisions, no legacy general inference pass, no full project double analysis after each edit, no unbounded reanalysis |
+| EXT.05 | pending | One native lifecycle/arena ownership boundary; no raw upstream pointers crossing FFI; explicit version/errors/cancellation; type hook code is trusted Tua-owned and never executes project code |
+| EXT.06 | pending | If trusted analysis-only source projection necessary, validated nonoverlapping source-backed operations, same snapshot and original diagnostics/hover/nav/rename/format locations; no runtime import or behavior change |
+| EXT.07 | pending | One user-facing diagnostic/completion owner, reuse upstream editor query facilities and retain Tua domain-aware assistance, static and live views separate; background game work must not block editing or stale results |
+| EXT.08 | pending | Existing pin internal C++ facilities qualified; upgrades only with evidence. No assumption that the source transformation plugin system introduced in luau-lsp 1.65.0 exists in 1.62.0; no arbitrary source plugins |
+| EXT.09 | pending | Narrow upstream patch only with documented need, pin/digest and upstream regression/upgrade qualification; avoid broad semantic fork and no changes to ordinary language solely to hide parity gaps |
+| EXT.10 | pending | Compare new engine plus extension overhead against matching unmodified upstream and frozen Tua, including real visible editor timing; do not relax M0 budgets |
+
+Go requires actual hard contextual-inference and bidirectional project-domain
+proof in normal upstream analysis, alongside all original M1 requirements.
+A native late return-type hook or a handcrafted completion list alone is not
+success. The GP gates and M7/M8 retirement criteria remain mandatory.
+
 ### Risk closure
 
 Track these independently: each is open until the linked rows are qualified.
@@ -474,6 +522,7 @@ They are potential risks, not observed failures.
 
 ## Commit and evidence log
 
+- Frozen inventory and host evidence commit `223657e11c827eff69562b24a0801bcc94573402` (unsigned, requested identity); baseline inventory complete, remaining baseline timings and broad tests tracked.
 - Supplemental plan and ledger commit `194064bba51aac64a8b3737eee1af203205d5238` (unsigned, requested author/committer), adds explicit game-domain parity and branch steering. Supplied plan SHA `0c5c4061dc3b070109d428f6498266295d226342dc00bf47fd9049ddc86d16c0`.
 - Initial ledger slice: record baseline, open gates, dependency candidates,
   and acceptance IDs. No production changes. Commit is identified by its
