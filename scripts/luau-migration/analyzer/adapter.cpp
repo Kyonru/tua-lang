@@ -234,7 +234,12 @@ struct Preflight : AstVisitor
     bool ecsRoot = false;
     bool signalsRoot = false;
     const Json& environment;
-    std::map<const AstLocal*, std::string> libraryAliases;
+    // Bounded, source-only provenance for stock library objects. This
+    // tracks only identities relevant to target legality, never ordinary
+    // language expression types, and uses upstream lexical AstLocal IDs.
+    using LibraryRoots = std::set<std::string>;
+    using LibraryAliases = std::map<const AstLocal*, LibraryRoots>;
+    LibraryAliases libraryAliases;
     std::set<std::string> unavailable;
     std::map<std::string, std::set<std::string>> members;
 
@@ -262,9 +267,9 @@ struct Preflight : AstVisitor
         return false;
     }
 
-    // Scope-aware, deliberately narrow target probe. This is NOT the full
-    // target pass: aliases of a library table and computed access still need
-    // upstream binding/type facts in the production implementation.
+    // Lexical stock binding provenance is a hard target check independent
+    // of strictness. Upstream ordinary type checking still owns expression
+    // semantics; local shadows cannot be mistaken for host libraries.
     bool visit(AstExprGlobal* node) override
     {
         const std::string_view name = node->name.value;
@@ -278,13 +283,24 @@ struct Preflight : AstVisitor
         return true;
     }
 
-    std::optional<std::string> library(AstExpr* receiver)
+    static void mergeRoots(LibraryRoots& into, const LibraryRoots& from)
+    {
+        into.insert(from.begin(), from.end());
+    }
+
+    static void mergeAliases(LibraryAliases& into, const LibraryAliases& from)
+    {
+        for (const auto& [local, roots] : from)
+            mergeRoots(into[local], roots);
+    }
+
+    LibraryRoots library(AstExpr* receiver)
     {
         if (const auto global = receiver->as<AstExprGlobal>())
         {
             std::string name = global->name.value;
             if (members.count(name) || name == "_G")
-                return name;
+                return {name};
         }
         if (const auto local = receiver->as<AstExprLocal>())
         {
@@ -295,18 +311,86 @@ struct Preflight : AstVisitor
             return library(group->expr);
         if (const auto cast = receiver->as<AstExprTypeAssertion>())
             return library(cast->expr);
+        if (const auto branch = receiver->as<AstExprIfElse>())
+        {
+            auto roots = library(branch->trueExpr);
+            mergeRoots(roots, library(branch->falseExpr));
+            return roots;
+        }
         if (const auto indexed = receiver->as<AstExprIndexName>())
-            if (library(indexed->expr) == "_G" && members.count(indexed->index.value))
-                return indexed->index.value;
+            if (library(indexed->expr).count("_G") && members.count(indexed->index.value))
+                return {indexed->index.value};
         if (const auto indexed = receiver->as<AstExprIndexExpr>())
-            if (library(indexed->expr) == "_G")
+            if (library(indexed->expr).count("_G"))
                 if (const auto literal = indexed->index->as<AstExprConstantString>())
                 {
                     std::string name(literal->value.data, literal->value.size);
                     if (members.count(name))
-                        return name;
+                        return {name};
                 }
-        return std::nullopt;
+        return {};
+    }
+
+    bool visit(AstStatIf* node) override
+    {
+        if (environment.is_null())
+            return true;
+        node->condition->visit(this);
+        const auto before = libraryAliases;
+        node->thenbody->visit(this);
+        auto combined = std::move(libraryAliases);
+        libraryAliases = before;
+        if (node->elsebody)
+            node->elsebody->visit(this);
+        mergeAliases(libraryAliases, combined);
+        return false;
+    }
+
+    bool visit(AstStatWhile* node) override
+    {
+        if (environment.is_null())
+            return true;
+        node->condition->visit(this);
+        const auto before = libraryAliases;
+        node->body->visit(this);
+        mergeAliases(libraryAliases, before);
+        return false;
+    }
+
+    bool visit(AstStatRepeat* node) override
+    {
+        if (environment.is_null())
+            return true;
+        const auto before = libraryAliases;
+        node->body->visit(this);
+        node->condition->visit(this);
+        mergeAliases(libraryAliases, before);
+        return false;
+    }
+
+    bool visit(AstExprFunction* node) override
+    {
+        if (environment.is_null())
+            return true;
+        const auto before = libraryAliases;
+        for (auto local : node->args)
+            if (local->annotation)
+                local->annotation->visit(this);
+        if (node->self && node->self->annotation)
+            node->self->annotation->visit(this);
+        if (node->returnAnnotation)
+            node->returnAnnotation->visit(this);
+        if (node->varargAnnotation)
+            node->varargAnnotation->visit(this);
+        for (auto generic : node->generics)
+            generic->visit(this);
+        for (auto generic : node->genericPacks)
+            generic->visit(this);
+        node->body->visit(this);
+        // A closure may be called later or never; preserve the possible
+        // captured identities without pretending it executed here.
+        mergeAliases(libraryAliases, before);
+        return false;
     }
 
     bool visit(AstStatLocal* node) override
@@ -318,8 +402,8 @@ struct Preflight : AstVisitor
         for (auto value : node->values)
             value->visit(this);
         for (size_t i = 0; i < node->vars.size && i < node->values.size; ++i)
-            if (auto name = library(node->values.data[i]))
-                libraryAliases.emplace(node->vars.data[i], *name);
+            if (auto roots = library(node->values.data[i]); !roots.empty())
+                libraryAliases.emplace(node->vars.data[i], std::move(roots));
         for (auto local : node->vars)
             if (local->annotation)
                 local->annotation->visit(this);
@@ -330,7 +414,7 @@ struct Preflight : AstVisitor
     {
         if (environment.is_null())
             return true;
-        std::vector<std::optional<std::string>> identities;
+        std::vector<LibraryRoots> identities;
         for (auto value : node->values)
         {
             value->visit(this);
@@ -343,8 +427,8 @@ struct Preflight : AstVisitor
             if (const auto local = variable->as<AstExprLocal>())
             {
                 libraryAliases.erase(local->local);
-                if (i < identities.size() && identities[i])
-                    libraryAliases.emplace(local->local, *identities[i]);
+                if (i < identities.size() && !identities[i].empty())
+                    libraryAliases.emplace(local->local, std::move(identities[i]));
             }
         }
         return false;
@@ -354,13 +438,13 @@ struct Preflight : AstVisitor
     {
         if (!environment.is_null())
         {
-            if (auto root = library(receiver))
+            for (const auto& root : library(receiver))
             {
-                const bool missing = *root == "_G" ? unavailable.count(std::string(name)) != 0
-                    : !members.at(*root).count(std::string(name));
+                const bool missing = root == "_G" ? unavailable.count(std::string(name)) != 0
+                    : !members.at(root).count(std::string(name));
                 if (missing)
                     diagnostics.push_back(diagnostic(module, "target", location,
-                        "Unavailable runtime member: " + *root + "." + std::string(name)));
+                        "Unavailable runtime member: " + root + "." + std::string(name)));
             }
             return;
         }
@@ -388,7 +472,7 @@ struct Preflight : AstVisitor
     {
         if (const auto literal = node->index->as<AstExprConstantString>())
             validateTableMember(node->expr, {literal->value.data, literal->value.size}, node->index->location);
-        else if (!environment.is_null() && library(node->expr))
+        else if (!environment.is_null() && !library(node->expr).empty())
             diagnostics.push_back(diagnostic(module, "target", node->index->location,
                 "Computed stock library member is not statically qualified for the target"));
         return true;
