@@ -33,10 +33,10 @@ legacy deletion is authorized by a partial spike.
 - Evidence root (ignored): `internal/luau-migration-evidence/`. In the
   tables below paths are relative to that root. Do not commit private/bulky
   logs, binaries, assets or downloaded sources. Retain them for comparison.
-- **Latest resume:** see [broad local verification and resumed regression
-  work](#broad-local-verification-and-resumed-regression-work) at the end of
-  this file. M7 qualification remains open; do not change the default or
-  retire legacy consumers before the actual host/performance gates close.
+- **Latest resume:** see [private GitHub qualification](#private-github-qualification)
+  at the end of this file. Apple silicon and native Linux passed the hosted
+  qualification. Intel macOS and Windows are still open. Keep the default
+  and legacy consumers until the recorded M7 prerequisites pass.
 - **Resume (M2/M3/M4 parallel independent slices):** M0 frozen baseline
   and M1 conditional go remain unchanged. Explicit adopted projects use
   one retained upstream Frontend for actual CLI check, native stock
@@ -401,9 +401,9 @@ explicitly authorized non-publishing native test facilities.
 | ID | Target | Baseline | Final candidate / open qualification |
 | --- | --- | --- | --- |
 | HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | Local release17 preview verified | Exact local link/archive/installed VSIX, stock LÖVE, quiet protocol and real games, and isolated visible editor gates passed. |
-| HOST.02 | `x86_64-apple-darwin`, darwin-x64 | pending (Intel host unavailable here) | native runner, artifacts and native tests |
-| HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | Hosted native Rust, archives, installed VSIX, and stock LÖVE game passed | Native debugger step and watch-dev replay are completing on the focused runner. |
-| HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | pending (Windows host unavailable here) | native runner, artifacts and native tests |
+| HOST.02 | `x86_64-apple-darwin`, darwin-x64 | Hosted native archive and VSIX package smoke passed | Installed editor, native stock game and full Rust results remain open. Local Intel stock and fused launches under Rosetta passed. |
+| HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | Focused native runner passed Rust, archives, installed VSIX, canonical corpus, stock LÖVE, debugger and watch-dev | Repeat on M8 final HEAD. |
+| HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | Hosted native archive, VSIX package smoke and installed editor passed | Stock runtime and Rust suite remain open. |
 | GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | Release17 stock launch passed on Apple silicon and Linux amd64 Docker/Rosetta. Replay on M8 final HEAD. |
 | GAME.02 | Windows desktop fused | pending | matching native LÖVE and actual package launch |
 | GAME.03 | macOS desktop fused | Apple silicon local and hosted fused launches passed | Intel qualification is running. Repeat on M8 final HEAD. |
@@ -3231,3 +3231,9 @@ qualification, and M8 requires a replay using its final HEAD.
   independently of the full Rust suite. The
   [focused Linux replay](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48934581318)
   also includes the debugger thread correction.
+- The focused native Linux replay passed at `d671aba755e20`, including
+  3320 passing Rust tests and three intentionally ignored, the installed
+  VSIX, all 52 canonical projects, stock LÖVE with 213 profile frames and
+  26 samples, the mapped debugger step and watch-dev. Job `150504723449`,
+  log SHA `b49009324a7fd9709b91bd448980f3205a6b686f8f091eaeaa994cfd2e59ccc5`.
+  The fourth matrix also repeated the full Apple silicon success.
