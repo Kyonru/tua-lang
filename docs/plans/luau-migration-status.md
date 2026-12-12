@@ -11,9 +11,9 @@ legacy deletion is authorized by a partial spike.
 ## Latest checkpoint
 
 - Resume on `migration/luau` from the evidence recorded at the end of this
-  ledger. `26faf705` is the latest installed Apple silicon preview. Its
-  archive and VSIX passed the extracted offline smoke, and the installed
-  editor and stock LÖVE standalone and fused game passed locally.
+  ledger. Clean `2c035dc0` is the latest installed Apple silicon preview.
+  Its archive and VSIX passed the extracted offline smoke and the installed
+  editor verified shader overlays and stock LÖVE Run/Restart/Stop.
 - The local isolated Linux x64 replay of `26faf705` passed the exact
   build/package, installed-editor and stock LÖVE gates. After the private
   Windows runner failed to start, the approved [public Windows replay](#public-windows-preview-qualification)
@@ -21,8 +21,8 @@ legacy deletion is authorized by a partial spike.
   and fused stock LÖVE runs. It passed 3,306 Windows Rust tests. The installed
   editor passed its editing and preview controls, then timed out at the stock
   launch marker. The public recovery on snapshot `71bb4d36` passed the
-  installed editor and both stock LÖVE package launches. Its native Rust
-  suite is running.
+  installed editor, both stock LÖVE package launches, and all 3,307 active
+  native Rust tests.
 - `a7ccae8e` restores shader uniform operand checking, including stock
   numeric-string and 4×4 Transform sends. The original shader corpus,
   shared CLI/LSP/API/MCP, stock rendered output, and the 52 canonical
@@ -375,7 +375,7 @@ milestones or switch branches.
 | M4 | M1, M2 | in progress (shared native queries and installed preview verified) | Complete editor acceptance evidence and repeat on the final artifact |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
 | M6 | M2–M5 | qualified in preview | All 52 canonical projects, tutorial checks, relevant stock game replays and offline model contract. The independent conversion and rollback path passed on the staged preview. Repeat after retirement. |
-| M7 | M3–M6 | in progress (native Windows packages and stock game passed, installed-editor replay open) | Finish game-domain and cross-platform qualification, then qualify the default and migration marker |
+| M7 | M3–M6 | in progress (public native Windows preview passed) | Close the remaining game-domain and cross-platform gates, then qualify the default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
 ## M0 baseline evidence and qualification
@@ -430,9 +430,9 @@ explicitly authorized non-publishing native test facilities.
 | HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | Local release17 preview verified | Exact local link/archive/installed VSIX, stock LÖVE, quiet protocol and real games, and isolated visible editor gates passed. |
 | HOST.02 | `x86_64-apple-darwin`, darwin-x64 | Focused native runner passed full Rust, archives, installed VSIX and stock/fused LÖVE | Job `150514527952`. Repeat on M8 final HEAD. |
 | HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | Focused native runner passed Rust, archives, installed VSIX, canonical corpus, stock LÖVE, debugger and watch-dev | Repeat on M8 final HEAD. |
-| HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | Native Rust, archive, installed VSIX and stock standalone and fused LÖVE passed | Job `150524901366`. Repeat on M8 final HEAD. |
+| HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | Native Rust, archive, installed VSIX and stock standalone and fused LÖVE passed | [Public preview replay](#public-windows-preview-qualification) passed offline packaging, installed Run/Restart/Stop, and 3,307 Rust tests. Repeat on final HEAD. |
 | GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | Release17 stock launch passed on Apple silicon and Linux amd64 Docker/Rosetta. Replay on M8 final HEAD. |
-| GAME.02 | Windows desktop fused | Native stock packaged launch passed | Job `150524901366`; repeat on M8 final HEAD. |
+| GAME.02 | Windows desktop fused | Native stock packaged launch passed | [Public preview replay](#public-windows-preview-qualification) passed stock standalone and fused launch with 16 frames and 45 mapped samples. Repeat on final HEAD. |
 | GAME.03 | macOS desktop fused | Native Intel and Apple silicon fused launches passed | Repeat on M8 final HEAD. |
 | GAME.04 | web standalone player | assembly and playback passed | The release17 mixed-suffix ECS game ran in Firefox with the pinned 2dengine LÖVE 11.5 player. Replay on M8 final HEAD. |
 | GAME.05 | custom configured pipeline | passed on the staged Apple silicon release and CLI regression | Both language routes verify explicit invocation, archive contents and failure, empty output and timeout preservation. Repeat on M8 final HEAD. |
@@ -1858,7 +1858,7 @@ not just runtime output, declaration presence or completion item counts.
 | GP.ECS.03 | P0, `ecs.tua` | `add` returns payload; `get`, `remove`, `reader` nullable results |
 | GP.ECS.04 | P0, `ecs.tua` | Heterogeneous ordered query/system callback inference, entity ID and dt; distinct component shapes expose swaps; no annotations |
 | GP.ECS.05 | P0, `ecs.tua` | Readers/queries preserve payload through exported, nested and re-exported handles, nullable guards and wrapper functions |
-| GP.ECS.06 | P0, `ecs.tua` | Dynamic schemas stay permissive without dropping proven static facts or inventing shapes |
+| GP.ECS.06 | P0, `ecs.tua` | [Mixed schema gap reproduced](#mixed-ecs-schema-qualification). A computed label must leave other literal fields checked and preserve the computed field as unknown. |
 | GP.ECS.07 | P0, `ecs.tua` | ECS Explorer/source links, schema/access facts, unknown component/query diagnostics, disabled ECS and shadowed bindings |
 | GP.SIG.01 | P0, `signals.tua` | Event names derived from handlers/declarations/emitters |
 | GP.SIG.02 | P0, `signals.tua` | Bidirectional schema/listener/emit typing; unannotated listeners inferred from consistent emitters, typed listener schemas propagate to emit |
@@ -4155,9 +4155,16 @@ qualification, and M8 requires a replay using its final HEAD.
   [recovery job](https://github.com/Kyonru/tua-lang/actions/runs/49027743623/job/150804180476)
   passed its native MSVC build, archive and VSIX smoke, installed VS Code
   with stock LÖVE Run/Restart/Stop and console mapping, and standalone and
-  fused launch. Its native Rust suite is running. The exact same Windows
-  setup is in the reusable workflow as of `88cca3ae`, which passed
-  Actionlint and ShellCheck.
+  fused launch with 16 frames and 45 profiler samples mapped to game,
+  world and trace. The native suite passed 3,307 active tests, including
+  the ShaderScan regression, and one existing optional test was ignored.
+  CLI SHA `96eadb0d66440af199f7be4dab705232cae88ad6a441cf06588fa8be8aeebd1c`,
+  archive SHA `2ad7dde22afceca61fd31c682d30f04f636820e71b24e45d1704543235c81f34`,
+  and VSIX SHA `f82c1069a2f8b99c4fbe1dcfc2e93120afb73990b141e6db4db8e550b9f34925`.
+  `public-windows-job-150804180476.log` SHA
+  `3dd40a7a58b356562e1e74ee7e417b3e43856e5aa55e773ddb1ac65d8ac1d0b6`.
+  The exact same Windows setup is in the reusable workflow as of
+  `88cca3ae`, which passed Actionlint and ShellCheck.
 
 ### Stock shader operand parity
 
@@ -4224,7 +4231,22 @@ qualification, and M8 requires a replay using its final HEAD.
 - Pinned Intel VS Code installed the x64 VSIX, then the initial Rosetta
   run timed out waiting for the rendered Dialogue Preview after shell
   environment timeouts and extension host stalls. A command-line
-  environment replay with unchanged assertions is pending. Preserve this
-  run as translated evidence alongside the earlier native Intel-host
-  results. `intel-translated-current/installed.log` SHA
-  `18acdbab5fd7647ce57352a7a117cd5b6cb8c5da5f7b842586e93023802046f5`.
+  environment replay with unchanged assertions passed the Dialogue and
+  Store/Signal checks, then timed out opening the Object Pool Explorer.
+  Keep the installed-editor gate open for this revision. Preserve this
+  translated evidence alongside the earlier native Intel-host results.
+  `intel-translated-current/installed.log` SHA
+  `18acdbab5fd7647ce57352a7a117cd5b6cb8c5da5f7b842586e93023802046f5`,
+  and `installed-cli-environment.log` SHA
+  `a892be55c65c2023204934af2d0b61f5bcfd6bdb5068b050e77ea6d313825bd1`.
+
+### Mixed ECS schema qualification
+
+- The frozen CLI checked a component declared with a literal
+  `coordinate = "number"` field beside a computed `value` label.
+  The exact `2c035dc0` preview rejected both field accesses after the
+  nil guard because the constructor discarded the whole payload shape.
+  Reproduction is under `m7/github-qualification/ecs-partially-dynamic-probe`.
+  Close GP.ECS.06 before switching the default. Verify numeric field
+  checks, a computed field narrowed with ordinary Luau, an omitted
+  computed field, ordered callbacks and mixed-suffix imported handles.
