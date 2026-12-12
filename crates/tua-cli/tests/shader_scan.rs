@@ -50,6 +50,76 @@ fn lua_runtime() -> Option<&'static str> {
         })
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn adopted_shader_uniforms_accept_stock_numeric_strings_and_transforms() {
+    let temp = TempProject::new();
+    fs::write(
+        temp.path().join("tua.toml"),
+        "language = \"luau\"\nsource = \"src\"\n[shaders]\nvalidate = \"off\"\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("src/effect.glsl"),
+        "extern float weights[2];\nextern mat4 pose;\nextern mat2 basis;\n\
+         vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen) {\n\
+           return pose * color * (weights[0] + weights[1] + basis[0][0]);\n\
+         }\n",
+    )
+    .unwrap();
+    let main = temp.path().join("src/main.tua");
+    let source = r#"local effect = love.graphics.newShader("effect.glsl")
+local pose = love.math.newTransform()
+effect:send("weights", 1, "0x10")
+effect:send("pose", pose)
+effect:send("pose", "column", pose)
+local function update(value: number | string)
+  effect:send("weights", value, 2)
+end
+return update
+"#;
+    fs::write(&main, source).unwrap();
+
+    let check = || {
+        support::tua()
+            .arg("check")
+            .current_dir(temp.path())
+            .output()
+            .unwrap()
+    };
+    let positive = check();
+    assert!(positive.status.success(), "{positive:?}");
+
+    fs::write(
+        main,
+        source.replace(
+            "return update",
+            "effect:send(\"basis\", love.math.newTransform())\n\
+             effect:send(\"pose\", \"diagonal\", pose)\n\
+             local function unknownShader(shader: Shader)\n  shader:send(\"pose\", \"diagonal\", pose)\nend\n\
+             return update",
+        ),
+    )
+    .unwrap();
+    let negative = check();
+    let diagnostics = String::from_utf8_lossy(&negative.stderr);
+    assert!(!negative.status.success(), "{negative:?}");
+    assert!(
+        diagnostics.contains("TL2015: Invalid value for shader uniform 'basis' (mat2)"),
+        "{diagnostics}"
+    );
+    assert!(
+        diagnostics
+            .contains("TL2015: Expected 'row' or 'column' matrix layout for shader uniform 'pose'"),
+        "{diagnostics}"
+    );
+    assert!(
+        diagnostics.contains("TL2015: Expected 'row' or 'column' shader matrix layout"),
+        "{diagnostics}"
+    );
+    assert!(!diagnostics.contains("TL1100"), "{diagnostics}");
+}
+
 fn build_and_run(temp: &TempProject, lua: &str) -> (String, String) {
     let build = support::tua()
         .arg("build")
