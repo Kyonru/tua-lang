@@ -44,6 +44,7 @@ async function main() {
     assertDebuggerMap(fixture);
 
     const adapterOutput = [];
+    let breakpointEvent;
     client = new DebugClient(
       process.execPath,
       adapterPath,
@@ -56,6 +57,7 @@ async function main() {
     );
     client.defaultTimeout = requestTimeoutMs;
     client.on("output", (event) => adapterOutput.push(event.body?.output || ""));
+    client.once("stopped", event => { breakpointEvent = event; });
 
     await client.start();
     const launchConfiguration = {
@@ -105,9 +107,10 @@ async function main() {
       `LOVE paused at ${mappedFrame?.source?.path || "<unknown>"}:${mappedFrame?.line || 0}, expected ${fixture.sourcePath}:${breakpointLine}\n${debuggerDiagnostics(adapterOutput)}`,
     );
 
+    const threadId = breakpointEvent?.body?.threadId;
+    assert.ok(Number.isInteger(threadId), "the breakpoint must identify the stopped LÖVE thread");
     const threads = await client.threadsRequest();
-    const threadId = threads.body?.threads?.[0]?.id;
-    assert.ok(threadId, "the stopped LOVE runtime should expose a debug thread");
+    assert(threads.body?.threads?.some(thread => thread.id === threadId));
 
     // A real watch request and step prove the emitted source map continues
     // to identify authored expressions after portable Luau lowering.
@@ -115,11 +118,13 @@ async function main() {
     assert.equal(initial.body.result, "41");
     const stepped = client.waitForEvent("stopped", requestTimeoutMs);
     await client.nextRequest({ threadId });
-    await stepped;
+    const stepEvent = await stepped;
+    assert.equal(stepEvent.body.threadId, threadId, debuggerDiagnostics(adapterOutput));
     const nextStack = await client.stackTraceRequest({ threadId });
     const nextFrame = nextStack.body.stackFrames[0];
-    assert(samePath(nextFrame.source?.path, fixture.sourcePath));
-    assert.equal(nextFrame.line, breakpointLine + 1);
+    assert(samePath(nextFrame?.source?.path, fixture.sourcePath),
+      `unexpected step frame: ${JSON.stringify(nextFrame)}\n${debuggerDiagnostics(adapterOutput)}`);
+    assert.equal(nextFrame.line, breakpointLine + 1, debuggerDiagnostics(adapterOutput));
     const value = await client.evaluateRequest({ frameId: nextFrame.id, expression: "marker", context: "watch" });
     assert.equal(value.body.result, "42");
 
