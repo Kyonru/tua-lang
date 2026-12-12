@@ -2,17 +2,119 @@
 //! No legacy parser/type snapshot or project runtime is invoked here.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::diagnostics::sorted_diagnostics;
 use crate::error::CliError;
 use crate::source::{discover_project_files, load_type_libraries, read_source_file};
 use tua_core::analysis::luau_definitions::{generate_project_definitions, project_luau_settings};
-use tua_core::analysis::luau_project_config::effective_luau_config;
+use tua_core::analysis::luau_project_config::{effective_luau_config, EffectiveLuauConfig};
+use tua_core::analysis::luau_spike::LuauSettings;
 use tua_core::{
-    format_diagnostics_for_cli, AnalysisHost, AnalysisSourceKind, DiagnosticSeverity, LoadedConfig,
-    ProjectSourceKind, ProjectWorkspace,
+    format_diagnostics_for_cli, AnalysisHost, AnalysisSourceKind, Diagnostic, DiagnosticSeverity,
+    LoadedConfig, ProjectConfig, ProjectLanguage, ProjectSourceKind, ProjectWorkspace,
 };
+
+pub(super) fn check_standalone(path: &Path, deny_warnings: bool) -> Result<String, CliError> {
+    let root = path
+        .parent()
+        .ok_or_else(|| CliError::usage("standalone source needs a parent directory"))?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| CliError::usage("standalone source needs a file name"))?;
+    tua_core::path_security::reject_symlink_path(root, path).map_err(CliError::usage)?;
+    let source = read_source_file(path).map_err(|error| {
+        CliError::from_diagnostics("failed to read standalone Luau source", vec![error])
+    })?;
+    let config = ProjectConfig {
+        language: ProjectLanguage::Luau,
+        source: ".".into(),
+        main: name.into(),
+        ..ProjectConfig::default()
+    };
+    let workspace = ProjectWorkspace::from_loaded(
+        root,
+        LoadedConfig {
+            path: root.join(tua_core::CONFIG_FILE),
+            config: config.clone(),
+            found: false,
+        },
+    );
+    let mut host = AnalysisHost::with_config(config);
+    host.set_source_roots(workspace.source_roots().iter().cloned());
+    host.set_module_path_workspaces([workspace.module_path_workspace()]);
+    host.set_file_with_kind(path, source, AnalysisSourceKind::Tua);
+    let paths = host.file_paths();
+    let definitions = generate_project_definitions(workspace.config()).map_err(CliError::usage)?;
+    let settings = project_luau_settings(workspace.config());
+    let (effective, mut diagnostics) = check_configuration(&workspace, &paths, &settings)?;
+    if diagnostics.is_empty() {
+        match host.luau_project_analysis(&workspace, path, &[], &definitions, &effective, None) {
+            Ok(analysis) => {
+                diagnostics.extend(host.luau_project_diagnostics(&analysis, &workspace))
+            }
+            Err(tua_core::analysis::luau_spike::LuauError::DomainRejected(errors)) => {
+                diagnostics.extend(errors)
+            }
+            Err(error) => return Err(CliError::usage(error.to_string())),
+        }
+    }
+    if diagnostics.iter().any(|diagnostic| {
+        diagnostic.severity == DiagnosticSeverity::Error
+            || deny_warnings && diagnostic.severity == DiagnosticSeverity::Warning
+    }) {
+        return Err(CliError::from_diagnostics(
+            "standalone Luau check failed",
+            sorted_diagnostics(diagnostics),
+        ));
+    }
+    if diagnostics.is_empty() {
+        Ok("checked 1 file(s)".into())
+    } else {
+        Ok(format!(
+            "{}\nchecked 1 file(s)",
+            format_diagnostics_for_cli(&sorted_diagnostics(diagnostics))
+        ))
+    }
+}
+
+fn check_configuration(
+    workspace: &ProjectWorkspace,
+    source_paths: &[PathBuf],
+    settings: &LuauSettings,
+) -> Result<(EffectiveLuauConfig, Vec<Diagnostic>), CliError> {
+    let config_sources = workspace
+        .luau_config_sources(source_paths, &BTreeMap::new())
+        .map_err(|diagnostic| {
+            CliError::from_diagnostics("failed to read Luau configuration", vec![diagnostic])
+        })?;
+    let effective = effective_luau_config(workspace, &config_sources, source_paths, settings)
+        .map_err(|error| CliError::usage(error.to_string()))?;
+    let diagnostics = effective
+        .diagnostics
+        .iter()
+        .map(|diagnostic| {
+            let span = diagnostic.span.and_then(|span| {
+                config_sources
+                    .get(&diagnostic.path)
+                    .and_then(|source| span.to_source_span(source))
+            });
+            let error = Diagnostic::error(&diagnostic.path, 1, 1, &diagnostic.message)
+                .with_code(tua_core::DiagnosticCode::CONFIG_PARSE);
+            if let Some(span) = span {
+                error.with_range(
+                    span.start.line,
+                    span.start.column,
+                    span.end.line,
+                    span.end.column,
+                )
+            } else {
+                error
+            }
+        })
+        .collect();
+    Ok((effective, diagnostics))
+}
 
 pub(crate) fn run_luau_check(
     cwd: &Path,
@@ -160,32 +262,10 @@ pub(crate) fn run_luau_check(
             !optional_symbols
         };
     }
-    let config_sources = workspace
-        .luau_config_sources(&source_paths, &BTreeMap::new())
-        .map_err(|diagnostic| {
-            CliError::from_diagnostics("failed to read Luau configuration", vec![diagnostic])
-        })?;
-    let effective = effective_luau_config(&workspace, &config_sources, &source_paths, &settings)
-        .map_err(|error| CliError::usage(error.to_string()))?;
-    for diagnostic in &effective.diagnostics {
-        let span = diagnostic.span.and_then(|span| {
-            config_sources
-                .get(&diagnostic.path)
-                .and_then(|source| span.to_source_span(source))
-        });
-        let mut error = tua_core::Diagnostic::error(&diagnostic.path, 1, 1, &diagnostic.message)
-            .with_code(tua_core::DiagnosticCode::CONFIG_PARSE);
-        if let Some(span) = span {
-            error = error.with_range(
-                span.start.line,
-                span.start.column,
-                span.end.line,
-                span.end.column,
-            );
-        }
-        diagnostics.push(error);
-    }
-    if !effective.diagnostics.is_empty() {
+    let (effective, config_diagnostics) =
+        check_configuration(&workspace, &source_paths, &settings)?;
+    if !config_diagnostics.is_empty() {
+        diagnostics.extend(config_diagnostics);
         return Err(CliError::from_diagnostics(
             "Luau project configuration failed",
             sorted_diagnostics(diagnostics),

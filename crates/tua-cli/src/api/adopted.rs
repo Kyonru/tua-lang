@@ -21,7 +21,7 @@ use tua_core::{
 use crate::error::CliError;
 use crate::source::{discover_lua_files, discover_project_files, read_source_file};
 
-use super::{diagnostic_json, display_path, span_json, ApiError};
+use super::{diagnostic_json, display_path, format_preview_json, span_json, ApiError};
 
 #[path = "dialogue_adopted.rs"]
 mod dialogue;
@@ -940,17 +940,5 @@ pub(super) fn format_preview(
             ))
         }
     };
-    Ok(match result {
-        Ok(formatted) => json!({
-            "path": display_path(path),
-            "changed": formatted != source,
-            "formatted": formatted
-        }),
-        Err(diagnostics) => json!({
-            "path": display_path(path),
-            "changed": false,
-            "formatted": Value::Null,
-            "diagnostics": diagnostics.into_iter().map(diagnostic_json).collect::<Vec<_>>()
-        }),
-    })
+    Ok(format_preview_json(path, source, result))
 }

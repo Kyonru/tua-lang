@@ -10,6 +10,35 @@ use tua_core::{profile, AnalysisHost, AnalysisSourceKind, LoadedConfig, ProjectW
 #[cfg(feature = "luau-migration-spike")]
 pub(crate) mod luau;
 
+pub(crate) fn check_standalone(
+    cwd: &Path,
+    path: &Path,
+    select_luau: bool,
+    deny_warnings: bool,
+) -> Result<String, CliError> {
+    let path = tua_core::normalize_path(cwd.join(path));
+    if let Some(root) = tua_core::config::nearest_config_root(&path) {
+        return Err(CliError::usage(format!(
+            "run `tua check` from the configured project root {}",
+            root.display()
+        )));
+    }
+    if !tua_core::config::is_explicit_loose_luau(&path, select_luau) {
+        return Err(CliError::usage(
+            "select a standalone .luau path or use `--language luau` with a standalone .tua path",
+        ));
+    }
+    #[cfg(feature = "luau-migration-spike")]
+    return luau::check_standalone(&path, deny_warnings);
+    #[cfg(not(feature = "luau-migration-spike"))]
+    {
+        let _ = deny_warnings;
+        Err(CliError::usage(
+            "this build does not include the Luau analyzer",
+        ))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ProjectDiagnosticMode {
     Check,

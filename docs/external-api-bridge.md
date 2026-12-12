@@ -68,6 +68,11 @@ columns). These semantic queries do not return source excerpts. Format preview
 still requires `sourceContext`, and uses the same adopted formatter as the CLI
 and editor.
 
+In a workspace without a project manifest, `tua.api/formatPreview` and
+`tua_format_preview` accept an explicit `.luau` path, or a standalone `.tua`
+path with `"language": "luau"`. The preview uses the current overlay if present
+and otherwise reads only the selected file. Project manifests remain authoritative.
+
 `diagnostics` returns `coverage: "upstream-typed"` for native analysis,
 including source and target diagnostics available from the captured inputs.
 An unsaved Lua syntax error is reported on the authored file and its direct

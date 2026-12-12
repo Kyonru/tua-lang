@@ -410,10 +410,7 @@ impl ApiSession {
                 required_position(params)?,
                 method == "completion",
             ),
-            "formatPreview" => {
-                self.require_source_context()?;
-                adopted::format_preview(&self.workspace, &self.host, &self.required_path(params)?)
-            }
+            "formatPreview" => self.format_preview(params),
             "codeActions" => {
                 self.require_source_context()?;
                 let range = optional_range(params).unwrap_or(AssistRange {
@@ -682,23 +679,65 @@ impl ApiSession {
     fn format_preview(&self, params: &Value) -> Result<Value, ApiError> {
         self.require_source_context()?;
         let path = self.required_path(params)?;
+        if let Some(root) = tua_core::config::nearest_config_root(&path)
+            .filter(|root| *root != self.workspace.root())
+        {
+            return Err(ApiError::invalid_params(format!(
+                "format preview requires the configured project root {}",
+                root.display()
+            )));
+        }
+        let select_luau = match params.get("language") {
+            None => false,
+            Some(Value::String(language)) if language == "luau" => true,
+            _ => return Err(ApiError::invalid_params("`language` must be `luau`")),
+        };
+        #[cfg(feature = "luau-migration-spike")]
+        if self.workspace.config().language == ProjectLanguage::Luau {
+            if select_luau && !self.workspace.source_classification(&path).is_typed() {
+                return Err(ApiError::invalid_params(
+                    "selecting Luau requires a typed source file",
+                ));
+            }
+            return adopted::format_preview(&self.workspace, &self.host, &path);
+        }
+        if !self.workspace.config_found()
+            && tua_core::config::is_explicit_loose_luau(&path, select_luau)
+        {
+            #[cfg(feature = "luau-migration-spike")]
+            {
+                tua_core::path_security::reject_symlink_path(&self.workspace_root, &path)
+                    .map_err(ApiError::invalid_params)?;
+                let source = match self.overlays.get(&path) {
+                    Some(source) => std::borrow::Cow::Borrowed(source.as_str()),
+                    None => std::borrow::Cow::Owned(
+                        read_source_file(&path)
+                            .map_err(|diagnostic| ApiError::invalid_params(diagnostic.message))?,
+                    ),
+                };
+                let options = self.workspace.config().format.options();
+                let formatted = tua_core::formatter::format_luau_source(&path, &source, &options);
+                return Ok(format_preview_json(&path, &source, formatted));
+            }
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return Err(ApiError::invalid_params(
+                "this build does not include the Luau formatter",
+            ));
+        }
+        if select_luau {
+            return Err(ApiError::invalid_params(
+                "Luau formatting requires an adopted typed source or a standalone .tua or .luau file",
+            ));
+        }
         let snapshot = self.host.snapshot();
         let source = snapshot
             .source(&path)
             .ok_or_else(|| ApiError::invalid_params("path is not indexed"))?;
-        match format_tua_source(&path, source, &snapshot.config().format.options()) {
-            Ok(formatted) => Ok(json!({
-                "path": display_path(&path),
-                "changed": formatted != source,
-                "formatted": formatted
-            })),
-            Err(diagnostics) => Ok(json!({
-                "path": display_path(&path),
-                "changed": false,
-                "formatted": Value::Null,
-                "diagnostics": diagnostics.into_iter().map(diagnostic_json).collect::<Vec<_>>()
-            })),
-        }
+        Ok(format_preview_json(
+            &path,
+            source,
+            format_tua_source(&path, source, &snapshot.config().format.options()),
+        ))
     }
 
     fn code_actions(&self, params: &Value) -> Result<Value, ApiError> {
@@ -856,6 +895,11 @@ fn refresh_analysis(
     host: &mut AnalysisHost,
     expected_language: Option<ProjectLanguage>,
 ) -> Result<(ProjectWorkspace, Vec<PathBuf>), CliError> {
+    if !workspace_root.is_dir() {
+        return Err(CliError::usage(
+            "API/MCP workspace must be an existing directory",
+        ));
+    }
     tua_core::path_security::reject_symlink_path(
         workspace_root,
         &workspace_root.join(tua_core::CONFIG_FILE),
@@ -894,6 +938,13 @@ fn refresh_analysis(
 
     let mut indexed = BTreeSet::new();
     for source_root in workspace.source_roots() {
+        if !workspace.config_found()
+            && source_root
+                .symlink_metadata()
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        {
+            continue;
+        }
         let files = discover_build_files(source_root, &workspace.config().extension, None)
             .map_err(|diagnostic| {
                 CliError::from_diagnostics("failed to discover API workspace", vec![diagnostic])
@@ -1035,6 +1086,26 @@ fn span_json(span: SourceSpan) -> Value {
     json!({"start": position_json(span.start), "end": position_json(span.end)})
 }
 
+fn format_preview_json(
+    path: &Path,
+    source: &str,
+    result: Result<String, Vec<Diagnostic>>,
+) -> Value {
+    match result {
+        Ok(formatted) => json!({
+            "path": display_path(path),
+            "changed": formatted != source,
+            "formatted": formatted
+        }),
+        Err(diagnostics) => json!({
+            "path": display_path(path),
+            "changed": false,
+            "formatted": Value::Null,
+            "diagnostics": diagnostics.into_iter().map(diagnostic_json).collect::<Vec<_>>()
+        }),
+    }
+}
+
 fn diagnostic_json(diagnostic: Diagnostic) -> Value {
     json!({
         "path": display_path(&diagnostic.file),
@@ -1167,7 +1238,10 @@ fn mcp_tools() -> Vec<Value> {
             "required": ["path", "position", "contextId", "analysisRevision", "contextBytes", "sourceFingerprint", "candidate"],
             "additionalProperties": false
         })),
-        ("tua_format_preview", "Preview formatting without writing files.", path_schema(true)),
+        ("tua_format_preview", "Preview formatting without writing files.", json!({
+            "type": "object", "properties": {"path": {"type": "string"}, "language": {"const": "luau"}},
+            "required": ["path"], "additionalProperties": false
+        })),
         ("tua_code_actions", "Preview compiler-proven code actions without applying them.", path_schema(true)),
     ]
     .into_iter()
@@ -1704,6 +1778,36 @@ mod tests {
         assert!(responses[2]["result"]["structuredContent"]["cliPath"]
             .as_str()
             .is_some());
+    }
+
+    #[test]
+    #[cfg(feature = "luau-migration-spike")]
+    fn standalone_format_preview_uses_explicit_luau_and_preserves_workspace_confinement() {
+        let project = TempProject::new();
+        let source = "return if true then   1 else   2\n";
+        let expected = "return if true then 1 else 2\n";
+        project.write("snippet.luau", source);
+        project.write("snippet.tua", source);
+        project.write("legacy/tua.toml", "source = \".\"\n");
+        project.write("legacy/snippet.tua", source);
+        let responses = run_api(
+            &project,
+            vec![
+                json!({"jsonrpc":"2.0", "id":1, "method":"tua.api/initialize", "params":{"capabilities":{"sourceContext":true}}}),
+                json!({"jsonrpc":"2.0", "id":2, "method":"tua.api/formatPreview", "params":{"path":"snippet.luau"}}),
+                json!({"jsonrpc":"2.0", "id":3, "method":"tua.api/formatPreview", "params":{"path":"snippet.tua", "language":"luau"}}),
+                json!({"jsonrpc":"2.0", "id":4, "method":"tua.api/formatPreview", "params":{"path":"legacy/snippet.tua", "language":"luau"}}),
+                json!({"jsonrpc":"2.0", "id":5, "method":"tua.api/formatPreview", "params":{"path":"../outside.luau"}}),
+            ],
+        );
+        assert_eq!(responses[1]["result"]["formatted"], expected);
+        assert_eq!(responses[2]["result"]["formatted"], expected);
+        assert_eq!(responses[3]["error"]["code"], -32602);
+        assert_eq!(responses[4]["error"]["code"], -32602);
+        assert_eq!(
+            std::fs::read_to_string(project.root.join("snippet.tua")).unwrap(),
+            source
+        );
     }
 
     #[test]

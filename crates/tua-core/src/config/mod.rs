@@ -28,6 +28,15 @@ pub fn nearest_config_root(source: &Path) -> Option<&Path> {
         .find(|directory| directory.join(CONFIG_FILE).is_file())
 }
 
+/// An explicitly addressed standalone file can select standard Luau by
+/// suffix or deliberate language selection. A manifest always owns its
+/// sources, even when a caller opens the file from another directory.
+pub fn is_explicit_loose_luau(source: &Path, select_luau: bool) -> bool {
+    let extension = source.extension().and_then(|extension| extension.to_str());
+    (extension == Some("luau") || (select_luau && extension == Some("tua")))
+        && nearest_config_root(source).is_none()
+}
+
 const GITIGNORE_FILE: &str = ".gitignore";
 const GITIGNORE_HEADER: &str = "# Tua generated files";
 const RECOMMENDED_GITIGNORE_ENTRIES: [&str; 3] = ["/build/", "/dist/", "/.tua/"];

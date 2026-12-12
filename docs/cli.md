@@ -54,6 +54,11 @@ diagnostics, and prints them. Standard lint rules are enabled by default; set
 non-zero for errors and still prints non-blocking warnings, information, and
 hints. Use `tua check --deny-warnings` when CI should reject warnings too.
 
+Use `tua check snippet.luau` to check one standalone Luau source, or
+`tua check --language luau snippet.tua` to select Luau for a loose `.tua` file.
+The command checks stock runtime compatibility without writing output.
+Use a project manifest when the source needs project modules or settings.
+
 ## `test`
 
 ```bash
@@ -73,11 +78,16 @@ unchanged. See [Testing Tua](testing.md) for setup, tags, editor usage, and limi
 ```bash
 tua fmt
 tua fmt --check
+tua fmt snippet.luau
+tua fmt --language luau --stdin-filepath snippet.tua < snippet.tua
 ```
 
 Formats project `.tua`, `.luau`, and `.tdialogue` source files in place.
 Both typed suffixes use the project language setting. Dialogue uses its own
 prose-preserving formatter.
+An explicit `.luau` path selects the Luau formatter for a standalone file.
+Use `--language luau` for an explicitly selected standalone `.tua` file or
+stdin filepath. A project manifest controls the grammar inside its project.
 `--check` reports files that would change and exits non-zero without writing.
 Files with parse errors are left unchanged and reported with diagnostics.
 Formatting does not produce lint diagnostics; see [Formatter](formatter.md).

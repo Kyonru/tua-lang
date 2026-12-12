@@ -73,8 +73,10 @@ pub struct CommandOptions {
     pub fmt_check: bool,
     pub fmt_paths: Vec<PathBuf>,
     pub fmt_stdin_filepath: Option<PathBuf>,
+    pub select_luau: bool,
     pub lint_strict: bool,
     pub deny_warnings: bool,
+    pub check_path: Option<PathBuf>,
     pub traceback_maps: Option<PathBuf>,
     pub traceback_input: Option<PathBuf>,
     pub workspace: Option<PathBuf>,
@@ -132,8 +134,8 @@ pub fn command_help(command: CommandName) -> &'static str {
         CommandName::ShaderTools => "tua shader-tools - test installed shader validators\n\nUsage:\n  tua shader-tools\n\nReports JSON using a built-in shader in an isolated directory; does not load the project.\n",
         CommandName::Init => "tua init - create a Tua project\n\nUsage:\n  tua init\n\nCreates tua.toml and src/main.tua without overwriting existing files, and adds generated folders to .gitignore.\n",
         CommandName::Actions => "tua actions - add GitHub Actions to a Tua project\n\nUsage:\n  tua actions init\n\nAdds .github/workflows/tua-game.yml without overwriting an existing workflow.\nThe workflow builds a .love archive, uploads an Actions artifact, and creates a draft release for v* tags.\n",
-        CommandName::Check => "tua check - parse and type-check the project\n\nUsage:\n  tua check [--deny-warnings] [--love PATH]\n",
-        CommandName::Fmt => "tua fmt - format project source files\n\nUsage:\n  tua fmt [--check] [PATH ...]\n  tua fmt [--check] --stdin-filepath PATH\n\nExplicit paths accept Tua and Lua files within the current project.\nA standalone .luau path selects Luau when no project configuration applies.\nStdin mode prints only formatted source and never writes files.\n",
+        CommandName::Check => "tua check - parse and type-check the project\n\nUsage:\n  tua check [--deny-warnings] [--love PATH]\n  tua check [--deny-warnings] [--language luau] PATH\n\nAn explicit .luau path checks a standalone file. Select --language luau for a standalone .tua file.\n",
+        CommandName::Fmt => "tua fmt - format project source files\n\nUsage:\n  tua fmt [--check] [--language luau] [PATH ...]\n  tua fmt [--check] [--language luau] --stdin-filepath PATH\n\nExplicit paths accept Tua and Lua files within the current project.\nA standalone .luau path selects Luau when no project configuration applies.\nUse --language luau to select Luau for an explicit standalone .tua path.\nStdin mode prints only formatted source and never writes files.\n",
         CommandName::Lint => "tua lint - run lint rules\n\nUsage:\n  tua lint [--strict]\n",
         CommandName::Build => "tua build - check and emit Lua output\n\nUsage:\n  tua build [--emit-on-error] [--no-cache] [--build-report]\n\n--no-cache bypasses the persistent successful-build cache.\n--build-report explains cache decisions and reports phase durations on stderr.\n",
         CommandName::Package => "tua package - build and package a LOVE game\n\nUsage:\n  tua package [--target love|windows|macos|web|custom:<name>] [--love PATH] [--web-player PATH] [--name NAME] [--identifier ID]\n  tua package --list-targets\n",
@@ -260,6 +262,13 @@ where
                 }
             }
             "--check" if command == CommandName::Fmt => options.fmt_check = true,
+            "--language" if matches!(command, CommandName::Fmt | CommandName::Check) => {
+                index += 1;
+                if args.get(index).map(String::as_str) != Some("luau") {
+                    return Err(CliError::usage("`--language` expects `luau`"));
+                }
+                options.select_luau = true;
+            }
             "--stdin-filepath" if command == CommandName::Fmt => {
                 index += 1;
                 let path = args
@@ -287,6 +296,13 @@ where
             }
             "--strict" if command == CommandName::Lint => options.lint_strict = true,
             "--deny-warnings" if command == CommandName::Check => options.deny_warnings = true,
+            path if command == CommandName::Check && !path.starts_with('-') => {
+                if options.check_path.replace(PathBuf::from(path)).is_some() {
+                    return Err(CliError::usage(
+                        "`tua check` accepts one explicit standalone source path",
+                    ));
+                }
+            }
             "--maps" if command == CommandName::Traceback => {
                 index += 1;
 
@@ -375,6 +391,15 @@ where
     if options.fmt_stdin_filepath.is_some() && !options.fmt_paths.is_empty() {
         return Err(CliError::usage(
             "stdin formatting cannot be combined with file paths",
+        ));
+    }
+    if options.select_luau
+        && options.check_path.is_none()
+        && options.fmt_stdin_filepath.is_none()
+        && options.fmt_paths.is_empty()
+    {
+        return Err(CliError::usage(
+            "`--language luau` requires an explicit source path",
         ));
     }
     Ok(CliAction::Command {

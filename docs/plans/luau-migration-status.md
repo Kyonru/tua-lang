@@ -3811,6 +3811,20 @@ qualification, and M8 requires a replay using its final HEAD.
   The isolated Lima Docker guest with host mounts disabled was restarted
   for a local Linux replay. It can complement the earlier hosted results;
   current native Windows qualification remains open.
+- The isolated Docker Linux x64 replay of `fd95fb2e` built the pinned
+  adapter and release CLI offline. All 52 canonical projects passed.
+  The stock game profiled 50 samples attributed to the authored game,
+  world and trace. Its archive and VSIX passed the extracted offline
+  smoke. Installed VS Code passed the mixed typed suffixes, game previews,
+  cross-module Store/Save edit, standalone formatting, and stock LÖVE
+  Run/Restart/Stop with mapped console output. Under
+  `m7/docker-host/current-fd95fb2e`, canonical report SHA
+  `4342f2e594f8e3a9147fd69d1302c114a4933b5e0de189a003c3dbca28b0fab7`,
+  VSIX SHA `f6f50729605b61d6e28cacc1dc3585ce8e5a377325bb64f082168fb2f789f257`,
+  and installed replay SHA
+  `f73e0e8505b66e2c0d6249d7488f6a2a019e6a158e84274d7b046db7689473f5`.
+  This is translated Linux x64, in addition to the earlier native
+  hosted Linux x64 result. The newer edits still require a final replay.
 - The frozen CLI confirms the GP.DIAG.15 gap. A resolved plain Lua export
   and a local typed function each report `TL4056` and `TL4068` on discarded
   calls. A consumed imported result reports `TL4056` alone. The initial
@@ -3826,3 +3840,13 @@ qualification, and M8 requires a replay using its final HEAD.
   all 585 LSP tests. The source-linked LSP action check returns exact
   authored edits and refuses a replacement whose checked return type
   differs. `document-actions-lsp.log` contains the focused replay.
+- PROJ.02 now has an explicit path for checking a standalone `.luau`
+  source and a `--language luau` selector for standalone `.tua` check,
+  file formatting and stdin formatting. The CLI preserves legacy
+  manifest authority, invokes actual upstream type analysis, reports
+  hard stock target errors under `--!nocheck`, and writes no check output.
+  The API and MCP preview the same formatted bytes for both selections
+  with no writes. The API rejects paths outside its workspace or another
+  configured project and still requires the source capability. All 120
+  active CLI unit tests passed. `explicit-loose-luau-mcp/report.json` SHA
+  `b72a3157b51f92b5a9ab3104fc45a11f4b8737358a857fafa51957a7e7e124fe`.
