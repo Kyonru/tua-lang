@@ -177,6 +177,7 @@ impl LspServer {
                     )
                 }
             }
+            RequestKind::Implementation => response(id, json!([])),
             _ => response(id, Value::Null),
         }
     }

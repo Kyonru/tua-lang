@@ -382,6 +382,11 @@ the exported type to its declaration, including renamed imports and namespaced
 uses through re-exports. In legacy projects the protocol name in a class `implements` clause also
 navigates to its declaration.
 
+In standard Luau projects, Go to Implementation follows a checked function
+value to its authored body, including local aliases, methods, and module
+re-exports. Calls through a function parameter or a reassigned value can have
+several runtime targets and return no speculative locations.
+
 Built-in helper configuration fields navigate to generated virtual schema
 documents. Names derived from static source retain their source identity:
 `store` watcher keys navigate to the initial state field, sprite animation

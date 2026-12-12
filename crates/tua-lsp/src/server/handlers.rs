@@ -834,6 +834,7 @@ impl LspServer {
                 | RequestKind::Completion
                 | RequestKind::Definition
                 | RequestKind::TypeDefinition
+                | RequestKind::Implementation
                 | RequestKind::SignatureHelp
                 | RequestKind::References
                 | RequestKind::PrepareRename
@@ -877,7 +878,7 @@ impl LspServer {
                         RequestKind::DocumentHighlight => {
                             Some(LuauEditorOperation::DocumentHighlights)
                         }
-                        RequestKind::PrepareCallHierarchy => {
+                        RequestKind::Implementation | RequestKind::PrepareCallHierarchy => {
                             Some(LuauEditorOperation::CallHierarchyPrepare)
                         }
                         _ => None,
@@ -1187,6 +1188,34 @@ impl LspServer {
                         }
                     }
                     if let Some(details) = query.details.as_ref() {
+                        if request == RequestKind::Implementation {
+                            use tua_core::analysis::luau_spike::{
+                                LuauEditorLocation, LuauQueryDetails,
+                            };
+                            let LuauQueryDetails::CallHierarchyPrepare { items } = details else {
+                                return error_response(
+                                    id,
+                                    -32603,
+                                    "Missing checked function origins".into(),
+                                );
+                            };
+                            // The checked call graph already qualifies actual function
+                            // values and their authored declarations at this cursor.
+                            let locations = items
+                                .iter()
+                                .map(|item| {
+                                    self.adopted_location(&LuauEditorLocation {
+                                        module: item.module.clone(),
+                                        span: item.selection_range,
+                                        module_entry: false,
+                                    })
+                                })
+                                .collect::<Result<Vec<_>, _>>();
+                            return match locations {
+                                Ok(locations) => response(id, json!(locations)),
+                                Err(error) => error_response(id, -32603, error),
+                            };
+                        }
                         // This final ordinary native branch is distinct
                         // from Signal, shader, asset and builtin-schema
                         // navigation above. Only complete actual authored

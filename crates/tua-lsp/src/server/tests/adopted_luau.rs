@@ -109,7 +109,10 @@ fn adopted_luau_standard_protocol_uses_actual_imported_types_and_formatter() {
         initialize["result"]["capabilities"]["documentSymbolProvider"],
         true
     );
-    assert!(initialize["result"]["capabilities"]["implementationProvider"].is_null());
+    assert_eq!(
+        initialize["result"]["capabilities"]["implementationProvider"],
+        true
+    );
     assert_native_hover(&output, 2, "number");
     let items = native_items(&output, 3);
     let hp = items
@@ -134,7 +137,67 @@ fn adopted_luau_standard_protocol_uses_actual_imported_types_and_formatter() {
         .as_str()
         .unwrap()
         .contains("local hp = player.hp"));
-    assert_eq!(response_with_id(&output, 6)["error"]["code"], -32601);
+    assert_eq!(response_with_id(&output, 6)["result"], json!([]));
+}
+
+#[test]
+fn adopted_implementation_uses_checked_function_value_origins() {
+    let project = TempProject::new("adopted-native-implementation");
+    project.write("tua.toml", CONFIG);
+    let exports = "local function create(): number\n  return 42\nend\nreturn { create = create }\n";
+    project.write("src/exports.luau", exports);
+    project.write("src/relay.tua", "return require(\"./exports\")\n");
+    let source = r#"local module = require("./relay")
+local function attack() end
+local methods = {}
+function methods:step() end
+attack()
+methods:step()
+module.create()
+local function dynamic(callback: () -> ())
+  callback()
+end
+function repeated() end
+function repeated() end
+repeated()
+"#;
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut messages = vec![
+        initialize_with_root(1, project.uri()),
+        did_open(&uri, source),
+    ];
+    for (index, needle) in ["\natt", "\nmethods:st", "module.cr", "  callb", "\nrepea"]
+        .into_iter()
+        .enumerate()
+    {
+        messages.push(
+            json!({"jsonrpc":"2.0", "id":index+2, "method":"textDocument/implementation",
+            "params":{"textDocument":{"uri":uri}, "position":lsp_position_after(source, needle)}}),
+        );
+    }
+    let output = run_messages(messages);
+    let local = &response_with_id(&output, 2)["result"][0];
+    assert_eq!(local["uri"], uri);
+    assert_eq!(
+        local["range"]["start"],
+        lsp_position_after(source, "local function ")
+    );
+    let method = &response_with_id(&output, 3)["result"][0];
+    assert_eq!(method["uri"], uri);
+    assert_eq!(
+        method["range"]["start"],
+        lsp_position_after(source, "function methods:")
+    );
+    let import = &response_with_id(&output, 4)["result"][0];
+    assert_eq!(import["uri"], project.uri_for("src/exports.luau"));
+    assert_eq!(
+        import["range"]["start"],
+        lsp_position_after(exports, "local function ")
+    );
+    for id in [5, 6] {
+        assert_eq!(response_with_id(&output, id)["result"], json!([]));
+    }
 }
 
 #[test]

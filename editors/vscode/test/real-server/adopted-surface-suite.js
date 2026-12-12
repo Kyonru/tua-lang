@@ -284,6 +284,13 @@ async function run() {
     "mixed-suffix definition"
   );
   assert(definitions.length > 0);
+  await eventually(async () => {
+    const targets = await vscode.commands.executeCommand("vscode.executeImplementationProvider", main.uri,
+      position(main, "Factory.create", "Factory.cr"));
+    return targets?.map(target => ({ uri: (target.targetUri || target.uri)?.toString(),
+      range: target.targetSelectionRange || target.range }));
+  }, targets => targets?.some(target => target.uri === provider.uri.toString() &&
+    provider.getText(target.range) === "create"), "Go to Implementation follows the imported checked function body");
   const original = provider.getText();
   await replace(provider, original.replace("score = 4", 'score = "changed"'));
   await eventually(() => vscode.languages.getDiagnostics(main.uri),
