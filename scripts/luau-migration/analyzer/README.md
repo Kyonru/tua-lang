@@ -213,6 +213,15 @@ applies the recorded narrow upstream patches. The resulting static-only
 library directory is passed to Cargo with `TUA_LUAU_SPIKE_NATIVE` and
 `--features luau-migration-spike`. It is not required after building the CLI.
 
+The production build also applies the pinned generic-for arity correction
+in `upstream-54a2ea0-single-binding-iteration.patch`. The existing solver V2
+checker must count the arguments passed to the iterator independently of
+the results a loop binds. The correction removes the erroneous comparison
+while preserving checks for missing iterator arguments and result types.
+`luau_iteration.rs` exercises a single binding over `ipairs` and `pairs`,
+numeric inference, a missing iterator state, and emitted Lua on a stock
+interpreter. Unmodified upstream sources remain available for comparison.
+
 For a local non-publishing preview, `scripts/package_release.py archive
 --native-deps PATH ...` includes the pinned notices, target-filtered compiled
 CycloneDX SBOM, lockfile, and native patch digests. Stage the same notices

@@ -11,18 +11,26 @@ endforeach()
 
 set(TUA_ORIGINAL_SOLVER "${TUA_PINNED_LUAU}/Analysis/src/ConstraintSolver.cpp")
 set(TUA_CONTEXT_SOLVER "${TUA_CONTEXT_DIR}/Analysis/src/ConstraintSolver.cpp")
+set(TUA_ORIGINAL_CHECKER "${TUA_PINNED_LUAU}/Analysis/src/TypeChecker2.cpp")
+set(TUA_CONTEXT_CHECKER "${TUA_CONTEXT_DIR}/Analysis/src/TypeChecker2.cpp")
 set(TUA_ORIGINAL_UNIFIER "${TUA_PINNED_LUAU}/Analysis/src/Unifier2.cpp")
 set(TUA_CONTEXT_UNIFIER "${TUA_CONTEXT_DIR}/Analysis/src/Unifier2.cpp")
 file(SHA256 "${TUA_ORIGINAL_UNIFIER}" original_unifier_sha)
 file(SHA256 "${TUA_CONTEXT_UNIFIER}" context_unifier_sha)
 file(SHA256 "${TUA_ORIGINAL_SOLVER}" original_sha)
 file(SHA256 "${TUA_CONTEXT_SOLVER}" context_sha)
+file(SHA256 "${TUA_ORIGINAL_CHECKER}" original_checker_sha)
+file(SHA256 "${TUA_CONTEXT_CHECKER}" context_checker_sha)
 file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionExpectedArguments.h" context_header_sha)
 file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionOrderedArguments.h" ordered_header_sha)
 file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionContextualAssignment.h" assignment_header_sha)
 if(NOT original_unifier_sha STREQUAL "2c4daf2695580ee26f79072b7255fbd266bc8a187418f5a6b2b70ffe0ff08698" OR
    NOT context_unifier_sha STREQUAL "04599452bc73f7ca10dcecd94c72109a91e02f7110c55bfe3fbc8de3a71667a4")
     message(FATAL_ERROR "Pinned late generic-bound unifier source differs; use verified preparation")
+endif()
+if(NOT original_checker_sha STREQUAL "819df578e4eed68cc013c997baa5ae57bacd0701f53b8671d85fa8b94e577ff5" OR
+   NOT context_checker_sha STREQUAL "e514f7703f5f9821246f05e6aaede9ddba5a61379968e752d0865a57c3c3c4e7")
+    message(FATAL_ERROR "Pinned generic-for checker source differs; use verified preparation")
 endif()
 if(NOT original_sha STREQUAL "c6b70dc949e2172b27724f04c5d9c5df3d5d1e6c4f5c442e970260ef64167fbe" OR
    NOT context_sha STREQUAL "5c2b74a17786741c173ea476fdce8a57c6d3a89d3263d45f4891484ec0a798ff" OR
@@ -77,12 +85,16 @@ add_subdirectory("${TUA_PINNED_LUAU}" upstream EXCLUDE_FROM_ALL)
 # Original pinned source remains untouched and present for M1 controls.
 get_target_property(analysis_sources Luau.Analysis SOURCES)
 set(original_count 0)
+set(original_checker_count 0)
 set(original_unifier_count 0)
 set(original_subtyping_count 0)
 set(original_generator_count 0)
 foreach(source IN LISTS analysis_sources)
     if(source STREQUAL "Analysis/src/ConstraintSolver.cpp" OR source STREQUAL "${TUA_ORIGINAL_SOLVER}")
         math(EXPR original_count "${original_count}+1")
+    endif()
+    if(source STREQUAL "Analysis/src/TypeChecker2.cpp" OR source STREQUAL "${TUA_ORIGINAL_CHECKER}")
+        math(EXPR original_checker_count "${original_checker_count}+1")
     endif()
     if(source STREQUAL "Analysis/src/Unifier2.cpp" OR source STREQUAL "${TUA_ORIGINAL_UNIFIER}")
         math(EXPR original_unifier_count "${original_unifier_count}+1")
@@ -94,14 +106,14 @@ foreach(source IN LISTS analysis_sources)
         math(EXPR original_generator_count "${original_generator_count}+1")
     endif()
 endforeach()
-if(NOT original_count EQUAL 1 OR NOT original_unifier_count EQUAL 1 OR
+if(NOT original_count EQUAL 1 OR NOT original_checker_count EQUAL 1 OR NOT original_unifier_count EQUAL 1 OR
    NOT original_subtyping_count EQUAL 1 OR NOT original_generator_count EQUAL 1)
     message(FATAL_ERROR "Pinned Luau.Analysis layout changed")
 endif()
-set_source_files_properties("${TUA_ORIGINAL_SOLVER}" "${TUA_ORIGINAL_UNIFIER}"
+set_source_files_properties("${TUA_ORIGINAL_SOLVER}" "${TUA_ORIGINAL_UNIFIER}" "${TUA_ORIGINAL_CHECKER}"
     "${TUA_PINNED_LUAU}/Analysis/src/Subtyping.cpp" "${TUA_PINNED_LUAU}/Analysis/src/ConstraintGenerator.cpp"
     DIRECTORY "${TUA_PINNED_LUAU}" PROPERTIES HEADER_FILE_ONLY ON)
-target_sources(Luau.Analysis PRIVATE "${TUA_CONTEXT_SOLVER}"
+target_sources(Luau.Analysis PRIVATE "${TUA_CONTEXT_SOLVER}" "${TUA_CONTEXT_CHECKER}"
     "${TUA_READONLY_DIR}/Analysis/src/Subtyping.cpp"
     "${TUA_READONLY_DIR}/Analysis/src/Unifier2.cpp"
     "${TUA_READONLY_DIR}/Analysis/src/ConstraintGenerator.cpp")

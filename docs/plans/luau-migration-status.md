@@ -3785,9 +3785,17 @@ qualification, and M8 requires a replay using its final HEAD.
   definitions, shadowed locals, or replacements of a seen callback.
   `love-callback-order-frozen-comparison/restored.log` SHA
   `717df2810f1dec4c5a9ff528256d73953958f5c35673c1d07e3013c0f22a278a`.
-- The pinned unmodified solver V2 rejects `for index in ipairs(numbers)`
+- The pinned unmodified solver V2 rejected `for index in ipairs(numbers)`
   with one binding. Its final checker compares the iterator parameter
   minimum with the number of results the source chooses to bind. Both the
   prior preview and pinned `luau-analyze --fflags=LuauSolverV2=true`
-  reproduced the spurious `2` versus `2` count diagnostic. Keep the pin and
-  qualify the smallest correction that preserves genuine arity failures.
+  reproduced the spurious `2` versus `2` count diagnostic. The verified
+  production patch drops that comparison in `TypeChecker2.cpp` with the
+  pin unchanged. Actual `check` and `build` accept single-binding `ipairs`
+  and `pairs`. Stock Lua executes the emitted file, the index remains a
+  checked number, and the custom iterator missing its required state is
+  rejected with the original arity error. All three focused CLI suites
+  passed with the production CMake archives. The same 88 pinned upstream
+  test objects passed 4,481 cases and 29,347 assertions before and after
+  the patch. `single-binding-pinned-upstream-suite/report.json` SHA
+  `0d482a688f762694f63af0f757d48e5aac565e1232be6d98a61bd71737f8de6a`.
