@@ -250,7 +250,7 @@ jobs:
           set -euo pipefail
           export TUA_TEST_LOVE_DISTRIBUTION="${TUA_TEST_LOVE_DISTRIBUTION:-/Applications/love.app}"
           export TUA_LOVE="$TUA_TEST_LOVE_DISTRIBUTION/Contents/MacOS/love"
-          lipo -verify_arch "$(uname -m)" "$TUA_LOVE"
+          lipo "$TUA_LOVE" -verify_arch "$(uname -m)"
           "$TUA_LOVE" --version | grep -F '11.5'
           node editors/vscode/scripts/adopted-runtime-host.js
 
