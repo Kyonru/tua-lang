@@ -132,9 +132,9 @@ System access is inferred conservatively from callback parameters:
 
 In a standard Luau project, module-qualified references such as
 `Components.Position` carry the actual checked component source identity
-through imports and re-exports. Components with an omitted or dynamically
-computed schema retain their known authored name without inventing field
-types. Dynamic component lists stay unresolved rather than being guessed.
+through imports and re-exports. Components with an omitted or wholly
+dynamic schema retain their authored name without inferring field types.
+Dynamic component lists stay unresolved.
 
 !!! note "Insights are profiling prompts"
     The Insights tab reports conservative performance observations, not
@@ -196,8 +196,10 @@ Here `position` is inferred as `{ x: number, y: number } | nil` from `Position`.
 Check it for `nil` before reading fields: an entity may not have that component.
 `world:add` returns the non-null payload; `world:get` and `world:remove` include
 `nil` in their result type.
-When a component or schema is assembled dynamically, Tua keeps the operation
-permissive and falls back to `any` instead of guessing a payload shape.
+In a standard Luau project, a schema can mix literal type labels with
+computed ones. Literal labels still give their fields a checked type.
+A computed field starts as `unknown` and can be narrowed with an ordinary
+Luau type check. A fully dynamic schema has no inferred payload shape.
 
 A query can be reused without defining a system:
 

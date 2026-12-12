@@ -231,3 +231,92 @@ local entity = world:create()
         );
     }
 }
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn partly_dynamic_ecs_schema_preserves_known_fields_through_imports_and_queries() {
+    let temp = TempDir::new("partly-dynamic-ecs-schema");
+    let src = temp.path().join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        temp.path().join("tua.toml"),
+        "language = \"luau\"\nsource = \"src\"\nout = \"build\"\n",
+    )
+    .unwrap();
+    fs::write(
+        src.join("components.luau"),
+        r#"local function fieldType()
+  if tonumber("3") then
+    return "number"
+  end
+  return "string"
+end
+
+local Motion = ECS.component("Motion", { coordinate = "number", value = fieldType() })
+return { definitions = { motion = Motion } }
+"#,
+    )
+    .unwrap();
+    let main = src.join("main.tua");
+    let source = r#"local Motion = require("./components").definitions.motion
+local world = ECS.world()
+local visible = world:create()
+local hidden = world:create()
+world:add(visible, Motion, { coordinate = 3, value = 7 })
+world:add(hidden, Motion, { coordinate = 5 })
+local read = world:reader(Motion)
+local query = world:query({ Motion })
+query:each(function(_, motion)
+  motion.coordinate += 1
+  if type(motion.value) == "number" then
+    assert(motion.value + motion.coordinate == 11)
+  end
+end)
+assert(assert(read(hidden)).coordinate == 6)
+return assert(read(visible)).coordinate
+"#;
+    fs::write(&main, source).unwrap();
+    let run_cli = |command| {
+        tua()
+            .arg(command)
+            .current_dir(temp.path())
+            .output()
+            .unwrap()
+    };
+    let build = run_cli("build");
+    assert!(build.status.success(), "{build:?}");
+    if let Some(lua) = lua_executable() {
+        let runtime = Command::new(lua)
+            .args(["-e", "assert(dofile('main.lua') == 4)"])
+            .current_dir(temp.path().join("build"))
+            .output()
+            .unwrap();
+        assert!(runtime.status.success(), "{runtime:?}");
+    }
+
+    fs::write(
+        &main,
+        source.replace("coordinate = 3", "coordinate = \"wrong\""),
+    )
+    .unwrap();
+    let wrong_field = run_cli("check");
+    assert!(
+        !wrong_field.status.success()
+            && String::from_utf8_lossy(&wrong_field.stderr).contains("coordinate"),
+        "{wrong_field:?}"
+    );
+    fs::write(
+        main,
+        source.replace(
+            "return assert(read(visible)).coordinate",
+            "return assert(read(visible)).value + 1",
+        ),
+    )
+    .unwrap();
+    let unrefined = run_cli("check");
+    assert!(
+        !unrefined.status.success()
+            && String::from_utf8_lossy(&unrefined.stderr).contains("unknown"),
+        "{unrefined:?}"
+    );
+}

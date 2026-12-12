@@ -14,6 +14,8 @@ namespace tua_ecs_spike
 using namespace Luau;
 
 inline constexpr const char* kComponentTag = "tua-spike/ecs-component";
+inline constexpr const char* kPartialPayloadTag = "tua/ecs/partial-payload";
+inline constexpr const char* kComputedFieldTag = "tua/ecs/computed-field";
 inline constexpr const char* definitions = R"(
 export type EcsComponent<P> = {
   read name: string,
@@ -85,6 +87,19 @@ std::optional<TypeId> componentPayload(TypeId type)
     return table->instantiatedTypeParams.front();
 }
 
+TypeId componentInput(TypeArena& arena, TypeId payload)
+{
+    if (!hasTag(payload, kPartialPayloadTag))
+        return payload;
+    // A computed field is available as unknown on reads. At add(), its
+    // runtime value can be any type or the field can be absent altogether.
+    TableType::Props required;
+    for (const auto& [name, property] : get<TableType>(follow(payload))->props)
+        if (!hasTag(property, kComputedFieldTag))
+            required.emplace(name, property);
+    return arena.addType(TableType{std::move(required), std::nullopt, TypeLevel{}, TableState::Sealed});
+}
+
 struct NewSolverMagic : MagicFunction
 {
     std::optional<WithPredicate<TypePackId>> handleOldSolver(
@@ -103,39 +118,52 @@ struct Component final : NewSolverMagic
             return false;
         const auto schema = context.callSite->args.size == 2
             ? context.callSite->args.data[1]->as<AstExprTable>() : nullptr;
-        // Actual omitted/dynamic schema retains the declared unknown payload,
-        // but the trusted constructor still establishes source identity.
-        // Literal schemas continue to supply their exact checked field shape.
-        bool precise = schema && schema->items.size <= 64;
+        // Known keys own their field types independently. A computed label
+        // leaves that field unknown, while a computed key can overwrite any
+        // declared field. Every successful constructor keeps its identity.
+        bool knownKeys = schema && schema->items.size <= 64;
         const auto& scope = context.constraint->scope;
         auto& arena = *context.solver->arena;
         auto builtins = context.solver->builtinTypes;
         TableType::Props fields;
-        if (precise)
+        bool computedFields = false;
+        if (knownKeys)
         {
             for (const auto& item : schema->items)
             {
                 auto field = item.key ? literal(item.key) : std::nullopt;
-                auto label = literal(item.value);
-                if (!field || !label)
+                if (!field)
                 {
-                    precise = false;
-                    break;
+                    knownKeys = false;
+                    continue;
                 }
-                auto ty = schemaType(scope, *label);
-                if (!ty)
+                TypeId fieldType = builtins->unknownType;
+                const auto label = literal(item.value);
+                if (label)
                 {
-                    context.solver->reportError(GenericError{"Unknown ECS schema type '" + *label + "'"}, item.value->location);
-                    return false;
+                    auto resolved = schemaType(scope, *label);
+                    if (!resolved)
+                    {
+                        context.solver->reportError(GenericError{"Unknown ECS schema type '" + *label + "'"}, item.value->location);
+                        return false;
+                    }
+                    fieldType = *resolved;
                 }
-                Property property = Property::rw(*ty);
+                Property property = Property::rw(fieldType);
                 property.location = item.key->location;
+                if (!label)
+                {
+                    attachTag(property, kComputedFieldTag);
+                    computedFields = true;
+                }
                 fields.insert_or_assign(*field, std::move(property));
             }
         }
-        TypeId payload = precise
-            ? arena.addType(TableType{fields, std::nullopt, TypeLevel{}, TableState::Sealed})
+        TypeId payload = knownKeys
+            ? arena.addType(TableType{std::move(fields), std::nullopt, TypeLevel{}, TableState::Sealed})
             : builtins->unknownType;
+        if (knownKeys && computedFields)
+            attachTag(payload, kPartialPayloadTag);
         TypeId schemaTable = arena.addType(TableType{{}, TableIndexer{builtins->stringType, builtins->stringType}, TypeLevel{}, TableState::Sealed});
         TypeId name = builtins->stringType;
         if (auto value = literal(context.callSite->args.data[0]))
@@ -170,7 +198,7 @@ struct PayloadAccess final : NewSolverMagic, MagicFunctionExpectedArguments
     }
 
     void expectedArguments(
-        NotNull<ConstraintSolver>,
+        NotNull<ConstraintSolver> solver,
         NotNull<const Constraint>,
         const FunctionCheckConstraint& call,
         std::vector<TypeId>& expected
@@ -182,7 +210,7 @@ struct PayloadAccess final : NewSolverMagic, MagicFunctionExpectedArguments
         if (args.size() <= componentIndex())
             return;
         if (auto payload = componentPayload(args[componentIndex()]))
-            expected[3] = *payload;
+            expected[3] = componentInput(*solver->arena, *payload);
     }
 
     bool infer(const MagicFunctionCallContext& context) override
@@ -234,7 +262,10 @@ struct PayloadAccess final : NewSolverMagic, MagicFunctionExpectedArguments
         if (!expected)
             return false;
         if (const auto actual = astTypes.find(expected->value))
-            context.typechecker->testIsSubtype(*actual, expected->payload, expected->value->location);
+        {
+            auto& arena = context.typechecker->module->internalTypes;
+            context.typechecker->testIsSubtype(*actual, componentInput(arena, expected->payload), expected->value->location);
+        }
         // Retain the normal upstream function argument/arity checks too.
         return false;
     }
