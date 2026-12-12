@@ -94,6 +94,10 @@ resolved through their module exports, and an inferred or annotated variable
 can be passed to `world:add`. Values whose type is genuinely dynamic remain
 permissive.
 
+An empty literal component list in `world:query` or `ECS.system` reports
+`TL5003`. In adopted Luau projects, an operand with an incompatible checked
+type reports the upstream type diagnostic `TL1100`.
+
 Static component schemas also flow through `world:get`, `world:add`,
 and `world:remove`, so returned values expose their fields without local
 annotations.

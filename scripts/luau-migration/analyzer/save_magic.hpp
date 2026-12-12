@@ -260,7 +260,7 @@ struct ValueValidation
 
     void report(std::string message, const Location& location)
     {
-        context.typechecker->reportError(GenericError{std::move(message)}, location);
+        context.typechecker->reportError(tua_domain_diagnostics::error("TL5011", message), location);
     }
 
     TypeId actual(AstExpr* expression, TypeId fallback)
@@ -877,7 +877,7 @@ struct SaveBuilder final : tua_ecs_spike::NewSolverMagic, MagicFunctionExpectedA
         const auto actual = &context.typechecker->module->astTypes;
         auto builtins = context.builtinTypes;
         auto report = [&](std::string message, Location location) {
-            context.typechecker->reportError(GenericError{std::move(message)}, location);
+            context.typechecker->reportError(tua_domain_diagnostics::error("TL5011", message), location);
         };
         if (const auto slot = namedField(options, "slot"))
             if (const auto value = tua_ecs_spike::literal(unwrapGroup(slot)))
@@ -1082,7 +1082,7 @@ struct SaveBuilder final : tua_ecs_spike::NewSolverMagic, MagicFunctionExpectedA
         if (args.empty() || context.callSite->self || context.callSite->args.size == 0)
             return false;
         auto report = [&](std::string message, Location location) {
-            context.typechecker->reportError(GenericError{std::move(message)}, location);
+            context.typechecker->reportError(tua_domain_diagnostics::error("TL5011", message), location);
         };
         if (builder == Builder::Optional || builder == Builder::Array)
         {

@@ -1870,7 +1870,7 @@ not just runtime output, declaration presence or completion item counts.
 | GP.ECS.04 | P0, `ecs.tua` | Actual type and stock runtime checks exercise opposite component order in an unannotated query and system, distinct shapes, the entity ID and numeric delta. The mixed-schema transport replay confirms callback diagnostics and overlay changes. |
 | GP.ECS.05 | P0, `ecs.tua` | The [schema alias replay](#ecs-schema-aliases-and-ordered-callbacks) follows a component through a nested export and re-export over both suffixes. Its guarded reader wrapper and both ordered callbacks preserve the payload. |
 | GP.ECS.06 | P0, `ecs.tua` | A computed label leaves literal fields checked and preserves its own field as unknown. Add accepts an omitted computed field. Mixed-suffix imports, annotation-free callbacks, actual editor overlay refresh, and both stock interpreters passed in the [ECS checkpoint](#mixed-ecs-schema-qualification). Repeat on final HEAD. |
-| GP.ECS.07 | P0, `ecs.tua` | ECS Explorer/source links, schema/access facts, unknown component/query diagnostics, disabled ECS and shadowed bindings |
+| GP.ECS.07 | P0, `ecs.tua` | Installed ECS Explorer checks verify source links and unsaved refresh. The [domain diagnostics replay](#ecs-query-and-save-domain-diagnostics) verifies empty queries, disabled ECS, and lexical shadowing with only the referenced runtime helpers. |
 | GP.SIG.01 | P0, `signals.tua` | The [Signal schema replay](#signal-schema-precedence-and-isolation) verifies declaration-only, listener-derived and emitter-derived completion, with the documented same-bus ranking. |
 | GP.SIG.02 | P0, `signals.tua` | The replay verifies explicit schema and inferred emitter types in unannotated callbacks. A typed listener's contract rejects the wrong emit, and an unsaved emitter edit updates the imported listener. |
 | GP.SIG.03 | P0, `signals.tua` | The replay verifies a conflicting explicit schema diagnostic, rejection of the wrong fixed and variadic payloads, an unknown contradictory inferred payload, and the exact variadic signature. |
@@ -1887,18 +1887,18 @@ not just runtime output, declaration presence or completion item counts.
 | GP.STATE.03 | P1, `state_machine.tua` | M5 native validation covers route and callback names. An unannotated lifecycle callback retains the four event literals and rejects a numeric assumption in the [State Machine typing replay](#state-machine-annotation-free-authoring). |
 | GP.STATE.04 | P1, `state_machine.tua` | Source-linked completion, signature, hover and definition pass through an actual mixed-suffix import. The real installed editor inserts the restored callback snippet and infers the configured event. Repeat on final artifacts. |
 | GP.STATE.05 | P1, `state_machine.tua` | Dynamic config fallback and static preview |
-| GP.SPRITE.01 | P1, `sprites.tua` | Exact animation keys and typed animation collections |
-| GP.SPRITE.02 | P1, `sprites.tua` | Typed player/play/gotoAndPlay/gotoAndStop names |
-| GP.SPRITE.03 | P1, `sprites.tua` | Marker names and contextual callbacks |
-| GP.SPRITE.04 | P1, `sprites.tua` | Named child sheets and recursively specialized players |
-| GP.SPRITE.05 | P1, `sprites.tua` | Frame geometry/dimensions/atlas bounds/origins/durations/fps/markers/path validation |
-| GP.SPRITE.06 | P1, `sprites.tua` | Source-linked preview/scrubbing; unsaved edits refresh same facts as diagnostics/completion |
-| GP.SPRITE.07 | P1, `sprites.tua` | Shared frame/interval data/runtime ownership |
-| GP.SAVE.01 | P1, `save_contracts.tua` | Schema-derived record/array/scalar/optional/nested/enum snapshot shapes; no duplicate schema |
-| GP.SAVE.02 | P1, `save_contracts.tua` | Defaults, Save.shape validation/copy, typed load/save/issue/result |
-| GP.SAVE.03 | P1, `save_contracts.tua` | Historical migration input/output contracts and dynamic old payload fallback |
+| GP.SPRITE.01 | P1, `sprites.tua` | The [Sprite replay](#sprite-runtime-and-preview) verifies authored order and exact animation keys, including completion and navigation. |
+| GP.SPRITE.02 | P1, `sprites.tua` | The replay checks animation names on typed players, with an invalid ECS-driven `play` control, and exercises switching and independent playback in stock LÖVE. |
+| GP.SPRITE.03 | P1, `sprites.tua` | Both stock runtimes and the native editor checks verify typed marker names and callback parameters. The graphical fixture fires the marker at the authored frame. |
+| GP.SPRITE.04 | P1, `sprites.tua` | Named child sheets preserve their own animation keys and navigation through the native interface. Stock drawing and the child player assertions pass. Repeat with deeper nested clips on final artifacts. |
+| GP.SPRITE.05 | P1, `sprites.tua` | Native diagnostics and preview transport checks cover authored geometry, atlas and timing. The [Sprite replay](#sprite-runtime-and-preview) verifies origins, metadata, durations and marker behavior on stock runtimes. |
+| GP.SPRITE.06 | P1, `sprites.tua` | Source-linked preview and unsaved metadata refresh passed through shared transports. Installed VS Code scrubbed the same native frame metadata and refreshed authored FPS. |
+| GP.SPRITE.07 | P1, `sprites.tua` | The emitted runtime kept one frame and interval representation per sheet and independent player state on both stock interpreters. Creating another player allocated no new quads. |
+| GP.SAVE.01 | P1, `save_contracts.tua` | [Save replay](#save-schema-and-migration-replay) verifies schema-derived scalar, nested, optional, array and enum snapshot types with only the runtime schema. |
+| GP.SAVE.02 | P1, `save_contracts.tua` | The replay verifies typed defaults, shape copy, load/save, issue fields, malformed values and emitted validation behavior under both stock interpreters. |
+| GP.SAVE.03 | P1, `save_contracts.tua` | The replay verifies historical input and current output contracts for named and inline callbacks, overlay refresh, and the documented unschematized old payload at runtime. |
 | GP.SAVE.04 | P1, `save_contracts.tua` | The inferred Store selector sees the imported Save schema during checking and installed IDE queries. Unsaved schema changes update exact completion and reject the previous field. The stock flush and reopen scenario passes. See GP.COMBO.04 and the checkpoint below for evidence. |
-| GP.SAVE.05 | P1, `save_contracts.tua` | Composed schemas cross module boundary |
+| GP.SAVE.05 | P1, `save_contracts.tua` | Imported records, composed descriptors and returned contracts retain their precise types. An unsaved historical schema edit reaches both the named and unannotated inline migrations. |
 | GP.BT.01 | P1, `behavior_tree.tua`, `behavior_tree_ecs.tua` | Actor context from typed actions/conditions through combinators/decorators/new/tree/runner.context |
 | GP.BT.02 | P1, same | Reject incompatible actor contracts, allow context-free waits |
 | GP.BT.03 | P1, same | Contextual callback/status types, imported trees, ECS schema alias references |
@@ -2019,13 +2019,13 @@ correctness checks rather than matching diagnostic counts.
 
 | ID | Required preserved diagnostic/validation contract |
 | --- | --- |
-| GP.DIAG.01 | ECS schema/value/query/ordered callback checks |
-| GP.DIAG.02 | Signal payload conflicts and bus-specific events |
+| GP.DIAG.01 | ECS schema, typed value and callback negatives pass. The [domain diagnostics replay](#ecs-query-and-save-domain-diagnostics) restores the empty query/system `TL5003` and its settings across the shared transports. |
+| GP.DIAG.02 | [Signal schema replay](#signal-schema-precedence-and-isolation) verifies typed payload rejection, bus isolation and explicit conflict `TL5005`. |
 | GP.DIAG.03 | Conservative pool lifecycle/ECS transfer hints |
 | GP.DIAG.04 | Asset path/format/source roots |
 | GP.DIAG.05 | Sprites frame/atlas/timing |
 | GP.DIAG.06 | Stock LÖVE/glslang validation, invalid names/types, includes, desktop/GLES, and compiler-off policy passed in the [shader checkpoint](#stock-shader-operand-parity). Repeat on final artifacts. |
-| GP.DIAG.07 | Save schema/migration signatures |
+| GP.DIAG.07 | The Save checker keeps configuration and schema validation under `TL5011` and ordinary type errors under `TL1100`. The [domain diagnostics replay](#ecs-query-and-save-domain-diagnostics) verifies exact paths, ranges, suppression and refresh. |
 | GP.DIAG.08 | Dialogue labels/reachability/context/contracts/conditions |
 | GP.DIAG.09 | Localization catalogs/missing translations/placeholders |
 | GP.DIAG.10 | Input binding sources/config names |
@@ -4627,3 +4627,69 @@ qualification, and M8 requires a replay using its final HEAD.
   `a33294cfb821082f8a687ea15bdbd32d3838fdfb6c35c22f4ac0daff93bb0efa`
   and `cli-controls.json` SHA
   `d45f401ec8ea5fabd0ea1b5143ffc6dbd0d285da678e141a3b05cbee0926d892`.
+
+### Save schema and migration replay
+
+- The seven adopted Save fixtures with actual project import paths
+  formatted, checked and built with the `6fe1e567` staged CLI. The
+  emitted helper matched the authored runtime. The original runtime and
+  migration tests passed on stock PUC Lua 5.1 and LÖVE-linked LuaJIT,
+  including direct historical versions, copied input, blocked writes
+  after invalid input and the unschematized old payload. Under
+  `save-contract-parity-current`, `current-stock.log` SHA
+  `3e7886b551db613359a37125dcb73870e3179bbb4b35df6b3fcf4b771a15e775`.
+- The actual LSP showed the exact enum, nullable note, issue code and
+  annotation-free `old.points` field. An unsaved provider edit changed
+  the field to string, rejected both the imported named and inline
+  migrations, and cleared after restoration. CLI controls reject an
+  invalid enum, missing and extra fields, sparse JSON array schema,
+  invalid migration map, and incompatible migration signatures.
+  `editor.json` SHA `ec3c6cc65da398487f93dd78ee856eedbc6fedc92a320df8d4579e11ed4b5ecf`
+  and `cli-controls.json` SHA
+  `a52fcd08b3495dc3f55cb401a58b87f56fa146358aec3a33e5af2c419c3785d3`.
+
+### ECS query and Save domain diagnostics
+
+- The frozen compiler rejects empty ECS query and system component
+  lists with `TL5003` before the stock runtime's assertion. The adopted
+  preview accepted both. The repaired checker catches direct and
+  grouped empty lists at the original spans. The CLI matches the
+  frozen direct calls. A separate disabled ECS project rejects the
+  global helper and builds a lexical shadow with no bundled `tuaecs`.
+- Frozen Save configuration checks use `TL5011` for an invalid slot
+  and payload limit. Earlier adopted checks used `TL1100` for these
+  findings, which lost the original severity configuration. The
+  trusted hooks now retain the public domain IDs alongside the actual
+  upstream diagnostics. CLI, LSP, local API and MCP returned the same
+  codes on the combined fixture, and overlays and refresh cleared the
+  corrected diagnostics. Both `TL5003` and `TL5011` can be suppressed
+  independently of an ordinary `TL1100` type error. Under
+  `ecs-query-diagnostics`, `transports.json` SHA
+  `14fb94c6df5256b266e49f9ee969b9aac94791ad3f621cfeff4a87042a395cc6`.
+  The transport and CLI regression builds link the isolated native
+  implementation with Rust revision `0a0da30d`. Both CLI integration
+  tests passed. The production native rebuild produced identical
+  checked reports for ECS and Save. `native-domain.json` SHA
+  `e0490375ef59d95ed6c65685e27ca961de230fc603a616f4ca4e5a14e7c95b6f`
+  and `native-save-domain.json` SHA
+  `e8b8db5039d141cc82f89966de2c44d181b7ce5ff8807099d361a43adb6c12c7`.
+
+### Sprite runtime and preview
+
+- The linked preview rejected the wrong animation in the unannotated
+  ECS callback, preserved the authored animation and child order, and
+  built Lua 5.1-parseable runtime output. Stock LÖVE ran parent and
+  child playback, fired the marker, advanced the independent second
+  player and drew to a canvas. The `--!nocheck` invalid constructor and
+  lexical shadow controls also passed. Under `sprite-parity-current`,
+  `report.json` SHA `048ced5d7957e1a4967e8b7a805018b9dc177dc36153d89eeb31c5e7fe93427d`.
+- The emitted libraries passed the deterministic fixture on PUC Lua
+  5.1 and LÖVE-linked LuaJIT, including atlas coordinates, registration
+  metadata, two markers on one frame, per-player state, shared frame
+  and interval data and no eager quad allocation. `shared-runtime.log`
+  SHA `ad5faa7418951a46a36e73580fe9192bebb3480cce24fc476341c138b2491d96`.
+- The retained Sprite transport test under `m5/sprite-preview-transport-final`
+  verifies atlas and timing diagnostics, original animation and marker
+  origins, and an unsaved child schema edit. Installed VS Code in
+  `preview-ecs-alias-installed/installed.log` verified source-linked
+  preview controls, scrubbing and authored FPS. Repeat on final artifacts.

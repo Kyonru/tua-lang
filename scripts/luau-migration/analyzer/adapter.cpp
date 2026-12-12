@@ -2511,8 +2511,15 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         if (production && !get<SyntaxError>(error) &&
             !session.config.getConfig(error.moduleName, {}).typeErrors)
             continue;
-        auto item = diagnostic(error.moduleName, get<SyntaxError>(error) ? "syntax" : "type", error.location,
-            production && mode == "signals-index" ? tua_domain_spike::signal_editor::publicDiagnostic(error, frontend, projection, session.signalEditor) : toString(error));
+        const auto domainFinding = tua_domain_diagnostics::finding(error);
+        auto item = domainFinding
+            ? diagnostic(error.moduleName, "domain", error.location, std::string(domainFinding->message))
+            : diagnostic(error.moduleName, get<SyntaxError>(error) ? "syntax" : "type", error.location,
+                production && mode == "signals-index"
+                    ? tua_domain_spike::signal_editor::publicDiagnostic(error, frontend, projection, session.signalEditor)
+                    : toString(error));
+        if (domainFinding)
+            item["code"] = domainFinding->code;
         if (get<ExplicitFunctionAnnotationRecommended>(error))
             item["code"] = "ExplicitFunctionAnnotationRecommended";
         if (auto domain = session.dialogueErrors.find(error.moduleName); domain != session.dialogueErrors.end() &&

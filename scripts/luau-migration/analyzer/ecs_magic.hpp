@@ -9,6 +9,8 @@
 #include <Luau/TypeChecker2.h>
 #include <Luau/TypePack.h>
 
+#include "native_domain_diagnostics.hpp"
+
 namespace tua_ecs_spike
 {
 using namespace Luau;
@@ -360,7 +362,10 @@ struct OrderedQuery final : NewSolverMagic, MagicFunctionExpectedArguments
         size_t index = call.self ? 0 : 1;
         if (call.args.size <= index)
             return nullptr;
-        return call.args.data[index]->as<AstExprTable>();
+        const AstExpr* expression = call.args.data[index];
+        while (const auto group = expression->as<AstExprGroup>())
+            expression = group->expr;
+        return expression->as<AstExprTable>();
     }
 
     static std::optional<std::vector<TypeId>> payloads(
@@ -421,6 +426,13 @@ struct OrderedQuery final : NewSolverMagic, MagicFunctionExpectedArguments
 
     bool typeCheck(const MagicFunctionTypeCheckContext& context) override
     {
+        const auto list = componentList(*context.callSite);
+        if (list && list->items.size == 0)
+        {
+            context.typechecker->reportError(
+                tua_domain_diagnostics::error("TL5003", "ECS system/query requires at least one component"), list->location);
+            return false;
+        }
         auto types = payloads(*context.callSite, context.typechecker->module->astTypes);
         if (system && types && context.callSite->args.size >= 3)
         {
