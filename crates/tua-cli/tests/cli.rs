@@ -2838,19 +2838,18 @@ timeout_ms = 20
 "#,
     )
     .expect("failed to write config");
-    fs::write(temp.path().join("tools/import.sh"), "sleep 2\n").expect("failed to write importer");
-
-    // A freshly linked macOS executable can spend seconds in OS validation.
-    // Measure importer cancellation independently of that first launch cost.
-    assert!(tua().arg("--version").output().unwrap().status.success());
-    let started = Instant::now();
-    let output = tua()
+    fs::write(temp.path().join("tools/import.sh"), "exec sleep 30\n")
+        .expect("failed to write importer");
+    let child = tua()
         .arg("check")
         .current_dir(temp.path())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .expect("failed to run check");
+    // The focused importer test times cancellation without CLI startup.
+    let output = wait_for_child_output(child, Duration::from_secs(10));
     assert!(!output.status.success());
-    assert!(started.elapsed() < Duration::from_millis(1_500));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("importer timed out after 20 ms"),
@@ -6453,7 +6452,7 @@ fn wait_for_child_output(mut child: process::Child, timeout: Duration) -> Output
                 let stdout = String::from_utf8_lossy(&output.stdout);
                 let stderr = String::from_utf8_lossy(&output.stderr);
 
-                panic!("watch did not exit before timeout\nstdout:\n{stdout}\nstderr:\n{stderr}");
+                panic!("child did not exit before timeout\nstdout:\n{stdout}\nstderr:\n{stderr}");
             }
             Err(error) => panic!("failed to wait for child process: {error}"),
         }

@@ -2202,6 +2202,18 @@ fn display_path(path: &Path) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn importer_timeout_cancels_the_child_promptly() {
+        let mut command = Command::new("sleep");
+        command.arg("2");
+        let started = Instant::now();
+        let result = run_importer_command(&mut command, Duration::from_millis(20), 256);
+        assert!(matches!(result, Err(ImporterCommandError::TimedOut)));
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_millis(1_500), "{elapsed:?}");
+    }
+
     #[test]
     fn adopted_audio_facade_and_data_interface_use_the_same_producer_schema() {
         let legacy = audio_catalog_facade("generated.audio.catalog_data", ProjectLanguage::Legacy);
