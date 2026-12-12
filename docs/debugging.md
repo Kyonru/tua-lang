@@ -6,7 +6,7 @@ icon: lucide/bug
 
 Tua debugging is Lua debugging with source maps. LOVE executes the generated
 `.lua` files, while VS Code maps breakpoints and stopped stack frames back to
-the original `.tua` source.
+the original `.tua` or `.luau` source.
 
 ## Quick Setup
 
@@ -15,7 +15,7 @@ the original `.tua` source.
    [Second Local Lua Debugger](https://marketplace.visualstudio.com/items?itemName=ismoh-games.second-local-lua-debugger-vscode).
    You can do this from **Tua: Set Up Tua → Add game-development tools**.
 3. Open the folder containing `tua.toml` and place a breakpoint in a `.tua`
-   file.
+   or `.luau` file.
 4. Open **Run and Debug → Select and Start Debugging**, then choose **Debug Tua
    LOVE Game**. You can also run **Tua: Debug LOVE Project** from the Command
    Palette.
@@ -85,7 +85,8 @@ Tua owns the integration around that adapter:
 1. Run `tua build` for the active project.
 2. Copy the generated output and add a debugger bootstrap to the copy's `conf.lua`.
 3. Launch LOVE against the temporary copy.
-4. Map `.tua` breakpoints to generated Lua and map stopped frames back to Tua.
+4. Map authored `.tua` or `.luau` breakpoints to generated Lua and map stopped
+   frames back to the original source.
 5. Remove the temporary copy when the session ends or fails to start. The
    original build remains available for normal runs.
 
@@ -562,7 +563,7 @@ assignment code and you need to see the exact Lua executed by LOVE.
 | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Second Local Lua Debugger is unavailable or disabled by the environment | Install and enable it in the same VS Code build and profile as Tua.                            |
 | LOVE cannot be launched                                                 | Set `tua.love.command` to the LOVE executable and trust the workspace.                         |
-| A `.tua` breakpoint remains unbound                                     | Confirm `emit_maps = true`, then stop and start the Tua launch configuration or command again. |
+| A `.tua` or `.luau` breakpoint remains unbound                          | Confirm `emit_maps = true`, then stop and start the Tua launch configuration or command again. |
 | The session runs stale generated code                                   | Use the debugger Restart button or start the Tua launch configuration again to rebuild.       |
 | The debug build fails                                                   | Run **Tua: Focus Output** and fix the reported build diagnostics before relaunching.           |
 

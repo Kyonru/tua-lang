@@ -60,7 +60,7 @@ For a dedicated test directory, configure a project-relative root:
 source = "tests"
 ```
 
-In VS Code, right-click inside a function in a saved `.tua` file and choose
+In VS Code, right-click inside a function in a saved `.tua` or `.luau` file and choose
 **Tua: Create Unit Test for Function**. Tua creates a matching
 `*_spec` file under `[test].source`, preserving the source file's
 subdirectory, opens it, and adds a pending Busted example with a commented module
@@ -101,8 +101,8 @@ when the current test build has errors.
 
 Configured test sources receive built-in Busted and LuaAssert types in checking
 and editor features, including DSL functions, hooks, common assertions, and
-`spy`, `stub`, `mock`, and `match` helpers. This works for both `.tua` and `.lua`
-specs. With `[test] source` configured, files under that root receive the types;
+`spy`, `stub`, `mock`, and `match` helpers. This works for `.tua`, `.luau`, and
+`.lua` specs. With `[test] source` configured, files under that root receive the types;
 otherwise, `_spec` files under the source root receive them.
 
 The declarations
@@ -117,9 +117,10 @@ only permits names and does not provide Busted-specific signatures.
 ## Select Tests
 
 With `[test] source = "tests"`, Tua discovers specs recursively under that
-project-relative directory. Without it, discovery uses the normal `source` root. Both
-`*_spec.tua` and `*_spec.lua` work; a custom Tua extension follows `extension`
-in `tua.toml`. Declaration-only libraries and build/state directories are
+project-relative directory. Without it, discovery uses the normal `source` root.
+Adopted projects discover `*_spec.tua`, `*_spec.luau`, and `*_spec.lua`.
+Legacy projects can change the typed suffix with `extension` in `tua.toml`.
+Declaration-only libraries and build/state directories are
 excluded from test discovery.
 
 An optional file or directory is **relative to the test discovery root**:
@@ -264,8 +265,8 @@ failure headers and verbose Lua traceback locations through compiler source maps
 even if normal builds set `emit_maps = false`. Plain Lua specs retain Lua locations.
 
 Normal `tua build`, watch builds and `tua package` omit the configured test
-directory, including its helpers and assets. They also omit `*_spec.tua` and
-`*_spec.lua` under the production source root by default. Set
+directory, including its helpers and assets. In adopted projects they also omit
+`*_spec.tua`, `*_spec.luau`, and `*_spec.lua` under the production source root by default. Set
 `[test] exclude_specs = false` only when those filenames are intentional
 production modules; the dedicated test directory remains test-only.
 Previously generated, compiler-owned spec output is removed on the next build.
