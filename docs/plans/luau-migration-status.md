@@ -353,7 +353,7 @@ milestones or switch branches.
 | M3 | M1, M2 | qualified in preview | Source-backed emission, target controls, provenance, output ownership and the shared formatter pass. All 52 canonical projects and 971 emitted Lua files passed on the latest linked candidate. Replay after retirement. |
 | M4 | M1, M2 | in progress (first actual LSP route) | All shared semantic queries, overlay/cancellation, editor and performance |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
-| M6 | M2–M5 | in progress (52/52 canonical project adoptions; final gates pending) | Full migration corpus, tutorials, docs, generators, rollback tooling |
+| M6 | M2–M5 | qualified in preview | All 52 canonical projects, tutorial checks, relevant stock game replays and offline model contract. The independent conversion and rollback path passed on the staged preview. Repeat after retirement. |
 | M7 | M3–M6 | in progress (all preview hosts passed; updated candidate replay running) | Finish game-domain and cutover prerequisites; qualify the default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
@@ -3713,3 +3713,57 @@ qualification, and M8 requires a replay using its final HEAD.
   adopted configuration, and init on existing legacy typed source kept
   the source and implicit legacy behavior. `init-adoption-rehearsal/report.json`
   SHA `fe57889dc0b70a8ee5bf7bd79d241e351230b492e32e2baa6f63476582bca022`.
+- The isolated converter and stock runtime rollback regression passed
+  on the exact staged formatter candidate. It builds the conversion
+  inputs independently of the active Tua engine.
+  `exact-preview-converter-rollback/report.json` SHA
+  `6f6e7a3b3a71e429c2990bda3b88ce2718add186a0a3e06f5d73fa1c2ef5667d`.
+- The pinned upstream compiler accepted all 285 documented `tua` and
+  `luau` snippets in the README and documentation outside the plans.
+  Three Arena tutorial excerpts were checked as table fields, matching
+  their documented context. `standard-document-snippet-grammar-final.json`
+  SHA `80bbf9fa5e151a32d02ed3f1db5133ff1236a2ebd73229157939c97e98fe8823`.
+- Private Windows job `150546058107` passed staging, the installed
+  Asset Explorer regression and stock standalone/fused launch. The job
+  reached the 45-minute time limit during the full Rust suite. Log SHA
+  `59c1b228196d8a4a8cdc941c9de8ef63ebfe6e53c052d843e6482da9ed4fcd95`.
+  Intel Mac job `150547509112` passed staging, the installed editor,
+  stock standalone/fused launch, the authored profiler source assertion,
+  and all 3,326 enabled Rust tests. Log SHA
+  `901a97358e792e5a6c2c784020465743871cc39966f3521f232bf20a3c8d6425`.
+- Apple silicon job `150553102145` passed 3,329 enabled Rust tests.
+  Its installed-editor step aborted during the pinned Microsoft VS Code
+  download (`ECONNRESET`). Repeat the installed editor in a hosted run.
+  Log SHA `d1a534277ae79b860503f867914bd28322f1f0ead581941944c6acaf143ddf9f`.
+
+### Pre-retirement comparison
+
+- The `88f709a4` local Apple silicon preview combines the two transition
+  engines. Its executable is 50,158,864 bytes, archive 17,487,158 bytes
+  and VSIX 19,896,043 bytes. `otool -L` lists only the macOS system
+  libraries and frameworks. The frozen pre-migration CLI is 33,917,424
+  bytes. Preserve the preview artifact above for M8's same-build-profile
+  comparison.
+- Legacy general-purpose consumers still include Tua normalization in
+  `parser/normalize.rs`, type checking and project queries in
+  `check/` and `analysis/snapshot.rs`, the legacy emitter and formatter
+  dispatch, and the legacy CLI, LSP and API branches. The retirement
+  proof must distinguish these callers from stock Lua syntax validation,
+  LuaCATS interfaces, the Dialogue DSL, and the source-backed emitter and
+  domain queries shared by the adopted toolchain. The standalone
+  converter has no dependency on the active versions of these paths.
+- Exact preview `make verify ci-check` on `88f709a4` is running in
+  `exact-preview-verify-ci.log` with the staged executable and latest
+  pinned native archives. The same binary passed the separate ten-minute
+  resource-only retention replay with 120 fresh edit cycles, 12 module
+  churn cycles, and sampled RSS first/last medians 80.72/83.88 MiB.
+  `current-preview-retained-soak/report.json` SHA
+  `4ea26e5a9a0342babbd6b519aa7b969de7a2ae0d4b2cf839b3151228e7fda698`.
+  Complete remaining host, quiet timing and per-feature acceptance gates
+  before switching default templates.
+- GP.DIAG.14 remains open. The frozen real check reports two TL4033
+  findings (late insertion and wrong field value) and a TL4034 loop hint.
+  The `88f709a4` preview emits the underlying upstream type error alone.
+  The pinned native probe captures the existing table property's insertion
+  location through aliases and retains the checked write type at a bad
+  assignment. Preserve guidance from these facts in the retained analyzer.
