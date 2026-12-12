@@ -33,6 +33,7 @@ pub(super) fn lint_code(name: &str) -> Code {
         "TuaVectorLength" => Code::LINT_VECTOR_LENGTH,
         "TuaJitTableShape" => Code::LINT_JIT_TABLE_SHAPE_DRIFT,
         "TuaJitHotLoop" => Code::LINT_JIT_HOT_LOOP_DYNAMIC_KEY,
+        "TuaLoveCallbackOrder" => Code::LINT_LOVE_CALLBACK_ORDER,
         "DuplicateCondition" => Code::LINT_DUPLICATE_IF_CONDITION,
         "MisleadingAndOr" => Code::LINT_MISLEADING_AND_OR,
         "CommentDirective" => Code::LINT_COMMENT_DIRECTIVE,
@@ -48,6 +49,7 @@ pub(super) fn lint_code(name: &str) -> Code {
 pub(super) fn project_policy(config: &DiagnosticsConfig) -> LuauDiagnosticPolicy {
     let mut result = LuauDiagnosticPolicy {
         globals: config.globals.iter().cloned().collect(),
+        love_callback_order: config.love_callback_order,
         ..LuauDiagnosticPolicy::default()
     };
     if !config.rules {

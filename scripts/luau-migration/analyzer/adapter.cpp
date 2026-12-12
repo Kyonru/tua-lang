@@ -21,6 +21,7 @@
 #include "ecs_magic.hpp"
 #include "store_magic.hpp"
 #include "love_magic.hpp"
+#include "love_callback_order.hpp"
 #include "host_environment.hpp"
 #include "game_magic.hpp"
 #include "pool_magic.hpp"
@@ -1166,6 +1167,7 @@ struct Session
     std::map<std::string, Json> vectorFusions;
     std::map<std::string, std::vector<tua_vector_length::Site>> vectorLengths;
     std::map<ModuleName, std::vector<tua_jit::Finding>> jitGuidance;
+    std::map<ModuleName, Json> loveCallbackOrder;
     tua_audio::GraphIndex audioGraph;
     tua_game_graph::Index poolGraph{tua_game_graph::Kind::Pool};
     tua_game_graph::Index ecsGraph{tua_game_graph::Kind::Ecs};
@@ -1197,6 +1199,7 @@ struct Session
         vectorFusions.clear();
         vectorLengths.clear();
         jitGuidance.clear();
+        loveCallbackOrder.clear();
         audioGraph.reset();
         poolGraph.reset();
         ecsGraph.reset();
@@ -1878,7 +1881,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     const bool inspectRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
         [](const Json& query) { return query.value("operation", std::string{}) == "inspect"; });
     if (production)
-        for (auto* cache : {&session.gameInspections, &session.gameMathUses, &session.vectorFusions})
+        for (auto* cache : {&session.gameInspections, &session.gameMathUses, &session.vectorFusions, &session.loveCallbackOrder})
             for (auto it = cache->begin(); it != cache->end();)
                 if (!session.resolver.sources.count(it->first))
                     it = cache->erase(it);
@@ -2219,6 +2222,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     const auto jitPolicy = session.diagnosticPolicy.find("jitHints");
     const bool jitTableShape = production && jitPolicy != session.diagnosticPolicy.end() && jitPolicy->value("tableShapeDrift", false);
     const bool jitHotLoop = production && jitPolicy != session.diagnosticPolicy.end() && jitPolicy->value("hotLoopHints", false);
+    const bool loveOrder = production && nativeLove && session.diagnosticPolicy.value("loveCallbackOrder", false);
     if (production || nativeEcs || nativeStore || session.loveClearNative || nativeGame)
     {
         if (nativeEcs)
@@ -2240,6 +2244,21 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             const auto* checkedSource = frontend.getSourceModule(name);
             if (!checkedModule || !checkedSource)
                 throw std::runtime_error("Missing freshly checked native module");
+            if (loveOrder && roles.value(name, "authored") == "authored")
+            {
+                auto findings = Json::array();
+                for (const auto& [location, message] : tua_love::callbackOrder(*checkedSource->root))
+                {
+                    auto item = diagnostic(name, "lint", location, message);
+                    item["code"] = "TuaLoveCallbackOrder";
+                    item["severity"] = "warning";
+                    findings.push_back(std::move(item));
+                }
+                if (findings.empty())
+                    session.loveCallbackOrder.erase(name);
+                else
+                    session.loveCallbackOrder.insert_or_assign(name, std::move(findings));
+            }
             if ((jitTableShape || jitHotLoop) && roles.value(name, "authored") == "authored")
             {
                 tua_jit::Guidance guidance(*checkedModule, jitTableShape, jitHotLoop, *cancellation);
@@ -2349,6 +2368,9 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             addLint(lint, "error");
         for (const auto& lint : accumulated->lintResult.warnings)
             addLint(lint, "warning");
+        if (const auto order = session.loveCallbackOrder.find(entry); order != session.loveCallbackOrder.end())
+            for (const auto& item : order->second)
+                diagnostics.push_back(item);
         if (const auto guidance = session.jitGuidance.find(entry); guidance != session.jitGuidance.end())
             for (const auto& finding : guidance->second)
             {

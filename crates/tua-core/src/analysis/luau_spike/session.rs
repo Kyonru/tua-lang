@@ -835,6 +835,7 @@ pub struct LuauDiagnosticPolicy {
     pub lint_errors: bool,
     pub type_errors: bool,
     pub globals: BTreeSet<String>,
+    pub love_callback_order: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jit_hints: Option<LuauJitHints>,
 }
@@ -854,6 +855,7 @@ impl Default for LuauDiagnosticPolicy {
             lint_errors: false,
             type_errors: true,
             globals: BTreeSet::new(),
+            love_callback_order: false,
             jit_hints: None,
         }
     }

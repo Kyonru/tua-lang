@@ -1999,7 +1999,7 @@ correctness checks rather than matching diagnostic counts.
 | GP.DIAG.10 | Input binding sources/config names |
 | GP.DIAG.11 | State/event/transition validation |
 | GP.DIAG.12 | Audio config relationships/asset status |
-| GP.DIAG.13 | LÖVE callbacks and target API checks |
+| GP.DIAG.13 | Stock target API and callback contracts. The preview restores `TL4076` default behavior, toggle and authored ranges from the retained Luau AST. Repeat on final HEAD. |
 | GP.DIAG.14 | Qualified in preview. Native per-module LuaJIT shape and hot-loop guidance preserves checked types, severity, suppression and emitted Lua. CLI, retained LSP, API and MCP passed. Repeat on final HEAD. |
 | GP.DIAG.15 | @nodiscard/deprecation hints and fixes |
 | GP.DIAG.16 | Unsupported target/runtime failures immune to nocheck/severity overrides |
@@ -3777,10 +3777,14 @@ qualification, and M8 requires a replay using its final HEAD.
   The focused CLI/LSP test logs are `jit-guidance-cli-final.log` and
   `jit-guidance-lsp-final.log`. The 56 feature-project files pass `tua fmt`
   and `tua fmt --check`. No general-purpose reanalysis was added.
-- GP.DIAG.13 still has a callback-order case. The frozen checker reports
-  `TL4076` at both top-level callback definitions following `love.draw`.
-  The prior Luau preview has no warning. Preserve the documented setting
-  and exact authored locations from the upstream AST.
+- The frozen checker reports `TL4076` at both top-level callback
+  definitions following `love.draw`. The adopted preview now reports the
+  same messages and coordinates using the retained Luau AST. The actual
+  CLI test covers direct assignments and function declarations, disables
+  the rule through project settings, and confirms no warnings on nested
+  definitions, shadowed locals, or replacements of a seen callback.
+  `love-callback-order-frozen-comparison/restored.log` SHA
+  `717df2810f1dec4c5a9ff528256d73953958f5c35673c1d07e3013c0f22a278a`.
 - The pinned unmodified solver V2 rejects `for index in ipairs(numbers)`
   with one binding. Its final checker compares the iterator parameter
   minimum with the number of results the source chooses to bind. Both the
