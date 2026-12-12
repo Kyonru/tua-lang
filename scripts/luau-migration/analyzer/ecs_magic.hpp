@@ -241,6 +241,11 @@ struct PayloadAccess final : NewSolverMagic, MagicFunctionExpectedArguments
 
 };
 
+struct DestroyEntity final : NewSolverMagic
+{
+    bool infer(const MagicFunctionCallContext&) override { return false; }
+};
+
 inline TypeId callbackType(TypeArena& arena, NotNull<BuiltinTypes> builtins, std::vector<TypeId> payloads, bool system)
 {
     payloads.insert(payloads.begin(), builtins->numberType);
@@ -445,6 +450,7 @@ void registerHooks(GlobalTypes& globals)
         for (const auto& [name, operation] : {std::pair{"get", Op::Get}, {"add", Op::Add}, {"remove", Op::Remove}, {"reader", Op::Reader}})
             attachMagicFunction(requiredMember(world, name), std::make_shared<PayloadAccess>(operation));
         attachMagicFunction(requiredMember(world, "query"), std::make_shared<OrderedQuery>(false));
+        attachMagicFunction(requiredMember(world, "destroy"), std::make_shared<DestroyEntity>());
     };
 
     const auto world = globals.globalScope->lookupType("EcsWorld");

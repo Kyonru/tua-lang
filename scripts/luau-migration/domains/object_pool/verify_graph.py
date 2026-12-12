@@ -93,6 +93,32 @@ local function retire()
 end
 return {spawn = spawn, reset = reset, retire = retire}
 '''
+ECS_CLEANUP = '''local pool = objectPool({
+  create = function()
+    return { hp = 10 }
+  end,
+})
+local foreign = objectPool({
+  create = function()
+    return { hp = 10 }
+  end,
+})
+local world = ECS.world()
+local otherWorld = ECS.world()
+local Effect = ECS.component("Effect", { hp = "number" })
+local Other = ECS.component("Other", { hp = "number" })
+local function spawn()
+  local acquired = pool:acquire()
+  world:add(world:create(), Effect, acquired)
+end
+local cleanup = ECS.system(world, {Effect}, function(entity, item)
+  if item.hp == 0 then
+    world:destroy(entity)
+    pool:release(item)
+  end
+end)
+return spawn, cleanup, foreign, otherWorld, Other
+'''
 
 
 def query(name):
@@ -220,6 +246,42 @@ def collection_ownership(args, report):
                 assert "ordinary.luau" not in result["metrics"]["checkedModules"], result["metrics"]
 
 
+def ecs_ownership(args, report):
+    cases = {
+        "matching": ECS_CLEANUP,
+        "missingDestroy": ECS_CLEANUP.replace("    world:destroy(entity)\n", ""),
+        "wrongPool": ECS_CLEANUP.replace("pool:release(item)", "foreign:release(item)"),
+        "wrongComponent": ECS_CLEANUP.replace("{Effect}", "{Other}"),
+        "wrongWorld": ECS_CLEANUP.replace("ECS.system(world", "ECS.system(otherWorld"),
+        "wrongEntity": ECS_CLEANUP.replace("world:destroy(entity)", "world:destroy(900)"),
+        "differentObject": ECS_CLEANUP.replace("pool:release(item)", "pool:release({ hp = 0 })"),
+        "restored": ECS_CLEANUP,
+    }
+    definitions = args.definitions.read_text()
+    with Session(args.library.resolve()) as session:
+        for revision, (label, source) in enumerate(cases.items(), 1):
+            if revision == 1:
+                params = initial({"main.luau": source}, "main.luau", [], definitions=definitions)
+                params["nativeDomains"] = ["ecs", "game", "love"]
+            else:
+                params = delta(revision, revision - 1)
+                params.update({"entry": "main.luau", "queries": [],
+                               "sourceChanges": {"main.luau": {"version": revision, "text": source}}})
+            checked = session(params)
+            assert checked["status"] == "checked", checked
+            assert not [item for item in checked["diagnostics"] if item["severity"] == "error"], checked
+            warnings = [item for item in checked["diagnostics"] if item.get("code") == "TL5007"]
+            graph_request = delta(revision, revision)
+            graph_request.update({"entry": "main.luau", "queries": query("object-pool-graph")})
+            graph = session(graph_request)
+            assert graph["status"] == "checked" and not graph["metrics"]["checkedModules"], graph
+            insights = graph["poolGraphs"]["main.luau"]["insights"]
+            report[label] = {"warnings": warnings, "insights": insights}
+            assert len(warnings) == len(insights) == int(source != ECS_CLEANUP), (label, report[label])
+            if warnings:
+                assert "Effect" in warnings[0]["message"] and "acquired" in warnings[0]["message"], warnings
+
+
 def run(command, cwd):
     result = subprocess.run(list(map(str, command)), text=True, capture_output=True, cwd=cwd, timeout=90)
     assert result.returncode == 0, result
@@ -299,6 +361,8 @@ def main():
     native(args, report)
     report["collectionOwnership"] = {}
     collection_ownership(args, report["collectionOwnership"])
+    report["ecsOwnership"] = {}
+    ecs_ownership(args, report["ecsOwnership"])
     if args.tua:
         editor(args, report)
     result = args.out / "report.json"

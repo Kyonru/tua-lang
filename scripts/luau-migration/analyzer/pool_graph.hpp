@@ -220,9 +220,10 @@ struct LifecycleSite
     const AstLocal* item;
     size_t ordinal;
 };
+using EcsOwner = std::pair<const AstLocal*, const AstLocal*>; // world, component
 struct EcsHandoff
 {
-    const AstLocal* item;
+    std::optional<EcsOwner> owner;
     Location site;
     std::string component;
 };
@@ -241,6 +242,7 @@ class PoolCapture final : public tua_editor::DocumentTraversal
     std::map<const AstLocal*, PoolDeclaration> declarations;
     std::vector<LifecycleSite> sites;
     std::map<const AstLocal*, std::vector<EcsHandoff>> handoffs;
+    std::map<EcsOwner, std::set<const AstLocal*>> ecsCleanupPools;
     std::map<const AstLocal*, const AstStatBlock*> localBlocks;
     std::map<const AstLocal*, std::vector<CollectionAppend>> appends;
     std::map<Collection, std::set<const AstLocal*>> cleanupPools;
@@ -268,6 +270,57 @@ class PoolCapture final : public tua_editor::DocumentTraversal
             origins.origin(call->args.data[index]) != item)
             return nullptr;
         return origins.origin(receiver(*call));
+    }
+
+    void collectEcsCleanup(const AstStatBlock& block, const EcsOwner& owner, const AstLocal* entity,
+        const AstLocal* payload, bool allowGuard)
+    {
+        for (size_t i = 0; i < block.body.size && step(); ++i)
+        {
+            const auto statement = block.body.data[i];
+            if (allowGuard)
+                if (const auto guard = statement->as<AstStatIf>())
+                {
+                    collectEcsCleanup(*guard->thenbody, owner, entity, payload, false);
+                    if (const auto other = guard->elsebody ? guard->elsebody->as<AstStatBlock>() : nullptr)
+                        collectEcsCleanup(*other, owner, entity, payload, false);
+                }
+            const auto pool = releasedBy(statementCall(statement), payload);
+            const auto destroy = i ? statementCall(block.body.data[i - 1]) : nullptr;
+            if (!pool || !destroy || !callMarker<tua_ecs_spike::DestroyEntity>(module, *destroy))
+                continue;
+            const size_t argument = destroy->self ? 0 : 1;
+            if (destroy->args.size == argument + 1 && origins.origin(receiver(*destroy)) == owner.first &&
+                origins.origin(destroy->args.data[argument]) == entity)
+                ecsCleanupPools[owner].insert(pool);
+        }
+    }
+
+    void captureEcsCleanup(const AstExprCall& call, const tua_ecs_spike::OrderedQuery& marker)
+    {
+        if (!marker.system || call.self || call.args.size != 3)
+            return;
+        const auto list = marker.componentList(call);
+        const auto callback = ungroup(call.args.data[2])->as<AstExprFunction>();
+        if (!list || list->items.size != 1 || list->items.data[0].kind != AstExprTable::Item::List ||
+            !callback || callback->args.size < 2)
+            return;
+        const auto world = origins.origin(call.args.data[0]);
+        const auto component = origins.origin(list->items.data[0].value);
+        if (world && component)
+            collectEcsCleanup(*callback->body, {world, component}, callback->args.data[0], callback->args.data[1], true);
+    }
+
+    bool hasEcsCleanup(const LifecycleSite& acquire) const
+    {
+        const auto found = handoffs.find(acquire.item);
+        if (found == handoffs.end() || found->second.size() != 1)
+            return false;
+        const auto& handoff = found->second.front();
+        if (!handoff.owner || !(acquire.projected.begin < handoff.site.begin))
+            return false;
+        const auto cleanup = ecsCleanupPools.find(*handoff.owner);
+        return cleanup != ecsCleanupPools.end() && cleanup->second.size() == 1 && cleanup->second.count(acquire.pool);
     }
 
     // A reverse traversal visits each matching slot once. A release and its
@@ -503,7 +556,12 @@ class PoolCapture final : public tua_editor::DocumentTraversal
         const auto actual = module.astTypes.find(call.args.data[component]);
         const auto name = spelling(call.args.data[component]);
         if (actual && tua_ecs_spike::componentPayload(*actual) && name)
-            handoffs[item].push_back({item, call.location, *name});
+        {
+            const auto world = origins.origin(receiver(call));
+            const auto componentBinding = origins.origin(call.args.data[component]);
+            const auto owner = world && componentBinding ? std::optional<EcsOwner>{EcsOwner{world, componentBinding}} : std::nullopt;
+            handoffs[item].push_back({owner, call.location, *name});
+        }
     }
 
 public:
@@ -560,6 +618,8 @@ public:
             pool(*call);
         else if (auto method = callMarker<LifecycleMethod>(module, *call))
             operation(*call, method->kind);
+        else if (auto query = callMarker<tua_ecs_spike::OrderedQuery>(module, *call))
+            captureEcsCleanup(*call, *query);
         else
         {
             if (call->args.size && !call->self)
@@ -614,6 +674,8 @@ public:
             if (auto release = latestRelease.find({acquire.pool, acquire.item}); release != latestRelease.end() && acquire.projected.begin < release->second)
                 continue;
             if (tableUnchanged && hasCollectionCleanup(acquire, mutations))
+                continue;
+            if (hasEcsCleanup(acquire))
                 continue;
             const auto& operation = facts["operations"][acquire.ordinal];
             if (!operation["itemName"].is_string() || operation["itemSpan"].is_null())

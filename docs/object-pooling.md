@@ -258,16 +258,15 @@ read `active[index]` and put the pool release immediately before
 Both cleanup forms must use the original pool. Unmatched collection writes or
 removals keep the warning visible.
 
-When Tua sees a directly acquired local passed to a
-typed ECS `world:add`, the warning names the receiving component and asks for
-the release in component removal or cleanup. It remains a warning until you
-add the exact-code suppression: passing a value to ECS does not prove that the
-game releases it. The Explorer describes authored operations, not sampled
-active/available counts at runtime.
+For a typed ECS `world:add`, Tua can recognize a same-file system dedicated to
+the receiving component on the same world. Destroy the callback's entity and
+release its component value to the original pool immediately afterward on the
+same branch. Tua links those operations using the actual bindings. The Explorer
+shows authored operations and any remaining ownership warnings.
 
-When an ECS component or another owner takes responsibility for release, mark
-that specific acquisition with an exact-code suppression and keep the release
-in the new owner's cleanup path:
+For another ownership transfer, keep the release in the new owner's cleanup
+path. After verifying that cleanup, you can mark the specific acquisition
+with an exact-code suppression:
 
 ```tua
 -- Effect matches the x/y fields produced by the effects pool.
