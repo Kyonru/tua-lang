@@ -113,6 +113,10 @@ set(operations "${CMAKE_CURRENT_SOURCE_DIR}/../../lowering/native_operations.cpp
 
 function(tua_adapter_options target)
     target_compile_features(${target} PRIVATE cxx_std_17)
+    if(MSVC)
+        # The adapter's instantiated templates exceed standard COFF section limits.
+        target_compile_options(${target} PRIVATE /bigobj)
+    endif()
     target_include_directories(${target} PRIVATE "${TUA_CONTEXT_DIR}/Analysis/include")
     target_include_directories(${target} SYSTEM PRIVATE "${TUA_JSON_INCLUDE}")
     target_link_libraries(${target} PRIVATE ${native_libraries})
