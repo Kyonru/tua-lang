@@ -52,12 +52,17 @@ function createAudition({ getServerCommand, onStatus } = {}) {
         fs.mkdirSync(path.dirname(target), { recursive: true });
         fs.copyFileSync(vscode.Uri.parse(asset.uri).fsPath, target);
       }
-      fs.writeFileSync(path.join(project, "tua.toml"), 'source = "src"\nout = "build"\nmain = "main.tua"\ntarget = "love11-luajit"\n');
-      fs.writeFileSync(path.join(project, "src/main.tua"), source);
+      fs.writeFileSync(path.join(project, "tua.toml"), 'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.luau"\ntarget = "love11-luajit"\n');
+      fs.writeFileSync(path.join(project, "src/main.luau"), source);
+      fs.writeFileSync(path.join(project, "src/conf.lua"), `function love.conf(t)
+  t.window.visible = false
+  t.window.width = 64
+  t.window.height = 64
+end
+`);
       onStatus?.(`Preparing ${label}…`);
       await run(getServerCommand(), ["build"], project, process => { child = process; }, 20000);
       if (current !== generation) return;
-      fs.writeFileSync(path.join(project, "build/conf.lua"), 'function love.conf(t) t.window.visible=false; t.window.width=64; t.window.height=64 end\n');
       onStatus?.(`Starting LÖVE for ${label}…`);
       let ready = false;
       const output = await run(configuredLoveCommand(), [path.join(project, "build")], project, process => { child = process; }, (seconds + 8) * 1000,
