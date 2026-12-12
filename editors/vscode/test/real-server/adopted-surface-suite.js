@@ -126,10 +126,19 @@ async function verifyLooseLuauEditing(root) {
   await replace(document, source);
   await eventually(() => vscode.commands.executeCommand("vscode.executeFormatDocumentProvider", document.uri,
     { tabSize: 2, insertSpaces: true }), result => {
-    if (result?.length !== 1) return false;
-    const edit = result[0];
-    const formatted = source.slice(0, document.offsetAt(edit.range.start)) + edit.newText +
-      source.slice(document.offsetAt(edit.range.end));
+    if (!result?.length) return false;
+    const edits = result.map(edit => ({
+      start: document.offsetAt(edit.range.start),
+      end: document.offsetAt(edit.range.end),
+      newText: edit.newText,
+    })).sort((left, right) => right.start - left.start);
+    let formatted = source;
+    let nextStart = source.length;
+    for (const edit of edits) {
+      if (edit.end > nextStart) return false;
+      formatted = formatted.slice(0, edit.start) + edit.newText + formatted.slice(edit.end);
+      nextStart = edit.start;
+    }
     return formatted === "--!strict\nlocal score = 12\nif true then\n  local display: string = score\n  print(display)\nend\n";
   },
   "standalone Luau format in the installed editor");
