@@ -438,7 +438,7 @@ explicitly authorized non-publishing native test facilities.
 | GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | Release17 stock launch passed on Apple silicon and Linux amd64 Docker/Rosetta. Replay on M8 final HEAD. |
 | GAME.02 | Windows desktop fused | Native stock packaged launch passed | [Public preview replay](#public-windows-preview-qualification) passed stock standalone and fused launch with 16 frames and 45 mapped samples. Repeat on final HEAD. |
 | GAME.03 | macOS desktop fused | Native Intel and Apple silicon fused launches passed | Repeat on M8 final HEAD. |
-| GAME.04 | web standalone player | assembly and playback passed | The release17 mixed-suffix ECS game ran in Firefox with the pinned 2dengine LÖVE 11.5 player. Replay on M8 final HEAD. |
+| GAME.04 | web standalone player | assembly and playback passed | The mixed-suffix ECS game ran in Firefox with the pinned 2dengine LÖVE 11.5 player, most recently in the [offline web preview replay](#offline-web-playback-replay). Replay on M8 final HEAD. |
 | GAME.05 | custom configured pipeline | passed on the staged Apple silicon release and CLI regression | Both language routes verify explicit invocation, archive contents and failure, empty output and timeout preservation. Repeat on M8 final HEAD. |
 
 ## M1 candidate evidence (not approved production dependencies)
@@ -1868,8 +1868,8 @@ not just runtime output, declaration presence or completion item counts.
 | GP.SIG.02 | P0, `signals.tua` | Bidirectional schema/listener/emit typing; unannotated listeners inferred from consistent emitters, typed listener schemas propagate to emit |
 | GP.SIG.03 | P0, `signals.tua` | Schema precedence/conflicting payload diagnostics; dynamic/contradictory behavior conservative; variadic/multiple payloads |
 | GP.SIG.04 | P0, `signals.tua` | Alias/export/re-export/cross-file bus identity; same event names on separate buses do not merge |
-| GP.SIG.05 | P0, `signals.tua` | Registration/removal, pattern operations and signatures; event completion/hover/definition/references/rename |
-| GP.SIG.06 | P0, `signals.tua` | Source-linked graph and unsaved refresh |
+| GP.SIG.05 | P0, `signals.tua` | [Signal preview parity](#signal-pattern-and-event-qualification) verifies pattern registration, emission, removal and clear on both stock interpreters, named and typed signatures in installed VS Code, and source-linked event completion/hover/definition/references/rename through the shared analysis. Repeat on final HEAD. |
+| GP.SIG.06 | P0, `signals.tua` | Native, protocol and installed graph replay preserve the original emitter source link and update the imported unannotated listener and displayed payload on an unsaved producer edit. See [Signal preview parity](#signal-pattern-and-event-qualification). Repeat on final HEAD. |
 | GP.STORE.01 | P1, `store.tua` | Initial table determines entire state shape |
 | GP.STORE.02 | P1, `store.tua` | Contextual get/set/update/subscribe and unannotated state callbacks |
 | GP.STORE.03 | P1, `store.tua` | Key-specific watch current/previous/state types, valid key completion and field navigation |
@@ -4320,3 +4320,54 @@ qualification, and M8 requires a replay using its final HEAD.
   `fef904a1995c450f9ea4c4860dd6bbe35d65a0a0901e592ade8344d4f4bfffd3`,
   and `representative-profile-replay.json` SHA
   `6a0e131b752270ffc3aff6710005f48edce9855a876e77e7647781a094393b6d`.
+
+### Signal pattern and event qualification
+
+- The frozen project and adopted preview both preserve handler identity
+  and return `32` in the same pattern registration, emission, removal,
+  and clear fixture on stock Lua 5.1.5 and LÖVE-linked LuaJIT. A new event
+  registered after a pattern handler stays independent of that handler.
+  The emitted Signal runtime bytes match. The adopted candidate's
+  restored signature exposes the same named pattern and handler arguments
+  as the frozen editor and keeps Luau's generic handler and variadic
+  payload types. The names come from generated function types and the
+  retained upstream call signature in `bc41efce`.
+- All 589 LSP tests passed. A new actual stdio replay exercised UTF-16
+  hover/definition/references/rename, separate buses using the same event
+  label, incomplete completion, API/MCP and producer overlay
+  changes/restoration. The native index run passed both directions of
+  payload inference, bad payloads, alias rebinding and narrow cache
+  invalidation. Under `m7/github-qualification/signal-pattern-parity`,
+  `shared-event-editor/lsp.json` SHA
+  `d990dddbc5582c0088316f7bf3c42720fb4f1496c11cbec810bfb51cd1f4b7c6`
+  and `native-index.json/signal-index-report.json` SHA
+  `7f808e31bc01304648a4b53111f4471f36449846cd95d940b408526489b30fdf`.
+- The staged Apple silicon VSIX passed named registration, emission,
+  removal, and clear signatures in an actual installed editor. In the
+  same run the Signal graph's clickable emitter origin and the imported
+  callback's hover and graph payload changed from number to boolean on
+  an unsaved producer edit, then returned to number. Stock LÖVE
+  Run/Restart/Stop and source-mapped output also passed. Candidate CLI SHA
+  `b03e7f271d599e737983e6e96b77c2c0cacff84f334e1eb6ec2b836c961b151e`
+  and `preview-signal-pattern-installed/installed.log` SHA
+  `bf2e4736055903de56c12867192e9b9069b6caaa438dccf45fa57683e79fbe45`.
+
+### Offline web playback replay
+
+- The extracted Linux x64 archive from `a23c864c` formatted, checked
+  and packaged the previously qualified mixed-suffix ECS fixture inside
+  Docker without networking. It reproduced the prior game archive bytes,
+  SHA `766930a63f23505c2ece3934cfbd9d062f8be624e69ddf557c560d809853cc61`.
+  The pinned 2dengine LÖVE 11.5 player
+  (`87c5645cfb7b70a0b58e9ab0d656e0fb4c0960d7`) served the generated
+  headers, WebAssembly and the unchanged, content-named archive.
+- Firefox ESR 153.9.0 ran unprivileged in a disposable profile with
+  loopback as its sole network interface. The browser reported
+  cross-origin isolation, the authored 480 × 320 canvas, no player errors,
+  and 892,462 matching screenshot pixels from the game background. The
+  fixture only renders that color after a stock LÖVE 11.5 version check
+  and a successful imported component read yielding 42.
+  The audio-disabled control reproduced the existing web player's
+  startup limit described in the earlier playback checkpoint.
+  `m7/browser-firefox/window-report/browser-report.json` SHA
+  `e72cbfc326df5bbb8bb3ad5b041b838b0ac3382dc5642cac68f097529545d7d9`.
