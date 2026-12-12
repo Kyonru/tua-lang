@@ -208,6 +208,7 @@ jobs:
             --version "$version" --target "$TARGET" --luau
 
       - name: Prepare pinned VS Code for the installed test
+        id: prepare-editor
         if: ${{ !(matrix.target == 'x86_64-apple-darwin' && inputs.trusted_intel_runner) }}
         shell: bash
         run: |
@@ -215,14 +216,15 @@ jobs:
           # The download library can exit on a CDN stream reset before it
           # reaches its own retry handler. Retry setup in a new process.
           for attempt in 1 2 3; do
-            if node -e '
+            if node <<'TUA_EDITOR_DOWNLOAD'
               const fs = require("node:fs");
               const { downloadVSCodeExecutable } = require("./editors/vscode/test/vscode-executable");
               downloadVSCodeExecutable().then(executable => {
                 if (!fs.existsSync(executable)) throw new Error("Pinned VS Code executable is missing");
                 fs.appendFileSync(process.env.GITHUB_ENV, `VSCODE_EXECUTABLE_PATH=${executable}\n`);
               }).catch(error => { console.error(error); process.exitCode = 1; });
-            '; then
+          TUA_EDITOR_DOWNLOAD
+            then
               exit 0
             fi
             if [[ "$attempt" != 3 ]]; then sleep "$((attempt * 2))"; fi
@@ -238,8 +240,21 @@ jobs:
           TUA_TEST_VSIX="$PWD/dist/tua-$version-${{ matrix.vsce }}.vsix" \
             TUA_LOVE="$(command -v love)" \
             xvfb-run --auto-servernum node editors/vscode/test/real-server/adopted-run.js
-      - name: Exercise installed native VSIX (macOS/Windows)
-        if: runner.os != 'Linux'
+      - name: Stage the Windows stock LÖVE distribution
+        id: windows-love
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.package.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/luau-migration/stage_windows_love.ps1
+      - name: Exercise installed native VSIX (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.prepare-editor.outcome == 'success' && steps.windows-love.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node scripts/sync-version.js --print)"
+          TUA_TEST_VSIX="$PWD/dist/tua-$version-${{ matrix.vsce }}.vsix" \
+            node editors/vscode/test/real-server/adopted-run.js
+      - name: Exercise installed native VSIX (macOS)
+        if: runner.os == 'macOS'
         shell: bash
         env:
           TUA_TEST_DOWNLOAD_VSCODE: "1"
@@ -270,11 +285,6 @@ jobs:
           xvfb-run --auto-servernum node editors/vscode/scripts/love-debugger-e2e.js
           xvfb-run --auto-servernum python3 scripts/luau-migration/analyzer/verify_watch_dev.py \
             --tua "$TUA_BIN" --love "$TUA_LOVE" --out internal/qualification/watch-dev
-      - name: Stage the Windows stock LÖVE distribution
-        id: windows-love
-        if: ${{ !cancelled() && runner.os == 'Windows' && steps.package.outcome == 'success' }}
-        shell: pwsh
-        run: ./scripts/luau-migration/stage_windows_love.ps1
       - name: Exercise the Windows stock runtime and fused package
         if: ${{ !cancelled() && steps.windows-love.outcome == 'success' }}
         shell: bash
