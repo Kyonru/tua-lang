@@ -263,6 +263,47 @@ async function verifyShaderUniforms(root) {
   console.log("REAL_ADOPTED_SHADER exact uniform types, included GLSL navigation and unsaved diagnostics passed");
 }
 
+async function verifyPartialEcsSchema(root) {
+  const providerPath = path.join(root, "src/mixed-component.luau");
+  const sourcePath = path.join(root, "src/mixed-motion.tua");
+  const original = `local dynamicLabel = if tonumber("3") then "number" else "string"
+return ECS.component("Motion", { coordinate = "number", value = dynamicLabel })
+`;
+  fs.writeFileSync(providerPath, original);
+  fs.writeFileSync(sourcePath, `local Motion = require("./mixed-component")
+local world = ECS.world()
+local query = world:query({ Motion })
+query:each(function(_, motion)
+  print(motion.coordinate + 1, motion.value)
+end)
+`);
+  const provider = await vscode.workspace.openTextDocument(providerPath);
+  const source = await vscode.workspace.openTextDocument(sourcePath);
+  await vscode.window.showTextDocument(source);
+  const hover = (field, type) => eventually(
+    () => vscode.commands.executeCommand("vscode.executeHoverProvider", source.uri,
+      position(source, `motion.${field}`, "motion." + field.slice(0, 3))),
+    result => result?.some(item => item.contents.some(text => (text.value || text).includes(type))),
+    `ECS callback hover for ${field} resolves ${type}`
+  );
+  const diagnostics = () => vscode.languages.getDiagnostics(source.uri);
+  const mismatch = items => items.some(item => String(item.code?.value ?? item.code) === "TL1100" &&
+    item.message.includes("boolean") && item.message.includes("+"));
+  await hover("coordinate", "number");
+  await hover("value", "unknown");
+  await replace(provider, original.replace('coordinate = "number"', 'coordinate = "boolean"'));
+  try {
+    await hover("coordinate", "boolean");
+    await eventually(diagnostics, mismatch, "edited ECS field rejects the original numeric operation");
+  } finally {
+    await replace(provider, original);
+  }
+  await eventually(diagnostics, items => !mismatch(items), "restored ECS literal label clears the diagnostic");
+  await hover("coordinate", "number");
+  assert.equal(fs.readFileSync(providerPath, "utf8"), original, "ECS schema overlay modified disk");
+  console.log("REAL_ADOPTED_ECS_MIXED literal and computed fields stay precise across unsaved module edits");
+}
+
 async function verifyAdoptedGraphs(main, root) {
   const port = process.env.TUA_REAL_SERVER_CDP_PORT;
   assert(port, "the adopted installed host must expose its local test CDP port");
@@ -496,6 +537,7 @@ async function run() {
   await verifyDialoguePreview(main.uri.fsPath);
   await verifyStore(main, root);
   await verifyAdoptedGraphs(main, root);
+  await verifyPartialEcsSchema(root);
   await verifyAssetInventory(root);
   await verifyShaderUniforms(root);
   await verifyStoreSave(root);
