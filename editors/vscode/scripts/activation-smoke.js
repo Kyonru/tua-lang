@@ -246,8 +246,8 @@ async function smokeSuccessfulActivation(mockServer, workspace, globalStorage) {
 
     assert.strictEqual(
       state.documentChangeListeners.length,
-      10,
-      "activation should observe edits for inline-model cancellation, live previews and dialogue formatting, shader and Lua dependency overlays, workspace graphs, the audio workbench, and localization catalogs",
+      11,
+      "activation should observe edits for inline-model cancellation, live previews including sprites, dialogue formatting, shader and Lua dependency overlays, workspace graphs, audio, and localization",
     );
 
     assert.strictEqual(
@@ -1562,8 +1562,8 @@ async function smokeDebugLspLogging(mockServer, workspace) {
 
     assert.strictEqual(
       state.documentChangeListeners.length,
-      10,
-      "debug logging should retain inline-model, preview, dialogue formatting, shader/Lua overlays, workspace graph, audio workbench, and localization listeners",
+      11,
+      "debug logging should retain inline-model, sprite and other previews, dialogue formatting, shader/Lua overlays, workspace graph, audio workbench, and localization listeners",
     );
 
     await extension.deactivate();

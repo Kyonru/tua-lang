@@ -607,6 +607,9 @@ does not parse Tua or resolve modules and assets independently.
 | **Tua: Preview Sprite Animations** | Resolved sprite frames, timing, loop behavior, and the synchronized source configuration |
 | **Tua: Preview State Machine** | Initial state, statically derived states, source-linked event routes, wildcard transitions, and cycles |
 
+The sprite preview refreshes from the synchronized, unsaved source while
+visible and catches up when reopened.
+
 The signal, module, ECS, and object-pool views retain their filters and selected
 mode when refreshed. ECS and object-pool views reset those choices when opened
 for a different source file.

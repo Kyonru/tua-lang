@@ -56,6 +56,7 @@ async function verifyAdoptedGraphs(main, root) {
           text: document.body.textContent,
           insights: document.getElementById("insight-count")?.textContent,
           payload: document.querySelector(".inspector-head code")?.textContent,
+          fps: document.querySelector(".fps-value")?.textContent,
           source: !!document.querySelector(${JSON.stringify(selector)})
         })`, result.context);
         if (validate(facts)) return result;
@@ -170,8 +171,49 @@ async function verifyAdoptedGraphs(main, root) {
   await sourceAction(changedTree, behavior, "BehaviorTree.invert", invertNode);
   await replace(behavior, originalBehavior);
   assert.equal(fs.readFileSync(behavior.uri.fsPath, "utf8"), originalBehavior, "behavior tree overlay modified disk");
+
+  const sprites = await vscode.workspace.openTextDocument(path.join(root, "src/sprites.luau"));
+  const spritePreview = "Tua Sprite Preview";
+  const frame = ".frame-chip";
+  const sprite = await view("tua.previewSprites", spritePreview, undefined,
+    facts => facts.source && facts.fps === "8 fps", frame, sprites);
+  const scrubbed = await sprite.browser.evaluate(`(() => {
+    Array.from(document.querySelectorAll(".animation-tabs button")).find(tab => tab.textContent === "green").click();
+    const frames = document.querySelectorAll(".frame-chip");
+    frames[4].click();
+    return { count: frames.length, selected: frames[4].getAttribute("aria-pressed"),
+      cell: frames[4].querySelector("span").textContent, timing: frames[4].querySelector("small").textContent };
+  })()`, sprite.context);
+  assert.deepEqual(scrubbed, { count: 9, selected: "true", cell: "6,1", timing: "125 ms" });
+  sprite.browser.dispose();
+  const originalSprites = sprites.getText();
+  await replace(sprites, originalSprites.replace(/fps = 8,(\r?\n\s+markers)/u, "fps = 10,$1"));
+  const changedSprite = await renderedView(spritePreview, facts => facts.source && facts.fps === "10 fps", frame);
+  assert.equal(await changedSprite.browser.evaluate('document.querySelector(".frame-chip small").textContent',
+    changedSprite.context), "100 ms");
+  changedSprite.browser.dispose();
+  await replace(sprites, originalSprites);
+  assert.equal(fs.readFileSync(sprites.uri.fsPath, "utf8"), originalSprites, "sprite overlay modified disk");
+
+  const audio = await vscode.workspace.openTextDocument(path.join(root, "src/audio.luau"));
+  const cueSource = ".detail .actions button[data-uri]";
+  const workbench = await view("tua.showAudioExplorer", "Audio Workbench", undefined,
+    facts => facts.source && facts.text.includes("assets/jump.wav") && facts.text.includes("sfx"), cueSource, audio);
+  await sourceAction(workbench, audio, "jump =", cueSource);
+
+  const localization = await vscode.workspace.openTextDocument(path.join(root, "src/localization.tua"));
+  const locale = await vscode.workspace.openTextDocument(path.join(root, "src/locales/fr.lua"));
+  const greeting = 'tr[data-key="menu.greeting"] button';
+  const translations = await view("tua.showLocalizationExplorer", "Tua Localization", undefined,
+    facts => facts.source && facts.text.includes("2 locales"), greeting, localization);
+  await translations.browser.evaluate(`document.querySelector(${JSON.stringify(greeting)}).click()`, translations.context);
+  const frenchEntry = "#details .locale:nth-of-type(2) button";
+  assert.equal(await translations.browser.evaluate('document.querySelector("#details .locale:nth-of-type(2) .sample").textContent',
+    translations.context), "Bonjour, Ada!");
+  await sourceAction(translations, locale, "greeting =", frenchEntry);
   console.log("REAL_ADOPTED_GRAPH_PREVIEWS ECS, pool, Signal and module facts, source actions and unsaved refresh passed");
   console.log("REAL_ADOPTED_GAME_PREVIEWS State Machine and Behavior Tree source actions and unsaved refresh passed");
+  console.log("REAL_ADOPTED_ASSET_PREVIEWS Sprite scrubbing and authored FPS, Audio Workbench cues and Localization catalog navigation passed");
 }
 
 async function run() {

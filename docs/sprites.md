@@ -310,7 +310,8 @@ leaf players that share an image.
   before playback reaches them; selecting one shows the exact rectangle and
   image dimensions. The frame strip shows each frame's effective duration in
   milliseconds (an explicit per-frame duration or the animation's FPS), so
-  timing and out-of-bounds frames can be checked while scrubbing.
+  timing and out-of-bounds frames can be checked while scrubbing. The visible
+  preview follows unsaved edits. A hidden preview refreshes when you reopen it.
 
 ## Runtime And Overrides
 

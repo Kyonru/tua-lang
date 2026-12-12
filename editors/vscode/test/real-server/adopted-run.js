@@ -34,8 +34,32 @@ async function main() {
     const features = path.resolve(__dirname, "../../../../examples/features/src");
     fs.copyFileSync(path.join(features, "state_machine.tua"), path.join(source, "state_machine.tua"));
     fs.copyFileSync(path.join(features, "behavior_tree.tua"), path.join(source, "behavior_tree.luau"));
-    fs.writeFileSync(path.join(project, "tua.toml"),
-      'language = "luau"\nsource = "src"\nout = "build"\ntarget = "love11-luajit"\n');
+    fs.copyFileSync(path.join(features, "sprites.tua"), path.join(source, "sprites.luau"));
+    fs.copyFileSync(path.join(features, "audio.tua"), path.join(source, "audio.luau"));
+    fs.copyFileSync(path.join(features, "localization.tua"), path.join(source, "localization.tua"));
+    for (const asset of ["assets/player.png", "assets/jump.wav", "locales/en.lua", "locales/fr.lua"]) {
+      const output = path.join(source, asset);
+      fs.mkdirSync(path.dirname(output), { recursive: true });
+      fs.copyFileSync(path.join(features, asset), output);
+    }
+    fs.writeFileSync(path.join(project, "tua.toml"), `language = "luau"
+source = "src"
+out = "build"
+target = "love11-luajit"
+
+[i18n]
+enabled = true
+default_locale = "en"
+fallback_locale = "en"
+
+[[i18n.catalogs]]
+locale = "en"
+path = "locales/en.lua"
+
+[[i18n.catalogs]]
+locale = "fr"
+path = "locales/fr.lua"
+`);
     fs.writeFileSync(path.join(source, "factory.luau"),
       'local function create()\n  return { score = 4 }\nend\nreturn { create = create }\n');
     fs.writeFileSync(path.join(source, "components.luau"),
