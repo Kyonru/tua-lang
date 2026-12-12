@@ -8,6 +8,24 @@ changes the supported language. An item passes only on recorded evidence;
 a passed baseline is not qualification of the replacement. No cutover or
 legacy deletion is authorized by a partial spike.
 
+## Latest checkpoint
+
+- Resume on `migration/luau` from the evidence recorded at the end of this
+  ledger. `26faf705` is the latest installed Apple silicon preview. Its
+  archive and VSIX passed the extracted offline smoke, and the installed
+  editor and stock LÖVE standalone and fused game passed locally.
+- The local isolated Linux x64 replay of `26faf705` passed the exact
+  build/package, installed-editor and stock LÖVE gates. The approved
+  private Windows retry of `67037de7` also stopped before runner startup
+  because of the account billing or spending limit. The repository has no
+  registered self-hosted runners. Fresh native Windows qualification
+  requires restored hosted access or an available native Windows x64 runner.
+- The current matched real-game, representative and installed-editor
+  timing gates passed locally. The current Rust and extension suites passed.
+  Completion ranking passed on a separate replay after its parallel smoke
+  timed out. Resume with the pending host matrix, then continue the M7
+  default switch and M8 retirement after the documented parity gates pass.
+
 ## Baseline and resume point
 
 - Local `main` at `5938117f43834a2d7b745471a11bf7281868ee33`, clean staged,
@@ -35,14 +53,9 @@ legacy deletion is authorized by a partial spike.
 - Evidence root (ignored): `internal/luau-migration-evidence/`. In the
   tables below paths are relative to that root. Do not commit private/bulky
   logs, binaries, assets or downloaded sources. Retain them for comparison.
-- **Latest resume:** see [private GitHub qualification](#private-github-qualification)
-  at the end of this file. All four development hosts passed preview
-  qualification across the recorded revisions. The latest private
-  four-platform replay covers the startup and editor-lifecycle fixes.
-  Apple silicon and Linux passed that replay. The Windows test harness
-  URI fix is running on the Windows-only replay.
-  The default and legacy consumers remain gated on the full acceptance
-  evidence and cutover prerequisites.
+- **Latest resume:** use the [latest checkpoint](#latest-checkpoint) and
+  [private GitHub qualification](#private-github-qualification). Earlier
+  hosted runs record per-platform preview evidence at their own revisions.
 - **Resume (M2/M3/M4 parallel independent slices):** M0 frozen baseline
   and M1 conditional go remain unchanged. Explicit adopted projects use
   one retained upstream Frontend for actual CLI check, native stock
@@ -351,10 +364,10 @@ milestones or switch branches.
 | M1 | M0 | conditional go (bounded feasibility) | [Decision](luau-migration-architecture.md); retain source-backed lowering and qualified formatter, one upstream engine with trusted domain extensions |
 | M2 | M1 conditional go | qualified in preview | The shared project model, source classifications, marker, resolver, generated host declarations and upstream facts serve the adopted CLI, editor, API and MCP. Replay after cutover. |
 | M3 | M1, M2 | qualified in preview | Source-backed emission, target controls, provenance, output ownership and the shared formatter pass. All 52 canonical projects and 971 emitted Lua files passed on the latest linked candidate. Replay after retirement. |
-| M4 | M1, M2 | in progress (first actual LSP route) | All shared semantic queries, overlay/cancellation, editor and performance |
+| M4 | M1, M2 | in progress (shared native queries and installed preview verified) | Complete editor acceptance evidence and repeat on the final artifact |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
 | M6 | M2–M5 | qualified in preview | All 52 canonical projects, tutorial checks, relevant stock game replays and offline model contract. The independent conversion and rollback path passed on the staged preview. Repeat after retirement. |
-| M7 | M3–M6 | in progress (all preview hosts passed; updated candidate replay running) | Finish game-domain and cutover prerequisites; qualify the default and migration marker |
+| M7 | M3–M6 | in progress (local preview passed, native Windows replay blocked) | Finish game-domain and cross-platform qualification, then qualify the default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
 ## M0 baseline evidence and qualification
@@ -1717,7 +1730,7 @@ actual result, evidence hash/path and candidate revision for any changed row.
 | ID | Milestone/prerequisites | Public contract / expected result |
 | --- | --- | --- |
 | PROJ.01 | M2 | One source classification; `.tua` and `.luau` same grammar/semantics/output/maps/runtime deps/editor |
-| PROJ.02 | M2, M7 | Durable explicit marker, legacy/configless/stdin/API/editor adoption, no heuristic switching |
+| PROJ.02 | M2, M7 | Durable explicit marker, legacy/configless/stdin/API/editor adoption, no heuristic switching. Actual standalone CLI and installed VS Code now share single-file Luau analysis with configured-project language authority. |
 | PROJ.03 | M2 | Custom extensions, plain `.lua` passthrough and typed `.lua` migration; `.tdialogue` and GLSL separate |
 | PROJ.04 | M2 | Output collision preflight: typed/plain, generated/helpers/maps/assets, case aliases/symlinks/roots/init/main/conf |
 | PROJ.05 | M2, M3 | In-place owned outputs, unchanged files, stale/deleted/renamed files, failure/no overwritten authored files |
@@ -1932,7 +1945,7 @@ not just runtime output, declaration presence or completion item counts.
 | --- | --- |
 | GP.RUN.01 | Implicit ECS/Tween/Camera/Scene3D/Rot/BehaviorTree and other module globals; no manual imports |
 | GP.RUN.02 | Factories vec2/store/signal/spriteSheet/objectPool/stateMachine/input/audioSystem and asset helpers |
-| GP.RUN.03 | Actual standard-Luau source with all ten helpers emits only referenced wrappers and runs on stock LÖVE (see checkpoint); full project corpus open |
+| GP.RUN.03 | Actual standard-Luau source with all ten helpers emits only referenced wrappers and runs on stock LÖVE (see checkpoint). All 52 canonical projects and their emitted target syntax passed on the local Linux replay of `fd95fb2e`. Repeat on final HEAD. |
 | GP.RUN.04 | Reference/transitive helper inclusion only; ordinary Lua/LÖVE output no unused runtime |
 | GP.RUN.05 | Disabled domains expose and inject no unavailable APIs |
 | GP.RUN.06 | Project-compatible runtime replacements and explicit literal imports |
@@ -2003,7 +2016,7 @@ correctness checks rather than matching diagnostic counts.
 | GP.DIAG.14 | Qualified in preview. Native per-module LuaJIT shape and hot-loop guidance preserves checked types, severity, suppression and emitted Lua. CLI, retained LSP, API and MCP passed. Repeat on final HEAD. |
 | GP.DIAG.15 | Qualified in preview. Checked `@nodiscard`/deprecation warnings, editor presentation and source edits work with ordinary Lua, typed code and LuaCATS signatures. Repeat on final HEAD. |
 | GP.DIAG.16 | Unsupported target/runtime failures immune to nocheck/severity overrides |
-| GP.DIAG.17 | Config schema completion/hover/diagnostics/fixes |
+| GP.DIAG.17 | The `67037de7` preview passed schema completion and hover but routed TOML diagnostics to Luau. `b4b37b48` passed the actual Core parser diagnostic, exact quick-fix edit and live correction in the LSP suite. Repeat on the final artifact. |
 
 ### Composition and cross-module gates (plan §7)
 
@@ -2066,13 +2079,13 @@ queries. Do not use arbitrary project plug-ins or user-defined type functions.
 | EXT.01 | qualified in preview | The full generated catalog and LuaCATS controls in M2's `project-mode-expanded.json` verify upstream checking, generics and packs. The exact native startup callback contract and all 52 project builds were repeated on the preview. |
 | EXT.02 | qualified in checked slices | Native ECS, Store, Signals, asset and pool controls use the resolved function identity. The actual pool graph replay distinguishes shadowed or different world, entity, pool and component bindings. Domain-specific gates still track dynamic and explicit import cases. |
 | EXT.03 | qualified in checked slices | Early expected types are consumed in the real upstream solver before callback bodies. The installed preview verifies heterogeneous ECS members and imported Store-to-Signal callbacks. Store-to-Save additionally verifies an unannotated selector in the installed editor after a provider edit. |
-| EXT.04 | pending | Incremental bounded domain facts and dependency invalidation on relevant revisions, no legacy general inference pass, no full project double analysis after each edit, no unbounded reanalysis |
-| EXT.05 | pending | One native lifecycle/arena ownership boundary; no raw upstream pointers crossing FFI; explicit version/errors/cancellation; type hook code is trusted Tua-owned and never executes project code |
-| EXT.06 | pending | If trusted analysis-only source projection necessary, validated nonoverlapping source-backed operations, same snapshot and original diagnostics/hover/nav/rename/format locations; no runtime import or behavior change |
-| EXT.07 | pending | One user-facing diagnostic/completion owner, reuse upstream editor query facilities and retain Tua domain-aware assistance, static and live views separate; background game work must not block editing or stale results |
+| EXT.04 | qualified in retained preview | The ten-minute resource replay preserved checked types and fresh diagnostics through 120 overlays and 12 module churn cycles. The native module hook refreshes only checked modules, and warm requests retain the owning Frontend. The matched timing gate still applies on the final candidate. |
+| EXT.05 | qualified in preview | `scripts/luau-migration/analyzer/v2-contract.md` defines the versioned serialized request/result and cancellation handles. Actual C ABI, Rust session, and CLI/LSP/API/MCP checks share the pinned native lifetime. The hooks operate on trusted checked definitions and do not execute project code. |
+| EXT.06 | qualified in named preview slices | The production projection guards rejected overlaps and split UTF-8 edits. The exact release checked an unannotated Signal callback and preserved authored hover, diagnostic, navigation, rename and formatter locations through an overlay. The two stock interpreters returned the expected result with one runtime helper import. See the latest projection replay and earlier LuaCATS and Dialogue checks. |
+| EXT.07 | installed preview verified | CLI, LSP, API and MCP consume Core diagnostics. Installed previews refreshed on unsaved input with exact source links, and sampled runtime/inspector state was verified separately on stock LÖVE. Final timing and post-retirement repetition remain required. |
 | EXT.08 | qualified in preview | Refer to the architecture decision and `scripts/luau-migration/analyzer/pins.json`. The adapter uses the M1 native pin and built-in extension points, with exact reviewed patches. No arbitrary project plug-in executes. |
 | EXT.09 | qualified in preview | The exact current native archives were linked to the same 88 upstream test objects as the unmodified pin. Both passed all 4,481 cases and 29,347 assertions. Pins and patch purposes are in the analyzer README. Repeat on the final artifact. |
-| EXT.10 | pending | Compare new engine plus extension overhead against matching unmodified upstream and frozen Tua, including real visible editor timing; do not relax M0 budgets |
+| EXT.10 | qualified in preview | Current native adapter completed 6,640 matched analyzer samples against the unmodified pin. The staged preview passed the unchanged frozen-Tua budgets for all three games, both representative sizes, and visible editor timing. See the measured checkpoint and repeat on the final artifact. |
 
 Go requires actual hard contextual-inference and bidirectional project-domain
 proof in normal upstream analysis, alongside all original M1 requirements.
@@ -3752,6 +3765,14 @@ qualification, and M8 requires a replay using its final HEAD.
   LuaCATS interfaces, the Dialogue DSL, and the source-backed emitter and
   domain queries shared by the adopted toolchain. The standalone
   converter has no dependency on the active versions of these paths.
+- Before removing those consumers, qualify the M7 marker and refusal path
+  for typed projects in `config/parser.rs` and `config/mod.rs`. Remove the
+  transition dispatch in CLI `check/mod.rs`, `build/mod.rs`, `build/watch.rs`,
+  `formatter/mod.rs` and `api.rs`, and native/legacy scheduling in LSP
+  `server/analysis.rs`, `server/handlers.rs` and `server/scheduler.rs`.
+  Retain the pinned converter's independent tests and assign each remaining
+  legacy-only test to a migrated assertion or a documented exclusion before
+  removing its fixture. Repeat the host matrix and inventory on final HEAD.
 - Preview `make -k verify ci-check` exited successfully with the staged
   `88f709a4` executable and its pinned native archives. Its initial full
   Rust pass reported 3,330 enabled tests and three ignored. Later build
@@ -3854,3 +3875,226 @@ qualification, and M8 requires a replay using its final HEAD.
   configured project and still requires the source capability. All 120
   active CLI unit tests passed. `explicit-loose-luau-mcp/report.json` SHA
   `b72a3157b51f92b5a9ab3104fc45a11f4b8737358a857fafa51957a7e7e124fe`.
+
+### Preview qualification and editor repairs
+
+- Exact Apple silicon CLI SHA
+  `c581f0229c7f1c31215f3a194ec0ec5d3909a9512a891e2e04180385239baf6c`,
+  with static adapter
+  `9aa21edddcface4900fe55bc6a563f592bf865045ae15426091d0ee0f66fc164`.
+  The archive SHA is
+  `8a5cc314001043e26637f955590bf10481d4eb205f2c16ae92bfea3bd1422ff7`
+  and the VSIX SHA is
+  `2beca0d962a0ccbbd292e34de8b736073579131c3f23b70bc0b52c5fb0f7ea48`.
+  These contain the staged notices and SBOM and passed the offline
+  extracted-artifact smoke. The installed VS Code replay passed the
+  adopted project previews, unsaved edits, loose `.luau` formatting and
+  actual stock LÖVE Run, Restart and Stop with source-mapped console output.
+  `preview-67037de7/installed-macos.log` SHA
+  `99dc2b7e312b24f18ed16e99c3420b830cb277c762e4b9ecf3b196daea950a97`.
+  That log also records an unsupported semantic editor query for a loose
+  `.luau` outside the adopted workspace. Standalone formatting and CLI
+  checking have separate passing evidence. Keep the loose semantic editor
+  case open and preserve configured-project language authority.
+  A direct protocol replay reproduces it for hover, diagnostics and
+  semantic tokens. `loose-editor-draft/before-67037de7.log` SHA
+  `c6fe61194a0db73ad71f762b4a221c9767152f0792f3c2bceddfc308e15fb564`.
+- GP.DIAG.17 direct protocol replay on the exact staged binary returns
+  generated schema hover and completion for an adopted `tua.toml`.
+  Its unsaved unknown-key diagnostic instead fails as an unclassified
+  Luau entry. `config-editor-67037de7.log` SHA
+  `96d8e6f8eb1f397d901e48f47dbe078d86ca5594b0ea03ad73f1133859a8b89b`.
+- The fixed-revision Rust suite passed 3,339 tests and ignored three
+  optional tests. Clippy passed. The broader invocation found that
+  `5262135c` changed the generated Annotation Guide directly. `2e3bfa9f`
+  moves that guidance into the shared metadata and regenerates both guides.
+  The subsequent extension gate passed all 331 tests and its activation,
+  grammar, theme, manifest and launch checks. It is recorded separately
+  from the earlier full invocation, which exited with the guide drift.
+  `preview-67037de7/verify-ci.log` SHA
+  `46f4eca191d6bfd99570112a2f0971ee8a812fac5732ded6e73afed9913fe89e`.
+  The later build targets ran as the guide and editor fixes advanced.
+  `annotation-guide-drift-extension-check.log`
+  SHA `83b7a16573f23c498a1fadece52da953e70691c6bdfbdc612c7da7fed99a36fb`.
+- `b4b37b48` reuses the CLI's Core config parser on the editor overlay.
+  The actual LSP regression publishes `TL3001` on the misspelled key,
+  offers the exact schema rename, and clears the diagnostic on correction.
+  All seven config editor tests passed. `config-diagnostics-focused.log`
+  SHA `9f383d3a9a5241e6411c3c85acd6c7383454471ed59f37594038e524871b595b`.
+  The actual CLI server returned the same `TL3001` range, proposed only the
+  key edit, preserved hover and schema completion, and left the manifest
+  unchanged after an unsaved correction. `config-editor-protocol.log` SHA
+  `24c49c3a6a8a9ac446d4eb6be4281415df926edec276a8bfea9db7fc32136208`.
+- `d1687f16` reuses the Core standalone analysis in CLI checking and
+  editor queries. The retained session admits the explicitly opened file.
+  The tests verify checked hover, completion, diagnostic and semantic
+  token results, unsaved edits, rejection of an import of a separately
+  opened sibling, `.luaurc` changes and manifest ownership on creation
+  and removal. Both prior loose CLI regressions still pass. The actual
+  linked server independently returned `number` hover, `TL1100` at the
+  authored invalid assignment and source semantic tokens.
+  `loose-editor-focused-repeat.log` SHA
+  `a42f39465b42434d0cc6074c30b70839abd0d61f4e55be8645f63321e26af8ea`
+  and `loose-editor-protocol.log` SHA
+  `c356a38d79addbe1c239e3bfa31dd141b2fa75d2109d7a44698c88547df4b4af`.
+- The `d1687f16` Apple silicon archive and VSIX passed the offline extracted
+  smoke at SHA `368293d399fa9ec86a0cf6742eb2b1be8e5b705f5574a39d997aa9dcae83cf56`
+  and `2e7ecb786658b32e0b03cd5c8c9939c2b72fec127a2ae1278b0b6a68da2bd701`.
+  The staged executable SHA is
+  `0048af06d567bc64feb57cb00f5eb8321db4aef7bb776af20caab78695fc082c`.
+  The first installed replay verified standalone hover and diagnostics.
+  Its formatting assertion expected a single replacement and received two
+  valid indentation edits. `26faf705` checks the exact formatted text after
+  applying every nonoverlapping edit. The repeat passed standalone hover,
+  diagnostics, unsaved correction and formatting, plus game previews and
+  stock LÖVE Run, Restart and Stop with authored console mappings. Report
+  `preview-d1687f16/installed-macos.log` SHA
+  `3f50afffff385d8ba9745f9b7ece256421f7b1452cc792d223ead285e229ff22`.
+  The stock standalone and fused game captured 15 frames and 38 samples
+  mapped to the authored game, world and trace. Runtime log SHA
+  `83617f4bf46a9ef5980f9058abf88323019c7a469a8cf6b9d82415763e28d416`.
+- Exact `26faf705` Apple silicon executable, archive and VSIX SHA values
+  are `a4db9a0b03f350719c430b2a8592824a063b186bfd2cef37217fe77aee9b3501`,
+  `bfca612afaec68ed3d747c38f89c8f7829e8c0394cd4b8a9193158f5fe85a18c`,
+  and `f8a2639015263cfd36c0f46a8d64ec401520ed584a536001324b7b049f6efe62`.
+  The extracted package smoke and installed editor passed. The stock
+  standalone and fused game captured 15 frames and 37 samples with
+  authored game, world and trace mappings and the original causal trace.
+  Under `preview-26faf705`, offline staging log SHA
+  `b473313d61ade8ff43f9fd2a5879c3a982e76246195680eea50dd4e372d88c43`,
+  installed replay SHA
+  `d674ba6a57ad27e9ee1a6a5348bf70a81e4257f38fcc7b7e76cd0e91b2fa3a00`,
+  and stock runtime log SHA
+  `d37ce4a2757ca48aea85dea1a623339ebbb2e317a88dd6139a66cb260dd7680b`.
+  Exact `26faf705` also passed all 52 clean-copy canonical projects and
+  971 emitted Lua files on the applicable stock interpreters. Report
+  `canonical-26faf705-macos/report.json` SHA
+  `df8a5076a0298ea942b88f6b749fb925bfa37a395e3e8f2915a93cdc2d7c1c67`.
+  The same Apple silicon CLI passed the Intel LÖVE control under Rosetta,
+  including the fused package, authored origins, 15 frames and 39 samples.
+  `preview-26faf705/stock-rebuilt-love-intel.log` SHA
+  `232b0f8c45ab4690b1a16c15fd1fc3aa1fa7b0a785dbc016abdbb2b37f38032d`.
+  The pinned local Lua debugger bound and hit the authored `src/main.luau:4`
+  breakpoint in stock LÖVE. `preview-26faf705/love-debugger.log` SHA
+  `53ee3b2b6f4e7d948cd6ec6608846a8ca06a3f74851994deda1c0677073b7127`.
+- EXT.06 production projection controls: the actual C++ span operations
+  leave authored bytes intact, map offsets across an insertion, and
+  reject overlapping and split UTF-8 edits. The `26faf705` packaged
+  binary inferred a `number` for the unannotated Signal callback, mapped
+  the listener to the authored emitter, and proposed exactly two authored
+  rename edits while leaving an unrelated bus with the same event intact.
+  It formatted the original buffer, mapped an unsaved bad addition to its
+  authored line, and cleared the diagnostic after restoration. The emitted
+  Lua loaded only `tuasignal` and returned `8` on Lua 5.1 and LuaJIT.
+  `projection-guards.log` SHA
+  `402d2ce926506c6cf8867a2c34732c54718d7478744d2aec577eb799133fb908`
+  and `projection-editor-replay.log` SHA
+  `68352da8a0954a50846aa53cd4240c13b888561ea3ddda20e9820f71b476d54b`.
+- Exact `26faf705` Linux x64 replay used the local Docker image with
+  networking disabled, a guest-only temporary input mount and the existing
+  Rosetta translation. It built the pinned analyzer and CLI offline,
+  passed all 52 canonical projects and 971 emitted Lua files, and recorded
+  nine stock LÖVE frames with 51 samples mapped to game, world and trace.
+  The Linux archive and VSIX passed the extracted offline smoke. The
+  installed editor passed the game previews, standalone checked editing,
+  and stock Run, Restart and Stop with source-mapped console output in the
+  guest's private mount and loopback network namespaces. The artifacts and
+  reports were collected before stopping the temporary container and VM.
+  Under `m7/docker-host/current-26faf705`, the canonical SHA is
+  `a58b58e8d31d8d10f6a605c137bef953a05e6b1e7a2460eb8c832d8d46756e1f`,
+  the stock runtime log SHA is
+  `2b5346130fe2816b6411fc903df0995c614ffd2802f84850e06cd3d1a7da537a`,
+  and the installed replay SHA is
+  `725bec33f9ac879707f727aabc716607e7db60e476eb768282ef9cc5350ba332`.
+  Archive SHA `15243c75b620d4b964004c854ab7b3342385e680e3d72f89e709f055e1e9b259`
+  and VSIX SHA `636ab2e309a8de96ed40b39f1ee944acf58903ea77e36aeb9b2dfde34c4ebd51`.
+- The optional Ollama model listing timed out and the loopback endpoint
+  refused the bounded availability probe. Live model task success remains
+  unmeasured. Keep this separate from the required offline reference and
+  negative-control results.
+- The fixed `26faf705` workspace Rust suite passed 3,342 active tests with
+  three existing optional tests ignored. Core passed 2,356 and LSP passed
+  588. Clippy, the 331 extension tests, offline model contracts, clean
+  examples and Arena checkpoints, and docs checks passed. The parallel
+  `make -j2 -k verify ci-check` run exited with the completion-ranking smoke
+  timing out during initialization. After the other jobs completed, the
+  identical smoke passed serially with the original timeout on the debug
+  binary and on the staged release CLI. No fixture, threshold or ranking
+  assertion changed. Reports under `preview-26faf705`: `verify-ci.log` SHA
+  `593ea36086723bad9df5c311e93eef66547e402bfa6f5929cb0db45ba32e7d72`,
+  `completion-ranking-serial.log` SHA
+  `e402c915b1b4cbee007701ebfc8780b3d795d8ba75e7d9ed2c921f1044a80f00`,
+  and `completion-ranking-packaged.log` SHA
+  `4b5be9e876a69ddf30c9dcffd46f50de4d588d323375c08bbfae254cc7ce528f`.
+  The private repository's latest run still lists `48957009867`, with
+  zero registered self-hosted runners. The new host evidence qualifies
+  the local preview slices. A restored Actions account or a native runner
+  is needed before proceeding through the remaining release gates.
+- Both pinned stock LÖVE 11.5 host builds passed the standalone and fused
+  launches with the exact current Apple silicon CLI. Native arm64 recorded
+  15 frames and 39 samples. Intel LÖVE under Rosetta recorded 15 frames and
+  40 samples. Both mapped game, world and trace origins to authored files
+  and recorded `2 attacks, 1 suppressed`. Under `preview-67037de7`,
+  `stock-rebuilt-love.log` SHA
+  `232b0f8c45ab4690b1a16c15fd1fc3aa1fa7b0a785dbc016abdbb2b37f38032d`
+  and `stock-rebuilt-love-intel.log` SHA
+  `f3d1197618f2c375f1e38e83dd3bdf49f3c25cdf98b406bb0d450cf389f663e7`.
+  This latest Intel runtime control used the arm64 development artifact.
+- The first matched timing replay passed while VS Code indexed generated
+  fixtures under the workspace. The second used disposable directories
+  outside the workspace to avoid that indexing. All three real games and
+  both representative fixture sizes passed the original comparators.
+  Installed visible completion p95 was 121.71 to 124.35 ms (+2.18%).
+  Visible hover p95 was 14.74 to 14.84 ms (+0.63%). Both have 20 samples
+  after warm-up and pass the original 5% gate. The identified C++ tooling
+  process was paused with approval and resumed immediately after the test.
+  Evidence under `qualified-local-performance-67037de7`: `real-games.json`
+  SHA `8d1ca5cf5ed795cb4e95b1e62bae02c2c10efe303ad396d77ffa5ee5d15374bb`,
+  `representative.json` SHA
+  `56d95317485eb823abfdfb6d17aea03b0638bb524ca76e9f7b1c0e48bd1d3a7f`,
+  `representative-comparison.json` SHA
+  `f6fdc239a25a889db3a9c7c3e45fcb4131a5bfdb920407c70332c31070c67112`,
+  and `visible.json` SHA
+  `c0214e8f4621d573e44d4c7628b2eb98af70640f96047e337ae6add368f43279`.
+- The production analyzer and unmodified same-pin control passed 6,640
+  matched C ABI requests in a separate quiet run. Warm p95 milliseconds
+  (upstream to adapter) were ordinary `0.059 to 0.132`, ECS `0.222 to 0.567`,
+  Signals `0.168 to 0.233`, and ordinary/100 modules `0.256 to 0.373`.
+  The report includes cold, local/dependency edit, incomplete source,
+  contention, cancellation and RSS observations. The analyzer was unchanged
+  in the subsequent Rust editor fixes. The same approved C++ tooling process
+  was resumed immediately afterward. `matched-native-quiet-production/matched/summary.json`
+  SHA `6a0f7483740b899ae65fd2dcc9c6cdc0f141e6fdb7aee3391278f7caa5df818d`.
+- The exact release passed the 600-second retained-editor resource gate
+  with 120 fresh edit cycles, 12 module churn cycles and three retained
+  modules. First and last RSS band medians were 79.14 and 87.58 MiB.
+  Peak RSS was 87.67 MiB. Every checked type and diagnostic followed the
+  current source revision. `retained-67037de7/report.json` SHA
+  `f2c90c413b940f8bf4e2e3a2350b06276af643cc76b12d832dab3abcf0d64352`.
+- Fixed-seed bounded fuzzing passed all three campaigns for the current
+  source and static adapter. `source_pipeline` ran 5,974 inputs,
+  `project_config` 60,960 and `protocol_and_paths` 5,077, each in 61
+  seconds with the Rust and FFI caller instrumented by AddressSanitizer.
+  The prebuilt native C++ archives were uninstrumented. Logs and exit codes
+  are under `fuzz-67037de7`.
+- The exact `67037de7` CLI passed all 52 canonical projects' clean-copy
+  formatting, check, build and repeat-format steps. Its 971 emitted files
+  passed the applicable PUC Lua 5.1.5 and stock-LÖVE-linked LuaJIT 2.1
+  syntax checks. `canonical-67037de7-macos/report.json` SHA
+  `300580d6aafbb8dd46ae1118580ca3008b1606506b7a4b4e6e7974a1fd30867a`.
+  The unchanged bundled runtime suites also passed both interpreters,
+  including Dialogue ownership and Save version/migration assertions.
+  `runtime-puc-67037de7.log` SHA
+  `464ed5c6ff5c551ac001914c78b5f780379b53a5acf80fa25b15f4de2a5b066f`
+  and `runtime-jit-67037de7.log` SHA
+  `fdac18fbc7daa259c10caaa438810ffe7ea5deabf744fe22f99f8ae30d616986`.
+- [Private Windows retry](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48957009867)
+  used this exact revision. The selector job `150577269522` stopped before
+  any step, and the Windows artifact job was skipped. The check annotation's
+  reported cause remains account payments or a spending limit. No billing
+  settings were changed. The temporary deploy key `172979639` was revoked.
+  The repository lists zero self-hosted runners. Under `preview-67037de7`,
+  `private-windows-summary.json` SHA
+  `d6ef6e13acf6550fd213841526785b8daeb05104979446046d40d4295470da1c`
+  and `private-windows-check-annotations.jsonl` SHA
+  `cd5dd55dd8a7d0b85ce9c4c2a73ad93eaecacccc1b6238fa5d98b55a6419dcae`.
