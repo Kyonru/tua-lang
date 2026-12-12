@@ -407,7 +407,7 @@ explicitly authorized non-publishing native test facilities.
 | GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | final candidate archive and actual stock launch pending |
 | GAME.02 | Windows desktop fused | pending | matching native LÖVE and actual package launch |
 | GAME.03 | macOS desktop fused | pending | matching native LÖVE and actual package launch |
-| GAME.04 | web standalone player | assembly passed, browser playback pending | Deterministic release17 assembly passed with the pinned 2dengine 11.5 player. |
+| GAME.04 | web standalone player | assembly and playback passed | The release17 mixed-suffix ECS game ran in Firefox with the pinned 2dengine LÖVE 11.5 player. Replay on M8 final HEAD. |
 | GAME.05 | custom configured pipeline | pending | explicit invocation, failure/previous artifact preservation |
 
 ## M1 candidate evidence (not approved production dependencies)
@@ -3074,9 +3074,32 @@ qualification and browser playback remain open.
   candidate report SHA
   `1d73519058c41ce61890917d70476d67da3672f854ee767423dafdeaca87c69d`.
 
+### Standalone web playback and Docker qualification (2026-12-11)
+
+- Docker Desktop stalled repairing its privileged networking helper. An
+  isolated Debian 13 ARM64 Lima 2.3.1 VM with Docker 26.1.5 and Rosetta
+  started with host mounts disabled. Linux amd64 userspace executes in
+  that guest. An RG35 was not visible via USB or as an external disk.
+- Firefox ESR 153.9.0 in the VM ran the archive built by the release17
+  preview with the pinned 2dengine LÖVE 11.5 player at `87c5645c`. The
+  browser loaded both WebAssembly and the content-named `.love`, confirmed
+  cross-origin isolation, and rendered blue only after `love.update`
+  verified stock LÖVE 11.5 and the imported ECS component's field sum of
+  42. The mixed `.tua`/`.luau` game passed `tua fmt`, `tua fmt --check`
+  and `tua check` before packaging. Both the default window and the
+  authored 480 × 320 window passed. Report
+  `m7/docker-host/window-report/firefox-report.json` SHA
+  `d669c63c63886e140eba1d52bc7895babb757dd81e5ee535e7d155aaca994427`.
+- With `t.modules.audio = false`, the same game and a plain Lua control
+  both hit the pinned player's WebAssembly `indirect call to null` during
+  startup. The player’s unmodified bundled demo ran in the same Firefox
+  session setup. This is a player compatibility limit reproduced without
+  Tua. The original archive with audio disabled passed stock desktop
+  LÖVE 11.5 in the Linux amd64 container.
+
 **M7/M8 cutover remains gated.** Local ARM64 functional and matched timing
-qualification passed. The next gates require native Linux x64, Windows x64
-and Intel macOS artifacts and installed hosts, plus actual standalone web
-playback. The manual qualification workflow was prepared earlier and
-remains undispatched. Default switch and legacy retirement follow those
-gates and the final M8 replay.
+qualification and standalone Firefox playback passed. The release gate
+still requires the Linux x64, Windows x64 and Intel macOS artifact and host
+matrix. The manual qualification workflow remains undispatched. Default
+switch and legacy retirement follow M7 qualification, and M8 requires a
+replay using its final HEAD.

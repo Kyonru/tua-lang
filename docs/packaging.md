@@ -192,10 +192,13 @@ in the game's Embed Options. `_headers` and `.htaccess` do not configure
 itch.io's CDN. Test the actual hosted page, since the embedding policy and
 browser behavior can differ from local hosting.
 
-Browser audio and fullscreen need user interaction; LuaSocket and native
-desktop dependencies may not work. Cross-origin isolation can also block
-third-party resources that do not opt in. Test your game in its target browsers
-before distributing it. [The player documents its limitations](https://github.com/2dengine/love.js).
+Browser audio and fullscreen need user interaction. Keep the audio module
+enabled in `love.conf` when targeting the 2dengine LÖVE 11.5 player. Setting
+`t.modules.audio = false` can cause the WebAssembly player to crash during
+startup in Firefox. LuaSocket and native desktop dependencies may not work.
+Cross-origin isolation can also block third-party resources that do not opt in.
+Test your game in its target browsers before distributing it.
+[The player documents its limitations](https://github.com/2dengine/love.js).
 
 ## GitHub Actions Packaging
 
