@@ -15,6 +15,8 @@ permissions:
   contents: read
 
 env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
   TUA_TEST_VSCODE_VERSION: '1.142.0'
 
 jobs:
@@ -72,7 +74,8 @@ jobs:
         run: cargo fetch --locked --target ${{ matrix.target }}
       - name: Prepare pinned native input (development only)
         run: python scripts/luau-migration/analyzer/prepare_deps.py --deps internal/qualification/deps --fetch
-      - name: Offline native build and tests (macOS/Linux)
+      - name: Offline native build (macOS/Linux)
+        id: unix-build
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -85,15 +88,6 @@ jobs:
           export RUST_MIN_STACK=16777216
           cargo build --release --locked --offline --package tua-cli \
             --features luau-migration-spike --target ${{ matrix.target }}
-          export TUA_TEST_CLI="$PWD/target/${{ matrix.target }}/release/${{ matrix.executable }}"
-          test_command=(cargo test --locked --offline --workspace --features tua-cli/luau-migration-spike
-            --target ${{ matrix.target }})
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            TUA_LUAJIT_BIN=/usr/bin/luajit TUA_TEST_LOVE_RUNTIME=1 \
-              xvfb-run --auto-servernum "${test_command[@]}"
-          else
-            "${test_command[@]}"
-          fi
           binary="target/${{ matrix.target }}/release/${{ matrix.executable }}"
           if [[ "$RUNNER_OS" == macOS ]]; then
             otool -L "$binary" | tee internal/qualification/linkage.txt
@@ -101,7 +95,8 @@ jobs:
             ldd "$binary" | tee internal/qualification/linkage.txt
           fi
           ! grep -Ei 'lib(tua_luau|luau)\.(so|dylib)' internal/qualification/linkage.txt
-      - name: Offline native build and tests (Windows MSVC)
+      - name: Offline native build (Windows MSVC)
+        id: windows-build
         if: runner.os == 'Windows'
         shell: cmd
         run: |
@@ -113,15 +108,13 @@ jobs:
           set RUST_MIN_STACK=16777216
           cargo build --release --locked --offline --package tua-cli --features luau-migration-spike --target ${{ matrix.target }}
           if errorlevel 1 exit /b 1
-          set "TUA_TEST_CLI=%CD%\target\${{ matrix.target }}\release\${{ matrix.executable }}"
-          cargo test --locked --offline --workspace --features tua-cli/luau-migration-spike --target ${{ matrix.target }}
-          if errorlevel 1 exit /b 1
           dumpbin /dependents target\${{ matrix.target }}\release\${{ matrix.executable }} > internal\qualification\linkage.txt
           if errorlevel 1 exit /b 1
           type internal\qualification\linkage.txt
           findstr /i "tua_luau luau.dll" internal\qualification\linkage.txt && exit /b 1
           exit /b 0
       - name: Stage and verify artifacts (no publishing)
+        id: package
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
@@ -172,7 +165,7 @@ jobs:
           TUA_TEST_VSIX="$PWD/dist/tua-$version-${{ matrix.vsce }}.vsix" \
             node editors/vscode/test/real-server/adopted-run.js
       - name: Exercise the Linux stock runtime and debugger
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.package.outcome == 'success' }}
         shell: bash
         env:
           TUA_LOVE: /usr/bin/love
@@ -195,7 +188,8 @@ jobs:
           xvfb-run --auto-servernum python3 scripts/luau-migration/analyzer/verify_watch_dev.py \
             --tua "$TUA_BIN" --love "$TUA_LOVE" --out internal/qualification/watch-dev
       - name: Stage the Windows stock LÖVE distribution
-        if: runner.os == 'Windows'
+        id: windows-love
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.package.outcome == 'success' }}
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'love-11.5-win64.zip'
@@ -209,13 +203,14 @@ jobs:
           "TUA_TEST_LOVE_DISTRIBUTION=$distribution" >> $env:GITHUB_ENV
           "TUA_LOVE=$(Join-Path $distribution 'lovec.exe')" >> $env:GITHUB_ENV
       - name: Exercise the Windows stock runtime and fused package
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.windows-love.outcome == 'success' }}
         shell: bash
         env:
           TUA_BIN: ${{ github.workspace }}/target/${{ matrix.target }}/release/tua.exe
         run: node editors/vscode/scripts/adopted-runtime-host.js
       - name: Build stock LÖVE 11.5 on hosted macOS
-        if: runner.os == 'macOS' && (matrix.target != 'x86_64-apple-darwin' || !inputs.trusted_intel_runner)
+        id: mac-love
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.package.outcome == 'success' && (matrix.target != 'x86_64-apple-darwin' || !inputs.trusted_intel_runner) }}
         shell: bash
         run: |
           set -euo pipefail
@@ -245,7 +240,7 @@ jobs:
           codesign --verify --deep --strict "$distribution"
           echo "TUA_TEST_LOVE_DISTRIBUTION=$distribution" >> "$GITHUB_ENV"
       - name: Exercise the macOS stock runtime and fused package
-        if: runner.os == 'macOS'
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.package.outcome == 'success' && (steps.mac-love.outcome == 'success' || (matrix.target == 'x86_64-apple-darwin' && inputs.trusted_intel_runner)) }}
         shell: bash
         env:
           TUA_BIN: ${{ github.workspace }}/target/${{ matrix.target }}/release/tua
@@ -256,5 +251,33 @@ jobs:
           lipo "$TUA_LOVE" -verify_arch "$(uname -m)"
           "$TUA_LOVE" --version | grep -F '11.5'
           node editors/vscode/scripts/adopted-runtime-host.js
+      - name: Offline native Rust tests (macOS/Linux)
+        if: ${{ !cancelled() && steps.unix-build.outcome == 'success' }}
+        shell: bash
+        env:
+          RUST_MIN_STACK: '16777216'
+          TUA_TEST_CLI: ${{ github.workspace }}/target/${{ matrix.target }}/release/${{ matrix.executable }}
+          TUA_LUAU_SPIKE_NATIVE: ${{ github.workspace }}/internal/qualification/native/static
+        run: |
+          set -euo pipefail
+          test_command=(cargo test --no-fail-fast --locked --offline --workspace
+            --features tua-cli/luau-migration-spike --target ${{ matrix.target }})
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            TUA_LUAJIT_BIN=/usr/bin/luajit TUA_TEST_LOVE_RUNTIME=1 \
+              xvfb-run --auto-servernum "${test_command[@]}"
+          else
+            "${test_command[@]}"
+          fi
+      - name: Offline native Rust tests (Windows MSVC)
+        if: ${{ !cancelled() && steps.windows-build.outcome == 'success' }}
+        shell: cmd
+        env:
+          RUST_MIN_STACK: '16777216'
+          TUA_TEST_CLI: ${{ github.workspace }}\target\${{ matrix.target }}\release\${{ matrix.executable }}
+          TUA_LUAU_SPIKE_NATIVE: ${{ github.workspace }}\internal\qualification\native\static
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cargo test --no-fail-fast --locked --offline --workspace --features tua-cli/luau-migration-spike --target ${{ matrix.target }}
 
 # The matched quiet performance replay remains a separate release gate.
