@@ -34,9 +34,10 @@ legacy deletion is authorized by a partial spike.
   tables below paths are relative to that root. Do not commit private/bulky
   logs, binaries, assets or downloaded sources. Retain them for comparison.
 - **Latest resume:** see [private GitHub qualification](#private-github-qualification)
-  at the end of this file. Apple silicon and native Linux passed the hosted
-  qualification. Intel macOS and Windows are still open. Keep the default
-  and legacy consumers until the recorded M7 prerequisites pass.
+  at the end of this file. Apple silicon, Intel macOS and native Linux
+  passed the hosted qualification. The Windows portability replay is
+  still running. Keep the default and legacy consumers until the recorded
+  M7 prerequisites pass.
 - **Resume (M2/M3/M4 parallel independent slices):** M0 frozen baseline
   and M1 conditional go remain unchanged. Explicit adopted projects use
   one retained upstream Frontend for actual CLI check, native stock
@@ -348,7 +349,7 @@ milestones or switch branches.
 | M4 | M1, M2 | in progress (first actual LSP route) | All shared semantic queries, overlay/cancellation, editor and performance |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
 | M6 | M2–M5 | in progress (52/52 canonical project adoptions; final gates pending) | Full migration corpus, tutorials, docs, generators, rollback tooling |
-| M7 | M3–M6 | in progress (macOS ARM64 preview and broad local CI pass; cutover gated) | All supported hosts, actual quiet/visible performance, remaining parity, default and migration marker |
+| M7 | M3–M6 | in progress (both macOS hosts and native Linux passed; Windows replay running) | Finish platform and game-domain gates; then qualify the default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
 ## M0 baseline evidence and qualification
@@ -401,7 +402,7 @@ explicitly authorized non-publishing native test facilities.
 | ID | Target | Baseline | Final candidate / open qualification |
 | --- | --- | --- | --- |
 | HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | Local release17 preview verified | Exact local link/archive/installed VSIX, stock LÖVE, quiet protocol and real games, and isolated visible editor gates passed. |
-| HOST.02 | `x86_64-apple-darwin`, darwin-x64 | Hosted native Rust, archive, installed VSIX and stock/fused LÖVE passed across native runs | Confirm full focused replay result and repeat on M8 final HEAD. |
+| HOST.02 | `x86_64-apple-darwin`, darwin-x64 | Focused native runner passed full Rust, archives, installed VSIX and stock/fused LÖVE | Job `150514527952`. Repeat on M8 final HEAD. |
 | HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | Focused native runner passed Rust, archives, installed VSIX, canonical corpus, stock LÖVE, debugger and watch-dev | Repeat on M8 final HEAD. |
 | HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | Hosted native archive, VSIX package smoke and installed editor passed | Stock runtime and Rust suite remain open. |
 | GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | Release17 stock launch passed on Apple silicon and Linux amd64 Docker/Rosetta. Replay on M8 final HEAD. |
@@ -1775,7 +1776,7 @@ actual result, evidence hash/path and candidate revision for any changed row.
 | MIG.02 | M6 | Erased enums, class fields/defaults/constructors/implicit self identity/init order |
 | MIG.03 | M6 | Inheritance/super/override/final/protocols/Self/generic bounds, preserved dispatch |
 | MIG.04 | M6 | Default args nil vs false, evaluation timing, runtime is checks |
-| MIG.05 | M1, M6 | Standard erased typeof(require()) + built-in index, declaration record/re-export and recursive-group/side-effect controls verified; full source corpus and type-only autoimport remain open |
+| MIG.05 | M1, M6 | All 52 adopted projects build. Checked declaration records and re-exports support source-linked erased `typeof(require())` imports. Actual editor quick fixes preserve runtime absence and stock trace under both interpreters. Repeat after cutover. |
 | MIG.06 | M6 | Custom annotations/LuaDoc, domain comments, typed tests and dialogue expression source spans |
 | MIG.07 | M6, M7 | Mechanical planner and source/config/legacy CLI rollback passed on the conversion fixture, with both stock runtimes and malformed/comment/class/manual and confinement controls. Final release replay remains required. |
 | MIG.08 | M6 | Every tracked project manifest incl all tutorial checkpoints, benchmarks, generated producers; check/build/fmt/runtime per project |
@@ -1964,12 +1965,12 @@ background work, ordinary Lua editor workflows and single language/diagnostic ow
 | GP.EDIT.03 | Module Explorer; source-mapped debugger |
 | GP.EDIT.04 | Object Pool Explorer; console/logging |
 | GP.EDIT.05 | State Machine Preview; Runtime Inspector with supported sampled state |
-| GP.EDIT.06 | Behavior Tree Preview; Store causal traces |
+| GP.EDIT.06 | Behavior Tree Preview and unsaved refresh passed in the installed editor. The native Store fixture passed causal presentation, watched values, unsubscribe and mapped origins. Repeat after cutover. |
 | GP.EDIT.07 | Sprite preview/animation/scrubbing; frame presentation timing |
 | GP.EDIT.08 | Audio Workbench; CPU profiler/stack sample heatmaps |
 | GP.EDIT.09 | Localization Explorer; native LÖVE test scenarios |
-| GP.EDIT.10 | Dialogue preview/context/authoring; Test Explorer/coverage |
-| GP.EDIT.11 | Asset inventory/previews; game packaging supported targets |
+| GP.EDIT.10 | Installed Dialogue prose preview and shared source context passed the lifecycle controls. Installed Testing discovered the `.luau` and plain Lua specs and rendered mapped LuaCov coverage, including an uncovered `.tua` branch. Repeat after cutover. |
+| GP.EDIT.11 | Installed Asset Explorer inventory, preview, source navigation and overlay diagnostics passed. The Windows fused package remains open. |
 | GP.EDIT.12 | LÖVE API reference/shader help; generated Lua/source navigation/traceback |
 | GP.EDIT.13 | Procedural previews/level authoring; reproducible asset gen/build/watch |
 
@@ -3361,3 +3362,73 @@ qualification, and M8 requires a replay using its final HEAD.
   The pinned Luau parser/lowering legality probe also passed all 285
   typed documentation fences, including three declared table fragments
   (`current-docs-luau-syntax.json`).
+- The focused Intel macOS job `150514527952` completed successfully on
+  `a602f360`. It passed all 3320 Rust tests with three intentionally
+  ignored, archive/VSIX smoke, the installed native editor and stock
+  standalone and fused game launches. The stock game returned 16
+  profile frames, six samples and the exact authored `game` and
+  `world` origins. `private-run-48937575338-job-150514527952.log` SHA
+  `621dc50b2c75daa1b46df9b668dc438d3124476835360bec25e1553a047aa5ee`.
+- `90405f00` restores adopted Go to Implementation on the existing
+  upstream static function origin. Direct local, method, mixed-suffix
+  re-export and ambiguous-origin fixtures passed. The installed editor
+  selected the authored `create` declaration in `factory.luau` from
+  `main.tua`. `local-installed-go-to-implementation.log` SHA
+  `17bc52038f3c9dcda0802b00c9f5b79dc8f69146285f702578c5441a0a5ec7d5`.
+- For MIG.07/08, the exact `90405f00` candidate replayed all 52 tracked
+  projects in clean copies, passing check, formatting, build and both
+  applicable stock syntax oracles over 971 emitted Lua files.
+  `canonical-go-to-implementation/report.json` SHA
+  `d8140916a072cf0448c1c8543e13c81cd00eb334af50da4fcb3d5360293cc403`.
+  The independent converter reproduced the original runtime trace
+  under both stock interpreters, including restoration with the frozen
+  legacy binary. `converter-go-to-implementation/report.json` SHA
+  `c37fd821715877b6bb29d2e5c0ece477362439cea54909e3f1ac080e5479b898`.
+  Optimized Features LSP smoke and the documentation build also passed.
+- GP.LOVE.04 and the asset portion of GP.EDIT.11 now have installed VSIX
+  coverage (`831003f4`). The native LÖVE constructor received asset path
+  completion and dimensions; Asset Explorer opened the stock image
+  preview and navigated to the exact `.luau` reference. An unsaved path
+  edit removed the stale reference, published TL2004 at the loader and
+  recovered when restored. `local-installed-asset-inventory-final.log` SHA
+  `83e58cca0bcff808582baad54c6899f6f22c99cd0877b2a1ab2db4e88ce9d466`.
+- The same candidate's real type-import quick fixes erase the analysis
+  dependencies and preserve the stock trace in both Lua 5.1 and LuaJIT.
+  `type-import-actions-current/report.json` SHA
+  `a21a62741293611ffc5999bdd3f5c027db13e2b0156c5265f4e529eff42bfdde`.
+  Adopted project policy and read-only transport controls plus the
+  explicit CLI importers, generated audio and level code, cache, format
+  and both stock runtimes passed. `project-policy-current/policy.json` SHA
+  `6d8add545d4f8f8f26369765d82031e9849abc083f58f4487fe3c6c492e4221d`,
+  `pipeline-lifecycle-current/report.json` SHA
+  `b8a720f0cad5eef24330a2bbf848fca36287ccc5e026e23cb08853f449c7d623`.
+- GP.SIG.01–05 replay on the exact linked native library covered resolved
+  aliases, explicit and inferred packs, separate bus identities, a seeded
+  imported-record cycle, seed deletion and restoration, and zero warm
+  checks. `signal-index-current/signal-index-report.json` SHA
+  `03bfab876c1343ee678e87f0eaad1ca87e33fd92e9a42ddbf368384da6821c59`;
+  actual cross-module reference and rename report SHA
+  `987d71b31540c4b851a56df000c56c49f8f73656b8472dd966b2557df7611a31`.
+- GP.EDIT.10 passed installed Testing with external Busted 2.3.0,
+  LuaCov 0.17.0 and Lua 5.4. The CLI returned three passes and mapped
+  the exact original source files. In a disposable VS Code workspace,
+  the editor discovered a renamed `.luau` spec and showed 100% on both
+  specs, 90% on the `.tua` module with the deliberately uncovered branch
+  and a passed project run. `luacov-0.17.0/editor-final.log` SHA
+  `df258658fc0e8f118df13d10daabb2e47d4094fb50d8461114fe356e6b4f958a`.
+- GP.STORE.05 and GP.EDIT.06: `0f9a5ee4` verifies an inferred keyed
+  Store watcher, the first revision and unsubscribe on actual emitted
+  Lua. The installed stock LÖVE sampled the associated causal tree with
+  two attacks and one suppression and mapped all three bindings to
+  their `.luau` source. Profiling returned 59 frames and 12 samples.
+  The stock archive and signed fused macOS game also passed.
+  `adopted-native-causal-trace.log` SHA
+  `0e76d1697a2b7a938fa80f7e624f350fdd8ae6f4f7a7cf42f42a90161d45e019`.
+- Broad local `make -k verify ci-check` completed on the preceding
+  Store candidate. `store-editor-verify-ci.log` SHA
+  `415e00c3c7f33639b57e3dea953486a56a14cad9ebf7b3d11eea32bafefffc32`.
+  The legacy inline test occasionally queried the corpus before the
+  background worker adopted its files. `53fa0265` synchronizes the
+  test on that worker and still requires the same scoped completion
+  payload. The focused run passed. Production scheduling and the real
+  latency gates are independent of that test's synchronization.
