@@ -17,7 +17,7 @@ use tua_core::{
     PreparedInlineCompletion, ProjectModel, ProjectModelOptions, ProjectWorkspace, Reference,
     RenameEdit, RenameTarget, RetrievalLimits, SelectionRange, SemanticToken, SignalGraph,
     SignatureHelp, SourcePosition, SourceSpan, TextEdit, TypeExplanation, VfsSourceKind,
-    WorkspaceSymbol, CONFIG_FILE,
+    WorkspaceSymbol,
 };
 
 use tua_core::project_model::output_ownership::{
@@ -1558,7 +1558,7 @@ impl AnalysisHost {
             .documents
             .get(&uri)
             .and_then(|document| document.config_root.clone())
-            .or_else(|| nearest_config_root(&path));
+            .or_else(|| tua_core::config::nearest_config_root(&path).map(Path::to_path_buf));
 
         {
             let _trace = tua_core::profile::diagnostics_span(
@@ -3659,13 +3659,6 @@ fn is_love_asset_path(path: &Path) -> bool {
     ]
     .into_iter()
     .any(|kind| kind.supported_extensions().contains(&extension.as_str()))
-}
-
-fn nearest_config_root(path: &Path) -> Option<PathBuf> {
-    path.parent()?
-        .ancestors()
-        .find(|dir| dir.join(CONFIG_FILE).is_file())
-        .map(Path::to_path_buf)
 }
 
 fn push_unique_path(paths: &mut Vec<PathBuf>, path: PathBuf) {

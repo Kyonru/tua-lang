@@ -21,6 +21,13 @@ pub use parser::{
 
 pub const CONFIG_FILE: &str = "tua.toml";
 
+pub fn nearest_config_root(source: &Path) -> Option<&Path> {
+    source
+        .parent()?
+        .ancestors()
+        .find(|directory| directory.join(CONFIG_FILE).is_file())
+}
+
 const GITIGNORE_FILE: &str = ".gitignore";
 const GITIGNORE_HEADER: &str = "# Tua generated files";
 const RECOMMENDED_GITIGNORE_ENTRIES: [&str; 3] = ["/build/", "/dist/", "/.tua/"];

@@ -143,9 +143,10 @@ fn format_workspace_source(
     source: &str,
     options: &FormatOptions,
 ) -> Result<String, Vec<Diagnostic>> {
-    if workspace.config().language == ProjectLanguage::Luau
-        && workspace.source_classification(path).is_typed()
-    {
+    let adopted = workspace.config().language == ProjectLanguage::Luau
+        && workspace.source_classification(path).is_typed();
+    let standalone = !workspace.config_found() && path.extension().is_some_and(|ext| ext == "luau");
+    if adopted || standalone {
         #[cfg(feature = "luau-migration-spike")]
         return tua_core::formatter::format_luau_source(path, source, options);
         #[cfg(not(feature = "luau-migration-spike"))]
@@ -153,7 +154,7 @@ fn format_workspace_source(
             path,
             1,
             1,
-            "This build has not enabled the native Luau formatter for adopted projects; source was left unchanged",
+            "This build does not include the native Luau formatter",
         )]);
     }
     let language = match workspace.source_kind_for_path(path) {
@@ -195,6 +196,19 @@ fn explicit_path(
         .extension()
         .and_then(|value| value.to_str())
         .unwrap_or("");
+    if extension == "luau" {
+        if let Some(root) =
+            tua_core::config::nearest_config_root(&path).filter(|root| *root != workspace.root())
+        {
+            return Err(CliError::usage(format!(
+                "run `tua fmt` from the configured project root: {}",
+                root.display()
+            )));
+        }
+        if !workspace.config_found() {
+            return Ok(path);
+        }
+    }
     let adopted_typed = workspace.config().language == ProjectLanguage::Luau
         && workspace.source_classification(&path).is_typed();
     if extension != "lua"

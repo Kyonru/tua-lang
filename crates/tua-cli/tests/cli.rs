@@ -7765,6 +7765,53 @@ fn fmt_explicit_paths_use_project_settings_and_leave_unselected_files_untouched(
     );
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn fmt_standalone_luau_uses_its_explicit_suffix_and_respects_project_boundaries() {
+    let temp = TempDir::new("fmt-standalone-luau");
+    let loose = temp.path().join("loose.luau");
+    let source = "local score:number=if true then 1 else 0\n";
+    let formatted = "local score: number = if true then 1 else 0\n";
+    fs::write(&loose, source).unwrap();
+    let stdin = fmt_stdin(
+        &temp,
+        &["fmt", "--stdin-filepath", "loose.luau"],
+        source.as_bytes(),
+    );
+    assert!(stdin.status.success(), "{stdin:?}");
+    assert_eq!(stdin.stdout, formatted.as_bytes());
+    assert_eq!(fs::read_to_string(&loose).unwrap(), source);
+    let output = tua()
+        .args(["fmt", "loose.luau"])
+        .current_dir(temp.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(&loose).unwrap(), formatted);
+
+    let configured = temp.path().join("configured");
+    fs::create_dir(&configured).unwrap();
+    fs::write(configured.join(CONFIG_FILE), "source = \".\"\n").unwrap();
+    fs::write(configured.join("loose.luau"), source).unwrap();
+    let output = tua()
+        .args(["fmt", "configured/loose.luau"])
+        .current_dir(temp.path())
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("configured project root"));
+    let output = tua()
+        .args(["fmt", "loose.luau"])
+        .current_dir(&configured)
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(configured.join("loose.luau")).unwrap(),
+        source
+    );
+}
+
 fn fmt_stdin(temp: &TempDir, args: &[&str], source: &[u8]) -> Output {
     use std::io::Write;
     let mut child = tua()

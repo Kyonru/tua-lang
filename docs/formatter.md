@@ -47,7 +47,7 @@ tua fmt src/main.tua tests/collision.lua
 tua fmt --stdin-filepath tests/collision.lua < tests/collision.lua
 ```
 
-Without paths, `tua fmt` rewrites project `.tua` and `.tdialogue` files, including
+Without paths, `tua fmt` rewrites project `.tua`, `.luau`, and `.tdialogue` files, including
 the configured typed test root. Plain `.lua` assets are excluded from that scan;
 pass their paths explicitly to format them. Plain Lua formatting accepts LuaJIT
 syntax, including integer suffixes, hexadecimal floats, `goto` and labels. These
@@ -55,10 +55,15 @@ forms remain subject to the stricter language rules in `.tua` files. If the
 project configures `.lua` as its typed source extension, formatting respects
 that classification and uses Tua syntax.
 
-Explicit paths accept `.tua`, `.lua`, `.tdialogue` and configured-extension files,
+Explicit paths accept `.tua`, `.luau`, `.lua`, `.tdialogue` and configured-extension files,
 including files outside the source root but within the project. Directories,
 symlinks and non-source files are rejected. Duplicate paths are processed once.
 Use `--` before a filename that starts with a dash.
+
+To format a standalone file as standard Luau, pass its `.luau` filename
+explicitly. The same rule applies to `--stdin-filepath`. When `tua.toml`
+applies to that file, run the formatter from the project root to use the
+project's language and formatting settings.
 
 `--check` writes nothing and exits unsuccessfully when formatting would change a
 file. Use it as a separate CI step: formatting differences are not lint errors.
