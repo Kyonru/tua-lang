@@ -223,6 +223,46 @@ async function verifyNativeRun(root) {
   console.log("REAL_ADOPTED_RUN stock LÖVE Run, Restart, Stop and mapped Game Console passed");
 }
 
+async function verifyShaderUniforms(root) {
+  const source = await vscode.workspace.openTextDocument(path.join(root, "src/shader-qualification.luau"));
+  const uniforms = await vscode.workspace.openTextDocument(path.join(root, "src/assets/shader-uniforms.glsl"));
+  await vscode.window.showTextDocument(source);
+  const slot = position(source, '"strength"', '"str');
+  const original = uniforms.getText();
+  const diagnostics = () => vscode.languages.getDiagnostics(source.uri);
+  const shaderError = items => items.some(item =>
+    String(item.code?.value ?? item.code) === "TL2015" && item.message.includes("strength"));
+  const hover = type => eventually(
+    () => vscode.commands.executeCommand("vscode.executeHoverProvider", source.uri, slot),
+    result => result?.some(item => item.contents.some(text => (text.value || text).includes(`extern ${type} strength`))),
+    `shader hover resolves included ${type} uniform`
+  );
+  await hover("float");
+  await eventually(() => vscode.commands.executeCommand(
+    "vscode.executeCompletionItemProvider", source.uri, position(source, '"strength"', '"')),
+    result => result?.items?.map(label).sort().join(",") === "pose,strength",
+    "exact shader uniform completion");
+  await eventually(() => vscode.commands.executeCommand("vscode.executeDefinitionProvider", source.uri, slot),
+    result => result?.some(location => {
+      const target = location.targetUri || location.uri;
+      const range = location.targetSelectionRange || location.range;
+      return target?.toString() === uniforms.uri.toString() && uniforms.getText(range) === "strength";
+    }), "shader uniform definition opens the authored include");
+  await replace(uniforms, original.replace("float", "bool"));
+  try {
+    await hover("bool");
+    await eventually(diagnostics, shaderError, "unsaved included type change invalidates the numeric send");
+  } finally {
+    await replace(uniforms, original);
+  }
+  await hover("float");
+  await eventually(diagnostics, items => !shaderError(items) &&
+    items.every(item => String(item.code?.value ?? item.code) !== "TL1100"),
+  "the restored shader accepts the numeric string and Transform");
+  assert.equal(fs.readFileSync(uniforms.uri.fsPath, "utf8"), original, "shader overlay modified disk");
+  console.log("REAL_ADOPTED_SHADER exact uniform types, included GLSL navigation and unsaved diagnostics passed");
+}
+
 async function verifyAdoptedGraphs(main, root) {
   const port = process.env.TUA_REAL_SERVER_CDP_PORT;
   assert(port, "the adopted installed host must expose its local test CDP port");
@@ -457,6 +497,7 @@ async function run() {
   await verifyStore(main, root);
   await verifyAdoptedGraphs(main, root);
   await verifyAssetInventory(root);
+  await verifyShaderUniforms(root);
   await verifyStoreSave(root);
   await verifyLooseLuauEditing(root);
   if (fs.existsSync(path.join(root, "runtime-proof/tua.toml"))) await verifyNativeRun(root);

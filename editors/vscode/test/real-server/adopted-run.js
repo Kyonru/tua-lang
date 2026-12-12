@@ -87,6 +87,17 @@ return texture
       fs.mkdirSync(path.dirname(output), { recursive: true });
       fs.copyFileSync(path.join(features, asset), output);
     }
+    fs.writeFileSync(path.join(source, "assets/shader-uniforms.glsl"), "extern float strength;\n");
+    fs.writeFileSync(path.join(source, "assets/qualification.glsl"), `#include "assets/shader-uniforms.glsl"
+extern mat4 pose;
+vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen) {
+    return pose * color * float(strength);
+}
+`);
+    fs.writeFileSync(path.join(source, "shader-qualification.luau"), `local shader = love.graphics.newShader("assets/qualification.glsl")
+shader:send("strength", "0x10")
+shader:send("pose", "column", love.math.newTransform())
+`);
     fs.writeFileSync(path.join(project, "tua.toml"), `language = "luau"
 source = "src"
 out = "build"
