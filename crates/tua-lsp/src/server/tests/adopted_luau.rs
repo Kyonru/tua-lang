@@ -36,6 +36,46 @@ fn native_items(output: &[Value], id: u64) -> &[Value] {
 }
 
 #[test]
+fn adopted_dialogue_document_structure_uses_authored_prose() {
+    let project = TempProject::new("adopted-dialogue-structure");
+    project.write("tua.toml", CONFIG);
+    let source = "@dialogue 1\n[start]\n: 😀 Hello, reader. (end)\n";
+    project.write("src/start.tdialogue", source);
+    let uri = project.uri_for("src/start.tdialogue");
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    let mut messages = vec![initialize_with_root(1, project.uri()), open];
+    for (index, method) in [
+        "documentSymbol",
+        "foldingRange",
+        "codeLens",
+        "inlayHint",
+        "semanticTokens/full",
+        "selectionRange",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        messages.push(
+            json!({"jsonrpc":"2.0", "id":index + 2, "method":format!("textDocument/{method}"),
+            "params":{"textDocument":{"uri":uri}, "positions":[{"line":2,"character":7}],
+                "range":{"start":{"line":2,"character":0},"end":{"line":2,"character":24}}}}),
+        );
+    }
+    let output = run_messages(messages);
+    for id in 2..=5 {
+        assert_eq!(response_with_id(&output, id)["result"], json!([]));
+    }
+    assert_eq!(response_with_id(&output, 6)["result"]["data"], json!([]));
+    assert_eq!(
+        response_with_id(&output, 7)["result"][0]["range"],
+        json!({
+            "start": {"line":2, "character":5}, "end": {"line":2, "character":10}
+        })
+    );
+}
+
+#[test]
 fn adopted_luau_standard_protocol_uses_actual_imported_types_and_formatter() {
     let project = TempProject::new("adopted-native-editor");
     project.write("tua.toml", CONFIG);

@@ -29,6 +29,17 @@ pub fn selection_ranges_parsed_source(
     selection_ranges_source(&parsed.source, parsed.span, positions)
 }
 
+/// Word and line selection for authored dialogue prose.
+pub fn selection_ranges_dialogue_source(
+    source: &str,
+    positions: &[SourcePosition],
+) -> Vec<Option<SelectionRange>> {
+    positions
+        .iter()
+        .map(|position| selection_range_at(source, None, &[], *position))
+        .collect()
+}
+
 pub(crate) fn selection_ranges_source(
     source: &str,
     file_span: Option<SourceSpan>,

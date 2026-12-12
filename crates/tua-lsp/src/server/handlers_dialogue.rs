@@ -4,6 +4,37 @@ use super::*;
 use tua_core::analysis::{luau_dialogue_contracts, luau_spike::LuauCancellation};
 
 impl LspServer {
+    pub(super) fn adopted_dialogue_structure(
+        &self,
+        id: Value,
+        document: &DocumentRequest<'_>,
+        request: RequestKind,
+        positions: &[SourcePosition],
+    ) -> Value {
+        let result = match request {
+            RequestKind::SelectionRange => {
+                let ranges = tua_core::selection_range::selection_ranges_dialogue_source(
+                    document.source,
+                    positions,
+                );
+                json!(ranges
+                    .into_iter()
+                    .flatten()
+                    .map(|range| { lsp_selection_range_from_core(range, document.source) })
+                    .collect::<Vec<_>>())
+            }
+            RequestKind::SemanticTokensFull | RequestKind::SemanticTokensDelta => {
+                let result_id = self.store_semantic_token_result(document.uri, &[]);
+                lsp_semantic_tokens(Vec::new(), Some(&result_id))
+            }
+            RequestKind::SemanticTokensRange => lsp_semantic_tokens(Vec::new(), None),
+            // Dialogue highlighting is provided by its own grammar. General
+            // Luau symbol/fold/lens queries have no authored targets here.
+            _ => json!([]),
+        };
+        response(id, result)
+    }
+
     pub(super) fn adopted_dialogue_response(
         &self,
         id: Value,

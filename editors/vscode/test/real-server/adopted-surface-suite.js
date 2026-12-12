@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
 const vscode = require("vscode");
+const { verifyDialoguePreview } = require("./suite/dialogue-preview");
 const { previewContext } = require("./suite/graph-previews");
 const { waitFor } = require("../webview/cdp");
 
@@ -297,6 +298,7 @@ async function run() {
   await eventually(() => vscode.commands.executeCommand("vscode.executeFormatDocumentProvider", provider.uri, { tabSize: 2, insertSpaces: true }),
     result => result?.length > 0, "upstream syntax formatting under .luau");
   await replace(provider, original);
+  await verifyDialoguePreview(main.uri.fsPath);
   await verifyStore(main, root);
   await verifyAdoptedGraphs(main, root);
   console.log("Installed VSIX native .tua/.luau completion, ECS context, definitions, overlay diagnostics and format passed");

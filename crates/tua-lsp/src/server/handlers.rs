@@ -1409,9 +1409,6 @@ impl LspServer {
         let Some(document) = self.document_request(message) else {
             return error_response(id, -32602, "Expected open text document".into());
         };
-        let Some(cancellation) = tokens.luau.as_ref() else {
-            return error_response(id, -32603, "Missing native Luau cancellation".into());
-        };
         let operation = match request {
             RequestKind::DocumentSymbol => LuauEditorOperation::DocumentSymbols,
             RequestKind::FoldingRange => LuauEditorOperation::FoldingRanges,
@@ -1462,6 +1459,16 @@ impl LspServer {
                 });
             }
             vec![SourcePosition { line: 1, column: 1 }]
+        };
+        if document
+            .path
+            .extension()
+            .is_some_and(|extension| extension == "tdialogue")
+        {
+            return self.adopted_dialogue_structure(id, &document, request, &positions);
+        }
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native Luau cancellation".into());
         };
         let queries = positions
             .iter()
@@ -5973,7 +5980,7 @@ impl LspServer {
         tokens
     }
 
-    fn store_semantic_token_result(&self, uri: &str, data: &[usize]) -> String {
+    pub(super) fn store_semantic_token_result(&self, uri: &str, data: &[usize]) -> String {
         let mut semantic_tokens = self
             .semantic_tokens
             .lock()
