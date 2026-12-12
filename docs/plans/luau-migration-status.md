@@ -15,11 +15,10 @@ legacy deletion is authorized by a partial spike.
   archive and VSIX passed the extracted offline smoke, and the installed
   editor and stock LÖVE standalone and fused game passed locally.
 - The local isolated Linux x64 replay of `26faf705` passed the exact
-  build/package, installed-editor and stock LÖVE gates. The approved
-  private Windows retry of `67037de7` also stopped before runner startup
-  because of the account billing or spending limit. The repository has no
-  registered self-hosted runners. Fresh native Windows qualification
-  requires restored hosted access or an available native Windows x64 runner.
+  build/package, installed-editor and stock LÖVE gates. After the private
+  Windows runner failed to start, the approved [public Windows replay](#public-windows-preview-qualification)
+  started its offline MSVC build on a native runner. Record the package,
+  installed-editor, stock LÖVE and Rust results when the job completes.
 - The current matched real-game, representative and installed-editor
   timing gates passed locally. The current Rust and extension suites passed.
   Completion ranking passed on a separate replay after its parallel smoke
@@ -37,9 +36,10 @@ legacy deletion is authorized by a partial spike.
   Main retains that planning-only commit; no history was rewritten. All further
   migration commits go on `migration/luau`. Existing experiment worktrees unchanged.
 - Git identity: Roberto Amarante <robertamarantec@gmail.com>. Use unsigned
-  commits and omit attribution trailers. The later approval authorizes
-  uploads only to the private qualification repository. No tags or
-  publication.
+  commits and omit attribution trailers. Upload approvals cover the
+  private qualification repository and the reviewed source snapshot on the
+  separate public Windows test branch. No migration-branch push, tags or
+  release publication.
   Final audit found one earlier local migration commit (`8a1b94ff`) with
   an extra `o` in both Git email fields. It is unsigned; preserve the
   history rather than silently rewriting it. Later commits use the exact
@@ -54,7 +54,7 @@ legacy deletion is authorized by a partial spike.
   tables below paths are relative to that root. Do not commit private/bulky
   logs, binaries, assets or downloaded sources. Retain them for comparison.
 - **Latest resume:** use the [latest checkpoint](#latest-checkpoint) and
-  [private GitHub qualification](#private-github-qualification). Earlier
+  [public Windows preview qualification](#public-windows-preview-qualification). Earlier
   hosted runs record per-platform preview evidence at their own revisions.
 - **Resume (M2/M3/M4 parallel independent slices):** M0 frozen baseline
   and M1 conditional go remain unchanged. Explicit adopted projects use
@@ -367,7 +367,7 @@ milestones or switch branches.
 | M4 | M1, M2 | in progress (shared native queries and installed preview verified) | Complete editor acceptance evidence and repeat on the final artifact |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
 | M6 | M2–M5 | qualified in preview | All 52 canonical projects, tutorial checks, relevant stock game replays and offline model contract. The independent conversion and rollback path passed on the staged preview. Repeat after retirement. |
-| M7 | M3–M6 | in progress (local preview passed, native Windows replay blocked) | Finish game-domain and cross-platform qualification, then qualify the default and migration marker |
+| M7 | M3–M6 | in progress (local preview passed, native Windows replay running) | Finish game-domain and cross-platform qualification, then qualify the default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
 ## M0 baseline evidence and qualification
@@ -4098,3 +4098,26 @@ qualification, and M8 requires a replay using its final HEAD.
   `d6ef6e13acf6550fd213841526785b8daeb05104979446046d40d4295470da1c`
   and `private-windows-check-annotations.jsonl` SHA
   `cd5dd55dd8a7d0b85ce9c4c2a73ad93eaecacccc1b6238fa5d98b55a6419dcae`.
+
+### Public Windows preview qualification
+
+- The user approved a separate Windows-only test branch in the public
+  `Kyonru/tua-lang` repository after reviewing source and log visibility.
+  `ci/luau-windows-preview-01` contains one commit
+  `e245400ff485b3a3949807c4d9dccdadcfc4dd48` based on the already-public
+  `main` commit `ccc44d1501a899056cccf8e5883cbae72fbc60b7`. Its implementation
+  matches the tested `26faf705bac270983375ec3b93c5e25637f1cecc` preview.
+  The tree differs in 29 reviewed paths covering the branch-scoped workflow,
+  six omitted workflows, a public ledger stub and local-path redactions in
+  21 documentation and evidence files. Workflow lint, JSON validation and
+  the snapshot whitespace check passed. A targeted scan across 1,311 changed
+  and added paths found no private working paths or credential patterns.
+- GitHub rejected the existing OAuth credential for workflow changes.
+  A temporary repository-scoped deploy key created the approved branch.
+  GitHub confirmed the branch SHA and the key's removal immediately after the
+  push. The branch has a read-only Windows job with no artifact upload.
+- The [public Windows job](https://github.com/Kyonru/tua-lang/actions/runs/49025236670/job/150796103545)
+  passed dependencies and pinned native input preparation and began the
+  offline MSVC build. It will exercise the archive and VSIX offline smoke,
+  installed VS Code with stock LÖVE, standalone and fused game launch with
+  profiler mapping, and the native Rust workspace suite.
