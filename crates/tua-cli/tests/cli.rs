@@ -1122,6 +1122,20 @@ fn custom_package_helper() {
     let archive = std::env::var("TUA_PACKAGE_ARCHIVE").unwrap();
     let archive_bytes = fs::read(&archive).unwrap();
     assert!(archive_bytes.starts_with(b"PK"));
+    let members = stored_zip_names(&archive_bytes);
+    assert!(members.iter().any(|name| name == "main.lua"), "{members:?}");
+    assert!(
+        members
+            .iter()
+            .all(|name| !name.ends_with(".tua") && !name.ends_with(".luau")),
+        "{members:?}"
+    );
+    if std::env::var_os("TUA_TEST_ADOPTED_PACKAGE").is_some() {
+        assert!(
+            members.iter().any(|name| name == "payload.lua"),
+            "{members:?}"
+        );
+    }
     assert_eq!(std::env::var("TUA_PACKAGE_NAME").unwrap(), "Custom Game");
     assert_eq!(std::env::var("TUA_PACKAGE_TARGET").unwrap(), "portable");
     fs::write(
@@ -1136,15 +1150,34 @@ fn custom_package_helper() {
 
 #[test]
 fn custom_package_targets_list_and_publish_atomically() {
+    verify_custom_package_pipeline(false);
+}
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn adopted_custom_package_targets_list_and_publish_atomically() {
+    verify_custom_package_pipeline(true);
+}
+
+fn verify_custom_package_pipeline(adopted: bool) {
     let temp = TempDir::new("package-custom");
     write_packaging_project(&temp);
     let executable = std::env::current_exe().unwrap();
     let program = serde_json::to_string(&executable.to_string_lossy().to_string()).unwrap();
     let pipeline = format!("[[package_pipelines]]\nname = \"portable\"\nlabel = \"Portable port\"\ncommand = [{program}, \"--exact\", \"custom_package_helper\", \"--nocapture\"]\n");
     let config_path = temp.path().join(CONFIG_FILE);
-    let config = fs::read_to_string(&config_path)
+    let mut config = fs::read_to_string(&config_path)
         .unwrap()
         .replace("package_pipelines = []", &pipeline);
+    if adopted {
+        config.insert_str(0, "language = \"luau\"\n");
+        fs::write(
+            temp.path().join("src/main.tua"),
+            "local score: number = require(\"./payload\")\nprint(score)\n",
+        )
+        .unwrap();
+        fs::write(temp.path().join("src/payload.luau"), "return 42\n").unwrap();
+    }
     fs::write(&config_path, config).unwrap();
 
     let listed = tua()
@@ -1195,6 +1228,9 @@ fn custom_package_targets_list_and_publish_atomically() {
             ])
             .current_dir(temp.path())
             .env("TUA_TEST_PACKAGE_HELPER", "1");
+        if adopted {
+            command.env("TUA_TEST_ADOPTED_PACKAGE", "1");
+        }
         command
     };
     let success = package().output().unwrap();
