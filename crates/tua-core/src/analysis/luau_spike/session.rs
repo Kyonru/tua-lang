@@ -303,7 +303,7 @@ pub struct LuauQueryResult {
     #[serde(rename = "type")]
     pub ty: Option<String>,
     pub binding: Option<LuauBinding>,
-    /// Exact authored identifier selection for an ordinary upstream hover.
+    /// Exact authored identifier or short string selection for a checked hover.
     #[serde(
         rename = "hoverSelection",
         default,
@@ -358,11 +358,11 @@ impl LuauQueryResult {
             .nth(span.start.0 as usize)?
             .get(span.start.1 as usize..span.end.1 as usize)?;
         let mut chars = text.chars();
-        if !chars
+        let identifier = chars
             .next()
             .is_some_and(|ch| ch == '_' || ch.is_alphabetic())
-            || !chars.all(|ch| ch == '_' || ch.is_alphanumeric())
-        {
+            && chars.all(|ch| ch == '_' || ch.is_alphanumeric());
+        if !identifier && !is_short_hover_string(text.as_bytes()) {
             return None;
         }
         Some((text, span.to_source_span(source)?))
@@ -382,6 +382,25 @@ impl LuauQueryResult {
         });
         items
     }
+}
+
+fn is_short_hover_string(text: &[u8]) -> bool {
+    let [quote @ (b'\'' | b'"'), content @ .., end] = text else {
+        return false;
+    };
+    if quote != end {
+        return false;
+    }
+    // This only validates the shape of the native parser's authored span.
+    // The upstream AST supplies the actual literal and its checked type.
+    let mut escaped = false;
+    for &byte in content {
+        if matches!(byte, b'\r' | b'\n' | b'\0') || (!escaped && byte == *quote) {
+            return false;
+        }
+        escaped = !escaped && byte == b'\\';
+    }
+    !escaped
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -2713,6 +2732,15 @@ fn validate_result(
 mod tests {
     use super::*;
     use crate::vfs::VirtualFileSystem;
+
+    #[test]
+    fn luau_hover_accepts_one_exact_short_string() {
+        assert!(is_short_hover_string(br#""paused""#));
+        assert!(is_short_hover_string(br"'it\'s ready'"));
+        assert!(!is_short_hover_string(br#""paused" .. "score""#));
+        assert!(!is_short_hover_string(br#""unfinished\""#));
+        assert!(!is_short_hover_string(b"\"two\nlines\""));
+    }
 
     const MAIN: &str = "src/main.tua";
     const DEP: &str = "src/stats.luau";

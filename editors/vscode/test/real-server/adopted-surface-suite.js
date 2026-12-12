@@ -31,6 +31,43 @@ function label(item) {
   return typeof item.label === "string" ? item.label : item.label.label;
 }
 
+async function verifyStore(main, root) {
+  const provider = await vscode.workspace.openTextDocument(path.join(root, "src/state.luau"));
+  const uri = main.uri;
+  const key = position(main, 'watch("paused"', 'watch("pa');
+  await eventually(() => vscode.commands.executeCommand("vscode.executeHoverProvider", uri, key),
+    result => result?.some(item => item.contents.some(text => (text.value || text).includes("boolean"))),
+    "checked Store key hover");
+  await eventually(() => vscode.commands.executeCommand("vscode.executeDefinitionProvider", uri, key),
+    result => result?.some(location => {
+      const target = location.targetUri || location.uri;
+      const range = location.targetSelectionRange || location.range;
+      return target?.toString() === provider.uri.toString() && provider.getText(range) === "paused";
+    }), "Store key definition in the imported initial table");
+  await eventually(() => vscode.commands.executeCommand("vscode.executeSignatureHelpProvider", uri, key),
+    result => {
+      const selected = result?.signatures?.[result.activeSignature];
+      return result?.signatures?.length === 2 && selected?.label.includes('key: "paused"') &&
+        selected.label.includes("boolean, boolean");
+    }, "Store key-specific callback signature");
+  const originalMain = main.getText();
+  await replace(main, originalMain.replace('watch("paused"', 'watch(""'));
+  const emptyKey = position(main, 'watch(""', 'watch("');
+  await eventually(() => vscode.commands.executeCommand("vscode.executeCompletionItemProvider", uri, emptyKey),
+    result => result?.items?.map(label).sort().join(",") === "paused,score", "Store watcher key completion");
+  await replace(main, originalMain);
+  const originalStore = provider.getText();
+  await replace(provider, originalStore.replace("paused = false", 'paused = "ready"'));
+  await eventually(() => vscode.languages.getDiagnostics(uri), result => result.some(item =>
+    String(item.code?.value ?? item.code) === "TL1100" && item.message.includes("string") && item.message.includes("boolean")),
+  "unannotated Store watcher after editing its provider");
+  await replace(provider, originalStore);
+  await eventually(() => vscode.languages.getDiagnostics(uri),
+    result => !result.some(item => String(item.code?.value ?? item.code) === "TL1100"), "restored Store provider");
+  assert.equal(fs.readFileSync(provider.uri.fsPath, "utf8"), originalStore, "Store overlay modified disk");
+  console.log("REAL_ADOPTED_STORE checked imported keyed callback, completion, hover, signature and source navigation passed");
+}
+
 async function replace(document, text) {
   const edit = new vscode.WorkspaceEdit();
   edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), text);
@@ -233,8 +270,13 @@ async function run() {
   const bodyPosition = position(main, "position.x", "position.");
   await eventually(() => completion(main, bodyPosition), result => {
     const labels = result?.items?.map(label) || [];
-    return labels.includes("x") && labels.includes("y");
+    return labels.includes("x") && labels.includes("y") && !labels.includes("speed");
   }, "unannotated ECS callback completion");
+  const velocityPosition = position(main, "velocity.speed", "velocity.");
+  await eventually(() => completion(main, velocityPosition), result => {
+    const labels = result?.items?.map(label) || [];
+    return labels.includes("speed") && !labels.includes("x") && !labels.includes("y");
+  }, "heterogeneous ECS callback keeps velocity fields separate");
   const definitions = await eventually(
     () => vscode.commands.executeCommand("vscode.executeDefinitionProvider", main.uri, position(main, "Factory.create", "Factory.cr")),
     result => result?.some(location => (location.targetUri || location.uri)?.fsPath.endsWith("factory.luau")),
@@ -255,6 +297,7 @@ async function run() {
   await eventually(() => vscode.commands.executeCommand("vscode.executeFormatDocumentProvider", provider.uri, { tabSize: 2, insertSpaces: true }),
     result => result?.length > 0, "upstream syntax formatting under .luau");
   await replace(provider, original);
+  await verifyStore(main, root);
   await verifyAdoptedGraphs(main, root);
   console.log("Installed VSIX native .tua/.luau completion, ECS context, definitions, overlay diagnostics and format passed");
 }

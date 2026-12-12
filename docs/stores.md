@@ -66,9 +66,9 @@ The initial table supplies the state type:
 local game = store({ score = 0, paused = false })
 
 game:set({ score = 20, paused = true }) -- accepted
-game:set({ score = "high", paused = true }) -- TL1003
+game:set({ score = "high", paused = true }) -- type error
 
-game:watch("score", function(value: number, previous: number)
+game:watch("score", function(value, previous)
   print(previous, value)
 end)
 ```

@@ -47,6 +47,77 @@ def checked(response):
     return {item["id"]: item for item in response["queries"]}
 
 
+def verify_store(library):
+    entry = "main.tua"
+    provider = "state.luau"
+    state = 'local game = store({ score = 0, paused = false })\nreturn { wrapped = { game = game } }\n'
+    source = '''local game = require("./state").wrapped.game
+game:watch("paused", function(current, previous, state)
+  local flag: boolean = current
+  print(flag, previous, state.score)
+end)
+local watch = game.watch
+watch(game, "score", function(score, previous)
+  local total: number = score + previous
+  print(total)
+end)
+game:watch("", function() end)
+local shadow = {}
+function shadow:get()
+  return { paused = true }
+end
+function shadow:watch(_key: string, _listener: () -> ()) end
+shadow:watch("paused", function() end)
+'''
+    key = query(source, "completion", 'watch(""', len('watch("'))
+    key["complete"] = True
+    queries = [key, query(source, "hover", 'watch("paused"', len('watch("pa')),
+               query(source, "definition", 'watch("paused"', len('watch("pa'), "definition"),
+               query(source, "signature", 'watch("paused"', len('watch("pa'), "signature"),
+               query(source, "alias-definition", 'watch(game, "score"', len('watch(game, "sc'), "definition"),
+               query(source, "shadow", 'shadow:watch("paused"', len('shadow:watch("pa'), "definition"),
+               query(source, "callback", "boolean = current", len("boolean = cur"))]
+    request = initial({entry: source, provider: state}, entry, queries,
+                      definitions='''export type Store<S> = {
+  get: (self: Store<S>) -> S,
+  watch: (self: Store<S>, key: string, listener: unknown) -> (() -> ()),
+}
+declare function store<S>(initial: S): Store<S>
+''', edges=[{"from": entry, "literal": "./state", "to": provider}])
+    request["nativeDomains"] = ["store"]
+    with Session(library) as session:
+        first = session(request)
+        replies = checked(first)
+        assert set(replies["completion"]["completions"]) == {"paused", "score"}, replies["completion"]
+        assert replies["hover"]["type"] == replies["callback"]["type"] == "boolean", replies
+        selected = replies["hover"]["hoverSelection"]
+        line = source.splitlines()[selected["start"][0]]
+        assert line[selected["start"][1]:selected["end"][1]] == '"paused"', selected
+        for label, spelling in [("definition", "paused"), ("alias-definition", "score")]:
+            target, = replies[label]["details"]["locations"]
+            column = state.index(spelling)
+            assert target == {"module": provider,
+                              "span": {"start": [0, column], "end": [0, column + len(spelling)]}}, target
+        assert not replies["shadow"]["details"]["locations"], replies["shadow"]
+        signature = replies["signature"]["details"]
+        assert len(signature["signatures"]) == 2, signature
+        selected = signature["signatures"][signature["activeSignature"]]
+        assert selected["parameters"][0] == {"label": 'key: "paused"'}, signature
+        assert "(boolean, boolean," in selected["parameters"][1]["label"], signature
+        assert len(first["diagnostics"]) == 1 and "Unknown Store key" in first["diagnostics"][0]["message"], first
+
+        overlay = delta(2, 1)
+        overlay.update({"entry": entry, "queries": queries, "allowIncomplete": True,
+                        "sourceChanges": {provider: {"version": 3, "text": state.replace("false", '"ready"')}}})
+        edited = session(overlay)
+        assert edited["status"] == "checked" and edited["acceptedRevision"] == 2, edited
+        replies = {item["id"]: item for item in edited["queries"]}
+        assert replies["hover"]["type"] == replies["callback"]["type"] == "string", replies
+        assert any("boolean" in item["message"] for item in edited["diagnostics"]), edited
+        assert edited["metrics"]["validatedModules"] == 1 and not edited["metrics"]["frontendRebuilt"], edited
+        return {"initial": first, "overlay": edited}
+
+
 def verify(library):
     dependency = '''--!strict
 export type Actor = { hp: number }
@@ -187,6 +258,7 @@ end)
         assert signal["activeParameter"] == 1, signal
         parameters = signal["signatures"][0]["parameters"]
         assert len(parameters) == 2 and "score" in parameters[0]["label"] and "number" in parameters[1]["label"], signal
+    report["store"] = verify_store(library)
     return report
 
 
@@ -197,7 +269,7 @@ def main():
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(verify(args.library), indent=2) + "\n")
-    print("Owned native navigation/signature, warm/cancel/invalid and Signal controls passed")
+    print("Owned native navigation/signature, warm/cancel/invalid, Signal and Store controls passed")
 
 
 if __name__ == "__main__":

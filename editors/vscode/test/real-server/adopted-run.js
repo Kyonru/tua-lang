@@ -62,8 +62,13 @@ path = "locales/fr.lua"
 `);
     fs.writeFileSync(path.join(source, "factory.luau"),
       'local function create()\n  return { score = 4 }\nend\nreturn { create = create }\n');
-    fs.writeFileSync(path.join(source, "components.luau"),
-      'local Position = ECS.component("Position", { x = "number", y = "number" })\nreturn { Position = Position }\n');
+    fs.writeFileSync(path.join(source, "components.luau"), `local Position = ECS.component("Position", { x = "number", y = "number" })
+local Velocity = ECS.component("Velocity", { speed = "number" })
+return { Position = Position, Velocity = Velocity }
+`);
+    fs.writeFileSync(path.join(source, "state.luau"), `local game = store({ score = 0, paused = false })
+return { wrapped = { game = game } }
+`);
     fs.writeFileSync(path.join(source, "events.luau"), `local Events = signal()
 Events:emit("enemy.hit", 3)
 return Events
@@ -73,11 +78,14 @@ local value = Factory.create()
 local score: number = value.score
 local Components = require("./components")
 local Position = Components.Position
+local Velocity = Components.Velocity
 local world = ECS.world()
-local system = ECS.system(world, { Position }, function(_, position, dt)
-  position.x += dt
+local system = ECS.system(world, { Position, Velocity }, function(_, position, velocity, dt)
+  position.x += velocity.speed * dt
 end)
-world:add(world:create(), Position, { x = 2, y = 3 })
+local entity = world:create()
+world:add(entity, Position, { x = 2, y = 3 })
+world:add(entity, Velocity, { speed = 4 })
 system:update(0.1)
 local bullets = objectPool({
   create = function()
@@ -93,6 +101,11 @@ local Events = require("./events")
 Events:on("enemy.hit", function(damage)
   local score: number = damage
   print(score)
+end)
+local game = require("./state").wrapped.game
+game:watch("paused", function(current, previous, state)
+  local paused: boolean = current
+  print(paused, previous, state.score)
 end)
 `);
     const user = path.join(temp, "user");

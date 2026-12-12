@@ -2208,7 +2208,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     // Warm queries reuse these retained facts without another graph walk.
     if (production)
         metrics["attributedDiagnostics"] = 0;
-    if (production || nativeEcs || session.loveClearNative || nativeGame)
+    if (production || nativeEcs || nativeStore || session.loveClearNative || nativeGame)
     {
         if (nativeEcs)
             metrics["restoredNativeExpectations"] = Json::object();
@@ -2239,6 +2239,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                         checkedModule->errors.push_back(error);
             if (nativeEcs)
                 metrics["restoredNativeExpectations"][name] = tua_ecs_spike::restoreExpectedTypes(*checkedSource, *checkedModule);
+            if (nativeStore)
+                tua_store::restoreExpectedTypes(*checkedSource, *checkedModule);
             if (session.loveClearNative)
                 metrics["checkedLoveClearCalls"][name] = tua_love::checkOverloadedCalls(*checkedSource, *checkedModule, frontend.builtinTypes);
             if (nativeGame)
@@ -2570,6 +2572,18 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 }
             if (auto binding = findBindingAtPosition(*module, *source, position))
                 result["binding"] = {{"type", editorTypeLabel(binding->typeId)}, {"span", span(binding->location)}};
+            if (nativeStore && expr && expr->is<AstExprConstantString>() &&
+                !query.value("complete", false) && !query.contains("operation"))
+                if (auto key = tua_editor::storeKey(*module, findAstAncestryOfPosition(*source, position, true)))
+                    if (auto field = tua_store::Watch::fieldType(key->state, key->name))
+                    {
+                        result["type"] = editorTypeLabel(*field);
+                        const auto literal = key->literal;
+                        if (literal->location.begin.line == literal->location.end.line &&
+                            (literal->quoteStyle == AstExprConstantString::QuotedSimple ||
+                                literal->quoteStyle == AstExprConstantString::QuotedSingle))
+                            hoverSelection = literal->location;
+                    }
             if (production && roles.value(entry, "authored") == "authored" &&
                 !query.value("complete", false) && !query.contains("operation") && hoverSelection)
             {

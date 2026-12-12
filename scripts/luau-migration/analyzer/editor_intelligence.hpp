@@ -23,6 +23,7 @@
 #include "input_magic.hpp"
 #include "audio_magic.hpp"
 #include "sprite_magic.hpp"
+#include "store_magic.hpp"
 
 #include <algorithm>
 #include <set>
@@ -298,6 +299,33 @@ inline bool propertyTargets(TypeId ty, const Name& name, LocationCollector& resu
     return found;
 }
 
+struct StoreKey
+{
+    TypeId state;
+    Name name;
+    const AstExprConstantString* literal;
+};
+
+inline std::optional<StoreKey> storeKey(const Module& module, const std::vector<AstNode*>& chain)
+{
+    if (chain.empty())
+        return std::nullopt;
+    const auto literal = chain.back()->as<AstExprConstantString>();
+    if (!literal)
+        return std::nullopt;
+    for (size_t index = chain.size() - 1; index > 0; --index)
+    {
+        const auto parent = chain[index - 1];
+        if (parent->is<AstExprGroup>())
+            continue;
+        if (const auto call = parent->as<AstExprCall>())
+            if (const auto watch = tua_store::checkedWatch(module, *call); watch && watch->key == literal)
+                return StoreKey{watch->state, Name(literal->value.data, literal->value.size), literal};
+        break;
+    }
+    return std::nullopt;
+}
+
 inline Json navigation(Frontend& frontend, const Module& module, const SourceModule& source,
     const ModuleName& entry, Position position, const std::string& operation,
     const tua_domain_spike::ProjectionMapping& projection, const Json& request)
@@ -324,6 +352,13 @@ inline Json navigation(Frontend& frontend, const Module& module, const SourceMod
             std::set<TypeId> seen;
             typeTargets(*ty, locations, seen);
         }
+        return std::move(locations).finish(operation);
+    }
+
+    if (auto field = storeKey(module, chain))
+    {
+        std::set<TypeId> seen;
+        propertyTargets(field->state, field->name, locations, seen);
         return std::move(locations).finish(operation);
     }
 
@@ -415,6 +450,35 @@ inline void collectCallable(TypeId ty, std::vector<TypeId>& functions, std::set<
     else if (auto unionType = get<UnionType>(ty))
         for (TypeId part : unionType->options)
             collectCallable(part, functions, seen);
+}
+
+inline std::optional<size_t> storeSignatures(const Module& module, const AstExprCall& call,
+    TypeId callee, TypeArena& arena, std::vector<TypeId>& functions)
+{
+    const auto watch = tua_store::checkedWatch(module, call);
+    const auto table = watch ? get<TableType>(follow(watch->state)) : nullptr;
+    if (!table || table->props.size() > tua_store::maxWatchKeys)
+        return std::nullopt;
+    const auto original = get<FunctionType>(follow(callee));
+    if (!original)
+        return std::nullopt;
+
+    const auto current = watch->key ? tua_ecs_spike::literal(watch->key) : std::nullopt;
+    std::optional<size_t> selected;
+    for (const auto& [name, property] : table->props)
+    {
+        if (!property.readTy)
+            continue;
+        const auto key = arena.addType(SingletonType{StringSingleton{name}});
+        const auto field = *property.readTy;
+        const auto callback = makeFunction(arena, std::nullopt, {field, field, watch->state}, {});
+        auto signature = *original;
+        signature.argTypes = arena.addTypePack({watch->receiver, key, callback});
+        if (current == name)
+            selected = functions.size();
+        functions.push_back(arena.addType(std::move(signature)));
+    }
+    return selected;
 }
 
 template<typename Type>
@@ -615,11 +679,16 @@ inline Json signatureHelp(Frontend& frontend, const Module& module, const Source
     if (!callee)
         return result;
     std::vector<TypeId> functions;
-    std::set<TypeId> seen;
-    const auto domainSignature = tua_sprite::editorSignature(module, *call).value_or(
-        tua_audio::editorSignature(module, *call).value_or(
-            tua_input::editorSignature(module, *call).value_or(*callee)));
-    collectCallable(domainSignature, functions, seen);
+    TypeArena editorTypes;
+    auto activeSignature = storeSignatures(module, *call, *callee, editorTypes, functions);
+    if (functions.empty())
+    {
+        std::set<TypeId> seen;
+        const auto domainSignature = tua_sprite::editorSignature(module, *call).value_or(
+            tua_audio::editorSignature(module, *call).value_or(
+                tua_input::editorSignature(module, *call).value_or(*callee)));
+        collectCallable(domainSignature, functions, seen);
+    }
 
     auto rawCallee = module.astTypes.find(call->func);
     const bool isMetamethod = rawCallee && !get<FunctionType>(follow(*rawCallee)) &&
@@ -659,8 +728,7 @@ inline Json signatureHelp(Frontend& frontend, const Module& module, const Source
     if (generatedReceiver && activeParameter > 0)
         --activeParameter;
 
-    std::optional<size_t> activeSignature;
-    if (auto resolved = module.astOverloadResolvedTypes.find(call))
+    if (auto resolved = module.astOverloadResolvedTypes.find(call); !activeSignature && resolved)
     {
         auto selected = follow(*resolved);
         auto match = std::find(functions.begin(), functions.end(), selected);
