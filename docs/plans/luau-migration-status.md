@@ -1861,7 +1861,7 @@ not just runtime output, declaration presence or completion item counts.
 | GP.SAVE.01 | P1, `save_contracts.tua` | Schema-derived record/array/scalar/optional/nested/enum snapshot shapes; no duplicate schema |
 | GP.SAVE.02 | P1, `save_contracts.tua` | Defaults, Save.shape validation/copy, typed load/save/issue/result |
 | GP.SAVE.03 | P1, `save_contracts.tua` | Historical migration input/output contracts and dynamic old payload fallback |
-| GP.SAVE.04 | P1, `save_contracts.tua` | Store binding/selection callback types plus persistence/validation/recovery |
+| GP.SAVE.04 | P1, `save_contracts.tua` | The inferred Store selector sees the imported Save schema during checking and installed IDE queries. Unsaved schema changes update exact completion and reject the previous field. The stock flush and reopen scenario passes. See GP.COMBO.04 and the checkpoint below for evidence. |
 | GP.SAVE.05 | P1, `save_contracts.tua` | Composed schemas cross module boundary |
 | GP.BT.01 | P1, `behavior_tree.tua`, `behavior_tree_ecs.tua` | Actor context from typed actions/conditions through combinators/decorators/new/tree/runner.context |
 | GP.BT.02 | P1, same | Reject incompatible actor contracts, allow context-free waits |
@@ -1897,7 +1897,7 @@ not just runtime output, declaration presence or completion item counts.
 | GP.DLG.08 | P1, same | No project module execution during analysis |
 | GP.POOL.01 | P2, `object_pool.tua` | Factory payload inference to acquire/release/reset/cleanup callbacks/imported pools |
 | GP.POOL.02 | P2, same | Option schema source links and constructor wrapper fixes |
-| GP.POOL.03 | P2, same | Conservative unreleased acquisition/ECS ownership hints (not a complete ownership proof) |
+| GP.POOL.03 | P2, same | Actual CLI and graph prove the conservative unreleased-acquisition hint and known ECS cleanup. The candidate matches the frozen feature example and retains the hint for wrong world, component, pool, entity, object, or missing destruction. |
 | GP.POOL.04 | P2, same | Explorer, duplicate/foreign release, cleanup, active/available ownership |
 | GP.READ.01 | P1, `readonly.tua` | Deep readonly borrowed records/arrays/nested payloads incl iteration/imported aliases |
 | GP.READ.02 | P1, same | Reject nested writes, table mutations and unsafe mutable parameter escapes previously detectable |
@@ -2011,9 +2011,9 @@ widening previously precise cases. Use real migrated workflows, not mock APIs.
 | ID | Combination and expected result |
 | --- | --- |
 | GP.COMBO.01 | Checked imported actor context through the ECS Brain component and Behavior Tree runner. Actual CLI and both stock Lua runtimes passed the actor and runner assertions. See the M5 Behavior Tree checkpoint. |
-| GP.COMBO.02 | ECS + ObjectPool: acquired payload matches component/lifecycle hints |
-| GP.COMBO.03 | ECS + Vec2: vector operations on component fields |
-| GP.COMBO.04 | Store + Save: connected state/persistence types |
+| GP.COMBO.02 | Checked ECS component ownership across acquisition and a same-world cleanup system. The canonical effect completed and released its objects on both stock interpreters, and invalid cleanup still reported TL5007. See the private qualification checkpoint. |
+| GP.COMBO.03 | The unannotated ECS movement callback receives two nominal Vec2 fields. The current linked CLI preserved checked fused arithmetic, original source lines, a single runtime import and the exact result on Lua 5.1 and LuaJIT. |
+| GP.COMBO.04 | Mixed-suffix Save and Store modules preserve the exact persisted schema inside the unannotated selector and update callbacks. Stock LÖVE reopens the flushed enum and numeric value. The CLI rejects an unknown field with the exact enclosing state. Installed VS Code follows an unsaved Save schema edit and restoration through both completion and diagnostics. |
 | GP.COMBO.05 | An unannotated Store watcher emits checked state to an unannotated Signal listener through mixed-suffix modules. Installed completion and hover followed the unsaved provider edit. Both stock Lua interpreters passed the behavior assertions. |
 | GP.COMBO.06 | Save + Dialogue: schema context/locals/checkpoints |
 | GP.COMBO.07 | Dialogue + Localization: placeholders/text identity sync |
@@ -3530,3 +3530,46 @@ qualification, and M8 requires a replay using its final HEAD.
   a nonnumeric zoom and unsupported easing in separate checks. Both
   runtime traces SHA
   `456de876aa5e98487778f592ac0042d2c545de3c1a629c64a28119850deb9327`.
+- `5ae86947` restores the frozen Behavior Tree and ECS Features result.
+  A bounded checked ownership check recognizes the original pool and
+  component from the same world's singleton cleanup system. The actual
+  linked CLI/LSP graph replay verified the positive, false-match controls,
+  unsaved updates, and warm response. `ecs-cleanup-actual-graph/report.json`
+  SHA `a31991ac08971445999d27ff96f590fdf30848640b775996f8942c408ff8e586`.
+  The feature project passed formatting, `check --deny-warnings` for 56
+  files and emitted 123 files. The original effect ran to completion and
+  released every active item under PUC Lua 5.1 and the stock
+  LÖVE-linked LuaJIT. The exact linked CLI SHA was
+  `6e5e380ec26450392f782a444b01ee12b398e509977097b2c668a1e1ddba89ef`.
+- The same linked CLI at `5ae86947` passed
+  `verify_canonical_projects.py` on all 52 maintained projects and 971
+  emitted Lua files. `canonical-ecs-cleanup/report.json` SHA
+  `895a2a054f0493969c36e206eca61e7a3ea99859569b9e6b435fbebd751c36f9`.
+  Its `vector_fusion/verify_cli.py` replay also passed, including GP.COMBO.03
+  on both stock interpreters. `canonical-ecs-vector/report.json` SHA
+  `7c6226af905e74092e1d487827abdabcc50c9506cc159a17227a70bfdb0d244a`.
+- Previous broad local verification hit two environmental errors.
+  `make extension-check` passed with the loopback host permission
+  (`current-extension-check-local-host.log` SHA
+  `2e72eef532fa98b12e62724b17f9ab1e57f6b3409552e85f2397cf531753cdbe`).
+  `make representative-benchmark-smoke` then passed with process sampling
+  permission against the latest pool adapter
+  (`ecs-cleanup-representative-smoke.log` SHA
+  `ca944899ba556d4c4ae005dd8f6397cecb14ac5c5b8cc3630ea0b00f7e50b9a2`).
+- GP.SAVE.04 and GP.COMBO.04: on the same linked CLI, the unannotated
+  `Save.contract():bind()` selector receives the full state, including
+  `{ mode: "paused" | "ready", score: number }` from the separately
+  imported contract. Substituting an unknown state member triggered
+  TL1100. A stock LÖVE run reopened the flushed contract with the native
+  hash and a fixture-local in-memory store.
+  `store-save-composition/native.log` SHA
+  `45d61ef2077f4e26e4764cac329bbe14a3da128eabef8943d34bbf2bbc87380f`,
+  `negative.log` SHA
+  `256aec532bba95cc6b2049069041c1ebd3f1232e025b2ba1f8d87c8613b0aa4e`.
+  Installed VS Code exercised the startup-callback candidate VSIX and
+  verified the exact members of the selector's nested schema through a
+  separate mixed-suffix provider. An unsaved field rename reported the
+  stale member, replaced its completion and restored the previous facts
+  without a disk change. The same run passed stock Run, Restart, Stop and
+  source-mapped Game Console. `local-installed-store-save.log` SHA
+  `71744ebd17253f4518279646c8fad4a77d2cc2078d51ccec65cca11ac299b99d`.

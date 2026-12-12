@@ -84,6 +84,29 @@ async function replace(document, text) {
   assert(await vscode.workspace.applyEdit(edit));
 }
 
+async function verifyStoreSave(root) {
+  const provider = await vscode.workspace.openTextDocument(path.join(root, "src/profile.luau"));
+  const consumer = await vscode.workspace.openTextDocument(path.join(root, "src/persistence.tua"));
+  await vscode.window.showTextDocument(consumer);
+  const member = position(consumer, "state.saved.score", "state.saved.");
+  const complete = () => vscode.commands.executeCommand("vscode.executeCompletionItemProvider", consumer.uri, member, ".");
+  const exactFields = fields => result => result?.items?.map(label).sort().join(",") === fields;
+  const selectorError = () => vscode.languages.getDiagnostics(consumer.uri).find(item =>
+    String(item.code?.value ?? item.code) === "TL1100" && item.message.includes("'score'") &&
+    item.message.includes("points"));
+
+  await eventually(complete, exactFields("mode,score"), "Save selector completes exactly the Store's persisted fields");
+  const original = provider.getText();
+  await replace(provider, original.replace("score = Save.number", "points = Save.number"));
+  await eventually(selectorError, Boolean, "Save schema overlay diagnoses the old field inside the Store selector");
+  await eventually(complete, exactFields("mode,points"), "Save schema overlay updates the Store selector completion");
+  await replace(provider, original);
+  await eventually(complete, exactFields("mode,score"), "restored Save schema updates the Store selector completion");
+  await eventually(selectorError, error => !error, "restored Save schema clears the Store selector diagnostic");
+  assert.equal(fs.readFileSync(provider.uri.fsPath, "utf8"), original, "Save schema overlay modified disk");
+  console.log("REAL_ADOPTED_STORE_SAVE checked selector fields and unsaved cross-module schema updates passed");
+}
+
 async function verifyAssetInventory(root) {
   const textures = await vscode.workspace.openTextDocument(path.join(root, "src/textures.luau"));
   const imagePath = "assets/player.png";
@@ -394,6 +417,7 @@ async function run() {
   await verifyStore(main, root);
   await verifyAdoptedGraphs(main, root);
   await verifyAssetInventory(root);
+  await verifyStoreSave(root);
   if (fs.existsSync(path.join(root, "runtime-proof/tua.toml"))) await verifyNativeRun(root);
   console.log("Installed VSIX native .tua/.luau completion, ECS context, definitions, overlay diagnostics and format passed");
 }

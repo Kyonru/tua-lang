@@ -114,6 +114,30 @@ return { Position = Position, Velocity = Velocity }
     fs.writeFileSync(path.join(source, "state.luau"), `local game = store({ score = 0, paused = false })
 return { wrapped = { game = game } }
 `);
+    fs.writeFileSync(path.join(source, "profile.luau"), `local function open()
+  return Save.contract({
+    slot = "editor_profile",
+    version = 1,
+    schema = Save.record({
+      score = Save.number(0),
+      mode = Save.enum({ "ready", "paused" }, "ready"),
+    }),
+  })
+end
+
+return { open = open }
+`);
+    fs.writeFileSync(path.join(source, "persistence.tua"), `local Profile = require("./profile")
+local profile = Profile.open()
+local game = store({ saved = profile:defaults(), frames = 0 })
+
+return profile:bind(game, {
+  select = function(state)
+    print(state.saved.score)
+    return state.saved
+  end,
+})
+`);
     fs.writeFileSync(path.join(source, "events.luau"), `local game = require("./state").wrapped.game
 local Events = signal()
 Events:emit("enemy.hit", 3)
