@@ -1482,13 +1482,9 @@ fn luau_game_catalog_state_machine_contract_matches_static_catalog() {
 
 #[test]
 fn luau_game_catalog_behavior_tree_artifact_matches_runtime_methods() {
-    let runtime = crate::builtin_module::BEHAVIOR_TREE.source;
-    let lua_doc = runtime
-        .split_once("---@class BehaviorTree\n")
-        .unwrap()
-        .1
-        .lines()
-        .take_while(|line| line.starts_with("---@field "));
+    let mut runtime = crate::builtin_module::BEHAVIOR_TREE.source.lines();
+    assert!(runtime.any(|line| line == "---@class BehaviorTree"));
+    let lua_doc = runtime.take_while(|line| line.starts_with("---@field "));
     let expected = lua_doc
         .map(|line| {
             line.trim_start_matches("---@field ")

@@ -84,6 +84,18 @@ function command(command, args, cwd, env = process.env) {
   return result.stdout;
 }
 
+function archiveMembers(archive, root) {
+  const python = process.platform === "win32" ? "python" : "python3";
+  const list = `import json
+import sys
+from zipfile import ZipFile
+
+with ZipFile(sys.argv[1]) as archive:
+    print(json.dumps(archive.namelist()))
+`;
+  return JSON.parse(command(python, ["-c", list, archive], root));
+}
+
 function verifyFusedRuntime(root, distribution) {
   const target = { win32: "windows", darwin: "macos" }[process.platform];
   assert(target, "Fused qualification requires Windows or macOS");
@@ -189,9 +201,9 @@ async function main() {
     const archives = fs.readdirSync(path.join(root, "dist")).filter(name => name.endsWith(".love"));
     assert.equal(archives.length, 1);
     const archive = path.join(root, "dist", archives[0]);
-    const members = command("unzip", ["-Z1", archive], root);
+    const members = archiveMembers(archive, root);
     assert(members.includes("main.lua") && members.includes("tuaecs.lua") && members.includes("tuastore.lua"));
-    assert(!/\.(tua|luau|map)(?:$|\n)|inspector|profiler|tuahotreload/u.test(members));
+    assert(!members.some(name => /\.(?:tua|luau|map(?:\.json)?)$|inspector|profiler|tuahotreload/u.test(name)));
     const archiveOutput = command(love, [archive], root);
     assert.match(archiveOutput, /ADOPTED_RUNTIME_PASS/);
     const distribution = process.env.TUA_TEST_LOVE_DISTRIBUTION;
