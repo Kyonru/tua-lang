@@ -119,6 +119,82 @@ bus:clearPattern("^ui:")
   console.log("REAL_ADOPTED_SIGNAL_PATTERNS named pattern, handler and variadic payload signatures passed");
 }
 
+async function verifyLuaCatsInterop(root) {
+  const providerPath = path.join(root, "src/annotated-motion.lua");
+  const consumerPath = path.join(root, "src/annotated-motion-user.luau");
+  const original = `---@class Motion
+---@field x number
+---@field advance fun(self: Motion, delta: number): number, boolean
+
+---@param self Motion
+---@param delta number
+---@return number, boolean
+local function advance(self, delta)
+  self.x = self.x + delta
+  return self.x, self.x >= 10
+end
+
+---@param x number
+---@return Motion
+local function new(x)
+  return { x = x, advance = advance }
+end
+
+---@param value number
+---@return number
+---@overload fun(value: string): string
+local function copy(value)
+  return value
+end
+
+return { new = new, copy = copy }
+`;
+  fs.writeFileSync(providerPath, original);
+  fs.writeFileSync(consumerPath, `local Motion = require("./annotated-motion")
+local motion = Motion.new(8)
+local x, reached = motion:advance(3)
+local label = Motion.copy("ready")
+local count = Motion.copy(7)
+assert(x == 11 and reached and label == "ready" and count == 7)
+`);
+  const provider = await vscode.workspace.openTextDocument(providerPath);
+  const consumer = await vscode.workspace.openTextDocument(consumerPath);
+  await vscode.window.showTextDocument(consumer);
+  const query = (command, text, prefix) => vscode.commands.executeCommand(command, consumer.uri,
+    position(consumer, text, prefix));
+  const signature = (call, check, message) => eventually(
+    () => query("vscode.executeSignatureHelpProvider", call, call),
+    result => check(result?.signatures?.[result.activeSignature]), message);
+  await signature("motion:advance(", selected =>
+    selected?.parameters?.length === 1 && /number\) -> \(number, boolean\)/.test(selected.label),
+  "LuaCATS receiver and numeric argument with a two-value return");
+  await signature('Motion.copy("', selected =>
+    selected?.label.includes("string") && !selected.label.includes("number"),
+  "LuaCATS string-specific overload");
+  await eventually(() => query("vscode.executeHoverProvider", "x == 11 and reached", "x == 11 and rea"),
+    result => result?.some(item => item.contents.some(value => (value.value || value).includes("boolean"))),
+  "LuaCATS receiver method retains its second return in the consumer");
+  await eventually(() => query("vscode.executeDefinitionProvider", "Motion.new(8)", "Motion.ne"),
+    result => result?.some(location => {
+      const uri = location.targetUri || location.uri;
+      const range = location.targetSelectionRange || location.range;
+      return uri?.toString() === provider.uri.toString() && provider.getText(range) === "new" &&
+        /^return \{ new = new,/.test(provider.lineAt(range.start.line).text);
+    }), "LuaCATS constructor points to its authored Lua source");
+  const diagnostics = () => vscode.languages.getDiagnostics(consumer.uri);
+  const mismatch = items => items.some(item => String(item.code?.value ?? item.code) === "TL1100" &&
+    item.range.start.line === 2 && item.message.includes("number") && item.message.includes("string"));
+  await replace(provider, original.replace("delta: number", "delta: string"));
+  try {
+    await eventually(diagnostics, mismatch, "edited LuaCATS receiver contract rejects the numeric call");
+  } finally {
+    await replace(provider, original);
+  }
+  await eventually(diagnostics, items => !mismatch(items), "restored LuaCATS receiver accepts the numeric call");
+  assert.equal(fs.readFileSync(providerPath, "utf8"), original, "LuaCATS overlay modified disk");
+  console.log("REAL_ADOPTED_LUACATS exact receiver, overloads, return pack, source links and overlays passed");
+}
+
 async function verifyStoreSave(root) {
   const provider = await vscode.workspace.openTextDocument(path.join(root, "src/profile.luau"));
   const consumer = await vscode.workspace.openTextDocument(path.join(root, "src/persistence.tua"));
@@ -572,6 +648,7 @@ async function run() {
   await verifyDialoguePreview(main.uri.fsPath);
   await verifyStore(main, root);
   await verifySignalPatternSignatures(root);
+  await verifyLuaCatsInterop(root);
   await verifyAdoptedGraphs(main, root);
   await verifyPartialEcsSchema(root);
   await verifyAssetInventory(root);

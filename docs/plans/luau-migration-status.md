@@ -11,9 +11,10 @@ legacy deletion is authorized by a partial spike.
 ## Latest checkpoint
 
 - Resume on `migration/luau` from the evidence recorded at the end of this
-  ledger. Clean `2c035dc0` is the latest installed Apple silicon preview.
-  Its archive and VSIX passed the extracted offline smoke and the installed
-  editor verified shader overlays and stock LÖVE Run/Restart/Stop.
+  ledger. The latest installed Apple silicon preview uses the
+  `bc41efce` source changes. Extracted archive and VSIX smoke passed,
+  followed by Signal signatures, mixed ECS and shader overlays, and
+  stock LÖVE Run/Restart/Stop in the installed editor.
 - The local isolated Linux x64 replay of `26faf705` passed the exact
   build/package, installed-editor and stock LÖVE gates. After the private
   Windows runner failed to start, the approved [public Windows replay](#public-windows-preview-qualification)
@@ -31,11 +32,15 @@ legacy deletion is authorized by a partial spike.
   the computed field's ordinary Luau refinement. The imported callback,
   exact unsaved dependencies, both stock interpreters, and installed
   editor checks passed. See [the ECS checkpoint](#mixed-ecs-schema-qualification).
-- The current matched real-game, representative and installed-editor
-  timing gates passed locally. The current Rust and extension suites passed.
-  Completion ranking passed on a separate replay after its parallel smoke
-  timed out. Resume with the pending host matrix, then continue the M7
-  default switch and M8 retirement after the documented parity gates pass.
+- The latest offline Linux rebuild and Firefox playback used clean
+  `a23c864c`. The stock LÖVE replay and installed Linux VSIX passed.
+  The previous matched real-game, representative and installed-editor
+  timing gates passed locally. The Rust and extension suites passed and
+  the representative smoke succeeded in its separate local-permission
+  replay.
+- Before the M7 default switch and M8 retirement, address the legacy
+  generated LuaCATS schema gap recorded below and complete the remaining
+  parity and exact host gates.
 
 ## Baseline and resume point
 
@@ -1966,7 +1971,7 @@ not just runtime output, declaration presence or completion item counts.
 | GP.RUN.09 | Existing game math semantics when Luau native names/signatures differ |
 | GP.RUN.10 | Generated glTF/FBX/OBJ, level, audio analysis and declaration modules from migrated producers |
 | GP.RUN.11 | LuaCATS emitted annotations and third-party declaration library prefix mappings |
-| GP.RUN.12 | Plain Lua/LuaJIT unchanged; module identity, LuaDoc receiver/constructor/return/overload precision and navigation |
+| GP.RUN.12 | Plain Lua/LuaJIT passthrough, constructor/receiver/return/overload precision and authored navigation pass in the [LuaCATS module replay](#plain-lua-and-luacats-module-replay). Additional project-identity and declaration mappings remain covered by PROJ.08. |
 | GP.RUN.13 | Erased deep readonly views (GP.READ.*) |
 | GP.RUN.14 | Both source maps, generated Lua navigation, traceback/breakpoint/profiler origins |
 | GP.RUN.15 | Lua5.1 output, LuaJIT and stock LÖVE, analyzer/VM not packaged |
@@ -4371,3 +4376,36 @@ qualification, and M8 requires a replay using its final HEAD.
   startup limit described in the earlier playback checkpoint.
   `m7/browser-firefox/window-report/browser-report.json` SHA
   `e72cbfc326df5bbb8bb3ad5b041b838b0ac3382dc5642cac68f097529545d7d9`.
+
+### Plain Lua and LuaCATS module replay
+
+- The same fixture checked and built with the frozen compiler and the
+  `bc41efce` preview. An annotated plain Lua constructor returned a
+  typed instance. Its receiver method returned a number and boolean,
+  and two overloads propagated number and string independently. Both
+  compilers rejected a wrong receiver argument, a value outside the
+  overloads, and incorrect assumptions about both results at the
+  authored call sites. Both stock interpreters returned 18 and the
+  copied plain Lua module matched the authored bytes.
+- The installed preview selected the string overload, displayed the
+  two-value method result without the receiver parameter, and navigated
+  to the exported constructor name in the authored Lua source. An
+  unsaved change to the LuaCATS field contract diagnosed the numeric
+  argument in the typed caller, and restoring the buffer cleared it.
+  Under `m7/github-qualification/luacats-interop-preview`,
+  `installed-author-origin.log` SHA
+  `12a251e852fbf4c94fae99dd727fa3fe795a2b1bb69def8e2290eb220be80df3`.
+
+### Open LuaCATS generated data parity
+
+- The original Lua interop guide documents a `--!tua generated` module
+  with a LuaCATS class and a local annotated array. The frozen compiler
+  checks its rows against the compact schema. The adopted preview
+  accepts `minX = "bad"` when the schema exists only in LuaCATS
+  comments. Reproduction uses the actual guide sample in
+  `m7/github-qualification/luacats-interop-preview/rooms.canonical`.
+- A 2,000-record control with the same contract in standard Luau
+  passes checking in about 0.23 seconds and rejects a string at the
+  original field on line 1505. Preserve that contextual checking and
+  authored span for legacy generated module schemas. Keep ordinary
+  imported LuaCATS and stock Lua emission independent of this gap.

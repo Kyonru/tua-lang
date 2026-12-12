@@ -34,7 +34,7 @@ A typical mixed project needs no special directory:
 ```text
 src/
 |-- main.tua
-|-- player.tua
+|-- player.luau
 `-- legacy.lua
 ```
 
@@ -42,18 +42,13 @@ During `tua build`, Tua sources emit as Lua and plain Lua sources are copied
 unchanged when the source and output roots differ. Both are then loaded through
 the same runtime module paths under `build/`.
 
-The Luau-capable parser used internally does not make Luau syntax part of Tua.
-For example, Luau `if local value = lookup() then` condition bindings remain
-unsupported; declare the local before the `if` statement instead.
-A post-parse dialect check reports `TL0004` for non-Tua constructs before
-checking or emission. Generated `.lua` files then pass a final Lua 5.1 parse
-before Tua returns an emission artifact; `TL2010` is the blocking safety
-diagnostic if compiler lowering or emission violates that invariant. Plain
-`.lua` files remain outside this transpilation step and are copied unchanged.
-
-Tua analyzes them with LuaJIT syntax, so a Lua module that uses `goto`,
-labels, or LuaJIT number suffixes keeps its inferred exports. `.tua` source
-does not accept `goto`.
+Set `language = "luau"` in `tua.toml` for standard Luau syntax and checking
+in both typed suffixes. Generated files pass a final Lua 5.1 syntax check
+before Tua returns an emission artifact. Plain `.lua` modules can use
+LuaJIT syntax such as `goto`, labels and number suffixes. When Luau
+cannot parse that syntax, a statically known export or a LuaCATS
+contract supplies the module's types. See the [migration guide](luau-migration.md)
+for adopting existing typed projects and target restrictions.
 
 ## Use Typed Lua Standard Libraries
 
@@ -250,11 +245,9 @@ or `vec2`. Calls through those bindings retain ordinary Lua behavior; Tua only
 lowers calls that resolve to its built-in helpers. This also applies to helper
 calls inside default parameter expressions.
 
-Compiler transformations remain Tua-only. Asset helpers, `spriteSheet`,
-generated game-math helpers, native type syntax, and vector-expression fusion
-cannot change a `.lua` file because builds preserve that file byte for byte.
-Keep those operations in a `.tua` module and export ordinary Lua values when a
-Lua caller needs them.
+Compiler transformations such as type erasure, asset helper lowering, and
+vector-expression fusion apply to the typed sources. A `.tua` or `.luau`
+module can export their ordinary Lua results to a plain Lua caller.
 
 ## Use A Lua Module From Tua
 
@@ -544,8 +537,9 @@ type-only imports have no runtime representation.
 
 ## LuaDoc Support
 
-Tua parses LuaHelper/LuaLS-style annotations in both `.lua` and `.tua` files.
-The most useful annotations establish types at module and callback boundaries.
+LuaHelper/LuaLS-style annotations describe plain `.lua` contracts for
+typed consumers. Standard Luau annotations describe `.tua` and `.luau`
+contracts in adopted projects.
 For comment placement, native class methods, and editor generation, start with
 [Comments And Documentation](comments.md).
 
@@ -699,12 +693,9 @@ replace Tua's `-- tua-ignore-*` directives.
     Tua implements the practical annotation subset needed for typed Lua
     boundaries. Unbounded `---@generic T` binds documented function
     `---@param`, `---@vararg`, and `---@return` types and participates in
-    first-order call inference. Bounded LuaDoc generic parameters and generic
-    methods are unsupported. This covers a narrow LuaCATS form, not every
-    advanced LuaLS generic feature. Tua's custom generic classes are available
-    only in `.tua` source and do not add generic class semantics to Lua or
-    LuaCATS declarations; advanced annotation behavior degrades conservatively
-    instead of making valid Lua fail.
+    first-order call inference. Use standard Luau types for typed modules
+    whose contracts need capabilities beyond this LuaCATS subset, such as
+    bounded parameters or generic receiver methods.
 
 Malformed supported annotations can report diagnostics when enabled:
 
