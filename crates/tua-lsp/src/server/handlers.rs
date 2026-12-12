@@ -541,6 +541,12 @@ impl LspServer {
                     | RequestKind::ResetCompletionStats
             )
             && (request_uri.is_none() || !self.analysis.has_legacy_projects())
+            && !(matches!(
+                request,
+                RequestKind::Formatting
+                    | RequestKind::RangeFormatting
+                    | RequestKind::OnTypeFormatting
+            ) && request_uri.is_some_and(|uri| self.analysis.uses_luau_formatter(uri)))
         {
             // Workspace-wide results must not silently omit adopted modules.
             return error_response(

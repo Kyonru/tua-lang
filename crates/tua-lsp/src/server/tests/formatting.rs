@@ -99,6 +99,26 @@ fn formatting_uses_the_luau_suffix_for_loose_documents_only() {
     assert_eq!(response_with_id(server.output(), 6)["result"], Value::Null);
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn loose_luau_format_does_not_inherit_an_unrelated_workspace_profile() {
+    let temp = TempProject::new("loose-luau-format-profile");
+    temp.write(
+        "game/tua.toml",
+        "language = \"luau\"\n[format]\nindent_width = 4\n",
+    );
+    let uri = temp.uri_for("standalone.luau");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri_for("game")));
+    server.send(did_open(&uri, "if true then\nprint(1)\nend\n"));
+    server.send(formatting_request(2, &uri));
+
+    assert_eq!(
+        response_with_id(server.output(), 2)["result"][0]["newText"],
+        "if true then\n  print(1)\nend\n"
+    );
+}
+
 #[test]
 fn range_formatting_returns_local_edits_inside_selection() {
     let temp = TempProject::new("range-formatting-edit");

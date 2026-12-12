@@ -92,6 +92,9 @@ source = "src"
 out = "build"
 target = "love11-luajit"
 
+[format]
+indent_width = 4
+
 [i18n]
 enabled = true
 default_locale = "en"

@@ -107,6 +107,25 @@ async function verifyStoreSave(root) {
   console.log("REAL_ADOPTED_STORE_SAVE checked selector fields and unsaved cross-module schema updates passed");
 }
 
+async function verifyLooseLuauFormatting(root) {
+  const file = path.join(path.dirname(root), "loose.luau");
+  const source = "if true then\nprint(1)\nend\n";
+  fs.writeFileSync(file, source);
+  const document = await vscode.workspace.openTextDocument(file);
+  await vscode.window.showTextDocument(document);
+  await eventually(() => vscode.commands.executeCommand("vscode.executeFormatDocumentProvider", document.uri,
+    { tabSize: 2, insertSpaces: true }), result => {
+    if (result?.length !== 1) return false;
+    const edit = result[0];
+    const formatted = source.slice(0, document.offsetAt(edit.range.start)) + edit.newText +
+      source.slice(document.offsetAt(edit.range.end));
+    return formatted === "if true then\n  print(1)\nend\n";
+  },
+  "standalone Luau format in the installed editor");
+  assert.equal(fs.readFileSync(file, "utf8"), source);
+  console.log("REAL_ADOPTED_LOOSE_FORMAT standalone Luau formatting and read-only edits passed");
+}
+
 async function verifyAssetInventory(root) {
   const textures = await vscode.workspace.openTextDocument(path.join(root, "src/textures.luau"));
   const imagePath = "assets/player.png";
@@ -419,6 +438,7 @@ async function run() {
   await verifyAdoptedGraphs(main, root);
   await verifyAssetInventory(root);
   await verifyStoreSave(root);
+  await verifyLooseLuauFormatting(root);
   if (fs.existsSync(path.join(root, "runtime-proof/tua.toml"))) await verifyNativeRun(root);
   console.log("Installed VSIX native .tua/.luau completion, ECS context, definitions, overlay diagnostics and format passed");
 }

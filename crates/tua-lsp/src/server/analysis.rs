@@ -2487,7 +2487,16 @@ impl AnalysisHost {
         let format_config = self
             .project_model
             .as_ref()
-            .and_then(|model| model.workspace_for_path(path))
+            .and_then(|model| {
+                if path
+                    .extension()
+                    .is_some_and(|extension| extension == "luau")
+                {
+                    workspace_owner_for_path(model, path)
+                } else {
+                    model.workspace_for_path(path)
+                }
+            })
             .map(|workspace| workspace.config().format.clone())
             .unwrap_or_default();
 

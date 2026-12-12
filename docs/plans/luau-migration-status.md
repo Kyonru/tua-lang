@@ -3686,3 +3686,30 @@ qualification, and M8 requires a replay using its final HEAD.
   including the earlier paired runtime and source-error controls.
   `plain-lua-policy-editor-api.log` SHA
   `d86ed3863a2a0fc05c34203a6f12fb955380b0c5cd08058e8f314762b780e382`.
+- The [private four-host plain-Lua replay](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48949495561)
+  is running on `4433119f97c078f2f05614b2c4dfab8fc25c0523`.
+  This candidate contains both native diagnostic and API fixes. The
+  temporary repository deploy key was revoked.
+- The installed VSIX exposed an adopted workspace-only request guard
+  that also rejected an explicitly opened standalone format operation.
+  The formatter now accepts that operation using the loose source's
+  profile. An unrelated adopted workspace with four-space indentation
+  leaves the loose file's default two spaces intact. The installed editor
+  applied the expected local edit in the test's in-memory comparison,
+  and the file was unchanged on disk. Stock Run, Restart, Stop and mapped
+  Game Console passed again. `installed-standalone-format-final.log` SHA
+  `7e1c28225deebf0c70942628e2f1a914e2db27ba9586344aafd932ddfefcb16e`.
+  The separate focused LSP run passed all 17 formatter tests.
+  `standalone-format-profile-final.log` SHA
+  `d9ad25e1b70c5b5261665ca4fb96a6db5f48e966f2238e7931710b96ac6f0301`.
+  The packaged CLI and VSIX passed the identical native artifact and offline
+  smoke checks. The two staged artifact hashes are
+  `543b72b9e133d517d9b903c51a46758dae3e6ad7ecc2cf726204207ca1251d9c`
+  (archive) and `d78675fafc0d397c9ab59736505df9d3f99d28f601809096c7250c771c87c403`
+  (VSIX).
+- M7 default rehearsal: adding the durable marker to the fresh preview
+  starter produced a working project with its existing starter bytes.
+  It passed actual formatting, check and build. A second init kept the
+  adopted configuration, and init on existing legacy typed source kept
+  the source and implicit legacy behavior. `init-adoption-rehearsal/report.json`
+  SHA `fe57889dc0b70a8ee5bf7bd79d241e351230b492e32e2baa6f63476582bca022`.
