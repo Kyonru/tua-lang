@@ -402,11 +402,11 @@ explicitly authorized non-publishing native test facilities.
 | --- | --- | --- | --- |
 | HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | Local release17 preview verified | Exact local link/archive/installed VSIX, stock LÖVE, quiet protocol and real games, and isolated visible editor gates passed. |
 | HOST.02 | `x86_64-apple-darwin`, darwin-x64 | pending (Intel host unavailable here) | native runner, artifacts and native tests |
-| HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | Docker/Rosetta artifacts and installed VSIX passed | Native runner replay remains open for missing-tool handling and inline completion timing. |
+| HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | Hosted native Rust, archives, installed VSIX, and stock LÖVE game passed | Native debugger step and watch-dev replay are completing on the focused runner. |
 | HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | pending (Windows host unavailable here) | native runner, artifacts and native tests |
 | GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | Release17 stock launch passed on Apple silicon and Linux amd64 Docker/Rosetta. Replay on M8 final HEAD. |
 | GAME.02 | Windows desktop fused | pending | matching native LÖVE and actual package launch |
-| GAME.03 | macOS desktop fused | Earlier Apple silicon preview launched successfully | Repeat the matching fused stock LÖVE launch against the final release candidate. |
+| GAME.03 | macOS desktop fused | Apple silicon local and hosted fused launches passed | Intel qualification is running. Repeat on M8 final HEAD. |
 | GAME.04 | web standalone player | assembly and playback passed | The release17 mixed-suffix ECS game ran in Firefox with the pinned 2dengine LÖVE 11.5 player. Replay on M8 final HEAD. |
 | GAME.05 | custom configured pipeline | pending | explicit invocation, failure/previous artifact preservation |
 
@@ -3208,3 +3208,26 @@ qualification, and M8 requires a replay using its final HEAD.
   The non-MSVC configuration kept its existing flags. The
   [qualification run with both fixes](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48933329735)
   uses `e6b404faabeb4e385755ed687bbaccdaef5781a3`.
+- Hosted Apple silicon passed that full job, including the installed
+  VS Code test, upstream LÖVE build, standalone and fused game launches,
+  and original-source runtime traces (25 frames and 13 samples).
+  Job log SHA `5e112250f158b4f3a1d5d146e6d663b864f0b3cad16cb72bbc7dd2e536583d74`.
+- Native Linux passed the full Rust suite, including both missing-tool
+  tests that failed under translation, then the offline package smoke,
+  real installed editor, all 52 canonical projects and stock game,
+  inspector and profiler checks. The debugger hit the correct authored
+  line, but the step harness selected the first listed thread. Commit
+  `c0f5a9ae` uses the thread ID from the stopped event and retains the
+  original source, line and watched-value assertions. Stock local LÖVE
+  passed the corrected harness. Native Linux job log SHA
+  `4de6e38f3c93c51913d41a15ea5a6f564636763eacc79feb31682ffcb21aa6ab`.
+- Native Intel macOS and Linux each exposed the CLI-wide wall-clock
+  assertion in the importer timeout test. The 1.5-second bound now
+  applies to the importer call itself. The CLI test verifies the 20 ms
+  timeout diagnostic and staging cleanup within a separate guard.
+  Both focused tests passed locally. The
+  [full replay](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48934245317)
+  includes the test change and runs artifact, editor and runtime steps
+  independently of the full Rust suite. The
+  [focused Linux replay](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48934581318)
+  also includes the debugger thread correction.
