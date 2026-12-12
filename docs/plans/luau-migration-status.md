@@ -34,11 +34,11 @@ legacy deletion is authorized by a partial spike.
   tables below paths are relative to that root. Do not commit private/bulky
   logs, binaries, assets or downloaded sources. Retain them for comparison.
 - **Latest resume:** see [private GitHub qualification](#private-github-qualification)
-  at the end of this file. Apple silicon, Intel macOS and native Linux
-  passed the hosted qualification. Windows passed the staged artifacts,
-  installed editor and stock standalone and fused launches. Its Rust
-  replay is running. Keep the default and legacy consumers until the
-  recorded M7 prerequisites pass.
+  at the end of this file. All four development hosts passed preview
+  qualification across the recorded revisions. The latest private
+  four-platform replay covers the startup and editor-lifecycle fixes.
+  The default and legacy consumers remain gated on the full acceptance
+  evidence and cutover prerequisites.
 - **Resume (M2/M3/M4 parallel independent slices):** M0 frozen baseline
   and M1 conditional go remain unchanged. Explicit adopted projects use
   one retained upstream Frontend for actual CLI check, native stock
@@ -350,7 +350,7 @@ milestones or switch branches.
 | M4 | M1, M2 | in progress (first actual LSP route) | All shared semantic queries, overlay/cancellation, editor and performance |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
 | M6 | M2–M5 | in progress (52/52 canonical project adoptions; final gates pending) | Full migration corpus, tutorials, docs, generators, rollback tooling |
-| M7 | M3–M6 | in progress (both macOS hosts and native Linux passed; Windows replay running) | Finish platform and game-domain gates; then qualify the default and migration marker |
+| M7 | M3–M6 | in progress (all preview hosts passed; updated candidate replay running) | Finish game-domain and cutover prerequisites; qualify the default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
 ## M0 baseline evidence and qualification
@@ -405,7 +405,7 @@ explicitly authorized non-publishing native test facilities.
 | HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | Local release17 preview verified | Exact local link/archive/installed VSIX, stock LÖVE, quiet protocol and real games, and isolated visible editor gates passed. |
 | HOST.02 | `x86_64-apple-darwin`, darwin-x64 | Focused native runner passed full Rust, archives, installed VSIX and stock/fused LÖVE | Job `150514527952`. Repeat on M8 final HEAD. |
 | HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | Focused native runner passed Rust, archives, installed VSIX, canonical corpus, stock LÖVE, debugger and watch-dev | Repeat on M8 final HEAD. |
-| HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | Native archive, installed VSIX and stock standalone and fused LÖVE passed | Job `150524901366` is running its full Rust suite. |
+| HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | Native Rust, archive, installed VSIX and stock standalone and fused LÖVE passed | Job `150524901366`. Repeat on M8 final HEAD. |
 | GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | Release17 stock launch passed on Apple silicon and Linux amd64 Docker/Rosetta. Replay on M8 final HEAD. |
 | GAME.02 | Windows desktop fused | Native stock packaged launch passed | Job `150524901366`; repeat on M8 final HEAD. |
 | GAME.03 | macOS desktop fused | Native Intel and Apple silicon fused launches passed | Repeat on M8 final HEAD. |
@@ -2010,17 +2010,17 @@ widening previously precise cases. Use real migrated workflows, not mock APIs.
 
 | ID | Combination and expected result |
 | --- | --- |
-| GP.COMBO.01 | ECS + BehaviorTree: actor/runner contexts in components/systems |
+| GP.COMBO.01 | Checked imported actor context through the ECS Brain component and Behavior Tree runner. Actual CLI and both stock Lua runtimes passed the actor and runner assertions. See the M5 Behavior Tree checkpoint. |
 | GP.COMBO.02 | ECS + ObjectPool: acquired payload matches component/lifecycle hints |
 | GP.COMBO.03 | ECS + Vec2: vector operations on component fields |
 | GP.COMBO.04 | Store + Save: connected state/persistence types |
 | GP.COMBO.05 | An unannotated Store watcher emits checked state to an unannotated Signal listener through mixed-suffix modules. Installed completion and hover followed the unsaved provider edit. Both stock Lua interpreters passed the behavior assertions. |
 | GP.COMBO.06 | Save + Dialogue: schema context/locals/checkpoints |
 | GP.COMBO.07 | Dialogue + Localization: placeholders/text identity sync |
-| GP.COMBO.08 | Sprite + ECS: specialized animation APIs on player components |
-| GP.COMBO.09 | Camera + Tween: camera values and fluent animation |
+| GP.COMBO.08 | An inferred sprite player type carried its animation names into the unannotated ECS callback. A wrong animation was rejected. The stock LÖVE fixture selected and advanced the checked animation. |
+| GP.COMBO.09 | A camera exported from another module retained numeric fields through a grouped, chained tween. Both preview and legacy produced identical stock LÖVE traces; invalid numeric values and easing names were rejected. |
 | GP.COMBO.10 | Scene3D + generated assets: model/pose/animation/geometry types |
-| GP.COMBO.11 | Shove + Scene3D: viewport/picking arg/return contracts |
+| GP.COMBO.11 | The canonical Shove Scene3D project retained typed viewport and picking contracts and passed the formatted build and actual stock graphical replay. See the M6 replay evidence. |
 | GP.COMBO.12 | Actual pipeline-generated GLSL kept exact uniform types and source origins. Read-only queries left the importer untouched. Explicit regeneration reported the old payload mismatch, and the corrected archive launched in stock LÖVE. |
 
 ### Additional priority and retirement gate (plan §§8–10)
@@ -3483,3 +3483,50 @@ qualification, and M8 requires a replay using its final HEAD.
   flushes its stdout pipe so the live assertion measures the console.
   `local-installed-run-restart.log` SHA
   `4d67fef13fd1f8c53be09c346dfb3227fc4341933b472a3aaf6abc3c1f03226f`.
+- The complete Windows job `150524901366` on `09e9eb8a` passed on
+  2026-12-12. It passed 3287 Rust tests with one intentionally ignored,
+  native archives and VSIX, real installed editor, and stock LÖVE
+  standalone and fused launches. The latter test captured 30 frames and
+  46 samples with exact `.luau` origins. Job log SHA
+  `4f1b735bc81a803391056900296d6bc719329d4f60e11d44376f8f0fd9603760`.
+- [Private four-platform replay](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48944124122)
+  started on `8148ab474c406de0ae35be62fc627e27af95fb70` after the startup
+  callback and installed-run regressions. The temporary repository deploy
+  key was revoked after the update. The replay is a preview qualification
+  before cutover and legacy retirement.
+- The startup candidate archive and VSIX contained identical binaries and
+  verified dependency notices and SBOM. Fresh local macOS process launch
+  exceeded the smoke tool's 15-second per-command guard on separate
+  attempts. An isolated first-launch probe recorded 17.52 s and 2.65 s
+  for the byte-matched extractions. The same smoke routine and every
+  assertion then passed on both retained extractions without altering its
+  timeouts or changing host settings. See
+  `love-startup-arguments-vsix/smoke-retained-extractions.log`, SHA
+  `a1abbeb629fa44357e0fc6fbf8839494e3cd812745112e46fc229d47f6bc31df`.
+- `aacee33f` accepts an explicit standalone `.luau` formatter path or
+  stdin filepath through the same pinned formatter. A configured project
+  continues to control language selection. All 11 focused CLI formatter
+  tests passed, including nested project boundaries and no file mutation
+  from stdin. `standalone-luau-fmt.log` SHA
+  `e34bf0bfef231008b06b6d525267113c67f31af9a441fe3106c083b463ef4b1a`.
+  `cfc00749` updated the feature coverage gate and passed the tracked
+  corpus, an isolated mixed-suffix source, and a traversal negative.
+- The updated Apple silicon job `150535832076` on `8148ab47` passed
+  3324 Rust tests with three intentionally ignored, verified both
+  native packages and ran the installed VSIX and exact stock LÖVE.
+  The native host recorded 23 frames, 12 samples and the mapped Store
+  causal trace; the standalone and fused argument checks passed.
+  `private-run-48944124122-job-150535832076.log` SHA
+  `a51b712ff9ae197deedf3cadf7bf87f5ebfd7f569b9c6ed35bc2df98f2abcb61`.
+- GP.COMBO.08: a mixed-suffix direct fixture qualified the imported
+  sprite player's exact animation union across an ECS component. The
+  tracked regression `4e5cef3a` checks the annotation-free ECS callback,
+  rejected animation, emitted Lua syntax and actual stock LÖVE playback.
+  `sprite-ecs-stock-regression/report.json` SHA
+  `2a6d758d17d4b9ac6bf5599358a821f1257e14bb3c29db4d9bc629e26c918c22`.
+- GP.COMBO.09: the emitted camera moved to the exact expected x, zoom
+  and rotation across grouped, chained tweens. Stock LÖVE run output
+  matched the frozen legacy run byte for byte. CLI negatives rejected
+  a nonnumeric zoom and unsupported easing in separate checks. Both
+  runtime traces SHA
+  `456de876aa5e98487778f592ac0042d2c545de3c1a629c64a28119850deb9327`.
