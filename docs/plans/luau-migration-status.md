@@ -4582,6 +4582,12 @@ qualification, and M8 requires a replay using its final HEAD.
   `eaee2dbfb663043e1238545ee7f8994158bde4b1fe37fe0226282f23449e3754`
   and `reference-lsp-qualified.log` SHA
   `1a70e8a8b0b22e09b089c1e26b8b1aca4588bf49f8ae4b84d95c8d658cdcb5b7`.
+- Renaming the imported namespace also updates just the prefix of the
+  checked label and preserves its qualified type name. The same lookup
+  leaves ambiguous namespace occurrences unqualified. The adopted LSP
+  suite passed all 46 tests including the exact UTF-16 prefix edit.
+  `ecs-schema-alias-parity/namespace-lsp.log` SHA
+  `77eb2de2fd8dcc6c6e3cef820719cbf89787f996a2e287688e19e1770f1505c1`.
 - In installed VS Code, definition opened the exported `Motion` alias
   and references linked the declaration. An unsaved provider edit
   changed an unannotated imported ECS callback's field hover from

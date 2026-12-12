@@ -1095,46 +1095,71 @@ struct UsageFacts : AstVisitor
         return true;
     }
 
+    void recordTypeNamespaceUse(const Name& alias, const Name& name, const Location& selection, const Scope* owner)
+    {
+        Json fact{{"namespace", alias}, {"name", name}, {"use", span(selection)}};
+        const auto found = candidates.find(alias);
+        if (owner && found != candidates.end())
+        {
+            const auto imported = owner->importedModules.find(alias);
+            if (imported != owner->importedModules.end())
+            {
+                AstLocal* binding = nullptr;
+                for (const auto& candidate : found->second)
+                {
+                    if (candidate.target != imported->second || selection.begin < candidate.statement.end ||
+                        owner->bindings.find(candidate.local) == owner->bindings.end())
+                        continue;
+                    if (binding)
+                    {
+                        binding = nullptr;
+                        break;
+                    }
+                    binding = candidate.local;
+                }
+                if (binding)
+                    fact["binding"] = span(binding->location);
+            }
+        }
+        types.push_back(std::move(fact));
+    }
+
     bool visit(AstTypeReference* node) override
     {
         if (!node->prefix || !node->prefixLocation)
             return true;
-        const std::string alias = node->prefix->value;
-        Json fact{{"namespace", alias}, {"name", node->name.value}, {"use", span(*node->prefixLocation)}};
-        if (production)
+        const Name alias = node->prefix->value;
+        auto owner = production ? findScopeAtPosition(module, node->prefixLocation->begin) : nullptr;
+        while (owner && !owner->importedModules.count(alias))
+            owner = owner->parent;
+        recordTypeNamespaceUse(alias, node->name.value, *node->prefixLocation, owner.get());
+        return true;
+    }
+
+    bool visit(AstExprCall* call) override
+    {
+        const auto schema = production ? tua_ecs_spike::checkedSchema(module, *call) : nullptr;
+        if (!schema)
+            return true;
+        const auto scope = findScopeAtPosition(module, schema->location.begin);
+        if (!scope)
+            return true;
+        for (const auto& field : schema->items)
         {
-            // Resolve type namespaces through upstream scopes. If the same
-            // alias has several plausible local import declarations, do not
-            // invent a binding for the erasure pass. Ambiguity remains an
-            // explicit unknown fact rather than permission to remove a require.
-            const auto found = candidates.find(alias);
-            if (found != candidates.end())
-            {
-                for (auto scope = findScopeAtPosition(module, node->prefixLocation->begin); scope; scope = scope->parent)
-                {
-                    const auto imported = scope->importedModules.find(alias);
-                    if (imported == scope->importedModules.end())
-                        continue;
-                    AstLocal* binding = nullptr;
-                    for (const auto& candidate : found->second)
-                    {
-                        if (candidate.target != imported->second || node->prefixLocation->begin < candidate.statement.end ||
-                            scope->bindings.find(candidate.local) == scope->bindings.end())
-                            continue;
-                        if (binding)
-                        {
-                            binding = nullptr;
-                            break;
-                        }
-                        binding = candidate.local;
-                    }
-                    if (binding)
-                        fact["binding"] = span(binding->location);
-                    break;
-                }
-            }
+            const auto label = field.value->as<AstExprConstantString>();
+            if (!label || !field.key || !field.key->is<AstExprConstantString>())
+                continue;
+            const auto name = tua_ecs_spike::schemaTypeName({label->value.data, label->value.size});
+            const auto owner = tua_ecs_spike::importedSchemaScope(*scope, name);
+            if (!owner)
+                continue;
+            auto selection = tua_ecs_spike::schemaLabelContent(*label);
+            if (selection)
+                selection->end.column = selection->begin.column + name.prefix->size();
+            // Without an exact prefix span, retain an unbound occurrence
+            // so a rename cannot leave the checked schema referring to the old name.
+            recordTypeNamespaceUse(*name.prefix, name.alias, selection.value_or(label->location), selection ? owner : nullptr);
         }
-        types.push_back(std::move(fact));
         return true;
     }
 };

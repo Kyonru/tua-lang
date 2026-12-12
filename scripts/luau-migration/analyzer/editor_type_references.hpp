@@ -55,16 +55,11 @@ inline std::optional<TypeAliasIdentity> resolvedEcsAlias(Frontend& frontend, con
     const auto target = ecsAliasTarget(frontend, *scope, entry, name);
     if (!target || name.alias.empty())
         return std::nullopt;
-    auto selection = label.location;
-    const bool exact = selection.begin.line == selection.end.line &&
-        (label.quoteStyle == AstExprConstantString::QuotedSimple || label.quoteStyle == AstExprConstantString::QuotedSingle) &&
-        selection.end.column - selection.begin.column == spelling.size() + 2;
-    if (exact)
-    {
-        --selection.end.column;
-        selection.begin.column = selection.end.column - name.alias.size();
-    }
-    return TypeAliasIdentity{target->module, name.alias, target->declaration, selection, exact};
+    auto selection = tua_ecs_spike::schemaLabelContent(label);
+    if (selection)
+        selection->begin.column = selection->end.column - name.alias.size();
+    return TypeAliasIdentity{target->module, name.alias, target->declaration,
+        selection.value_or(label.location), selection.has_value()};
 }
 
 inline std::optional<TypeAliasIdentity> selectedAlias(Frontend& frontend, const Module& module,

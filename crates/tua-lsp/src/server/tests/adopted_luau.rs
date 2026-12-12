@@ -540,6 +540,8 @@ return { Body = Body, unrelated = unrelated }
         "export type Mo",
     );
     rename["params"]["newName"] = json!("Velocity");
+    let mut namespace = request_after(8, "textDocument/rename", &uri, source, "local Ty");
+    namespace["params"]["newName"] = json!("Shared");
     let output = run_messages(vec![
         initialize_with_pull_diagnostics(1, project.uri(), true),
         did_open(&uri, source),
@@ -556,6 +558,7 @@ return { Body = Body, unrelated = unrelated }
         ),
         references,
         rename,
+        namespace,
     ]);
     let local = &response_with_id(&output, 2)["result"];
     assert_eq!(local["uri"], uri, "{local}");
@@ -598,6 +601,14 @@ return { Body = Body, unrelated = unrelated }
         changes[&uri][0]["range"]["start"],
         lsp_position_after(source, "motion = \"Types."),
     );
+    let namespace = response_with_id(&output, 8);
+    let edits = namespace["result"]["changes"][&uri].as_array().unwrap();
+    assert_eq!(edits.len(), 2, "{namespace}");
+    assert!(edits.iter().all(|edit| edit["newText"] == "Shared"));
+    assert!(edits.iter().any(|edit| {
+        edit["range"]["start"] == lsp_position_after(source, "motion = \"")
+            && edit["range"]["end"] == lsp_position_after(source, "motion = \"Types")
+    }));
 }
 
 #[test]

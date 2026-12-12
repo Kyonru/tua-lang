@@ -72,6 +72,18 @@ inline SchemaTypeName schemaTypeName(std::string_view spelling)
     return {Name(spelling.substr(0, separator)), Name(spelling.substr(separator + 1))};
 }
 
+inline std::optional<Location> schemaLabelContent(const AstExprConstantString& label)
+{
+    auto location = label.location;
+    if (location.begin.line != location.end.line ||
+        (label.quoteStyle != AstExprConstantString::QuotedSimple && label.quoteStyle != AstExprConstantString::QuotedSingle) ||
+        location.end.column - location.begin.column != label.value.size + 2)
+        return std::nullopt;
+    ++location.begin.column;
+    --location.end.column;
+    return location;
+}
+
 inline std::optional<TypeId> schemaType(const Scope& scope, const SchemaTypeName& name)
 {
     const auto type = name.prefix ? scope.lookupImportedType(*name.prefix, name.alias) : scope.lookupType(name.alias);
