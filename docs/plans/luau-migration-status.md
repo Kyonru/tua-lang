@@ -3155,3 +3155,27 @@ smoke passed. The remaining platform work requires native Linux x64,
 Windows x64 and Intel macOS access. The manual qualification workflow
 remains undispatched. Default switch and legacy retirement follow M7
 qualification, and M8 requires a replay using its final HEAD.
+
+### Private GitHub qualification
+
+- The user authorized sending `migration/luau` to a private GitHub
+  repository to run qualification. Created and verified the empty
+  `Kyonru/tua-luau-qualification` repository. The original remote and
+  local branch are unchanged. The separate workflow-only control branch
+  registers the manual workflow without triggering the main-branch
+  publication jobs.
+- Commit `40df9a54` adds native Linux runtime, corpus, debugger and watch
+  checks, the pinned Windows LÖVE distribution and fused package launch,
+  and trusted Intel Mac runner selection. Actionlint passed. The expanded
+  harness passed against the installed Apple silicon LÖVE 11.5, including
+  the ad-hoc signed fused app, exact .luau origins, 57 profiler frames and
+  16 samples (`m7/github-qualification/local-fused-harness.log`).
+- Hosted Macs can build the exact upstream LÖVE 11.5 tag with its pinned
+  Apple libraries. The Apple silicon source build and its emitted-game
+  inspector, profiler, standalone and fused launches passed locally
+  without changing Gatekeeper settings or using a signing identity.
+  Report SHA `89e7ebbc64d8b555fe1475cdb1acba546be5533d32a5b5916980e31ff56a601f`.
+- GitHub rejected the first workflow push because the existing OAuth
+  session lacks the `workflow` scope. The repository still has zero
+  branches and no run was dispatched. Resume once GitHub CLI workflow
+  authorization is available.

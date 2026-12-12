@@ -211,20 +211,47 @@ jobs:
         env:
           TUA_BIN: ${{ github.workspace }}/target/${{ matrix.target }}/release/tua.exe
         run: node editors/vscode/scripts/adopted-runtime-host.js
-      - name: Exercise the trusted Intel Mac stock runtime and fused package
-        if: matrix.target == 'x86_64-apple-darwin' && inputs.trusted_intel_runner
+      - name: Build stock LÖVE 11.5 on hosted macOS
+        if: runner.os == 'macOS' && (matrix.target != 'x86_64-apple-darwin' || !inputs.trusted_intel_runner)
+        shell: bash
+        run: |
+          set -euo pipefail
+          staging="$(mktemp -d "$RUNNER_TEMP/tua-stock-love.XXXXXX")"
+          source="$staging/source"
+          mkdir -p "$source" "$staging/apple"
+          curl -fsSL -o "$staging/source.tar.gz" \
+            https://codeload.github.com/love2d/love/tar.gz/6eb8d546736d5915a8b5af30b2cf33456dfdcb1a
+          curl -fsSL -o "$staging/apple.zip" \
+            https://github.com/love2d/love/releases/download/11.5/love-11.5-apple-libraries.zip
+          (
+            cd "$staging"
+            shasum -a 256 -c <<'CHECKSUMS'
+          508334a4b118199415bd34f64709d04797e1a4f86caa9be5dba07f90cfa37abb  source.tar.gz
+          34b359cf82460fec08d04d85b2d7e8e26c9d5f0f60a921facb3ad8163c728036  apple.zip
+          CHECKSUMS
+          )
+          tar -xzf "$staging/source.tar.gz" --strip-components=1 -C "$source"
+          ditto -x -k "$staging/apple.zip" "$staging/apple"
+          ditto "$staging/apple/love-apple-dependencies/macOS/Frameworks" "$source/platform/xcode/macosx/Frameworks"
+          xcodebuild -version
+          xcodebuild -quiet -project "$source/platform/xcode/love.xcodeproj" -target love-macosx \
+            -configuration Release -sdk macosx ARCHS="$(uname -m)" \
+            CONFIGURATION_BUILD_DIR="$staging/build" CODE_SIGNING_ALLOWED=NO build
+          distribution="$staging/build/love.app"
+          codesign --force --deep --sign - "$distribution"
+          codesign --verify --deep --strict "$distribution"
+          echo "TUA_TEST_LOVE_DISTRIBUTION=$distribution" >> "$GITHUB_ENV"
+      - name: Exercise the macOS stock runtime and fused package
+        if: runner.os == 'macOS'
         shell: bash
         env:
           TUA_BIN: ${{ github.workspace }}/target/${{ matrix.target }}/release/tua
-          TUA_TEST_LOVE_DISTRIBUTION: /Applications/love.app
-          TUA_LOVE: /Applications/love.app/Contents/MacOS/love
         run: |
           set -euo pipefail
+          export TUA_TEST_LOVE_DISTRIBUTION="${TUA_TEST_LOVE_DISTRIBUTION:-/Applications/love.app}"
+          export TUA_LOVE="$TUA_TEST_LOVE_DISTRIBUTION/Contents/MacOS/love"
+          lipo -verify_arch "$(uname -m)" "$TUA_LOVE"
           "$TUA_LOVE" --version | grep -F '11.5'
           node editors/vscode/scripts/adopted-runtime-host.js
-      - name: Record the hosted macOS runtime limitation
-        if: runner.os == 'macOS' && (matrix.target != 'x86_64-apple-darwin' || !inputs.trusted_intel_runner)
-        run: echo 'Stock LÖVE and fused package launch require a separate trusted Mac runtime session.' >> "$GITHUB_STEP_SUMMARY"
 
-# Both macOS stock runtime launch and the separately measured quiet performance
-# replay are part of the release gate. Hosted artifact jobs alone cannot close it.
+# The matched quiet performance replay remains a separate release gate.
