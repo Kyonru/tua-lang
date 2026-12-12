@@ -123,8 +123,9 @@ async function verifyAssetInventory(root) {
     })), "asset metadata hover on a native LÖVE loader");
   await vscode.commands.executeCommand("tua.assets.focus");
   const refresh = () => vscode.commands.executeCommand("tua.assets.refresh");
-  const image = inventory => inventory?.assets?.find(asset => asset.uri === imageUri.toString());
-  const reference = inventory => image(inventory)?.references.find(item => item.uri === textures.uri.toString());
+  const image = inventory => inventory?.assets?.find(asset => vscode.Uri.parse(asset.uri).toString() === imageUri.toString());
+  const reference = inventory => image(inventory)?.references.find(item =>
+    vscode.Uri.parse(item.uri).toString() === textures.uri.toString());
   const inventory = await eventually(refresh, reply => !!reference(reply), "Asset Explorer includes the authored .luau reference");
   assert.deepEqual(image(inventory).dimensions, { width: 902, height: 902 });
   assert.equal(await vscode.commands.executeCommand("tua.assets.preview", { asset: image(inventory) }), imageUri.toString());
