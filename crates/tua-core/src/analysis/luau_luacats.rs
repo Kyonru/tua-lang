@@ -264,6 +264,7 @@ struct TypeContract {
     ty: TuaType,
     source: Range<usize>,
     documentation: Option<String>,
+    guidance: FunctionGuidance,
 }
 
 #[derive(Clone)]
@@ -293,6 +294,23 @@ struct FunctionContract {
 struct FunctionGuidance {
     must_use: bool,
     deprecated: Option<String>,
+}
+
+impl FunctionGuidance {
+    fn from_annotations(docs: &[&LuaDocAnnotation]) -> Self {
+        let mut guidance = Self::default();
+        for annotation in docs {
+            match &annotation.kind {
+                LuaDocAnnotationKind::NoDiscard(_) => guidance.must_use = true,
+                LuaDocAnnotationKind::Deprecated(_) => {
+                    guidance.deprecated =
+                        Some(annotation.documentation.clone().unwrap_or_default());
+                }
+                _ => {}
+            }
+        }
+        guidance
+    }
 }
 
 #[derive(Clone)]
@@ -453,6 +471,7 @@ impl<'a> Extractor<'a> {
             ty: ty.clone(),
             source: self.tag_range(span)?,
             documentation,
+            guidance: FunctionGuidance::default(),
         })
     }
 
@@ -666,11 +685,10 @@ impl<'a> Extractor<'a> {
                     _ => None,
                 })
         {
-            return Ok(Value::Types(vec![self.type_contract(
-                &ty.ty,
-                ty.type_span,
-                annotation.documentation.clone(),
-            )?]));
+            let mut contract =
+                self.type_contract(&ty.ty, ty.type_span, annotation.documentation.clone())?;
+            contract.guidance = FunctionGuidance::from_annotations(docs);
+            return Ok(Value::Types(vec![contract]));
         }
         if let Some(expression) = expression {
             self.expression(expression, docs, depth + 1)
@@ -767,6 +785,7 @@ impl<'a> Extractor<'a> {
             ty: TuaType::Named(name.into()),
             source: self.range(expression)?,
             documentation: None,
+            guidance: FunctionGuidance::default(),
         }))
     }
 
@@ -878,6 +897,7 @@ impl<'a> Extractor<'a> {
         colon: bool,
     ) -> Result<Value, LuaCatsIssue> {
         let source = self.range(body)?;
+        let guidance = FunctionGuidance::from_annotations(docs);
         if let Some((annotation, typed)) =
             docs.iter()
                 .rev()
@@ -886,11 +906,10 @@ impl<'a> Extractor<'a> {
                     _ => None,
                 })
         {
-            return Ok(Value::Types(vec![self.type_contract(
-                &typed.ty,
-                typed.type_span,
-                annotation.documentation.clone(),
-            )?]));
+            let mut contract =
+                self.type_contract(&typed.ty, typed.type_span, annotation.documentation.clone())?;
+            contract.guidance = guidance;
+            return Ok(Value::Types(vec![contract]));
         }
         let owner_name = owner.map(|id| self.records[id].name.clone());
         if colon && owner_name.is_none() {
@@ -902,17 +921,11 @@ impl<'a> Extractor<'a> {
         let mut returns = Vec::new();
         let mut vararg = None;
         let mut overloads = Vec::new();
-        let mut guidance = FunctionGuidance::default();
         // Function body position begins at its parameter list, on the same
         // line as the declaration in ordinary documented source.
         let documentation = self.prose_documentation(body);
         for annotation in docs {
             match &annotation.kind {
-                LuaDocAnnotationKind::NoDiscard(_) => guidance.must_use = true,
-                LuaDocAnnotationKind::Deprecated(_) => {
-                    guidance.deprecated =
-                        Some(annotation.documentation.clone().unwrap_or_default());
-                }
                 LuaDocAnnotationKind::Generic(generic) => {
                     for parameter in &generic.parameters {
                         if parameter.bound.is_some()
@@ -984,6 +997,7 @@ impl<'a> Extractor<'a> {
                                 ty: parameter.ty.clone(),
                                 source: anchor.clone(),
                                 documentation: annotation.documentation.clone(),
+                                guidance: FunctionGuidance::default(),
                             },
                             optional: parameter.optional,
                             variadic: parameter.variadic,
@@ -1005,6 +1019,7 @@ impl<'a> Extractor<'a> {
                                 ty: ty.clone(),
                                 source: anchor.clone(),
                                 documentation: annotation.documentation.clone(),
+                                guidance: FunctionGuidance::default(),
                             })
                             .collect(),
                         receiver: owner_name.clone(),
@@ -1073,6 +1088,7 @@ impl<'a> Extractor<'a> {
                                 ty: TuaType::Named("any".into()),
                                 source: name_source.clone(),
                                 documentation: None,
+                                guidance: FunctionGuidance::default(),
                             },
                             false,
                             true,
@@ -1096,6 +1112,7 @@ impl<'a> Extractor<'a> {
                         ty: TuaType::Named("any".into()),
                         source: source.clone(),
                         documentation: None,
+                        guidance: FunctionGuidance::default(),
                     });
                     arguments.push(ParameterContract {
                         name: String::new(),
@@ -1343,6 +1360,7 @@ fn receiver_parameter(name: &str, source: Range<usize>) -> ParameterContract {
             ty: TuaType::Named(name.into()),
             source,
             documentation: None,
+            guidance: FunctionGuidance::default(),
         },
         optional: false,
         variadic: false,
@@ -1869,19 +1887,22 @@ impl Writer {
         }
         self.text("{\n");
         for (name, property) in &record.fields {
-            if let Value::Function(functions) = &property.value {
-                if let Some(function) = functions.first() {
-                    if function.guidance.must_use {
-                        self.text("  ---@nodiscard\n");
+            let guidance = match &property.value {
+                Value::Function(functions) => functions.first().map(|function| &function.guidance),
+                Value::Types(types) => types.first().map(|ty| &ty.guidance),
+                _ => None,
+            };
+            if let Some(guidance) = guidance {
+                if guidance.must_use {
+                    self.text("  ---@nodiscard\n");
+                }
+                if let Some(message) = &guidance.deprecated {
+                    self.text("  ---@deprecated");
+                    if let Some(line) = message.lines().next().filter(|line| !line.is_empty()) {
+                        self.text(" ");
+                        self.text(line);
                     }
-                    if let Some(message) = &function.guidance.deprecated {
-                        self.text("  ---@deprecated");
-                        if let Some(line) = message.lines().next().filter(|line| !line.is_empty()) {
-                            self.text(" ");
-                            self.text(line);
-                        }
-                        self.text("\n");
-                    }
+                    self.text("\n");
                 }
             }
             self.text("  ");

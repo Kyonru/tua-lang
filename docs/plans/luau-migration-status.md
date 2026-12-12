@@ -2001,7 +2001,7 @@ correctness checks rather than matching diagnostic counts.
 | GP.DIAG.12 | Audio config relationships/asset status |
 | GP.DIAG.13 | Stock target API and callback contracts. The preview restores `TL4076` default behavior, toggle and authored ranges from the retained Luau AST. Repeat on final HEAD. |
 | GP.DIAG.14 | Qualified in preview. Native per-module LuaJIT shape and hot-loop guidance preserves checked types, severity, suppression and emitted Lua. CLI, retained LSP, API and MCP passed. Repeat on final HEAD. |
-| GP.DIAG.15 | Checked `@nodiscard`/deprecation diagnostics and editor presentation pass for typed and LuaCATS declarations. Source-linked actions capture the call result or use a same-signature replacement. Remaining LuaCATS declaration forms and final replay are open. |
+| GP.DIAG.15 | Qualified in preview. Checked `@nodiscard`/deprecation warnings, editor presentation and source edits work with ordinary Lua, typed code and LuaCATS signatures. Repeat on final HEAD. |
 | GP.DIAG.16 | Unsupported target/runtime failures immune to nocheck/severity overrides |
 | GP.DIAG.17 | Config schema completion/hover/diagnostics/fixes |
 
@@ -3840,6 +3840,10 @@ qualification, and M8 requires a replay using its final HEAD.
   all 585 LSP tests. The source-linked LSP action check returns exact
   authored edits and refuses a replacement whose checked return type
   differs. `document-actions-lsp.log` contains the focused replay.
+- The same LuaCATS member guidance is preserved for `---@type fun(): number`
+  and `---@return number`. The frozen direct-module-function control and
+  candidate both accept the returned callable with no advisory messages.
+  The focused CLI test and all 22 LuaCATS Core tests passed.
 - PROJ.02 now has an explicit path for checking a standalone `.luau`
   source and a `--language luau` selector for standalone `.tua` check,
   file formatting and stdin formatting. The CLI preserves legacy

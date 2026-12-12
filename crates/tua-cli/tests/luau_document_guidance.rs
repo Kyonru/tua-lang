@@ -87,6 +87,12 @@ return id, fake
         diagnostics,
         "LuaCATS contract guidance must survive projection"
     );
+    fs::write(&api, format!("---@type fun(): number\n{provider}")).unwrap();
+    assert_eq!(
+        check(),
+        diagnostics,
+        "an explicit LuaCATS function type keeps its guidance"
+    );
 
     fs::write(
         root.join("tua.toml"),
