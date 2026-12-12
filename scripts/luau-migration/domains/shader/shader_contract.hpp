@@ -717,6 +717,16 @@ inline bool rejected(TypeId actual, ShapeInfo expected, const ShaderContracts& s
     return get<FunctionType>(actual) != nullptr;
 }
 
+inline std::optional<TypeId> checkedValue(const Module& module, const AstExpr* expr)
+{
+    if (auto pack = module.astTypePacks.find(expr))
+        if (auto type = first(*pack))
+            return type;
+    if (auto type = module.astTypes.find(expr))
+        return *type;
+    return std::nullopt;
+}
+
 inline bool rejected(const Module& module, const AstExpr* expr, ShapeInfo expected, const ShaderContracts& state, size_t depth = 0)
 {
     if (depth > 32)
@@ -757,7 +767,7 @@ inline bool rejected(const Module& module, const AstExpr* expr, ShapeInfo expect
             return false;
         }
     }
-    if (auto actual = module.astTypes.find(expr))
+    if (auto actual = checkedValue(module, expr))
         return rejected(*actual, expected, state, depth + 1);
     return false;
 }
@@ -777,6 +787,21 @@ struct UniformReference
 inline const AstExpr* ungroup(const AstExpr* expression)
 {
     return tua_assets::staticExpression(expression);
+}
+
+inline std::optional<std::string> knownString(const Module& module, const AstExpr* expression)
+{
+    if (auto literal = tua_ecs_spike::literal(expression))
+        return literal;
+    if (auto type = checkedValue(module, expression))
+        if (auto singleton = get<StringSingleton>(get<SingletonType>(follow(*type))))
+            return singleton->value;
+    return std::nullopt;
+}
+
+inline bool validMatrixLayout(std::string_view layout)
+{
+    return layout == "row" || layout == "column";
 }
 
 inline bool resolvedFunction(const Module& module, const AstExprCall& call, TypeId expected)
@@ -971,6 +996,23 @@ inline CheckedFacts checkModule(ShaderContracts& state, const SourceModule& sour
                 issue(call.args.data[marker.firstPath()]->location, "TL2017", "Shader source defines neither effect nor position");
         }
 
+        void checkLayoutWithoutUniform(const AstExprCall& call)
+        {
+            if (call.args.size < 3)
+                return;
+            const auto* value = ungroup(call.args.data[1]);
+            const auto layout = knownString(module, value);
+            if (!layout || validMatrixLayout(*layout))
+                return;
+            const auto payload = checkedValue(module, ungroup(call.args.data[2]));
+            if (!payload)
+                return;
+            const auto ty = follow(*payload);
+            const auto* primitive = get<PrimitiveType>(ty);
+            if (getTableType(ty) || (primitive && primitive->type == PrimitiveType::Table) || subclass(ty, state.transform))
+                issue(value->location, "TL2015", "Expected 'row' or 'column' shader matrix layout");
+        }
+
         bool visit(AstExprCall* call) override
         {
             if (auto resolved = module.astOriginalCallTypes.find(call->func))
@@ -982,10 +1024,16 @@ inline CheckedFacts checkModule(ShaderContracts& state, const SourceModule& sour
                 return true;
             auto original = module.astOriginalCallTypes.find(call->func);
             const auto* marker = original ? sendMarker(*original) : nullptr;
+            if (!marker)
+                return true;
             auto receiver = module.astTypes.find(method->expr);
             auto ids = receiver ? state.identifier(*receiver) : std::nullopt;
-            if (!marker || !ids)
+            if (!ids)
+            {
+                if (!marker->color)
+                    checkLayoutWithoutUniform(*call);
                 return true;
+            }
             state.used(module.name, *ids);
             const Location location = call->args.size ? tua_assets::staticExpression(call->args.data[0])->location : call->argLocation;
             auto uniformRef = call->args.size ? reference(module, call->args.data[0], state) : std::nullopt;
@@ -1011,7 +1059,11 @@ inline CheckedFacts checkModule(ShaderContracts& state, const SourceModule& sour
             facts.sends.push_back(std::move(fact));
             const auto* uniformModel = state.model(*ids);
             if (!uniformRef || !uniformModel)
+            {
+                if (!marker->color)
+                    checkLayoutWithoutUniform(*call);
                 return true;
+            }
             ++state.calls;
             std::vector<std::string> candidates;
             if (uniformRef->exact)
@@ -1071,12 +1123,29 @@ inline CheckedFacts checkModule(ShaderContracts& state, const SourceModule& sour
             size_t begin = 1;
             if (call->args.size > begin)
             {
-                const auto* first = call->args.data[begin];
-                if (auto actual = module.astTypes.find(first); actual && dynamicData(*actual, state))
-                    return true;
-                if (auto layout = tua_ecs_spike::literal(first); expected.kind == Shape::Matrix && layout &&
-                    (*layout == "row" || *layout == "column"))
-                    ++begin;
+                const auto* value = ungroup(call->args.data[begin]);
+                const auto actual = checkedValue(module, value);
+                if (expected.kind == Shape::Matrix)
+                {
+                    const auto layout = knownString(module, value);
+                    if (layout && !validMatrixLayout(*layout))
+                    {
+                        issue(value->location, "TL2015", "Expected 'row' or 'column' matrix layout for shader uniform '" + name + "'");
+                        return true;
+                    }
+                    if (layout || (actual && isString(*actual)))
+                    {
+                        ++begin;
+                        if (begin == call->args.size)
+                        {
+                            issue(value->location, "TL2015", "Missing matrix value for shader uniform '" + name + "'");
+                            return true;
+                        }
+                    }
+                }
+                if (begin < call->args.size)
+                    if (auto payload = checkedValue(module, ungroup(call->args.data[begin])); payload && dynamicData(*payload, state))
+                        return true;
             }
             const auto count = uniform->arraySuffix.empty() ? std::optional<size_t>{1} : uniform->arrayLen;
             if (!count)

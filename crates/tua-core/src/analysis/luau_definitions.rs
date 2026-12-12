@@ -370,6 +370,9 @@ impl Generator {
                 signatures.remove(2);
                 signatures[0].0[0] = "vertices: { { number } }".into();
             }
+            if name == "Shader" && item.label == "send" {
+                qualify_shader_send_signatures(&mut signatures)?;
+            }
             for (params, returns) in signatures {
                 let params = if params.is_empty() {
                     String::new()
@@ -384,6 +387,56 @@ impl Generator {
         emitted.insert(name);
         Ok(())
     }
+}
+
+fn qualify_shader_send_signatures(
+    signatures: &mut Vec<(Vec<String>, String)>,
+) -> Result<(), String> {
+    let expected: [&[&str]; 4] = [
+        &["name: string", "number: number", "...: number"],
+        &[
+            "name: string",
+            "vector: TuaLoveCatalogTable",
+            "...: TuaLoveCatalogTable",
+        ],
+        &[
+            "name: string",
+            "matrix: TuaLoveCatalogTable",
+            "...: TuaLoveCatalogTable",
+        ],
+        &[
+            "name: string",
+            "matrixlayout: MatrixLayout",
+            "matrix: TuaLoveCatalogTable",
+            "...: TuaLoveCatalogTable",
+        ],
+    ];
+    for (index, params) in [0, 1, 2, 5].into_iter().zip(expected) {
+        if !signatures.get(index).is_some_and(|(actual, result)| {
+            actual.iter().map(String::as_str).eq(params.iter().copied()) && result == "()"
+        }) {
+            return Err("Unexpected pinned Shader:send catalog shape".into());
+        }
+    }
+
+    // LÖVE's numeric send accepts Lua numeric strings, including mixed
+    // numeric arrays. Its matrix send accepts 4×4 Transform values with
+    // or without a layout argument. The resolved GLSL contract checks
+    // the specific uniform shape, including the matrix dimensions.
+    signatures[0].0[1] = "value: number | string".into();
+    signatures[0].0[2] = "...: (number | string)".into();
+    for (index, value) in [(2, 1), (5, 2)] {
+        signatures[index].0[value] = "matrix: TuaLoveCatalogTable | Transform".into();
+        signatures[index].0[value + 1] = "...: (TuaLoveCatalogTable | Transform)".into();
+    }
+    // The numeric overload's string input widens a literal in the pinned
+    // solver before overload selection. The retained shader rule validates
+    // the layout value alongside the matrix dimensions.
+    signatures[5].0[1] = "matrixlayout: string".into();
+    // Vector tables are already covered by the table form of the matrix
+    // overload. Both forms still have their original catalog documentation.
+    signatures.remove(1);
+    Ok(())
 }
 
 fn parameter_name(name: &str, index: usize) -> String {

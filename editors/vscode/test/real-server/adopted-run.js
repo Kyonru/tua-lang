@@ -30,7 +30,7 @@ end
 function love.load(args)
   local marker = assert(args[1])
   assert(args[2] == "launch-argument")
-  local file, openError = io.open(marker, "a")
+  local file, openError = io.open(marker, "ab")
   assert(file, openError)
   local written, writeError = file:write("started\\n")
   assert(written, writeError)
