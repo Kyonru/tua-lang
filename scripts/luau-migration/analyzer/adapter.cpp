@@ -35,6 +35,7 @@
 #include "game_math.hpp"
 #include "vector_fusion.hpp"
 #include "vector_length.hpp"
+#include "jit_guidance.hpp"
 #include "pool_graph.hpp"
 #include "pool_editor.hpp"
 #include "ecs_graph.hpp"
@@ -1164,6 +1165,7 @@ struct Session
     std::optional<TypeId> vectorFusionType;
     std::map<std::string, Json> vectorFusions;
     std::map<std::string, std::vector<tua_vector_length::Site>> vectorLengths;
+    std::map<ModuleName, std::vector<tua_jit::Finding>> jitGuidance;
     tua_audio::GraphIndex audioGraph;
     tua_game_graph::Index poolGraph{tua_game_graph::Kind::Pool};
     tua_game_graph::Index ecsGraph{tua_game_graph::Kind::Ecs};
@@ -1194,6 +1196,7 @@ struct Session
         vectorFusionType.reset();
         vectorFusions.clear();
         vectorLengths.clear();
+        jitGuidance.clear();
         audioGraph.reset();
         poolGraph.reset();
         ecsGraph.reset();
@@ -1885,6 +1888,11 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         for (auto it = session.vectorLengths.begin(); it != session.vectorLengths.end();)
             if (!session.resolver.sources.count(it->first)) it = session.vectorLengths.erase(it);
             else ++it;
+    for (auto it = session.jitGuidance.begin(); it != session.jitGuidance.end();)
+        if (!session.resolver.sources.count(it->first))
+            it = session.jitGuidance.erase(it);
+        else
+            ++it;
     const bool assetProjectRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
         [](const Json& query) { return query.value("operation", std::string{}) == "asset-project"; });
     if (production && (nativeLove || assetProjectRequested) && session.assetProjectRevision != revision)
@@ -2208,6 +2216,9 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     // Warm queries reuse these retained facts without another graph walk.
     if (production)
         metrics["attributedDiagnostics"] = 0;
+    const auto jitPolicy = session.diagnosticPolicy.find("jitHints");
+    const bool jitTableShape = production && jitPolicy != session.diagnosticPolicy.end() && jitPolicy->value("tableShapeDrift", false);
+    const bool jitHotLoop = production && jitPolicy != session.diagnosticPolicy.end() && jitPolicy->value("hotLoopHints", false);
     if (production || nativeEcs || nativeStore || session.loveClearNative || nativeGame)
     {
         if (nativeEcs)
@@ -2229,6 +2240,12 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             const auto* checkedSource = frontend.getSourceModule(name);
             if (!checkedModule || !checkedSource)
                 throw std::runtime_error("Missing freshly checked native module");
+            if ((jitTableShape || jitHotLoop) && roles.value(name, "authored") == "authored")
+            {
+                tua_jit::Guidance guidance(*checkedModule, jitTableShape, jitHotLoop, *cancellation);
+                checkedSource->root->visit(&guidance);
+                session.jitGuidance.insert_or_assign(name, std::move(guidance.findings));
+            }
             session.dialogueRegistryFacts.erase(name);
             // Readonly is a language-level trusted type function. Its
             // checked indexer mutation facts share the existing retained
@@ -2332,6 +2349,15 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             addLint(lint, "error");
         for (const auto& lint : accumulated->lintResult.warnings)
             addLint(lint, "warning");
+        if (const auto guidance = session.jitGuidance.find(entry); guidance != session.jitGuidance.end())
+            for (const auto& finding : guidance->second)
+            {
+                const bool tableShape = finding.rule == tua_jit::Rule::TableShape;
+                auto item = diagnostic(entry, "lint", finding.location, finding.message);
+                item["code"] = tableShape ? "TuaJitTableShape" : "TuaJitHotLoop";
+                item["severity"] = tableShape ? "warning" : "hint";
+                diagnostics.push_back(std::move(item));
+            }
     }
     if (nativeShaders)
     {

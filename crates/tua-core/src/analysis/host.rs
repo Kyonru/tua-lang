@@ -986,6 +986,7 @@ impl AnalysisHost {
                     queries,
                     definitions,
                     config,
+                    jit: &self.config_for_path(path).jit,
                     allow_incomplete,
                     include_usage_facts,
                 },

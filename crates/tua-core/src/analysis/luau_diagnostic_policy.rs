@@ -31,6 +31,8 @@ pub(super) fn lint_code(name: &str) -> Code {
         "DuplicateFunction" => Code::LINT_DUPLICATE_FUNCTION,
         "TableOperations" => Code::LINT_TABLE_OPERATION,
         "TuaVectorLength" => Code::LINT_VECTOR_LENGTH,
+        "TuaJitTableShape" => Code::LINT_JIT_TABLE_SHAPE_DRIFT,
+        "TuaJitHotLoop" => Code::LINT_JIT_HOT_LOOP_DYNAMIC_KEY,
         "DuplicateCondition" => Code::LINT_DUPLICATE_IF_CONDITION,
         "MisleadingAndOr" => Code::LINT_MISLEADING_AND_OR,
         "CommentDirective" => Code::LINT_COMMENT_DIRECTIVE,

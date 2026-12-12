@@ -835,6 +835,15 @@ pub struct LuauDiagnosticPolicy {
     pub lint_errors: bool,
     pub type_errors: bool,
     pub globals: BTreeSet<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jit_hints: Option<LuauJitHints>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauJitHints {
+    pub table_shape_drift: bool,
+    pub hot_loop_hints: bool,
 }
 
 impl Default for LuauDiagnosticPolicy {
@@ -845,6 +854,7 @@ impl Default for LuauDiagnosticPolicy {
             lint_errors: false,
             type_errors: true,
             globals: BTreeSet::new(),
+            jit_hints: None,
         }
     }
 }

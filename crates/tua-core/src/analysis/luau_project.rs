@@ -30,9 +30,9 @@ use super::luau_sources::SourceCatalog;
 use super::luau_spike::{
     LuauAnalysis, LuauAnalysisSourceOverride, LuauBustedEnvironment, LuauCancellation,
     LuauDiagnostic, LuauDiagnosticOrigin, LuauDiagnosticSeverity, LuauError, LuauHostEnvironment,
-    LuauHostModuleSource, LuauMetrics, LuauModuleEdge, LuauProjectInput, LuauProjectionDiagnostic,
-    LuauQuery, LuauRequireIssue, LuauRequireIssueKind, LuauRequireScanStatus, LuauSession,
-    LuauSettings, LuauSpan, LuauStatus,
+    LuauHostModuleSource, LuauJitHints, LuauMetrics, LuauModuleEdge, LuauProjectInput,
+    LuauProjectionDiagnostic, LuauQuery, LuauRequireIssue, LuauRequireIssueKind,
+    LuauRequireScanStatus, LuauSession, LuauSettings, LuauSpan, LuauStatus,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -497,6 +497,7 @@ pub(super) struct ProjectRequest<'a> {
     pub queries: &'a [LuauQuery],
     pub definitions: &'a str,
     pub config: &'a EffectiveLuauConfig,
+    pub jit: &'a crate::JitConfig,
     pub allow_incomplete: bool,
     pub include_usage_facts: bool,
 }
@@ -1254,6 +1255,13 @@ impl ProjectSession {
         {
             let admitted = resolved.sources.iter().collect::<BTreeSet<_>>();
             let mut settings = request.config.settings.clone();
+            let jit = request.jit;
+            settings.diagnostic_policy.jit_hints = (jit.enabled
+                && (jit.table_shape_drift || jit.hot_loop_hints))
+                .then_some(LuauJitHints {
+                    table_shape_drift: jit.table_shape_drift,
+                    hot_loop_hints: jit.hot_loop_hints,
+                });
             settings.shader_assets = resolved.shader_assets.clone();
             // Bundled-runtime replacements can be selected implicitly by
             // checked helper usage, without an authored literal require.

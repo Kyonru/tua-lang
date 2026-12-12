@@ -2028,6 +2028,55 @@ fn adopted_luau_coalesces_diagnostics_on_retained_worker_and_discards_old_actual
 }
 
 #[test]
+fn adopted_luau_jit_guidance_tracks_live_source_and_editor_configuration() {
+    let project = TempProject::new("adopted-jit-guidance");
+    project.write("tua.toml", CONFIG);
+    let source = "local data = { 0 }\nfor key = 1, 3 do\n  data[key] = key\nend\nreturn data\n";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let edited = source.replace("data[key]", "data[1]");
+    let mut server = TestServer::new();
+    for message in [
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        pull(2, &uri),
+        did_change_configuration(json!({"jit":{"enabled":true}})),
+        pull(3, &uri),
+        pull(4, &uri),
+        did_change(&uri, &edited, 2),
+        pull(5, &uri),
+        did_change(&uri, source, 3),
+        pull(6, &uri),
+        did_change_configuration(json!({"jit":{"enabled":false}})),
+        pull(7, &uri),
+    ] {
+        server.send_without_drain(message);
+    }
+    let hints = |id| {
+        let response = response_with_id(server.output(), id);
+        response["result"]["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("expected diagnostics: {response}"))
+            .iter()
+            .filter(|item| item["code"] == "TL4034")
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    for id in [2, 5, 7] {
+        assert!(hints(id).is_empty(), "{:?}", hints(id));
+    }
+    for id in [3, 4, 6] {
+        let diagnostics = hints(id);
+        assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+        assert_eq!(diagnostics[0]["severity"], 4);
+        assert_eq!(
+            diagnostics[0]["range"],
+            json!({"start":{"line":2,"character":2},"end":{"line":2,"character":11}})
+        );
+    }
+}
+
+#[test]
 fn adopted_luau_completion_memo_is_exact_and_invalidates_on_dependency_edit() {
     let project = TempProject::new("adopted-completion-memo");
     project.write("tua.toml", CONFIG);

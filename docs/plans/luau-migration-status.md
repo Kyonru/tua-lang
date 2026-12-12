@@ -2000,7 +2000,7 @@ correctness checks rather than matching diagnostic counts.
 | GP.DIAG.11 | State/event/transition validation |
 | GP.DIAG.12 | Audio config relationships/asset status |
 | GP.DIAG.13 | LÖVE callbacks and target API checks |
-| GP.DIAG.14 | Optional LuaJIT guidance/hot-loop/table-shape hints |
+| GP.DIAG.14 | Qualified in preview. Native per-module LuaJIT shape and hot-loop guidance preserves checked types, severity, suppression and emitted Lua. CLI, retained LSP, API and MCP passed. Repeat on final HEAD. |
 | GP.DIAG.15 | @nodiscard/deprecation hints and fixes |
 | GP.DIAG.16 | Unsupported target/runtime failures immune to nocheck/severity overrides |
 | GP.DIAG.17 | Config schema completion/hover/diagnostics/fixes |
@@ -3761,9 +3761,29 @@ qualification, and M8 requires a replay using its final HEAD.
   `4ea26e5a9a0342babbd6b519aa7b969de7a2ae0d4b2cf839b3151228e7fda698`.
   Complete remaining host, quiet timing and per-feature acceptance gates
   before switching default templates.
-- GP.DIAG.14 remains open. The frozen real check reports two TL4033
+- GP.DIAG.14 regression and repair. The frozen real check reports two TL4033
   findings (late insertion and wrong field value) and a TL4034 loop hint.
   The `88f709a4` preview emits the underlying upstream type error alone.
   The pinned native probe captures the existing table property's insertion
   location through aliases and retains the checked write type at a bad
-  assignment. Preserve guidance from these facts in the retained analyzer.
+  assignment. The retained native checker now publishes identical warning
+  text and locations for that fixture. CLI tests cover nested/aliased shape
+  identity, all four loop forms, independent settings, shared severity and
+  inline suppression, unchanged emitted bytes and the hard upstream type
+  error. LSP tests cover the setting, warm requests and edit/restoration
+  at the exact range. `jit-guidance-transports/report.json` SHA
+  `b656f82ee1b16293b20f0f0b2d90bb50284fce94bca356d8a4a4e360f6a5cfc8`
+  compares CLI findings with the real API/MCP tools and an unsaved API edit.
+  The focused CLI/LSP test logs are `jit-guidance-cli-final.log` and
+  `jit-guidance-lsp-final.log`. The 56 feature-project files pass `tua fmt`
+  and `tua fmt --check`. No general-purpose reanalysis was added.
+- GP.DIAG.13 still has a callback-order case. The frozen checker reports
+  `TL4076` at both top-level callback definitions following `love.draw`.
+  The prior Luau preview has no warning. Preserve the documented setting
+  and exact authored locations from the upstream AST.
+- The pinned unmodified solver V2 rejects `for index in ipairs(numbers)`
+  with one binding. Its final checker compares the iterator parameter
+  minimum with the number of results the source chooses to bind. Both the
+  prior preview and pinned `luau-analyze --fflags=LuauSolverV2=true`
+  reproduced the spurious `2` versus `2` count diagnostic. Keep the pin and
+  qualify the smallest correction that preserves genuine arity failures.
