@@ -96,6 +96,8 @@ Types variadic Lua function arguments.
 ```
 
 Marks an API deprecated; uses report TL4056 and editor surfaces show the guidance.
+An annotation such as `---@deprecated use replacement` offers an editor fix
+when the same receiver exposes the named member with an equivalent checked signature.
 
 ## @nodiscard
 
@@ -104,6 +106,7 @@ Marks an API deprecated; uses report TL4056 and editor surfaces show the guidanc
 ```
 
 Reports TL4068 for a direct call statement that discards the resolved function result.
+The editor can capture the result in a fresh local binding.
 
 ## @generic
 

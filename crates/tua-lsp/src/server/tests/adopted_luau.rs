@@ -2080,7 +2080,29 @@ fn adopted_luau_jit_guidance_tracks_live_source_and_editor_configuration() {
 fn adopted_document_guidance_uses_checked_declarations_after_unsaved_provider_edits() {
     let project = TempProject::new("adopted-deprecated-api");
     project.write("tua.toml", CONFIG);
-    let provider = "---@return number\n---@nodiscard\n---@deprecated use replacement\nlocal function old()\n  return 1\nend\nreturn { old = old }\n";
+    let provider = r#"---@return number
+---@nodiscard
+---@deprecated use replacement
+local function old()
+  return 1
+end
+
+---@return number
+local function replacement()
+  return 2
+end
+
+---@return string
+local function incompatible()
+  return "different result type"
+end
+
+return {
+  old = old,
+  replacement = replacement,
+  incompatible = incompatible,
+}
+"#;
     let source = "local Api = require(\"./api\")\nApi.old()\nreturn Api.old()\n";
     project.write("src/api.lua", provider);
     project.write("src/main.luau", source);
@@ -2095,6 +2117,7 @@ fn adopted_document_guidance_uses_checked_declarations_after_unsaved_provider_ed
         hover_after(3, &uri, source, "\nApi.ol"),
         completion_request(4, &uri, source, "\nApi."),
         semantic_tokens_request(5, &uri),
+        code_action_request(9, &uri, 1, 4, 1, 7, vec![]),
         did_change(&dep, &provider.replace("use replacement", "use updated"), 2),
         hover_after(6, &uri, source, "\nApi.ol"),
         did_change(
@@ -2104,6 +2127,12 @@ fn adopted_document_guidance_uses_checked_declarations_after_unsaved_provider_ed
         ),
         pull(7, &uri),
         hover_after(8, &uri, source, "\nApi.ol"),
+        did_change(
+            &dep,
+            &provider.replace("use replacement", "use incompatible"),
+            4,
+        ),
+        code_action_request(10, &uri, 1, 4, 1, 7, vec![]),
     ] {
         server.send_without_drain(message);
     }
@@ -2143,6 +2172,38 @@ fn adopted_document_guidance_uses_checked_declarations_after_unsaved_provider_ed
         hover.contains("number") && !hover.contains("Deprecated"),
         "{hover}"
     );
+    let qualified = response_with_id(server.output(), 9);
+    let actions = qualified["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{qualified}"));
+    let capture = actions
+        .iter()
+        .find(|action| action["title"] == "Capture the function result")
+        .unwrap();
+    assert_eq!(
+        capture["edit"]["changes"][uri.as_str()][0],
+        json!({
+            "range": {"start":{"line":1,"character":0},"end":{"line":1,"character":0}},
+            "newText":"local result = "
+        })
+    );
+    let replace = actions
+        .iter()
+        .find(|action| action["title"] == "Use 'replacement'")
+        .unwrap();
+    assert_eq!(
+        replace["edit"]["changes"][uri.as_str()][0],
+        json!({
+            "range": {"start":{"line":1,"character":4},"end":{"line":1,"character":7}},
+            "newText":"replacement"
+        })
+    );
+    let rejected = response_with_id(server.output(), 10);
+    assert!(rejected["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{rejected}"))
+        .iter()
+        .all(|action| action["title"] != "Use 'incompatible'"));
 }
 
 #[test]

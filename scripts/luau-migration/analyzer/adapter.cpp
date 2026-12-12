@@ -2889,8 +2889,10 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 result["details"] = tua_editor::typeImportContractDetails(frontend, query, request, cancellation);
             else if (operation == "code-actions")
             {
-                auto details = tua_editor::codeActionDetails(*module, *source, entry, projection,
-                    cancellation, request, response, session.config.getConfig(entry, {}).typeErrors);
+                const auto guidance = session.documentGuidance.find(entry);
+                auto details = tua_editor::codeActionDetails(*module, *source, entry, projection, cancellation,
+                    request, response, session.config.getConfig(entry, {}).typeErrors, session.documentAnnotations,
+                    guidance == session.documentGuidance.end() ? nullptr : &guidance->second);
                 if (!details.contains("omission"))
                     for (const auto& fact : vectorLengthFacts)
                     {

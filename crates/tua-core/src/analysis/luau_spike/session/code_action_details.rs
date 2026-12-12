@@ -17,6 +17,8 @@ pub enum LuauCodeActionCategory {
     Unreachable,
     PropertyTypo,
     VectorLength,
+    DeprecatedReplacement,
+    CaptureResult,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -46,6 +48,14 @@ pub struct LuauCodeAction {
 
 fn encloses(outer: LuauSpan, inner: LuauSpan) -> bool {
     outer.start <= inner.start && inner.end <= outer.end
+}
+
+fn identifier(text: &str) -> bool {
+    let mut characters = text.chars();
+    characters
+        .next()
+        .is_some_and(|character| character == '_' || character.is_alphabetic())
+        && characters.all(|character| character == '_' || character.is_alphanumeric())
 }
 
 pub(super) fn validate_code_actions(
@@ -127,6 +137,26 @@ pub(super) fn validate_code_actions(
                             && (edit.new_text == format!("{operand}.length")
                                 || edit.new_text == format!("({operand}).length"))
                     })
+            }
+            DeprecatedReplacement => {
+                diagnostic.origin == LuauDiagnosticOrigin::Lint
+                    && diagnostic.code.as_deref() == Some("TuaDocumentDeprecated")
+                    && !action.safe_for_fix_all
+                    && edit.span == diagnostic.span
+                    && identifier(&edit.new_text)
+            }
+            CaptureResult => {
+                diagnostic.origin == LuauDiagnosticOrigin::Lint
+                    && diagnostic.code.as_deref() == Some("TuaDocumentMustUse")
+                    && !action.safe_for_fix_all
+                    && edit.span.start == edit.span.end
+                    && edit.span.start.0 == diagnostic.span.start.0
+                    && edit.span.start <= diagnostic.span.start
+                    && edit
+                        .new_text
+                        .strip_prefix("local ")
+                        .and_then(|text| text.strip_suffix(" = "))
+                        .is_some_and(identifier)
             }
             PropertyTypo => {
                 property

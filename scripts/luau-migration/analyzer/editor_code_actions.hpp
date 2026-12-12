@@ -7,6 +7,8 @@
 #include "editor_source_index.hpp"
 #include "editor_references.hpp"
 #include "editor_type_imports.hpp"
+#include "document_annotations.hpp"
+#include "editor_semantic.hpp"
 #include <Luau/LinterConfig.h>
 #include <Luau/Error.h>
 
@@ -300,11 +302,99 @@ struct CodeActionCollector
                 add("Change '" + suggestion->key + "' to '" + candidate + "'", "property-typo", *reason,
                     *actual, candidate, false);
     }
+
+    void documented(const Json& finding, const tua_doc::Index& annotations)
+    {
+        if (cancellation->requested() || actions.size() == maxCodeActions)
+            return;
+        const auto code = finding.at("code").get<std::string>();
+        const auto location = readEditorSpan(finding.at("span"));
+        const auto reason = diagnostic(location, "lint", finding.at("message").get<std::string>(), code.c_str());
+        if (!reason)
+            return;
+        auto ancestry = findAstAncestryOfPosition(source, location.begin, true);
+        if (code == "TuaDocumentMustUse")
+        {
+            for (auto node = ancestry.rbegin(); node != ancestry.rend(); ++node)
+            {
+                const auto* statement = (*node)->as<AstStatExpr>();
+                if (!statement || !tua_source::ungroup(statement->expr)->is<AstExprCall>())
+                    continue;
+                const auto actual = view.exact(statement->location);
+                if (!actual || actual->begin.line != readEditorSpan(reason->at("span")).begin.line)
+                    return;
+                std::string name = "result";
+                for (unsigned suffix = 2; names.names.count(name) && suffix <= 512; ++suffix)
+                    name = "result" + std::to_string(suffix);
+                if (!names.names.count(name))
+                    add("Capture the function result", "capture-result", *reason,
+                        Location(actual->begin, actual->begin), "local " + name + " = ", false);
+                return;
+            }
+            return;
+        }
+        for (auto node = ancestry.rbegin(); node != ancestry.rend(); ++node)
+            if (const auto* property = (*node)->as<AstExprIndexName>(); property && property->indexLocation == location)
+            {
+                replaceDeprecated(*property, annotations, *reason);
+                return;
+            }
+    }
+
+    void replaceDeprecated(const AstExprIndexName& property, const tua_doc::Index& annotations, const Json& reason)
+    {
+        const auto* tags = annotations.forExpression(module, &property);
+        if (!tags || !tags->deprecated || tags->deprecated->compare(0, 4, "use ") != 0)
+            return;
+        auto replacement = tags->deprecated->substr(4);
+        const auto dot = replacement.rfind('.');
+        if (dot != std::string::npos)
+        {
+            if (tua_source::fieldPath(property.expr) != replacement.substr(0, dot))
+                return;
+            replacement.erase(0, dot + 1);
+        }
+        if (!validRenameIdentifier(replacement) || replacement == property.index.value)
+            return;
+        const auto* receiver = module.astTypes.find(property.expr);
+        const auto* original = module.astTypes.find(&property);
+        if (!receiver || !original)
+            return;
+        const auto* replacementProperty = semanticProperty(*receiver, replacement);
+        if (!replacementProperty || replacementProperty->deprecated || !replacementProperty->readTy)
+            return;
+        const auto candidate = follow(*replacementProperty->readTy);
+        if (const auto* annotation = annotations.forProperty(*receiver, replacement); annotation && annotation->deprecated)
+            return;
+        const auto* from = get<FunctionType>(follow(*original));
+        const auto* to = get<FunctionType>(candidate);
+        if (!from || !to || to->isDeprecatedFunction || !from->generics.empty() || !to->generics.empty() ||
+            !from->genericPacks.empty() || !to->genericPacks.empty() ||
+            !samePack(from->argTypes, to->argTypes) || !samePack(from->retTypes, to->retTypes))
+            return;
+        if (auto actual = view.exact(property.indexLocation))
+            add("Use '" + replacement + "'", "deprecated-replacement", reason, *actual, replacement, false);
+    }
+
+    static bool samePack(TypePackId first, TypePackId second)
+    {
+        // Use the checked function signature. Textually similar generics,
+        // overloads and unresolved variadics are not evidence for an edit.
+        auto a = flatten(first);
+        auto b = flatten(second);
+        if (a.second || b.second || a.first.size() != b.first.size())
+            return false;
+        return std::equal(a.first.begin(), a.first.end(), b.first.begin(), [](TypeId left, TypeId right) {
+            left = follow(left);
+            return left == follow(right) && !get<AnyType>(left) && !get<UnknownType>(left) && !get<ErrorType>(left);
+        });
+    }
 };
 
 inline Json codeActionDetails(const Module& module, const SourceModule& source, const ModuleName& entry,
     const tua_domain_spike::ProjectionMapping& projection, const std::shared_ptr<FrontendCancellationToken>& cancellation,
-    const Json& request, const Json& facts, bool typeErrorsEnabled)
+    const Json& request, const Json& facts, bool typeErrorsEnabled,
+    const tua_doc::Index& annotations, const Json* documentWarnings)
 {
     if (!source.parseErrors.empty())
         return {{"kind", "code-actions"}, {"actions", Json::array()}, {"omission", "Code edits require a complete authored syntax tree"}};
@@ -317,6 +407,9 @@ inline Json codeActionDetails(const Module& module, const SourceModule& source, 
         collector.lint(warning);
     for (const auto& warning : module.lintResult.errors)
         collector.lint(warning);
+    if (documentWarnings)
+        for (const auto& warning : *documentWarnings)
+            collector.documented(warning, annotations);
     if (typeErrorsEnabled)
         for (const auto& error : module.errors)
             collector.typeError(error);

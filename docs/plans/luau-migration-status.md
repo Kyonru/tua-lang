@@ -2001,7 +2001,7 @@ correctness checks rather than matching diagnostic counts.
 | GP.DIAG.12 | Audio config relationships/asset status |
 | GP.DIAG.13 | Stock target API and callback contracts. The preview restores `TL4076` default behavior, toggle and authored ranges from the retained Luau AST. Repeat on final HEAD. |
 | GP.DIAG.14 | Qualified in preview. Native per-module LuaJIT shape and hot-loop guidance preserves checked types, severity, suppression and emitted Lua. CLI, retained LSP, API and MCP passed. Repeat on final HEAD. |
-| GP.DIAG.15 | Checked `@nodiscard`/deprecation diagnostics and editor presentation for typed and LuaCATS declarations pass. Source-linked fixes and remaining LuaCATS declaration forms are still under qualification. |
+| GP.DIAG.15 | Checked `@nodiscard`/deprecation diagnostics and editor presentation pass for typed and LuaCATS declarations. Source-linked actions capture the call result or use a same-signature replacement. Remaining LuaCATS declaration forms and final replay are open. |
 | GP.DIAG.16 | Unsupported target/runtime failures immune to nocheck/severity overrides |
 | GP.DIAG.17 | Config schema completion/hover/diagnostics/fixes |
 
@@ -3822,4 +3822,7 @@ qualification, and M8 requires a replay using its final HEAD.
   guidance independently of the emitted runtime. The declared source
   remains inside the selected workspace. `annotation-guidance-transports/report.json`
   SHA `9961dd5b5e79ee4c00db0e9d05a49ca0d89dd51c78905fcdf7a4baabe9008a2e`.
-  Broader replay and editor-action evidence are in progress.
+  The qualified annotation build passed all 2,356 active Core tests and
+  all 585 LSP tests. The source-linked LSP action check returns exact
+  authored edits and refuses a replacement whose checked return type
+  differs. `document-actions-lsp.log` contains the focused replay.
