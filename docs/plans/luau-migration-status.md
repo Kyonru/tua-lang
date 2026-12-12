@@ -4272,3 +4272,29 @@ qualification, and M8 requires a replay using its final HEAD.
   transition in the unannotated callback and left the provider bytes
   intact. Stock Run/Restart/Stop and source-mapped logs passed in the
   same run. `preview-ecs-installed/installed.log` records the results.
+
+### Offline Linux x64 preview after the mixed ECS repair
+
+- Clean `a23c864cb0969d534dae5ef67de2da7cda58283e` rebuilt inside an
+  isolated Linux x64 Docker container with networking disabled and the
+  pinned Luau archives and dependency caches staged inside the guest.
+  The ELF uses the system C and C++ libraries. CLI SHA
+  `aa1ceb3bf1aafd5bf7392a41ebb1135715632e575c998094f4c42b6c44f5d768`,
+  archive SHA `de61ce1b70b43e25ef6aeef74bb0b8a422f193057e89c9f72ce7e0b66f4141aa`,
+  and VSIX SHA `8d639dd17354763a2c471358df775193ff21d530927b673aed812962fe545559`.
+  Both extracted packages passed offline smoke, including mixed-suffix
+  formatting, checking, building, and language server startup.
+- All 52 canonical projects passed with Linux PUC Lua 5.1.5 and LuaJIT.
+  The stock LÖVE standalone and fused replay captured nine frames and
+  51 samples with mapped game, world and trace origins. The installed
+  Linux VSIX passed the asset, graph, shader, Store/Save, loose-edit and
+  stock LÖVE Run/Restart/Stop checks in an offline guest namespace.
+  Evidence is under `m7/docker-host/current-a23c864c`.
+  `reports/canonical/report.json` SHA
+  `4dfa2f6ca6f488017fdcbc9ef573c5bd6494b1c13723d25c52c4f0ae1630f90e`,
+  `reports/stock-runtime.log` SHA
+  `2b5346130fe2816b6411fc903df0995c614ffd2802f84850e06cd3d1a7da537a`,
+  and `installed.log` SHA
+  `c918b86c18f003d7c73be8b0454abef7092dce014f5f3430db4bdac7da07c709`.
+  This source precedes the installed mixed-ECS fixture in `57275e6f`,
+  which was qualified on Apple silicon. The guest shut down after the replay.
