@@ -2572,8 +2572,10 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 }
             if (auto binding = findBindingAtPosition(*module, *source, position))
                 result["binding"] = {{"type", editorTypeLabel(binding->typeId)}, {"span", span(binding->location)}};
+            // API hover asks for the type and definition in one native query.
             if (nativeStore && expr && expr->is<AstExprConstantString>() &&
-                !query.value("complete", false) && !query.contains("operation"))
+                !query.value("complete", false) &&
+                (!query.contains("operation") || query.value("operation", "") == "definition"))
                 if (auto key = tua_editor::storeKey(*module, findAstAncestryOfPosition(*source, position, true)))
                     if (auto field = tua_store::Watch::fieldType(key->state, key->name))
                     {

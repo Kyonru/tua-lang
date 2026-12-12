@@ -89,7 +89,7 @@ declare function store<S>(initial: S): Store<S>
         first = session(request)
         replies = checked(first)
         assert set(replies["completion"]["completions"]) == {"paused", "score"}, replies["completion"]
-        assert replies["hover"]["type"] == replies["callback"]["type"] == "boolean", replies
+        assert replies["hover"]["type"] == replies["callback"]["type"] == replies["definition"]["type"] == "boolean", replies
         selected = replies["hover"]["hoverSelection"]
         line = source.splitlines()[selected["start"][0]]
         assert line[selected["start"][1]:selected["end"][1]] == '"paused"', selected
@@ -112,7 +112,7 @@ declare function store<S>(initial: S): Store<S>
         edited = session(overlay)
         assert edited["status"] == "checked" and edited["acceptedRevision"] == 2, edited
         replies = {item["id"]: item for item in edited["queries"]}
-        assert replies["hover"]["type"] == replies["callback"]["type"] == "string", replies
+        assert replies["hover"]["type"] == replies["callback"]["type"] == replies["definition"]["type"] == "string", replies
         assert any("boolean" in item["message"] for item in edited["diagnostics"]), edited
         assert edited["metrics"]["validatedModules"] == 1 and not edited["metrics"]["frontendRebuilt"], edited
         return {"initial": first, "overlay": edited}
