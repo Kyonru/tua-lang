@@ -2442,6 +2442,41 @@ impl AnalysisHost {
         }
     }
 
+    pub(super) fn uses_luau_formatter(&self, uri: &str) -> bool {
+        if self.project_model_error.is_some() {
+            return false;
+        }
+        let Some(document) = self.documents.get(uri) else {
+            return false;
+        };
+        let path = &document.path;
+        self.is_luau_typed_path(path)
+            || (path.is_absolute()
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension == "luau")
+                && document.config_root.is_none()
+                && self
+                    .project_model
+                    .as_ref()
+                    .and_then(|model| workspace_owner_for_path(model, path))
+                    .is_none_or(|workspace| !workspace.config_found()))
+    }
+
+    pub(super) fn refresh_document_config_roots(&mut self, config_path: &Path) {
+        let Some(root) = config_path.parent() else {
+            return;
+        };
+        for document in self
+            .documents
+            .values_mut()
+            .filter(|document| document.path.starts_with(root))
+        {
+            document.config_root =
+                tua_core::config::nearest_config_root(&document.path).map(Path::to_path_buf);
+        }
+    }
+
     pub(super) fn format_options_for_path(
         &self,
         path: &Path,

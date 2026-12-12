@@ -57,6 +57,48 @@ fn formatting_returns_null_for_parse_errors() {
 
     assert_eq!(response_with_id(server.output(), 2)["result"], Value::Null);
 }
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn formatting_uses_the_luau_suffix_for_loose_documents_only() {
+    let temp = TempProject::new("loose-luau-formatting");
+    let source = "local value=if true then 2 else 3\n";
+    let loose_luau = temp.uri_for("buffer.luau");
+    let loose_tua = temp.uri_for("buffer.tua");
+    let nested_luau = temp.uri_for("configured/src/main.luau");
+    let config_uri = temp.uri_for("configured/tua.toml");
+    temp.write("configured/tua.toml", "language = \"legacy\"\n");
+
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&loose_luau, source));
+    server.send(did_open(&loose_tua, source));
+    server.send(did_open(&nested_luau, source));
+    server.send(formatting_request(2, &loose_luau));
+    server.send(formatting_request(3, &loose_tua));
+    server.send(formatting_request(4, &nested_luau));
+
+    temp.remove("configured/tua.toml");
+    server.send(watched_files_changed([(&config_uri, 3)]));
+    server.send(formatting_request(5, &nested_luau));
+    temp.write("configured/tua.toml", "language = \"legacy\"\n");
+    server.send(watched_files_changed([(&config_uri, 1)]));
+    server.send(formatting_request(6, &nested_luau));
+
+    let formatted = "local value = if true then 2 else 3\n";
+    assert_eq!(
+        response_with_id(server.output(), 2)["result"][0]["newText"],
+        formatted
+    );
+    assert_eq!(response_with_id(server.output(), 3)["result"], Value::Null);
+    assert_eq!(response_with_id(server.output(), 4)["result"], Value::Null);
+    assert_eq!(
+        response_with_id(server.output(), 5)["result"][0]["newText"],
+        formatted
+    );
+    assert_eq!(response_with_id(server.output(), 6)["result"], Value::Null);
+}
+
 #[test]
 fn range_formatting_returns_local_edits_inside_selection() {
     let temp = TempProject::new("range-formatting-edit");

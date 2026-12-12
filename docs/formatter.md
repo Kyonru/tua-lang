@@ -63,7 +63,10 @@ Use `--` before a filename that starts with a dash.
 To format a standalone file as standard Luau, pass its `.luau` filename
 explicitly. The same rule applies to `--stdin-filepath`. When `tua.toml`
 applies to that file, run the formatter from the project root to use the
-project's language and formatting settings.
+project's language and formatting settings. An editor connected to the Tua
+language server also formats an open standalone `.luau` file as standard Luau.
+Adding or removing a nearby project configuration updates the formatter for
+that open file.
 
 `--check` writes nothing and exits unsuccessfully when formatting would change a
 file. Use it as a separate CI step: formatting differences are not lint errors.

@@ -3082,6 +3082,8 @@ impl LspServer {
                 continue;
             }
             if is_config_uri(&change.uri) {
+                self.analysis
+                    .refresh_document_config_roots(&path_from_uri(&change.uri));
                 should_reindex = true;
                 continue;
             }
@@ -5607,7 +5609,7 @@ impl LspServer {
         let request = self.document_request(message)?;
         let source = self.analysis.document_text(request.uri)?;
         let options = self.format_options_for_path(&request.path);
-        let formatted = if self.analysis.is_luau_typed_path(&request.path) {
+        let formatted = if self.analysis.uses_luau_formatter(request.uri) {
             #[cfg(feature = "luau-migration-spike")]
             {
                 tua_core::formatter::format_luau_source(&request.path, source, &options)
@@ -5648,7 +5650,7 @@ impl LspServer {
             .and_then(|range| source_range_for_source(request.source, range))?;
         let source = self.analysis.document_text(request.uri)?;
         let options = self.format_options_for_path(&request.path);
-        let edits = if self.analysis.is_luau_typed_path(&request.path) {
+        let edits = if self.analysis.uses_luau_formatter(request.uri) {
             #[cfg(feature = "luau-migration-spike")]
             {
                 tua_core::formatter::format_luau_source_range(
@@ -5700,7 +5702,7 @@ impl LspServer {
         let trigger = request.params.get("ch").and_then(Value::as_str)?;
         let source = self.analysis.document_text(request.uri)?;
         let options = self.format_options_for_path(&request.path);
-        let edits = if self.analysis.is_luau_typed_path(&request.path) {
+        let edits = if self.analysis.uses_luau_formatter(request.uri) {
             #[cfg(feature = "luau-migration-spike")]
             {
                 tua_core::formatter::format_luau_source_on_type(
