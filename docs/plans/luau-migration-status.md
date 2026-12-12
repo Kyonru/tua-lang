@@ -1777,7 +1777,7 @@ actual result, evidence hash/path and candidate revision for any changed row.
 | MIG.04 | M6 | Default args nil vs false, evaluation timing, runtime is checks |
 | MIG.05 | M1, M6 | Standard erased typeof(require()) + built-in index, declaration record/re-export and recursive-group/side-effect controls verified; full source corpus and type-only autoimport remain open |
 | MIG.06 | M6 | Custom annotations/LuaDoc, domain comments, typed tests and dialogue expression source spans |
-| MIG.07 | M6, M7 | Mechanical planner qualified: pinned independent legacy parser, read-only reviewed edits, exact bytes, malformed/comment/class/manual and confinement controls, both stock runtimes; full manual/corpus conversion and final rollback qualification open |
+| MIG.07 | M6, M7 | Mechanical planner and source/config/legacy CLI rollback passed on the conversion fixture, with both stock runtimes and malformed/comment/class/manual and confinement controls. Final release replay remains required. |
 | MIG.08 | M6 | Every tracked project manifest incl all tutorial checkpoints, benchmarks, generated producers; check/build/fmt/runtime per project |
 | MIG.09 | M6 | Native and headless replay of all games, preserve seeds/art/licenses; Windward cards/course/Challenge slots, Relay and Salvage checks/replay |
 | DOC.01 | M6 | Language/type/class/module/Lua/config/format/CLI/LSP/debug/package/install/troubleshooting docs, examples/tutorials/README and schema |
@@ -3185,4 +3185,15 @@ qualification, and M8 requires a replay using its final HEAD.
   patch. An isolated Git checkout with `core.autocrlf=true` reproduced
   the same failure. With the digest-pinned patches marked LF in
   `.gitattributes`, the same checkout verified the exact contextual
-  and readonly patch chains. The native Windows replay remains open.
+  and readonly patch chains. The platform fixes through `bd069a60`
+  are running in the
+  [corrected qualification matrix](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48932095475).
+  The corrected macOS architecture check also passed for the upstream
+  Intel LÖVE build under Rosetta, with a fused launch and mapped runtime
+  profile (30 frames, 12 samples). Native runner results remain open.
+- The independent conversion verifier now restores preserved source and
+  configuration over the migrated fixture's generated output, and
+  checks and rebuilds with the matching frozen legacy CLI. It reproduced
+  the legacy runtime trace in both PUC Lua 5.1 and stock LuaJIT. Report
+  `m7/github-qualification/converter-rollback/report.json` SHA
+  `e3f7037dc8d78b03a08bf545d4b4e77daac0600223b62416c75763e71cee9419`.

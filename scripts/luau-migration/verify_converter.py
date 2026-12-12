@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -108,6 +109,23 @@ def main():
             traces[f"{project.name}:{runtime}"] = result["stdout"]
     assert set(traces.values()) == {"run\t12\t15\n"}, traces
 
+    # Keep the adopted output and restore the original tracked project bytes.
+    # The pinned legacy tool must rebuild and run the restored project.
+    rollback = out / "rollback"
+    shutil.copytree(new, rollback)
+    restored = {}
+    for relative in ("tua.toml", "src/main.tua"):
+        (rollback / relative).write_bytes((old / relative).read_bytes())
+        restored[relative] = digest(rollback / relative)
+        assert restored[relative] == digest(old / relative)
+    for command in (["fmt", "--check"], ["check"], ["build"]):
+        commands.append(run([paths["baseline"], *command], rollback))
+    for runtime in ("puc51", "luajit"):
+        result = run([paths[runtime], rollback / "build/main.lua"], rollback / "build")
+        commands.append(result)
+        assert result["stdout"] == traces[f"legacy:{runtime}"], result
+        traces[f"rollback:{runtime}"] = result["stdout"]
+
     # A comment inside a proposed replacement must not be deleted. A
     # class is explicitly manual, and parse failures produce no edits.
     (controls / "src/manual.tua").write_text(MANUAL)
@@ -133,12 +151,12 @@ def main():
     commands.append(run(plan(paths["work"], controls, control_manifest, rejected), controls, None))
     assert not list(rejected.iterdir())
 
-    evidence = {"traces": traces, "commands": commands,
+    evidence = {"traces": traces, "commands": commands, "rollbackRestored": restored,
                 "binaries": {name: digest(paths[name]) for name in ("baseline", "candidate", "puc51", "luajit")},
                 "plannerManifest": digest(paths["work"] / "manifest.json"),
                 "plan": digest(out / "plan.json"), "control": digest(controls / "plan.json")}
     (out / "report.json").write_text(json.dumps(evidence, indent=2) + "\n")
-    print("PASS standalone conversion, original-source safety, both compilers and both stock Lua runtimes")
+    print("PASS standalone conversion, rollback, original-source safety, and both stock Lua runtimes")
 
 
 if __name__ == "__main__":
