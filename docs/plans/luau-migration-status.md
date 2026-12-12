@@ -20,7 +20,9 @@ legacy deletion is authorized by a partial spike.
   passed the offline MSVC build, extracted package smoke and standalone
   and fused stock LÖVE runs. It passed 3,306 Windows Rust tests. The installed
   editor passed its editing and preview controls, then timed out at the stock
-  launch marker. The public recovery has started on snapshot `71bb4d36`.
+  launch marker. The public recovery on snapshot `71bb4d36` passed the
+  installed editor and both stock LÖVE package launches. Its native Rust
+  suite is running.
 - `a7ccae8e` restores shader uniform operand checking, including stock
   numeric-string and 4×4 Transform sends. The original shader corpus,
   shared CLI/LSP/API/MCP, stock rendered output, and the 52 canonical
@@ -4151,7 +4153,11 @@ qualification, and M8 requires a replay using its final HEAD.
   the parent, the reviewed path set and a clean diff. The authenticated
   HTTPS push succeeded with the workflow unchanged. The
   [recovery job](https://github.com/Kyonru/tua-lang/actions/runs/49027743623/job/150804180476)
-  started its native MSVC build.
+  passed its native MSVC build, archive and VSIX smoke, installed VS Code
+  with stock LÖVE Run/Restart/Stop and console mapping, and standalone and
+  fused launch. Its native Rust suite is running. The exact same Windows
+  setup is in the reusable workflow as of `88cca3ae`, which passed
+  Actionlint and ShellCheck.
 
 ### Stock shader operand parity
 
@@ -4194,3 +4200,31 @@ qualification, and M8 requires a replay using its final HEAD.
   The valid Transform send and stock Run, Restart and Stop passed in the
   same installed editor. `preview-shader-installed/installed.log` SHA
   `0791eac2e0da9cf378d15a056c1d7335038a6ec840d09a8500e016c416ef864f`.
+
+### Exact macOS preview after shader repairs
+
+- Clean `2c035dc08f8a2b21b7564ad589515fade89450df` Apple silicon CLI SHA
+  `5214a431a8ced82964c3039f6bf271a5009562ae42d6e6c91b2a4aa8ae852ec1`.
+  Extracted offline archive and VSIX smoke passed. Installed VS Code
+  passed all previews, exact shader include queries and unsaved recovery,
+  and stock LÖVE Run/Restart/Stop. `preview-2c035dc0-macos/installed.log`
+  SHA `c9979374af51568d035fadcfbcb3d67437908d4a6d804730ba7ca32195f4fd9d`.
+- The same clean source linked an actual `x86_64-apple-darwin` CLI with
+  the pinned x64 native libraries and a Rust 1.97.1 target copied into an
+  isolated sysroot. The installed Rust channel manifest supplied the
+  target archive checksum. `lipo` confirmed the x64 binary and
+  `otool` listed only system dependencies. CLI SHA
+  `82a4515fc13fd01cfa58fae728857275c46aa4eb0645426ce91c54a3d8f14169`,
+  archive SHA `835e2a1ecda59d5d1f8b079cc558e9ad6905734ae36336e81b589e7efd942178`,
+  and VSIX SHA `8203e2955fd67cb8cda63313044e76f47862bcbca339dede2b8607eab218beab`.
+  Both packages passed the offline extracted smoke under Rosetta. The x64
+  CLI's emitted game passed the standalone and fused Intel stock LÖVE
+  replay with 15 frames and 40 samples. `intel-translated-current/stock-runtime-direct.log`
+  SHA `f3d1197618f2c375f1e38e83dd3bdf49f3c25cdf98b406bb0d450cf389f663e7`.
+- Pinned Intel VS Code installed the x64 VSIX, then the initial Rosetta
+  run timed out waiting for the rendered Dialogue Preview after shell
+  environment timeouts and extension host stalls. A command-line
+  environment replay with unchanged assertions is pending. Preserve this
+  run as translated evidence alongside the earlier native Intel-host
+  results. `intel-translated-current/installed.log` SHA
+  `18acdbab5fd7647ce57352a7a117cd5b6cb8c5da5f7b842586e93023802046f5`.
