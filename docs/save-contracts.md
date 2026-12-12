@@ -127,7 +127,7 @@ local Profile = Save.contract({
     [1] = Save.record({ points = Save.number(0) }),
   },
   migrations = {
-    [1] = function(old: { points: number }): { score: number }
+    [1] = function(old)
       return { score = old.points }
     end,
   },
@@ -136,7 +136,8 @@ local Profile = Save.contract({
 
 Each historical schema must be a record and have a matching direct migration for
 an integer version below the current version. Historical descriptors are copied
-when the contract is created.
+when the contract is created. The historical record supplies the inline
+callback's `old` type, and the current record checks its result.
 
 Validation rejects missing/unknown fields, invalid
 values and mismatched JSON arrays/objects; defaults do not repair old data.
