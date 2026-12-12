@@ -100,6 +100,12 @@ settings and collections may be empty):
   original declaration sources used by an analysis-only interface. Wire
   role is `authored` or `luacats-interface`; older V2 probe requests omit
   the role and default to authored.
+- For explicitly marked generated data, an authored source change can also
+  carry `generatedDataInsertions`. Each insertion provides a UTF-8 byte
+  offset and trusted standard Luau type text derived by core from the same
+  source version. The retained projection applies the insertions only
+  for analysis. Native diagnostic and editor ranges return to the original
+  bytes. Stock emission continues to use the authored source.
 - Edge deltas use `{"from":"src/main.tua","literal":"./module","to":"src/module.luau"}`.
   A null target removes an existing edge. Every retained edge endpoint must
   remain in the accepted source snapshot.

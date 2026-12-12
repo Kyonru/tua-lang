@@ -433,6 +433,7 @@ struct ResolvedRevision {
     sources: Vec<PathBuf>,
     declarations: BTreeMap<String, Vec<PathBuf>>,
     overrides: Vec<LuauAnalysisSourceOverride>,
+    generated_data: Arc<super::luau_luacats::GeneratedDataAnnotations>,
     host_modules: Vec<LuauHostModuleSource>,
     luacats_interfaces: Arc<BTreeMap<PathBuf, Arc<super::luau_luacats::LuaCatsProjection>>>,
     dialogue_projections:
@@ -1127,6 +1128,7 @@ impl ProjectSession {
                     }))
                     .collect(),
                 luacats_interfaces: Arc::new(plan.projections),
+                generated_data: Arc::new(plan.generated_data),
                 dialogue_projections: Arc::new(plan.dialogues),
                 dialogue_diagnostics: Arc::new(plan.dialogue_diagnostics),
                 rejected_dialogues: plan.rejected_dialogues,
@@ -1255,6 +1257,7 @@ impl ProjectSession {
         {
             let admitted = resolved.sources.iter().collect::<BTreeSet<_>>();
             let mut settings = request.config.settings.clone();
+            settings.generated_data = Arc::clone(&resolved.generated_data);
             let jit = request.jit;
             settings.diagnostic_policy.jit_hints = (jit.enabled
                 && (jit.table_shape_drift || jit.hot_loop_hints))

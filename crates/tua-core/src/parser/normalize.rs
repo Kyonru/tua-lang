@@ -150,8 +150,10 @@ fn starts_protocol_declaration(chars: &[char], index: usize) -> bool {
     chars.get(cursor) == Some(&'{')
 }
 
-pub(super) fn is_generated_lua_module(source: &str) -> bool {
+pub(crate) fn is_generated_lua_module(source: &str) -> bool {
     source
+        .strip_prefix('\u{feff}')
+        .unwrap_or(source)
         .lines()
         .take(8)
         .map(str::trim)

@@ -13,8 +13,9 @@ use crate::{
 
 use super::luau_dialogue_source::{self, DialogueProjection};
 use super::luau_luacats::{
-    luacats_declared_module_key, project_luacats_interface, project_static_lua_interface,
-    LuaCatsDeclarationMapping, LuaCatsInput, LuaCatsIssue, LuaCatsProjection,
+    luacats_declared_module_key, project_generated_data, project_luacats_interface,
+    project_static_lua_interface, GeneratedDataAnnotations, LuaCatsDeclarationMapping,
+    LuaCatsInput, LuaCatsIssue, LuaCatsProjection, LuauGeneratedDataInsertion,
 };
 use super::luau_spike::{
     LuauAnalysisSourceOverride, LuauAnalysisSourceRole, LuauError, LuauProjectionOrigin,
@@ -41,11 +42,14 @@ type CachedDialogueProjection = (
     Result<Arc<DialogueProjection>, Vec<crate::Diagnostic>>,
 );
 
+type CachedGeneratedData = (VfsSourceVersion, Arc<Vec<LuauGeneratedDataInsertion>>);
+
 #[derive(Debug, Default)]
 pub(super) struct SourceCatalog {
     mappings: BTreeMap<PathBuf, CachedMapping>,
     interfaces: BTreeMap<PathBuf, CachedInterface>,
     dialogues: BTreeMap<PathBuf, CachedDialogueProjection>,
+    generated_data: BTreeMap<PathBuf, CachedGeneratedData>,
     dialogue_duplicates: Arc<Vec<crate::Diagnostic>>,
     rejected_lua: BTreeMap<PathBuf, (VfsSourceVersion, Vec<crate::Diagnostic>)>,
     paired_lua_syntax: BTreeMap<PathBuf, (VfsSourceVersion, Vec<crate::Diagnostic>)>,
@@ -59,6 +63,7 @@ pub(super) struct SourcePlan {
     pub projections: BTreeMap<PathBuf, Arc<LuaCatsProjection>>,
     pub dialogues: BTreeMap<PathBuf, Arc<DialogueProjection>>,
     pub dialogue_diagnostics: Vec<crate::Diagnostic>,
+    pub generated_data: GeneratedDataAnnotations,
     pub rejected_dialogues: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
     pub rejected_lua: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
     pub paired_lua: BTreeSet<PathBuf>,
@@ -206,6 +211,8 @@ impl SourceCatalog {
             .retain(|path, _| active.contains(path.as_path()));
         self.rejected_lua
             .retain(|path, _| active.contains(path.as_path()));
+        self.generated_data
+            .retain(|path, _| active.contains(path.as_path()));
         let prior_dialogues = self.dialogues.len();
         self.dialogues.retain(|path, _| {
             active.contains(path.as_path())
@@ -267,10 +274,38 @@ impl SourceCatalog {
         let mut rejected_dialogues = BTreeMap::new();
         let mut rejected_lua = BTreeMap::new();
         let mut paired_lua = BTreeSet::new();
+        let mut generated_data = BTreeMap::new();
         for file in files {
             let path = file.path();
             let library = library_for(workspace, path);
             let role = workspace.source_classification(path);
+            if role == ProjectSourceKind::Typed && library.is_none() {
+                let version = file.version();
+                if self
+                    .generated_data
+                    .get(path)
+                    .is_none_or(|(prior, _)| *prior != version)
+                {
+                    let edits = if crate::parser::is_generated_lua_module(file.source()) {
+                        project_generated_data(path, file.source()).map_err(
+                            |issue| match issue {
+                                LuaCatsIssue::Parse(diagnostics) => {
+                                    LuauError::DomainRejected(diagnostics)
+                                }
+                                issue => issue_error(path, issue),
+                            },
+                        )?
+                    } else {
+                        Vec::new()
+                    };
+                    self.generated_data
+                        .insert(path.to_path_buf(), (version, Arc::new(edits)));
+                }
+                let edits = &self.generated_data[path].1;
+                if !edits.is_empty() {
+                    generated_data.insert(path.to_path_buf(), Arc::clone(edits));
+                }
+            }
             if role == ProjectSourceKind::Dialogue && library.is_none() {
                 let version = file.version();
                 if self
@@ -450,6 +485,7 @@ impl SourceCatalog {
         Ok(SourcePlan {
             paths,
             declarations,
+            generated_data,
             overrides,
             projections,
             dialogues,

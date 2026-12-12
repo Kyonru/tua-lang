@@ -1144,6 +1144,7 @@ struct Session
     std::map<std::string, ValidatedSource> validated;
     Json projectionKey;
     Json projectedRequest;
+    std::optional<tua_domain_spike::ProjectionMapping> domainProjection;
     tua_domain_spike::ProjectionMapping projection;
     tua_domain_spike::SignalIndexCache signalIndex;
     std::optional<uint64_t> revision;
@@ -1281,6 +1282,39 @@ void remapProjectionQueries(Json& request, const tua_domain_spike::ProjectionMap
     }
 }
 
+void applyGeneratedDataProjection(Json& request, const Json& annotations, const SnapshotResolver& resolver,
+    tua_domain_spike::ProjectionMapping& projection)
+{
+    if (!projection.applied)
+        projection.modules.clear();
+    size_t count = 0;
+    for (const auto& [module, insertions] : annotations.items())
+    {
+        auto [entry, added] = projection.modules.try_emplace(module);
+        auto& source = entry->second;
+        if (added)
+            source.original = resolver.sources.at(module);
+        for (const auto& insertion : insertions)
+        {
+            const auto at = insertion.at("at").get<size_t>();
+            if (++count > 32768)
+                throw std::runtime_error("Generated data projection edits exceed bound");
+            source.edits.push_back({at, at, insertion.at("text").get<std::string>()});
+        }
+        source.projected.clear();
+        source.finish();
+        request["sources"][module] = source.projected;
+    }
+    projection.entry = request.at("entry").get<std::string>();
+    if (auto [entry, added] = projection.modules.try_emplace(projection.entry); added)
+    {
+        entry->second.original = resolver.sources.at(projection.entry);
+        entry->second.projected = entry->second.original;
+    }
+    projection.requested = true;
+    projection.applied = true;
+}
+
 void adoptCachedProjection(Json& request, const Session& session)
 {
     // The projection owns only a conservative domain-connected subset. The
@@ -1305,7 +1339,6 @@ void adoptCachedProjection(Json& request, const Session& session)
         else if (it->second != target)
             throw std::runtime_error("Conflicting projected resolution edge");
     }
-    remapProjectionQueries(request, session.projection);
 }
 
 // The source-backed prototype recognizes only lexical global domain roots
@@ -1354,7 +1387,6 @@ Json projectionInput(const Json& request, const SnapshotResolver& resolver,
     for (size_t i = 0; i < pending.size(); ++i)
         for (const auto& neighbor : adjacent[pending[i]])
             add(neighbor);
-
     // The entry is also needed for exact query mapping. A root-free component
     // has no recognized domain facts; include just this unchanged entry file.
     const auto entry = request.at("entry").get<std::string>();
@@ -1602,7 +1634,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             Json key = projectionInput(request, resolver, validated, mode);
             if (session.projectionKey == key)
             {
-                projection = session.projection;
+                projection = session.domainProjection ? *session.domainProjection : session.projection;
                 adoptCachedProjection(request, session);
             }
             else
@@ -1613,7 +1645,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 session.projectionKey = std::move(key);
                 session.projectedRequest = {{"sources", projected["sources"]}, {"definitions", projected["definitions"]},
                     {"edges", projected["edges"]}};
-                session.projection = projection;
+                session.domainProjection.reset();
                 adoptCachedProjection(request, session);
                 metrics["projectionRecomputed"] = true;
             }
@@ -1622,8 +1654,21 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         {
             session.projectionKey = nullptr;
             session.projectedRequest = nullptr;
-            session.projection = {};
+            session.domainProjection.reset();
         }
+        // Generated data annotations belong to their own module. An edit to
+        // one of these sources must not invalidate a disconnected event index.
+        const auto generatedData = request.find("generatedDataInsertions");
+        if (production && generatedData != request.end() && !generatedData->empty())
+        {
+            if (!session.domainProjection)
+                session.domainProjection = projection;
+            applyGeneratedDataProjection(request, *generatedData, resolver, projection);
+        }
+        else
+            session.domainProjection.reset();
+        session.projection = projection;
+        remapProjectionQueries(request, projection);
         if (mode != "signals-index")
             session.signalIndex = {};
         if (projection.applied)

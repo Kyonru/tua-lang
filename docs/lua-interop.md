@@ -365,9 +365,13 @@ external calls also stay permissive.
 
 ### Large Generated Modules
 
-Generated data can remain a checked `.tua` module without making the checker
-infer one enormous structural union. Put `--!tua generated` within the first
-eight lines and describe the data with LuaDoc:
+Use an explicit row type in generated `.tua` or `.luau` data. A standard
+Luau annotation such as `local rooms: { RoomRecord }` gives the checker
+an expected type for each row.
+
+Existing Lua generators can keep emitting Lua-compatible syntax and
+LuaCATS contracts. Put `--!tua generated` within the first eight lines
+to use the comments as checked data contracts:
 
 ```lua title="src/rooms.tua"
 --!tua generated
@@ -394,17 +398,10 @@ end
 return Rooms
 ```
 
-The directive is an explicit parser contract: executable source in the module
-must remain Lua 5.1-compatible. Tua parses it directly with the Lua grammar,
-keeps its Tua module identity, validates array entries individually against the
-`---@type` schema, and emits ordinary Lua. Native Tua annotations and other
-Tua-only syntax are intentionally rejected at this generated boundary.
-
-Contextual validation keeps peak inferred type size proportional to one array
-entry. A malformed entry still produces `TL1001`; table shapes that cannot be
-validated item-by-item fall back to normal structural inference. Lua tables are
-still mutable at runtime—the directive describes generated-source ownership,
-not a runtime read-only wrapper.
+Tua gives the original rows their expected types from the `---@type`
+and `---@class` declarations. In a Luau project, an invalid value
+reports `TL1100` at the source row. The checked type also reaches typed
+importers. The resulting Lua table is mutable at runtime.
 
 ## Import Tua Modules Statically
 
@@ -693,9 +690,9 @@ replace Tua's `-- tua-ignore-*` directives.
     Tua implements the practical annotation subset needed for typed Lua
     boundaries. Unbounded `---@generic T` binds documented function
     `---@param`, `---@vararg`, and `---@return` types and participates in
-    first-order call inference. Use standard Luau types for typed modules
-    whose contracts need capabilities beyond this LuaCATS subset, such as
-    bounded parameters or generic receiver methods.
+    first-order call inference. Use structural contracts to express
+    bounds. Standard Luau signatures can describe generic receiver
+    methods in typed modules.
 
 Malformed supported annotations can report diagnostics when enabled:
 

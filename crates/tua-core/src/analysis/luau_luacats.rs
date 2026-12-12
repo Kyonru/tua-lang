@@ -9,10 +9,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use full_moon::ast::{self, Block, Expression, Field, LastStmt, Parameter, Stmt};
 use full_moon::node::Node;
 use full_moon::tokenizer::TokenType;
+use full_moon::visitors::Visitor;
 
 use crate::ast_utils::{plain_field_chain_from_expression, plain_field_chain_from_var, token_text};
 use crate::{
@@ -1664,6 +1666,22 @@ struct Writer {
 }
 
 impl Writer {
+    fn alias(&mut self, extractor: &Extractor<'_>, alias: &Alias) -> Result<(), LuaCatsIssue> {
+        self.text("export type ");
+        self.anchored(
+            &alias.name,
+            alias.name_source.clone(),
+            LuaCatsOriginKind::Alias,
+            &alias.name,
+            alias.ty.documentation.clone(),
+        );
+        self.text(" = ");
+        self.type_contract(&alias.ty, None, LuaCatsOriginKind::Type, &alias.name, false)
+            .map_err(|reason| extractor.unsupported(Some(alias.ty.source.clone()), reason))?;
+        self.text("\n\n");
+        Ok(())
+    }
+
     fn text(&mut self, text: &str) {
         self.source.push_str(text);
     }
@@ -2093,19 +2111,7 @@ fn project_interface(
     let mut writer = Writer::default();
     writer.text("--!strict\n-- Generated LuaCATS interface, analysis only.\n\n");
     for alias in &extractor.aliases {
-        writer.text("export type ");
-        writer.anchored(
-            &alias.name,
-            alias.name_source.clone(),
-            LuaCatsOriginKind::Alias,
-            &alias.name,
-            alias.ty.documentation.clone(),
-        );
-        writer.text(" = ");
-        writer
-            .type_contract(&alias.ty, None, LuaCatsOriginKind::Type, &alias.name, false)
-            .map_err(|reason| extractor.unsupported(Some(alias.ty.source.clone()), reason))?;
-        writer.text("\n\n");
+        writer.alias(&extractor, alias)?;
     }
     for id in reachable_records(&extractor, &returned) {
         writer.record(&extractor, &extractor.records[id])?;
@@ -2126,6 +2132,166 @@ fn project_interface(
         annotations: parsed.lua_doc_annotations,
         annotation_diagnostics: parsed.lua_doc_diagnostics,
     })
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
+pub struct LuauGeneratedDataInsertion {
+    pub(crate) at: usize,
+    pub(crate) text: String,
+}
+
+pub type GeneratedDataAnnotations = BTreeMap<PathBuf, Arc<Vec<LuauGeneratedDataInsertion>>>;
+
+fn generated_data_annotation(
+    extractor: &Extractor<'_>,
+    node: &impl Node,
+) -> Result<Option<String>, LuaCatsIssue> {
+    let docs = extractor.leading(node);
+    let Some((annotation, ty)) = docs
+        .iter()
+        .rev()
+        .find_map(|annotation| match &annotation.kind {
+            LuaDocAnnotationKind::Type(ty) => Some((*annotation, ty)),
+            _ => None,
+        })
+    else {
+        return Ok(None);
+    };
+    let contract =
+        extractor.type_contract(&ty.ty, ty.type_span, annotation.documentation.clone())?;
+    let mut writer = Writer::default();
+    writer
+        .type_contract(&contract, None, LuaCatsOriginKind::Type, "", false)
+        .map_err(|reason| extractor.unsupported(Some(contract.source), reason))?;
+    Ok(Some(writer.source))
+}
+
+struct GeneratedLocalAnnotations<'a, 'source> {
+    extractor: &'a Extractor<'source>,
+    insertions: &'a mut BTreeMap<usize, String>,
+    issue: Option<LuaCatsIssue>,
+}
+
+impl GeneratedLocalAnnotations<'_, '_> {
+    fn annotation(&mut self, local: &ast::LocalAssignment) -> Result<(), LuaCatsIssue> {
+        let Some(ty) = generated_data_annotation(self.extractor, local)? else {
+            return Ok(());
+        };
+        let range = local
+            .names()
+            .iter()
+            .next()
+            .and_then(|name| self.extractor.coordinates.node(name))
+            .ok_or_else(|| {
+                self.extractor
+                    .unsupported(None, "generated data binding has no source span")
+            })?;
+        self.insertions
+            .entry(range.end)
+            .or_default()
+            .push_str(&format!(": {ty}"));
+        Ok(())
+    }
+}
+
+impl Visitor for GeneratedLocalAnnotations<'_, '_> {
+    fn visit_local_assignment(&mut self, local: &ast::LocalAssignment) {
+        if self.issue.is_none() {
+            self.issue = self.annotation(local).err();
+        }
+    }
+}
+
+/// Re-express explicitly generated LuaCATS data contracts as native Luau
+/// context on the original constructors. This preserves checking of each row
+/// and exports the inferred result of the authored module.
+pub(crate) fn project_generated_data(
+    path: &Path,
+    source: &str,
+) -> Result<Vec<LuauGeneratedDataInsertion>, LuaCatsIssue> {
+    let docs = crate::parse_lua_doc_annotations_with_options(
+        path,
+        SourceCoordinates::new(source).text,
+        LuaDocParseOptions {
+            diagnostics_enabled: true,
+        },
+    );
+    if !docs
+        .annotations
+        .iter()
+        .any(|annotation| matches!(annotation.kind, LuaDocAnnotationKind::Type(_)))
+    {
+        return Ok(Vec::new());
+    }
+    let raw = crate::parse_raw_lua_source(path, source).map_err(LuaCatsIssue::Parse)?;
+    let parsed = ParsedSource::from_raw_and_typed(
+        raw,
+        crate::TypedSourceModel {
+            lua_doc_annotations: docs.annotations,
+            lua_doc_diagnostics: docs.diagnostics,
+            ..crate::TypedSourceModel::default()
+        },
+    );
+    let mut extractor = Extractor::new(&parsed, source);
+    extractor.collect_declarations()?;
+    let mut insertions = BTreeMap::<usize, String>::new();
+    let mut writer = Writer::default();
+    for alias in &extractor.aliases {
+        writer.alias(&extractor, alias)?;
+    }
+    for record in &extractor.records {
+        writer.record(&extractor, record)?;
+    }
+    if !writer.source.is_empty() {
+        let start = parsed
+            .ast
+            .nodes()
+            .stmts()
+            .next()
+            .and_then(|statement| extractor.coordinates.node(statement))
+            .or_else(|| extractor.coordinates.node(parsed.ast.nodes().last_stmt()?));
+        if let Some(start) = start {
+            insertions.insert(start.start, writer.source);
+        }
+    }
+    let mut locals = GeneratedLocalAnnotations {
+        extractor: &extractor,
+        insertions: &mut insertions,
+        issue: None,
+    };
+    locals.visit_ast(&parsed.ast);
+    if let Some(issue) = locals.issue {
+        return Err(issue);
+    }
+    if let Some(LastStmt::Return(returned)) = parsed.ast.nodes().last_stmt() {
+        if let Some(ty) = generated_data_annotation(&extractor, returned)? {
+            let (Some(expression), 1) =
+                (returned.returns().iter().next(), returned.returns().len())
+            else {
+                return Err(extractor.unsupported(
+                    extractor.coordinates.node(returned),
+                    "generated data annotation must describe a single returned value",
+                ));
+            };
+            let range = extractor.coordinates.node(expression).ok_or_else(|| {
+                extractor.unsupported(None, "generated data result has no source span")
+            })?;
+            insertions
+                .entry(range.start)
+                .or_default()
+                .push_str(&format!(
+                    "(function() local {GENERATED_PREFIX}Value: {ty} = "
+                ));
+            insertions
+                .entry(range.end)
+                .or_default()
+                .push_str(&format!("; return {GENERATED_PREFIX}Value end)()"));
+        }
+    }
+    Ok(insertions
+        .into_iter()
+        .map(|(at, text)| LuauGeneratedDataInsertion { at, text })
+        .collect())
 }
 
 /// Build an analysis-only host declaration from a trusted bundled runtime's

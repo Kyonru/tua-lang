@@ -948,6 +948,9 @@ pub struct LuauSettings {
     pub shader_assets: Option<Arc<LuauShaderAssets>>,
     /// Independently revisioned literal localization contracts.
     pub i18n_catalog: Option<Arc<super::super::luau_i18n::LuauI18nWire>>,
+    /// Source-local compatibility annotations, transmitted only with a changed module.
+    #[doc(hidden)]
+    pub generated_data: Arc<super::super::luau_luacats::GeneratedDataAnnotations>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1057,6 +1060,15 @@ struct WireSource<'a> {
     version: u64,
     role: LuauAnalysisSourceRole,
     text: &'a str,
+    #[serde(
+        rename = "generatedDataInsertions",
+        skip_serializing_if = "slice_is_empty"
+    )]
+    generated_data: &'a [super::super::luau_luacats::LuauGeneratedDataInsertion],
+}
+
+fn slice_is_empty<T>(items: &&[T]) -> bool {
+    items.is_empty()
 }
 
 #[derive(Serialize)]
@@ -1865,8 +1877,13 @@ fn prepare_inputs(
     for (path, source_version) in module_versions {
         let projection = projections.get(&path).copied();
         let old = prior.and_then(|state| state.modules.get(&path));
+        let generated_data = input.settings.generated_data.get(&path);
         let unchanged = old.is_some_and(|old| match (&old.projection, projection) {
-            (None, None) => old.source_version == Some(source_version),
+            (None, None) => {
+                old.source_version == Some(source_version)
+                    && prior.and_then(|state| state.settings.generated_data.get(&path))
+                        == generated_data
+            }
             (Some(old), Some(next)) => old.analysis_source == next.analysis_source,
             _ => false,
         });
@@ -1888,6 +1905,23 @@ fn prepare_inputs(
         let text = module
             .text(input.snapshot, &path)
             .ok_or_else(|| invalid("missing analysis module text"))?;
+        if let Some(insertions) = generated_data {
+            if projection.is_some()
+                || input.settings.domain_projection != LuauDomainProjection::SignalsIndex
+            {
+                return Err(invalid(
+                    "generated data requires an authored source projection",
+                ));
+            }
+            for insertion in insertions.iter() {
+                if !text.is_char_boundary(insertion.at) {
+                    return Err(invalid(
+                        "generated data annotation splits a source character",
+                    ));
+                }
+                bytes = bytes.saturating_add(insertion.text.len() + 16);
+            }
+        }
         bytes = bytes.saturating_add(path.as_os_str().len() + text.len() + 32);
         modules.insert(path, module);
     }
@@ -2225,6 +2259,11 @@ fn make_delta<'a>(
                 text: module
                     .text(input.snapshot, path)
                     .ok_or_else(|| invalid("missing source text for changed analysis version"))?,
+                generated_data: next
+                    .settings
+                    .generated_data
+                    .get(path)
+                    .map_or(&[], |edits| edits.as_slice()),
             },
         );
     }

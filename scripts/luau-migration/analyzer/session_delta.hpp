@@ -35,6 +35,7 @@ struct Source
     // A transactional copy of the path/version index shares unchanged authored
     // bytes. Only changed sources allocate a new owned text.
     std::shared_ptr<const std::string> text;
+    std::shared_ptr<const Json> generatedDataInsertions;
 };
 
 struct DeltaSession
@@ -332,7 +333,25 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
             throw std::runtime_error("Non-monotonic source version");
         if (text.size() > maxSourceBytes)
             throw std::runtime_error("Source input exceeds bound");
-        next.sources.insert_or_assign(module, Source{version, role, std::make_shared<const std::string>(std::move(text))});
+        std::shared_ptr<const Json> generatedData;
+        if (item.contains("generatedDataInsertions"))
+        {
+            const auto& insertions = item.at("generatedDataInsertions");
+            if (role != "authored" || !insertions.is_array() || insertions.size() > maxEdges)
+                throw std::runtime_error("Invalid generated data annotation source");
+            size_t previous = 0;
+            for (const auto& insertion : insertions)
+            {
+                const size_t at = unsignedInteger(insertion.at("at"));
+                const auto& annotation = insertion.at("text").get_ref<const std::string&>();
+                if (at < previous || at > text.size() || annotation.empty() || annotation.size() > maxSourceBytes)
+                    throw std::runtime_error("Invalid generated data annotation insertion");
+                previous = at;
+            }
+            generatedData = std::make_shared<const Json>(insertions);
+        }
+        next.sources.insert_or_assign(
+            module, Source{version, role, std::make_shared<const std::string>(std::move(text)), std::move(generatedData)});
     }
     std::set<std::pair<std::string, std::string>> seen;
     for (const auto& edge : edges)
@@ -359,7 +378,15 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
         + next.diagnosticPolicy.dump().size() + next.moduleDiagnosticPolicies.dump().size() + next.shaderAssets.dump().size()
         + next.i18nCatalog.dump().size();
     for (const auto& [module, source] : next.sources)
+    {
         bytes += module.size() + source.role.size() + source.text->size();
+        if (source.generatedDataInsertions)
+        {
+            if (next.domainProjection != "signals-index")
+                throw std::runtime_error("Generated data annotations require source projection");
+            bytes += source.generatedDataInsertions->dump().size();
+        }
+    }
     for (const auto& module : next.runtimeOutputModules)
         bytes += module.size() + 8;
     for (const auto& [key, target] : next.edges)
@@ -383,16 +410,20 @@ inline Json materialize(const DeltaSession& session, const Json& request)
     // accepted source revision. M4 can consume these maps directly.
     Json sources = Json::object();
     Json sourceRoles = Json::object();
+    Json generatedData = Json::object();
     for (const auto& [module, source] : session.sources)
     {
         sources[module] = *source.text;
         sourceRoles[module] = source.role;
+        if (source.generatedDataInsertions)
+            generatedData[module] = *source.generatedDataInsertions;
     }
     Json edges = Json::array();
     for (const auto& [key, target] : session.edges)
         edges.push_back({{"from", key.first}, {"literal", key.second}, {"to", target}});
     return {{"version", 1}, {"production", true}, {"revision", *session.revision},
         {"entry", request.at("entry")}, {"sources", std::move(sources)}, {"sourceRoles", std::move(sourceRoles)}, {"edges", std::move(edges)},
+        {"generatedDataInsertions", std::move(generatedData)},
         {"definitions", session.definitions}, {"strictness", session.strictness}, {"moduleStrictness", session.moduleStrictness},
         {"diagnosticPolicy", session.diagnosticPolicy}, {"moduleDiagnosticPolicies", session.moduleDiagnosticPolicies},
         {"nativeDomains", session.nativeDomains}, {"domainProjection", session.domainProjection}, {"hostEnvironment", session.hostEnvironment}, {"shaderAssets", session.shaderAssets}, {"i18nCatalog", session.i18nCatalog},
