@@ -17,8 +17,14 @@ legacy deletion is authorized by a partial spike.
 - The local isolated Linux x64 replay of `26faf705` passed the exact
   build/package, installed-editor and stock LÖVE gates. After the private
   Windows runner failed to start, the approved [public Windows replay](#public-windows-preview-qualification)
-  started its offline MSVC build on a native runner. Record the package,
-  installed-editor, stock LÖVE and Rust results when the job completes.
+  passed the offline MSVC build, extracted package smoke and standalone
+  and fused stock LÖVE runs. It passed 3,306 Windows Rust tests. The installed
+  editor passed its editing and preview controls, then timed out at the stock
+  launch marker. The public recovery has started on snapshot `71bb4d36`.
+- `a7ccae8e` restores shader uniform operand checking, including stock
+  numeric-string and 4×4 Transform sends. The original shader corpus,
+  shared CLI/LSP/API/MCP, stock rendered output, and the 52 canonical
+  projects passed locally. See [the shader checkpoint](#stock-shader-operand-parity).
 - The current matched real-game, representative and installed-editor
   timing gates passed locally. The current Rust and extension suites passed.
   Completion ranking passed on a separate replay after its parallel smoke
@@ -367,7 +373,7 @@ milestones or switch branches.
 | M4 | M1, M2 | in progress (shared native queries and installed preview verified) | Complete editor acceptance evidence and repeat on the final artifact |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
 | M6 | M2–M5 | qualified in preview | All 52 canonical projects, tutorial checks, relevant stock game replays and offline model contract. The independent conversion and rollback path passed on the staged preview. Repeat after retirement. |
-| M7 | M3–M6 | in progress (local preview passed, native Windows replay running) | Finish game-domain and cross-platform qualification, then qualify the default and migration marker |
+| M7 | M3–M6 | in progress (native Windows packages and stock game passed, installed-editor replay open) | Finish game-domain and cross-platform qualification, then qualify the default and migration marker |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
 ## M0 baseline evidence and qualification
@@ -1893,10 +1899,10 @@ not just runtime output, declaration presence or completion item counts.
 | GP.AUDIO.02 | P1, same | Name-specific completion/relationships/voice and bus handles/event payloads |
 | GP.AUDIO.03 | P1, same | Asset metadata/analysis catalog typing/authored settings/Workbench links and isolated audition |
 | GP.AUDIO.04 | P1, same | Config/playback/voice/fade, procedural AudioDesign option/result types |
-| GP.GLSL.01 | P0, `assets.tua`, `shaders.tua`, `shader_preload.tua` | Actual precise native file/inline names/types/vector/matrix/array spans qualified; full corpus and dynamic cases open |
-| GP.GLSL.02 | P0, same | send/sendColor checking/completion/hover/definition and optional uniforms |
-| GP.GLSL.03 | P0, same | Actual incremental captured include/entry overlays, original paths/ranges and confined roots qualified; full inventory gate open |
-| GP.GLSL.04 | P0, same | Actual stock LÖVE-backed compiler diagnostics |
+| GP.GLSL.01 | P0, `assets.tua`, `shaders.tua`, `shader_preload.tua` | The retained file and inline models preserve exact names, vector/matrix/array shapes and original spans. All 32 stock payload controls and typed dynamic inputs passed the [shader checkpoint](#stock-shader-operand-parity). |
+| GP.GLSL.02 | P0, same | Verified checking, completion, hover and definition through the shared transports and installed macOS preview. The stock emitted game uses a numeric string, a Transform and an optional uniform send in the same frame. Repeat on final artifacts. |
+| GP.GLSL.03 | P0, same | The captured include/entry overlays preserve original paths/ranges, independently restore disk state and recheck only affected modules. Repeat the inventory and installed-host gate on final artifacts. |
+| GP.GLSL.04 | P0, same | Native LÖVE and glslang checks matched the frozen compiler across all 11 original shader files for desktop and GLES, including original GLSL and loader lines. Compiler-off preserves the static missing-entry-point error. |
 | GP.GLSL.05 | P0, same | ShaderScan nullable handles/path checks/preload/hot reload/last-working recovery; preserve independent GLSL analysis |
 | GP.I18N.01 | P1, `localization.tua` | Catalog-derived keys/locale names completion |
 | GP.I18N.02 | P1, same | Named placeholder/plural argument completion/checking |
@@ -2005,7 +2011,7 @@ correctness checks rather than matching diagnostic counts.
 | GP.DIAG.03 | Conservative pool lifecycle/ECS transfer hints |
 | GP.DIAG.04 | Asset path/format/source roots |
 | GP.DIAG.05 | Sprites frame/atlas/timing |
-| GP.DIAG.06 | Actual native name/type/include and stock compiler TL2016 diagnostics, original GLSL/loader sites; full corpus/policy checks open |
+| GP.DIAG.06 | Stock LÖVE/glslang validation, invalid names/types, includes, desktop/GLES, and compiler-off policy passed in the [shader checkpoint](#stock-shader-operand-parity). Repeat on final artifacts. |
 | GP.DIAG.07 | Save schema/migration signatures |
 | GP.DIAG.08 | Dialogue labels/reachability/context/contracts/conditions |
 | GP.DIAG.09 | Localization catalogs/missing translations/placeholders |
@@ -4117,7 +4123,74 @@ qualification, and M8 requires a replay using its final HEAD.
   GitHub confirmed the branch SHA and the key's removal immediately after the
   push. The branch has a read-only Windows job with no artifact upload.
 - The [public Windows job](https://github.com/Kyonru/tua-lang/actions/runs/49025236670/job/150796103545)
-  passed dependencies and pinned native input preparation and began the
-  offline MSVC build. It will exercise the archive and VSIX offline smoke,
-  installed VS Code with stock LÖVE, standalone and fused game launch with
-  profiler mapping, and the native Rust workspace suite.
+  passed pinned native input preparation, offline MSVC build and linkage
+  inspection, and extracted Windows archive and VSIX smoke. It passed the
+  stock LÖVE standalone and fused game launch with 16 frames, 46 profiler
+  samples, and game, world and trace origins. The Rust workspace suite
+  passed 3,306 active tests with one existing optional test ignored.
+  Installed VS Code passed Store/Signal, game and asset previews, imported
+  Save schema edits and standalone editing. It timed out waiting for the
+  launch marker after the Run command returned the expected build location.
+  The complete log `public-windows-job-150796103545.log` SHA is
+  `2da78f242dacadaad4f032a760e8ff15079c7fecce67b2b70c9363706f90fde8`.
+  The CLI SHA is `1783294532c4fda5b7c5025bae8fd10c93f0d703c6ab66665ea50eec96c94e7a`,
+  archive SHA `c9c8299ce400b970003da24f38e14399b13f787fc2721a522abf86d6394c9190`
+  and VSIX SHA `60fa069f3167b63548b2748606f540a439fc53e2fe53bc9ffcaf3cefa87d36e6`.
+- `67b01990` makes the installed Run and Restart fixture's marker bytes
+  portable. Windows Lua text append can change its newlines to CRLF;
+  binary append retains the exact-byte assertions. The replay using the
+  installed macOS VSIX and stock LÖVE passed the two launches, mapped
+  console logging and Stop. This does not establish the Windows failure's
+  cause. `installed-binary-marker-macos-retry.log` in
+  `m7/github-qualification` contains the installed replay, SHA
+  `685d74b386fa135bb49595e3dab21c38a46eecc712a8b12cdc2fc1cfc7078d5c`.
+- The approved test branch fast-forwarded to
+  `71bb4d36a995acbc19da5f9f25529c2fb106ba05`. The four changed files match
+  the exact blobs from `a7ccae8e` and cover the binary launch marker and
+  shader operand repair. Verification confirmed the previous snapshot as
+  the parent, the reviewed path set and a clean diff. The authenticated
+  HTTPS push succeeded with the workflow unchanged. The
+  [recovery job](https://github.com/Kyonru/tua-lang/actions/runs/49027743623/job/150804180476)
+  started its native MSVC build.
+
+### Stock shader operand parity
+
+- The preview comparison used every original shader fixture in
+  `crates/tua-core/src/asset/fixtures/shaders` and the unchanged
+  `scripts/love-shader-facts` stock LÖVE harness. The frozen compiler and
+  `26faf705` matched the external compilation failures and loader lines
+  for all 11 shaders under desktop and GLES, with LÖVE and glslang. The
+  static missing-entry-point error stayed active with external validation
+  off. `shader-qualification-26faf705/corpus-comparison.json` SHA
+  `1b8ceb588184a43feb18f30786547aad7d175903271b228483f4264514153189`.
+- The 32 payload calls exposed upstream overload errors for valid numeric
+  strings and 4×4 Transform sends, plus lost checking of a final expression
+  available as a Luau type pack. `a7ccae8e` aligns the generated stock
+  overloads and uses the retained checked operand and original layout
+  string for exact GLSL validation. The candidate accepted every successful
+  stock payload and reported the expected TL2013, TL2014 or TL2015 on every
+  rejected one. Direct or opaque Shader receivers reject invalid literal
+  layouts, while runtime layout variables and uncertain numeric strings
+  retain their supported type boundaries. No upstream pin or runtime Lua
+  changed. `shader-compatibility-corpus/send-comparison.json` SHA
+  `22ef27a90b9e37131100c89fb0d7c2c3c06f442df8b94891ba8b85c869242b2d`.
+- The repaired static preview CLI SHA is
+  `3339978e26a1e13673e264e7f15c8f5445cca1647ef4d41ab102262cc2332b81`.
+  All seven ShaderScan CLI tests and 588 LSP tests passed. Exact stock
+  compiler diagnostics, unsaved include changes and recovery, and
+  source-linked completions and definitions passed via CLI/LSP/API/MCP.
+  A formatted emitted project rendered and checked the exact pixels
+  after numeric-string and Transform sends, and skipped an absent optional
+  uniform. The clean canonical replay passed 52 projects with PUC Lua
+  5.1 and the stock-LÖVE-linked LuaJIT syntax gates.
+  `shader-compatibility-candidate-opaque/lsp.json` SHA
+  `23f096b9e658040b9e36d8431986e4c8323c320840e6d2937c200d0308cc2e07`
+  and `canonical-shader-compatibility/report.json` SHA
+  `f3dd3d468d6a4141d3ffe3c22d79824d7e31dc85c7bb6595db19b4121fdf2824`.
+- The installed Apple silicon VSIX returned the exact two uniform
+  completions and navigated to the identifier in the original GLSL include.
+  An unsaved float-to-bool edit changed the hover and rejected the numeric
+  string. Reverting cleared the diagnostic without writing the include.
+  The valid Transform send and stock Run, Restart and Stop passed in the
+  same installed editor. `preview-shader-installed/installed.log` SHA
+  `0791eac2e0da9cf378d15a056c1d7335038a6ec840d09a8500e016c416ef864f`.
