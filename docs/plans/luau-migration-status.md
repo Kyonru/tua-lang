@@ -3181,3 +3181,8 @@ qualification, and M8 requires a replay using its final HEAD.
   [qualification run](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48931636009)
   is running for source commit `797bead66e346b0f3a2d36072ca4866d4d8e6be0`.
   Preserve that exact candidate while the remote checks run.
+- The first Windows job stopped while verifying the required-operands
+  patch. An isolated Git checkout with `core.autocrlf=true` reproduced
+  the same failure. With the digest-pinned patches marked LF in
+  `.gitattributes`, the same checkout verified the exact contextual
+  and readonly patch chains. The native Windows replay remains open.
