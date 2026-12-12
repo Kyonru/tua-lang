@@ -12,9 +12,9 @@ legacy deletion is authorized by a partial spike.
 
 - Resume on `migration/luau` from the evidence recorded at the end of this
   ledger. The latest installed Apple silicon preview uses the
-  `bc41efce` source changes. Extracted archive and VSIX smoke passed,
-  followed by Signal signatures, mixed ECS and shader overlays, and
-  stock LÖVE Run/Restart/Stop in the installed editor.
+  `dec6b05b` implementation. Extracted packages and the installed editor
+  passed the generated LuaCATS, Readonly, native LÖVE return-pack, Signal,
+  ECS and shader checks, plus stock LÖVE Run/Restart/Stop.
 - The local isolated Linux x64 replay of `26faf705` passed the exact
   build/package, installed-editor and stock LÖVE gates. After the private
   Windows runner failed to start, the approved [public Windows replay](#public-windows-preview-qualification)
@@ -38,9 +38,9 @@ legacy deletion is authorized by a partial spike.
   timing gates passed locally. The Rust and extension suites passed and
   the representative smoke succeeded in its separate local-permission
   replay.
-- Before the M7 default switch and M8 retirement, address the legacy
-  generated LuaCATS schema gap recorded below and complete the remaining
-  parity and exact host gates.
+- The generated LuaCATS schema repair and stock/installed proof are
+  linked below. Complete the remaining parity and exact host gates
+  before the M7 default switch and M8 retirement.
 
 ## Baseline and resume point
 
@@ -1933,9 +1933,9 @@ not just runtime output, declaration presence or completion item counts.
 | GP.POOL.02 | P2, same | Option schema source links and constructor wrapper fixes |
 | GP.POOL.03 | P2, same | Actual CLI and graph prove the conservative unreleased-acquisition hint and known ECS cleanup. The candidate matches the frozen feature example and retains the hint for wrong world, component, pool, entity, object, or missing destruction. |
 | GP.POOL.04 | P2, same | Explorer, duplicate/foreign release, cleanup, active/available ownership |
-| GP.READ.01 | P1, `readonly.tua` | Deep readonly borrowed records/arrays/nested payloads incl iteration/imported aliases |
-| GP.READ.02 | P1, same | Reject nested writes, table mutations and unsafe mutable parameter escapes previously detectable |
-| GP.READ.03 | P1, same | Erased view; no new copies/freezing/identity change/mutation of mutable aliases |
+| GP.READ.01 | P1, `readonly.tua` | The [Readonly host replay](#readonly-and-native-love-object-qualification) verifies the nested element type through an imported view and `ipairs`, including an actual installed hover. |
+| GP.READ.02 | P1, same | The established ten-case runtime and type controls cover table mutators. The installed editor rejects both a nested write and a mutable parameter escape on an unsaved mixed-suffix consumer. |
+| GP.READ.03 | P1, same | The stock replays read the owned alias's update through the same borrowed view on both supported interpreters. Earlier generic-wrapper and owned-identity controls remain linked in the Readonly checkpoint. |
 | GP.READ.04 | P1, same | Explicit dynamic trust boundaries; dialogue/store reliance; shallow readonly not equivalent |
 
 ### Typed runtime and library contracts (plan §2)
@@ -1969,7 +1969,7 @@ not just runtime output, declaration presence or completion item counts.
 | GP.RUN.07 | Local/shadowed bindings not mistaken for builtins or special methods |
 | GP.RUN.08 | Vec2 allocation-saving fusion/evaluation order/unknown operand fallback |
 | GP.RUN.09 | Existing game math semantics when Luau native names/signatures differ |
-| GP.RUN.10 | Generated glTF/FBX/OBJ, level, audio analysis and declaration modules from migrated producers |
+| GP.RUN.10 | Generated glTF/FBX/OBJ, level, audio analysis and declaration modules from migrated producers. The [generated data replay](#generated-luacats-data-parity) verifies compact LuaCATS-typed data, original diagnostic ranges and valid emitted Lua. |
 | GP.RUN.11 | LuaCATS emitted annotations and third-party declaration library prefix mappings |
 | GP.RUN.12 | Plain Lua/LuaJIT passthrough, constructor/receiver/return/overload precision and authored navigation pass in the [LuaCATS module replay](#plain-lua-and-luacats-module-replay). Additional project-identity and declaration mappings remain covered by PROJ.08. |
 | GP.RUN.13 | Erased deep readonly views (GP.READ.*) |
@@ -1982,7 +1982,7 @@ not just runtime output, declaration presence or completion item counts.
 | --- | --- |
 | GP.LOVE.01 | Generate definitions from authoritative catalog; inheritance, constructors, self, overloads, packs, docs, parameter names, enums |
 | GP.LOVE.02 | Contextual lifecycle and input contracts, typed `love.conf`, and typed `love.load` argument indexing verified. Both argument lists and missing-argument diagnostics passed. Stock standalone and fused runs observed the supplied argument. |
-| GP.LOVE.03 | Native object propagation through helpers/imported tables/inferred and multi-return functions; image methods, getDimensions two numbers |
+| GP.LOVE.03 | The [native object replay](#readonly-and-native-love-object-qualification) verifies Image and ImageData through an inferred two-result factory, alias and nested mixed-suffix re-export. Both compiler revisions yield the same dimensions in stock LÖVE. Actual installed hover and method diagnostics preserve the distinct objects. |
 | GP.LOVE.04 | Native/helper asset path completion/checks/format, metadata hover/nav/refs/previews |
 | GP.LOVE.05 | Actual LuaJIT/LÖVE target globals/signatures/availability/platform caveats, no Roblox assumptions |
 | GP.LOVE.06 | Dynamic Lua interop and optional helpers |
@@ -4396,7 +4396,7 @@ qualification, and M8 requires a replay using its final HEAD.
   `installed-author-origin.log` SHA
   `12a251e852fbf4c94fae99dd727fa3fe795a2b1bb69def8e2290eb220be80df3`.
 
-### Open LuaCATS generated data parity
+### Generated LuaCATS data parity
 
 - The original Lua interop guide documents a `--!tua generated` module
   with a LuaCATS class and a local annotated array. The frozen compiler
@@ -4406,6 +4406,58 @@ qualification, and M8 requires a replay using its final HEAD.
   `m7/github-qualification/luacats-interop-preview/rooms.canonical`.
 - A 2,000-record control with the same contract in standard Luau
   passes checking in about 0.23 seconds and rejects a string at the
-  original field on line 1505. Preserve that contextual checking and
-  authored span for legacy generated module schemas. Keep ordinary
-  imported LuaCATS and stock Lua emission independent of this gap.
+  original field on line 1505. `dec6b05b` projects the legacy LuaCATS
+  contract into the retained analyzer beside the authored row expressions.
+  The output contains only the authored Lua. A typed local supplies the
+  same contextual check to a module whose generated value is a direct return.
+- The equivalent frozen and adopted 2,000-record fixtures both format,
+  check and build. They reject the same wrong type at line 1507, column
+  10, and both stock interpreters print the same item and value. The
+  adopted Apple silicon check took 0.23 seconds in this functional replay.
+  Native warm requests received and checked zero sources. Editing a
+  disconnected generated source dirtied just that source, with no
+  frontend rebuild or Signal projection refresh. A focused root without
+  Signal calls also returned the correct type. Under
+  `m7/github-qualification/luacats-interop-preview`,
+  `generated-large-qualified.log` SHA
+  `e14d446bb4611d5a50781ecb8106e5ec56991f65c65562c8d2887fad55a2c959`
+  and `generated-native-qualified.json` SHA
+  `41da029b4e487e3c12becc670f4cfeee431a3e22f9a5356b7d9ff1de478cd458`.
+- The shared API overlay and MCP refresh checked the changed imported
+  field type and rejected the original row against the changed schema.
+  Restoration cleared the error. The installed VS Code replay exercised
+  the same transition from an unsaved provider and preserved disk bytes.
+  `generated-transports/report.json` SHA
+  `385c0f42840e90c5e8ea9d54c8631787cb9408431e33277f71c591d6f3c3ef0f`.
+- The testable Apple silicon archive and VSIX passed extracted smoke.
+  CLI SHA `e2b170572ad3b06e10832c4638ac61d147093a1150b23b89ba725eb328334200`,
+  archive SHA `560d7e39b278f1d17a9a76eaf9ead318d705ced4ce4eb942e351df12f2a93667`,
+  and VSIX SHA `7585a55c2f2781e9dd6bbe345a3e915bff99a254f1eadbce5e9df6a748c727a0`.
+  The binary was built immediately before the implementation commit
+  and embeds parent revision `cf8b1596` with the dirty flag. The
+  installed replay `preview-generated-data-installed/installed.log`
+  SHA is `d02461db802cc739df7c43eca3db0c0b4c9e71ebc2fe798bdf1ee07b7b10f06c`.
+
+### Readonly and native LÖVE object qualification
+
+- The frozen and adopted borrowed-view fixtures both retain the
+  mutable owner's update through imports and iteration and return
+  `5` on PUC Lua 5.1.5 and LÖVE-linked LuaJIT. In the adopted editor,
+  the nested field hovers as number and an unsaved edit rejects both
+  the direct nested write and the escape to a mutable parameter.
+  Its restored source has no type diagnostics. The frozen compiler
+  accepts those particular cross-module writes and escapes in this
+  comparison. The previously qualified generic-forwarding, mutator
+  and erased-identity controls remain applicable.
+  `readonly-installed-parity/runtime.log` SHA
+  `c9bac935f5ed1f634591831b6c1a70322d74ce0b3755f28df85781e1330058d1`.
+- A stock LÖVE 11.5 game using an inferred native loader return pack,
+  a re-exported alias and nested module members ran from both the
+  original and adopted archives and printed `902	902`. The
+  installed VS Code identified the two returned objects as Image and
+  ImageData and showed the second dimension as a number. It rejected
+  the Image-only setter on the second object through an unsaved edit,
+  then cleared the error. The frozen CLI diagnosed the invalid
+  dimensional assignment and accepted that ImageData setter.
+  `love-return-pack-parity/stock.log` SHA
+  `94deec885dbb5cdc5ded1153d4503bab3867083930817c33ac11203fa39e3bc4`.

@@ -195,6 +195,102 @@ assert(x == 11 and reached and label == "ready" and count == 7)
   console.log("REAL_ADOPTED_LUACATS exact receiver, overloads, return pack, source links and overlays passed");
 }
 
+async function verifyGeneratedData(root) {
+  const providerPath = path.join(root, "src/generated-rooms.tua");
+  const consumerPath = path.join(root, "src/generated-rooms-user.luau");
+  const original = `--!tua generated
+---@class Room
+---@field id number
+---@field name string
+
+---@type Room[]
+local rooms = {
+  { id = 1, name = "start" },
+}
+return rooms
+`;
+  fs.writeFileSync(providerPath, original);
+  fs.writeFileSync(consumerPath, `local rooms = require("./generated-rooms")
+local id = rooms[1].id
+print(id)
+`);
+  const provider = await vscode.workspace.openTextDocument(providerPath);
+  const consumer = await vscode.workspace.openTextDocument(consumerPath);
+  await vscode.window.showTextDocument(consumer);
+  const read = position(consumer, "rooms[1].id", "rooms[1].i");
+  const hover = type => eventually(
+    () => vscode.commands.executeCommand("vscode.executeHoverProvider", consumer.uri, read),
+    result => result?.some(item => item.contents.some(value => (value.value || value).includes(type))),
+    `generated Room field resolves ${type} through the import`);
+  const diagnostics = () => vscode.languages.getDiagnostics(provider.uri);
+  const rowMismatch = items => items.some(item => String(item.code?.value ?? item.code) === "TL1100" &&
+    item.range.start.line === 7 && provider.getText(item.range) === "1");
+  await hover("number");
+  await replace(provider, original.replace("@field id number", "@field id string"));
+  try {
+    await hover("string");
+    await eventually(diagnostics, rowMismatch, "the edited schema rejects the authored numeric row");
+  } finally {
+    await replace(provider, original);
+  }
+  await hover("number");
+  await eventually(diagnostics, items => !rowMismatch(items), "restoring the schema clears the row diagnostic");
+  assert.equal(fs.readFileSync(providerPath, "utf8"), original, "generated data overlay modified disk");
+  console.log("REAL_ADOPTED_GENERATED_DATA LuaCATS rows and imported fields refresh from the authored schema");
+}
+
+async function verifyReadonlyBorrowing(root) {
+  const providerPath = path.join(root, "src/readonly-state.luau");
+  const consumerPath = path.join(root, "src/readonly-state-user.tua");
+  fs.writeFileSync(providerPath, `export type Item = { child: { score: number } }
+export type State = { items: { Item } }
+
+local owned: State = { items = { { child = { score = 4 } } } }
+local function borrow(): Readonly<State>
+  return owned
+end
+return { borrow = borrow, owned = owned }
+`);
+  const original = `local State = require("./readonly-state")
+local view = State.borrow()
+local function change(owner: State.State)
+  owner.items[1].child.score += 1
+end
+
+change(State.owned)
+local total = 0
+for _, item in ipairs(view.items) do
+  local contribution = item.child.score
+  total += contribution
+end
+assert(total == 5)
+`;
+  fs.writeFileSync(consumerPath, original);
+  const consumer = await vscode.workspace.openTextDocument(consumerPath);
+  await vscode.window.showTextDocument(consumer);
+  const nestedRead = position(consumer, "item.child.score", "item.child.sco");
+  await eventually(() => vscode.commands.executeCommand("vscode.executeHoverProvider", consumer.uri, nestedRead),
+    result => result?.some(item => item.contents.some(value => (value.value || value).includes("number"))),
+  "Readonly preserves the inferred nested element type across the import and iterator");
+  const diagnostics = () => vscode.languages.getDiagnostics(consumer.uri)
+    .filter(item => String(item.code?.value ?? item.code) === "TL1100");
+  const writes = `change(State.owned)
+view.items[1].child.score = 9
+change(view)`;
+  await replace(consumer, original.replace("change(State.owned)", writes));
+  try {
+    await eventually(diagnostics, items =>
+      items.some(item => item.range.start.line === 7 && item.message.includes("read-only")) &&
+      items.some(item => item.range.start.line === 8 && item.message.includes("State")),
+    "Readonly diagnoses both a nested write and an escape into a mutable parameter");
+  } finally {
+    await replace(consumer, original);
+  }
+  await eventually(diagnostics, items => items.length === 0, "restored borrowed view permits the checked reads");
+  assert.equal(fs.readFileSync(consumerPath, "utf8"), original, "Readonly overlay modified disk");
+  console.log("REAL_ADOPTED_READONLY checked imported iteration, nested writes and mutable escape diagnostics passed");
+}
+
 async function verifyStoreSave(root) {
   const provider = await vscode.workspace.openTextDocument(path.join(root, "src/profile.luau"));
   const consumer = await vscode.workspace.openTextDocument(path.join(root, "src/persistence.tua"));
@@ -297,6 +393,53 @@ async function verifyAssetInventory(root) {
   await eventually(refresh, reply => !!reference(reply), "Asset Explorer restores the valid loader path");
   assert.equal(fs.readFileSync(textures.uri.fsPath, "utf8"), original, "asset overlay modified disk");
   console.log("REAL_ADOPTED_ASSET_INVENTORY native loader completion, metadata, preview, navigation and overlay diagnostics passed");
+}
+
+async function verifyLoveReturnPack(root) {
+  const source = path.join(root, "src");
+  fs.writeFileSync(path.join(source, "native-graphics.luau"), `local function load()
+  local texture = love.graphics.newImage("assets/player.png")
+  local pixels = love.image.newImageData("assets/player.png")
+  return texture, pixels
+end
+return { load = load }
+`);
+  fs.writeFileSync(path.join(source, "native-graphics-exports.tua"), `local native = require("./native-graphics")
+return { resources = { create = native.load } }
+`);
+  const pathToConsumer = path.join(source, "native-graphics-user.luau");
+  const original = `local resources = require("./native-graphics-exports").resources
+local create = resources.create
+local texture, pixels = create()
+texture:setFilter("nearest", "linear")
+local width, height = pixels:getDimensions()
+print(width, height)
+`;
+  fs.writeFileSync(pathToConsumer, original);
+  const consumer = await vscode.workspace.openTextDocument(pathToConsumer);
+  await vscode.window.showTextDocument(consumer);
+  for (const [use, prefix, type] of [
+    ["texture:setFilter", "te", /\bImage\b/],
+    ["pixels:getDimensions", "pi", /\bImageData\b/],
+    ["print(width, height)", "print(width, he", /\bnumber\b/]
+  ]) {
+    await eventually(() => vscode.commands.executeCommand("vscode.executeHoverProvider", consumer.uri,
+      position(consumer, use, prefix)),
+    result => result?.some(item => item.contents.some(value => type.test(value.value || value))),
+    `native result type ${type} survives the alias and nested cross-module export`);
+  }
+  const diagnostics = () => vscode.languages.getDiagnostics(consumer.uri);
+  const badMethod = items => items.some(item => item.range.start.line === 3 &&
+    item.message.includes("setFilter") && item.message.includes("ImageData"));
+  await replace(consumer, original.replace("texture:setFilter", "pixels:setFilter"));
+  try {
+    await eventually(diagnostics, badMethod, "the second object rejects the first object's method");
+  } finally {
+    await replace(consumer, original);
+  }
+  await eventually(diagnostics, items => !badMethod(items), "the original Image method clears the diagnostic");
+  assert.equal(fs.readFileSync(pathToConsumer, "utf8"), original, "native return pack overlay modified disk");
+  console.log("REAL_ADOPTED_LOVE_RETURNS exact cross-module Image, ImageData and numeric return types passed");
 }
 
 async function verifyNativeRun(root) {
@@ -649,9 +792,12 @@ async function run() {
   await verifyStore(main, root);
   await verifySignalPatternSignatures(root);
   await verifyLuaCatsInterop(root);
+  await verifyGeneratedData(root);
+  await verifyReadonlyBorrowing(root);
   await verifyAdoptedGraphs(main, root);
   await verifyPartialEcsSchema(root);
   await verifyAssetInventory(root);
+  await verifyLoveReturnPack(root);
   await verifyShaderUniforms(root);
   await verifyStoreSave(root);
   await verifyLooseLuauEditing(root);
