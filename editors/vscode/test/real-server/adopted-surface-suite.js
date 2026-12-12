@@ -43,9 +43,12 @@ async function verifyAdoptedGraphs(main, root) {
   const components = await vscode.workspace.openTextDocument(path.join(root, "src/components.luau"));
   const events = await vscode.workspace.openTextDocument(path.join(root, "src/events.luau"));
   const originalMain = main.getText();
-  async function view(command, title, target, validate, selector = "#detail .detail-header button") {
-    await vscode.window.showTextDocument(main, { preview: false });
+  async function view(command, title, target, validate, selector = "#detail .detail-header button", document = main) {
+    await vscode.window.showTextDocument(document, { preview: false });
     await vscode.commands.executeCommand(command, target);
+    return await renderedView(title, validate, selector);
+  }
+  async function renderedView(title, validate, selector) {
     return await waitFor(async () => {
       const result = await previewContext(port, title);
       try {
@@ -137,7 +140,38 @@ async function verifyAdoptedGraphs(main, root) {
   })()`, moduleGraph.context);
   assert(eventImport, "Module Graph shows the resolved .tua to .luau import");
   await sourceAction(moduleGraph, main, 'require("./events")', `.rows .dependency-row:nth-child(${eventImport})`);
+
+  const machine = await vscode.workspace.openTextDocument(path.join(root, "src/state_machine.tua"));
+  const statePreview = "Tua State Machine Preview";
+  const machineSource = 'button[title="Open state-machine declaration"]';
+  const state = await view("tua.previewStateMachine", statePreview, undefined,
+    facts => facts.source && facts.text.includes("green is initial") && facts.text.includes("warn"), machineSource, machine);
+  state.browser.dispose();
+  const originalMachine = machine.getText();
+  await replace(machine, originalMachine.replace('name = "warn"', 'name = "caution"')
+    .replace('"panic" | "warn"', '"panic" | "caution"').replace(":warn(", ":caution("));
+  const updatedState = await renderedView(statePreview,
+    facts => facts.source && facts.text.includes("caution") && !facts.text.includes("warn"), machineSource);
+  await sourceAction(updatedState, machine, "local trafficLight", machineSource);
+  await replace(machine, originalMachine);
+  assert.equal(fs.readFileSync(machine.uri.fsPath, "utf8"), originalMachine, "state machine overlay modified disk");
+
+  const behavior = await vscode.workspace.openTextDocument(path.join(root, "src/behavior_tree.luau"));
+  const behaviorPreview = "Behavior Tree Preview";
+  const waitNode = 'button.node[aria-label^="Open Wait "]';
+  const tree = await view("tua.previewBehaviorTree", behaviorPreview, undefined,
+    facts => facts.source && facts.text.includes("Condition") && facts.text.includes("Action"), waitNode, behavior);
+  tree.browser.dispose();
+  const originalBehavior = behavior.getText();
+  await replace(behavior, originalBehavior.replace("BehaviorTree.wait(0.25)", "BehaviorTree.invert(BehaviorTree.wait(0.25))"));
+  const invertNode = 'button.node[aria-label^="Open Invert "]';
+  const changedTree = await renderedView(behaviorPreview,
+    facts => facts.source && facts.text.includes("Wait"), invertNode);
+  await sourceAction(changedTree, behavior, "BehaviorTree.invert", invertNode);
+  await replace(behavior, originalBehavior);
+  assert.equal(fs.readFileSync(behavior.uri.fsPath, "utf8"), originalBehavior, "behavior tree overlay modified disk");
   console.log("REAL_ADOPTED_GRAPH_PREVIEWS ECS, pool, Signal and module facts, source actions and unsaved refresh passed");
+  console.log("REAL_ADOPTED_GAME_PREVIEWS State Machine and Behavior Tree source actions and unsaved refresh passed");
 }
 
 async function run() {

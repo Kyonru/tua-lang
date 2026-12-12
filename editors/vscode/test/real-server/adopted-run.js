@@ -29,6 +29,11 @@ async function main() {
     const project = path.join(temp, "project");
     const source = path.join(project, "src");
     fs.mkdirSync(source, { recursive: true });
+    fs.mkdirSync(path.join(project, ".vscode"));
+    fs.writeFileSync(path.join(project, ".vscode/settings.json"), '{"tua.preview.enabled": true}\n');
+    const features = path.resolve(__dirname, "../../../../examples/features/src");
+    fs.copyFileSync(path.join(features, "state_machine.tua"), path.join(source, "state_machine.tua"));
+    fs.copyFileSync(path.join(features, "behavior_tree.tua"), path.join(source, "behavior_tree.luau"));
     fs.writeFileSync(path.join(project, "tua.toml"),
       'language = "luau"\nsource = "src"\nout = "build"\ntarget = "love11-luajit"\n');
     fs.writeFileSync(path.join(source, "factory.luau"),
