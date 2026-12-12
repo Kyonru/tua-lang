@@ -3197,3 +3197,14 @@ qualification, and M8 requires a replay using its final HEAD.
   the legacy runtime trace in both PUC Lua 5.1 and stock LuaJIT. Report
   `m7/github-qualification/converter-rollback/report.json` SHA
   `e3f7037dc8d78b03a08bf545d4b4e77daac0600223b62416c75763e71cee9419`.
+- Hosted Apple silicon completed native Rust and artifact smoke, then
+  installed the VSIX. Its launch failed because `@vscode/test-electron`
+  returned the removed `Electron` executable path. Commit `492fbf40`
+  resolves the current `Code` binary and pins the baseline VS Code
+  version. The editor check suite passed with loopback access.
+- The second Windows job verified the patched inputs and compiled the
+  upstream Luau libraries. MSVC C1128 stopped both adapter objects.
+  Commit `e6b404fa` adds `/bigobj` only to the MSVC adapter targets.
+  The non-MSVC configuration kept its existing flags. The
+  [qualification run with both fixes](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48933329735)
+  uses `e6b404faabeb4e385755ed687bbaccdaef5781a3`.
