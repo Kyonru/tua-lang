@@ -39,8 +39,9 @@ legacy deletion is authorized by a partial spike.
   the representative smoke succeeded in its separate local-permission
   replay.
 - The generated LuaCATS schema repair and stock/installed proof are
-  linked below. Complete the remaining parity and exact host gates
-  before the M7 default switch and M8 retirement.
+  linked below. The existing Features checkout also passes with its
+  two preserved stock Lua runtime overrides. Complete the remaining
+  parity and exact host gates before the M7 default switch and M8 retirement.
 
 ## Baseline and resume point
 
@@ -4485,7 +4486,7 @@ qualification, and M8 requires a replay using its final HEAD.
   and `qualify.log` SHA
   `65a78ef3fae2d9d05d68c1f90a9299fb21019dfd3e3dbef51a5ff2afada154b3`.
 
-### Open stock runtime feature detection
+### Stock runtime feature detection
 
 - A preview check in the existing Features checkout reports `TL2010`
   from the two preserved runtime overrides in `examples/features/build`.
@@ -4494,6 +4495,19 @@ qualification, and M8 requires a replay using its final HEAD.
   bytes and ownership. Both authored overrides use Lua's portable
   `table.unpack or unpack` selection in opposite orders. The fresh
   52-project replay passed and did not cover those existing overrides.
-- Reproduce the feature detection in an independent plain Lua module,
-  qualify it on both stock interpreters, and keep the hard diagnostic
-  for direct unavailable runtime calls.
+- The stock 5.1 analyzer now recognizes the equivalent global unpack
+  choices in both orders, including grouped and bracketed forms.
+  The retained typed expression follows the available authored operand.
+  Direct `table.unpack` calls still report `TL2010`. The focused real CLI
+  tests and direct native check passed. The scratch module's preserved
+  Lua bytes were unchanged after building, and both PUC Lua 5.1 and
+  LÖVE-linked LuaJIT printed `19\t23`.
+- The actual Features checkout passes `tua fmt --check` and `tua check`
+  over all 56 source files, with both existing runtime override hashes
+  unchanged. Under `m7/github-qualification/portable-unpack-parity`,
+  `direct-native-qualified.json` SHA
+  `73a1fb790322e62e571a845016a33fcb9a07eddde6bfcd7ffbacdffeb905d883`,
+  `qualify.log` SHA
+  `d148e4672fbbced573ca0b421556096b205dcee5ca27b6e020c697dfcabe1d64`,
+  and `checkout-qualified.log` SHA
+  `fc5a2d645f6bf38147df0e1a868895d411765cbe307d5665b1d05cff022bc1d1`.

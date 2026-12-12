@@ -428,6 +428,7 @@ struct Preflight : AstVisitor
     using LibraryAliases = std::map<const AstLocal*, LibraryRoots>;
     LibraryAliases libraryAliases;
     std::set<std::string> globalWrites;
+    std::vector<Location> absentRuntimeAlternatives;
     size_t typeExpressionDepth = 0;
     std::set<std::string> unavailable;
     std::map<std::string, std::set<std::string>> members;
@@ -701,6 +702,40 @@ struct Preflight : AstVisitor
             diagnostics.push_back(runtimeCapabilityDiagnostic(module, location, "Unavailable runtime table member: " + std::string(name)));
     }
 
+    bool visit(AstExprBinary* node) override
+    {
+        // Lua library code commonly chooses the unpack spelling supported
+        // by the host. In the stock 5.1 environment table.unpack is nil.
+        // Analyze the real global unpack in this selection. An ordinary
+        // table.unpack read or call retains the target diagnostic.
+        if (node->op != AstExprBinary::Or || environment.is_null() || unavailable.count("unpack"))
+            return true;
+        const auto table = members.find("table");
+        if (table == members.end() || table->second.count("unpack"))
+            return true;
+        const auto globalUnpack = [](AstExpr* expression) {
+            const auto global = unwrapGroup(expression)->as<AstExprGlobal>();
+            return global && std::string_view(global->name.value) == "unpack";
+        };
+        const bool leftIsUnpack = globalUnpack(node->left);
+        if (!leftIsUnpack && !globalUnpack(node->right))
+            return true;
+        const auto optionalRead = unwrapGroup(leftIsUnpack ? node->right : node->left);
+        AstExpr* receiver = nullptr;
+        if (const auto indexed = optionalRead->as<AstExprIndexName>(); indexed && std::string_view(indexed->index.value) == "unpack")
+            receiver = indexed->expr;
+        if (const auto indexed = optionalRead->as<AstExprIndexExpr>())
+            if (const auto key = indexed->index->as<AstExprConstantString>();
+                key && std::string_view(key->value.data, key->value.size) == "unpack")
+                receiver = indexed->expr;
+        const auto global = receiver ? unwrapGroup(receiver)->as<AstExprGlobal>() : nullptr;
+        if (!global || std::string_view(global->name.value) != "table")
+            return true;
+        absentRuntimeAlternatives.emplace_back(leftIsUnpack ? node->left->location.end : node->location.begin,
+            leftIsUnpack ? node->location.end : node->right->location.begin);
+        return false;
+    }
+
     bool visit(AstExprCall* node) override
     {
         if (auto require = literalRequire(node); require && !validRequireLiteral(literalValue(*require)))
@@ -742,6 +777,7 @@ struct ValidatedSource
     Json loveConfigEdits = Json::array();
     Json inlineIgnoreComments = Json::array();
     std::set<std::string> globalWrites;
+    std::vector<tua_domain_spike::Edit> stockReadEdits;
 };
 
 ValidatedSource validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics, const Json& environment)
@@ -776,6 +812,12 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     result.root->visit(&visitor);
     ValidatedSource validated{source, visitor.ecsRoot, visitor.signalsRoot, visitor.assetRoot};
     validated.globalWrites = std::move(visitor.globalWrites);
+    if (!visitor.absentRuntimeAlternatives.empty())
+    {
+        const tua_editor::EditorLineIndex index(source);
+        for (const auto& location : visitor.absentRuntimeAlternatives)
+            validated.stockReadEdits.push_back({index.offset(location.begin).value(), index.offset(location.end).value(), ""});
+    }
     // Use only the pinned lexer's real comment ranges, not a scan that
     // mistakes strings, interpolation or multiline comments for directives.
     if (!definition && source.find("tua-ignore-") != std::string::npos)
@@ -1282,25 +1324,23 @@ void remapProjectionQueries(Json& request, const tua_domain_spike::ProjectionMap
     }
 }
 
-void applyGeneratedDataProjection(Json& request, const Json& annotations, const SnapshotResolver& resolver,
+void applySourceEdits(Json& request, const SnapshotResolver& resolver,
+    const std::map<std::string, std::vector<tua_domain_spike::Edit>>& entries,
     tua_domain_spike::ProjectionMapping& projection)
 {
     if (!projection.applied)
         projection.modules.clear();
     size_t count = 0;
-    for (const auto& [module, insertions] : annotations.items())
+    for (const auto& [module, edits] : entries)
     {
         auto [entry, added] = projection.modules.try_emplace(module);
         auto& source = entry->second;
         if (added)
             source.original = resolver.sources.at(module);
-        for (const auto& insertion : insertions)
-        {
-            const auto at = insertion.at("at").get<size_t>();
-            if (++count > 32768)
-                throw std::runtime_error("Generated data projection edits exceed bound");
-            source.edits.push_back({at, at, insertion.at("text").get<std::string>()});
-        }
+        count += edits.size();
+        if (count > 32768)
+            throw std::runtime_error("Authored source projection edits exceed bound");
+        source.edits.insert(source.edits.end(), edits.begin(), edits.end());
         source.projected.clear();
         source.finish();
         request["sources"][module] = source.projected;
@@ -1656,14 +1696,24 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             session.projectedRequest = nullptr;
             session.domainProjection.reset();
         }
-        // Generated data annotations belong to their own module. An edit to
-        // one of these sources must not invalidate a disconnected event index.
-        const auto generatedData = request.find("generatedDataInsertions");
-        if (production && generatedData != request.end() && !generatedData->empty())
+        // These edits belong to their authored module. Applying them after
+        // the domain projection keeps a disconnected Signal index warm.
+        std::map<std::string, std::vector<tua_domain_spike::Edit>> sourceEdits;
+        for (const auto& [module, _] : resolver.sources)
+            if (const auto& edits = validated.at("authored:" + module).stockReadEdits; !edits.empty())
+                sourceEdits[module] = edits;
+        if (const auto annotations = request.find("generatedDataInsertions"); production && annotations != request.end())
+            for (const auto& [module, insertions] : annotations->items())
+                for (const auto& insertion : insertions)
+                {
+                    const auto at = insertion.at("at").get<size_t>();
+                    sourceEdits[module].push_back({at, at, insertion.at("text").get<std::string>()});
+                }
+        if (!sourceEdits.empty())
         {
             if (!session.domainProjection)
                 session.domainProjection = projection;
-            applyGeneratedDataProjection(request, *generatedData, resolver, projection);
+            applySourceEdits(request, resolver, sourceEdits, projection);
         }
         else
             session.domainProjection.reset();
