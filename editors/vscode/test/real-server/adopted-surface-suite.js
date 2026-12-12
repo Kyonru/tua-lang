@@ -107,23 +107,34 @@ async function verifyStoreSave(root) {
   console.log("REAL_ADOPTED_STORE_SAVE checked selector fields and unsaved cross-module schema updates passed");
 }
 
-async function verifyLooseLuauFormatting(root) {
+async function verifyLooseLuauEditing(root) {
   const file = path.join(path.dirname(root), "loose.luau");
-  const source = "if true then\nprint(1)\nend\n";
+  const source = "--!strict\nlocal score = 12\nif true then\nlocal display: string = score\nprint(display)\nend\n";
   fs.writeFileSync(file, source);
   const document = await vscode.workspace.openTextDocument(file);
   await vscode.window.showTextDocument(document);
+  const scorePosition = document.positionAt(source.lastIndexOf("score") + 1);
+  await eventually(() => vscode.commands.executeCommand("vscode.executeHoverProvider", document.uri, scorePosition),
+    result => result?.some(hover => hover.contents.some(content => /\bnumber\b/.test(content.value))),
+    "standalone Luau hover in the installed editor");
+  const typeErrors = () => vscode.languages.getDiagnostics(document.uri).filter(item =>
+    (typeof item.code === "object" ? item.code.value : item.code) === "TL1100");
+  await eventually(typeErrors, items => items.some(item => item.range.start.line === 3),
+    "standalone Luau type diagnostic with authored range");
+  await replace(document, source.replace("display: string", "display: number"));
+  await eventually(typeErrors, items => items.length === 0, "standalone unsaved edit clears the type diagnostic");
+  await replace(document, source);
   await eventually(() => vscode.commands.executeCommand("vscode.executeFormatDocumentProvider", document.uri,
     { tabSize: 2, insertSpaces: true }), result => {
     if (result?.length !== 1) return false;
     const edit = result[0];
     const formatted = source.slice(0, document.offsetAt(edit.range.start)) + edit.newText +
       source.slice(document.offsetAt(edit.range.end));
-    return formatted === "if true then\n  print(1)\nend\n";
+    return formatted === "--!strict\nlocal score = 12\nif true then\n  local display: string = score\n  print(display)\nend\n";
   },
   "standalone Luau format in the installed editor");
   assert.equal(fs.readFileSync(file, "utf8"), source);
-  console.log("REAL_ADOPTED_LOOSE_FORMAT standalone Luau formatting and read-only edits passed");
+  console.log("REAL_ADOPTED_LOOSE_EDIT standalone checked hover, unsaved diagnostics and formatting passed");
 }
 
 async function verifyAssetInventory(root) {
@@ -438,7 +449,7 @@ async function run() {
   await verifyAdoptedGraphs(main, root);
   await verifyAssetInventory(root);
   await verifyStoreSave(root);
-  await verifyLooseLuauFormatting(root);
+  await verifyLooseLuauEditing(root);
   if (fs.existsSync(path.join(root, "runtime-proof/tua.toml"))) await verifyNativeRun(root);
   console.log("Installed VSIX native .tua/.luau completion, ECS context, definitions, overlay diagnostics and format passed");
 }

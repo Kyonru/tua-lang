@@ -4,7 +4,7 @@ icon: lucide/server
 
 # Language Server
 
-Tua's language server provides compiler-backed editing for `.tua` projects.
+Tua's language server provides compiler-backed editing for `.tua` and `.luau` projects.
 Diagnostics, completion, hover, navigation, refactors, formatting, and
 static project inspectors read the same semantic analysis used by `tua check` and `tua build`.
 The optional [live Runtime Inspector](debugging.md#live-runtime-inspector) uses a
@@ -70,6 +70,11 @@ Choose a fresh name when scopes are ambiguous. This can also refuse otherwise
 safe reuse in disjoint scopes.
 
 ## Everyday Editing
+
+Opening a standalone `.luau` file enables checked hover, completion, diagnostics,
+and formatting for that file. Set `language = "luau"` in `tua.toml` to resolve
+imports across a project. When a project configuration applies, its language
+setting governs the open document.
 
 ### Diagnostics And Incomplete Code
 

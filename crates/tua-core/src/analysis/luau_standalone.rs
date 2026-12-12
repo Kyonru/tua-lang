@@ -1,0 +1,148 @@
+//! Explicit single-file analysis. Nearby source files do not enter the VFS.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use super::luau_definitions::{generate_project_definitions, project_luau_settings};
+use super::luau_project::LuauProjectAnalysis;
+use super::luau_project_config::{effective_luau_config, EffectiveLuauConfig};
+use super::luau_spike::{LuauCancellation, LuauError, LuauQuery};
+use crate::{
+    AnalysisHost, AnalysisSourceKind, Diagnostic, DiagnosticCode, LoadedConfig, ProjectConfig,
+    ProjectLanguage, ProjectWorkspace,
+};
+
+/// The usual project query path with an immutable scope containing one
+/// explicitly selected file. An editor can keep it for that buffer's lifetime.
+#[derive(Clone)]
+pub struct StandaloneLuauDocument {
+    path: PathBuf,
+    host: AnalysisHost,
+    workspace: ProjectWorkspace,
+    definitions: String,
+    config_sources: BTreeMap<PathBuf, String>,
+    effective: EffectiveLuauConfig,
+}
+
+impl StandaloneLuauDocument {
+    pub fn new(
+        path: &Path,
+        source: String,
+        config_overlay: Option<&str>,
+    ) -> Result<Self, LuauError> {
+        let (Some(root), Some(name)) = (path.parent(), path.file_name()) else {
+            return Err(LuauError::InvalidInput(
+                "standalone source needs a directory and a file name".into(),
+            ));
+        };
+        crate::path_security::reject_symlink_path(root, path).map_err(LuauError::InvalidInput)?;
+        let config = ProjectConfig {
+            language: ProjectLanguage::Luau,
+            source: ".".into(),
+            main: name.into(),
+            ..ProjectConfig::default()
+        };
+        let workspace = ProjectWorkspace::from_loaded(
+            root,
+            LoadedConfig {
+                path: root.join(crate::CONFIG_FILE),
+                config: config.clone(),
+                found: false,
+            },
+        );
+        let definitions = generate_project_definitions(&config).map_err(LuauError::InvalidInput)?;
+        let paths = [path.to_path_buf()];
+        let overlays = config_overlay
+            .map(|text| (root.join(".luaurc"), text.to_owned()))
+            .into_iter()
+            .collect();
+        let config_sources = workspace
+            .luau_config_sources(&paths, &overlays)
+            .map_err(|error| LuauError::DomainRejected(vec![error]))?;
+        let effective = effective_luau_config(
+            &workspace,
+            &config_sources,
+            &paths,
+            &project_luau_settings(&config),
+        )?;
+        let mut host = AnalysisHost::with_config(config);
+        host.set_source_roots(workspace.source_roots().iter().cloned());
+        host.set_module_path_workspaces([workspace.module_path_workspace()]);
+        host.set_file_with_kind(path, source, AnalysisSourceKind::Tua);
+        Ok(Self {
+            path: path.to_path_buf(),
+            host,
+            workspace,
+            definitions,
+            config_sources,
+            effective,
+        })
+    }
+
+    pub fn set_source(&mut self, source: String) {
+        self.host
+            .set_file_with_kind(&self.path, source, AnalysisSourceKind::Tua);
+    }
+
+    pub fn source(&self) -> Option<&str> {
+        self.host.source_text(&self.path)
+    }
+
+    pub fn config_source(&self, path: &Path) -> Option<&str> {
+        self.config_sources.get(path).map(String::as_str)
+    }
+
+    pub fn analyze(
+        &self,
+        queries: &[LuauQuery],
+        cancellation: Option<&LuauCancellation>,
+        editor: bool,
+    ) -> Result<LuauProjectAnalysis, LuauError> {
+        if !self.effective.diagnostics.is_empty() {
+            let diagnostics = self
+                .effective
+                .diagnostics
+                .iter()
+                .map(|diagnostic| {
+                    let error = Diagnostic::error(&diagnostic.path, 1, 1, &diagnostic.message)
+                        .with_code(DiagnosticCode::CONFIG_PARSE);
+                    let span = diagnostic.span.and_then(|span| {
+                        span.to_source_span(self.config_source(&diagnostic.path)?)
+                    });
+                    if let Some(span) = span {
+                        error.with_range(
+                            span.start.line,
+                            span.start.column,
+                            span.end.line,
+                            span.end.column,
+                        )
+                    } else {
+                        error
+                    }
+                })
+                .collect();
+            return Err(LuauError::DomainRejected(diagnostics));
+        }
+        let query = if !editor {
+            AnalysisHost::luau_project_analysis
+        } else if !queries.is_empty() && queries.iter().all(LuauQuery::supports_minimal_response) {
+            AnalysisHost::luau_editor_cursor_analysis
+        } else {
+            AnalysisHost::luau_editor_analysis
+        };
+        query(
+            &self.host,
+            &self.workspace,
+            &self.path,
+            queries,
+            &self.definitions,
+            &self.effective,
+            cancellation,
+        )
+    }
+
+    pub fn diagnostics_for(&self, analysis: &LuauProjectAnalysis) -> Vec<Diagnostic> {
+        self.host
+            .luau_project_diagnostics(analysis, &self.workspace)
+    }
+}

@@ -9,56 +9,29 @@ use crate::error::CliError;
 use crate::source::{discover_project_files, load_type_libraries, read_source_file};
 use tua_core::analysis::luau_definitions::{generate_project_definitions, project_luau_settings};
 use tua_core::analysis::luau_project_config::{effective_luau_config, EffectiveLuauConfig};
-use tua_core::analysis::luau_spike::LuauSettings;
+use tua_core::analysis::luau_spike::{LuauError, LuauSettings};
+use tua_core::analysis::luau_standalone::StandaloneLuauDocument;
 use tua_core::{
     format_diagnostics_for_cli, AnalysisHost, AnalysisSourceKind, Diagnostic, DiagnosticSeverity,
-    LoadedConfig, ProjectConfig, ProjectLanguage, ProjectSourceKind, ProjectWorkspace,
+    LoadedConfig, ProjectSourceKind, ProjectWorkspace,
 };
 
 pub(super) fn check_standalone(path: &Path, deny_warnings: bool) -> Result<String, CliError> {
     let root = path
         .parent()
         .ok_or_else(|| CliError::usage("standalone source needs a parent directory"))?;
-    let name = path
-        .file_name()
-        .ok_or_else(|| CliError::usage("standalone source needs a file name"))?;
     tua_core::path_security::reject_symlink_path(root, path).map_err(CliError::usage)?;
     let source = read_source_file(path).map_err(|error| {
         CliError::from_diagnostics("failed to read standalone Luau source", vec![error])
     })?;
-    let config = ProjectConfig {
-        language: ProjectLanguage::Luau,
-        source: ".".into(),
-        main: name.into(),
-        ..ProjectConfig::default()
+    let diagnostics = StandaloneLuauDocument::new(path, source, None).and_then(|document| {
+        let analysis = document.analyze(&[], None, false)?;
+        Ok(document.diagnostics_for(&analysis))
+    });
+    let diagnostics = match diagnostics {
+        Ok(diagnostics) | Err(LuauError::DomainRejected(diagnostics)) => diagnostics,
+        Err(error) => return Err(CliError::usage(error.to_string())),
     };
-    let workspace = ProjectWorkspace::from_loaded(
-        root,
-        LoadedConfig {
-            path: root.join(tua_core::CONFIG_FILE),
-            config: config.clone(),
-            found: false,
-        },
-    );
-    let mut host = AnalysisHost::with_config(config);
-    host.set_source_roots(workspace.source_roots().iter().cloned());
-    host.set_module_path_workspaces([workspace.module_path_workspace()]);
-    host.set_file_with_kind(path, source, AnalysisSourceKind::Tua);
-    let paths = host.file_paths();
-    let definitions = generate_project_definitions(workspace.config()).map_err(CliError::usage)?;
-    let settings = project_luau_settings(workspace.config());
-    let (effective, mut diagnostics) = check_configuration(&workspace, &paths, &settings)?;
-    if diagnostics.is_empty() {
-        match host.luau_project_analysis(&workspace, path, &[], &definitions, &effective, None) {
-            Ok(analysis) => {
-                diagnostics.extend(host.luau_project_diagnostics(&analysis, &workspace))
-            }
-            Err(tua_core::analysis::luau_spike::LuauError::DomainRejected(errors)) => {
-                diagnostics.extend(errors)
-            }
-            Err(error) => return Err(CliError::usage(error.to_string())),
-        }
-    }
     if diagnostics.iter().any(|diagnostic| {
         diagnostic.severity == DiagnosticSeverity::Error
             || deny_warnings && diagnostic.severity == DiagnosticSeverity::Warning

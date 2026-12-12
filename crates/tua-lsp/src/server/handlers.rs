@@ -2917,12 +2917,13 @@ impl LspServer {
             self.bump_document_generation(&uri, version);
             return None;
         }
-        if self.analysis.is_luau_path(&path_from_uri(&uri)) {
+        let path = path_from_uri(&uri);
+        if self.analysis.is_luau_path(&path) || self.analysis.is_standalone_luau_config(&path) {
             self.bump_document_generation(&uri, version);
             self.clear_semantic_token_results(&uri);
             let now = Instant::now();
             self.queue_pattern_corpus_path(path_from_uri(&uri), now);
-            self.queue_adopted_open_diagnostics(now);
+            self.queue_adopted_diagnostics_after_edit(&uri, now);
             return None;
         }
         self.queue_workspace_warm_path(
@@ -2969,14 +2970,15 @@ impl LspServer {
             self.bump_document_generation(&uri, version);
             return None;
         }
-        if self.analysis.is_luau_path(&path_from_uri(&uri)) {
+        let path = path_from_uri(&uri);
+        if self.analysis.is_luau_path(&path) || self.analysis.is_standalone_luau_config(&path) {
             self.bump_document_generation(&uri, version);
             // Prior full token data is only a bounded LSP delta base,
             // never a semantic answer for this new revision. Retain it
             // across edits; the native scheduler still rejects stale facts.
             let now = Instant::now();
             self.queue_pattern_corpus_path(path_from_uri(&uri), now);
-            self.queue_adopted_open_diagnostics(now);
+            self.queue_adopted_diagnostics_after_edit(&uri, now);
             return None;
         }
         self.queue_workspace_warm_path(
@@ -3024,8 +3026,9 @@ impl LspServer {
             self.bump_document_generation(&uri, version);
         }
 
-        if self.analysis.is_luau_path(&path_from_uri(&uri)) {
-            self.queue_adopted_open_diagnostics(Instant::now());
+        let path = path_from_uri(&uri);
+        if self.analysis.is_luau_path(&path) || self.analysis.is_standalone_luau_config(&path) {
+            self.queue_adopted_diagnostics_after_edit(&uri, Instant::now());
             return None;
         }
         self.pending_slow_diagnostics.remove(&uri);
@@ -3078,6 +3081,11 @@ impl LspServer {
 
         if adopted {
             self.queue_adopted_open_diagnostics(Instant::now());
+        } else if self
+            .analysis
+            .is_standalone_luau_config(&path_from_uri(&uri))
+        {
+            self.queue_adopted_diagnostics_after_edit(&uri, Instant::now());
         }
         if self.client_pull_diagnostics {
             return None;
@@ -3094,6 +3102,11 @@ impl LspServer {
         let mut asset_changed = false;
 
         for change in changes {
+            let path = path_from_uri(&change.uri);
+            if self.analysis.refresh_standalone_luau_configuration(&path) {
+                self.queue_adopted_diagnostics_after_edit(&change.uri, Instant::now());
+                continue;
+            }
             if self
                 .analysis
                 .is_output_manifest_path(&path_from_uri(&change.uri))
@@ -3180,7 +3193,7 @@ impl LspServer {
             }
         }
 
-        if diagnostics_may_have_changed && self.analysis.has_luau_projects() {
+        if diagnostics_may_have_changed && (should_reindex || self.analysis.has_luau_projects()) {
             self.queue_adopted_open_diagnostics(Instant::now());
         }
         if self.client_pull_diagnostics {
@@ -3358,19 +3371,38 @@ impl LspServer {
 
     fn queue_adopted_open_diagnostics(&mut self, now: Instant) {
         for uri in self.analysis.open_uris() {
-            if !self.analysis.is_luau_path(&path_from_uri(&uri)) {
-                continue;
+            if self.analysis.is_luau_path(&path_from_uri(&uri)) {
+                self.queue_adopted_document_diagnostics(uri, now);
             }
-            let Some(generation) = self.document_generations.get(&uri).copied() else {
-                continue;
-            };
-            let version = self.document_versions.get(&uri).copied();
-            self.pending_fast_diagnostics.remove(&uri);
-            if self.client_pull_diagnostics {
-                self.queue_pull_fast_diagnostics(uri, generation, version, now);
-            } else {
-                self.queue_slow_diagnostics(uri, generation, version, now);
+        }
+    }
+
+    fn queue_adopted_diagnostics_after_edit(&mut self, uri: &str, now: Instant) {
+        let path = path_from_uri(uri);
+        if self.analysis.is_standalone_luau(&path) {
+            self.queue_adopted_document_diagnostics(uri.to_owned(), now);
+        } else if self.analysis.is_standalone_luau_config(&path) {
+            for uri in self.analysis.open_uris() {
+                let sibling = path_from_uri(&uri);
+                if sibling.parent() == path.parent() && self.analysis.is_standalone_luau(&sibling) {
+                    self.queue_adopted_document_diagnostics(uri, now);
+                }
             }
+        } else {
+            self.queue_adopted_open_diagnostics(now);
+        }
+    }
+
+    fn queue_adopted_document_diagnostics(&mut self, uri: String, now: Instant) {
+        let Some(generation) = self.document_generations.get(&uri).copied() else {
+            return;
+        };
+        let version = self.document_versions.get(&uri).copied();
+        self.pending_fast_diagnostics.remove(&uri);
+        if self.client_pull_diagnostics {
+            self.queue_pull_fast_diagnostics(uri, generation, version, now);
+        } else {
+            self.queue_slow_diagnostics(uri, generation, version, now);
         }
     }
 

@@ -2556,3 +2556,111 @@ fn adopted_luau_definition_memo_retains_only_qualified_authored_locations() {
         1
     );
 }
+#[test]
+fn explicit_loose_luau_uses_native_editor_facts_outside_an_adopted_project() {
+    let temp = TempProject::new("loose-native-editor");
+    temp.write("game/tua.toml", CONFIG);
+    let source = "--!strict\nlocal record = {hp = 42}\nlocal actual = record.hp\nlocal wrong: string = actual\nreturn wrong\n";
+    let changed = source.replace("hp = 42", "hp = \"ready\"");
+    let uri = temp.uri_for("loose.luau");
+    let neighbor = temp.uri_for("neighbor.luau");
+    let isolated = temp.uri_for("isolated.luau");
+    let importer = "--!strict\nlocal neighbor = require(\"./neighbor\")\nreturn neighbor.hp\n";
+    temp.write("neighbor.luau", "return {hp = 9}\n");
+
+    let mut server = TestServer::new();
+    for message in [
+        initialize_with_pull_diagnostics(1, temp.uri_for("game"), true),
+        did_open(&uri, source),
+        hover_after(2, &uri, source, "local actual = record.h"),
+        completion_request(3, &uri, source, "local actual = record."),
+        pull(4, &uri),
+        json!({"jsonrpc":"2.0","id":5,"method":"textDocument/semanticTokens/full",
+            "params":{"textDocument":{"uri":uri}}}),
+        did_open(&neighbor, "return {hp = 9}\n"),
+        did_open(&isolated, importer),
+        pull(6, &isolated),
+        did_change(&uri, &changed, 2),
+        hover_after(7, &uri, &changed, "local actual = record.h"),
+        pull(8, &uri),
+        did_close(&uri),
+    ] {
+        server.send(message);
+    }
+    let output = server.output();
+
+    assert_native_hover(output, 2, "number");
+    assert!(native_items(output, 3)
+        .iter()
+        .any(|item| { item["label"] == "hp" && item["detail"] == "number" }));
+    let diagnostics = response_with_id(output, 4)["result"]["items"]
+        .as_array()
+        .unwrap();
+    assert!(diagnostics.iter().any(|item| item["code"] == "TL1100"));
+    assert!(!response_with_id(output, 5)["result"]["data"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    let isolated_diagnostics = response_with_id(output, 6)["result"]["items"]
+        .as_array()
+        .unwrap();
+    assert!(isolated_diagnostics.iter().any(|item| item["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("./neighbor"))));
+    assert_native_hover(output, 7, "string");
+    assert_eq!(response_with_id(output, 8)["result"]["items"], json!([]));
+}
+
+#[test]
+fn loose_luau_respects_adjacent_configuration_overlays_and_manifest_authority() {
+    let temp = TempProject::new("loose-native-configuration");
+    let uri = temp.uri_for("buffer.luau");
+    let config = temp.uri_for(".luaurc");
+    let manifest = temp.uri_for("tua.toml");
+    let source = "local wrong: string = 42\nreturn wrong\n";
+    let strict = r#"{"languageMode":"strict"}"#;
+    let nocheck = r#"{"languageMode":"nocheck"}"#;
+    temp.write(".luaurc", strict);
+
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
+    server.send(did_open(&uri, source));
+    server.send(pull(2, &uri));
+    server.send(did_open(&config, nocheck));
+    server.send(pull(3, &uri));
+    server.send(did_close(&config));
+    server.send(pull(4, &uri));
+    temp.write(".luaurc", nocheck);
+    server.send(watched_files_changed([(&config, 2)]));
+    server.send(pull(5, &uri));
+    temp.write("tua.toml", "language = \"legacy\"\n");
+    server.send(watched_files_changed([(&manifest, 1)]));
+    server.send(pull(6, &uri));
+    temp.remove("tua.toml");
+    server.send(watched_files_changed([(&manifest, 3)]));
+    server.send(pull(7, &uri));
+
+    for id in [2, 4] {
+        let reply = response_with_id(server.output(), id);
+        assert!(
+            reply["result"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["code"] == "TL1100"),
+            "{reply}"
+        );
+    }
+    for id in [3, 5, 7] {
+        assert_eq!(
+            response_with_id(server.output(), id)["result"]["items"],
+            json!([])
+        );
+    }
+    let manifest_reply = response_with_id(server.output(), 6);
+    assert!(!manifest_reply.to_string().contains("TL1100"));
+    assert_eq!(
+        std::fs::read_to_string(temp.path.join(".luaurc")).unwrap(),
+        nocheck
+    );
+}
