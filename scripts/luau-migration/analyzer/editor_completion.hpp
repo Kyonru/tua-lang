@@ -1,5 +1,7 @@
 #pragma once
 
+#include "document_annotations.hpp"
+
 // Owned metadata and exact authored replacement ranges for actual upstream
 // autocomplete entries. Keep the historical label/type map for probes and
 // non-editor consumers, but never infer entry kinds from presentation text.
@@ -296,20 +298,12 @@ struct CompletionDocumentation
         return results.emplace(key, std::move(comment)).first->second;
     }
 
-    std::optional<std::string> forEntry(const Module& module, const std::string& name,
-        const AutocompleteEntry& entry, AstNode* last)
+    std::optional<std::string> forEntry(TypeId receiver, const std::string& name, const AutocompleteEntry& entry)
     {
         if (entry.prop)
         {
             // Use the actual checked receiver and unique property origin.
             // Avoid documentation from an unrelated field sharing a name.
-            TypeId receiver = nullptr;
-            if (const auto index = last ? last->as<AstExprIndexName>() : nullptr)
-                if (auto type = module.astTypes.find(index->expr))
-                    receiver = *type;
-            if (const auto index = last ? last->as<AstExprIndexExpr>() : nullptr)
-                if (auto type = module.astTypes.find(index->expr))
-                    receiver = *type;
             if (receiver)
             {
                 const auto origins = propertyOrigins(receiver, name);
@@ -342,6 +336,7 @@ struct CompletionDocumentation
 inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, const AutocompleteResult& result, const ModuleName& entry,
     Position cursor, const Json& request, const tua_domain_spike::ProjectionMapping& projection,
     const std::shared_ptr<FrontendCancellationToken>& cancellation,
+    const tua_doc::Index& annotations,
     std::optional<Json>* memberContext = nullptr)
 {
     if (result.entryMap.size() > maxCompletionItems)
@@ -355,14 +350,36 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
         *memberContext = memberUsageContext(result, view, cursor);
     CompletionDocumentation documentation{frontend, request, projection, cancellation};
     auto last = result.ancestry.empty() ? nullptr : result.ancestry.back();
+    TypeId receiver = nullptr;
+    if (const auto index = last ? last->as<AstExprIndexName>() : nullptr)
+        if (auto type = module.astTypes.find(index->expr))
+            receiver = *type;
+    if (const auto index = last ? last->as<AstExprIndexExpr>() : nullptr)
+        if (auto type = module.astTypes.find(index->expr))
+            receiver = *type;
     for (const auto& [name, item] : result.entryMap)
     {
         if (cancellation->requested())
             break;
         if (auto facts = completionMetadata(name, item, result, view, cursor))
         {
-            if (auto docs = documentation.forEntry(module, name, item, last))
+            if (auto docs = documentation.forEntry(receiver, name, item))
                 (*facts)["documentation"] = std::move(*docs);
+            const auto* tags = item.type ? annotations.forType(*item.type) : nullptr;
+            if (!tags && item.prop && receiver)
+                tags = annotations.forProperty(receiver, name);
+            if (tags && tags->deprecated)
+            {
+                (*facts)["deprecated"] = true;
+                auto docs = tua_doc::deprecationDocumentation(*tags->deprecated);
+                if (auto found = facts->find("documentation"); found != facts->end())
+                {
+                    auto content = docs + "\n\n" + found->get<std::string>();
+                    if (completionTextAllowed(content))
+                        docs = std::move(content);
+                }
+                (*facts)["documentation"] = std::move(docs);
+            }
             metadata[name] = std::move(*facts);
         }
     }

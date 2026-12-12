@@ -314,6 +314,8 @@ pub struct LuauQueryResult {
         skip_serializing_if = "Option::is_none"
     )]
     pub hover_selection: Option<LuauSpan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub documentation: Option<String>,
     pub completions: BTreeMap<String, Option<String>>,
     #[serde(
         rename = "completionMetadata",
@@ -836,6 +838,7 @@ pub struct LuauDiagnosticPolicy {
     pub type_errors: bool,
     pub globals: BTreeSet<String>,
     pub love_callback_order: bool,
+    pub document_guidance: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jit_hints: Option<LuauJitHints>,
 }
@@ -856,6 +859,7 @@ impl Default for LuauDiagnosticPolicy {
             type_errors: true,
             globals: BTreeSet::new(),
             love_callback_order: false,
+            document_guidance: false,
             jit_hints: None,
         }
     }

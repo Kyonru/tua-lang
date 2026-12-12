@@ -655,6 +655,21 @@ pub(super) fn validate_and_remap(
                 return Err(transport("invalid exact authored hover selection"));
             }
         }
+        if let Some(documentation) = &query.documentation {
+            if expected.complete
+                || !matches!(
+                    expected.operation,
+                    None | Some(LuauEditorOperation::Definition)
+                )
+                || query.ty.is_none()
+                || documentation.len() > 2048
+                || documentation
+                    .bytes()
+                    .any(|byte| byte.is_ascii_control() && byte != b'\t')
+            {
+                return Err(transport("invalid checked documentation for editor query"));
+            }
+        }
         if let Some(field) = &query.schema_field {
             if expected.complete
                 || !matches!(

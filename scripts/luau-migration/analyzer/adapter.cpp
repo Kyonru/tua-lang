@@ -37,6 +37,7 @@
 #include "vector_fusion.hpp"
 #include "vector_length.hpp"
 #include "jit_guidance.hpp"
+#include "document_annotations.hpp"
 #include "pool_graph.hpp"
 #include "pool_editor.hpp"
 #include "ecs_graph.hpp"
@@ -1168,6 +1169,8 @@ struct Session
     std::map<std::string, std::vector<tua_vector_length::Site>> vectorLengths;
     std::map<ModuleName, std::vector<tua_jit::Finding>> jitGuidance;
     std::map<ModuleName, Json> loveCallbackOrder;
+    tua_doc::Index documentAnnotations;
+    std::map<ModuleName, Json> documentGuidance;
     tua_audio::GraphIndex audioGraph;
     tua_game_graph::Index poolGraph{tua_game_graph::Kind::Pool};
     tua_game_graph::Index ecsGraph{tua_game_graph::Kind::Ecs};
@@ -1200,6 +1203,8 @@ struct Session
         vectorLengths.clear();
         jitGuidance.clear();
         loveCallbackOrder.clear();
+        documentAnnotations.documents.clear();
+        documentGuidance.clear();
         audioGraph.reset();
         poolGraph.reset();
         ecsGraph.reset();
@@ -1881,12 +1886,18 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     const bool inspectRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
         [](const Json& query) { return query.value("operation", std::string{}) == "inspect"; });
     if (production)
-        for (auto* cache : {&session.gameInspections, &session.gameMathUses, &session.vectorFusions, &session.loveCallbackOrder})
+        for (auto* cache : {&session.gameInspections, &session.gameMathUses, &session.vectorFusions,
+                 &session.loveCallbackOrder, &session.documentGuidance})
             for (auto it = cache->begin(); it != cache->end();)
                 if (!session.resolver.sources.count(it->first))
                     it = cache->erase(it);
                 else
                     ++it;
+    for (auto it = session.documentAnnotations.documents.begin(); it != session.documentAnnotations.documents.end();)
+        if (!session.resolver.sources.count(it->first))
+            it = session.documentAnnotations.documents.erase(it);
+        else
+            ++it;
     if (production)
         for (auto it = session.vectorLengths.begin(); it != session.vectorLengths.end();)
             if (!session.resolver.sources.count(it->first)) it = session.vectorLengths.erase(it);
@@ -1944,6 +1955,13 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             session.gameMathUses.erase(source.name);
             session.vectorFusions.erase(source.name);
             session.vectorLengths.erase(source.name);
+            session.documentGuidance.erase(source.name);
+            if (const auto text = session.resolver.sources.find(source.name); text != session.resolver.sources.end())
+            {
+                const auto role = roles.value(source.name, "authored");
+                if (role == "authored" || role == "luacats-interface")
+                    session.documentAnnotations.update(source, text->second);
+            }
         }
         if (audioGraphAvailable)
             session.audioGraph.invalidate(source.name);
@@ -2223,6 +2241,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     const bool jitTableShape = production && jitPolicy != session.diagnosticPolicy.end() && jitPolicy->value("tableShapeDrift", false);
     const bool jitHotLoop = production && jitPolicy != session.diagnosticPolicy.end() && jitPolicy->value("hotLoopHints", false);
     const bool loveOrder = production && nativeLove && session.diagnosticPolicy.value("loveCallbackOrder", false);
+    const bool documentGuidance = production && !session.documentAnnotations.documents.empty() &&
+        session.diagnosticPolicy.value("documentGuidance", false);
     if (production || nativeEcs || nativeStore || session.loveClearNative || nativeGame)
     {
         if (nativeEcs)
@@ -2264,6 +2284,23 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 tua_jit::Guidance guidance(*checkedModule, jitTableShape, jitHotLoop, *cancellation);
                 checkedSource->root->visit(&guidance);
                 session.jitGuidance.insert_or_assign(name, std::move(guidance.findings));
+            }
+            if (documentGuidance && roles.value(name, "authored") == "authored")
+            {
+                tua_doc::Guidance guidance(*checkedModule, session.documentAnnotations, *cancellation);
+                checkedSource->root->visit(&guidance);
+                if (!guidance.findings.empty())
+                {
+                    auto findings = Json::array();
+                    for (const auto& finding : guidance.findings)
+                    {
+                        auto item = diagnostic(name, "lint", finding.location, finding.message);
+                        item["code"] = finding.rule == tua_doc::Rule::Deprecated ? "TuaDocumentDeprecated" : "TuaDocumentMustUse";
+                        item["severity"] = "warning";
+                        findings.push_back(std::move(item));
+                    }
+                    session.documentGuidance.insert_or_assign(name, std::move(findings));
+                }
             }
             session.dialogueRegistryFacts.erase(name);
             // Readonly is a language-level trusted type function. Its
@@ -2370,6 +2407,9 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             addLint(lint, "warning");
         if (const auto order = session.loveCallbackOrder.find(entry); order != session.loveCallbackOrder.end())
             for (const auto& item : order->second)
+                diagnostics.push_back(item);
+        if (const auto guidance = session.documentGuidance.find(entry); guidance != session.documentGuidance.end())
+            for (const auto& item : guidance->second)
                 diagnostics.push_back(item);
         if (const auto guidance = session.jitGuidance.find(entry); guidance != session.jitGuidance.end())
             for (const auto& finding : guidance->second)
@@ -2648,6 +2688,10 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 else
                     result["hoverSelection"] = span(*hoverSelection);
             }
+            if (production && hoverSelection && !query.value("complete", false) &&
+                (!query.contains("operation") || query.value("operation", "") == "definition"))
+                if (const auto* tags = session.documentAnnotations.forExpression(*module, expr); tags && tags->deprecated)
+                    result["documentation"] = tua_doc::deprecationDocumentation(*tags->deprecated);
             if (poolGraphAvailable && roles.value(entry, "authored") == "authored" &&
                 !query.value("complete", false) && !cancellation->requested() &&
                 (!query.contains("operation") || query.value("operation", "") == "definition"))
@@ -2668,7 +2712,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 {
                     std::optional<Json> memberContext;
                     result["completionMetadata"] = tua_editor::ownedCompletionMetadata(frontend, *module, items, entry,
-                        position, request, projection, cancellation, &memberContext);
+                        position, request, projection, cancellation, session.documentAnnotations, &memberContext);
                     if (memberContext)
                         result["memberContext"] = std::move(*memberContext);
                     if (auto context = tua_editor::ownedRequireCompletionContext(*module, items, entry, position,
@@ -2725,7 +2769,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                     operation, projection, cancellation, request, query);
             else if (operation == "semantic-tokens")
                 result["details"] = tua_editor::semanticTokensDetails(*module, *source, entry,
-                    projection, cancellation, request, query, response, frontend.globals.globalScope);
+                    projection, cancellation, request, query, response, frontend.globals.globalScope, session.documentAnnotations);
             else if (operation == "document-highlights")
                 result["details"] = tua_editor::documentHighlightsDetails(frontend, *module, *source, entry,
                     position, projection, cancellation, request, response);

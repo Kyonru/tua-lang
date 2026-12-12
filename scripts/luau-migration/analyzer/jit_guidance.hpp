@@ -1,5 +1,7 @@
 #pragma once
 
+#include "authored_expression.hpp"
+
 #include <Luau/Ast.h>
 #include <Luau/Cancellation.h>
 #include <Luau/Frontend.h>
@@ -66,18 +68,11 @@ inline Shape runtimeShape(TypeId type, unsigned depth = 0)
     return 0;
 }
 
-inline const AstExpr* ungroup(const AstExpr* expression)
-{
-    while (auto group = expression->as<AstExprGroup>())
-        expression = group->expr;
-    return expression;
-}
-
 inline bool literalKey(const AstExpr* key)
 {
-    key = ungroup(key);
+    key = tua_source::ungroup(key);
     if (auto unary = key->as<AstExprUnary>(); unary && unary->op == AstExprUnary::Minus)
-        return ungroup(unary->expr)->is<AstExprConstantNumber>();
+        return tua_source::ungroup(unary->expr)->is<AstExprConstantNumber>();
     return key->is<AstExprConstantString>() || key->is<AstExprConstantNumber>() || key->is<AstExprConstantBool>();
 }
 
@@ -85,7 +80,7 @@ inline bool dynamicKey(const AstExpr* expression)
 {
     while (expression)
     {
-        expression = ungroup(expression);
+        expression = tua_source::ungroup(expression);
         if (auto field = expression->as<AstExprIndexName>())
             expression = field->expr;
         else if (auto index = expression->as<AstExprIndexExpr>())
@@ -98,21 +93,6 @@ inline bool dynamicKey(const AstExpr* expression)
             break;
     }
     return false;
-}
-
-inline std::optional<std::string> fieldPath(const AstExpr* expression, unsigned depth = 0)
-{
-    if (depth == 32)
-        return std::nullopt;
-    expression = ungroup(expression);
-    if (auto local = expression->as<AstExprLocal>())
-        return local->local->name.value;
-    if (auto global = expression->as<AstExprGlobal>())
-        return global->name.value;
-    if (auto field = expression->as<AstExprIndexName>())
-        if (auto receiver = fieldPath(field->expr, depth + 1))
-            return std::move(*receiver) + "." + field->index.value;
-    return std::nullopt;
 }
 
 class Guidance final : public AstVisitor
@@ -239,7 +219,7 @@ private:
 
     void checkTableShape(const AstExpr* target, TypeId value)
     {
-        auto field = ungroup(target)->as<AstExprIndexName>();
+        auto field = tua_source::ungroup(target)->as<AstExprIndexName>();
         if (!field)
             return;
         auto receiver = module.astTypes.find(field->expr);
@@ -270,13 +250,13 @@ private:
                 auto previous = runtimeShape(*member.writeTy);
                 if (!previous || !(assigned & ~previous))
                     return;
-                if (auto path = fieldPath(target))
+                if (auto path = tua_source::fieldPath(target))
                     findings.push_back({Rule::TableShape, target->location, "LuaJIT table field type drift for `" + *path +
                         "`: expected " + toString(*member.writeTy) + ", assigned " + toString(value)});
                 return;
             }
         }
-        if (auto path = fieldPath(target))
+        if (auto path = tua_source::fieldPath(target))
             findings.push_back({Rule::TableShape, target->location, "LuaJIT table shape drift: late field insertion `" + *path + "`"});
     }
 };

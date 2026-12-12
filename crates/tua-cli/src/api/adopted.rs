@@ -642,13 +642,19 @@ impl AdoptedInputs {
                     .collect::<Vec<_>>(),
                 _ => Vec::new(),
             };
-            Ok(json!({
+            let mut hover = json!({
                 "analysisRevision": analysis.analysis.revision(),
                 "path": display_path(path),
                 "type": query.ty,
                 "binding": binding,
                 "definitions": definitions
-            }))
+            });
+            if !definitions.is_empty() {
+                if let Some(documentation) = &query.documentation {
+                    hover["documentation"] = json!(documentation);
+                }
+            }
+            Ok(hover)
         }
     }
 }

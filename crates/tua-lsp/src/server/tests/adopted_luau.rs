@@ -2077,6 +2077,75 @@ fn adopted_luau_jit_guidance_tracks_live_source_and_editor_configuration() {
 }
 
 #[test]
+fn adopted_document_guidance_uses_checked_declarations_after_unsaved_provider_edits() {
+    let project = TempProject::new("adopted-deprecated-api");
+    project.write("tua.toml", CONFIG);
+    let provider = "---@return number\n---@nodiscard\n---@deprecated use replacement\nlocal function old()\n  return 1\nend\nreturn { old = old }\n";
+    let source = "local Api = require(\"./api\")\nApi.old()\nreturn Api.old()\n";
+    project.write("src/api.lua", provider);
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let dep = project.uri_for("src/api.lua");
+    let mut server = TestServer::new();
+    for message in [
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        did_open(&dep, provider),
+        pull(2, &uri),
+        hover_after(3, &uri, source, "\nApi.ol"),
+        completion_request(4, &uri, source, "\nApi."),
+        semantic_tokens_request(5, &uri),
+        did_change(&dep, &provider.replace("use replacement", "use updated"), 2),
+        hover_after(6, &uri, source, "\nApi.ol"),
+        did_change(
+            &dep,
+            &provider.replace("---@deprecated use replacement\n", ""),
+            3,
+        ),
+        pull(7, &uri),
+        hover_after(8, &uri, source, "\nApi.ol"),
+    ] {
+        server.send_without_drain(message);
+    }
+    let codes = |id| {
+        let reply = response_with_id(server.output(), id);
+        reply["result"]["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("expected diagnostics: {reply}"))
+            .iter()
+            .filter_map(|item| item["code"].as_str().map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(codes(2).iter().filter(|code| *code == "TL4056").count(), 2);
+    assert_eq!(codes(2).iter().filter(|code| *code == "TL4068").count(), 1);
+    assert_native_hover(server.output(), 3, "**Deprecated.** use replacement");
+    let offered = native_items(server.output(), 4)
+        .iter()
+        .find(|item| item["label"] == "old")
+        .unwrap();
+    assert_eq!(offered["tags"], json!([1]));
+    assert!(offered["detail"].as_str().unwrap().contains("number"));
+    let tokens = semantic_token_data(&response_with_id(server.output(), 5)["result"]);
+    assert_eq!(
+        tokens
+            .chunks_exact(5)
+            .filter(|token| token[4].as_u64().unwrap() & (1 << 2) != 0)
+            .count(),
+        2
+    );
+    assert_native_hover(server.output(), 6, "**Deprecated.** use updated");
+    assert!(!codes(7).contains(&"TL4056".to_owned()));
+    assert!(codes(7).contains(&"TL4068".to_owned()));
+    let hover = response_with_id(server.output(), 8)["result"]["contents"]["value"]
+        .as_str()
+        .unwrap();
+    assert!(
+        hover.contains("number") && !hover.contains("Deprecated"),
+        "{hover}"
+    );
+}
+
+#[test]
 fn adopted_luau_completion_memo_is_exact_and_invalidates_on_dependency_edit() {
     let project = TempProject::new("adopted-completion-memo");
     project.write("tua.toml", CONFIG);

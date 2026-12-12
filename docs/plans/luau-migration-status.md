@@ -2001,7 +2001,7 @@ correctness checks rather than matching diagnostic counts.
 | GP.DIAG.12 | Audio config relationships/asset status |
 | GP.DIAG.13 | Stock target API and callback contracts. The preview restores `TL4076` default behavior, toggle and authored ranges from the retained Luau AST. Repeat on final HEAD. |
 | GP.DIAG.14 | Qualified in preview. Native per-module LuaJIT shape and hot-loop guidance preserves checked types, severity, suppression and emitted Lua. CLI, retained LSP, API and MCP passed. Repeat on final HEAD. |
-| GP.DIAG.15 | @nodiscard/deprecation hints and fixes |
+| GP.DIAG.15 | Checked `@nodiscard`/deprecation diagnostics and editor presentation for typed and LuaCATS declarations pass. Source-linked fixes and remaining LuaCATS declaration forms are still under qualification. |
 | GP.DIAG.16 | Unsupported target/runtime failures immune to nocheck/severity overrides |
 | GP.DIAG.17 | Config schema completion/hover/diagnostics/fixes |
 
@@ -3752,9 +3752,13 @@ qualification, and M8 requires a replay using its final HEAD.
   LuaCATS interfaces, the Dialogue DSL, and the source-backed emitter and
   domain queries shared by the adopted toolchain. The standalone
   converter has no dependency on the active versions of these paths.
-- Exact preview `make verify ci-check` on `88f709a4` is running in
-  `exact-preview-verify-ci.log` with the staged executable and latest
-  pinned native archives. The same binary passed the separate ten-minute
+- Preview `make -k verify ci-check` exited successfully with the staged
+  `88f709a4` executable and its pinned native archives. Its initial full
+  Rust pass reported 3,330 enabled tests and three ignored. Later build
+  targets ran while the checkout advanced, so replay the broad gate on a
+  fixed final revision. `exact-preview-verify-ci.log` SHA
+  `b218efbdd94a86b9af9252488ed23b5e12e1917134ea8c11321713ce6b747267`.
+  The staged binary also passed the ten-minute
   resource-only retention replay with 120 fresh edit cycles, 12 module
   churn cycles, and sampled RSS first/last medians 80.72/83.88 MiB.
   `current-preview-retained-soak/report.json` SHA
@@ -3799,3 +3803,23 @@ qualification, and M8 requires a replay using its final HEAD.
   test objects passed 4,481 cases and 29,347 assertions before and after
   the patch. `single-binding-pinned-upstream-suite/report.json` SHA
   `0d482a688f762694f63af0f757d48e5aac565e1232be6d98a61bd71737f8de6a`.
+- The approved private GitHub matrix for `164200e5`, run `48952427793`,
+  never started a hosted runner. GitHub’s check lists a payment or
+  spending-limit issue. Job `150562572005` contains the check annotation;
+  there is no test result for this revision. The upload went only to the
+  private qualification repository and the temporary key was revoked.
+  The isolated Lima Docker guest with host mounts disabled was restarted
+  for a local Linux replay. It can complement the earlier hosted results;
+  current native Windows qualification remains open.
+- The frozen CLI confirms the GP.DIAG.15 gap. A resolved plain Lua export
+  and a local typed function each report `TL4056` and `TL4068` on discarded
+  calls. A consumed imported result reports `TL4056` alone. The initial
+  Luau preview reports none. The new retained annotation index has passed
+  focused CLI cases for ordinary Lua and projected LuaCATS providers,
+  and LSP hover, completion tags, semantic tokens and unsaved provider
+  edit/removal. Actual API and MCP hover agree on the checked imported
+  return type and documentation. An API overlay edits and restores the
+  guidance independently of the emitted runtime. The declared source
+  remains inside the selected workspace. `annotation-guidance-transports/report.json`
+  SHA `9961dd5b5e79ee4c00db0e9d05a49ca0d89dd51c78905fcdf7a4baabe9008a2e`.
+  Broader replay and editor-action evidence are in progress.

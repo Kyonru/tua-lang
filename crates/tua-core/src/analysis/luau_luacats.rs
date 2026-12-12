@@ -286,6 +286,13 @@ struct FunctionContract {
     returns: Vec<TypeContract>,
     receiver: Option<String>,
     overload: bool,
+    guidance: FunctionGuidance,
+}
+
+#[derive(Clone, Default)]
+struct FunctionGuidance {
+    must_use: bool,
+    deprecated: Option<String>,
 }
 
 #[derive(Clone)]
@@ -895,11 +902,17 @@ impl<'a> Extractor<'a> {
         let mut returns = Vec::new();
         let mut vararg = None;
         let mut overloads = Vec::new();
+        let mut guidance = FunctionGuidance::default();
         // Function body position begins at its parameter list, on the same
         // line as the declaration in ordinary documented source.
         let documentation = self.prose_documentation(body);
         for annotation in docs {
             match &annotation.kind {
+                LuaDocAnnotationKind::NoDiscard(_) => guidance.must_use = true,
+                LuaDocAnnotationKind::Deprecated(_) => {
+                    guidance.deprecated =
+                        Some(annotation.documentation.clone().unwrap_or_default());
+                }
                 LuaDocAnnotationKind::Generic(generic) => {
                     for parameter in &generic.parameters {
                         if parameter.bound.is_some()
@@ -996,6 +1009,7 @@ impl<'a> Extractor<'a> {
                             .collect(),
                         receiver: owner_name.clone(),
                         overload: true,
+                        guidance: FunctionGuidance::default(),
                     });
                 }
                 _ => {}
@@ -1003,6 +1017,7 @@ impl<'a> Extractor<'a> {
         }
         for overload in &mut overloads {
             overload.generics = generics.clone();
+            overload.guidance = guidance.clone();
         }
         // An overload-only declaration has no additional untyped base
         // signature: that would accept every wrong call and mask the
@@ -1154,6 +1169,7 @@ impl<'a> Extractor<'a> {
             returns,
             receiver: owner_name,
             overload: false,
+            guidance,
         }];
         signatures.extend(overloads);
         Ok(Value::Function(signatures))
@@ -1853,6 +1869,21 @@ impl Writer {
         }
         self.text("{\n");
         for (name, property) in &record.fields {
+            if let Value::Function(functions) = &property.value {
+                if let Some(function) = functions.first() {
+                    if function.guidance.must_use {
+                        self.text("  ---@nodiscard\n");
+                    }
+                    if let Some(message) = &function.guidance.deprecated {
+                        self.text("  ---@deprecated");
+                        if let Some(line) = message.lines().next().filter(|line| !line.is_empty()) {
+                            self.text(" ");
+                            self.text(line);
+                        }
+                        self.text("\n");
+                    }
+                }
+            }
             self.text("  ");
             let key = type_key(name, 0)
                 .map_err(|reason| extractor.unsupported(Some(property.origin.clone()), reason))?;

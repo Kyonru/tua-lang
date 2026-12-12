@@ -5,6 +5,7 @@
 // name locations replace its punctuation assumptions. No inference pass.
 #include "editor_source_index.hpp"
 #include "editor_property_references.hpp"
+#include "document_annotations.hpp"
 
 #include <Luau/GlobalTypes.h>
 
@@ -50,11 +51,13 @@ inline std::string callableKind(TypeId type, const std::string& fallback)
     return classifyCallable(type, fallback, remaining);
 }
 
-inline unsigned deprecatedType(TypeId type)
+inline unsigned deprecatedType(TypeId type, const tua_doc::Index& annotations)
 {
     if (type)
         if (auto function = get<FunctionType>(follow(type)); function && function->isDeprecatedFunction)
             return TokenDeprecated;
+    if (const auto* tags = annotations.forType(type); tags && tags->deprecated)
+        return TokenDeprecated;
     return 0;
 }
 
@@ -112,6 +115,7 @@ struct SemanticVisitor : AstVisitor
 {
     const Module& module;
     const IndexedEditorSource& view;
+    const tua_doc::Index& annotations;
     std::shared_ptr<FrontendCancellationToken> cancellation;
     std::optional<Location> requested;
     const std::map<std::string, Location>* projectedMethods;
@@ -124,8 +128,8 @@ struct SemanticVisitor : AstVisitor
 
     SemanticVisitor(const Module& module, const IndexedEditorSource& view, const ScopePtr& globalScope,
         std::shared_ptr<FrontendCancellationToken> cancellation, std::optional<Location> requested,
-        const Json& facts, const std::map<std::string, Location>* projectedMethods)
-        : module(module), view(view), cancellation(std::move(cancellation)), requested(requested),
+        const Json& facts, const std::map<std::string, Location>* projectedMethods, const tua_doc::Index& annotations)
+        : module(module), view(view), annotations(annotations), cancellation(std::move(cancellation)), requested(requested),
           projectedMethods(projectedMethods)
     {
         for (auto scope = globalScope; scope; scope = scope->parent)
@@ -216,7 +220,7 @@ struct SemanticVisitor : AstVisitor
             auto type = scope ? scope->lookup(local) : std::nullopt;
             const auto ty = type.value_or(nullptr);
             exactName(local->location, local->name.value, kind.value_or(localKind(local, ty)),
-                TokenDeclaration | deprecatedType(ty));
+                TokenDeclaration | deprecatedType(ty, annotations));
         }
     }
 
@@ -288,7 +292,7 @@ struct SemanticVisitor : AstVisitor
             return false;
         const auto ty = type(node);
         exactName(node->location, node->local->name.value, localKind(node->local, ty),
-            deprecatedType(ty) | (writes.count(node) ? TokenModification : 0));
+            deprecatedType(ty, annotations) | (writes.count(node) ? TokenModification : 0));
         return true;
     }
     bool visit(AstExprGlobal* node) override
@@ -299,7 +303,7 @@ struct SemanticVisitor : AstVisitor
             return true;
         const auto ty = type(node);
         auto kind = callableKind(ty, "global");
-        unsigned modifiers = deprecatedType(ty) | (writes.count(node) ? TokenModification : 0);
+        unsigned modifiers = deprecatedType(ty, annotations) | (writes.count(node) ? TokenModification : 0);
         if (auto builtin = builtins.find(node->name.value); builtin != builtins.end())
         {
             kind = callableKind(builtin->second->typeId, kind);
@@ -318,7 +322,9 @@ struct SemanticVisitor : AstVisitor
             return;
         const TypeId ty = type(node);
         auto kind = callableKind(ty, "property");
-        unsigned modifiers = deprecatedType(ty) | (writes.count(node) ? TokenModification : 0);
+        unsigned modifiers = deprecatedType(ty, annotations) | (writes.count(node) ? TokenModification : 0);
+        if (const auto* tags = annotations.forProperty(type(receiver), name); tags && tags->deprecated)
+            modifiers |= TokenDeprecated;
         if (auto property = semanticProperty(type(receiver), name))
         {
             if (property->deprecated)
@@ -368,7 +374,7 @@ struct SemanticVisitor : AstVisitor
             // Only the actual checked trusted selector authorizes the
             // erased method token, never a matching authored spelling.
             if (callableKind(callable, "") != "")
-                addAuthored(method->second, "method", deprecatedType(callable));
+                addAuthored(method->second, "method", deprecatedType(callable, annotations));
         }
         return true;
     }
@@ -379,7 +385,7 @@ struct SemanticVisitor : AstVisitor
         for (const auto& item : node->items)
             if (auto key = item.key ? item.key->as<AstExprConstantString>() : nullptr)
                 if (auto exact = view.property(key->location, std::string_view(key->value.data, key->value.size)))
-                    add(*exact, callableKind(type(item.value), "property"), TokenDeclaration | deprecatedType(type(item.value)));
+                    add(*exact, callableKind(type(item.value), "property"), TokenDeclaration | deprecatedType(type(item.value), annotations));
         return true;
     }
     bool visit(AstStatTypeAlias* node) override
@@ -464,7 +470,7 @@ struct SemanticVisitor : AstVisitor
 
 inline Json semanticTokensDetails(const Module& module, const SourceModule& source, const ModuleName& entry,
     const tua_domain_spike::ProjectionMapping& projection, const std::shared_ptr<FrontendCancellationToken>& cancellation,
-    const Json& request, const Json& query, const Json& facts, const ScopePtr& globalScope)
+    const Json& request, const Json& query, const Json& facts, const ScopePtr& globalScope, const tua_doc::Index& annotations)
 {
     const auto text = request.at("sources").at(entry).get<std::string>();
     const auto mapped = projection.modules.find(entry);
@@ -475,7 +481,7 @@ inline Json semanticTokensDetails(const Module& module, const SourceModule& sour
     const auto methods = projection.editorMethods.find(entry);
     const auto methodNames = projection.applied && projection.sourceAwareSignalIndex &&
         methods != projection.editorMethods.end() ? &methods->second : nullptr;
-    SemanticVisitor visitor{module, view, globalScope, cancellation, range, facts, methodNames};
+    SemanticVisitor visitor{module, view, globalScope, cancellation, range, facts, methodNames, annotations};
     if (source.root)
         source.root->visit(&visitor);
     return visitor.finish();
