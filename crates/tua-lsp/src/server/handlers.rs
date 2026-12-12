@@ -386,6 +386,14 @@ impl LspServer {
         let request_uri = message
             .get("params")
             .and_then(|params| request_document_uri(params, method));
+        if let Some(uri) =
+            request_uri.filter(|uri| request == RequestKind::Diagnostic && is_config_uri(uri))
+        {
+            return response(
+                id,
+                super::protocol::document_diagnostic_report(self.configuration_diagnostics(uri)),
+            );
+        }
         if request == RequestKind::LocalizationCatalog && self.analysis.has_luau_projects() {
             let source_uri = message.pointer("/params/uri").and_then(Value::as_str);
             if source_uri.is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
@@ -2554,6 +2562,19 @@ impl LspServer {
         pull: bool,
     ) -> Value {
         let id = message.get("id").cloned().unwrap_or(Value::Null);
+        if let Some(uri) = message
+            .get("params")
+            .and_then(document_uri)
+            .filter(|uri| is_config_uri(uri))
+        {
+            let diagnostics = self.configuration_diagnostics(uri);
+            let result = if pull {
+                super::protocol::document_diagnostic_report(diagnostics)
+            } else {
+                json!(diagnostics)
+            };
+            return response(id, result);
+        }
         #[cfg(not(feature = "luau-migration-spike"))]
         {
             let _ = (tokens, pull);
@@ -3272,6 +3293,9 @@ impl LspServer {
     }
 
     pub(super) fn diagnostics_for(&self, uri: &str) -> Vec<Value> {
+        if is_config_uri(uri) {
+            return self.configuration_diagnostics(uri);
+        }
         if !self.analysis.contains_document(uri) || self.analysis.is_luau_path(&path_from_uri(uri))
         {
             return Vec::new();
@@ -3297,6 +3321,9 @@ impl LspServer {
     }
 
     pub(super) fn fast_diagnostics_for(&self, uri: &str) -> Vec<Value> {
+        if is_config_uri(uri) {
+            return self.configuration_diagnostics(uri);
+        }
         self.analysis
             .fast_diagnostics_for_uri(uri)
             .into_iter()
@@ -3305,6 +3332,27 @@ impl LspServer {
                 lsp_diagnostic_from_core(diagnostic, source)
             })
             .chain(self.shader_diagnostics(uri))
+            .collect()
+    }
+
+    fn configuration_diagnostics(&self, uri: &str) -> Vec<Value> {
+        use tua_core::config::{parse_config, ConfigError};
+
+        let path = path_from_uri(uri);
+        let source = self.analysis.document_text(uri);
+        let diagnostic = match source {
+            Some(text) => parse_config(text)
+                .err()
+                .map(|source| ConfigError::Parse { path, source }.to_diagnostic()),
+            None => self
+                .analysis
+                .project_model_error()
+                .filter(|error| error.file == path)
+                .cloned(),
+        };
+        diagnostic
+            .into_iter()
+            .map(|item| lsp_diagnostic_from_core(item, source.unwrap_or("")))
             .collect()
     }
 

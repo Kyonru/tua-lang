@@ -119,3 +119,49 @@ fn config_code_action_fixes_unknown_key_suggestions() {
         "missing_requires"
     );
 }
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn adopted_project_configuration_reports_overlay_errors_and_offers_schema_edits() {
+    let project = TempProject::new("adopted-configuration-diagnostics");
+    let saved = "language = \"luau\"\n";
+    let source = format!("{saved}[diagnostics]\nmissing_requirez = true\n");
+    project.write("tua.toml", saved);
+    let uri = project.uri_for("tua.toml");
+    let pull = |id| {
+        json!({"jsonrpc":"2.0","id":id,"method":"textDocument/diagnostic",
+        "params":{"textDocument":{"uri":uri}}})
+    };
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send(did_open(&uri, &source));
+    server.send(pull(2));
+    let diagnostic = response_with_id(server.output(), 2)["result"]["items"][0].clone();
+    assert_eq!(diagnostic["code"], "TL3001");
+    assert!(diagnostic["message"]
+        .as_str()
+        .unwrap()
+        .contains("missing_requires"));
+    assert_eq!(
+        diagnostic["range"]["start"],
+        json!({"line":2,"character":0})
+    );
+    server.send(code_action_request(3, &uri, 2, 0, 2, 16, vec![diagnostic]));
+    let action = code_action_result(server.output(), 3, 0);
+    assert_eq!(
+        action["edit"]["changes"][&uri][0]["newText"],
+        "missing_requires"
+    );
+
+    let corrected = source.replace("missing_requirez", "missing_requires");
+    server.send(did_change(&uri, &corrected, 2));
+    server.send(pull(4));
+    assert_eq!(
+        response_with_id(server.output(), 4)["result"]["items"],
+        json!([])
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.path.join("tua.toml")).unwrap(),
+        saved
+    );
+}
