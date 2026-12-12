@@ -19,7 +19,9 @@ legacy deletion is authorized by a partial spike.
   Main retains that planning-only commit; no history was rewritten. All further
   migration commits go on `migration/luau`. Existing experiment worktrees unchanged.
 - Git identity: Roberto Amarante <robertamarantec@gmail.com>. Use unsigned
-  commits, no attribution trailers. No push/tag/publication.
+  commits and omit attribution trailers. The later approval authorizes
+  uploads only to the private qualification repository. No tags or
+  publication.
   Final audit found one earlier local migration commit (`8a1b94ff`) with
   an extra `o` in both Git email fields. It is unsigned; preserve the
   history rather than silently rewriting it. Later commits use the exact
@@ -37,6 +39,8 @@ legacy deletion is authorized by a partial spike.
   at the end of this file. All four development hosts passed preview
   qualification across the recorded revisions. The latest private
   four-platform replay covers the startup and editor-lifecycle fixes.
+  Apple silicon and Linux passed that replay. The Windows test harness
+  URI fix is running on the Windows-only replay.
   The default and legacy consumers remain gated on the full acceptance
   evidence and cutover prerequisites.
 - **Resume (M2/M3/M4 parallel independent slices):** M0 frozen baseline
@@ -2015,11 +2019,11 @@ widening previously precise cases. Use real migrated workflows, not mock APIs.
 | GP.COMBO.03 | The unannotated ECS movement callback receives two nominal Vec2 fields. The current linked CLI preserved checked fused arithmetic, original source lines, a single runtime import and the exact result on Lua 5.1 and LuaJIT. |
 | GP.COMBO.04 | Mixed-suffix Save and Store modules preserve the exact persisted schema inside the unannotated selector and update callbacks. Stock LÖVE reopens the flushed enum and numeric value. The CLI rejects an unknown field with the exact enclosing state. Installed VS Code follows an unsaved Save schema edit and restoration through both completion and diagnostics. |
 | GP.COMBO.05 | An unannotated Store watcher emits checked state to an unannotated Signal listener through mixed-suffix modules. Installed completion and hover followed the unsaved provider edit. Both stock Lua interpreters passed the behavior assertions. |
-| GP.COMBO.06 | Save + Dialogue: schema context/locals/checkpoints |
-| GP.COMBO.07 | Dialogue + Localization: placeholders/text identity sync |
+| GP.COMBO.06 | The canonical checkpoint defines facts and locals with `Save.shape`, restores owned typed locals with fresh gameplay facts, and rejects an invalid choice before retry. Both stock interpreters passed. An unknown local was rejected against the exact inferred checkpoint record. |
+| GP.COMBO.07 | The canonical localized dialogue retained text IDs, arguments, plural selection, locale fallback and no duplicate events after locale changes on both stock interpreters. A catalog placeholder mismatch reported the authored text ID and both placeholder sets. |
 | GP.COMBO.08 | An inferred sprite player type carried its animation names into the unannotated ECS callback. A wrong animation was rejected. The stock LÖVE fixture selected and advanced the checked animation. |
 | GP.COMBO.09 | A camera exported from another module retained numeric fields through a grouped, chained tween. Both preview and legacy produced identical stock LÖVE traces; invalid numeric values and easing names were rejected. |
-| GP.COMBO.10 | Scene3D + generated assets: model/pose/animation/geometry types |
+| GP.COMBO.10 | Windward imports generated GLB geometry and an animated character. The imported model's `fitBox` retained its `SceneMeshPose` return through checking. The current compiler passed the original 5,700-frame stock LÖVE gameplay replay with the generated assets and animations. |
 | GP.COMBO.11 | The canonical Shove Scene3D project retained typed viewport and picking contracts and passed the formatted build and actual stock graphical replay. See the M6 replay evidence. |
 | GP.COMBO.12 | Actual pipeline-generated GLSL kept exact uniform types and source origins. Read-only queries left the importer untouched. Explicit regeneration reported the old payload mismatch, and the corrected archive launched in stock LÖVE. |
 
@@ -2059,15 +2063,15 @@ queries. Do not use arbitrary project plug-ins or user-defined type functions.
 
 | ID | Status | Required proof |
 | --- | --- | --- |
-| EXT.01 | pending | Generated definitions from existing authoritative catalogs for ordinary relationships; use upstream generic/subtyping/narrowing/packs/checker/navigation; retain normal language semantics |
-| EXT.02 | pending | Trusted domain-specific infer/refine/check functions register on actual resolved upstream function type, not string matching; respect aliases, local replacements, explicit imports, feature gates and legitimate dynamic behavior |
-| EXT.03 | pending | Contextual constraints available before callback body typing; if late magic insufficient use qualified earlier specialization (known domain facts only), with standard types and correct body/error/editor facts |
+| EXT.01 | qualified in preview | The full generated catalog and LuaCATS controls in M2's `project-mode-expanded.json` verify upstream checking, generics and packs. The exact native startup callback contract and all 52 project builds were repeated on the preview. |
+| EXT.02 | qualified in checked slices | Native ECS, Store, Signals, asset and pool controls use the resolved function identity. The actual pool graph replay distinguishes shadowed or different world, entity, pool and component bindings. Domain-specific gates still track dynamic and explicit import cases. |
+| EXT.03 | qualified in checked slices | Early expected types are consumed in the real upstream solver before callback bodies. The installed preview verifies heterogeneous ECS members and imported Store-to-Signal callbacks. Store-to-Save additionally verifies an unannotated selector in the installed editor after a provider edit. |
 | EXT.04 | pending | Incremental bounded domain facts and dependency invalidation on relevant revisions, no legacy general inference pass, no full project double analysis after each edit, no unbounded reanalysis |
 | EXT.05 | pending | One native lifecycle/arena ownership boundary; no raw upstream pointers crossing FFI; explicit version/errors/cancellation; type hook code is trusted Tua-owned and never executes project code |
 | EXT.06 | pending | If trusted analysis-only source projection necessary, validated nonoverlapping source-backed operations, same snapshot and original diagnostics/hover/nav/rename/format locations; no runtime import or behavior change |
 | EXT.07 | pending | One user-facing diagnostic/completion owner, reuse upstream editor query facilities and retain Tua domain-aware assistance, static and live views separate; background game work must not block editing or stale results |
-| EXT.08 | pending | Existing pin internal C++ facilities qualified; upgrades only with evidence. No assumption that the source transformation plugin system introduced in luau-lsp 1.65.0 exists in 1.62.0; no arbitrary source plugins |
-| EXT.09 | pending | Narrow upstream patch only with documented need, pin/digest and upstream regression/upgrade qualification; avoid broad semantic fork and no changes to ordinary language solely to hide parity gaps |
+| EXT.08 | qualified in preview | Refer to the architecture decision and `scripts/luau-migration/analyzer/pins.json`. The adapter uses the M1 native pin and built-in extension points, with exact reviewed patches. No arbitrary project plug-in executes. |
+| EXT.09 | qualified in preview | The exact current native archives were linked to the same 88 upstream test objects as the unmodified pin. Both passed all 4,481 cases and 29,347 assertions. Pins and patch purposes are in the analyzer README. Repeat on the final artifact. |
 | EXT.10 | pending | Compare new engine plus extension overhead against matching unmodified upstream and frozen Tua, including real visible editor timing; do not relax M0 budgets |
 
 Go requires actual hard contextual-inference and bidirectional project-domain
@@ -3518,6 +3522,13 @@ qualification, and M8 requires a replay using its final HEAD.
   causal trace; the standalone and fused argument checks passed.
   `private-run-48944124122-job-150535832076.log` SHA
   `a51b712ff9ae197deedf3cadf7bf87f5ebfd7f569b9c6ed35bc2df98f2abcb61`.
+- The updated Linux job `150535832096` on `8148ab47` passed 3324 Rust
+  tests with three intentionally ignored. It verified both native packages,
+  installed the VSIX, ran actual stock LÖVE Run, Restart and Stop with a
+  mapped Game Console, checked the 52 projects, and passed the stock
+  profiler, debugger and watch/dev suite.
+  `private-run-48944124122-job-150535832096.log` SHA
+  `d82d387c58325c4ea3794d3211079b3e09e72a2f817816113c9bc9966c1adcbc`.
 - GP.COMBO.08: a mixed-suffix direct fixture qualified the imported
   sprite player's exact animation union across an ECS component. The
   tracked regression `4e5cef3a` checks the annotation-free ECS callback,
@@ -3545,6 +3556,13 @@ qualification, and M8 requires a replay using its final HEAD.
   `verify_canonical_projects.py` on all 52 maintained projects and 971
   emitted Lua files. `canonical-ecs-cleanup/report.json` SHA
   `895a2a054f0493969c36e206eca61e7a3ea99859569b9e6b435fbebd751c36f9`.
+  The frozen-to-candidate CLI warning comparison across those 52
+  projects retained the same warning codes and messages in 50 projects.
+  The two differences are the formerly failing medium and large LSP
+  benchmarks, where resolved type imports remove six unused-alias
+  warnings. No candidate-only CLI warnings remain.
+  `canonical-ecs-cleanup/frozen-check-warning-comparison.json` SHA
+  `518d9058f3b5aa2ee3a80f4fa2711d43d25869ee9897f5aa8afc3d53fc0ef7bd`.
   Its `vector_fusion/verify_cli.py` replay also passed, including GP.COMBO.03
   on both stock interpreters. `canonical-ecs-vector/report.json` SHA
   `7c6226af905e74092e1d487827abdabcc50c9506cc159a17227a70bfdb0d244a`.
@@ -3573,3 +3591,45 @@ qualification, and M8 requires a replay using its final HEAD.
   without a disk change. The same run passed stock Run, Restart, Stop and
   source-mapped Game Console. `local-installed-store-save.log` SHA
   `71744ebd17253f4518279646c8fad4a77d2cc2078d51ccec65cca11ac299b99d`.
+- GP.COMBO.06 and GP.COMBO.07: exact linked CLI formatted, checked and
+  built the tracked Dialogue checkpoint and localization projects in clean
+  copies. PUC Lua 5.1 and stock LuaJIT produced equal behavior traces for
+  the two projects. A checked nonexistent checkpoint field reported the
+  closed `{ visits: number }` record, and a catalog placeholder edit
+  reported the authored `harbor.hello` ID and missing `count`.
+  `combined-project-contracts/checkpoint-negative.log` SHA
+  `ae01f2fad3fece0ce432f95d16381e6ea037b5898409a71e2c6968216149f415`.
+  `combined-project-contracts/localization-negative.log` SHA
+  `7bff517ae5b328469ba5d31bb98f08bb21e8bf8e8f288362cc60c932c841bc50`.
+- GP.COMBO.10: the same compiler formatted, checked and built the tracked
+  Windward project from fresh GLB imports. Assigning the result of the
+  generated snow model's `fitBox` to a string was rejected with
+  TL1100 naming `SceneMeshPose`. `combined-project-contracts/windward-negative.log`
+  SHA `5e1b2caa9537f746576eb4bd136699d52d8091325908fa7b26bf8430e7a2ebff`.
+  The unchanged stock LÖVE replay passed 5700 frames at seed 71.
+  `windward-generated-model-replay/provenance.json` SHA
+  `061cdace822fa84156c0d6808ac59ad8901d37eff31a6d03ef92dc5f3d17c0e9`.
+- Current patched production Luau archives and the unmodified M1 pin were
+  linked separately against the same 88 upstream unit-test objects.
+  Both runs passed 4481 cases and 29347 assertions with zero failures
+  or skipped cases. The exact archive and executable hashes appear in
+  `ecs-cleanup-pinned-upstream-suite/report.json` SHA
+  `2c8aba78ac68f724e1ac529708c0baa59a2d525860240fb4f37aff1579354a34`.
+- The refreshed Windows job `150535832091` passed 3288 Rust tests
+  with one intentionally ignored. The installed Asset Explorer returned
+  the correct asset and source range, but its test compared the raw
+  drive URI with VS Code's encoded version. See the private job log, SHA
+  `e78eefa1c8453f760728233d9931fb4d5bc1c829a0c2ff628b95ec1e6a6dcf81`.
+  `0ed08007` compares the parsed URIs while asserting the same source
+  selection, preview and overlay behavior. The installed local replay
+  passed, `local-installed-normalized-asset-uri.log` SHA
+  `c434aa39af084aeea43b9daaa6b16276fe1a8017b1b6ee3667d9bf925d8e1f3a`.
+  The [private Windows rerun](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48947295337)
+  is running at `822fe278a4ef20117742afabfd7aa40d7368294f`. The temporary
+  repository deploy key was revoked.
+- `822fe278` gives an explicitly opened loose `.luau` document the
+  same formatter as the CLI. A configured project keeps its format
+  language, including when added or removed while a file is open.
+  All 16 LSP formatter tests passed, including a loose `.tua` control.
+  `standalone-luau-lsp-format.log` SHA
+  `93280fca5d4bec3336ef33f35e2072f98ce8ce1347bc23afde350ca5cfe21e30`.
