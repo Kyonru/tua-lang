@@ -239,6 +239,24 @@ impl Generator {
                         .unwrap();
                         continue;
                     }
+                    if path == ["love"] && item.label == "load" {
+                        if functions.len() != 1
+                            || functions[0].0
+                                != [
+                                    "arg: TuaLoveCatalogTable",
+                                    "unfilteredArg: TuaLoveCatalogTable",
+                                ]
+                            || functions[0].1 != "()"
+                        {
+                            return Err("Unexpected pinned love.load catalog shape".into());
+                        }
+                        // LÖVE passes filtered and raw numeric argument tables.
+                        // Looking up an absent argument yields nil in either.
+                        functions[0].0 = vec![
+                            "arg: { [number]: string? }".into(),
+                            "unfilteredArg: { [number]: string? }".into(),
+                        ];
+                    }
                     let types = functions
                         .into_iter()
                         .map(|(params, returns)| {
@@ -2829,6 +2847,13 @@ local formats = love.graphics.getCanvasFormats()
 local depth: boolean? = formats.depth24
 local mesh = love.graphics.newMesh(3, "triangles", "dynamic")
 mesh:setVertices({ { 0, 0 }, { 1, 0 }, { 1, 1 } })
+function love.load(arguments, unfilteredArguments)
+  local first: string? = arguments[1]
+  local executable: string? = unfilteredArguments[0]
+  if first and executable then
+    print(first:upper(), executable:lower())
+  end
+end
 function love.update(dt)
   print(dt * 60)
 end
@@ -2875,6 +2900,8 @@ return canvas, canvasWithSettings, pixels, typedPixels, vsync, draw
             checked.analysis.diagnostics
         );
         let invalid_source = source
+            .replace("first: string?", "first: boolean")
+            .replace("executable: string?", "executable: string")
             .replace("print(dt * 60)", "local wrong: string = dt")
             .replace("\"rgba8\"", "\"not-a-pixel-format\"")
             .replace("color = { 1, 0, 0 }", "color = { false, 0, 0 }")
@@ -2893,7 +2920,7 @@ return canvas, canvasWithSettings, pixels, typedPixels, vsync, draw
                 .iter()
                 .filter(|error| error.origin == LuauDiagnosticOrigin::Type)
                 .count()
-                >= 6,
+                >= 8,
             "{:?}",
             invalid.analysis.diagnostics
         );

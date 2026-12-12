@@ -60,7 +60,9 @@ local stopWatching = game:watch("score", function(current, previous, state)
   watcherCalls += 1
 end)
 local elapsed = 0
-function love.load()
+function love.load(args, unfilteredArgs)
+  assert(args[1] == "qualification")
+  assert(unfilteredArgs[#unfilteredArgs] == "qualification")
   local expected = os.getenv("TUA_TEST_OPENGL_DEVICE")
   if expected then
     local _, _, _, device = love.graphics.getRendererInfo()
@@ -143,14 +145,14 @@ function verifyFusedRuntime(root, distribution) {
     command("codesign", ["--verify", "--deep", "--strict", path.join(output, `${name}.app`)], root);
   }
   const marker = path.join(root, "fused-runtime-marker.txt");
-  command(executable, [], root, { ...process.env, TUA_FUSED_RUNTIME_MARKER: marker });
+  command(executable, ["qualification"], root, { ...process.env, TUA_FUSED_RUNTIME_MARKER: marker });
   assert.equal(fs.readFileSync(marker, "utf8"), "ADOPTED_RUNTIME_PASS");
   return target;
 }
 
 function launch(directory, root) {
   let logs = "";
-  const child = spawn(love, [directory], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(love, [directory, "qualification"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
   child.stdout.on("data", data => { logs += data; });
   child.stderr.on("data", data => { logs += data; });
   const finished = new Promise((resolve, reject) => {
@@ -246,7 +248,7 @@ async function main() {
     const members = archiveMembers(archive, root);
     assert(members.includes("main.lua") && members.includes("tuaecs.lua") && members.includes("tuastore.lua"));
     assert(!members.some(name => /\.(?:tua|luau|map(?:\.json)?)$|inspector|profiler|tuahotreload/u.test(name)));
-    const archiveOutput = command(love, [archive], root);
+    const archiveOutput = command(love, [archive, "qualification"], root);
     assert.match(archiveOutput, /ADOPTED_RUNTIME_PASS/);
     const distribution = process.env.TUA_TEST_LOVE_DISTRIBUTION;
     const fusedTarget = distribution ? verifyFusedRuntime(root, distribution) : undefined;
