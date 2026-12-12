@@ -35,6 +35,10 @@ async function main() {
       'local function create()\n  return { score = 4 }\nend\nreturn { create = create }\n');
     fs.writeFileSync(path.join(source, "components.luau"),
       'local Position = ECS.component("Position", { x = "number", y = "number" })\nreturn { Position = Position }\n');
+    fs.writeFileSync(path.join(source, "events.luau"), `local Events = signal()
+Events:emit("enemy.hit", 3)
+return Events
+`);
     fs.writeFileSync(path.join(source, "main.tua"), `local Factory = require("./factory")
 local value = Factory.create()
 local score: number = value.score
@@ -56,6 +60,11 @@ local bullets = objectPool({
   end,
 })
 local bullet = bullets:acquire()
+local Events = require("./events")
+Events:on("enemy.hit", function(damage)
+  local score: number = damage
+  print(score)
+end)
 `);
     const user = path.join(temp, "user");
     const extensions = path.join(temp, "extensions");

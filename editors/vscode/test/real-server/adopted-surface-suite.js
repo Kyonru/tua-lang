@@ -41,8 +41,9 @@ async function verifyAdoptedGraphs(main, root) {
   const port = process.env.TUA_REAL_SERVER_CDP_PORT;
   assert(port, "the adopted installed host must expose its local test CDP port");
   const components = await vscode.workspace.openTextDocument(path.join(root, "src/components.luau"));
+  const events = await vscode.workspace.openTextDocument(path.join(root, "src/events.luau"));
   const originalMain = main.getText();
-  async function view(command, title, target, validate) {
+  async function view(command, title, target, validate, selector = "#detail .detail-header button") {
     await vscode.window.showTextDocument(main, { preview: false });
     await vscode.commands.executeCommand(command, target);
     return await waitFor(async () => {
@@ -51,7 +52,8 @@ async function verifyAdoptedGraphs(main, root) {
         const facts = await result.browser.evaluate(`({
           text: document.body.textContent,
           insights: document.getElementById("insight-count")?.textContent,
-          source: !!document.querySelector("#detail .detail-header button")
+          payload: document.querySelector(".inspector-head code")?.textContent,
+          source: !!document.querySelector(${JSON.stringify(selector)})
         })`, result.context);
         if (validate(facts)) return result;
       } catch (error) {
@@ -65,10 +67,10 @@ async function verifyAdoptedGraphs(main, root) {
       result.browser.dispose();
     }, "actual adopted " + title, 15000);
   }
-  const sourceAction = async ({ browser, context }, expected, needle) => {
+  const sourceAction = async ({ browser, context }, expected, needle, selector = "#detail .detail-header button") => {
     try {
       const line = position(expected, needle, "").line;
-      await browser.evaluate('document.querySelector("#detail .detail-header button").click()', context);
+      await browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`, context);
       await waitFor(() => {
         const editor = vscode.window.activeTextEditor;
         return editor?.document.uri.toString() === expected.uri.toString() && editor.selection.active.line === line;
@@ -104,7 +106,38 @@ async function verifyAdoptedGraphs(main, root) {
   changed.browser.dispose();
   await replace(main, originalMain);
   assert.equal(fs.readFileSync(main.uri.fsPath, "utf8"), originalMain, "graph overlay modified disk");
-  console.log("REAL_ADOPTED_GRAPH_PREVIEWS actual imported ECS/pool render, source navigation and unsaved lifecycle refresh");
+
+  const signalEmitter = ".call-row.role-emit";
+  const showSignal = type => view("tua.showSignalGraph", "Signal Graph", { eventName: "enemy.hit" },
+    facts => facts.source && facts.payload?.includes(": " + type) && facts.text.includes("events.luau"), signalEmitter);
+  const signal = await showSignal("number");
+  await sourceAction(signal, events, "Events:emit", signalEmitter);
+  const originalEvents = events.getText();
+  await replace(events, originalEvents.replace(", 3)", ", true)"));
+  await eventually(() => vscode.languages.getDiagnostics(main.uri),
+    result => result.some(item => String(item.code?.value ?? item.code) === "TL1100" &&
+      item.message.includes("boolean") && item.message.includes("number")),
+    "unannotated Signal callback observes the unsaved emitter type");
+  const changedSignal = await showSignal("boolean");
+  changedSignal.browser.dispose();
+  await replace(events, originalEvents);
+  const restoredSignal = await showSignal("number");
+  restoredSignal.browser.dispose();
+  assert.equal(fs.readFileSync(events.uri.fsPath, "utf8"), originalEvents, "Signal overlay modified disk");
+
+  const moduleGraph = await view("tua.showModuleGraph", "Module Graph", undefined,
+    facts => facts.source && facts.text.includes("events.luau"), ".module-node.selected");
+  await moduleGraph.browser.evaluate(`Array.from(document.querySelectorAll(".tab"))
+    .find(tab => tab.textContent === "Dependencies").click()`, moduleGraph.context);
+  const eventImport = await moduleGraph.browser.evaluate(`(() => {
+    const rows = Array.from(document.querySelectorAll(".dependency-row"));
+    const index = rows.findIndex(row => row.querySelector(".row-title")?.textContent.endsWith("events.luau") &&
+      row.classList.contains("resolved"));
+    return index < 0 ? null : index + 1;
+  })()`, moduleGraph.context);
+  assert(eventImport, "Module Graph shows the resolved .tua to .luau import");
+  await sourceAction(moduleGraph, main, 'require("./events")', `.rows .dependency-row:nth-child(${eventImport})`);
+  console.log("REAL_ADOPTED_GRAPH_PREVIEWS ECS, pool, Signal and module facts, source actions and unsaved refresh passed");
 }
 
 async function run() {
