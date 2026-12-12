@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const vscode = require("vscode");
 const { verifyDialoguePreview } = require("./suite/dialogue-preview");
 const { previewContext } = require("./suite/graph-previews");
-const { waitFor } = require("../webview/cdp");
+const { BrowserSession, waitFor } = require("../webview/cdp");
 
 function position(document, text, prefix) {
   const offset = document.getText().indexOf(text);
@@ -123,6 +123,41 @@ async function verifyAssetInventory(root) {
   await eventually(refresh, reply => !!reference(reply), "Asset Explorer restores the valid loader path");
   assert.equal(fs.readFileSync(textures.uri.fsPath, "utf8"), original, "asset overlay modified disk");
   console.log("REAL_ADOPTED_ASSET_INVENTORY native loader completion, metadata, preview, navigation and overlay diagnostics passed");
+}
+
+async function verifyNativeRun(root) {
+  const project = path.join(root, "runtime-proof");
+  const marker = path.join(project, "starts.txt");
+  const main = await vscode.workspace.openTextDocument(path.join(project, "src/main.luau"));
+  await vscode.window.showTextDocument(main, { preview: false });
+  const port = process.env.TUA_REAL_SERVER_CDP_PORT;
+  const target = await waitFor(async () => {
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    return targets.find(item => item.type === "page" && item.url.includes("workbench"));
+  }, "the installed Run fixture workbench");
+  const browser = await BrowserSession.connect(target.webSocketDebuggerUrl);
+  const started = () => fs.existsSync(marker) ? fs.readFileSync(marker, "utf8") : "";
+  const expected = { configurationName: "Native Luau run", console: true,
+    instances: [{ name: "qualification", args: [marker, "launch-argument"] }] };
+  try {
+    const launched = await vscode.commands.executeCommand("tua.runLoveProject", expected);
+    assert.equal(launched?.outputDirectory, path.join(project, "build"));
+    await waitFor(() => started() === "started\n", "stock LÖVE start with configured arguments", 15000);
+    await vscode.commands.executeCommand("tua.console.open");
+    const line = position(main, "logger.info", "").line + 1;
+    await waitFor(() => browser.evaluate(`Array.from(document.querySelectorAll('.monaco-list-row'))
+      .some(row => row.getAttribute('aria-label')?.includes('NATIVE_LUAU_RUN') &&
+        row.getAttribute('aria-label')?.includes('main.luau:${line}'))`), "the mapped Game Console log", 15000);
+    await vscode.commands.executeCommand("tua.restartLoveProject");
+    await waitFor(() => started() === "started\nstarted\n", "stock LÖVE restart with the original configuration", 15000);
+    assert.equal(await vscode.commands.executeCommand("tua.stopLoveProject"), true);
+    await waitFor(() => vscode.tasks.taskExecutions.length === 0, "the stopped LÖVE task", 12000);
+    assert.equal(started(), "started\nstarted\n");
+  } finally {
+    if (vscode.tasks.taskExecutions.length) await vscode.commands.executeCommand("tua.stopLoveProject");
+    browser.dispose();
+  }
+  console.log("REAL_ADOPTED_RUN stock LÖVE Run, Restart, Stop and mapped Game Console passed");
 }
 
 async function verifyAdoptedGraphs(main, root) {
@@ -359,6 +394,7 @@ async function run() {
   await verifyStore(main, root);
   await verifyAdoptedGraphs(main, root);
   await verifyAssetInventory(root);
+  if (fs.existsSync(path.join(root, "runtime-proof/tua.toml"))) await verifyNativeRun(root);
   console.log("Installed VSIX native .tua/.luau completion, ECS context, definitions, overlay diagnostics and format passed");
 }
 module.exports = { run };

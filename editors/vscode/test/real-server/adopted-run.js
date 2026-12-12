@@ -9,6 +9,43 @@ const { spawnSync } = require("node:child_process");
 const { runTests } = require("@vscode/test-electron");
 const { downloadVSCodeExecutable, localVSCodeExecutable, localVSCodeCliArgs } = require("../vscode-executable");
 
+function writeRuntimeProject(project) {
+  const root = path.join(project, "runtime-proof");
+  const source = path.join(root, "src");
+  fs.mkdirSync(source, { recursive: true });
+  fs.writeFileSync(path.join(root, "tua.toml"), `language = "luau"
+source = "src"
+out = "build"
+main = "main.luau"
+target = "love11-luajit"
+emit_maps = true
+`);
+  fs.writeFileSync(path.join(source, "conf.tua"), `function love.conf(t)
+  t.window.width = 64
+  t.window.height = 64
+  t.modules.audio = false
+end
+`);
+  fs.writeFileSync(path.join(source, "main.luau"), `local logger = Log.scope("qualifier")
+function love.load(args)
+  local marker = assert(args[1])
+  assert(args[2] == "launch-argument")
+  local file, openError = io.open(marker, "a")
+  assert(file, openError)
+  local written, writeError = file:write("started\\n")
+  assert(written, writeError)
+  local closed, closeError = file:close()
+  assert(closed, closeError)
+  logger.info("NATIVE_LUAU_RUN", args[2])
+  io.flush()
+end
+
+function love.draw()
+  love.graphics.print("Running", 4, 4)
+end
+`);
+}
+
 async function main() {
   const vsix = process.env.TUA_TEST_VSIX;
   assert(vsix && fs.existsSync(vsix), "Set TUA_TEST_VSIX to the locally qualified native package");
@@ -30,7 +67,12 @@ async function main() {
     const source = path.join(project, "src");
     fs.mkdirSync(source, { recursive: true });
     fs.mkdirSync(path.join(project, ".vscode"));
-    fs.writeFileSync(path.join(project, ".vscode/settings.json"), '{"tua.preview.enabled": true}\n');
+    const settings = { "tua.preview.enabled": true };
+    if (process.env.TUA_LOVE) {
+      settings["tua.love.command"] = process.env.TUA_LOVE;
+      writeRuntimeProject(project);
+    }
+    fs.writeFileSync(path.join(project, ".vscode/settings.json"), JSON.stringify(settings));
     const features = path.resolve(__dirname, "../../../../examples/features/src");
     fs.copyFileSync(path.join(features, "state_machine.tua"), path.join(source, "state_machine.tua"));
     fs.copyFileSync(path.join(features, "behavior_tree.tua"), path.join(source, "behavior_tree.luau"));

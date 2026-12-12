@@ -215,6 +215,7 @@ jobs:
         run: |
           version="$(node scripts/sync-version.js --print)"
           TUA_TEST_VSIX="$PWD/dist/tua-$version-${{ matrix.vsce }}.vsix" \
+            TUA_LOVE="$(command -v love)" \
             xvfb-run --auto-servernum node editors/vscode/test/real-server/adopted-run.js
       - name: Exercise installed native VSIX (macOS/Windows)
         if: runner.os != 'Linux'
