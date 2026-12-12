@@ -401,14 +401,14 @@ explicitly authorized non-publishing native test facilities.
 | ID | Target | Baseline | Final candidate / open qualification |
 | --- | --- | --- | --- |
 | HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | Local release17 preview verified | Exact local link/archive/installed VSIX, stock LÖVE, quiet protocol and real games, and isolated visible editor gates passed. |
-| HOST.02 | `x86_64-apple-darwin`, darwin-x64 | Hosted native archive and VSIX package smoke passed | Installed editor, native stock game and full Rust results remain open. Local Intel stock and fused launches under Rosetta passed. |
+| HOST.02 | `x86_64-apple-darwin`, darwin-x64 | Hosted native Rust, archive and VSIX package smoke passed | Installed editor and native stock game replay running after download failures. Local Intel stock and fused launches under Rosetta passed. |
 | HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | Focused native runner passed Rust, archives, installed VSIX, canonical corpus, stock LÖVE, debugger and watch-dev | Repeat on M8 final HEAD. |
 | HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | Hosted native archive, VSIX package smoke and installed editor passed | Stock runtime and Rust suite remain open. |
 | GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | Release17 stock launch passed on Apple silicon and Linux amd64 Docker/Rosetta. Replay on M8 final HEAD. |
 | GAME.02 | Windows desktop fused | pending | matching native LÖVE and actual package launch |
 | GAME.03 | macOS desktop fused | Apple silicon local and hosted fused launches passed | Intel qualification is running. Repeat on M8 final HEAD. |
 | GAME.04 | web standalone player | assembly and playback passed | The release17 mixed-suffix ECS game ran in Firefox with the pinned 2dengine LÖVE 11.5 player. Replay on M8 final HEAD. |
-| GAME.05 | custom configured pipeline | pending | explicit invocation, failure/previous artifact preservation |
+| GAME.05 | custom configured pipeline | passed on the staged Apple silicon release and CLI regression | Both language routes verify explicit invocation, archive contents and failure, empty output and timeout preservation. Repeat on M8 final HEAD. |
 
 ## M1 candidate evidence (not approved production dependencies)
 
@@ -3237,3 +3237,46 @@ qualification, and M8 requires a replay using its final HEAD.
   26 samples, the mapped debugger step and watch-dev. Job `150504723449`,
   log SHA `b49009324a7fd9709b91bd448980f3205a6b686f8f091eaeaa994cfd2e59ccc5`.
   The fourth matrix also repeated the full Apple silicon success.
+- Native Intel macOS passed 3320 Rust tests with three intentionally ignored,
+  archive and VSIX package smoke. VS Code version lookup timed out, and
+  DNS resolution stopped the pinned LÖVE source download. The job log SHA
+  is `21bc491a3ad9dc065b5e7a0041ac8237527e652ffc49aed44ddace8485d43896`.
+  Commit `f359f336` retries transient acquisition failures with the same
+  selected release versions and LÖVE hashes. The
+  [focused Intel replay](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48937575338)
+  uses `a602f360abcedc3eee5111b2cfd0abd12e0ba905`.
+- The fourth Windows job passed the archive and real installed VSIX test.
+  Its core suite confirmed 21 failures caused by separator-equivalent
+  entry paths, Windows fixture absolute paths, and checkout conversion of
+  byte-sensitive declarations and golden inputs. Commit `8460952d` uses
+  the retained source key for the native entry ID, with a duplicate slash
+  regression. The focused native suite passed 117 tests locally. Its log SHA
+  is `d82dfaed3ca51e2941489e57f267dbda64e0759e9651e27b88319e74ab5dd534`.
+  The hosted Windows runtime reported OpenGL 1.1 GDI Generic, below the
+  minimum needed by stock LÖVE. Job log SHA
+  `574d00d068ad2efbd95d0c93d4bfd2be76e4d3e81ef9f1652f1f7e49e37b1508`.
+  Commit `9f92d877` selects the checksum-pinned Mesa LLVMpipe test driver
+  through SDL's absolute library path. The stock distribution and fused
+  inputs stay byte-identical. The fixture asserts the renderer in the game.
+  Local stock and fused macOS replay passed with 59 frames and 13 samples.
+  The [focused Windows replay](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48937804478)
+  uses `9f92d877103bf4c103eeb9c291f914789d17890b`.
+- Installed-editor coverage for GP.SIG.02/04/06 and GP.EDIT.01/02/03/04/05/06
+  now includes the real Signal and Module Graphs and the State Machine and
+  Behavior Tree previews. The release17 VSIX exercised both typed suffixes,
+  imported emitter-to-listener inference, an unsaved emitter type change that
+  changed both the checked callback and displayed schema, actual graph and
+  preview source actions, and visible unsaved domain refresh without disk
+  writes. This proves the listed views and does not close the other tool
+  in each paired row. `m7/github-qualification/local-installed-state-machine-behavior-tree-final.log`
+  SHA `b32949f4d4aeb4af159e0a995bb5867e00e0e604c3b744758922c004387f58f3`.
+- The staged release17 custom pipeline verified that normal fmt/check/build,
+  target listing and portable packaging leave a command untouched, then
+  passed absolute argument and environment handoff for the explicitly
+  selected target. Its mixed-suffix `.love` contained only the expected
+  compiled Lua, and both a partial failing command and an empty successful
+  command preserved the previous output. Commit `05cad0b2` additionally
+  runs the regression for both language routes, including timeout
+  preservation. Both CLI tests passed with the staged release.
+  `m7/github-qualification/adopted-custom-package-tests.log` SHA
+  `24f0f744bd20c00db5e12d57481b4e10ee42700200b06327fba041ab51483c02`.
