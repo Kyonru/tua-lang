@@ -30,6 +30,13 @@ local movement = ECS.system(world, { Position }, function(_, position, dt)
 end)
 local game = store({ score = 0 })
 local elapsed = 0
+function love.load()
+  local expected = os.getenv("TUA_TEST_OPENGL_DEVICE")
+  if expected then
+    local _, _, _, device = love.graphics.getRendererInfo()
+    assert(string.find(device, expected, 1, true), device)
+  end
+end
 function love.update(dt)
   movement:update(dt)
   game:update(function(state)
