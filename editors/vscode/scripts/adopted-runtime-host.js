@@ -7,6 +7,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
+const { pathToFileURL } = require("node:url");
 const { ActivityStore } = require("../src/workspace/activity-store");
 const { InspectorSessions } = require("../src/inspector/sessions");
 const { RuntimeOrigins } = require("../src/inspector/origins");
@@ -101,7 +102,7 @@ function launch(directory, root) {
   child.stderr.on("data", data => { logs += data; });
   const finished = new Promise((resolve, reject) => {
     child.once("error", reject);
-    child.once("exit", code => resolve({ code, logs }));
+    child.once("close", code => resolve({ code, logs }));
   });
   return { child, finished, logs: () => logs };
 }
@@ -167,8 +168,10 @@ async function main() {
     const report = parseReport(fs.readFileSync(profile.reportPath, "utf8"));
     const model = buildProfileModel(report, loadSourceMapsFromDirectory(build), build);
     assert(report.sampleCount > 0);
-    assert(model.cpuProfile.nodes.some(node => node.callFrame.url.endsWith("/src/main.luau")));
-    assert(model.traces.some(trace => trace.kind === "ecs" && trace.source?.sourcePath.endsWith("/src/main.luau")));
+    const authoredUrl = pathToFileURL(authored).href;
+    assert(model.cpuProfile.nodes.some(node => node.callFrame.url === authoredUrl));
+    assert(model.traces.some(trace => trace.kind === "ecs" && trace.source &&
+      path.relative(authored, trace.source.sourcePath) === ""));
     completed = await running.finished;
     assert.equal(completed.code, 0, completed.logs);
     assert.deepEqual(fs.readFileSync(generated), original);
