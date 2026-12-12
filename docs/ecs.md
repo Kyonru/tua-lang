@@ -100,7 +100,9 @@ annotations.
 
 Component schema strings may name local aliases or imported types;
 these references and their alias dependencies count as type uses for unused-type
-and unused-import diagnostics. Unrelated strings and shadowed ECS modules do not.
+and unused-import diagnostics. Go to Definition opens the authored type alias,
+and Find All References includes schema labels alongside type annotations.
+Unrelated strings and shadowed ECS modules do not count as type references.
 Typing `ECS component` also offers a complete starter snippet.
 
 ## ECS Explorer

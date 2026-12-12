@@ -322,9 +322,23 @@ inline const AstExprConstantString* ecsSchemaLabel(const Module& module, const s
     return nullptr;
 }
 
-inline std::optional<std::pair<ModuleName, Location>> ecsAliasTarget(Frontend& frontend, const Scope& scope,
+struct EcsAliasTarget
+{
+    ModuleName module;
+    Location declaration;
+    Location name;
+};
+
+inline std::optional<EcsAliasTarget> ecsAliasTarget(Frontend& frontend, const Scope& scope,
     const ModuleName& entry, const tua_ecs_spike::SchemaTypeName& name)
 {
+    const auto target = [&](const Scope& owner, const ModuleName& module) -> std::optional<EcsAliasTarget> {
+        const auto declaration = owner.typeAliasLocations.find(name.alias);
+        const auto location = owner.typeAliasNameLocations.find(name.alias);
+        if (declaration != owner.typeAliasLocations.end() && location != owner.typeAliasNameLocations.end())
+            return EcsAliasTarget{module, declaration->second, location->second};
+        return std::nullopt;
+    };
     if (name.prefix)
     {
         const auto owner = tua_ecs_spike::importedSchemaScope(scope, name);
@@ -336,20 +350,12 @@ inline std::optional<std::pair<ModuleName, Location>> ecsAliasTarget(Frontend& f
         const auto module = frontend.moduleResolver.getModule(imported->second);
         if (!module || !module->exportedTypeBindings.count(name.alias))
             return std::nullopt;
-        const auto importedScope = module->getModuleScope();
-        const auto location = importedScope->typeAliasNameLocations.find(name.alias);
-        if (location != importedScope->typeAliasNameLocations.end())
-            return std::pair{imported->second, location->second};
+        return target(*module->getModuleScope(), imported->second);
     }
     else
         for (auto owner = &scope; owner; owner = owner->parent.get())
             if (owner->privateTypeBindings.count(name.alias) || owner->exportedTypeBindings.count(name.alias))
-            {
-                const auto location = owner->typeAliasNameLocations.find(name.alias);
-                if (location != owner->typeAliasNameLocations.end())
-                    return std::pair{entry, location->second};
-                break;
-            }
+                return target(*owner, entry);
     return std::nullopt;
 }
 
@@ -388,7 +394,7 @@ inline Json navigation(Frontend& frontend, const Module& module, const SourceMod
         {
             const auto name = tua_ecs_spike::schemaTypeName({label->value.data, label->value.size});
             if (auto target = ecsAliasTarget(frontend, *scope, entry, name))
-                locations.add(target->first, target->second);
+                locations.add(target->module, target->name);
             return std::move(locations).finish(operation);
         }
 

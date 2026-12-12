@@ -530,9 +530,20 @@ return { Body = Body, unrelated = unrelated }
     project.write("src/components.luau", source);
     let uri = project.uri_for("src/components.luau");
     let types_uri = project.uri_for("src/types.tua");
+    let mut references = request_after(6, "textDocument/references", &uri, source, "Types.Mo");
+    references["params"]["context"] = json!({ "includeDeclaration": true });
+    let mut rename = request_after(
+        7,
+        "textDocument/rename",
+        &types_uri,
+        types,
+        "export type Mo",
+    );
+    rename["params"]["newName"] = json!("Velocity");
     let output = run_messages(vec![
         initialize_with_pull_diagnostics(1, project.uri(), true),
         did_open(&uri, source),
+        did_open(&types_uri, types),
         request_after(2, "textDocument/definition", &uri, source, "actor = \"Ac"),
         request_after(3, "textDocument/typeDefinition", &uri, source, "Types.Mo"),
         request_after(4, "textDocument/hover", &uri, source, "Types.Mo"),
@@ -543,6 +554,8 @@ return { Body = Body, unrelated = unrelated }
             source,
             "unrelated = \"Ac",
         ),
+        references,
+        rename,
     ]);
     let local = &response_with_id(&output, 2)["result"];
     assert_eq!(local["uri"], uri, "{local}");
@@ -570,6 +583,21 @@ return { Body = Body, unrelated = unrelated }
         "{hover}"
     );
     assert!(response_with_id(&output, 5)["result"].is_null());
+    let references = response_with_id(&output, 6)["result"].as_array().unwrap();
+    assert_eq!(references.len(), 2, "{references:?}");
+    assert!(references.iter().any(|reference| {
+        reference["uri"] == uri
+            && reference["range"]["start"] == lsp_position_after(source, "motion = \"Types.")
+            && reference["range"]["end"] == lsp_position_after(source, "motion = \"Types.Motion")
+    }));
+    let rename = response_with_id(&output, 7);
+    let changes = &rename["result"]["changes"];
+    assert_eq!(changes[&types_uri][0]["newText"], "Velocity", "{rename}");
+    assert_eq!(changes[&uri][0]["newText"], "Velocity", "{changes}");
+    assert_eq!(
+        changes[&uri][0]["range"]["start"],
+        lsp_position_after(source, "motion = \"Types."),
+    );
 }
 
 #[test]

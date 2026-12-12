@@ -1915,7 +1915,7 @@ not just runtime output, declaration presence or completion item counts.
 | GP.GLSL.02 | P0, same | Verified checking, completion, hover and definition through the shared transports and installed macOS preview. The stock emitted game uses a numeric string, a Transform and an optional uniform send in the same frame. Repeat on final artifacts. |
 | GP.GLSL.03 | P0, same | The captured include/entry overlays preserve original paths/ranges, independently restore disk state and recheck only affected modules. Repeat the inventory and installed-host gate on final artifacts. |
 | GP.GLSL.04 | P0, same | Native LÖVE and glslang checks matched the frozen compiler across all 11 original shader files for desktop and GLES, including original GLSL and loader lines. Compiler-off preserves the static missing-entry-point error. |
-| GP.GLSL.05 | P0, same | The [ShaderScan checkpoint](#m5-shaderscan-contextual-assignment-and-löve-configuration-regression) verifies checked nullable results and callbacks, asset paths, preload/cancellation, and last-working shader recovery and replacement on stock LÖVE. GLSL validation remains independent and qualified in the shader replay. Repeat on final artifacts. |
+| GP.GLSL.05 | P0, same | The [ShaderScan checkpoint](#m5-shaderscan-contextual-assignment-and-love-configuration-regression) verifies checked nullable results and callbacks, asset paths, preload/cancellation, and last-working shader recovery and replacement on stock LÖVE. GLSL validation remains independent and qualified in the shader replay. Repeat on final artifacts. |
 | GP.I18N.01 | P1, `localization.tua` | Catalog-derived keys/locale names completion |
 | GP.I18N.02 | P1, same | Named placeholder/plural argument completion/checking |
 | GP.I18N.03 | P1, same | Precise guaranteed string/dialogue returns, broader dynamic returns |
@@ -4539,9 +4539,13 @@ qualification, and M8 requires a replay using its final HEAD.
   system use opposite orders for distinctly shaped components. Their
   unannotated parameters keep the component order, entity ID and system
   delta. The shared CLI and both stock interpreters returned `11`.
+  The frozen compiler also returned `11` on both interpreters using its
+  canonical dotted module names and erased type-import syntax.
   Trace `ecs-schema-alias-parity/candidate.log` under
   `m7/github-qualification`, SHA
-  `211265c1c41536332ed90dfc7b26898da19291f02b0b6c6c7e66931bb3605134`.
+  `211265c1c41536332ed90dfc7b26898da19291f02b0b6c6c7e66931bb3605134`,
+  and `ecs-schema-alias-parity/frozen-runtime-canonical.log` SHA
+  `b2a3f357a2dd4cd9562a8ba58f7a6c06807186a010ca7e61f10047f52b53bd1a`.
 - The previous actual LSP already completed the authored `motion` field
   in an incomplete `world:add` call and inferred `dx: number` in the
   callback and the nullable wrapper return. Its schema strings had no
@@ -4567,3 +4571,13 @@ qualification, and M8 requires a replay using its final HEAD.
   `e61a52dc5b85a2297322b1e414e0d905e1dd719ca54e7caf7770f3a1e3035315`
   and `strict-lint-qualified.log` SHA
   `c602f4c45534e3979f3917497900c8b5af87f37e06cd2e9dc29ef38b0dea4c0d`.
+- References and type-alias rename now include the exact alias segment
+  of the authored ECS schema label. The native replay updated only
+  the type declaration and the suffix of the qualified label. A label
+  with escaped spelling resolves to the same type and blocks automatic
+  replacement when it has no exact editable identifier range. All 46
+  adopted LSP tests passed. Under `ecs-schema-alias-parity`,
+  `native-references.json` SHA
+  `eaee2dbfb663043e1238545ee7f8994158bde4b1fe37fe0226282f23449e3754`
+  and `reference-lsp-qualified.log` SHA
+  `1a70e8a8b0b22e09b089c1e26b8b1aca4588bf49f8ae4b84d95c8d658cdcb5b7`.

@@ -13,6 +13,7 @@ struct TypeAliasIdentity
     std::string name;
     Location declaration;
     Location selection;
+    bool exactSelection = true;
 };
 
 inline std::optional<TypeAliasIdentity> resolvedAlias(Frontend& frontend, const Module& module,
@@ -43,10 +44,36 @@ inline std::optional<TypeAliasIdentity> resolvedAlias(Frontend& frontend, const 
     return std::nullopt;
 }
 
+inline std::optional<TypeAliasIdentity> resolvedEcsAlias(Frontend& frontend, const Module& module,
+    const ModuleName& entry, const AstExprConstantString& label)
+{
+    const auto scope = findScopeAtPosition(module, label.location.begin);
+    if (!scope)
+        return std::nullopt;
+    const auto spelling = std::string_view(label.value.data, label.value.size);
+    const auto name = tua_ecs_spike::schemaTypeName(spelling);
+    const auto target = ecsAliasTarget(frontend, *scope, entry, name);
+    if (!target || name.alias.empty())
+        return std::nullopt;
+    auto selection = label.location;
+    const bool exact = selection.begin.line == selection.end.line &&
+        (label.quoteStyle == AstExprConstantString::QuotedSimple || label.quoteStyle == AstExprConstantString::QuotedSingle) &&
+        selection.end.column - selection.begin.column == spelling.size() + 2;
+    if (exact)
+    {
+        --selection.end.column;
+        selection.begin.column = selection.end.column - name.alias.size();
+    }
+    return TypeAliasIdentity{target->module, name.alias, target->declaration, selection, exact};
+}
+
 inline std::optional<TypeAliasIdentity> selectedAlias(Frontend& frontend, const Module& module,
     const SourceModule& source, const ModuleName& entry, Position position)
 {
     auto chain = findAstAncestryOfPosition(source, position, true);
+    if (const auto label = ecsSchemaLabel(module, chain))
+        if (auto identity = resolvedEcsAlias(frontend, module, entry, *label); identity && identity->selection.contains(position))
+            return identity;
     for (auto it = chain.rbegin(); it != chain.rend(); ++it)
     {
         if (auto reference = (*it)->as<AstTypeReference>(); reference && reference->nameLocation.contains(position))
@@ -159,6 +186,7 @@ struct AliasOccurrences : AstVisitor
     const std::shared_ptr<FrontendCancellationToken>& cancellation;
     size_t visited = 0;
     bool unqualified = false;
+    bool inexactSchemaLiteral = false;
 
     AliasOccurrences(Frontend& frontend, const Module& module, const ModuleName& entry, const TypeAliasIdentity& identity,
         LocationCollector& collector, const std::shared_ptr<FrontendCancellationToken>& cancellation)
@@ -174,6 +202,32 @@ struct AliasOccurrences : AstVisitor
     }
 
     bool visit(AstType* type) override { return visit(static_cast<AstNode*>(type)); }
+
+    bool visit(AstExprCall* call) override
+    {
+        if (!visit(static_cast<AstNode*>(call)))
+            return false;
+        const auto schema = tua_ecs_spike::checkedSchema(module, *call);
+        if (!schema)
+            return true;
+        for (const auto& field : schema->items)
+        {
+            const auto label = field.value->as<AstExprConstantString>();
+            if (!label || !field.key || !field.key->is<AstExprConstantString>())
+                continue;
+            const auto spelling = std::string_view(label->value.data, label->value.size);
+            const auto separator = spelling.find('.');
+            const auto alias = separator == std::string_view::npos ? spelling : spelling.substr(separator + 1);
+            if (alias != identity.name)
+                continue;
+            if (auto candidate = resolvedEcsAlias(frontend, module, entry, *label); candidate && sameAlias(*candidate, identity))
+            {
+                inexactSchemaLiteral |= !candidate->exactSelection;
+                collector.add(entry, candidate->selection);
+            }
+        }
+        return true;
+    }
 
     bool visit(AstTypeReference* reference) override
     {
@@ -268,6 +322,8 @@ inline std::optional<Json> typeReferenceDetails(Frontend& frontend, const Module
     {
         if (!source.parseErrors.empty())
             return unqualified("Rename requires valid source syntax");
+        if (!identity->exactSelection)
+            return unqualified("ECS schema alias has no exact authored identifier range");
         collector.add(entry, identity->selection);
         if (collector.locations.size() != 1)
             return unqualified("Alias selection has no exact authored range");
@@ -296,6 +352,8 @@ inline std::optional<Json> typeReferenceDetails(Frontend& frontend, const Module
         candidateSource->root->visit(&occurrences);
         if (occurrences.unqualified)
             return unqualified("A same-name type occurrence has unresolved upstream identity");
+        if (rename && occurrences.inexactSchemaLiteral)
+            return unqualified("A referenced ECS schema alias has no exact authored replacement range");
         if (rename && roles.value(candidate, "authored") != "authored" && collector.locations.size() != before)
             return unqualified("Dependent generated type interface has no exact authored rename contract");
         if (rename && (candidate == identity->module || collector.locations.size() != before))
