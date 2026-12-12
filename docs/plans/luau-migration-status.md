@@ -35,9 +35,10 @@ legacy deletion is authorized by a partial spike.
   logs, binaries, assets or downloaded sources. Retain them for comparison.
 - **Latest resume:** see [private GitHub qualification](#private-github-qualification)
   at the end of this file. Apple silicon, Intel macOS and native Linux
-  passed the hosted qualification. The Windows portability replay is
-  still running. Keep the default and legacy consumers until the recorded
-  M7 prerequisites pass.
+  passed the hosted qualification. Windows passed the staged artifacts,
+  installed editor and stock standalone and fused launches. Its Rust
+  replay is running. Keep the default and legacy consumers until the
+  recorded M7 prerequisites pass.
 - **Resume (M2/M3/M4 parallel independent slices):** M0 frozen baseline
   and M1 conditional go remain unchanged. Explicit adopted projects use
   one retained upstream Frontend for actual CLI check, native stock
@@ -404,9 +405,9 @@ explicitly authorized non-publishing native test facilities.
 | HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | Local release17 preview verified | Exact local link/archive/installed VSIX, stock LÖVE, quiet protocol and real games, and isolated visible editor gates passed. |
 | HOST.02 | `x86_64-apple-darwin`, darwin-x64 | Focused native runner passed full Rust, archives, installed VSIX and stock/fused LÖVE | Job `150514527952`. Repeat on M8 final HEAD. |
 | HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | Focused native runner passed Rust, archives, installed VSIX, canonical corpus, stock LÖVE, debugger and watch-dev | Repeat on M8 final HEAD. |
-| HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | Hosted native archive, VSIX package smoke and installed editor passed | Stock runtime and Rust suite remain open. |
+| HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | Native archive, installed VSIX and stock standalone and fused LÖVE passed | Job `150524901366` is running its full Rust suite. |
 | GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | Release17 stock launch passed on Apple silicon and Linux amd64 Docker/Rosetta. Replay on M8 final HEAD. |
-| GAME.02 | Windows desktop fused | pending | matching native LÖVE and actual package launch |
+| GAME.02 | Windows desktop fused | Native stock packaged launch passed | Job `150524901366`; repeat on M8 final HEAD. |
 | GAME.03 | macOS desktop fused | Native Intel and Apple silicon fused launches passed | Repeat on M8 final HEAD. |
 | GAME.04 | web standalone player | assembly and playback passed | The release17 mixed-suffix ECS game ran in Firefox with the pinned 2dengine LÖVE 11.5 player. Replay on M8 final HEAD. |
 | GAME.05 | custom configured pipeline | passed on the staged Apple silicon release and CLI regression | Both language routes verify explicit invocation, archive contents and failure, empty output and timeout preservation. Repeat on M8 final HEAD. |
@@ -1946,7 +1947,7 @@ not just runtime output, declaration presence or completion item counts.
 | ID | Acceptance |
 | --- | --- |
 | GP.LOVE.01 | Generate definitions from authoritative catalog; inheritance, constructors, self, overloads, packs, docs, parameter names, enums |
-| GP.LOVE.02 | Contextual lifecycle/input callback inference/checking/signatures, typed love.conf |
+| GP.LOVE.02 | Contextual lifecycle and input contracts, typed `love.conf`, and typed `love.load` argument indexing verified. Both argument lists and missing-argument diagnostics passed. Stock standalone and fused runs observed the supplied argument. |
 | GP.LOVE.03 | Native object propagation through helpers/imported tables/inferred and multi-return functions; image methods, getDimensions two numbers |
 | GP.LOVE.04 | Native/helper asset path completion/checks/format, metadata hover/nav/refs/previews |
 | GP.LOVE.05 | Actual LuaJIT/LÖVE target globals/signatures/availability/platform caveats, no Roblox assumptions |
@@ -1960,17 +1961,17 @@ background work, ordinary Lua editor workflows and single language/diagnostic ow
 
 | ID | Tool pairs (both required; automation and actual host) |
 | --- | --- |
-| GP.EDIT.01 | ECS Explorer; run/stop/restart/configuration commands |
+| GP.EDIT.01 | Installed ECS Explorer and stock Run/Restart/Stop with configured game arguments passed. Repeat the installed runtime regression after cutover. |
 | GP.EDIT.02 | Signal graph/event nav; hot reload and mapped errors |
 | GP.EDIT.03 | Module Explorer; source-mapped debugger |
-| GP.EDIT.04 | Object Pool Explorer; console/logging |
+| GP.EDIT.04 | Installed Object Pool Explorer and live stock Game Console passed. The console reported the authored `.luau` line from the exact generated Lua call-site map. |
 | GP.EDIT.05 | State Machine Preview; Runtime Inspector with supported sampled state |
 | GP.EDIT.06 | Behavior Tree Preview and unsaved refresh passed in the installed editor. The native Store fixture passed causal presentation, watched values, unsubscribe and mapped origins. Repeat after cutover. |
 | GP.EDIT.07 | Sprite preview/animation/scrubbing; frame presentation timing |
 | GP.EDIT.08 | Audio Workbench; CPU profiler/stack sample heatmaps |
 | GP.EDIT.09 | Localization Explorer; native LÖVE test scenarios |
 | GP.EDIT.10 | Installed Dialogue prose preview and shared source context passed the lifecycle controls. Installed Testing discovered the `.luau` and plain Lua specs and rendered mapped LuaCov coverage, including an uncovered `.tua` branch. Repeat after cutover. |
-| GP.EDIT.11 | Installed Asset Explorer inventory, preview, source navigation and overlay diagnostics passed. The Windows fused package remains open. |
+| GP.EDIT.11 | Installed Asset Explorer inventory, preview, source navigation and overlay diagnostics passed. All supported package targets launched in their qualified hosts, including Windows fused. Repeat on final HEAD. |
 | GP.EDIT.12 | LÖVE API reference/shader help; generated Lua/source navigation/traceback |
 | GP.EDIT.13 | Procedural previews/level authoring; reproducible asset gen/build/watch |
 
@@ -2013,14 +2014,14 @@ widening previously precise cases. Use real migrated workflows, not mock APIs.
 | GP.COMBO.02 | ECS + ObjectPool: acquired payload matches component/lifecycle hints |
 | GP.COMBO.03 | ECS + Vec2: vector operations on component fields |
 | GP.COMBO.04 | Store + Save: connected state/persistence types |
-| GP.COMBO.05 | Store + Signals: accurate state/emitted/listened payloads |
+| GP.COMBO.05 | An unannotated Store watcher emits checked state to an unannotated Signal listener through mixed-suffix modules. Installed completion and hover followed the unsaved provider edit. Both stock Lua interpreters passed the behavior assertions. |
 | GP.COMBO.06 | Save + Dialogue: schema context/locals/checkpoints |
 | GP.COMBO.07 | Dialogue + Localization: placeholders/text identity sync |
 | GP.COMBO.08 | Sprite + ECS: specialized animation APIs on player components |
 | GP.COMBO.09 | Camera + Tween: camera values and fluent animation |
 | GP.COMBO.10 | Scene3D + generated assets: model/pose/animation/geometry types |
 | GP.COMBO.11 | Shove + Scene3D: viewport/picking arg/return contracts |
-| GP.COMBO.12 | Shader + asset pipeline: generated assets/uniform navigation/checking |
+| GP.COMBO.12 | Actual pipeline-generated GLSL kept exact uniform types and source origins. Read-only queries left the importer untouched. Explicit regeneration reported the old payload mismatch, and the corrected archive launched in stock LÖVE. |
 
 ### Additional priority and retirement gate (plan §§8–10)
 
@@ -3432,3 +3433,53 @@ qualification, and M8 requires a replay using its final HEAD.
   test on that worker and still requires the same scoped completion
   payload. The focused run passed. Production scheduling and the real
   latency gates are independent of that test's synchronization.
+- The scoped Windows job `150524901366` on `09e9eb8a` passed the offline
+  native build, verified standalone/VSIX artifacts, installed editor,
+  staged Mesa test driver and stock LÖVE standalone and fused launches.
+  The full Rust suite is still running. Retrieve the exact log and record
+  its result before closing the host row.
+- The full current LSP suite passed 581 tests with the synchronized
+  corpus test and checked Implementation route.
+  `latest-implementation-lsp-suite.log` SHA
+  `dc5d76a2d892f0d5780c093b7bb4067d07ca24688948fe029d39b031acbf9909`.
+- `eba12142` drops repeated annotations from the canonical Store example.
+  Its full feature project passed formatter, check and build. Both stock
+  VMs emitted the original `score / 0 / 10 / Ada` trace. `1f1d706a`
+  exercises contextual Store-to-Signal inference in installed VS Code.
+  Completion showed only the state fields and an unsaved edit propagated
+  boolean to string through the nested imported state and separate
+  Signal provider. `local-installed-store-signal-composition.log` SHA
+  `b6eedd8a47023569882afd96f56b04f3f94f5ecce5c6b89b6ea9ef93119062e3`.
+- `4ecf7192` uses an annotation-free historical migration in the feature
+  tour and matching documentation. The formatter, check and build
+  passed. The emitted callback migrated the record on stock LÖVE using
+  the native hash and an in-memory save slot. Invalid `old.unknownValue`
+  reported TL1100 against the inferred `{ points: number }`.
+  `annotation-free-save-example/native.log` SHA
+  `ab84358171b7763df32fb67641784fa374fa068082d47fb9a61f30b8a6eaa15e`.
+- `48ab1dd8` checked pipeline-generated GLSL across regeneration without
+  executing the producer in read-only analysis. The regenerated boolean
+  uniform rejected a stale numeric send, navigated to the generated
+  shader and ran inside the ordinary packaged stock game. The independent
+  CLI/API/MCP/LSP shader checks and actual idle LÖVE compile diagnostics
+  passed as well. `pipeline-shader-composition/report.json` SHA
+  `e379bc978ab0aa74656a4644f42ecc8b0775cfa420e99030f7443f04cd49ef80`.
+- Actual editor Run exposed opaque `love.load` parameter tables. Under
+  the old generated Luau contract, numeric argument reads fail with
+  TL1100. `071a772a` describes both argument tables as optional strings
+  indexed by number. Actual native positive and negative type checks
+  passed, and the stock host received the expected argument through
+  the development, standalone and fused launches. Native profiler
+  captured 60 frames and 14 samples. `love-startup-arguments-native.log`
+  SHA `f5c4bce25d7175d82769fd8fc489487e1439766c13c88dc4ff4ceac9d67845b7`.
+  The stock reference is the [11.5 callback invocation](https://raw.githubusercontent.com/love2d/love/11.5/src/modules/love/callbacks.lua).
+- The startup-argument candidate passed all 52 canonical projects and
+  both applicable stock Lua syntax oracles across 971 emitted files.
+  `canonical-startup-arguments/report.json` SHA
+  `1d6d8c5d095976d8aaa52443d6bcb97d9a9242a23d8db020ec9fe8a3571ab435`.
+  `ffb4d128` verifies the actual installed editor's Run, Restart and Stop
+  against stock LÖVE, including retained configuration arguments and a
+  live console message mapped to `main.luau`. The qualification fixture
+  flushes its stdout pipe so the live assertion measures the console.
+  `local-installed-run-restart.log` SHA
+  `4d67fef13fd1f8c53be09c346dfb3227fc4341933b472a3aaf6abc3c1f03226f`.
