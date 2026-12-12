@@ -137,31 +137,45 @@ fn local_inline_completion_reads_only_the_adopted_project_corpus() {
     );
     temp.write("src/two/pattern.tua", "draw(player,score)\n");
     let uri = temp.uri_for("src/game/main.tua");
-    let output = run_chunked_messages(vec![
-        (
-            Duration::ZERO,
-            vec![
-                initialize_with_root(1, temp.uri()),
-                did_open(&uri, source),
-                did_change_configuration(json!({
-                    "completion": {
-                        "inline": {
-                            "enabled": true,
-                            "sources": {
-                                "semantic": false,
-                                "currentFile": false,
-                                "project": true
-                            }
-                        }
-                    }
-                })),
-            ],
-        ),
-        (
-            Duration::from_millis(750),
-            vec![local_inline_request(2, &uri, source, source, 1)],
-        ),
-    ]);
+    let mut server = LspServer::default();
+    server.handle_message(initialize_with_root(1, temp.uri()));
+    server.handle_message(did_open(&uri, source));
+    server.handle_message(did_change_configuration(json!({
+        "completion": {
+            "inline": {
+                "enabled": true,
+                "sources": {
+                    "semantic": false,
+                    "currentFile": false,
+                    "project": true
+                }
+            }
+        }
+    })));
+    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
+    let due = server
+        .next_pattern_corpus_due()
+        .expect("pending corpus build");
+    assert!(scheduler.dispatch_due_pattern_corpus(&mut server, due));
+    let ServerEvent::RequestFinished(corpus) = event_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the corpus worker should finish")
+    else {
+        panic!("expected a completed corpus build");
+    };
+    scheduler.finish(&mut server, *corpus);
+    assert_eq!(server.analysis.project_pattern_corpus_stats().files, 4);
+
+    let inline = local_inline_request(2, &uri, source, source, 1);
+    let mut output = scheduler.dispatch(&mut server, inline, Some(1));
+    assert!(matches!(
+        event_rx.recv_timeout(Duration::from_secs(10)),
+        Ok(ServerEvent::SpeculativeReady)
+    ));
+    for result in scheduler.take_speculative_results() {
+        output.extend(scheduler.finish(&mut server, result));
+    }
     let result = &response_with_id(&output, 2)["result"];
 
     assert_eq!(result["items"][0]["insertText"], "score)");
