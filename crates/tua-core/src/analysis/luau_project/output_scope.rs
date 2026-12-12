@@ -1,6 +1,5 @@
-//! Publication scope for plain Lua deliberately authored in an otherwise
-//! excluded output root. Admission and canonical require facts stay complete:
-//! an unrelated runtime oracle or utility is not a compiled source entry.
+//! Dependency-scoped diagnostics for authored Lua. Keep malformed Lua and
+//! authored output utilities from interfering with unrelated checked files.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -14,14 +13,14 @@ pub(super) struct OutputDiagnosticScope {
 }
 
 impl OutputDiagnosticScope {
-    pub(super) fn new(
-        authored_output_paths: &BTreeSet<PathBuf>,
+    pub(super) fn new<'a>(
+        scoped_paths: impl IntoIterator<Item = &'a PathBuf>,
         edges: &BTreeSet<LuauModuleEdge>,
     ) -> Self {
-        if authored_output_paths.is_empty() {
+        let output_modules: BTreeSet<_> = scoped_paths.into_iter().cloned().collect();
+        if output_modules.is_empty() {
             return Self::default();
         }
-        let output_modules = authored_output_paths.clone();
         let mut forward = BTreeMap::<PathBuf, BTreeSet<PathBuf>>::new();
         let mut reverse = BTreeMap::<&Path, BTreeSet<&Path>>::new();
         for edge in edges {

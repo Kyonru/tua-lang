@@ -3633,3 +3633,41 @@ qualification, and M8 requires a replay using its final HEAD.
   All 16 LSP formatter tests passed, including a loose `.tua` control.
   `standalone-luau-lsp-format.log` SHA
   `93280fca5d4bec3336ef33f35e2072f98ce8ce1347bc23afde350ca5cfe21e30`.
+- Intel macOS job `150535832057` on `8148ab47` passed 3324 Rust tests
+  with three intentionally ignored, staged and verified the native
+  packages, and passed the installed editor. Its hosted stock profiler
+  captured samples but none mapped to the authored callback. Full job
+  log SHA `67dab142364eb20a986d53639effb58be31fb7ff9062a6809c17a819c02422ef`.
+  `4fee76b8` gives the fixture's Lua callback 25 ms of authored CPU work per
+  frame, spanning multiple existing sample intervals. The Apple silicon
+  and Intel stock LÖVE builds passed the original source-map assertions
+  locally, including the fused launch. Intel stock LÖVE ran under
+  Rosetta for this local control. Both reports recorded 15 frames and
+  39 samples, SHA
+  `232b0f8c45ab4690b1a16c15fd1fc3aa1fa7b0a785dbc016abdbb2b37f38032d`.
+  The [native Intel rerun](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48947749790)
+  is on `4fee76b8b0cd4216b4a73d5b800c5f827d125a11`. The temporary
+  repository deploy key was revoked.
+- PROJ.08, SEM.05 and TEST.04: the frozen API returned an authored TL0001
+  and the direct importer's TL1013 for an unsaved syntax error in plain Lua.
+  The earlier native API returned two transport errors for the same
+  requests. The shared current analysis restores both authored diagnostics
+  and leaves unrelated files checkable. A paired Lua runtime uses the
+  stock syntax parser only when that runtime's diagnostics are requested.
+  Its trusted declaration still owns type checking. Unannotated Lua exports
+  retain the checked type without publishing Luau annotation
+  recommendations on the Lua source. Calling the same function with the
+  wrong argument from `.luau` still reports TL1100.
+  All 118 CLI library tests passed with two existing optional-host tests
+  ignored. The authored-output regression passed with the original
+  `scratch.lua:2:1` assertion. `plain-lua-policy-api-and-build.log` SHA
+  `314649eab37bb186864d7cf669d0ac05d9435549dcb309a5c35fdbfaac5b35bb`.
+  The actual linked CLI passed format, check, build and byte-for-byte Lua
+  passthrough. API, MCP and LSP verified the exact shared diagnostic
+  origins and overlay restoration. Under
+  `mixed-source-api-parity/verified-final/`, `api-current.log` SHA
+  `c6bc47b66ea4b5eb127e25f4ba01ff82c314b9c58a03a5fd636b566ba14fd1c6`,
+  `mcp-current.log` SHA
+  `5a131d6f96242a85f48bdb048ec1b35be02e02af4dc6cfb84abbf35a25716dd9`,
+  and `lsp-current.json` SHA
+  `a3559b39ca9b660f97f3d335402814f9ebd8fc5382886aa092bee4443604d8db`.

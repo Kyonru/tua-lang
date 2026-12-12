@@ -138,6 +138,16 @@ impl LuauProjectAnalysis {
             {
                 continue;
             }
+            // Plain Lua modules keep their checked exports without requiring
+            // Luau annotations inside a stock Lua body.
+            if diagnostic.origin == LuauDiagnosticOrigin::Type
+                && diagnostic.code.as_deref() == Some("ExplicitFunctionAnnotationRecommended")
+                && snapshot
+                    .file(&diagnostic.module)
+                    .is_some_and(|file| file.kind() == crate::VfsSourceKind::Lua)
+            {
+                continue;
+            }
             let code = match diagnostic.origin {
                 LuauDiagnosticOrigin::Syntax | LuauDiagnosticOrigin::Compiler => {
                     DiagnosticCode::SYNTAX_PARSE
@@ -429,7 +439,8 @@ struct ResolvedRevision {
         Arc<BTreeMap<PathBuf, Arc<super::luau_dialogue_source::DialogueProjection>>>,
     dialogue_diagnostics: Arc<Vec<crate::Diagnostic>>,
     rejected_dialogues: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
-    rejected_output: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
+    rejected_lua: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
+    paired_lua: BTreeSet<PathBuf>,
     shader_catalog: Arc<LuauShaderCatalog>,
     shader_assets: Option<Arc<LuauShaderAssets>>,
     i18n_catalog: Option<Arc<super::luau_i18n::LuauI18nCatalog>>,
@@ -641,24 +652,34 @@ impl ProjectSession {
                         if errors.is_empty() {
                             errors.push(crate::Diagnostic::error(path, 1, 1, error.to_string()));
                         }
-                        self.source_catalog.remember_rejected_output(
+                        self.source_catalog.remember_rejected_lua(
                             path,
                             snapshot
                                 .source_version(path)
                                 .expect("scanned source version"),
                             errors.clone(),
                         );
-                        plan.rejected_output.insert(path.clone(), errors);
+                        plan.rejected_lua.insert(path.clone(), errors);
+                    }
+                    Err(LuauError::DomainRejected(errors)) => {
+                        self.source_catalog.remember_rejected_lua(
+                            path,
+                            snapshot
+                                .source_version(path)
+                                .expect("scanned authored Lua source version"),
+                            errors.clone(),
+                        );
+                        plan.rejected_lua.insert(path.clone(), errors);
                     }
                     Ok(None) => {}
                     Err(error) => return Err(error),
                 }
             }
         }
-        if !plan.rejected_output.is_empty() {
+        if !plan.rejected_lua.is_empty() {
             plan.paths
-                .retain(|path| !plan.rejected_output.contains_key(path));
-            scans.retain(|path, _| !plan.rejected_output.contains_key(path));
+                .retain(|path| !plan.rejected_lua.contains_key(path));
+            scans.retain(|path, _| !plan.rejected_lua.contains_key(path));
         }
         if projected_static_lua {
             plan.overrides
@@ -694,13 +715,13 @@ impl ProjectSession {
         {
             let mut paths = resolved.sources.clone();
             paths.extend(resolved.rejected_dialogues.keys().cloned());
-            paths.extend(resolved.rejected_output.keys().cloned());
+            paths.extend(resolved.rejected_lua.keys().cloned());
             return Ok(paths);
         }
         let (plan, _) = self.prepare_source_scans(snapshot, workspace, modules, cancellation)?;
         let mut paths = plan.paths;
         paths.extend(plan.rejected_dialogues.into_keys());
-        paths.extend(plan.rejected_output.into_keys());
+        paths.extend(plan.rejected_lua.into_keys());
         Ok(paths)
     }
 
@@ -998,7 +1019,7 @@ impl ProjectSession {
                             }
                             Ok(module)
                                 if admitted.contains(&module.analysis_path)
-                                    || plan.rejected_output.contains_key(&module.analysis_path) =>
+                                    || plan.rejected_lua.contains_key(&module.analysis_path) =>
                             {
                                 Ok((module, LuauRequireOrigin::Authored))
                             }
@@ -1108,21 +1129,27 @@ impl ProjectSession {
                 dialogue_projections: Arc::new(plan.dialogues),
                 dialogue_diagnostics: Arc::new(plan.dialogue_diagnostics),
                 rejected_dialogues: plan.rejected_dialogues,
-                rejected_output: plan.rejected_output.clone(),
+                rejected_lua: plan.rejected_lua.clone(),
+                paired_lua: plan.paired_lua,
                 shader_catalog,
                 shader_assets,
                 i18n_catalog,
                 shader_asset_generation: request.asset_index_generation,
                 shader_inline_keys,
                 output_diagnostic_scope: output_scope::OutputDiagnosticScope::new(
-                    &request.snapshot.options().authored_output_paths,
+                    request
+                        .snapshot
+                        .options()
+                        .authored_output_paths
+                        .iter()
+                        .chain(plan.rejected_lua.keys()),
                     &edges,
                 ),
-                // Rejected output paths keep real canonical resolver edges
+                // Rejected Lua paths keep real canonical resolver edges
                 // but must never enter native analysis as invented interfaces.
                 edges: edges
                     .into_iter()
-                    .filter(|edge| !plan.rejected_output.contains_key(&edge.target))
+                    .filter(|edge| !plan.rejected_lua.contains_key(&edge.target))
                     .collect(),
                 issues,
                 scan_diagnostics,
@@ -1140,15 +1167,66 @@ impl ProjectSession {
         if let Some(errors) = resolved.rejected_dialogues.get(request.entry) {
             return Err(LuauError::DomainRejected(errors.clone()));
         }
-        if !resolved.rejected_output.is_empty() {
+        if resolved.paired_lua.contains(request.entry) {
+            let diagnostics = if request.queries.is_empty() {
+                self.source_catalog
+                    .paired_runtime_diagnostics(request.snapshot, request.entry)
+            } else {
+                Vec::new()
+            };
+            return Err(LuauError::PairedLuaRuntime(diagnostics));
+        }
+        if !resolved.rejected_lua.is_empty() {
             let disconnected = resolved.output_diagnostic_scope.disconnected(request.entry);
-            let errors = resolved
-                .rejected_output
+            let mut errors = resolved
+                .rejected_lua
                 .iter()
                 .filter(|(path, _)| !disconnected.contains(*path))
                 .flat_map(|(_, errors)| errors.iter().cloned())
                 .collect::<Vec<_>>();
             if !errors.is_empty() {
+                for require in resolved
+                    .requires
+                    .iter()
+                    .filter(|require| require.importer == request.entry)
+                {
+                    let target = &require.module.analysis_path;
+                    let syntax = resolved.rejected_lua.get(target).and_then(|errors| {
+                        errors
+                            .iter()
+                            .find(|cause| cause.code == Some(crate::DiagnosticCode::SYNTAX_PARSE))
+                    });
+                    let Some((source, cause)) = request.snapshot.source(request.entry).zip(syntax)
+                    else {
+                        continue;
+                    };
+                    let Some(span) = require.span.to_source_span(source) else {
+                        continue;
+                    };
+                    errors.push(
+                        crate::Diagnostic::new(
+                            request.entry,
+                            span.start.line,
+                            span.start.column,
+                            crate::DiagnosticSeverity::Warning,
+                            format!(
+                                "cannot check module `{}` because {}:{}:{} does not parse: {}",
+                                require.literal,
+                                target.to_string_lossy().replace('\\', "/"),
+                                cause.line,
+                                cause.column,
+                                cause.message
+                            ),
+                        )
+                        .with_range(
+                            span.start.line,
+                            span.start.column,
+                            span.end.line,
+                            span.end.column,
+                        )
+                        .with_code(crate::DiagnosticCode::TYPE_UNPARSED_MODULE),
+                    );
+                }
                 return Err(LuauError::DomainRejected(errors));
             }
         }

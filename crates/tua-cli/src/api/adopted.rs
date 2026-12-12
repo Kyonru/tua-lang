@@ -265,7 +265,9 @@ impl AdoptedInputs {
         let mut diagnostic_bytes = 0usize;
         for path in paths {
             let role = workspace.source_classification(path);
-            if !role.is_typed() && role != ProjectSourceKind::Dialogue {
+            if !role.is_typed()
+                && !matches!(role, ProjectSourceKind::Dialogue | ProjectSourceKind::Lua)
+            {
                 if requested.is_some() {
                     return Err(ApiError::not_migrated("diagnostics for this source kind"));
                 }
@@ -291,7 +293,10 @@ impl AdoptedInputs {
             );
             let current = match result {
                 Ok(analysis) => host.luau_project_diagnostics(&analysis, workspace),
-                Err(tua_core::analysis::luau_spike::LuauError::DomainRejected(errors)) => errors,
+                Err(
+                    tua_core::analysis::luau_spike::LuauError::DomainRejected(errors)
+                    | tua_core::analysis::luau_spike::LuauError::PairedLuaRuntime(errors),
+                ) => errors,
                 Err(error) => return Err(ApiError::internal(error.to_string())),
             };
             for diagnostic in current {

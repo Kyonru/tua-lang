@@ -1247,7 +1247,9 @@ impl AnalysisHost {
             Ok(analysis) => {
                 diagnostics.extend(self.core.luau_project_diagnostics(&analysis, workspace))
             }
-            Err(LuauError::DomainRejected(errors)) => diagnostics.extend(errors),
+            Err(LuauError::DomainRejected(errors) | LuauError::PairedLuaRuntime(errors)) => {
+                diagnostics.extend(errors);
+            }
             Err(error) => return Err(error),
         }
         Ok(diagnostics)

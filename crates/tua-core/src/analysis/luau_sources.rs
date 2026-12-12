@@ -47,7 +47,8 @@ pub(super) struct SourceCatalog {
     interfaces: BTreeMap<PathBuf, CachedInterface>,
     dialogues: BTreeMap<PathBuf, CachedDialogueProjection>,
     dialogue_duplicates: Arc<Vec<crate::Diagnostic>>,
-    rejected_output: BTreeMap<PathBuf, (VfsSourceVersion, Vec<crate::Diagnostic>)>,
+    rejected_lua: BTreeMap<PathBuf, (VfsSourceVersion, Vec<crate::Diagnostic>)>,
+    paired_lua_syntax: BTreeMap<PathBuf, (VfsSourceVersion, Vec<crate::Diagnostic>)>,
 }
 
 #[derive(Debug)]
@@ -59,7 +60,8 @@ pub(super) struct SourcePlan {
     pub dialogues: BTreeMap<PathBuf, Arc<DialogueProjection>>,
     pub dialogue_diagnostics: Vec<crate::Diagnostic>,
     pub rejected_dialogues: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
-    pub rejected_output: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
+    pub rejected_lua: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
+    pub paired_lua: BTreeSet<PathBuf>,
 }
 
 fn library_for<'a>(workspace: &'a ProjectWorkspace, path: &Path) -> Option<&'a ProjectTypeLibrary> {
@@ -85,13 +87,37 @@ fn canonical_key(key: &str, separator: ModulePathSeparator) -> String {
 }
 
 impl SourceCatalog {
-    pub(super) fn remember_rejected_output(
+    pub(super) fn paired_runtime_diagnostics(
+        &mut self,
+        snapshot: &VfsSnapshot,
+        path: &Path,
+    ) -> Vec<crate::Diagnostic> {
+        let Some(file) = snapshot.file(path) else {
+            return Vec::new();
+        };
+        let version = file.version();
+        if let Some((prior, diagnostics)) = self.paired_lua_syntax.get(path) {
+            if *prior == version {
+                return diagnostics.clone();
+            }
+        }
+        // The paired declaration has already supplied the typed interface.
+        // Only validate the original stock Lua syntax on a runtime request.
+        let diagnostics = crate::parse_raw_lua_source(path, file.source())
+            .err()
+            .unwrap_or_default();
+        self.paired_lua_syntax
+            .insert(path.to_path_buf(), (version, diagnostics.clone()));
+        diagnostics
+    }
+
+    pub(super) fn remember_rejected_lua(
         &mut self,
         path: &Path,
         version: VfsSourceVersion,
         diagnostics: Vec<crate::Diagnostic>,
     ) {
-        self.rejected_output
+        self.rejected_lua
             .insert(path.to_path_buf(), (version, diagnostics));
     }
 
@@ -118,7 +144,10 @@ impl SourceCatalog {
             source,
             library: cached.library.as_ref(),
         })
-        .map_err(|issue| issue_error(path, issue))?;
+        .map_err(|issue| match issue {
+            LuaCatsIssue::Parse(diagnostics) => LuauError::DomainRejected(diagnostics),
+            issue => issue_error(path, issue),
+        })?;
         let projection = Arc::new(projection);
         let override_source = LuauAnalysisSourceOverride {
             role: LuauAnalysisSourceRole::LuaCatsInterface,
@@ -175,10 +204,8 @@ impl SourceCatalog {
             .retain(|path, _| active.contains(path.as_path()));
         self.interfaces
             .retain(|path, _| active.contains(path.as_path()));
-        self.rejected_output.retain(|path, _| {
-            active.contains(path.as_path())
-                && snapshot.options().authored_output_paths.contains(path)
-        });
+        self.rejected_lua
+            .retain(|path, _| active.contains(path.as_path()));
         let prior_dialogues = self.dialogues.len();
         self.dialogues.retain(|path, _| {
             active.contains(path.as_path())
@@ -238,7 +265,8 @@ impl SourceCatalog {
         let mut projections = BTreeMap::new();
         let mut dialogues = BTreeMap::new();
         let mut rejected_dialogues = BTreeMap::new();
-        let mut rejected_output = BTreeMap::new();
+        let mut rejected_lua = BTreeMap::new();
+        let mut paired_lua = BTreeSet::new();
         for file in files {
             let path = file.path();
             let library = library_for(workspace, path);
@@ -315,19 +343,20 @@ impl SourceCatalog {
                 // A paired declaration supplies the actual analyzer
                 // interface. Never feed unrelated LuaJIT-only runtime text
                 // to the typed parser merely to recreate its interface.
+                if role == ProjectSourceKind::Lua && library.is_none() {
+                    paired_lua.insert(path.to_path_buf());
+                }
                 continue;
             }
             let version = file.version();
             let output_only =
                 library.is_none() && snapshot.options().authored_output_paths.contains(path);
-            if output_only {
-                if let Some((prior, errors)) = self.rejected_output.get(path) {
-                    if *prior == version {
-                        rejected_output.insert(path.to_path_buf(), errors.clone());
-                        continue;
-                    }
+            if let Some((prior, errors)) = self.rejected_lua.get(path) {
+                if *prior == version {
+                    rejected_lua.insert(path.to_path_buf(), errors.clone());
+                    continue;
                 }
-                self.rejected_output.remove(path);
+                self.rejected_lua.remove(path);
             }
             if self.interfaces.get(path).is_none_or(|cached| {
                 cached.version != version
@@ -342,18 +371,20 @@ impl SourceCatalog {
                 }) {
                     Ok(projection) => Some(Arc::new(projection)),
                     Err(LuaCatsIssue::NoContract) => None,
+                    Err(LuaCatsIssue::Parse(errors)) if library.is_none() => {
+                        self.remember_rejected_lua(path, version, errors.clone());
+                        rejected_lua.insert(path.to_path_buf(), errors);
+                        continue;
+                    }
                     Err(issue) if output_only => {
-                        let errors = match issue {
-                            LuaCatsIssue::Parse(errors) => errors,
-                            issue => vec![crate::Diagnostic::error(
-                                path,
-                                1,
-                                1,
-                                issue_error(path, issue).to_string(),
-                            )],
-                        };
-                        self.remember_rejected_output(path, version, errors.clone());
-                        rejected_output.insert(path.to_path_buf(), errors);
+                        let errors = vec![crate::Diagnostic::error(
+                            path,
+                            1,
+                            1,
+                            issue_error(path, issue).to_string(),
+                        )];
+                        self.remember_rejected_lua(path, version, errors.clone());
+                        rejected_lua.insert(path.to_path_buf(), errors);
                         continue;
                     }
                     Err(issue) => return Err(issue_error(path, issue)),
@@ -413,6 +444,8 @@ impl SourceCatalog {
                 .flat_map(|projection| projection.diagnostics.iter().cloned()),
         );
         paths.sort();
+        self.paired_lua_syntax
+            .retain(|path, _| paired_lua.contains(path));
         overrides.sort_by(|left, right| left.module.cmp(&right.module));
         Ok(SourcePlan {
             paths,
@@ -421,7 +454,8 @@ impl SourceCatalog {
             projections,
             dialogues,
             rejected_dialogues,
-            rejected_output,
+            rejected_lua,
+            paired_lua,
             dialogue_diagnostics,
         })
     }

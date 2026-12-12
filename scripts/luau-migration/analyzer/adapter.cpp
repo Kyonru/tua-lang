@@ -2304,6 +2304,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             continue;
         auto item = diagnostic(error.moduleName, get<SyntaxError>(error) ? "syntax" : "type", error.location,
             production && mode == "signals-index" ? tua_domain_spike::signal_editor::publicDiagnostic(error, frontend, projection, session.signalEditor) : toString(error));
+        if (get<ExplicitFunctionAnnotationRecommended>(error))
+            item["code"] = "ExplicitFunctionAnnotationRecommended";
         if (auto domain = session.dialogueErrors.find(error.moduleName); domain != session.dialogueErrors.end() &&
             std::find(domain->second.begin(), domain->second.end(), error) != domain->second.end())
         {

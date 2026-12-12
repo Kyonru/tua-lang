@@ -1401,6 +1401,124 @@ mod tests {
             .is_empty());
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn adopted_api_reports_plain_lua_syntax_with_its_resolved_importer() {
+        let project = TempProject::new();
+        project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+        let helper = "src/helper.lua";
+        let main = "src/main.luau";
+        let unrelated = "src/unrelated.tua";
+        let source = "local function add(value)\n  return value + 4\nend\nreturn { add = add }\n";
+        project.write(helper, source);
+        project.write(
+            main,
+            "local Helper = require(\"helper\")\nreturn Helper.add(6)\n",
+        );
+        project.write(unrelated, "return true\n");
+        let mut session = ApiSession::load(&project.root).unwrap();
+        let diagnostics = |session: &mut ApiSession, path| {
+            session
+                .dispatch_api("diagnostics", &json!({ "path": path }))
+                .unwrap()["diagnostics"]
+                .as_array()
+                .unwrap()
+                .clone()
+        };
+        assert!(diagnostics(&mut session, helper).is_empty());
+        assert!(diagnostics(&mut session, main).is_empty());
+        session
+            .dispatch_api(
+                "setOverlay",
+                &json!({"path": main, "source": "local Helper = require(\"helper\")\nreturn Helper.add({})\n"}),
+            )
+            .unwrap();
+        assert!(diagnostics(&mut session, main)
+            .iter()
+            .any(|item| item["code"] == "TL1100"));
+        session
+            .dispatch_api("clearOverlay", &json!({ "path": main }))
+            .unwrap();
+
+        for broken in ["local value =\n", "---@type number\nlocal value =\n"] {
+            session
+                .dispatch_api("setOverlay", &json!({ "path": helper, "source": broken }))
+                .unwrap();
+            let syntax = diagnostics(&mut session, helper);
+            assert_eq!(syntax.len(), 1, "{syntax:?}");
+            assert_eq!(syntax[0]["code"], "TL0001");
+            assert_eq!(syntax[0]["severity"], "error");
+            assert_eq!(
+                syntax[0]["range"]["start"]["line"],
+                broken.lines().count() - 1
+            );
+            assert!(syntax[0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("expression"));
+            let importer = diagnostics(&mut session, main);
+            assert_eq!(importer.len(), 1, "{importer:?}");
+            assert_eq!(importer[0]["code"], "TL1013");
+            assert_eq!(importer[0]["severity"], "warning");
+            assert!(importer[0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("src/helper.lua:"));
+            assert!(diagnostics(&mut session, unrelated).is_empty());
+        }
+
+        session
+            .dispatch_api("clearOverlay", &json!({ "path": helper }))
+            .unwrap();
+        assert!(diagnostics(&mut session, helper).is_empty());
+        assert!(diagnostics(&mut session, main).is_empty());
+        assert_eq!(
+            fs::read_to_string(project.root.join(helper)).unwrap(),
+            source
+        );
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn adopted_api_checks_the_stock_syntax_of_a_paired_runtime() {
+        let project = TempProject::new();
+        project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+        let runtime = "src/helper.lua";
+        project.write(runtime, "return 42\n");
+        project.write("src/helper.d.luau", "local value: number\nreturn value\n");
+        project.write(
+            "src/main.tua",
+            "local value: number = require(\"helper\")\nreturn value\n",
+        );
+        let mut session = ApiSession::load(&project.root).unwrap();
+        let runtime_diagnostics = json!({ "path": runtime });
+        assert_eq!(
+            session
+                .dispatch_api("diagnostics", &runtime_diagnostics)
+                .unwrap()["diagnostics"],
+            json!([])
+        );
+        session
+            .dispatch_api(
+                "setOverlay",
+                &json!({ "path": runtime, "source": "local value =\n" }),
+            )
+            .unwrap();
+        assert_eq!(
+            session
+                .dispatch_api("diagnostics", &runtime_diagnostics)
+                .unwrap()["diagnostics"][0]["code"],
+            "TL0001"
+        );
+        // Type queries in the importing module still use the paired contract.
+        assert_eq!(
+            session
+                .dispatch_api("diagnostics", &json!({ "path": "src/main.tua" }))
+                .unwrap()["diagnostics"],
+            json!([])
+        );
+    }
+
     #[test]
     fn refresh_preserves_monotonic_analysis_revisions() {
         let project = TempProject::new();

@@ -50,15 +50,13 @@ The session supports:
 Send `tua.api/shutdown` to end the session. Paths may be workspace-relative or
 absolute but cannot escape the selected workspace.
 
-### Opt-in standard Luau projects during migration
+### Standard Luau projects
 
-For a project explicitly selecting `language = "luau"`, a native-enabled
-migration build uses the retained upstream Luau analysis session, not the
-legacy Tua semantic snapshot. The initialize response adds
+For a project selecting `language = "luau"`, a native-enabled build uses
+the retained upstream Luau analysis session. The initialize response adds
 `capabilities.language = "luau"` and `capabilities.supportedMethods`.
-The current adopted slice supports project summary, explicit refresh, overlays,
-strict upstream typed-source diagnostics, format preview and these position
-queries:
+The supported methods include the project, overlay, diagnostic, semantic,
+asset and model operations above, plus two position queries.
 
 | Method | Result |
 | --- | --- |
@@ -70,15 +68,11 @@ columns). These semantic queries do not return source excerpts. Format preview
 still requires `sourceContext`, and uses the same adopted formatter as the CLI
 and editor.
 
-During the staged migration, `diagnostics` declares
-`coverage: "upstream-typed"`: the upstream checker and resolved project
-inputs are authoritative, while the final emission-only target and remaining
-game-domain diagnostics are still qualified through the build/check and domain
-migration gates. Unmigrated methods, including legacy language-contract and
-model-completion context, symbols, module graph, references and domain queries,
-return an explicit `-32011` error rather than a legacy or fabricated result.
-Source-bearing unavailable methods still enforce their capability first.
-This temporary availability list is not the final cutover contract.
+`diagnostics` returns `coverage: "upstream-typed"` for native analysis,
+including source and target diagnostics available from the captured inputs.
+An unsaved Lua syntax error is reported on the authored file and its direct
+typed importer. Use the CLI build and check commands for native shader
+validation, asset generation and final emitted-output checks.
 
 Adopted source and `.luaurc` overlays stay in memory. A clear restores
 the last captured disk version, not an implicit new disk read. Explicit
@@ -110,11 +104,8 @@ Tool results contain compact text plus `structuredContent`. The MCP process
 does not call a model, execute project Lua, open a socket, authenticate remote
 clients, or apply edits.
 
-In the opt-in Luau migration slice, `tools/list` reports only the migrated
-tools: project summary, refresh, diagnostics, format preview, `tua_hover`
-and `tua_completion`. A direct call to an unmigrated tool returns an error;
-it does not expose legacy analysis for adopted source. Source-bearing
-MCP tools remain explicit tool calls.
+For standard Luau projects, `tools/list` also adds `tua_hover` and
+`tua_completion`. Source-bearing MCP tools remain explicit tool calls.
 
 ### Agents using the VS Code extension
 

@@ -6207,7 +6207,9 @@ fn adopted_error(id: Value, error: tua_core::analysis::luau_spike::LuauError) ->
     let code = match error {
         LuauError::Cancelled => -32800,
         LuauError::Stale { .. } | LuauError::Conflict { .. } => -32801,
-        LuauError::InvalidInput(_) | LuauError::DomainRejected(_) => -32602,
+        LuauError::InvalidInput(_)
+        | LuauError::DomainRejected(_)
+        | LuauError::PairedLuaRuntime(_) => -32602,
         LuauError::Transport(_) => -32603,
     };
     error_response(id, code, error.to_string())
