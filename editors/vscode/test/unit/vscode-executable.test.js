@@ -61,10 +61,26 @@ test("the pinned macOS download finds Code when the test library returns Electro
     platform: "darwin",
     existsSync: candidate => candidate === code,
     download: async options => {
-      assert.deepEqual(options, { version });
+      assert.deepEqual(options, { version, timeout: 30000 });
       return electron;
     },
   }), code);
+});
+
+test("a transient version lookup can recover without switching editor versions", async () => {
+  let attempts = 0;
+  const version = "1.142.0";
+  const executable = await downloadVSCodeExecutable({
+    version,
+    platform: "linux",
+    download: async options => {
+      assert.equal(options.version, version);
+      if (++attempts === 1) throw Object.assign(new Error("DNS lookup timed out"), { code: "EAI_AGAIN" });
+      return "/installed/code";
+    },
+  });
+  assert.equal(executable, "/installed/code");
+  assert.equal(attempts, 2);
 });
 
 test("installed VSIX testing resolves VSCodium's sibling CLI and preserves arguments", () => {
