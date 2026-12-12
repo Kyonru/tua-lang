@@ -4,9 +4,9 @@ icon: lucide/repeat-2
 
 # Lua Interop
 
-Tua is designed for mixed Lua and Tua projects. Both languages use normal Lua
-modules at runtime, `.lua` files can live beside `.tua` files, and generated
-output remains ordinary Lua.
+Tua supports mixed Lua and typed source in the same project. Ordinary
+`.lua` files can live beside `.tua` and `.luau` files, and the generated
+output uses ordinary Lua modules at runtime.
 
 !!! info "One project, one Lua module system"
     `require("module")` is the runtime module mechanism for both Lua and Tua.
@@ -454,8 +454,9 @@ share a type.
 ## Use A Tua Module From Lua
 
 !!! warning "Lua loads emitted modules"
-    Lua cannot require `.tua` source directly. Build the project first, run Lua
-    from the configured output directory, and require the emitted module path.
+    To use a `.tua` or `.luau` module from Lua, build the project first.
+    Run Lua from the configured output directory and require the emitted
+    module path.
 
 === "Tua"
 

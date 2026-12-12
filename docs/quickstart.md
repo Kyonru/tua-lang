@@ -89,7 +89,8 @@ inspection, and launch guidance.
 
 Normal VS Code editing is the primary Tua workflow. The extension provides
 diagnostics, formatting, completion, hover, signature help, navigation,
-rename, semantic highlighting, and inlay hints for `.tua` files.
+rename, semantic highlighting, and inlay hints for both typed suffixes,
+`.tua` and `.luau`, in adopted projects.
 
 These commands are useful immediately:
 

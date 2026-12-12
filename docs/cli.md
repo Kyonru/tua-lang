@@ -75,8 +75,9 @@ tua fmt
 tua fmt --check
 ```
 
-Formats project `.tua` and `.tdialogue` source files in place. Dialogue uses its
-own prose-preserving formatter; it is never passed through Lua layout.
+Formats project `.tua`, `.luau`, and `.tdialogue` source files in place.
+Both typed suffixes use the project language setting. Dialogue uses its own
+prose-preserving formatter.
 `--check` reports files that would change and exits non-zero without writing.
 Files with parse errors are left unchanged and reported with diagnostics.
 Formatting does not produce lint diagnostics; see [Formatter](formatter.md).
@@ -188,8 +189,9 @@ subsequent stable build; the report explains this explicitly. `--no-cache` can b
 combined with the report for comparison. No absolute timing threshold is enforced.
 
 Configured [asset pipelines](asset-pipelines.md) run or restore their cached
-outputs before source discovery, so generated `.tua` and `.d.tua` modules use
-the same checking and emission path as handwritten source.
+outputs before source discovery. Generated `.tua` and `.luau` modules follow
+the same checking and emission rules as handwritten source. Generated
+`.d.tua` and `.d.luau` files supply interfaces for analysis.
 
 Build output mirrors the configured source tree. The configured `main` source
 file also emits to `<out>/main.lua` for LOVE entrypoint loading while keeping
@@ -202,7 +204,8 @@ disk; packages include only the current build inventory. In-place builds and
 overlapping source/output trees do not perform this cleanup. Old outputs from
 before the first manifest are preserved on disk but excluded from packages.
 
-- `.tua` files are checked, lowered, erased, and emitted as `.lua`;
+- `.tua` and `.luau` source files in adopted projects are checked, have their
+  types erased, and emit `.lua`;
 - plain `.lua` files and other assets are copied unchanged;
 - bundled helper runtimes such as `brinevector.lua`, `anim8.lua`,
   `tuasignal.lua`, `tuaecs.lua`, `tuaobjectpool.lua`, `tuastatemachine.lua`,
@@ -212,8 +215,8 @@ before the first manifest are preserved on disk but excluded from packages.
   copied `.lua` source requires them with a static string literal. The audio
   runtime also brings in its `tuasignal.lua` and `tuastore.lua` dependencies;
 - in-place builds are supported when `source` and `out` are the same directory;
-- collisions between generated `.lua` and sibling/copied `.lua` files are
-  reported as warnings.
+- in adopted projects, collisions between authored and generated paths
+  block emission and report the conflicting sources.
 
 For a separate output directory, a later build refreshes a bundled helper when
 the build manifest still identifies its existing file as unchanged output from
