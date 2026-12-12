@@ -353,7 +353,7 @@ mod tests {
         assert_eq!(next["metrics"]["frontendRebuilt"], false);
         assert_eq!(
             next["metrics"]["dirtyModules"],
-            json!([module.to_str().unwrap()])
+            json!([crate::vfs::normalize_path(&module).to_str().unwrap()])
         );
         assert_eq!(next["metrics"]["validatedModules"], 1);
         let cancelled = AtomicBool::new(true);

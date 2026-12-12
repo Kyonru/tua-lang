@@ -793,7 +793,10 @@ mod tests {
     use crate::vfs::{VfsSourceKind, VirtualFileSystem};
     use crate::LoadedConfig;
 
+    #[cfg(not(windows))]
     const ROOT: &str = "/fixture/game";
+    #[cfg(windows)]
+    const ROOT: &str = "T:/fixture/game";
 
     fn workspace() -> ProjectWorkspace {
         ProjectWorkspace::from_loaded(
@@ -934,27 +937,28 @@ mod tests {
     fn luau_project_config_confines_aliases_and_reports_cycles() {
         let workspace = workspace();
         let paths = sources(&["src/main.tua", "src/ui/main.tua"]);
+        let absolute = Path::new(ROOT).join("src/shared");
+        let private = Path::new(ROOT).parent().unwrap().join("private");
+        let root_config = serde_json::json!({
+            "aliases": {
+                "Lib": "./src/lib",
+                "Root": ".",
+                "Absolute": absolute,
+                "Escape": "../escape",
+                "AbsoluteEscape": private,
+                "Drive": "C:/fixture/private",
+                "CrossThenReturn": "../game/src/lib",
+                "CycleOne": "@CycleTwo",
+                "CycleTwo": "@CycleOne",
+                "Unknown": "@missing/sub",
+                "ChainEscape": "@Root/../escape",
+                "InvalidSuffix": "@Root//fixture/game/src",
+                "@invalid": "./src"
+            }
+        })
+        .to_string();
         let config_sources = configs(&[
-            (
-                ".luaurc",
-                r#"{
-                "aliases":{
-                  "Lib":"./src/lib",
-                  "Root":".",
-                  "Absolute":"/fixture/game/src/shared",
-                  "Escape":"../escape",
-                  "AbsoluteEscape":"/fixture/private",
-                  "Drive":"C:/fixture/private",
-                  "CrossThenReturn":"../game/src/lib",
-                  "CycleOne":"@CycleTwo",
-                  "CycleTwo":"@CycleOne",
-                  "Unknown":"@missing/sub",
-                  "ChainEscape":"@Root/../escape",
-                  "InvalidSuffix":"@Root//fixture/game/src",
-                  "@invalid":"./src"
-                }
-            }"#,
-            ),
+            (".luaurc", &root_config),
             ("src/ui/.luaurc", r#"{"aliases":{"Lib":"../../../escape"}}"#),
         ]);
         let effective = effective_luau_config(
@@ -967,7 +971,7 @@ mod tests {
         let root = &paths[0];
         assert_eq!(
             effective.alias_target(root, "absolute").unwrap().path,
-            Path::new(ROOT).join("src/shared")
+            absolute
         );
         assert_eq!(
             effective.alias_target(root, "root").unwrap().path,

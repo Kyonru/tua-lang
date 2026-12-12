@@ -1359,11 +1359,17 @@ impl LuauSession {
         } else {
             Arc::new(prepare_inputs(&input, self.committed.as_deref())?)
         };
-        let entry_module = next
+        let (entry_path, entry_module) = next
             .modules
-            .get(input.entry)
-            .filter(|module| module.role() != LuauAnalysisSourceRole::HostInterface)
+            .get_key_value(input.entry)
+            .filter(|(_, module)| module.role() != LuauAnalysisSourceRole::HostInterface)
             .ok_or_else(|| invalid("unclassified entry"))?;
+        // Rust paths accept equivalent separators, while native module IDs
+        // compare bytes. Send the same spelling as the snapshot's source key.
+        let input = LuauProjectInput {
+            entry: entry_path,
+            ..input
+        };
         validate_query_admission(&input, entry_module.projection.is_some())?;
         if let Some(old) = &self.committed {
             if old.lineage != next.lineage {
@@ -1447,7 +1453,7 @@ impl LuauSession {
         let stamp = next.stamp.clone();
         let entry_role = next.modules[input.entry].role();
         if result.accepted_revision == Some(input.revision) {
-            self.committed = Some(next);
+            self.committed = Some(Arc::clone(&next));
             self.committed_identity = identity.cloned();
         } else if result.accepted_revision != prior_revision {
             self.reset();
@@ -2767,7 +2773,8 @@ mod tests {
                 unresolved_requires: &[],
                 definitions: "",
                 settings: &LuauSettings::default(),
-                entry: Path::new(MAIN),
+                // Exercise an equivalent spelling of the stored source key.
+                entry: Path::new("src//main.tua"),
                 queries: &queries(),
             },
             cancellation,
