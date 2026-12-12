@@ -2134,7 +2134,10 @@ pub(super) fn lsp_native_completion_item(
         item["tags"] = json!([1]);
     }
     let mut insert = facts.insert_text.clone();
-    if snippets && facts.parentheses != Parens::None {
+    if let Some(snippet) = facts.snippet.as_ref().filter(|_| snippets) {
+        insert = Some(snippet.clone());
+        item["insertTextFormat"] = json!(2);
+    } else if snippets && facts.parentheses != Parens::None {
         let base = insert.take().unwrap_or_else(|| label.to_owned());
         // Escape plain authored insertion text before adding LSP snippet
         // placeholders. The source's dollar/braces/backslashes are literal.

@@ -9,6 +9,7 @@
 #include "editor_member_usage.hpp"
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
+#include "state_machine_magic.hpp"
 #include <Luau/AutocompleteTypes.h>
 
 namespace tua_editor
@@ -130,7 +131,7 @@ inline bool completionTextAllowed(const std::string& text)
 }
 
 inline std::optional<Json> completionMetadata(const std::string& name, const AutocompleteEntry& entry,
-    const AutocompleteResult& result, const IndexedEditorSource& view, Position cursor)
+    const AutocompleteResult& result, const IndexedEditorSource& view, Position cursor, bool stateCallbackKey)
 {
     if (!completionTextAllowed(name))
         return std::nullopt;
@@ -163,7 +164,20 @@ inline std::optional<Json> completionMetadata(const std::string& name, const Aut
     // completion would emit invalid a.bad-name syntax. Use the real AST
     // operator/index span, not a regex/word boundary guess. Colon cannot be
     // rewritten to brackets without changing receiver call semantics.
-    if (entry.kind == AutocompleteEntryKind::Property && !validRenameIdentifier(name))
+    if (stateCallbackKey)
+    {
+        const auto key = validRenameIdentifier(name) ? name : "[" + quoteCompletionString(name, '"') + "]";
+        std::string escaped;
+        for (char character : key)
+        {
+            if (character == '\\' || character == '$' || character == '}')
+                escaped += '\\';
+            escaped += character;
+        }
+        metadata["insertText"] = key;
+        metadata["snippet"] = escaped + " = function(self, event, from, to, ...)\n  $0\nend,";
+    }
+    else if (entry.kind == AutocompleteEntryKind::Property && !validRenameIdentifier(name))
     {
         const auto index = last ? last->as<AstExprIndexName>() : nullptr;
         if (!index || index->op != '.')
@@ -357,11 +371,26 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
     if (const auto index = last ? last->as<AstExprIndexExpr>() : nullptr)
         if (auto type = module.astTypes.find(index->expr))
             receiver = *type;
+    TypeId callbackTable = nullptr;
+    if (!receiver && result.context != AutocompleteContext::String)
+        for (auto node = result.ancestry.rbegin(); node != result.ancestry.rend(); ++node)
+            if (const auto table = (*node)->as<AstExprTable>())
+            {
+                if (const auto expected = module.astExpectedTypes.find(table);
+                    expected && hasTag(follow(*expected), tua_state_machine::kCallbacks) &&
+                    std::none_of(table->items.begin(), table->items.end(), [&](const AstExprTable::Item& item) {
+                        return item.key && item.key->location.begin <= cursor && cursor <= item.key->location.end;
+                    }))
+                    callbackTable = *expected;
+                break;
+            }
     for (const auto& [name, item] : result.entryMap)
     {
         if (cancellation->requested())
             break;
-        if (auto facts = completionMetadata(name, item, result, view, cursor))
+        const bool stateCallbackKey = callbackTable && item.kind == AutocompleteEntryKind::Property &&
+            tua_pool::property(callbackTable, name.c_str()).has_value();
+        if (auto facts = completionMetadata(name, item, result, view, cursor, stateCallbackKey))
         {
             if (auto docs = documentation.forEntry(receiver, name, item))
                 (*facts)["documentation"] = std::move(*docs);

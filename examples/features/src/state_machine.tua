@@ -10,12 +10,8 @@ local trafficLight = stateMachine({
     { name = "clear", from = { "yellow", "red" }, to = "green" },
   },
   callbacks = {
-    onenterred = function(
-      self: StateMachine,
-      event: "calm" | "clear" | "panic" | "warn",
-      from: "green" | "red" | "yellow",
-      to: "green" | "red" | "yellow"
-    )
+    -- The machine's configured state and event types reach each parameter.
+    onenterred = function(self, event, from, to)
       print("entered", self.current, event, from, to)
     end,
   },

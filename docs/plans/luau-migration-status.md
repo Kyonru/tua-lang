@@ -1880,10 +1880,10 @@ not just runtime output, declaration presence or completion item counts.
 | GP.STORE.03 | P1, `store.tua` | Key-specific watch current/previous/state types, valid key completion and field navigation |
 | GP.STORE.04 | P1, `store.tua` | Specialized state through nested exports |
 | GP.STORE.05 | P1, `store.tua` | Revisions, unsubscribe, Runtime Inspector and causal-trace presentation |
-| GP.STATE.01 | P1, `state_machine.tua` | Exact state/event unions from static definitions |
-| GP.STATE.02 | P1, `state_machine.tua` | Config-derived named event methods |
-| GP.STATE.03 | P1, `state_machine.tua` | Validate names/transitions/multi-source/wildcard routes/callback names; contextual lifecycle signatures |
-| GP.STATE.04 | P1, `state_machine.tua` | Completion/signature/hover/definition from real declaration through imports |
+| GP.STATE.01 | P1, `state_machine.tua` | The [State Machine typing replay](#state-machine-annotation-free-authoring) shows exact state and event unions through imports and lifecycle callbacks. |
+| GP.STATE.02 | P1, `state_machine.tua` | The same replay follows the configuration-derived method through a mixed-suffix import and fires its multi-source transition under both stock interpreters. |
+| GP.STATE.03 | P1, `state_machine.tua` | M5 native validation covers route and callback names. An unannotated lifecycle callback retains the four event literals and rejects a numeric assumption in the [State Machine typing replay](#state-machine-annotation-free-authoring). |
+| GP.STATE.04 | P1, `state_machine.tua` | Source-linked completion, signature, hover and definition pass through an actual mixed-suffix import. The restored callback snippet protocol passes. The installed snippet replay remains due. |
 | GP.STATE.05 | P1, `state_machine.tua` | Dynamic config fallback and static preview |
 | GP.SPRITE.01 | P1, `sprites.tua` | Exact animation keys and typed animation collections |
 | GP.SPRITE.02 | P1, `sprites.tua` | Typed player/play/gotoAndPlay/gotoAndStop names |
@@ -4461,3 +4461,39 @@ qualification, and M8 requires a replay using its final HEAD.
   dimensional assignment and accepted that ImageData setter.
   `love-return-pack-parity/stock.log` SHA
   `94deec885dbb5cdc5ded1153d4503bab3867083930817c33ac11203fa39e3bc4`.
+
+### State Machine annotation-free authoring
+
+- The feature's callback now uses unannotated parameters. The preview
+  inferred all four event names and rejected a numeric assumption
+  about the event. The same emitted mixed-suffix project entered red
+  from yellow on panic and used the imported multi-source method to
+  return to green under PUC Lua 5.1 and LÖVE-linked LuaJIT. The frozen
+  project matched the runtime behavior and accepted that specific
+  unannotated numeric assumption.
+- The real LSP returned the imported current-state union, the
+  configured event method and its signature, and definition at the
+  original `"clear"` literal. A partial callback key exposed the
+  right candidates but offered no snippet. The repair uses the
+  checked contextual callback-table type to insert a standard Lua
+  function with inferred parameter types. The LSP regression proves
+  snippet insertion at the key and ordinary insertion when reading
+  the instance member. Under
+  `m7/github-qualification/state-machine-annotation-free`,
+  `editor.json` SHA
+  `1ed979b5bd6c95ef411c3fd9afda6e46870c5b10e4d3aaa0ee6c9418ad722590`
+  and `qualify.log` SHA
+  `65a78ef3fae2d9d05d68c1f90a9299fb21019dfd3e3dbef51a5ff2afada154b3`.
+
+### Open stock runtime feature detection
+
+- A preview check in the existing Features checkout reports `TL2010`
+  from the two preserved runtime overrides in `examples/features/build`.
+  The previous manifest has null fingerprints for these files, and the
+  ECS file differs from the current bundled runtime. Preserve their
+  bytes and ownership. Both authored overrides use Lua's portable
+  `table.unpack or unpack` selection in opposite orders. The fresh
+  52-project replay passed and did not cover those existing overrides.
+- Reproduce the feature detection in an independent plain Lua module,
+  qualify it on both stock interpreters, and keep the hard diagnostic
+  for direct unavailable runtime calls.

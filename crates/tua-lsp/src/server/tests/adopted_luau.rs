@@ -723,6 +723,52 @@ bus:clearPattern("ui:*")
 }
 
 #[test]
+fn adopted_luau_state_machine_callback_keys_insert_contextual_snippets() {
+    let project = TempProject::new("adopted-state-callback-snippet");
+    project.write("tua.toml", CONFIG);
+    let source = r#"local flow = stateMachine({
+    initial = "ready",
+    events = {
+        { name = "start", from = "ready", to = "active" },
+    },
+    callbacks = {
+        onenter
+    },
+})
+local callback = flow.onenter
+"#;
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let mut server = TestServer::new();
+    let mut initialize = initialize_with_pull_diagnostics(1, project.uri(), true);
+    initialize["params"]["capabilities"]["textDocument"]["completion"]["completionItem"]
+        ["snippetSupport"] = json!(true);
+    server.send_without_drain(initialize);
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(completion_request(2, &uri, source, "        onenter"));
+    let items = native_items(server.output(), 2);
+    let callback_key = items
+        .iter()
+        .find(|item| item["label"] == "onenteractive")
+        .expect("configured callback key");
+    assert_eq!(callback_key["insertTextFormat"], 2, "{callback_key}");
+    assert_eq!(
+        callback_key["insertText"],
+        "onenteractive = function(self, event, from, to, ...)\n  $0\nend,"
+    );
+    server.send_without_drain(completion_request(3, &uri, source, "flow.onenter"));
+    let items = native_items(server.output(), 3);
+    let callback_member = items
+        .iter()
+        .find(|item| item["label"] == "onenteractive")
+        .expect("ordinary instance member");
+    assert!(
+        callback_member.get("insertTextFormat").is_none(),
+        "{callback_member}"
+    );
+}
+
+#[test]
 fn adopted_luau_lexical_references_respect_shadowing_and_namespace_identity() {
     let project = TempProject::new("adopted-lexical-references");
     project.write("tua.toml", CONFIG);

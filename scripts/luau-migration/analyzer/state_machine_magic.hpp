@@ -21,6 +21,7 @@ using namespace Luau;
 inline constexpr size_t kMaxEntries = 512;
 inline constexpr const char* kMachine = "tua/state-machine";
 inline constexpr const char* kBaseMachine = "tua/state-machine-base";
+inline constexpr const char* kCallbacks = "tua/state-machine-callbacks";
 
 inline AstExprTable* tableExpr(AstExpr* expression)
 {
@@ -223,6 +224,7 @@ inline Machine makeMachine(TypeArena& arena, NotNull<BuiltinTypes> builtins,
         std::move(callbackFields), (spec.dynamicStates || spec.dynamicEvents)
             ? std::optional<TableIndexer>{TableIndexer{builtins->stringType, callback}}
             : std::nullopt, TypeLevel{}, TableState::Sealed});
+    attachTag(callbacks, kCallbacks);
     // Checker-only projection metadata, cloned with the actual native type
     // across modules. No runtime fields or analysis-source rewriting.
     table->instantiatedTypeParams = {callbacks};

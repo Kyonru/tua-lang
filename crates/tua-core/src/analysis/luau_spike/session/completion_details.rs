@@ -50,6 +50,8 @@ pub struct LuauCompletionFact {
     pub usage_score: u32,
     #[serde(default)]
     pub insert_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snippet: Option<String>,
     #[serde(default)]
     pub replacement: Option<LuauSpan>,
     #[serde(default)]
@@ -124,6 +126,10 @@ pub(super) fn validate_completion_metadata(
                 .as_deref()
                 .is_some_and(|text| !valid_text(text) || text.contains("__TuaM1Domain"))
             || item
+                .snippet
+                .as_deref()
+                .is_some_and(|text| !valid_text(text) || text.contains("__TuaM1Domain"))
+            || item
                 .documentation_symbol
                 .as_deref()
                 .is_some_and(|text| !valid_text(text))
@@ -169,6 +175,7 @@ mod tests {
             indexed_with_self: false,
             usage_score: 0,
             insert_text: Some("[\"attack-miss\"]".into()),
+            snippet: None,
             replacement: Some(LuauSpan {
                 start: LuauBytePosition(0, 15),
                 end: LuauBytePosition(0, 16),
