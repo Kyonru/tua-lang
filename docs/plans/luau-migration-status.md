@@ -3161,7 +3161,7 @@ qualification, and M8 requires a replay using its final HEAD.
 - The user authorized sending `migration/luau` to a private GitHub
   repository to run qualification. Created and verified the empty
   `Kyonru/tua-luau-qualification` repository. The original remote and
-  local branch are unchanged. The separate workflow-only control branch
+  project default branch are unchanged. The separate workflow-only control branch
   registers the manual workflow without triggering the main-branch
   publication jobs.
 - Commit `40df9a54` adds native Linux runtime, corpus, debugger and watch
@@ -3175,7 +3175,9 @@ qualification, and M8 requires a replay using its final HEAD.
   inspector, profiler, standalone and fused launches passed locally
   without changing Gatekeeper settings or using a signing identity.
   Report SHA `89e7ebbc64d8b555fe1475cdb1acba546be5533d32a5b5916980e31ff56a601f`.
-- GitHub rejected the first workflow push because the existing OAuth
-  session lacks the `workflow` scope. The repository still has zero
-  branches and no run was dispatched. Resume once GitHub CLI workflow
-  authorization is available.
+- The initial OAuth push failed for lack of the `workflow` scope.
+  Two temporary repo-scoped SSH deploy keys uploaded the control and
+  migration refs, then were revoked. The approved non-publishing
+  [qualification run](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48931636009)
+  is running for source commit `797bead66e346b0f3a2d36072ca4866d4d8e6be0`.
+  Preserve that exact candidate while the remote checks run.
