@@ -75,6 +75,47 @@ async function replace(document, text) {
   assert(await vscode.workspace.applyEdit(edit));
 }
 
+async function verifyAssetInventory(root) {
+  const textures = await vscode.workspace.openTextDocument(path.join(root, "src/textures.luau"));
+  const imagePath = "assets/player.png";
+  const missingPath = "assets/missing-player.png";
+  const imageUri = vscode.Uri.file(path.join(root, "src", imagePath));
+  const pathPosition = position(textures, imagePath, "assets/pl");
+  await vscode.window.showTextDocument(textures);
+  await eventually(() => vscode.commands.executeCommand("vscode.executeCompletionItemProvider", textures.uri, pathPosition),
+    result => result?.items?.some(item => label(item) === imagePath), "asset path completion on a native LÖVE loader");
+  await eventually(() => vscode.commands.executeCommand("vscode.executeHoverProvider", textures.uri, pathPosition),
+    result => result?.some(item => item.contents.some(text => {
+      const value = text.value || text;
+      return value.includes(imagePath) && value.includes("902x902");
+    })), "asset metadata hover on a native LÖVE loader");
+  await vscode.commands.executeCommand("tua.assets.focus");
+  const refresh = () => vscode.commands.executeCommand("tua.assets.refresh");
+  const image = inventory => inventory?.assets?.find(asset => asset.uri === imageUri.toString());
+  const reference = inventory => image(inventory)?.references.find(item => item.uri === textures.uri.toString());
+  const inventory = await eventually(refresh, reply => !!reference(reply), "Asset Explorer includes the authored .luau reference");
+  assert.deepEqual(image(inventory).dimensions, { width: 902, height: 902 });
+  assert.equal(await vscode.commands.executeCommand("tua.assets.preview", { asset: image(inventory) }), imageUri.toString());
+  await eventually(() => vscode.window.tabGroups.all.flatMap(group => group.tabs),
+    tabs => tabs.some(tab => tab.input?.uri?.toString() === imageUri.toString()), "the stock image preview opens the asset");
+  await vscode.commands.executeCommand("tua.assets.openReference", { reference: reference(inventory) });
+  await eventually(() => vscode.window.activeTextEditor,
+    editor => editor?.document.uri.toString() === textures.uri.toString() && editor.selection.contains(pathPosition),
+    "Asset Explorer opens the exact authored loader literal");
+  const original = textures.getText();
+  await replace(textures, original.replace(imagePath, missingPath));
+  const missing = diagnostics => diagnostics.some(item =>
+    String(item.code?.value ?? item.code) === "TL2004" && item.message.includes(missingPath));
+  const diagnostics = () => vscode.languages.getDiagnostics(textures.uri);
+  await eventually(diagnostics, missing, "the unsaved missing image is diagnosed on the loader");
+  await eventually(refresh, reply => image(reply) && !reference(reply), "Asset Explorer uses the unsaved loader path");
+  await replace(textures, original);
+  await eventually(diagnostics, reply => !missing(reply), "restoring the valid path clears the missing-image diagnostic");
+  await eventually(refresh, reply => !!reference(reply), "Asset Explorer restores the valid loader path");
+  assert.equal(fs.readFileSync(textures.uri.fsPath, "utf8"), original, "asset overlay modified disk");
+  console.log("REAL_ADOPTED_ASSET_INVENTORY native loader completion, metadata, preview, navigation and overlay diagnostics passed");
+}
+
 async function verifyAdoptedGraphs(main, root) {
   const port = process.env.TUA_REAL_SERVER_CDP_PORT;
   assert(port, "the adopted installed host must expose its local test CDP port");
@@ -308,6 +349,7 @@ async function run() {
   await verifyDialoguePreview(main.uri.fsPath);
   await verifyStore(main, root);
   await verifyAdoptedGraphs(main, root);
+  await verifyAssetInventory(root);
   console.log("Installed VSIX native .tua/.luau completion, ECS context, definitions, overlay diagnostics and format passed");
 }
 module.exports = { run };

@@ -37,6 +37,9 @@ async function main() {
     fs.copyFileSync(path.join(features, "sprites.tua"), path.join(source, "sprites.luau"));
     fs.copyFileSync(path.join(features, "audio.tua"), path.join(source, "audio.luau"));
     fs.copyFileSync(path.join(features, "localization.tua"), path.join(source, "localization.tua"));
+    fs.writeFileSync(path.join(source, "textures.luau"), `local texture = love.graphics.newImage("assets/player.png")
+return texture
+`);
     for (const asset of ["assets/player.png", "assets/jump.wav", "locales/en.lua", "locales/fr.lua"]) {
       const output = path.join(source, asset);
       fs.mkdirSync(path.dirname(output), { recursive: true });
