@@ -6,6 +6,16 @@ name: Luau migration qualification (non-publishing)
 on:
   workflow_dispatch:
     inputs:
+      platform:
+        description: Platform to replay, or all for full qualification
+        type: choice
+        default: all
+        options:
+          - all
+          - linux-x64
+          - win32-x64
+          - darwin-x64
+          - darwin-arm64
       trusted_intel_runner:
         description: Use a labeled self-hosted Intel Mac with stock LÖVE 11.5 already installed
         type: boolean
@@ -20,33 +30,38 @@ env:
   TUA_TEST_VSCODE_VERSION: '1.142.0'
 
 jobs:
+  select-platforms:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - id: select
+        shell: python
+        env:
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          import json
+          import os
+
+          targets = [
+              ("ubuntu-latest", "x86_64-unknown-linux-gnu", "tua", "linux-x64", "tar.gz"),
+              ("windows-latest", "x86_64-pc-windows-msvc", "tua.exe", "win32-x64", "zip"),
+              ("macos-15-intel", "x86_64-apple-darwin", "tua", "darwin-x64", "tar.gz"),
+              ("macos-15", "aarch64-apple-darwin", "tua", "darwin-arm64", "tar.gz"),
+          ]
+          requested = os.environ["PLATFORM"]
+          fields = ("runner", "target", "executable", "vsce", "suffix")
+          include = [dict(zip(fields, target)) for target in targets if requested in ("all", target[3])]
+          assert include, requested
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("matrix=" + json.dumps({"include": include}), file=output)
   development-artifacts:
+    needs: select-platforms
     runs-on: ${{ (matrix.target == 'x86_64-apple-darwin' && inputs.trusted_intel_runner) && fromJSON('["self-hosted", "macOS", "X64", "tua-luau-qualification"]') || matrix.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            executable: tua
-            vsce: linux-x64
-            suffix: tar.gz
-          - runner: windows-latest
-            target: x86_64-pc-windows-msvc
-            executable: tua.exe
-            vsce: win32-x64
-            suffix: zip
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
-            executable: tua
-            vsce: darwin-x64
-            suffix: tar.gz
-          - runner: macos-15
-            target: aarch64-apple-darwin
-            executable: tua
-            vsce: darwin-arm64
-            suffix: tar.gz
+      matrix: ${{ fromJSON(needs.select-platforms.outputs.matrix) }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
