@@ -2757,6 +2757,19 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 }
             if (auto binding = findBindingAtPosition(*module, *source, position))
                 result["binding"] = {{"type", editorTypeLabel(binding->typeId)}, {"span", span(binding->location)}};
+            if (nativeEcs && expr && expr->is<AstExprConstantString>() &&
+                !query.value("complete", false) &&
+                (!query.contains("operation") || query.value("operation", "") == "definition"))
+                if (const auto label = tua_editor::ecsSchemaLabel(*module, findAstAncestryOfPosition(*source, position, true)))
+                    if (const auto scope = findScopeAtPosition(*module, position))
+                    {
+                        const auto name = tua_ecs_spike::schemaTypeName({label->value.data, label->value.size});
+                        if (auto type = tua_ecs_spike::schemaType(*scope, name))
+                        {
+                            result["type"] = editorTypeLabel(*type);
+                            hoverSelection = label->location;
+                        }
+                    }
             // API hover asks for the type and definition in one native query.
             if (nativeStore && expr && expr->is<AstExprConstantString>() &&
                 !query.value("complete", false) &&

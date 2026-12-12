@@ -20,6 +20,7 @@
 #include <Luau/Unifier.h>
 
 #include "../domains/projection.hpp"
+#include "ecs_magic.hpp"
 #include "input_magic.hpp"
 #include "audio_magic.hpp"
 #include "sprite_magic.hpp"
@@ -306,6 +307,52 @@ struct StoreKey
     const AstExprConstantString* literal;
 };
 
+inline const AstExprConstantString* ecsSchemaLabel(const Module& module, const std::vector<AstNode*>& chain)
+{
+    if (chain.size() < 3)
+        return nullptr;
+    const auto label = chain.back()->as<AstExprConstantString>();
+    const auto table = chain[chain.size() - 2]->as<AstExprTable>();
+    const auto call = chain[chain.size() - 3]->as<AstExprCall>();
+    if (!label || !table || !call || tua_ecs_spike::checkedSchema(module, *call) != table)
+        return nullptr;
+    for (const auto& field : table->items)
+        if (field.value == label && field.key && field.key->is<AstExprConstantString>())
+            return label;
+    return nullptr;
+}
+
+inline std::optional<std::pair<ModuleName, Location>> ecsAliasTarget(Frontend& frontend, const Scope& scope,
+    const ModuleName& entry, const tua_ecs_spike::SchemaTypeName& name)
+{
+    if (name.prefix)
+    {
+        const auto owner = tua_ecs_spike::importedSchemaScope(scope, name);
+        if (!owner)
+            return std::nullopt;
+        const auto imported = owner->importedModules.find(*name.prefix);
+        if (imported == owner->importedModules.end())
+            return std::nullopt;
+        const auto module = frontend.moduleResolver.getModule(imported->second);
+        if (!module || !module->exportedTypeBindings.count(name.alias))
+            return std::nullopt;
+        const auto importedScope = module->getModuleScope();
+        const auto location = importedScope->typeAliasNameLocations.find(name.alias);
+        if (location != importedScope->typeAliasNameLocations.end())
+            return std::pair{imported->second, location->second};
+    }
+    else
+        for (auto owner = &scope; owner; owner = owner->parent.get())
+            if (owner->privateTypeBindings.count(name.alias) || owner->exportedTypeBindings.count(name.alias))
+            {
+                const auto location = owner->typeAliasNameLocations.find(name.alias);
+                if (location != owner->typeAliasNameLocations.end())
+                    return std::pair{entry, location->second};
+                break;
+            }
+    return std::nullopt;
+}
+
 inline std::optional<StoreKey> storeKey(const Module& module, const std::vector<AstNode*>& chain)
 {
     if (chain.empty())
@@ -335,6 +382,15 @@ inline Json navigation(Frontend& frontend, const Module& module, const SourceMod
     auto chain = findAstAncestryOfPosition(source, position, true);
     if (chain.empty())
         return std::move(locations).finish(operation);
+
+    if (const auto label = ecsSchemaLabel(module, chain))
+        if (const auto scope = findScopeAtPosition(module, position))
+        {
+            const auto name = tua_ecs_spike::schemaTypeName({label->value.data, label->value.size});
+            if (auto target = ecsAliasTarget(frontend, *scope, entry, name))
+                locations.add(target->first, target->second);
+            return std::move(locations).finish(operation);
+        }
 
     // Type-reference identity must be checked before a value binding: a
     // namespace-qualified alias can share a spelling with a value local.

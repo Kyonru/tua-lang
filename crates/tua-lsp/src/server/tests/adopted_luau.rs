@@ -509,6 +509,70 @@ fn adopted_luau_native_definition_and_type_definition_use_real_utf16_locations()
 }
 
 #[test]
+fn adopted_luau_ecs_schema_labels_navigate_to_their_checked_aliases() {
+    let project = TempProject::new("adopted-ecs-alias-navigation");
+    project.write("tua.toml", CONFIG);
+    let types = "export type Motion = { dx: number }\nreturn {}\n";
+    project.write("src/types.tua", types);
+    let source = r#"local Types = require("./types")
+type Detail = { hp: number }
+type Actor = { current: Detail }
+local api = ECS
+local Body = api.component("🧪Body", { actor = "Actor", motion = "Types.Motion" })
+local shadow = {
+  component = function(_name: string, options: { unrelated: string })
+    return options
+  end,
+}
+local unrelated = shadow.component("Fake", { unrelated = "Actor" })
+return { Body = Body, unrelated = unrelated }
+"#;
+    project.write("src/components.luau", source);
+    let uri = project.uri_for("src/components.luau");
+    let types_uri = project.uri_for("src/types.tua");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        request_after(2, "textDocument/definition", &uri, source, "actor = \"Ac"),
+        request_after(3, "textDocument/typeDefinition", &uri, source, "Types.Mo"),
+        request_after(4, "textDocument/hover", &uri, source, "Types.Mo"),
+        request_after(
+            5,
+            "textDocument/definition",
+            &uri,
+            source,
+            "unrelated = \"Ac",
+        ),
+    ]);
+    let local = &response_with_id(&output, 2)["result"];
+    assert_eq!(local["uri"], uri, "{local}");
+    assert_eq!(local["range"]["start"], lsp_position_of(source, "Actor ="));
+    assert_eq!(
+        local["range"]["end"],
+        lsp_position_after(source, "type Actor")
+    );
+    let imported = &response_with_id(&output, 3)["result"];
+    assert_eq!(imported["uri"], types_uri, "{imported}");
+    assert_eq!(
+        imported["range"]["start"],
+        lsp_position_after(types, "export type ")
+    );
+    assert_eq!(
+        imported["range"]["end"],
+        lsp_position_after(types, "export type Motion")
+    );
+    let hover = &response_with_id(&output, 4)["result"];
+    assert!(
+        hover["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("Motion"),
+        "{hover}"
+    );
+    assert!(response_with_id(&output, 5)["result"].is_null());
+}
+
+#[test]
 fn adopted_luau_native_signature_preserves_generic_named_method_and_overload_types() {
     let project = TempProject::new("adopted-native-signatures");
     project.write("tua.toml", CONFIG);

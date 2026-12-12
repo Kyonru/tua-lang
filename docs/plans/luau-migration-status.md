@@ -1863,7 +1863,7 @@ not just runtime output, declaration presence or completion item counts.
 
 | ID | Priority, baseline fixture | Required candidate evidence |
 | --- | --- | --- |
-| GP.ECS.01 | P0, `ecs.tua` | Literal field schemas derive payloads incl strings naming local aliases/imported types; type-ref navigation and unused type/import behavior |
+| GP.ECS.01 | P0, `ecs.tua` | [ECS schema alias replay](#ecs-schema-aliases-and-ordered-callbacks) verifies local and imported alias types, original definition ranges and hover through the upstream checker and actual LSP, plus stock runtime behavior. Alias usage diagnostics and final installed qualification remain open. |
 | GP.ECS.02 | P0, `ecs.tua` | `world:add` payload validation and typed field completion |
 | GP.ECS.03 | P0, `ecs.tua` | `add` returns payload; `get`, `remove`, `reader` nullable results |
 | GP.ECS.04 | P0, `ecs.tua` | Heterogeneous ordered query/system callback inference, entity ID and dt; distinct component shapes expose swaps; no annotations |
@@ -4526,3 +4526,32 @@ qualification, and M8 requires a replay using its final HEAD.
   `d148e4672fbbced573ca0b421556096b205dcee5ca27b6e020c697dfcabe1d64`,
   and `checkout-qualified.log` SHA
   `fc5a2d645f6bf38147df0e1a868895d411765cbe307d5665b1d05cff022bc1d1`.
+
+### ECS schema aliases and ordered callbacks
+
+- The fixture re-exports a component with a local nested type alias and
+  an imported schema type through both typed suffixes. `world:add`
+  returns the same payload observed by `get`, the imported reader and
+  `remove`. A nullable wrapper retains the whole shape. The query and
+  system use opposite orders for distinctly shaped components. Their
+  unannotated parameters keep the component order, entity ID and system
+  delta. The shared CLI and both stock interpreters returned `11`.
+  Trace `ecs-schema-alias-parity/candidate.log` under
+  `m7/github-qualification`, SHA
+  `211265c1c41536332ed90dfc7b26898da19291f02b0b6c6c7e66931bb3605134`.
+- The previous actual LSP already completed the authored `motion` field
+  in an incomplete `world:add` call and inferred `dx: number` in the
+  callback and the nullable wrapper return. Its schema strings had no
+  definition and hovered as ordinary strings. The native repair resolves
+  the schema against the constructor's checked identity and upstream
+  alias scopes. The focused actual LSP test passed exact local and
+  imported alias name ranges after an astral character, the resolved
+  imported type hover, and a shadowed constructor negative. The direct
+  ABI replay yields identical results on an unchanged request.
+  `ecs-schema-alias-parity/native-navigation.json` SHA
+  `33d05cce8f86e729e7403baa303e805d34e5ac91e807a5db87e6c8865ca871c6`.
+- An independent strict lint control remains open. The frozen compiler
+  reports only the unrelated `Unused` type and `UnusedImport` namespace.
+  The adopted checker currently reports both namespaces as unused and
+  misses the unused type. Preserve the resolved ECS usage and ordinary
+  unused declarations before closing the row.

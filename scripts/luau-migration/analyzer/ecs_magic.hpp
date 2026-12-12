@@ -58,15 +58,31 @@ std::optional<std::string> literal(const AstExpr* expr)
     return std::nullopt;
 }
 
-std::optional<TypeId> schemaType(NotNull<Scope> scope, const std::string& spelling)
+struct SchemaTypeName
 {
-    auto separator = spelling.find('.');
-    auto type = separator == std::string::npos
-        ? scope->lookupType(spelling)
-        : scope->lookupImportedType(spelling.substr(0, separator), spelling.substr(separator + 1));
+    std::optional<Name> prefix;
+    Name alias;
+};
+
+inline SchemaTypeName schemaTypeName(std::string_view spelling)
+{
+    const auto separator = spelling.find('.');
+    if (separator == std::string_view::npos)
+        return {std::nullopt, Name(spelling)};
+    return {Name(spelling.substr(0, separator)), Name(spelling.substr(separator + 1))};
+}
+
+inline std::optional<TypeId> schemaType(const Scope& scope, const SchemaTypeName& name)
+{
+    const auto type = name.prefix ? scope.lookupImportedType(*name.prefix, name.alias) : scope.lookupType(name.alias);
     if (!type || !type->typeParams.empty() || !type->typePackParams.empty())
         return std::nullopt;
     return follow(type->type);
+}
+
+std::optional<TypeId> schemaType(NotNull<Scope> scope, const std::string& spelling)
+{
+    return schemaType(*scope, schemaTypeName(spelling));
 }
 
 void bindResult(const MagicFunctionCallContext& context, TypeId type)
@@ -185,6 +201,33 @@ struct Component final : NewSolverMagic
         return true;
     }
 };
+
+inline const AstExprTable* checkedSchema(const Module& module, const AstExprCall& call)
+{
+    if (call.self || call.args.size != 2)
+        return nullptr;
+    const auto schema = call.args.data[1]->as<AstExprTable>();
+    if (!schema || schema->items.size > 64)
+        return nullptr;
+    auto callee = module.astOriginalCallTypes.find(call.func);
+    if (!callee)
+        callee = module.astTypes.find(call.func);
+    const auto function = callee ? get<FunctionType>(follow(*callee)) : nullptr;
+    return function && dynamic_cast<const Component*>(function->magic.get()) ? schema : nullptr;
+}
+
+inline const Scope* importedSchemaScope(const Scope& scope, const SchemaTypeName& name)
+{
+    if (!name.prefix)
+        return nullptr;
+    for (auto owner = &scope; owner; owner = owner->parent.get())
+    {
+        const auto names = owner->importedTypeBindings.find(*name.prefix);
+        if (names != owner->importedTypeBindings.end() && names->second.count(name.alias))
+            return owner;
+    }
+    return nullptr;
+}
 
 struct PayloadAccess final : NewSolverMagic, MagicFunctionExpectedArguments
 {
