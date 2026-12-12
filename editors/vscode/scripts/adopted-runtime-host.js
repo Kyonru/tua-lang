@@ -10,6 +10,7 @@ const { spawn, spawnSync } = require("node:child_process");
 const { pathToFileURL } = require("node:url");
 const { ActivityStore } = require("../src/workspace/activity-store");
 const { InspectorSessions } = require("../src/inspector/sessions");
+const { causalTraceNodes } = require("../src/inspector/causal-trace");
 const { RuntimeOrigins } = require("../src/inspector/origins");
 const { createProfileLauncher } = require("../src/profiler/launcher");
 // These path/report helpers are also used outside the extension host.
@@ -29,6 +30,35 @@ local movement = ECS.system(world, { Position }, function(_, position, dt)
   position.x += dt
 end)
 local game = store({ score = 0 })
+local trace = store({
+  inspectionKind = "causal-trace/v1",
+  epoch = 1,
+  enabled = true,
+  overwritten = 0,
+  events = {
+    {
+      sequence = 1,
+      attackId = 1,
+      parentId = 0,
+      rootId = 1,
+      phase = "processing",
+      reason = "primary",
+    },
+    {
+      sequence = 2,
+      attackId = 2,
+      parentId = 1,
+      rootId = 1,
+      phase = "suppressed",
+      reason = "root_limit",
+    },
+  },
+})
+local watcherCalls = 0
+local stopWatching = game:watch("score", function(current, previous, state)
+  assert(current == previous + 1 and current == state.score)
+  watcherCalls += 1
+end)
 local elapsed = 0
 function love.load()
   local expected = os.getenv("TUA_TEST_OPENGL_DEVICE")
@@ -42,6 +72,9 @@ function love.update(dt)
   game:update(function(state)
     state.score += 1
   end)
+  if game:revision() == 1 then
+    stopWatching()
+  end
   local sum = 0
   for i = 1, 400000 do
     sum += i
@@ -50,6 +83,7 @@ function love.update(dt)
   elapsed += dt
   if elapsed >= 1.6 then
     assert(game:get().score > 1)
+    assert(watcherCalls == 1 and trace:get().epoch == 1)
     local marker = os.getenv("TUA_FUSED_RUNTIME_MARKER")
     if marker then
       local output = io.open(marker, "w")
@@ -170,8 +204,16 @@ async function main() {
     running = launch(directory, root);
     const entry = inspector.entries.get(session.id);
     const object = (kind, name) => entry.snapshot?.objects.find(value => value.kind === kind && value.origin?.name === name);
-    await until(() => object("stores", "game")?.data?.state?.score > 0 && object("ecs", "world"), running, "mapped live objects");
-    for (const item of [object("stores", "game"), object("ecs", "world")]) {
+    await until(() => object("stores", "game")?.data?.state?.score > 1 && object("ecs", "world") && object("stores", "trace"),
+      running, "mapped live objects and Store updates");
+    const game = object("stores", "game");
+    const trace = object("stores", "trace");
+    assert(game.data.updates > 1);
+    assert.equal(game.data.watchers, 0);
+    const causal = causalTraceNodes(trace.data.state, "adopted-native");
+    assert.equal(causal.children[0].description, "2 attacks · 1 suppressed");
+    assert.equal(causal.children[0].children[0].children[1].children[0].label, "suppressed: root_limit");
+    for (const item of [game, object("ecs", "world"), trace]) {
       assert.equal(fs.realpathSync(item.origin.path), fs.realpathSync(authored));
       assert.equal(item.origin.generated, false);
     }
@@ -209,7 +251,8 @@ async function main() {
     const distribution = process.env.TUA_TEST_LOVE_DISTRIBUTION;
     const fusedTarget = distribution ? verifyFusedRuntime(root, distribution) : undefined;
     console.log(JSON.stringify({ status: "pass", frames: report.frameCount, samples: report.sampleCount,
-      mappedRuntimeOrigins: ["game", "world"], archive: archives[0], sourceSuffix: ".luau", fusedTarget }));
+      mappedRuntimeOrigins: ["game", "world", "trace"], causalTrace: "2 attacks, 1 suppressed",
+      archive: archives[0], sourceSuffix: ".luau", fusedTarget }));
   } finally {
     if (running?.child.exitCode === null) running.child.kill();
     if (running) await running.finished.catch(() => {});
