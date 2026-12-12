@@ -1863,11 +1863,11 @@ not just runtime output, declaration presence or completion item counts.
 
 | ID | Priority, baseline fixture | Required candidate evidence |
 | --- | --- | --- |
-| GP.ECS.01 | P0, `ecs.tua` | [ECS schema alias replay](#ecs-schema-aliases-and-ordered-callbacks) verifies local and imported alias types, original definition ranges and hover through the upstream checker and actual LSP, plus stock runtime behavior. Alias usage diagnostics and final installed qualification remain open. |
-| GP.ECS.02 | P0, `ecs.tua` | `world:add` payload validation and typed field completion |
-| GP.ECS.03 | P0, `ecs.tua` | `add` returns payload; `get`, `remove`, `reader` nullable results |
-| GP.ECS.04 | P0, `ecs.tua` | Heterogeneous ordered query/system callback inference, entity ID and dt; distinct component shapes expose swaps; no annotations |
-| GP.ECS.05 | P0, `ecs.tua` | Readers/queries preserve payload through exported, nested and re-exported handles, nullable guards and wrapper functions |
+| GP.ECS.01 | P0, `ecs.tua` | [ECS schema alias replay](#ecs-schema-aliases-and-ordered-callbacks) verifies local and imported alias types, original definition ranges, hover, alias usage diagnostics and stock runtime behavior. Final installed qualification remains open. |
+| GP.ECS.02 | P0, `ecs.tua` | Actual CLI rejects the wrong literal type and the protocol fixture completes `motion` inside an incomplete `world:add`. See [mixed schemas](#mixed-ecs-schema-qualification) and [schema aliases](#ecs-schema-aliases-and-ordered-callbacks). Repeat on final artifacts. |
+| GP.ECS.03 | P0, `ecs.tua` | Both stock interpreters observe one payload identity through `add`, guarded `get`, `remove` and the nullable reader. The checked editor reports the full nullable return. See [schema aliases](#ecs-schema-aliases-and-ordered-callbacks). |
+| GP.ECS.04 | P0, `ecs.tua` | Actual type and stock runtime checks exercise opposite component order in an unannotated query and system, distinct shapes, the entity ID and numeric delta. The mixed-schema transport replay confirms callback diagnostics and overlay changes. |
+| GP.ECS.05 | P0, `ecs.tua` | The [schema alias replay](#ecs-schema-aliases-and-ordered-callbacks) follows a component through a nested export and re-export over both suffixes. Its guarded reader wrapper and both ordered callbacks preserve the payload. |
 | GP.ECS.06 | P0, `ecs.tua` | A computed label leaves literal fields checked and preserves its own field as unknown. Add accepts an omitted computed field. Mixed-suffix imports, annotation-free callbacks, actual editor overlay refresh, and both stock interpreters passed in the [ECS checkpoint](#mixed-ecs-schema-qualification). Repeat on final HEAD. |
 | GP.ECS.07 | P0, `ecs.tua` | ECS Explorer/source links, schema/access facts, unknown component/query diagnostics, disabled ECS and shadowed bindings |
 | GP.SIG.01 | P0, `signals.tua` | Event names derived from handlers/declarations/emitters |
@@ -1915,7 +1915,7 @@ not just runtime output, declaration presence or completion item counts.
 | GP.GLSL.02 | P0, same | Verified checking, completion, hover and definition through the shared transports and installed macOS preview. The stock emitted game uses a numeric string, a Transform and an optional uniform send in the same frame. Repeat on final artifacts. |
 | GP.GLSL.03 | P0, same | The captured include/entry overlays preserve original paths/ranges, independently restore disk state and recheck only affected modules. Repeat the inventory and installed-host gate on final artifacts. |
 | GP.GLSL.04 | P0, same | Native LÖVE and glslang checks matched the frozen compiler across all 11 original shader files for desktop and GLES, including original GLSL and loader lines. Compiler-off preserves the static missing-entry-point error. |
-| GP.GLSL.05 | P0, same | ShaderScan nullable handles/path checks/preload/hot reload/last-working recovery; preserve independent GLSL analysis |
+| GP.GLSL.05 | P0, same | The [ShaderScan checkpoint](#m5-shaderscan-contextual-assignment-and-löve-configuration-regression) verifies checked nullable results and callbacks, asset paths, preload/cancellation, and last-working shader recovery and replacement on stock LÖVE. GLSL validation remains independent and qualified in the shader replay. Repeat on final artifacts. |
 | GP.I18N.01 | P1, `localization.tua` | Catalog-derived keys/locale names completion |
 | GP.I18N.02 | P1, same | Named placeholder/plural argument completion/checking |
 | GP.I18N.03 | P1, same | Precise guaranteed string/dialogue returns, broader dynamic returns |
@@ -4498,8 +4498,11 @@ qualification, and M8 requires a replay using its final HEAD.
   `da5da7d8da686557ac50daf3d9d0d5e8b9b3ec79d7a6ed0eee0b27f5f0702fd5`.
   The standalone archive SHA is
   `df02238343e2ac8ccc55bdb6e1a932b4d599396d69ab7d7127890788afd01179`.
-  Its extracted CLI matched the packaged bytes and started manually.
-  The automated extraction replay timed out at the first process launch.
+  The first extraction attempts timed out at the first process launch.
+  A timed replay captured 8.93 seconds for the standalone process and
+  0.53 seconds for the VSIX process. The unmodified extracted artifact
+  replay then passed all assertions. `extracted-repeat.log` SHA
+  `d1b3e6a21303eb9657730d449a3caa5aedeb72a902ca658067ffd5f204b040b7`.
 
 ### Stock runtime feature detection
 
@@ -4550,8 +4553,17 @@ qualification, and M8 requires a replay using its final HEAD.
   ABI replay yields identical results on an unchanged request.
   `ecs-schema-alias-parity/native-navigation.json` SHA
   `33d05cce8f86e729e7403baa303e805d34e5ac91e807a5db87e6c8865ca871c6`.
-- An independent strict lint control remains open. The frozen compiler
-  reports only the unrelated `Unused` type and `UnusedImport` namespace.
-  The adopted checker currently reports both namespaces as unused and
-  misses the unused type. Preserve the resolved ECS usage and ordinary
-  unused declarations before closing the row.
+- The frozen strict lint control reports only the unrelated `Unused`
+  type and `UnusedImport` namespace. Before the repair, the adopted
+  checker also reports the schema namespace and misses the unused type.
+  The repaired CLI matches the frozen findings. A focused Rust CLI
+  regression additionally checks a dead alias dependency, constructor
+  aliasing and an unrelated string, with the original `TL4054` and
+  `TL4075` codes. The retained direct ABI replay verifies unchanged
+  warm queries, a schema edit and restore, and upstream file-wide lint
+  suppression. Type usage follows checked alias scopes in each changed
+  module. The ECS namespace also has no unused-import code action.
+  `ecs-schema-alias-parity/native-lint.json` SHA
+  `e61a52dc5b85a2297322b1e414e0d905e1dd719ca54e7caf7770f3a1e3035315`
+  and `strict-lint-qualified.log` SHA
+  `c602f4c45534e3979f3917497900c8b5af87f37e06cd2e9dc29ef38b0dea4c0d`.

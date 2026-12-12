@@ -45,6 +45,7 @@
 #include "asset_magic.hpp"
 #include "asset_project.hpp"
 #include "editor_intelligence.hpp"
+#include "editor_type_usage.hpp"
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
 #include "editor_document.hpp"
@@ -1214,6 +1215,7 @@ struct Session
     std::map<ModuleName, Json> loveCallbackOrder;
     tua_doc::Index documentAnnotations;
     std::map<ModuleName, Json> documentGuidance;
+    std::map<ModuleName, tua_editor::TypeUsageFacts> typeUsage;
     tua_audio::GraphIndex audioGraph;
     tua_game_graph::Index poolGraph{tua_game_graph::Kind::Pool};
     tua_game_graph::Index ecsGraph{tua_game_graph::Kind::Ecs};
@@ -1248,6 +1250,7 @@ struct Session
         loveCallbackOrder.clear();
         documentAnnotations.documents.clear();
         documentGuidance.clear();
+        typeUsage.clear();
         audioGraph.reset();
         poolGraph.reset();
         ecsGraph.reset();
@@ -1993,6 +1996,11 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             it = session.documentAnnotations.documents.erase(it);
         else
             ++it;
+    for (auto it = session.typeUsage.begin(); it != session.typeUsage.end();)
+        if (!session.resolver.sources.count(it->first))
+            it = session.typeUsage.erase(it);
+        else
+            ++it;
     if (production)
         for (auto it = session.vectorLengths.begin(); it != session.vectorLengths.end();)
             if (!session.resolver.sources.count(it->first)) it = session.vectorLengths.erase(it);
@@ -2051,6 +2059,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             session.vectorFusions.erase(source.name);
             session.vectorLengths.erase(source.name);
             session.documentGuidance.erase(source.name);
+            session.typeUsage.erase(source.name);
             if (const auto text = session.resolver.sources.find(source.name); text != session.resolver.sources.end())
             {
                 const auto role = roles.value(source.name, "authored");
@@ -2338,6 +2347,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     const bool loveOrder = production && nativeLove && session.diagnosticPolicy.value("loveCallbackOrder", false);
     const bool documentGuidance = production && !session.documentAnnotations.documents.empty() &&
         session.diagnosticPolicy.value("documentGuidance", false);
+    const bool unusedTypeAliases = production && session.diagnosticPolicy.value("unusedTypeAliases", false);
     if (production || nativeEcs || nativeStore || session.loveClearNative || nativeGame)
     {
         if (nativeEcs)
@@ -2359,6 +2369,12 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             const auto* checkedSource = frontend.getSourceModule(name);
             if (!checkedModule || !checkedSource)
                 throw std::runtime_error("Missing freshly checked native module");
+            if (production && (nativeEcs || unusedTypeAliases) && roles.value(name, "authored") == "authored")
+            {
+                auto facts = tua_editor::checkedTypeUsage(*checkedSource, *checkedModule, unusedTypeAliases, *cancellation);
+                if (!facts.usedImports.empty() || !facts.unusedAliases.empty())
+                    session.typeUsage.emplace(name, std::move(facts));
+            }
             if (loveOrder && roles.value(name, "authored") == "authored")
             {
                 auto findings = Json::array();
@@ -2490,7 +2506,11 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     {
         // Upstream owns lint filtering (including --!nolint) and fatal
         // classification. Publish the entry's retained exact lint facts.
+        const auto usage = session.typeUsage.find(entry);
         auto addLint = [&](const LintWarning& lint, const char* severity) {
+            if (lint.code == LintWarning::Code_ImportUnused && usage != session.typeUsage.end() &&
+                usage->second.usedImports.count(lint.location.begin))
+                return;
             auto item = diagnostic(entry, "lint", lint.location, lint.text);
             item["code"] = LintWarning::getName(lint.code);
             item["severity"] = severity;
@@ -2500,6 +2520,14 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             addLint(lint, "error");
         for (const auto& lint : accumulated->lintResult.warnings)
             addLint(lint, "warning");
+        if (usage != session.typeUsage.end())
+            for (const auto& [location, name] : usage->second.unusedAliases)
+            {
+                auto item = diagnostic(entry, "lint", location, "type `" + name + "` is never used; prefix with `_` to silence");
+                item["code"] = "TuaTypeUnused";
+                item["severity"] = "warning";
+                diagnostics.push_back(std::move(item));
+            }
         if (const auto order = session.loveCallbackOrder.find(entry); order != session.loveCallbackOrder.end())
             for (const auto& item : order->second)
                 diagnostics.push_back(item);
@@ -2998,9 +3026,11 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             else if (operation == "code-actions")
             {
                 const auto guidance = session.documentGuidance.find(entry);
+                const auto usage = session.typeUsage.find(entry);
                 auto details = tua_editor::codeActionDetails(*module, *source, entry, projection, cancellation,
                     request, response, session.config.getConfig(entry, {}).typeErrors, session.documentAnnotations,
-                    guidance == session.documentGuidance.end() ? nullptr : &guidance->second);
+                    guidance == session.documentGuidance.end() ? nullptr : &guidance->second,
+                    usage == session.typeUsage.end() ? nullptr : &usage->second.usedImports);
                 if (!details.contains("omission"))
                     for (const auto& fact : vectorLengthFacts)
                     {

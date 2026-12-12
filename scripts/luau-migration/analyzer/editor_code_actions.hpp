@@ -394,7 +394,7 @@ struct CodeActionCollector
 inline Json codeActionDetails(const Module& module, const SourceModule& source, const ModuleName& entry,
     const tua_domain_spike::ProjectionMapping& projection, const std::shared_ptr<FrontendCancellationToken>& cancellation,
     const Json& request, const Json& facts, bool typeErrorsEnabled,
-    const tua_doc::Index& annotations, const Json* documentWarnings)
+    const tua_doc::Index& annotations, const Json* documentWarnings, const std::set<Position>* usedImports)
 {
     if (!source.parseErrors.empty())
         return {{"kind", "code-actions"}, {"actions", Json::array()}, {"omission", "Code edits require a complete authored syntax tree"}};
@@ -403,10 +403,14 @@ inline Json codeActionDetails(const Module& module, const SourceModule& source, 
     const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
     IndexedEditorSource view{text, mapping};
     CodeActionCollector collector{source, module, view, facts, cancellation};
+    const auto addLint = [&](const LintWarning& warning) {
+        if (!usedImports || warning.code != LintWarning::Code_ImportUnused || !usedImports->count(warning.location.begin))
+            collector.lint(warning);
+    };
     for (const auto& warning : module.lintResult.warnings)
-        collector.lint(warning);
+        addLint(warning);
     for (const auto& warning : module.lintResult.errors)
-        collector.lint(warning);
+        addLint(warning);
     if (documentWarnings)
         for (const auto& warning : *documentWarnings)
             collector.documented(warning, annotations);

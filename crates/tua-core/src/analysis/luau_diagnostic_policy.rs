@@ -18,6 +18,7 @@ pub(super) fn lint_code(name: &str) -> Code {
         "LocalUnused" => Code::LINT_UNUSED_LOCAL,
         "FunctionUnused" => Code::LINT_UNUSED_FUNCTION,
         "ImportUnused" => Code::LINT_UNUSED_IMPORT,
+        "TuaTypeUnused" => Code::LINT_UNUSED_TYPE,
         "BuiltinGlobalWrite" => Code::LINT_BUILTIN_GLOBAL_WRITE,
         "PlaceholderRead" => Code::LINT_PLACEHOLDER_READ,
         "UnreachableCode" => Code::LINT_UNREACHABLE_CODE,
@@ -53,6 +54,7 @@ pub(super) fn project_policy(config: &DiagnosticsConfig) -> LuauDiagnosticPolicy
         globals: config.globals.iter().cloned().collect(),
         love_callback_order: config.love_callback_order,
         document_guidance: config.rules,
+        unused_type_aliases: config.rules,
         ..LuauDiagnosticPolicy::default()
     };
     if !config.rules {

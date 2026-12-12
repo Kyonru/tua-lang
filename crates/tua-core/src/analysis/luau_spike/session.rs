@@ -839,6 +839,7 @@ pub struct LuauDiagnosticPolicy {
     pub globals: BTreeSet<String>,
     pub love_callback_order: bool,
     pub document_guidance: bool,
+    pub unused_type_aliases: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jit_hints: Option<LuauJitHints>,
 }
@@ -860,6 +861,7 @@ impl Default for LuauDiagnosticPolicy {
             globals: BTreeSet::new(),
             love_callback_order: false,
             document_guidance: false,
+            unused_type_aliases: false,
             jit_hints: None,
         }
     }

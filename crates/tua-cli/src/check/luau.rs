@@ -225,6 +225,7 @@ pub(crate) fn run_luau_check(
     let definitions = generate_project_definitions(workspace.config()).map_err(CliError::usage)?;
     let mut settings = project_luau_settings(workspace.config());
     if lint {
+        settings.diagnostic_policy.unused_type_aliases = true;
         // Keep expensive/opt-in unused and style rules separate in ordinary
         // checks; lint explicitly asks Luau for its warning catalog. Strict
         // lint also enables optional symbol checks.
