@@ -240,12 +240,104 @@ def level_cache(binary, project, puc51, luajit):
     return results
 
 
+def shader_cache(binary, project, love):
+    src = project / "src"
+    src.mkdir(parents=True)
+    main = src / "main.luau"
+    main.write_text('''local fx = shader("generated/effect/wave.glsl")
+
+function love.load()
+  fx:send("strength", 1)
+  print("GENERATED_SHADER_PASS")
+  love.event.quit()
+end
+''')
+    (src / "conf.lua").write_text('''function love.conf(t)
+  t.window.width = 64
+  t.window.height = 64
+  t.modules.audio = false
+end
+''')
+    (project / "tua.toml").write_text('''language = "luau"
+source = "src"
+out = "build"
+main = "main.luau"
+target = "love11-luajit"
+
+[shaders]
+validate = "off"
+
+[[asset_pipelines]]
+name = "effect"
+command = ["python3", "import.py"]
+inputs = ["effect.glsl", "import.py"]
+output = "src/generated/effect"
+''')
+    (project / "import.py").write_text('''import json
+import os
+from pathlib import Path
+
+root = Path(os.environ["TUA_ASSET_PIPELINE_PROJECT_ROOT"])
+output = Path(os.environ["TUA_ASSET_PIPELINE_OUTPUT_DIR"])
+manifest = Path(os.environ["TUA_ASSET_PIPELINE_MANIFEST"])
+(output / "wave.glsl").write_bytes((root / "effect.glsl").read_bytes())
+manifest.write_text(json.dumps({"version": 1, "outputs": ["wave.glsl"]}))
+''')
+    effect = project / "effect.glsl"
+    number_shader = '''extern number strength;
+vec4 effect(vec4 color, Image texture, vec2 uv, vec2 screen) {
+    return Texel(texture, uv) * color * strength;
+}
+'''
+    bool_shader = number_shader.replace("number strength", "bool strength").replace("* strength", "* (strength ? 1.0 : 0.0)")
+    effect.write_text(number_shader)
+    result = {"format": command(binary, project, "fmt"), "check": command(binary, project, "check")}
+    result["format_check"] = command(binary, project, "fmt", "--check")
+    result["build"] = command(binary, project, "build")
+    output = src / "generated/effect/wave.glsl"
+    assert (project / "build/generated/effect/wave.glsl").read_text() == output.read_text() == number_shader
+
+    def query(kind, source, evidence):
+        evidence.mkdir()
+        api = Session(binary, project, "api", evidence)
+        try:
+            api.result("tua.api/initialize", {"capabilities": {"sourceContext": False}})
+            params = {"path": "src/main.luau", "position": position(source, '"strength"', 4)}
+            hover = api.result("tua.api/hover", params)
+            assert f"extern {kind} strength" in hover["documentation"], hover
+            assert hover["definitions"][0]["path"].endswith("/generated/effect/wave.glsl"), hover
+            api.close()
+            return hover
+        except BaseException:
+            api.abort()
+            raise
+
+    effect.write_text(bool_shader)
+    result["before_regeneration"] = query("number", main.read_text(), project / "before")
+    assert output.read_text() == number_shader
+    result["wrong_argument"] = command(binary, project, "check", success=False)
+    assert "TL2015" in result["wrong_argument"]["stderr"] + result["wrong_argument"]["stdout"]
+    assert output.read_text() == bool_shader
+    source = main.read_text().replace('"strength", 1', '"strength", true')
+    main.write_text(source)
+    result["after_regeneration"] = query("bool", source, project / "after")
+    result["corrected"] = command(binary, project, "check")
+    result["formatted"] = command(binary, project, "fmt", "--check")
+    if love:
+        result["package"] = command(binary, project, "package", "--target", "love", "--name", "shader-pipeline")
+        archive, = (project / "dist").glob("*.love")
+        result["stock_love"] = command(love, project, str(archive))
+        assert "GENERATED_SHADER_PASS" in result["stock_love"]["stdout"]
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tua", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--puc51", type=Path)
     parser.add_argument("--luajit", type=Path)
+    parser.add_argument("--love", type=Path)
     args = parser.parse_args()
     root = args.out.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -258,9 +350,10 @@ def main():
         "level": level_cache(binary, root / "level",
                              args.puc51.resolve() if args.puc51 else None,
                              args.luajit.resolve() if args.luajit else None),
+        "shader": shader_cache(binary, root / "shader", args.love.resolve() if args.love else None),
     }
     (root / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-    print("Adopted explicit CLI pipeline, read-only transports, generated audio/level/cache/format parity PASS")
+    print("Adopted explicit CLI pipeline, read-only transports, generated audio, level and shader parity PASS")
 
 
 if __name__ == "__main__":
