@@ -77,10 +77,15 @@ function love.update(dt)
   if game:revision() == 1 then
     stopWatching()
   end
+  -- Keep authored Lua on the stack through at least two 10 ms samples
+  -- even when the host spends most of each frame presenting or sleeping.
+  local sampleUntil = os.clock() + 0.025
   local sum = 0
-  for i = 1, 400000 do
-    sum += i
-  end
+  repeat
+    for i = 1, 400000 do
+      sum += i
+    end
+  until os.clock() >= sampleUntil
   assert(sum > 0)
   elapsed += dt
   if elapsed >= 1.6 then
@@ -232,7 +237,9 @@ async function main() {
     const model = buildProfileModel(report, loadSourceMapsFromDirectory(build), build);
     assert(report.sampleCount > 0);
     const authoredUrl = pathToFileURL(authored).href;
-    assert(model.cpuProfile.nodes.some(node => node.callFrame.url === authoredUrl));
+    assert(model.cpuProfile?.nodes.some(node => node.callFrame.url === authoredUrl),
+      JSON.stringify({ expectedSource: authoredUrl, frameCount: report.frameCount, sampleCount: report.sampleCount,
+        stacks: report.stacks.slice(0, 12), sampledSources: model.cpuProfile?.nodes.slice(0, 36).map(node => node.callFrame.url) }));
     assert(model.traces.some(trace => trace.kind === "ecs" && trace.source &&
       path.relative(authored, trace.source.sourcePath) === ""));
     completed = await running.finished;
