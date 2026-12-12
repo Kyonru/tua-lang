@@ -27,6 +27,10 @@ legacy deletion is authorized by a partial spike.
   numeric-string and 4×4 Transform sends. The original shader corpus,
   shared CLI/LSP/API/MCP, stock rendered output, and the 52 canonical
   projects passed locally. See [the shader checkpoint](#stock-shader-operand-parity).
+- `a23c864c` restores the literal field in a mixed ECS schema and preserves
+  the computed field's ordinary Luau refinement. The imported callback,
+  exact unsaved dependencies, both stock interpreters, and installed
+  editor checks passed. See [the ECS checkpoint](#mixed-ecs-schema-qualification).
 - The current matched real-game, representative and installed-editor
   timing gates passed locally. The current Rust and extension suites passed.
   Completion ranking passed on a separate replay after its parallel smoke
@@ -1858,7 +1862,7 @@ not just runtime output, declaration presence or completion item counts.
 | GP.ECS.03 | P0, `ecs.tua` | `add` returns payload; `get`, `remove`, `reader` nullable results |
 | GP.ECS.04 | P0, `ecs.tua` | Heterogeneous ordered query/system callback inference, entity ID and dt; distinct component shapes expose swaps; no annotations |
 | GP.ECS.05 | P0, `ecs.tua` | Readers/queries preserve payload through exported, nested and re-exported handles, nullable guards and wrapper functions |
-| GP.ECS.06 | P0, `ecs.tua` | [Mixed schema gap reproduced](#mixed-ecs-schema-qualification). A computed label must leave other literal fields checked and preserve the computed field as unknown. |
+| GP.ECS.06 | P0, `ecs.tua` | A computed label leaves literal fields checked and preserves its own field as unknown. Add accepts an omitted computed field. Mixed-suffix imports, annotation-free callbacks, actual editor overlay refresh, and both stock interpreters passed in the [ECS checkpoint](#mixed-ecs-schema-qualification). Repeat on final HEAD. |
 | GP.ECS.07 | P0, `ecs.tua` | ECS Explorer/source links, schema/access facts, unknown component/query diagnostics, disabled ECS and shadowed bindings |
 | GP.SIG.01 | P0, `signals.tua` | Event names derived from handlers/declarations/emitters |
 | GP.SIG.02 | P0, `signals.tua` | Bidirectional schema/listener/emit typing; unannotated listeners inferred from consistent emitters, typed listener schemas propagate to emit |
@@ -4247,6 +4251,24 @@ qualification, and M8 requires a replay using its final HEAD.
   The exact `2c035dc0` preview rejected both field accesses after the
   nil guard because the constructor discarded the whole payload shape.
   Reproduction is under `m7/github-qualification/ecs-partially-dynamic-probe`.
-  Close GP.ECS.06 before switching the default. Verify numeric field
-  checks, a computed field narrowed with ordinary Luau, an omitted
-  computed field, ordered callbacks and mixed-suffix imported handles.
+- `a23c864c` preserves the fixed field names in a mixed literal schema.
+  The retained Luau callback sees `coordinate: number` and `value: unknown`
+  after passing the component across modules. The trusted `add` contract
+  checks the literal labels and accepts an omitted computed field. A
+  bad literal field type and unrefined arithmetic on the computed field
+  are diagnosed at their authored spans. Entirely dynamic keys keep
+  their binding identity with no inferred layout. The upstream pin and
+  runtime Lua are unchanged.
+- All five focused CLI regressions passed, including the ordered query
+  and nilable reader fixture, and stock Lua 5.1.5 and LÖVE-linked LuaJIT
+  returned `4` from its emitted Lua. CLI formatting checks and the
+  shared CLI/LSP/API/MCP replay passed. An unsaved provider edit changed
+  the callback field to boolean and restoration cleared the errors.
+  `native-report.json` SHA
+  `ac739b6f8d163e7bac8e55ca4c3b4f43e3a6af40f564b4045addfede5985ff76`,
+  `transports.json` SHA
+  `dc671a532715da194fe72dacc2f7d6d4ea173e82dd594a919d012783b372cd74`.
+- The installed macOS VSIX passed the same hover and diagnostic
+  transition in the unannotated callback and left the provider bytes
+  intact. Stock Run/Restart/Stop and source-mapped logs passed in the
+  same run. `preview-ecs-installed/installed.log` records the results.
