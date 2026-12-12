@@ -47,6 +47,18 @@ def main():
     result = run([love, build], project)
     assert "ADOPTED_SPRITE_OK" in result["stdout"]
     commands.append(result)
+    main_source = src / "main.tua"
+    original = main_source.read_text()
+    wrong_animation = original.replace('animation.player:play("alpha")', 'animation.player:play("not-an-animation")')
+    assert wrong_animation != original
+    try:
+        main_source.write_text(wrong_animation)
+        result = run([tua, "check"], project, expected=1)
+        diagnostics = result["stderr"] + result["stdout"]
+        assert all(value in diagnostics for value in ("TL1100", "not-an-animation", '"alpha"', '"zebra"')), diagnostics
+        commands.append(result)
+    finally:
+        main_source.write_text(original)
     negative = out / "negative"
     (negative / "src").mkdir(parents=True)
     (negative / "tua.toml").write_text(CONFIG)
