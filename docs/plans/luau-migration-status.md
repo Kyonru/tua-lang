@@ -402,11 +402,11 @@ explicitly authorized non-publishing native test facilities.
 | --- | --- | --- | --- |
 | HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | Local release17 preview verified | Exact local link/archive/installed VSIX, stock LÖVE, quiet protocol and real games, and isolated visible editor gates passed. |
 | HOST.02 | `x86_64-apple-darwin`, darwin-x64 | pending (Intel host unavailable here) | native runner, artifacts and native tests |
-| HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | pending (Linux host unavailable here) | native runner, artifacts and native tests |
+| HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | Docker/Rosetta artifacts and installed VSIX passed | Native runner replay remains open for missing-tool handling and inline completion timing. |
 | HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | pending (Windows host unavailable here) | native runner, artifacts and native tests |
-| GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | final candidate archive and actual stock launch pending |
+| GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | Release17 stock launch passed on Apple silicon and Linux amd64 Docker/Rosetta. Replay on M8 final HEAD. |
 | GAME.02 | Windows desktop fused | pending | matching native LÖVE and actual package launch |
-| GAME.03 | macOS desktop fused | pending | matching native LÖVE and actual package launch |
+| GAME.03 | macOS desktop fused | Earlier Apple silicon preview launched successfully | Repeat the matching fused stock LÖVE launch against the final release candidate. |
 | GAME.04 | web standalone player | assembly and playback passed | The release17 mixed-suffix ECS game ran in Firefox with the pinned 2dengine LÖVE 11.5 player. Replay on M8 final HEAD. |
 | GAME.05 | custom configured pipeline | pending | explicit invocation, failure/previous artifact preservation |
 
@@ -3097,9 +3097,61 @@ qualification and browser playback remain open.
   Tua. The original archive with audio disabled passed stock desktop
   LÖVE 11.5 in the Linux amd64 container.
 
-**M7/M8 cutover remains gated.** Local ARM64 functional and matched timing
-qualification and standalone Firefox playback passed. The release gate
-still requires the Linux x64, Windows x64 and Intel macOS artifact and host
-matrix. The manual qualification workflow remains undispatched. Default
-switch and legacy retirement follow M7 qualification, and M8 requires a
-replay using its final HEAD.
+#### Linux x64 translated host evidence
+
+- Docker used pinned `rust:1.97.1-trixie` amd64 userspace, Node 22.24.0 and
+  the checked Luau/Luau LSP inputs. The source archive came from
+  `29db04554fa0ab579b2bc55ed4ce388b1cc7e9f1`, the release17 source with a ledger
+  checkpoint. SHA `7439a7ec7ace9c9fe90d5cff6d6caddc87bd9b29632c222755f6480cd61ab75c`.
+  The release Rust build was locked/offline after fetching dependencies.
+  `readelf` identified x86-64 ELF, and `ldd` confirmed no dynamic Luau or
+  Tua analyzer library. The standalone archive SHA is
+  `7a10e8f0216f3e10a807f7d51cf973cb359d5fbdcd367490f4e000961399ec87`, and
+  the linux-x64 VSIX SHA is
+  `51a9254dd8dfe1fcab8a861ffbc7a7bb7b5864bcd33e3a692b168010df86d708`.
+  The extracted artifact smoke passed both language routes and verified
+  packaged notices and SBOM.
+- The exact VSIX installed in VS Code 1.142.0 x64 using a disposable
+  profile and the official editor sandbox. Mixed-suffix completion,
+  contextual ECS, definition, overlay diagnostics and formatting passed.
+  The actual imported ECS and object pool graph webviews opened, refreshed
+  after edits and navigated to authored source. Log
+  `m7/docker-host/linux-amd64-vsix-installed.log` SHA
+  `7d917363e7b06c849f66d1ab5b547110d644089c1f4c6776e267c8aba8f03743`.
+- All 52 tracked examples, tutorials and benchmarks passed formatting,
+  check, build and syntax validation of 971 emitted files using PUC Lua
+  5.1 and LuaJIT as appropriate. Stock LÖVE needed an X display for shader
+  validation, provided by Xvfb. Report SHA
+  `5303dcf8a141f3dbe281feac2a4ba9de3c04ce39b31bc18b73782da4bdebac2b`.
+  Four stock runtime examples passed. The pinned debugger hit authored
+  `.luau` line 4, stepped and watched values. The profiler retained
+  82 frames and 38 mapped samples. The runtime inspector passed its
+  two-player, pause/refresh/resume and inspector-free archive checks.
+  The real glslang corpus, stock LÖVE smoke and Busted failure mapping
+  also passed.
+  Logs and packages are under `m7/docker-host/`.
+- The initial parallel suite hit the importer timeout test's wall-clock
+  bound. The unchanged assertion passed on the focused repeat and again in
+  the suite replay. The missing-LOVE/glslang and missing-Busted cases still
+  fail under translation. A standalone Rust 1.97.1 subprocess probe
+  reproduced the difference without Tua. The same absent path returns exit
+  127 with empty stderr under Rosetta and QEMU userspace, and returns
+  `NotFound` with errno 2 in the native Debian ARM64 container. The
+  original assertions remain required on a native Linux x64 runner.
+- The full translated suite recorded 3315 passed, four failed and three
+  ignored. The other two failures were inline completion assertions at
+  their fixed timing boundaries. Both passed in the serial repeat,
+  while the fixed 750 ms project corpus check missed in that repeat.
+  The same corpus through the real release CLI/LSP returned the correct
+  `score)` project suggestion at the 1.5 s probe. The translated debug
+  server returned it at the 6 s probe. The native Apple silicon preview
+  returned it at the first 750 ms probe. No test deadline changed.
+  The suite log SHA is
+  `8c93fec10b0c5beac445b34a2342229b1323a477a3a1bdb7588cd2d85cf24f35`.
+
+**M7/M8 cutover remains gated.** Local Apple silicon qualification,
+standalone Firefox playback and Linux x64 translated artifact and host
+smoke passed. The remaining platform work requires native Linux x64,
+Windows x64 and Intel macOS access. The manual qualification workflow
+remains undispatched. Default switch and legacy retirement follow M7
+qualification, and M8 requires a replay using its final HEAD.
