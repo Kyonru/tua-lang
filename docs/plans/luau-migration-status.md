@@ -1884,7 +1884,7 @@ not just runtime output, declaration presence or completion item counts.
 | GP.STATE.01 | P1, `state_machine.tua` | The [State Machine typing replay](#state-machine-annotation-free-authoring) shows exact state and event unions through imports and lifecycle callbacks. |
 | GP.STATE.02 | P1, `state_machine.tua` | The same replay follows the configuration-derived method through a mixed-suffix import and fires its multi-source transition under both stock interpreters. |
 | GP.STATE.03 | P1, `state_machine.tua` | M5 native validation covers route and callback names. An unannotated lifecycle callback retains the four event literals and rejects a numeric assumption in the [State Machine typing replay](#state-machine-annotation-free-authoring). |
-| GP.STATE.04 | P1, `state_machine.tua` | Source-linked completion, signature, hover and definition pass through an actual mixed-suffix import. The restored callback snippet protocol passes. The installed snippet replay remains due. |
+| GP.STATE.04 | P1, `state_machine.tua` | Source-linked completion, signature, hover and definition pass through an actual mixed-suffix import. The real installed editor inserts the restored callback snippet and infers the configured event. Repeat on final artifacts. |
 | GP.STATE.05 | P1, `state_machine.tua` | Dynamic config fallback and static preview |
 | GP.SPRITE.01 | P1, `sprites.tua` | Exact animation keys and typed animation collections |
 | GP.SPRITE.02 | P1, `sprites.tua` | Typed player/play/gotoAndPlay/gotoAndStop names |
@@ -4485,6 +4485,21 @@ qualification, and M8 requires a replay using its final HEAD.
   `1ed979b5bd6c95ef411c3fd9afda6e46870c5b10e4d3aaa0ee6c9418ad722590`
   and `qualify.log` SHA
   `65a78ef3fae2d9d05d68c1f90a9299fb21019dfd3e3dbef51a5ff2afada154b3`.
+- The installed Apple silicon VSIX at
+  `preview-portable-unpack-installed` returned an editable snippet,
+  inserted it in VS Code, and hovered the inferred lifecycle event as
+  `"start"` in the inserted body. Disk bytes stayed unchanged. All
+  adopted editor controls and stock LÖVE Run/Restart/Stop passed in
+  `installed.log`, SHA
+  `9450192695fb77513000c5c181f86614fe5d5d80de90f5dc23849c5b44185d53`.
+  The executable uses the `a411a4bc` implementation and embeds
+  `f740a9f7` with the dirty flag because it was compiled before the
+  stock Lua repair commit. The VSIX SHA is
+  `da5da7d8da686557ac50daf3d9d0d5e8b9b3ec79d7a6ed0eee0b27f5f0702fd5`.
+  The standalone archive SHA is
+  `df02238343e2ac8ccc55bdb6e1a932b4d599396d69ab7d7127890788afd01179`.
+  Its extracted CLI matched the packaged bytes and started manually.
+  The automated extraction replay timed out at the first process launch.
 
 ### Stock runtime feature detection
 

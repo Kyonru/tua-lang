@@ -291,6 +291,40 @@ change(view)`;
   console.log("REAL_ADOPTED_READONLY checked imported iteration, nested writes and mutable escape diagnostics passed");
 }
 
+async function verifyStateMachineCallbackSnippet(root) {
+  const sourcePath = path.join(root, "src/state-callback-snippet.luau");
+  const authored = `local flow = stateMachine({
+  initial = "ready",
+  events = {
+    { name = "start", from = "ready", to = "active" },
+  },
+  callbacks = {
+    onenter
+  },
+})
+return flow
+`;
+  fs.writeFileSync(sourcePath, authored);
+  const source = await vscode.workspace.openTextDocument(sourcePath);
+  const editor = await vscode.window.showTextDocument(source);
+  const start = position(source, "    onenter", "    ");
+  const end = position(source, "    onenter", "    onenter");
+  const completion = await eventually(async () => {
+    const result = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider", source.uri, end);
+    return result?.items?.find(item => label(item) === "onenteractive");
+  }, item => item?.insertText?.value?.includes("function(self, event, from, to, ...)"),
+  "State Machine callback key offers an annotation-free editable snippet");
+  const snippet = new vscode.SnippetString(completion.insertText.value.replace("$0", "print(event)"));
+  assert(await editor.insertSnippet(snippet, new vscode.Range(start, end)));
+  const event = position(source, "print(event)", "print(ev");
+  await eventually(() => vscode.commands.executeCommand("vscode.executeHoverProvider", source.uri, event),
+    result => result?.some(item => item.contents.some(value => (value.value || value).includes('event: "start"'))),
+  "State Machine callback inserted by the installed editor has its configured event type");
+  await replace(source, authored);
+  assert.equal(fs.readFileSync(sourcePath, "utf8"), authored, "State Machine completion replay modified disk");
+  console.log("REAL_ADOPTED_STATE_CALLBACK checked snippet insertion and inferred lifecycle event passed");
+}
+
 async function verifyStoreSave(root) {
   const provider = await vscode.workspace.openTextDocument(path.join(root, "src/profile.luau"));
   const consumer = await vscode.workspace.openTextDocument(path.join(root, "src/persistence.tua"));
@@ -794,6 +828,7 @@ async function run() {
   await verifyLuaCatsInterop(root);
   await verifyGeneratedData(root);
   await verifyReadonlyBorrowing(root);
+  await verifyStateMachineCallbackSnippet(root);
   await verifyAdoptedGraphs(main, root);
   await verifyPartialEcsSchema(root);
   await verifyAssetInventory(root);
