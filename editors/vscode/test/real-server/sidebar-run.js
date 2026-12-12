@@ -4,9 +4,9 @@ const fs = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
-const { runTests, downloadAndUnzipVSCode } = require("@vscode/test-electron");
+const { runTests } = require("@vscode/test-electron");
 const { spawnSync } = require("node:child_process");
-const { localVSCodeExecutable, localVSCodeCliArgs } = require("../vscode-executable");
+const { downloadVSCodeExecutable, localVSCodeExecutable, localVSCodeCliArgs } = require("../vscode-executable");
 
 async function main() {
   let extension = path.resolve(__dirname, "../..");
@@ -29,7 +29,7 @@ async function main() {
   try {
     let vscodeExecutablePath = localVSCodeExecutable();
     if (vsix) {
-      vscodeExecutablePath ||= await downloadAndUnzipVSCode();
+      vscodeExecutablePath ||= await downloadVSCodeExecutable();
       const [cli, ...cliArgs] = localVSCodeCliArgs(vscodeExecutablePath);
       const installed = path.join(temp, "extensions");
       const result = spawnSync(cli, [...cliArgs, "--user-data-dir", path.join(temp, "user"),

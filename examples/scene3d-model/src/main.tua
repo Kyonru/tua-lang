@@ -1,0 +1,32 @@
+local crate = require("generated.crate.model").load()
+local view = Scene3D.camera({ projection = "perspective", fovY = math.rad(55) })
+local world = Scene3D.world()
+local placements: { SceneMeshPose } = {}
+world:addPlane({ center = { x = 0, y = -0.01, z = 0 }, width = 6, depth = 6 })
+for _, x in ipairs({ -0.8, 0.8 }) do
+  local box = {
+    center = { x = x, y = 0.5, z = 0 },
+    size = { x = 1, y = 1, z = 1 },
+    yaw = x < 0 and math.pi / 2 or 0,
+    visible = false,
+    layer = "crate",
+  }
+  world:addBox(box)
+  table.insert(placements, crate:fitBox(box))
+end
+view:lookAt({ x = 1.6, y = 2, z = -4 }, { x = 0, y = 0.5, z = 0 })
+
+function love.draw()
+  local width, height = love.graphics.getDimensions()
+  view:setViewport(0, 0, width, height)
+  world:draw(view, "solid", function(frame)
+    for _, pose in ipairs(placements) do
+      crate:draw(frame, pose)
+    end
+  end)
+end
+
+function love.quit()
+  crate:release()
+  world:release()
+end

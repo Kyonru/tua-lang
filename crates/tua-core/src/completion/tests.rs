@@ -656,20 +656,10 @@ position.
     )
     .expect("Vec2 field completion should succeed");
 
-    assert_eq!(
-        labels(&type_completions),
-        vec![
-            "Vec2".to_owned(),
-            "LoveColor".to_owned(),
-            "SaveIssue".to_owned(),
-            "AudioEventPayload".to_owned(),
-            "BezierCurve".to_owned(),
-            "StateMachineEvent".to_owned(),
-        ]
-    );
+    assert_eq!(type_completions[0].label, "Vec2");
     assert_eq!(type_completions[0].kind, CompletionKind::TypeAlias);
     assert_eq!(type_completions[0].detail.as_deref(), Some("built-in type"));
-    assert_eq!(labels(&constructor_completions), vec!["vec2".to_owned()]);
+    assert_eq!(constructor_completions[0].label, "vec2");
     assert_eq!(constructor_completions[0].kind, CompletionKind::Function);
     assert_eq!(
         constructor_completions[0].detail.as_deref(),

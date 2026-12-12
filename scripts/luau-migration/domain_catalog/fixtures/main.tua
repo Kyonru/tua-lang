@@ -1,0 +1,70 @@
+--!strict
+local Feel = require("lib.feel")
+local previousUpdate = love.update
+
+-- No annotations are needed for native objects, overloads, or return packs.
+local player = love.graphics.newImage("assets/player.png")
+local data = love.filesystem.newFileData("image data", "sprite.png")
+local fromData = love.graphics.newImage(data)
+local width, height = player:getDimensions()
+local quad = love.graphics.newQuad(0, 0, width, height, player)
+local otherQuad = love.graphics.newQuad(0, 0, 16, 16, 64, 64)
+player:setFilter("nearest")
+love.graphics.draw(player, 10, 20)
+love.graphics.draw(fromData, quad, 0, 0)
+local compressed = player:isCompressed()
+local objectKind = player:typeOf("Texture")
+
+-- A mapped third-party LuaCATS declaration supplies types to real Lua callers.
+local ratio = Feel.amount("pulse") * width
+Feel.define("pulse", { duration = 0.2, strength = ratio })
+Feel.define("empty", {})
+local playing = Feel.play("pulse")
+
+-- Uniform shape and identity come from the authored GLSL, not string guessing.
+local wave = shader "assets/wave.glsl"
+local effects = shader "shaders/scene.glsl"
+wave:send("time", ratio)
+effects:send("gain", 1)
+effects:send("active", true)
+effects:send("lights", { 1, 2, 3 }, { 4, 5, 6 })
+effects:send("basis", { 1, 0, 0, 0, 1, 0, 0, 0, 1 })
+effects:sendColor("tint", { 1, 0, 0, 1 })
+local tintShader = love.graphics.newShader([[
+extern vec4 tint;
+vec4 effect(vec4 color, Image tex, vec2 uv, vec2 pixel) {
+  return Texel(tex, uv) * color * tint;
+}
+]])
+tintShader:sendColor("tint", { 1, 1, 1, 1 })
+
+function love.update(dt)
+  Feel.update(dt)
+  local elapsed = dt + 1
+end
+
+local function localLove()
+  local love = { update = function(text: string) end }
+  function love.update(text)
+    local uppercase = text:upper()
+  end
+end
+
+local function localShader()
+  local shader = function(path: string)
+    return path
+  end
+  local shadow = shader "assets/wave.glsl"
+  return shadow:upper()
+end
+
+return {
+  width = width,
+  height = height,
+  previousUpdate = previousUpdate,
+  ratio = ratio,
+  playing = playing,
+  compressed = compressed,
+  objectKind = objectKind,
+  otherQuad = otherQuad,
+}

@@ -1,0 +1,388 @@
+#pragma once
+
+#include "document_annotations.hpp"
+
+// Owned metadata and exact authored replacement ranges for actual upstream
+// autocomplete entries. Keep the historical label/type map for probes and
+// non-editor consumers, but never infer entry kinds from presentation text.
+#include "editor_source_index.hpp"
+#include "editor_member_usage.hpp"
+#include "editor_references.hpp"
+#include "editor_property_references.hpp"
+#include <Luau/AutocompleteTypes.h>
+
+namespace tua_editor
+{
+constexpr size_t maxCompletionItems = 8192;
+constexpr size_t maxCompletionText = 65536;
+
+inline const char* completionKind(AutocompleteEntryKind kind)
+{
+    switch (kind)
+    {
+    case AutocompleteEntryKind::Property: return "property";
+    case AutocompleteEntryKind::Binding: return "binding";
+    case AutocompleteEntryKind::Keyword: return "keyword";
+    case AutocompleteEntryKind::String: return "string";
+    case AutocompleteEntryKind::Type: return "type";
+    case AutocompleteEntryKind::Module: return "module";
+    case AutocompleteEntryKind::GeneratedFunction: return "generated-function";
+    case AutocompleteEntryKind::RequirePath: return "require-path";
+    case AutocompleteEntryKind::HotComment: return "hot-comment";
+    }
+    throw std::runtime_error("Unknown upstream completion kind");
+}
+
+inline const char* completionTypeCorrect(TypeCorrectKind kind)
+{
+    switch (kind)
+    {
+    case TypeCorrectKind::None: return "none";
+    case TypeCorrectKind::Correct: return "correct";
+    case TypeCorrectKind::CorrectFunctionResult: return "correct-function-result";
+    }
+    throw std::runtime_error("Unknown upstream completion type-correctness");
+}
+
+inline const char* completionParentheses(ParenthesesRecommendation recommendation)
+{
+    switch (recommendation)
+    {
+    case ParenthesesRecommendation::None: return "none";
+    case ParenthesesRecommendation::CursorAfter: return "cursor-after";
+    case ParenthesesRecommendation::CursorInside: return "cursor-inside";
+    }
+    throw std::runtime_error("Unknown upstream completion parentheses recommendation");
+}
+
+inline std::string quoteCompletionString(std::string_view decoded, char quote)
+{
+    std::string result(1, quote);
+    for (unsigned char character : decoded)
+    {
+        if (character == quote || character == '\\')
+        {
+            result += '\\';
+            result += char(character);
+        }
+        else if (character == '\n')
+            result += "\\n";
+        else if (character == '\r')
+            result += "\\r";
+        else if (character == '\t')
+            result += "\\t";
+        else if (character < 32 || character == 127)
+        {
+            // Three digits ensure a following numeral isn't consumed by
+            // the escape. This spelling also works on stock LuaJIT.
+            result += '\\';
+            result += char('0' + character / 100);
+            result += char('0' + character / 10 % 10);
+            result += char('0' + character % 10);
+        }
+        else
+            result += char(character);
+    }
+    result += quote;
+    return result;
+}
+
+inline bool callableCompletion(const AutocompleteEntry& entry)
+{
+    if (!entry.type || entry.kind == AutocompleteEntryKind::Type)
+        return false;
+    const auto type = follow(*entry.type);
+    return get<FunctionType>(type) || isOverloadedFunction(type);
+}
+
+inline bool deprecatedCompletion(const AutocompleteEntry& entry)
+{
+    if (entry.deprecated)
+        return true;
+    if (!entry.type)
+        return false;
+    // The pinned upstream LSP checks FunctionType deprecation when the
+    // upstream completion flag doesn't include it (upstream issue 2158).
+    const auto type = follow(*entry.type);
+    if (const auto function = get<FunctionType>(type))
+        return function->isDeprecatedFunction;
+    if (const auto intersection = get<IntersectionType>(type))
+        return !intersection->parts.empty() && std::all_of(intersection->parts.begin(), intersection->parts.end(),
+            [](TypeId part) {
+                const auto function = get<FunctionType>(follow(part));
+                return function && function->isDeprecatedFunction;
+            });
+    return false;
+}
+
+inline bool completionTextAllowed(const std::string& text)
+{
+    if (text.empty() || text.size() > maxCompletionText || text.find('\0') != std::string::npos ||
+        text.find(tua_domain_spike::prefix) != std::string::npos)
+        return false;
+    // Decoded Lua strings may contain arbitrary bytes. They are valid Lua
+    // values, but an invalid UTF-8 completion key must not corrupt the
+    // complete JSON response or be changed into a different identifier.
+    if (std::any_of(text.begin(), text.end(), [](unsigned char byte) { return byte >= 128; }))
+        try { (void)Json(text).dump(); }
+        catch (const Json::type_error&) { return false; }
+    return true;
+}
+
+inline std::optional<Json> completionMetadata(const std::string& name, const AutocompleteEntry& entry,
+    const AutocompleteResult& result, const IndexedEditorSource& view, Position cursor)
+{
+    if (!completionTextAllowed(name))
+        return std::nullopt;
+    Json metadata{{"kind", completionKind(entry.kind)},
+        {"callable", callableCompletion(entry)}, {"deprecated", deprecatedCompletion(entry)},
+        {"wrongIndexType", entry.wrongIndexType}, {"typeCorrect", completionTypeCorrect(entry.typeCorrect)},
+        {"parentheses", completionParentheses(entry.parens)}, {"indexedWithSelf", entry.indexedWithSelf}};
+    if (entry.documentationSymbol && completionTextAllowed(*entry.documentationSymbol))
+        metadata["documentationSymbol"] = *entry.documentationSymbol;
+    if (entry.insertText)
+    {
+        if (!completionTextAllowed(*entry.insertText))
+            return std::nullopt; // do not expose generated/internal code
+        metadata["insertText"] = *entry.insertText;
+    }
+    const auto last = result.ancestry.empty() ? nullptr : result.ancestry.back();
+    const auto attachEdit = [&](Location location, const std::string& replacement) {
+        if (!completionTextAllowed(replacement) || location.begin.line != location.end.line ||
+            !(location.begin <= cursor && cursor <= location.end))
+            return false;
+        const auto actual = view.exact(location);
+        if (!actual || actual->begin.line != actual->end.line)
+            return false;
+        metadata["replacement"] = span(*actual);
+        metadata["insertText"] = replacement;
+        return true;
+    };
+
+    // Luau's property candidate may not be an identifier. A normal
+    // completion would emit invalid a.bad-name syntax. Use the real AST
+    // operator/index span, not a regex/word boundary guess. Colon cannot be
+    // rewritten to brackets without changing receiver call semantics.
+    if (entry.kind == AutocompleteEntryKind::Property && !validRenameIdentifier(name))
+    {
+        const auto index = last ? last->as<AstExprIndexName>() : nullptr;
+        if (!index || index->op != '.')
+            return std::nullopt;
+        const Position operatorEnd(index->opPosition.line, index->opPosition.column + 1);
+        if (view.spelling(Location(index->opPosition, operatorEnd)) != ".")
+            return std::nullopt;
+        // Parser recovery for a trailing dot assigns a zero-width missing
+        // identifier at the next token (possibly the following line). The
+        // real authored operator still supplies an exact insertion range.
+        auto end = index->indexLocation.end;
+        if (end.line != operatorEnd.line && index->indexLocation.begin == end && cursor == operatorEnd)
+            end = operatorEnd;
+        if (!attachEdit(Location(index->opPosition, end), "[" + quoteCompletionString(name, '"') + "]"))
+            return std::nullopt; // no safe insertion for this actual syntax
+    }
+    // Upstream String/RequirePath candidates are decoded values. Replace a
+    // whole actual simple string token (including quotes) so pathname
+    // separators, quotes and UTF-8 never corrupt the authored literal.
+    if (result.context == AutocompleteContext::String || entry.kind == AutocompleteEntryKind::RequirePath)
+    {
+        const auto string = last ? last->as<AstExprConstantString>() : nullptr;
+        if (string && (string->quoteStyle == AstExprConstantString::QuotedSimple ||
+            string->quoteStyle == AstExprConstantString::QuotedSingle))
+        {
+            const auto spelling = view.spelling(string->location);
+            if (spelling.size() < 2 || (spelling.front() != '"' && spelling.front() != '\'') ||
+                spelling.back() != spelling.front() ||
+                !attachEdit(string->location, quoteCompletionString(entry.insertText.value_or(name), spelling.front())))
+                return std::nullopt;
+        }
+        else if (entry.kind == AutocompleteEntryKind::RequirePath)
+            return std::nullopt; // raw/projected paths require a qualified source edit
+    }
+    return metadata;
+}
+
+
+// Documentation is source metadata, not a type inference rule. Follow
+// upstream's actual function/type/property declaration provenance and only
+// read captured adjacent authored documentation comments. Cache source line
+// indices and declaration results for the duration of this request.
+struct CompletionDocumentation
+{
+    struct Source
+    {
+        std::string text;
+        const tua_domain_spike::ProjectedSource* mapping;
+        IndexedEditorSource view;
+        std::map<unsigned, Location> comments;
+
+        Source(std::string text, const SourceModule& source,
+            const tua_domain_spike::ProjectedSource* mapping)
+            : text(std::move(text)), mapping(mapping), view(this->text, mapping)
+        {
+            for (const auto& comment : source.commentLocations)
+                if (comment.type == Lexeme::Comment && comment.location.begin.line == comment.location.end.line)
+                    comments.emplace(comment.location.begin.line, comment.location);
+        }
+
+        std::optional<std::string> preceding(Position position) const
+        {
+            std::vector<std::string> lines;
+            size_t total = 0;
+            for (unsigned line = position.line; line > 0; --line)
+            {
+                const auto comment = comments.find(line - 1);
+                if (comment == comments.end())
+                    break;
+                const auto location = comment->second;
+                if (!view.exact(location))
+                    break;
+                const auto prefix = view.spelling(Location(Position(location.begin.line, 0), location.begin));
+                if (prefix.find_first_not_of(" \t") != std::string_view::npos)
+                    break;
+                auto text = view.spelling(location);
+                if (text.substr(0, 3) != "---" || text.substr(0, 4) == "----")
+                    break;
+                text.remove_prefix(3);
+                if (!text.empty() && text.front() == ' ')
+                    text.remove_prefix(1);
+                total += text.size() + 1;
+                if (total > maxCompletionText || lines.size() >= 256)
+                    return std::nullopt;
+                lines.emplace_back(text);
+            }
+            if (lines.empty())
+                return std::nullopt;
+            std::string result;
+            for (auto line = lines.rbegin(); line != lines.rend(); ++line)
+            {
+                if (line != lines.rbegin())
+                    result += '\n';
+                result += *line;
+            }
+            return completionTextAllowed(result) ? std::optional<std::string>(std::move(result)) : std::nullopt;
+        }
+    };
+
+    Frontend& frontend;
+    const Json& request;
+    const tua_domain_spike::ProjectionMapping& projection;
+    const std::shared_ptr<FrontendCancellationToken>& cancellation;
+    std::map<ModuleName, std::unique_ptr<Source>> sources;
+    std::map<std::tuple<ModuleName, Position, Position>, std::optional<std::string>> results;
+
+    Source* source(const ModuleName& owner)
+    {
+        if (cancellation->requested() || !request.at("sources").contains(owner) ||
+            (request.contains("sourceRoles") && request.at("sourceRoles").value(owner, "authored") != "authored"))
+            return nullptr;
+        if (auto found = sources.find(owner); found != sources.end())
+            return found->second.get();
+        const auto module = frontend.getSourceModule(owner);
+        if (!module)
+            return nullptr;
+        const auto mapping = projection.modules.find(owner);
+        auto doc = std::make_unique<Source>(request.at("sources").at(owner).get<std::string>(), *module,
+            projection.applied && mapping != projection.modules.end() ? &mapping->second : nullptr);
+        return sources.emplace(owner, std::move(doc)).first->second.get();
+    }
+
+    std::optional<std::string> at(const ModuleName& owner, Location location)
+    {
+        const auto key = std::make_tuple(owner, location.begin, location.end);
+        if (auto found = results.find(key); found != results.end())
+            return found->second;
+        auto text = source(owner);
+        // Exact source ownership is checked separately from documentation
+        // selection; don't turn generated domain/glue positions into docs.
+        auto comment = text && text->view.exact(location) ? text->preceding(location.begin) : std::nullopt;
+        return results.emplace(key, std::move(comment)).first->second;
+    }
+
+    std::optional<std::string> forEntry(TypeId receiver, const std::string& name, const AutocompleteEntry& entry)
+    {
+        if (entry.prop)
+        {
+            // Use the actual checked receiver and unique property origin.
+            // Avoid documentation from an unrelated field sharing a name.
+            if (receiver)
+            {
+                const auto origins = propertyOrigins(receiver, name);
+                if (!origins.unresolved && origins.locations.size() == 1)
+                {
+                    const auto& origin = origins.locations.front();
+                    if (auto documentation = at(origin.module, origin.declaration))
+                        return documentation;
+                }
+            }
+        }
+        if (entry.type)
+        {
+            const auto type = follow(*entry.type);
+            if (const auto function = get<FunctionType>(type); function && function->definition &&
+                function->definition->definitionModuleName)
+                return at(*function->definition->definitionModuleName, function->definition->definitionLocation);
+            if (const auto table = get<TableType>(type); table && !table->definitionModuleName.empty())
+                return at(table->definitionModuleName, table->definitionLocation);
+            if (const auto external = get<ExternType>(type); external && external->definitionLocation &&
+                !external->definitionModuleName.empty())
+                return at(external->definitionModuleName, *external->definitionLocation);
+        }
+        return std::nullopt;
+    }
+};
+
+// The caller consumes one upstream result. Record exactly the entries it
+// can safely present; no second autocomplete or checker pass.
+inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, const AutocompleteResult& result, const ModuleName& entry,
+    Position cursor, const Json& request, const tua_domain_spike::ProjectionMapping& projection,
+    const std::shared_ptr<FrontendCancellationToken>& cancellation,
+    const tua_doc::Index& annotations,
+    std::optional<Json>* memberContext = nullptr)
+{
+    if (result.entryMap.size() > maxCompletionItems)
+        throw std::runtime_error("Native completion candidates exceed editor bound");
+    Json metadata = Json::object();
+    const auto text = request.at("sources").at(entry).get<std::string>();
+    const auto mapped = projection.modules.find(entry);
+    const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
+    IndexedEditorSource view{text, mapping};
+    if (memberContext && request.value("sourceRoles", Json::object()).value(entry, "authored") == "authored")
+        *memberContext = memberUsageContext(result, view, cursor);
+    CompletionDocumentation documentation{frontend, request, projection, cancellation};
+    auto last = result.ancestry.empty() ? nullptr : result.ancestry.back();
+    TypeId receiver = nullptr;
+    if (const auto index = last ? last->as<AstExprIndexName>() : nullptr)
+        if (auto type = module.astTypes.find(index->expr))
+            receiver = *type;
+    if (const auto index = last ? last->as<AstExprIndexExpr>() : nullptr)
+        if (auto type = module.astTypes.find(index->expr))
+            receiver = *type;
+    for (const auto& [name, item] : result.entryMap)
+    {
+        if (cancellation->requested())
+            break;
+        if (auto facts = completionMetadata(name, item, result, view, cursor))
+        {
+            if (auto docs = documentation.forEntry(receiver, name, item))
+                (*facts)["documentation"] = std::move(*docs);
+            const auto* tags = item.type ? annotations.forType(*item.type) : nullptr;
+            if (!tags && item.prop && receiver)
+                tags = annotations.forProperty(receiver, name);
+            if (tags && tags->deprecated)
+            {
+                (*facts)["deprecated"] = true;
+                auto docs = tua_doc::deprecationDocumentation(*tags->deprecated);
+                if (auto found = facts->find("documentation"); found != facts->end())
+                {
+                    auto content = docs + "\n\n" + found->get<std::string>();
+                    if (completionTextAllowed(content))
+                        docs = std::move(content);
+                }
+                (*facts)["documentation"] = std::move(docs);
+            }
+            metadata[name] = std::move(*facts);
+        }
+    }
+    return metadata;
+}
+} // namespace tua_editor

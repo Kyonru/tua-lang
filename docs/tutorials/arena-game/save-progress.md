@@ -13,11 +13,15 @@ still decides what progress means and when recovery is acceptable.
 
 ## Play the checkpoint
 
+From the [Tua checkout root](index.md#follow-the-series), run:
+
 ```sh
-cd examples/tutorials/arena-game/checkpoints/07-save-progress
-tua check --deny-warnings
-tua build
-love build
+(
+  cd examples/tutorials/arena-game/checkpoints/07-save-progress &&
+  tua check --deny-warnings &&
+  tua build &&
+  love build
+)
 ```
 
 Clear a wave and let the last bullet disappear. Close and reopen the game, then press
@@ -160,13 +164,14 @@ This sample does not invent a migration for unknown future data.
 
 ## 6. Let the player choose recovery or reset
 
-If one save copy is damaged, the other may be older. The title explains that saving
-is blocked; **F8** accepts that available recovered copy explicitly. This clears the
+If one save copy is damaged, the other may be older. On the title screen, read the
+save status and press **F8** to accept the available recovered copy. This clears the
 recovery block, applies its preferences and schedules a write. Other load errors
 cannot be accepted through F8. Keep the files for backup or use a compatible version.
 
-**Delete** opens a confirmation before removing both save copies. Enter confirms;
-Escape cancels. Confirmation consumes its input, so Enter cannot also start a run.
+On the title screen, **Delete** opens a confirmation before removing both save
+copies. **Enter** confirms and **Escape** cancels. Confirmation consumes its input,
+so Enter cannot also start a run.
 A failed or partial deletion remains blocked, with visible retry/cancel feedback.
 Cancelling after a partial failure cannot restore a copy that was already deleted.
 A successful reset returns preferences to defaults and removes the resume boundary.
@@ -183,5 +188,8 @@ See [Typed Save Contracts](../../save-contracts.md) for the full contract and li
 - Fire a missed shot after defeating the last enemy: saving waits for it to expire.
 - Start a fresh run, leave before clearing it, and resume the previous boundary.
 - Request a reset and cancel. Confirm that the same checkpoint is still available.
+
+Try the [standalone save and resume example](https://github.com/Kyonru/tua-lang/tree/main/examples/love-save)
+to practice persistence in a smaller project.
 
 Next: [profile and measure this same game](profile-the-game.md).

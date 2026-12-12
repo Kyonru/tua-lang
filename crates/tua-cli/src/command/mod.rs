@@ -53,6 +53,17 @@ pub fn run_command(
             run_traceback(cwd, loaded, options)
         }
         CommandName::Check => {
+            if let Some(path) = &options.check_path {
+                if options.love_executable.is_some() {
+                    return Err(CliError::usage("`--love` is a project check option"));
+                }
+                return crate::check::check_standalone(
+                    cwd.as_ref(),
+                    path,
+                    options.select_luau,
+                    options.deny_warnings,
+                );
+            }
             let loaded =
                 tua_core::load_config_from_dir(&cwd).map_err(CliError::from_config_error)?;
 
@@ -73,6 +84,7 @@ pub fn run_command(
                 options.fmt_check,
                 &options.fmt_paths,
                 options.fmt_stdin_filepath.as_deref(),
+                options.select_luau,
             )
         }
         CommandName::Lint => {

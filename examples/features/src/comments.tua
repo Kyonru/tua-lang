@@ -7,18 +7,22 @@ local function remainingHealth(health: number, amount: number): number
   return math.max(0, health - amount)
 end
 
--- Feature: native class methods can carry the same documentation tags.
-final class Health {
-  value: number = 100
+-- Standard prototype methods can carry the same documentation tags.
+type HealthData = { value: number }
+local Health = {}
+Health.__index = Health
 
-  --- Apply damage and report whether health is exhausted.
-  ---@param amount number Incoming damage.
-  ---@return boolean Whether health reached zero.
-  damage(amount: number): boolean {
-    self.value = remainingHealth(self.value, amount)
-    return self.value == 0
-  }
-}
+function Health.new()
+  return setmetatable({ value = 100 }, Health)
+end
+
+--- Apply damage and report whether health is exhausted.
+---@param amount number Incoming damage.
+---@return boolean Whether health reached zero.
+function Health.damage(self: HealthData, amount: number): boolean
+  self.value = remainingHealth(self.value, amount)
+  return self.value == 0
+end
 
 local health = Health.new()
 local exhausted = health:damage(25)

@@ -4,8 +4,43 @@ icon: lucide/graduation-cap
 
 # Tutorials
 
-Choose a complete game or a small dialogue introduction. Both start with a playable
-result and introduce advanced features gradually.
+Build a complete arena game, write a playable conversation, or create a 3D
+courtyard. Each tutorial starts with a small runnable project.
+
+## Set up your terminal
+
+Install the [standalone Tua CLI](../installation.md#standalone-cli-release) and
+[LÖVE 11.5](https://love2d.org/). Put both executables on your shell's `PATH`.
+The VS Code extension includes a Tua binary for the editor. Install the standalone
+CLI to run `tua` in these terminal examples.
+
+On macOS or Linux, replace `/path/to/tua-bin` with the directory containing the
+extracted `tua` executable:
+
+```sh
+export PATH="/path/to/tua-bin:$PATH"
+```
+
+On macOS, if you installed `love.app` in `/Applications`, add its executable
+directory to the current shell:
+
+```sh
+export PATH="/Applications/love.app/Contents/MacOS:$PATH"
+```
+
+On Linux or Windows, add the directory containing `love` or `love.exe` to `PATH`
+if the installer did not. The command blocks use POSIX shell syntax. On Windows,
+you can run them in Git Bash with the Windows executables on `PATH`.
+
+In the terminal where you will follow the tutorial, run:
+
+```sh
+tua --version
+love --version
+```
+
+Both commands should print a version. If either says `command not found`, check
+that its executable directory is on `PATH` and rerun the check in the same shell.
 
 ## Build an arena game
 
@@ -20,5 +55,12 @@ system in context.
 standalone introduction needs no shooter or arena setup. Continue to the
 [dialogue reference](../dialogue/index.md) when you need richer presentation or advanced flow.
 
-Use [Installation](../installation.md) and [Quickstart](../quickstart.md) to set up
-Tua and LÖVE. Feature reference pages cover the full APIs.
+## Move a player and route an enemy in 3D
+
+[Build a procedural courtyard](courtyard-3d/index.md) with a walkable ramp,
+a jumping character, first- and third-person views, and an enemy that reroutes
+when you close a gate. Finish by importing a static Kenney crate and animating
+the enemy with the imported figurine's clips.
+
+See [Quickstart](../quickstart.md) for the first steps with Tua. Feature reference
+pages cover the full APIs.

@@ -108,6 +108,7 @@ the behavior and tradeoffs of each option.
 <!-- tua-config-schema:start -->
 | TOML path | Type | Default | VS Code override |
 | --- | --- | --- | --- |
+| `language` | string | `"legacy"` | - |
 | `source` | string | `"src"` | - |
 | `out` | string | `"build"` | - |
 | `main` | string | `"main.tua"` | - |
@@ -136,6 +137,7 @@ the behavior and tradeoffs of each option.
 | `jit.variable_type_drift` | boolean | `true` | - |
 | `jit.table_shape_drift` | boolean | `true` | - |
 | `jit.hot_loop_hints` | boolean | `true` | - |
+| `scene3d.enabled` | boolean | `false` | - |
 | `ecs.enabled` | boolean | `true` | `tua.ecs.enabled` |
 | `ecs.backend` | string | `"tua"` | - |
 | `shaders.validate` | string | `"auto"` | - |
@@ -199,8 +201,17 @@ path, so `main = "love/boot.tua"` emits both `build/love/boot.lua` and
 `target`
 : Runtime target label. The default is `love11-luajit`.
 
+`language`
+: During migration, explicitly set `"luau"` to select the standard syntax
+  and upstream semantic engine. Existing unmarked projects keep the legacy
+  path until the default-switch gate is qualified. An adopted project uses
+  exactly the same grammar for `.tua` and `.luau`; the additional configured
+  suffix does not change the grammar.
+
 `extension`
-: Source extension to discover. The default is `tua`.
+: Preferred typed source extension. The default is `tua`. In adopted
+  projects both `.tua` and `.luau` are discovered; declaration interfaces
+  `.d.tua` and `.d.luau` never emit runtime files.
 
 `emit_maps`
 : When `true`, `tua build` writes `*.lua.map.json` Tua provenance and standard
@@ -354,9 +365,9 @@ hot_loop_hints = true
 
 `variable_type_drift`
 : Retained for LuaJIT-guidance configuration compatibility. Incompatible
-inferred-local reassignment in `.tua` is now a core `TL1003` error regardless
-of JIT settings, so the JIT pass does not duplicate that diagnostic. `any` and
-unknown dynamic values remain escape hatches.
+inferred-local reassignment is checked independently of JIT settings. Adopted
+projects report it as `TL1100` in either typed suffix. Legacy projects report
+`TL1003`. Dynamic and unknown values do not produce a LuaJIT shape diagnostic.
 
 `table_shape_drift`
 : Reports clear table-shape drift such as adding late fields to a known table

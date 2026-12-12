@@ -136,7 +136,7 @@ impl WatchBackend {
             rescan_all: false,
         };
 
-        append_event(&mut batch, first.map_err(ReceiveError::Backend)?);
+        append_notification(&mut batch, first)?;
         receive_until_debounce_deadline(&self.receiver, &mut batch, Instant::now(), debounce)?;
 
         if batch.rescan_all || self.last_reconcile.elapsed() >= reconcile_interval {
@@ -198,8 +198,7 @@ fn receive_until_debounce_deadline(
         }
 
         match receiver.recv_timeout(debounce - elapsed) {
-            Ok(Ok(event)) => append_event(batch, event),
-            Ok(Err(error)) => return Err(ReceiveError::Backend(error)),
+            Ok(notification) => append_notification(batch, notification)?,
             Err(RecvTimeoutError::Timeout) => return Ok(()),
             Err(RecvTimeoutError::Disconnected) => {
                 return Err(ReceiveError::Disconnected(RecvError));
@@ -226,6 +225,33 @@ fn receive_first(
     }
 }
 
+/// Files can disappear between a backend's directory enumeration and its
+/// metadata/content read, particularly the compiler's atomic staging files.
+/// Reconcile the authoritative snapshot instead of treating a normal delete
+/// as watcher failure. Permission/queue/kernel errors still propagate.
+fn append_notification(
+    batch: &mut WatchBatch,
+    notification: notify::Result<Event>,
+) -> Result<(), ReceiveError> {
+    match notification {
+        Ok(event) => append_event(batch, event),
+        Err(error) => {
+            let disappeared = !error.paths.is_empty()
+                && match &error.kind {
+                    notify::ErrorKind::PathNotFound => true,
+                    notify::ErrorKind::Io(error) => error.kind() == std::io::ErrorKind::NotFound,
+                    _ => false,
+                };
+            if !disappeared {
+                return Err(ReceiveError::Backend(error));
+            }
+            batch.rescan_all = true;
+            batch.paths.extend(error.paths);
+        }
+    }
+    Ok(())
+}
+
 fn append_event(batch: &mut WatchBatch, event: Event) {
     if event.paths.is_empty() || event.need_rescan() {
         batch.rescan_all = true;
@@ -247,6 +273,33 @@ mod tests {
             .expect("reconciliation should not depend on a polling event");
 
         assert!(event.is_none());
+    }
+
+    #[test]
+    fn transient_missing_path_reconciles_but_permission_errors_remain_fatal() {
+        let mut batch = WatchBatch {
+            paths: BTreeSet::new(),
+            rescan_all: false,
+        };
+        let path = PathBuf::from("src/.tua-stage-123-1");
+        append_notification(
+            &mut batch,
+            Err(Error::new(notify::ErrorKind::Io(std::io::Error::from(
+                std::io::ErrorKind::NotFound,
+            )))
+            .add_path(path.clone())),
+        )
+        .unwrap();
+        assert!(batch.rescan_all);
+        assert!(batch.paths.contains(&path));
+        assert!(append_notification(
+            &mut batch,
+            Err(Error::new(notify::ErrorKind::Io(std::io::Error::from(
+                std::io::ErrorKind::PermissionDenied
+            )))
+            .add_path(path))
+        )
+        .is_err());
     }
 
     #[test]

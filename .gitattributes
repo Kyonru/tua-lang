@@ -10,3 +10,11 @@ config/templates/*.toml text eol=lf
 # identical on Windows and Unix checkouts.
 crates/tua-cli/src/package/web_*.txt text eol=lf
 crates/tua-cli/src/package/web_apache.htaccess text eol=lf
+
+# Native Luau preparation checks the exact hashes of these checked-in patches.
+scripts/luau-migration/contextual_hook/*.patch text eol=lf
+
+# Generated declarations and byte-exact migration fixtures use LF everywhere.
+vendor/runtime/*.contract.d.luau text eol=lf
+scripts/luau-migration/domains/**/fixtures/*.luau text eol=lf
+scripts/luau-migration/lowering/fixtures/provenance.* text eol=lf

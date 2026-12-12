@@ -820,10 +820,10 @@ fn function_declaration_span_at_position(
 ) -> Option<SourceSpan> {
     for stmt in block.stmts() {
         match stmt {
-            ast::Stmt::LocalFunction(function) => {
-                if node_span(function.name()).is_some_and(|span| span_contains(span, position)) {
-                    return node_span(function);
-                }
+            ast::Stmt::LocalFunction(function)
+                if node_span(function.name()).is_some_and(|span| span_contains(span, position)) =>
+            {
+                return node_span(function);
             }
             ast::Stmt::FunctionDeclaration(function) => {
                 let names = function.name().names();

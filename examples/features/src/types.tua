@@ -11,22 +11,15 @@ export type Player = {
   alive: boolean,
 }
 
-type SaveSlot = {
-  name?: string,
-  checkpoint?: string,
-  level: number,
-}
+type SaveSlot = { name: string?, checkpoint: string?, level: number }
 
 type MaybeNumber = number | nil
 
 -- Literal string unions model closed sets of string choices.
 type LoadMode = "static" | "stream"
 
--- Enums are erased sugar for a literal string union.
-enum FilterMode
-  "linear"
-  "nearest"
-end
+-- Literal string unions also model enum-like choices without runtime tables.
+type FilterMode = "linear" | "nearest"
 
 type FeatureSummary = {
   title: string,

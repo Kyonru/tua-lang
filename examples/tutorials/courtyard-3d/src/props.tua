@@ -1,0 +1,23 @@
+local function create(world: SceneWorld)
+  local crate = require("generated.crate.model").load()
+  local box = {
+    center = { x = 3.8, y = 0.4, z = -1.7 },
+    size = { x = 0.8, y = 0.8, z = 0.8 },
+    visible = false,
+    layer = "cover",
+  }
+  world:addBox(box)
+  local pose = crate:fitBox(box)
+
+  local function draw(frame: SceneFrame)
+    crate:draw(frame, pose)
+  end
+
+  local function release()
+    crate:release()
+  end
+
+  return { draw = draw, release = release }
+end
+
+return { create = create }

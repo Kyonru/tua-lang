@@ -1,0 +1,21 @@
+--- a/Analysis/src/TypeChecker2.cpp
++++ b/Analysis/src/TypeChecker2.cpp
+@@ -1008,3 +1008,2 @@
+-        // If iteratorTypes is too short to be a valid call to nextFn, we have to report a count mismatch error.
+-        // If 2 is too short to be a valid call to nextFn, we have to report a count mismatch error.
+-        // If 2 is too long to be a valid call to nextFn, we have to report a count mismatch error.
++        // Iterator arguments come from the iteration expression, independently of
++        // how many of its results the loop chooses to bind.
+@@ -1015,1 +1013,0 @@
+-        size_t actualArgCount = expectedVariableTypes.head.size();
+@@ -1026,10 +1023,0 @@
+-        else if (actualArgCount < minCount)
+-        {
+-            if (isMm)
+-                reportError(GenericError{"__iter metamethod must return (next[, table[, state]])"}, getLocation(forInStatement->values));
+-            else
+-                reportError(CountMismatch{2, std::nullopt, firstIterationArgCount, CountMismatch::Arg}, forInStatement->values.data[0]->location);
+-
+-            if (FFlag::LuauCheckForInWithSubtyping3)
+-                return;
+-        }

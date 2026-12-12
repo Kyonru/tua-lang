@@ -607,6 +607,7 @@ fn project_completion_rechecks_the_same_version_epoch_after_validation() {
                 path: &prepared.path,
                 source: &prepared.source,
                 kind: prepared.kind,
+                adopted: prepared.adopted,
                 position,
                 include_ecs: prepared.include_ecs,
                 stats: &prepared.stats,
@@ -618,6 +619,7 @@ fn project_completion_rechecks_the_same_version_epoch_after_validation() {
                 generation: project.generation,
                 eligibility_epoch: project.eligibility_epoch,
                 limits: project.limits,
+                native_targets: project.native_targets.as_ref(),
             }),
             &options,
             &InlineCompletionBudget::unlimited(),
@@ -763,6 +765,7 @@ fn statistical_project_completion_uses_cached_scope_and_rejects_stale_evidence()
             &prepared.source,
             prepared.source.len(),
             prepared.statistical_scope.as_ref().unwrap(),
+            None,
             InlineCompletionBudget::unlimited(),
             &AtomicBool::new(false),
             |path| versions.get(path),
@@ -852,6 +855,81 @@ fn statistical_project_completion_uses_cached_scope_and_rejects_stale_evidence()
         .is_none());
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn adopted_statistical_inline_uses_native_local_spans_and_fresh_training_files() {
+    let mut host = AnalysisHost::new();
+    host.set_config(crate::ProjectConfig {
+        language: crate::ProjectLanguage::Luau,
+        ..Default::default()
+    });
+    host.set_inline_project_enabled(false);
+    host.set_inline_statistical_enabled(true);
+    host.set_project_pattern_eligibility_generation(7);
+    for (path, local) in [("train/a.tua", "position"), ("train/b.luau", "velocity")] {
+        let source = format!(
+            "local {local} = if true then 0 else 1\n{}",
+            format!("{local} = 1\n").repeat(40)
+        );
+        host.set_file(path, &source);
+    }
+    let active = "active/main.luau";
+    let good = "local icon = \"🧪\"; local point = 0\r\npoint =1";
+    let incomplete = good.trim_end_matches('1');
+    host.set_file(active, good);
+    let publish = |host: &mut AnalysisHost, path| {
+        let outcome = host
+            .prepare_project_pattern_file(path)
+            .unwrap()
+            .build(&ProjectModel::default(), RetrievalLimits::default());
+        assert_eq!(
+            host.adopt_project_pattern_batch(7, [PatternCorpusBatchEntry::File(outcome)])
+                .adopted,
+            1
+        );
+    };
+    for path in ["train/a.tua", "train/b.luau", active] {
+        publish(&mut host, path);
+    }
+    host.set_file(active, incomplete);
+    let options = InlineCompletionOptions {
+        semantic: false,
+        current_file: false,
+        project: false,
+        statistical: true,
+    };
+    let position = SourcePosition { line: 2, column: 8 };
+    let prepare = |host: &AnalysisHost| {
+        host.prepare_local_inline_completion_with_sources(active, false, true)
+            .unwrap()
+    };
+    let complete = |prepared: &crate::PreparedInlineCompletion| {
+        prepared.complete(
+            position,
+            &options,
+            &InlineCompletionBudget::unlimited(),
+            &AtomicBool::new(false),
+        )
+    };
+    for prepared in [prepare(&host), {
+        publish(&mut host, active);
+        prepare(&host)
+    }] {
+        assert!(prepared.statistical_scope.as_ref().unwrap().is_native());
+        let candidates = complete(&prepared);
+        assert_eq!(candidates.len(), 1, "{:?}", host.cache_stats());
+        assert_eq!(
+            candidates[0].source,
+            InlineCompletionSource::ProjectStatistical
+        );
+        assert_eq!(candidates[0].insert_text, " 1");
+    }
+    let prepared = prepare(&host);
+    host.set_file("train/b.luau", "return false\n");
+    assert!(complete(&prepared).is_empty());
+    assert_eq!(host.retained_statistical_scope_files(), 0);
+}
+
 #[test]
 fn statistical_scope_facts_have_a_total_file_and_byte_cap() {
     let mut host = AnalysisHost::new();
@@ -934,4 +1012,76 @@ fn statistical_scope_lookup_abstains_above_the_validation_parse_cap() {
         .unwrap()
         .statistical_scope
         .is_none());
+}
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn adopted_luau_inline_reuses_source_only_recall_and_native_syntax_validation() {
+    let mut host = AnalysisHost::new();
+    host.set_config(crate::ProjectConfig {
+        language: crate::ProjectLanguage::Luau,
+        ..Default::default()
+    });
+    let path = "src/main.luau";
+    // The standard type assertion is intentionally not legacy syntax.
+    let source = "local score = (1 :: number)\nprint(score, 1)\nprint(score, ";
+    host.set_file(path, source.to_owned());
+    let cursor = SourcePosition {
+        line: 3,
+        column: 14,
+    };
+    let prepared = host.prepare_local_inline_completion(path).unwrap();
+    assert!(prepared.adopted);
+    assert!(prepared.baseline_parse_errors.is_none());
+    let before = without_inline_stats(host.cache_stats());
+    let candidates = prepared.complete(
+        cursor,
+        &InlineCompletionOptions::default(),
+        &InlineCompletionBudget::unlimited(),
+        &AtomicBool::new(false),
+    );
+    assert_eq!(candidates.len(), 1, "{candidates:?}");
+    assert_eq!(candidates[0].source, InlineCompletionSource::CurrentFile);
+    assert_eq!(candidates[0].insert_text, "1");
+    assert_eq!(without_inline_stats(host.cache_stats()), before);
+
+    host.set_file(path, "cla".to_owned());
+    let prepared = host.prepare_local_inline_completion(path).unwrap();
+    assert!(prepared
+        .complete(
+            SourcePosition { line: 1, column: 4 },
+            &InlineCompletionOptions::default(),
+            &InlineCompletionBudget::unlimited(),
+            &AtomicBool::new(false)
+        )
+        .is_empty());
+    host.set_file(path, "whi".to_owned());
+    let prepared = host.prepare_local_inline_completion(path).unwrap();
+    let candidates = prepared.complete(
+        SourcePosition { line: 1, column: 4 },
+        &InlineCompletionOptions::default(),
+        &InlineCompletionBudget::unlimited(),
+        &AtomicBool::new(false),
+    );
+    assert_eq!(
+        candidates[0].insert_text,
+        "le ${1:condition} do\n  ${0}\nend"
+    );
+}
+
+#[test]
+fn luau_interpolated_string_inline_eligibility_tracks_nested_expressions() {
+    use super::eligibility::cursor_context_with_luau;
+    for source in [
+        "local text = `print(pla",
+        "local text = `{`print(pla",
+        "local text = `{ { msg = '}' }",
+    ] {
+        assert_eq!(cursor_context_with_luau(source, source.len(), true), None);
+    }
+    let source = "local text = `{ `{\"hi\"}` }`\nprint(pla";
+    assert_eq!(
+        cursor_context_with_luau(source, source.len(), true),
+        Some(CursorContext::Identifier)
+    );
 }

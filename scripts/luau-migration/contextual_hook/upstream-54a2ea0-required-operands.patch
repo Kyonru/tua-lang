@@ -1,0 +1,16 @@
+--- a/Analysis/src/ConstraintSolver.cpp
++++ b/Analysis/src/ConstraintSolver.cpp
+@@ -1757 +1757 @@
+-            if (!hints.independent.empty() && !hints.contextual.empty())
++            if (!hints.independent.empty() || !hints.contextual.empty() || !hints.required.empty())
+@@ -1760 +1760 @@
+-                if (hints.independent.size() > 64 || hints.contextual.size() > 64 ||
++                if (hints.independent.size() > 64 || hints.contextual.size() > 64 || hints.required.size() > 64 ||
+@@ -1794,0 +1795,3 @@
++                for (auto required : hints.required)
++                    if (isBlocked(follow(required)) && std::find(blockedTypes.begin(), blockedTypes.end(), follow(required)) == blockedTypes.end())
++                        blockedTypes.push_back(follow(required));
+--- a/Analysis/include/Luau/MagicFunctionOrderedArguments.h
++++ b/Analysis/include/Luau/MagicFunctionOrderedArguments.h
+@@ -17,0 +18 @@
++    std::vector<TypeId> required;

@@ -18,7 +18,7 @@ which game event is safe to drop.
 
 ```tua
 type DamageEvent = { target: number, amount: number }
-local initial: DamageEvent[] = {}
+local initial: { DamageEvent } = {}
 local pending = BoundedQueue.new(128, initial)
 
 if not pending.push({ target = 7, amount = 12 }) then
@@ -37,7 +37,7 @@ type DamageCommand = {
   target: number,
   amount: number,
 }
-local initial: DamageCommand[] = {}
+local initial: { DamageCommand } = {}
 local damage = BoundedQueue.new(256, initial)
 
 local function queueDamage(target: number, amount: number)

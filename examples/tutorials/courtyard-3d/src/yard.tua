@@ -1,0 +1,56 @@
+local function create()
+  local world = Scene3D.world()
+  local field = Scene3D.heightfield({
+    originX = -10,
+    originZ = -8,
+    cellsX = 12,
+    cellsZ = 8,
+    spacingX = 2,
+    spacingZ = 2,
+  }, function(x: number, z: number): number
+    if x == -10 or x == 14 or math.abs(z) == 8 then
+      return 0.3
+    end
+    return 0
+  end)
+  world:addTerrain(field, { color = { 0.32, 0.55, 0.37 } }, { layer = "ground" })
+  world:addRamp({
+    center = { x = 5, y = 0.7, z = -4 },
+    size = { x = 4, y = 1.4, z = 2.6 },
+    layer = "ground",
+    color = { 0.65, 0.52, 0.33 },
+  })
+  world:addBox({
+    center = { x = 8, y = 0.7, z = -4 },
+    size = { x = 2, y = 1.4, z = 2.6 },
+    layer = "ground",
+    color = { 0.92, 0.74, 0.41 },
+  })
+  world:addBox({
+    center = { x = 1.7, y = 1.1, z = -6 },
+    size = { x = 3.6, y = 2.2, z = 0.4 },
+    layer = "cover",
+    color = { 0.26, 0.49, 0.77 },
+  })
+  world:addBox({
+    center = { x = 2.5, y = 1.1, z = 0 },
+    size = { x = 3, y = 2.2, z = 0.4 },
+    layer = "cover",
+    color = { 0.26, 0.49, 0.77 },
+  })
+  local gate = world:addBox({
+    center = { x = 0, y = 3.5, z = 0 },
+    size = { x = 2, y = 2.2, z = 0.4 },
+    layer = "cover",
+    color = { 0.96, 0.54, 0.16 },
+  })
+  local gateOpen = true
+  local function toggleGate(): boolean
+    gateOpen = not gateOpen
+    gate:setTransform({ center = { x = 0, y = gateOpen and 3.5 or 1.1, z = 0 } })
+    return gateOpen
+  end
+  return { world = world, toggleGate = toggleGate }
+end
+
+return { create = create }

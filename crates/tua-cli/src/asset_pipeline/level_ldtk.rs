@@ -1,0 +1,463 @@
+//! Read selected semantic layers of LDtk 1.5.3 into the shared level bake.
+use super::{key, paint, Level, Marker};
+use serde::{de::DeserializeOwned, Deserialize};
+use serde_json::Value;
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Source {
+    source: String,
+    level: String,
+    entities: Option<Entities>,
+    cover: Option<Cover>,
+    paths: Option<Paths>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entities {
+    layer: String,
+    prefabs: BTreeMap<String, EntityRule>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EntityRule {
+    prefab: String,
+    heading: Option<String>,
+    #[serde(default)]
+    numbers: Vec<String>,
+    points: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Paths {
+    layer: String,
+    definitions: BTreeMap<String, PathRule>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PathRule {
+    name: String,
+    points: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Cover {
+    layer: String,
+    values: BTreeMap<u32, paint::Rule>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Project {
+    json_version: String,
+    levels: Vec<Entry>,
+    #[serde(default)]
+    worlds: Vec<World>,
+}
+#[derive(Deserialize)]
+struct World {
+    levels: Vec<Entry>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Entry {
+    identifier: String,
+    iid: String,
+    px_wid: u32,
+    px_hei: u32,
+    external_rel_path: Option<String>,
+    layer_instances: Option<Vec<Value>>,
+}
+#[derive(Deserialize)]
+struct Grid {
+    #[serde(rename = "__gridSize")]
+    size: u32,
+    #[serde(rename = "__cWid")]
+    width: u32,
+    #[serde(rename = "__cHei")]
+    height: u32,
+    #[serde(rename = "__pxTotalOffsetX")]
+    dx: i32,
+    #[serde(rename = "__pxTotalOffsetY")]
+    dy: i32,
+}
+impl Grid {
+    fn position(&self, x: f64, y: f64) -> [f64; 2] {
+        [
+            (x + f64::from(self.dx)) / f64::from(self.size),
+            (y + f64::from(self.dy)) / f64::from(self.size),
+        ]
+    }
+}
+#[derive(Deserialize)]
+struct Entity {
+    #[serde(rename = "__identifier")]
+    name: String,
+    iid: String,
+    px: [i32; 2],
+    #[serde(rename = "fieldInstances")]
+    fields: Vec<Field>,
+}
+#[derive(Deserialize)]
+struct Field {
+    #[serde(rename = "__identifier")]
+    name: String,
+    #[serde(rename = "__type")]
+    kind: String,
+    #[serde(rename = "__value")]
+    value: Value,
+}
+
+fn file<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
+    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+fn layer<'a>(layers: &'a [Value], name: &str, kind: &str) -> Result<&'a Value, String> {
+    let mut found = layers
+        .iter()
+        .filter(|v| v["__identifier"].as_str() == Some(name));
+    let value = found
+        .next()
+        .ok_or_else(|| format!("missing layer {name:?}"))?;
+    if found.next().is_some() || value["__type"].as_str() != Some(kind) {
+        return Err(format!("expected one {kind} layer named {name:?}"));
+    }
+    Ok(value)
+}
+fn grid(value: &Value, pixels: [u32; 2], level: &Level) -> Result<Grid, String> {
+    let g: Grid = Grid::deserialize(value).map_err(|e| e.to_string())?;
+    if g.size == 0
+        || g.width != level.width
+        || g.height != level.height
+        || g.width.checked_mul(g.size) != Some(pixels[0])
+        || g.height.checked_mul(g.size) != Some(pixels[1])
+    {
+        return Err("mapped layer and manifest must share grid dimensions and level extent".into());
+    }
+    Ok(g)
+}
+fn inside(level: &Level, [x, z]: [f64; 2]) -> bool {
+    x >= 0. && z >= 0. && x < f64::from(level.width) && z < f64::from(level.height)
+}
+impl Entity {
+    fn field(&self, name: &str) -> Result<&Field, String> {
+        self.fields
+            .iter()
+            .find(|f| f.name == name)
+            .ok_or_else(|| format!("{}: missing field {name:?}", self.iid))
+    }
+    fn marker(&self, rule: &EntityRule, g: &Grid, level: &Level) -> Result<Marker, String> {
+        let [x, z] = g.position(self.px[0].into(), self.px[1].into());
+        if !inside(level, [x, z]) {
+            return Err(format!("{}: pivot falls outside level", self.iid));
+        }
+        let mut heading = None;
+        if let Some(name) = &rule.heading {
+            let f = self.field(name)?;
+            if matches!(f.kind.as_str(), "Float" | "Int") {
+                heading = f.value.as_f64();
+            }
+            if heading.is_none() {
+                return Err(format!("{}.{name}: expected numeric degrees", self.iid));
+            }
+        }
+        let mut numbers = BTreeMap::new();
+        for name in &rule.numbers {
+            let field = self.field(name)?;
+            let value = field
+                .value
+                .as_f64()
+                .filter(|_| matches!(field.kind.as_str(), "Float" | "Int"))
+                .ok_or_else(|| format!("{}.{name}: expected numeric field", self.iid))?;
+            numbers.insert(name.clone(), value);
+        }
+        Ok(Marker {
+            numbers,
+            id: self.iid.clone(),
+            prefab: rule.prefab.clone(),
+            column: x as u32,
+            row: z as u32,
+            offset: Some([x.fract(), z.fract()]),
+            heading,
+            points: rule
+                .points
+                .as_ref()
+                .map(|name| self.points(name, g, level))
+                .transpose()?,
+        })
+    }
+    fn points(&self, name: &str, g: &Grid, level: &Level) -> Result<Vec<[f64; 2]>, String> {
+        let mut points = Vec::new();
+        let f = self.field(name)?;
+        let entries = f
+            .value
+            .as_array()
+            .filter(|_| f.kind == "Array<Point>")
+            .ok_or_else(|| format!("{}.{name}: expected Array<Point>", self.iid))?;
+        for (i, entry) in entries.iter().enumerate() {
+            let coord = |axis: &str| {
+                entry[axis]
+                    .as_i64()
+                    .map(|n| (n as f64 + 0.5) * f64::from(g.size))
+                    .ok_or_else(|| format!("{}.{name}[{i}]: expected grid {axis}", self.iid))
+            };
+            let p = g.position(coord("cx")?, coord("cy")?);
+            if !inside(level, p) {
+                return Err(format!("{}.{name}[{i}]: point outside level", self.iid));
+            }
+            points.push([
+                level.origin.x + p[0] * level.units_per_cell,
+                level.origin.z + p[1] * level.units_per_cell,
+            ]);
+        }
+        Ok(points)
+    }
+}
+impl Source {
+    pub(super) fn has_numbers(&self) -> bool {
+        self.entities.as_ref().is_some_and(|entities| {
+            entities
+                .prefabs
+                .values()
+                .any(|rule| !rule.numbers.is_empty())
+        })
+    }
+
+    pub(super) fn describe(&self, report: &mut String) {
+        for (role, layer) in [
+            ("entities", self.entities.as_ref().map(|v| &v.layer)),
+            ("cover", self.cover.as_ref().map(|v| &v.layer)),
+            ("paths", self.paths.as_ref().map(|v| &v.layer)),
+        ] {
+            if let Some(layer) = layer {
+                report.push_str(&format!(
+                    "{role}: {} [{}] {layer}\n",
+                    self.source, self.level
+                ));
+            }
+        }
+    }
+    pub(super) fn validate_owners(&self, level: &Level) -> Result<(), String> {
+        if self.entities.is_none() && self.cover.is_none() && self.paths.is_none() {
+            return Err("ldtk needs an entities, cover or paths mapping".into());
+        }
+        if self.cover.is_some() && level.cover.is_some() {
+            return Err("choose a single owner for the cover layer".into());
+        }
+        if let Some(entities) = &self.entities {
+            for rule in entities.prefabs.values() {
+                let mut names = std::collections::BTreeSet::new();
+                for name in &rule.numbers {
+                    if !key(name) || !names.insert(name) {
+                        return Err(format!(
+                            "{}: invalid or duplicate numeric field {name:?}",
+                            rule.prefab
+                        ));
+                    }
+                }
+                if level
+                    .props
+                    .as_ref()
+                    .is_some_and(|props| props.owns(&rule.prefab))
+                    || level.markers.iter().any(|m| m.prefab == rule.prefab)
+                {
+                    return Err(format!(
+                        "{} [{}] {}: multiple prop sources for prefab {:?}",
+                        self.source, self.level, entities.layer, rule.prefab
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn read(
+        self,
+        level: &mut Level,
+        root: &Path,
+        inputs: &[PathBuf],
+    ) -> Result<(), String> {
+        let mut path = paint::resolve(root, &self.source, inputs)?;
+        let project: Project = file(&path)?;
+        if project.json_version != "1.5.3" {
+            return Err(format!(
+                "{}: unsupported LDtk version {:?}, expected 1.5.3",
+                path.display(),
+                project.json_version
+            ));
+        }
+        let mut matches = project
+            .levels
+            .into_iter()
+            .chain(project.worlds.into_iter().flat_map(|w| w.levels))
+            .filter(|v| v.identifier == self.level);
+        let mut entry = matches
+            .next()
+            .ok_or_else(|| format!("{}: missing level {:?}", path.display(), self.level))?;
+        if matches.next().is_some() {
+            return Err(format!("ambiguous LDtk level {:?}", self.level));
+        }
+        if let Some(rel) = &entry.external_rel_path {
+            path = paint::resolve(path.parent().unwrap(), rel, inputs)?;
+            let external: Entry = file(&path)?;
+            if external.iid != entry.iid || external.identifier != entry.identifier {
+                return Err(format!(
+                    "{}: external level identity mismatch",
+                    path.display()
+                ));
+            }
+            entry = external;
+        }
+        let context = |msg: String| format!("{} [{}]: {msg}", path.display(), self.level);
+        let layers = entry
+            .layer_instances
+            .ok_or_else(|| context("missing layerInstances".into()))?;
+        let pixels = [entry.px_wid, entry.px_hei];
+        if let Some(config) = self.entities {
+            let err = |msg: String| context(format!("{}: {msg}", config.layer));
+            let l = layer(&layers, &config.layer, "Entities").map_err(&err)?;
+            let g = grid(l, pixels, level).map_err(&err)?;
+            let entities: Vec<Entity> =
+                Vec::deserialize(&l["entityInstances"]).map_err(|e| err(e.to_string()))?;
+            for rule in config.prefabs.values() {
+                if !key(&rule.prefab) {
+                    return Err(err(format!("invalid prefab {:?}", rule.prefab)));
+                }
+            }
+            for e in entities {
+                if let Some(rule) = config.prefabs.get(&e.name) {
+                    level.markers.push(e.marker(rule, &g, level).map_err(&err)?);
+                }
+            }
+        }
+        if let Some(config) = self.paths {
+            let err = |msg: String| context(format!("{}: {msg}", config.layer));
+            let l = layer(&layers, &config.layer, "Entities").map_err(err)?;
+            let g = grid(l, pixels, level).map_err(err)?;
+            let entities: Vec<Entity> =
+                Vec::deserialize(&l["entityInstances"]).map_err(|e| err(e.to_string()))?;
+            for (definition, rule) in config.definitions {
+                if !key(&rule.name) {
+                    return Err(err(format!("invalid path name {:?}", rule.name)));
+                }
+                let mut matching = entities.iter().filter(|e| e.name == definition);
+                let entity = matching
+                    .next()
+                    .ok_or_else(|| err(format!("missing path entity {definition:?}")))?;
+                if matching.next().is_some() {
+                    return Err(err(format!("multiple path entities named {definition:?}")));
+                }
+                let mut points = entity.points(&rule.points, &g, level).map_err(err)?;
+                points.dedup();
+                if points.len() < 2 {
+                    return Err(err(format!(
+                        "{}.{}: path needs two distinct points",
+                        entity.iid, rule.points
+                    )));
+                }
+                if level.paths.insert(rule.name.clone(), points).is_some() {
+                    return Err(err(format!("duplicate path {:?}", rule.name)));
+                }
+            }
+        }
+        if let Some(config) = self.cover {
+            let err = |msg: String| context(format!("{}: {msg}", config.layer));
+            let l = layer(&layers, &config.layer, "IntGrid").map_err(&err)?;
+            let g = grid(l, pixels, level).map_err(&err)?;
+            let cells: Vec<u32> =
+                Vec::deserialize(&l["intGridCsv"]).map_err(|e| err(e.to_string()))?;
+            if cells.len() as u64 != u64::from(g.width) * u64::from(g.height) {
+                return Err(err("invalid intGridCsv length".into()));
+            }
+            for (&value, rule) in &config.values {
+                if value == 0 || !key(&rule.prefab) || rule.count == Some(0) {
+                    return Err(err(format!("invalid rule for IntGrid value {value}")));
+                }
+            }
+            for (i, value) in cells.into_iter().enumerate() {
+                let Some(rule) = config.values.get(&value) else {
+                    continue;
+                };
+                let [x, z] = g.position(
+                    (i % g.width as usize) as f64 * f64::from(g.size),
+                    (i / g.width as usize) as f64 * f64::from(g.size),
+                );
+                if !inside(level, [x, z])
+                    || x + 1. > f64::from(level.width)
+                    || z + 1. > f64::from(level.height)
+                {
+                    return Err(err(format!("intGridCsv[{i}] falls outside level")));
+                }
+                let start = level.markers.len();
+                paint::place(level, rule, "cover", x as u32, z as u32).map_err(&err)?;
+                for marker in &mut level.markers[start..] {
+                    let [ox, oz] = marker.offset.unwrap();
+                    marker.offset = Some([ox + x.fract(), oz + z.fract()]);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn entity_tracks_its_pivot_and_checks_mapped_fields() {
+        let level: Level = serde_json::from_value(json!({
+            "version":1,"width":3,"height":2,"origin":{"x":-3,"z":11},"unitsPerCell":2
+        }))
+        .unwrap();
+        let grid = Grid {
+            size: 16,
+            width: 3,
+            height: 2,
+            dx: 2,
+            dy: -1,
+        };
+        let mut entity: Entity = serde_json::from_value(json!({
+            "__identifier":"Mill","iid":"stable","px":[6,9],"__pivot":[0.25,0.75],
+            "fieldInstances":[{"__identifier":"Bends","__type":"Array<Point>","__value":[]},
+                {"__identifier":"Rate","__type":"Float","__value":1.5}]
+        }))
+        .unwrap();
+        let rule = EntityRule {
+            prefab: "mill".into(),
+            heading: None,
+            numbers: vec!["Rate".into()],
+            points: Some("Bends".into()),
+        };
+        let first = entity.marker(&rule, &grid, &level).unwrap();
+        assert_eq!(first.offset, Some([0.5, 0.5]));
+        assert_eq!(first.points, Some(Vec::new()));
+        assert_eq!(first.numbers["Rate"], 1.5);
+        entity.fields[1].kind = "String".into();
+        assert!(entity
+            .marker(&rule, &grid, &level)
+            .err()
+            .unwrap()
+            .contains("stable.Rate"));
+        entity.fields[1].kind = "Int".into();
+        entity.fields[1].value = json!(2);
+        assert_eq!(
+            entity.marker(&rule, &grid, &level).unwrap().numbers["Rate"],
+            2.
+        );
+        entity.px = [22, 9];
+        let moved = entity.marker(&rule, &grid, &level).unwrap();
+        assert_eq!((moved.id, moved.column, moved.row), (first.id, 1, 0));
+        entity.fields[0].kind = "Array<String>".into();
+        assert!(entity
+            .marker(&rule, &grid, &level)
+            .err()
+            .unwrap()
+            .contains("stable.Bends"));
+    }
+}

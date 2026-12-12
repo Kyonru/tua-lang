@@ -155,8 +155,56 @@ pub(super) fn initialize_result(
     result
 }
 
+/// Advertise only implemented operations for an adopted-only migration
+/// workspace. Mixed roots retain legacy capability support with explicit
+/// method routing at each document.
+pub(super) fn retain_adopted_capabilities(result: &mut Value) {
+    if let Some(capabilities) = result["capabilities"].as_object_mut() {
+        capabilities.retain(|name, _| {
+            matches!(
+                name.as_str(),
+                "positionEncoding"
+                    | "textDocumentSync"
+                    | "hoverProvider"
+                    | "completionProvider"
+                    | "signatureHelpProvider"
+                    | "definitionProvider"
+                    | "typeDefinitionProvider"
+                    | "implementationProvider"
+                    | "referencesProvider"
+                    | "renameProvider"
+                    | "documentSymbolProvider"
+                    | "workspaceSymbolProvider"
+                    | "semanticTokensProvider"
+                    | "documentHighlightProvider"
+                    | "callHierarchyProvider"
+                    | "documentLinkProvider"
+                    | "codeActionProvider"
+                    | "codeLensProvider"
+                    | "foldingRangeProvider"
+                    | "selectionRangeProvider"
+                    | "inlayHintProvider"
+                    | "diagnosticProvider"
+                    | "documentFormattingProvider"
+                    | "documentRangeFormattingProvider"
+                    | "documentOnTypeFormattingProvider"
+                    | "workspace"
+            )
+        });
+    }
+    result["capabilities"]["codeActionProvider"]["codeActionKinds"] = json!([
+        "quickfix",
+        "source.organizeImports",
+        "source.removeUnusedImports",
+        "source.fixAll"
+    ]);
+    result["capabilities"]["completionProvider"]["resolveProvider"] = json!(true);
+    result["capabilities"]["completionProvider"]["triggerCharacters"] =
+        json!([".", ":", "\"", "'", "@", "/"]);
+}
+
 fn completion_trigger_characters() -> Vec<String> {
-    let mut characters = [":", ".", "\"", "'", "@", "-", "_"]
+    let mut characters = [":", ".", "\"", "'", "@", "/", "-", "_"]
         .into_iter()
         .map(str::to_owned)
         .collect::<Vec<_>>();

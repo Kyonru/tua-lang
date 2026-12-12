@@ -1,0 +1,33 @@
+local model = require("generated.rig.model").load()
+local lid = model:instance()
+local arm = model:instance()
+lid:play("open")
+arm:play("reach")
+local left = { position = { x = -1, y = 0.6, z = 0 }, yaw = math.pi / 2 }
+local right = { position = { x = 1, y = 0.6, z = 0 } }
+local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(55) })
+local world = Scene3D.world()
+world:addBox({ center = { x = 0, y = 0.5, z = 0 }, size = { x = 5, y = 0.2, z = 2 } })
+for _, x in ipairs({ -2, 2 }) do
+  world:addBox({ center = { x = x, y = 0.2, z = 0 }, size = { x = 0.3, y = 0.4, z = 1.8 } })
+end
+camera:lookAt({ x = 2, y = 2, z = -5 }, { x = 0, y = 0.6, z = 0 })
+
+function love.update(dt: number)
+  lid:update(dt)
+  arm:update(dt)
+end
+
+function love.draw()
+  local width, height = love.graphics.getDimensions()
+  camera:setViewport(0, 0, width, height)
+  world:draw(camera, "solid", function(frame)
+    lid:draw(frame, left)
+    arm:draw(frame, right)
+  end)
+end
+
+function love.quit()
+  model:release()
+  world:release()
+end

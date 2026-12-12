@@ -1,16 +1,16 @@
--- The same typed class can be used by a game and a headless unit test.
-final class Counter {
-  value: number
+-- The same metatable-backed type can be used by a game and a headless test.
+local Counter = {}
+Counter.__index = Counter
 
-  init(start: number) {
-    self.value = start
-  }
+export type CounterInstance = typeof(setmetatable({ value = 0 }, Counter))
 
-  add(amount: number): number {
-    self.value += amount
-    return self.value
-  }
-}
+function Counter.new(start: number): CounterInstance
+  return setmetatable({ value = start }, Counter)
+end
 
-export type CounterInstance = Counter
+function Counter.add(self: CounterInstance, amount: number): number
+  self.value += amount
+  return self.value
+end
+
 return Counter

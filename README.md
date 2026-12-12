@@ -6,10 +6,12 @@ Typed Lua source-to-source tooling for LuaJIT and LOVE projects.
 [GitHub Releases](https://github.com/Kyonru/tua-lang/releases) ·
 [VS Code Extension](editors/vscode/README.md)
 
-Tua starts with normal Lua syntax, adds erased type syntax and a small amount
-of LuaJIT-safe sugar, then emits readable Lua 5.1-compatible code. It is built
-for projects that want stronger editor feedback, static checks, and build
-tooling without leaving the normal Lua and LOVE workflow.
+Tua uses standard Luau syntax and upstream type analysis in adopted projects,
+then emits readable Lua 5.1-compatible source. Both `.tua` and `.luau`
+work with ordinary Lua, LuaJIT and stock LÖVE. Game-domain inference and
+asset/editor tooling remain Tua-owned; no Luau VM or Roblox is required.
+The migration branch retains the legacy path until its replacement passes
+the [qualification gates](docs/plans/luau-migration-status.md).
 
 ```lua
 type Player = { x: number, speed: number }
@@ -37,11 +39,11 @@ extension, documentation site, and bundled example projects.
 
 ## What Tua Provides
 
-- Erased local, function, generic alias/function/class, table-shape,
-  optional-field, and union types. Generic functions and class constructors
-  infer type arguments from values; generic alias applications are explicit.
-- Single-inheritance classes lower to Lua tables/metatables; method-only
-  protocol contracts are checked and erased while normal Lua dispatch remains.
+- Standard erased Luau annotations, generic aliases/functions, structural
+  records, arrays, unions and literal types; ordinary Lua factories,
+  prototypes and composition.
+- Trusted game-domain inference for actual components, events, callbacks,
+  schemas and configuration-derived members without annotation boilerplate.
 - Readable Lua 5.1-compatible output for LuaJIT and LOVE 11.x.
 - A CLI for `init`, `actions init`, `check`, `fmt`, `lint`, `build`, `traceback`, `watch`,
   `dev`, `package`, `test`, and `lsp`.

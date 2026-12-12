@@ -16,6 +16,7 @@ serde_json = "1.0.145"
 tua-core = { path = "../tua-core" }
 
 [features]
+luau-migration-spike = ["tua-core/luau-migration-spike"]
 fuzzing = []
 
 [dev-dependencies]

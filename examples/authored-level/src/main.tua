@@ -1,0 +1,20 @@
+local harbor = require("generated.harbor.level")
+
+local post = harbor:placements("post")[1]
+assert(post.id == "props:2:1" and post.x == 2 and post.z == 14)
+assert(#harbor:placements("reed") == 3)
+
+local beacon = harbor:placements("beacon")[1]
+assert(beacon.x == -2 and beacon.z == 12 and beacon.headingDegrees == 30)
+local bends = assert(beacon.points)
+assert(#bends == 3 and bends[1].x == -1.75 and bends[1].z == 11.875)
+
+local bed: { x: number, y: number, z: number } = harbor:corner(2, 1)
+assert(bed.x == 1 and bed.y == 5 and bed.z == 13)
+
+local channel = harbor:path("channel")
+local distance: number = 5
+local position, tangent = channel:sampleDistance(distance)
+assert(channel.length == 6 and position.x == 2.25 and position.z == 12.875)
+assert(tangent.x == 0 and tangent.z == 1)
+print("Harbor level checks passed")

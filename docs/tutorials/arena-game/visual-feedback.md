@@ -12,11 +12,15 @@ shader loading, initialization, failure recovery and explicit draw ownership.
 
 ## Run the checkpoint
 
+From the [Tua checkout root](index.md#follow-the-series), run:
+
 ```sh
-cd examples/tutorials/arena-game/checkpoints/05-visual-feedback
-tua check --deny-warnings
-tua build
-love build
+(
+  cd examples/tutorials/arena-game/checkpoints/05-visual-feedback &&
+  tua check --deny-warnings &&
+  tua build &&
+  love build
+)
 ```
 
 Use the previous controls to play. **G** toggles the shader; **L** retries loading.

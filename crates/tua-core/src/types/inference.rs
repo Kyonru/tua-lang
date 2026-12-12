@@ -200,6 +200,7 @@ pub(crate) fn instantiate_generic_function(
             .parameters
             .iter()
             .map(|parameter| FunctionParameter {
+                documentation: parameter.documentation.clone(),
                 name: parameter.name.clone(),
                 ty: substitute(&parameter.ty),
             }),
@@ -859,6 +860,7 @@ pub(crate) fn instantiate_generic_function_from_context(
             .parameters
             .iter()
             .map(|parameter| FunctionParameter {
+                documentation: parameter.documentation.clone(),
                 name: parameter.name.clone(),
                 ty: substitute(&parameter.ty),
             }),

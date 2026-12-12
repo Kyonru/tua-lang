@@ -42,6 +42,10 @@ use super::{
 
 const TRACE_LOG_SUMMARY_THRESHOLD: usize = 8;
 const ACTIVE_EDIT_BACKGROUND_REQUEST_COOLDOWN: Duration = Duration::from_millis(1500);
+// Adopted diagnostics are the single retained upstream check, not the
+// legacy second-stage slow semantics pass. Coalesce a single input burst
+// briefly while preserving cancellable worker dispatch and revision gates.
+const ADOPTED_DIAGNOSTICS_COALESCE: Duration = Duration::from_millis(5);
 const LOCAL_INLINE_COMPLETION_BUDGET: Duration = Duration::from_millis(10);
 
 struct DocumentRequest<'a> {
@@ -50,6 +54,22 @@ struct DocumentRequest<'a> {
     uri: &'a str,
     path: PathBuf,
 }
+
+#[cfg(feature = "luau-migration-spike")]
+#[path = "handlers_i18n.rs"]
+mod i18n;
+
+#[cfg(feature = "luau-migration-spike")]
+#[path = "handlers_dialogue.rs"]
+mod dialogue;
+
+#[cfg(feature = "luau-migration-spike")]
+#[path = "handlers_adopted_module_graph.rs"]
+mod native_module_graph;
+
+#[cfg(feature = "luau-migration-spike")]
+#[path = "handlers_file_rename.rs"]
+mod file_rename;
 
 pub(super) struct RequestTrace {
     method: String,
@@ -307,6 +327,42 @@ impl LspServer {
         method: &str,
         cancelled: &AtomicBool,
     ) -> Value {
+        let adopted = message
+            .get("params")
+            .and_then(|params| request_document_uri(params, method))
+            .is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
+            || (matches!(
+                method,
+                "workspace/symbol"
+                    | "tua/signalGraph"
+                    | "tua/moduleGraph"
+                    | "tua/audioGraph"
+                    | "tua/objectPoolGraph"
+                    | "tua/ecsGraph"
+                    | "tua/assetInventory"
+                    | "workspace/willRenameFiles"
+                    | "tua/localizationCatalog"
+            ) && self.analysis.has_luau_projects());
+        let tokens = super::scheduler::RequestCancellation::new(adopted);
+        self.execute_request_inner(message, method, cancelled, &tokens)
+    }
+
+    pub(super) fn execute_request_with_tokens(
+        &mut self,
+        message: Value,
+        method: &str,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        self.execute_request_inner(message, method, tokens, tokens)
+    }
+
+    fn execute_request_inner(
+        &mut self,
+        message: Value,
+        method: &str,
+        cancelled: &AtomicBool,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
         let _profile = tua_core::profile::span(format!("lsp.request {method}"));
         let id = message.get("id").cloned().unwrap_or(Value::Null);
 
@@ -318,12 +374,227 @@ impl LspServer {
             return error_response(id, -32601, format!("method not found: {method}"));
         };
 
+        #[cfg(feature = "luau-migration-spike")]
+        if tua_core::analysis::luau_spike::enabled()
+            && !matches!(
+                request,
+                RequestKind::Initialize | RequestKind::Shutdown | RequestKind::LuauMigrationProbe
+            )
+        {
+            return error_response(id, -32601, "Research mode exposes only the upstream migration probe, not legacy semantic requests".into());
+        }
+        let request_uri = message
+            .get("params")
+            .and_then(|params| request_document_uri(params, method));
+        if let Some(uri) =
+            request_uri.filter(|uri| request == RequestKind::Diagnostic && is_config_uri(uri))
+        {
+            return response(
+                id,
+                super::protocol::document_diagnostic_report(self.configuration_diagnostics(uri)),
+            );
+        }
+        if request == RequestKind::LocalizationCatalog && self.analysis.has_luau_projects() {
+            let source_uri = message.pointer("/params/uri").and_then(Value::as_str);
+            if source_uri.is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
+                || source_uri.is_none() && !self.analysis.has_legacy_projects()
+            {
+                #[cfg(feature = "luau-migration-spike")]
+                return response(id, self.localization_catalog_response(&message));
+                #[cfg(not(feature = "luau-migration-spike"))]
+                return error_response(
+                    id,
+                    -32603,
+                    "This server was built without upstream Luau support".into(),
+                );
+            }
+            if source_uri.is_none() {
+                return error_response(
+                    id,
+                    -32602,
+                    "Select a project for the Localization Explorer".into(),
+                );
+            }
+            let path = path_from_uri(source_uri.unwrap());
+            if self.analysis.project_model().is_some_and(|model| {
+                model.workspaces().iter().any(|workspace| {
+                    workspace.config().language == tua_core::ProjectLanguage::Legacy
+                        && path.starts_with(workspace.root())
+                })
+            }) {
+                return response(id, self.localization_catalog_response(&message));
+            }
+            return error_response(
+                id,
+                -32602,
+                "Localization Explorer source is outside the workspace".into(),
+            );
+        }
+        let adopted_uri = request_uri.filter(|uri| self.analysis.is_luau_path(&path_from_uri(uri)));
+        if adopted_uri.is_none()
+            && ((request == RequestKind::CodeLensResolve
+                && message.pointer("/params/data/nativeLens").is_some())
+                || (request == RequestKind::CompletionResolve
+                    && message
+                        .pointer("/params/data/tuaNativeCompletion")
+                        .is_some()))
+        {
+            return error_response(
+                id,
+                -32801,
+                "Native editor item workspace is no longer present".into(),
+            );
+        }
+        if let Some(uri) = adopted_uri {
+            // Tua's own configuration syntax is not the adopted language.
+            // The config editor is a separate TOML feature, not a legacy type engine.
+            if !(is_config_uri(uri)
+                && matches!(
+                    request,
+                    RequestKind::Hover | RequestKind::Completion | RequestKind::CodeAction
+                ))
+            {
+                return self.adopted_request_response(&message, request, cancelled, tokens);
+            }
+        }
+        if request == RequestKind::AssetInventory && self.analysis.has_luau_projects() {
+            #[cfg(feature = "luau-migration-spike")]
+            return self.adopted_asset_inventory_response(&message, tokens);
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            );
+        }
+        if request == RequestKind::ModuleGraph && self.analysis.has_luau_projects() {
+            #[cfg(feature = "luau-migration-spike")]
+            return self.adopted_module_graph_response(id, tokens);
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            );
+        }
+        if matches!(
+            request,
+            RequestKind::ObjectPoolGraph | RequestKind::EcsGraph
+        ) && self.analysis.has_luau_projects()
+        {
+            #[cfg(feature = "luau-migration-spike")]
+            return self.adopted_game_graph_response(
+                id,
+                request == RequestKind::ObjectPoolGraph,
+                tokens,
+            );
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            );
+        }
+        if request == RequestKind::AudioGraph && self.analysis.has_luau_projects() {
+            #[cfg(feature = "luau-migration-spike")]
+            return self.adopted_audio_graph_response(id, tokens);
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            );
+        }
+        if request == RequestKind::SignalGraph && self.analysis.has_luau_projects() {
+            #[cfg(feature = "luau-migration-spike")]
+            return self.adopted_signal_graph_response(id, tokens);
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            );
+        }
+        if request == RequestKind::WillRenameFiles && self.analysis.has_luau_projects() {
+            #[cfg(feature = "luau-migration-spike")]
+            return self.adopted_file_rename_response(&message, tokens);
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            );
+        }
+        if request == RequestKind::WorkspaceSymbol && self.analysis.has_luau_projects() {
+            #[cfg(feature = "luau-migration-spike")]
+            return self.adopted_workspace_symbol_response(&message, tokens);
+            #[cfg(not(feature = "luau-migration-spike"))]
+            return error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            );
+        }
+        if self.analysis.has_luau_projects()
+            && adopted_uri.is_none()
+            && !matches!(
+                request,
+                RequestKind::Initialize
+                    | RequestKind::Shutdown
+                    | RequestKind::ProjectLayout
+                    | RequestKind::CacheStats
+                    | RequestKind::Health
+                    | RequestKind::CompletionResolve
+                    | RequestKind::BuiltinDocument
+                    | RequestKind::ResetCompletionStats
+            )
+            && (request_uri.is_none() || !self.analysis.has_legacy_projects())
+            && !(matches!(
+                request,
+                RequestKind::Formatting
+                    | RequestKind::RangeFormatting
+                    | RequestKind::OnTypeFormatting
+            ) && request_uri.is_some_and(|uri| self.analysis.uses_luau_formatter(uri)))
+        {
+            // Workspace-wide results must not silently omit adopted modules.
+            return error_response(
+                id,
+                -32601,
+                "This workspace-wide editor query has not yet been migrated to upstream Luau"
+                    .into(),
+            );
+        }
         match request {
             RequestKind::Initialize => {
                 self.trace_config = trace_config_from_initialize(&message);
                 self.workspace_folders = workspace_folders_from_initialize(&message);
                 self.analysis
                     .reindex_workspace(&self.workspace_folders, &self.settings);
+                if let Some(error) = self.analysis.project_model_error() {
+                    return error_response(
+                        id,
+                        -32603,
+                        format!("{}: {}", error.file.display(), error.message),
+                    );
+                }
+                #[cfg(not(feature = "luau-migration-spike"))]
+                if self.analysis.has_luau_projects() && !self.analysis.has_legacy_projects() {
+                    return error_response(
+                        id,
+                        -32603,
+                        "This server was built without upstream Luau support".into(),
+                    );
+                }
+                #[cfg(feature = "luau-migration-spike")]
+                if tua_core::analysis::luau_spike::enabled() {
+                    // No legacy warm/diagnostic/corpus work in the explicitly
+                    // selected research project. The only semantic request
+                    // consumes the upstream native snapshot.
+                    return response(
+                        id,
+                        json!({"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": {"openClose": true, "change": 2}}}),
+                    );
+                }
                 self.reset_workspace_warm_queue();
                 self.reset_pattern_corpus_queue();
                 self.client_watched_files_dynamic_registration =
@@ -341,19 +612,39 @@ impl LspServer {
                 self.client_completion_label_details =
                     client_supports_completion_label_details(&message);
 
-                response(
-                    id,
-                    capabilities::initialize_result(
-                        self.client_pull_diagnostics,
-                        self.client_completion_label_details,
-                        !client_owns_combined_inline_completion_provider(&message),
-                    ),
-                )
+                let mut result = capabilities::initialize_result(
+                    self.client_pull_diagnostics,
+                    self.client_completion_label_details,
+                    !client_owns_combined_inline_completion_provider(&message),
+                );
+                if self.analysis.has_luau_projects() && !self.analysis.has_legacy_projects() {
+                    capabilities::retain_adopted_capabilities(&mut result);
+                }
+                response(id, result)
             }
             RequestKind::Shutdown => {
                 self.shutdown_requested = true;
 
                 response(id, Value::Null)
+            }
+            #[cfg(feature = "luau-migration-spike")]
+            RequestKind::LuauMigrationProbe => {
+                if !tua_core::analysis::luau_spike::enabled() {
+                    return error_response(id, -32601, "Luau migration spike not enabled".into());
+                }
+                let Some(request) = self.document_request(&message) else {
+                    return error_response(id, -32602, "Missing spike document".into());
+                };
+                let Some(position) = request.position() else {
+                    return error_response(id, -32602, "Missing spike position".into());
+                };
+                match self
+                    .analysis
+                    .luau_migration_probe(&request.path, position, cancelled)
+                {
+                    Ok(result) => response(id, result),
+                    Err(error) => error_response(id, -32603, error),
+                }
             }
             RequestKind::Hover => {
                 response(id, self.hover_response(&message).unwrap_or(Value::Null))
@@ -397,12 +688,14 @@ impl LspServer {
                 id,
                 self.standard_inline_completion_response(&message, cancelled),
             ),
-            RequestKind::InlineCompletionContext => {
-                response(id, self.inline_completion_context_response(&message))
-            }
-            RequestKind::ValidateInlineCompletion => {
-                response(id, self.validate_inline_completion_response(&message))
-            }
+            RequestKind::InlineCompletionContext => response(
+                id,
+                self.inline_completion_context_response(&message, tokens),
+            ),
+            RequestKind::ValidateInlineCompletion => response(
+                id,
+                self.validate_inline_completion_response(&message, tokens),
+            ),
             RequestKind::Inspect => response(id, self.inspector_response(&message)),
             RequestKind::DialoguePreview => response(id, self.dialogue_preview_response(&message)),
             RequestKind::ExplainType => response(id, self.type_explanation_response(&message)),
@@ -477,8 +770,1893 @@ impl LspServer {
         }
     }
 
+    fn adopted_request_response(
+        &self,
+        message: &Value,
+        request: RequestKind,
+        cancelled: &AtomicBool,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+            return error_response(id, -32800, "request cancelled".into());
+        }
+        #[cfg(not(feature = "luau-migration-spike"))]
+        {
+            let _ = (request, tokens);
+            error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            )
+        }
+        #[cfg(feature = "luau-migration-spike")]
+        {
+            use tua_core::analysis::luau_spike::{
+                LuauEditorOperation, LuauEditorOptions, LuauQuery, LuauStatus,
+            };
+            match request {
+                RequestKind::ModuleGraph => self.adopted_module_graph_response(id, tokens),
+                RequestKind::ExplainType => self.adopted_type_explanation_response(message, tokens),
+                RequestKind::Diagnostic => self.adopted_diagnostic_response(message, tokens, true),
+                RequestKind::DialoguePreview => self.adopted_dialogue_preview(message, tokens),
+                RequestKind::Inspect => self.adopted_inspector_response(message, tokens),
+                RequestKind::LocalInlineCompletion => response(
+                    id,
+                    self.local_inline_completion_response(message, cancelled),
+                ),
+                RequestKind::StandardInlineCompletion => response(
+                    id,
+                    self.standard_inline_completion_response(message, cancelled),
+                ),
+                RequestKind::InlineCompletionContext => {
+                    response(id, self.inline_completion_context_response(message, tokens))
+                }
+                RequestKind::ValidateInlineCompletion => response(
+                    id,
+                    self.validate_inline_completion_response(message, tokens),
+                ),
+                RequestKind::IncomingCalls | RequestKind::OutgoingCalls => {
+                    self.adopted_hierarchy_followup(message, request, tokens)
+                }
+                RequestKind::DocumentLink => self.adopted_document_links(message, tokens),
+                RequestKind::CodeLensResolve => self.adopted_code_lens_resolve(message, tokens),
+                RequestKind::CompletionResolve => self.adopted_completion_resolve(message, tokens),
+                RequestKind::CodeAction => self.adopted_code_actions_response(message, tokens),
+                RequestKind::Formatting => {
+                    response(id, self.formatting_response(message).unwrap_or(Value::Null))
+                }
+                RequestKind::RangeFormatting => response(
+                    id,
+                    self.range_formatting_response(message)
+                        .unwrap_or(Value::Null),
+                ),
+                RequestKind::OnTypeFormatting => response(
+                    id,
+                    self.on_type_formatting_response(message)
+                        .unwrap_or(Value::Null),
+                ),
+                RequestKind::DocumentSymbol
+                | RequestKind::FoldingRange
+                | RequestKind::SelectionRange
+                | RequestKind::InlayHint
+                | RequestKind::SemanticTokensFull
+                | RequestKind::SemanticTokensDelta
+                | RequestKind::SemanticTokensRange
+                | RequestKind::CodeLens => self.adopted_document_response(message, request, tokens),
+                RequestKind::Hover
+                | RequestKind::Completion
+                | RequestKind::Definition
+                | RequestKind::TypeDefinition
+                | RequestKind::Implementation
+                | RequestKind::SignatureHelp
+                | RequestKind::References
+                | RequestKind::PrepareRename
+                | RequestKind::Rename
+                | RequestKind::DocumentHighlight
+                | RequestKind::PrepareCallHierarchy => {
+                    let Some(document) = self.document_request(message) else {
+                        return error_response(id, -32602, "Expected open text document".into());
+                    };
+                    let Some(position) = document.position() else {
+                        return error_response(id, -32602, "Invalid document position".into());
+                    };
+                    let Some(cancellation) = tokens.luau.as_ref() else {
+                        return error_response(
+                            id,
+                            -32603,
+                            "Could not allocate native Luau request cancellation".into(),
+                        );
+                    };
+                    if document
+                        .path
+                        .extension()
+                        .is_some_and(|extension| extension == "tdialogue")
+                    {
+                        return self.adopted_dialogue_response(
+                            id,
+                            &document,
+                            request,
+                            position,
+                            cancellation,
+                        );
+                    }
+                    let complete = matches!(request, RequestKind::Completion);
+                    let operation = match request {
+                        RequestKind::Definition => Some(LuauEditorOperation::Definition),
+                        RequestKind::TypeDefinition => Some(LuauEditorOperation::TypeDefinition),
+                        RequestKind::SignatureHelp => Some(LuauEditorOperation::Signature),
+                        RequestKind::References => Some(LuauEditorOperation::References),
+                        RequestKind::PrepareRename => Some(LuauEditorOperation::PrepareRename),
+                        RequestKind::Rename => Some(LuauEditorOperation::Rename),
+                        RequestKind::DocumentHighlight => {
+                            Some(LuauEditorOperation::DocumentHighlights)
+                        }
+                        RequestKind::Implementation | RequestKind::PrepareCallHierarchy => {
+                            Some(LuauEditorOperation::CallHierarchyPrepare)
+                        }
+                        _ => None,
+                    };
+                    let options = match request {
+                        RequestKind::References => Some(LuauEditorOptions {
+                            include_declaration: Some(
+                                document
+                                    .params
+                                    .pointer("/context/includeDeclaration")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false),
+                            ),
+                            ..Default::default()
+                        }),
+                        RequestKind::Rename => {
+                            let Some(name) = document.params.get("newName").and_then(Value::as_str)
+                            else {
+                                return error_response(
+                                    id,
+                                    -32602,
+                                    "Expected rename replacement identifier".into(),
+                                );
+                            };
+                            Some(LuauEditorOptions {
+                                new_name: Some(name.to_owned()),
+                                ..Default::default()
+                            })
+                        }
+                        _ => None,
+                    };
+                    let analysis = match self.analysis.luau_analysis(
+                        &document.path,
+                        &[LuauQuery {
+                            id: "editor".into(),
+                            position,
+                            complete,
+                            operation,
+                            options,
+                        }],
+                        cancellation,
+                    ) {
+                        Ok(analysis) => analysis,
+                        Err(error) => return adopted_error(id, error),
+                    };
+                    if analysis.analysis.status != LuauStatus::Checked {
+                        let message = format!(
+                            "Upstream Luau analysis did not return a checked editor result: {:?}",
+                            analysis.analysis.status
+                        );
+                        return error_response(id, -32603, message);
+                    }
+                    if let Some(result) = self.adopted_i18n_response(
+                        &id,
+                        &document,
+                        request,
+                        position,
+                        &analysis,
+                        cancellation,
+                    ) {
+                        return result;
+                    }
+                    // Event strings use the same retained domain identities
+                    // and actual checked payloads as the native contracts.
+                    // Navigation/rename never consult the legacy checker.
+                    let signals = &analysis.analysis.signal_catalog;
+                    let signal_location = |path: &Path, span: SourceSpan| {
+                        let source = self.analysis.luau_source_text(path)?;
+                        Some(
+                            json!({"uri": uri_from_path(path), "range": lsp_range_for_source(source, span)}),
+                        )
+                    };
+                    match request {
+                        RequestKind::Hover => {
+                            if let Some(hover) = signals.hover(&document.path, position) {
+                                return response(id, lsp_hover_from_core(hover, document.source));
+                            }
+                        }
+                        RequestKind::Completion => {
+                            if let Some(completions) =
+                                signals.completions(&document.path, document.source, position)
+                            {
+                                return self.adopted_resolved_completions(
+                                    id,
+                                    &document,
+                                    position,
+                                    completions,
+                                );
+                            }
+                        }
+                        RequestKind::Definition => {
+                            if let Some(definitions) = signals.definitions(&document.path, position)
+                            {
+                                let Some(locations) = definitions
+                                    .into_iter()
+                                    .map(|definition| {
+                                        signal_location(&definition.path, definition.span)
+                                    })
+                                    .collect::<Option<Vec<_>>>()
+                                else {
+                                    return error_response(
+                                        id,
+                                        -32603,
+                                        "Missing current Signal declaration source".into(),
+                                    );
+                                };
+                                return response(
+                                    id,
+                                    match locations.len() {
+                                        0 => Value::Null,
+                                        1 => locations.into_iter().next().unwrap(),
+                                        _ => Value::Array(locations),
+                                    },
+                                );
+                            }
+                        }
+                        RequestKind::References | RequestKind::DocumentHighlight => {
+                            let include_declaration = request == RequestKind::DocumentHighlight
+                                || document
+                                    .params
+                                    .pointer("/context/includeDeclaration")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false);
+                            if let Some(references) =
+                                signals.references(&document.path, position, include_declaration)
+                            {
+                                if request == RequestKind::DocumentHighlight {
+                                    let items = references.into_iter().filter(|reference| reference.path == document.path)
+                                        .map(|reference| json!({"range": lsp_range_for_source(document.source, reference.span), "kind": 1}))
+                                        .collect::<Vec<_>>();
+                                    return response(id, json!(items));
+                                }
+                                let Some(locations) = references
+                                    .into_iter()
+                                    .map(|reference| {
+                                        signal_location(&reference.path, reference.span)
+                                    })
+                                    .collect::<Option<Vec<_>>>()
+                                else {
+                                    return error_response(
+                                        id,
+                                        -32603,
+                                        "Missing current Signal reference source".into(),
+                                    );
+                                };
+                                return response(id, json!(locations));
+                            }
+                        }
+                        RequestKind::PrepareRename => {
+                            if let Some(target) = signals.prepare_rename(&document.path, position) {
+                                return response(
+                                    id,
+                                    lsp_prepare_rename_from_core(target, document.source),
+                                );
+                            }
+                        }
+                        RequestKind::Rename
+                            if signals.prepare_rename(&document.path, position).is_some() =>
+                        {
+                            let Some(new_name) =
+                                document.params.get("newName").and_then(Value::as_str)
+                            else {
+                                return error_response(
+                                    id,
+                                    -32602,
+                                    "Expected Signal event replacement".into(),
+                                );
+                            };
+                            let Some(edit) = signals.rename(&document.path, position, new_name)
+                            else {
+                                return response(id, Value::Null);
+                            };
+                            let mut changes: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+                            for edit in edit.edits {
+                                let Some(source) = self.analysis.luau_source_text(&edit.path)
+                                else {
+                                    return error_response(
+                                        id,
+                                        -32603,
+                                        "Missing current Signal rename source".into(),
+                                    );
+                                };
+                                changes.entry(uri_from_path(&edit.path)).or_default().push(json!({
+                                        "range": lsp_range_for_source(source, edit.span), "newText": edit.new_text,
+                                    }));
+                            }
+                            return response(id, json!({"changes": changes}));
+                        }
+                        _ => {}
+                    }
+                    // Source-owned shader contracts are selected by the
+                    // actual upstream receiver identity. Reuse the same
+                    // captured GLSL/include model as native diagnostics;
+                    // no legacy semantic snapshot or request-time asset IO.
+                    let shader = &analysis.shader_catalog;
+                    let sends = &analysis.analysis.shader_sends;
+                    match request {
+                        RequestKind::Hover => {
+                            if let Some(hover) = shader.hover(document.source, position, sends) {
+                                return response(id, lsp_hover_from_core(hover, document.source));
+                            }
+                        }
+                        RequestKind::Completion => {
+                            if let Some(completions) =
+                                shader.completions(document.source, position, sends)
+                            {
+                                return self.adopted_resolved_completions(
+                                    id,
+                                    &document,
+                                    position,
+                                    completions,
+                                );
+                            }
+                        }
+                        RequestKind::Definition => {
+                            let definitions = shader.definitions(document.source, position, sends);
+                            if !definitions.is_empty() {
+                                let locations = definitions.into_iter().filter_map(|definition| {
+                                    let range = if let Some(source) = self.analysis.luau_source_text(&definition.path) {
+                                        super::protocol::lsp_range_for_source(source, definition.span)
+                                    } else {
+                                        let position = |position: SourcePosition| {
+                                            let line = shader.definition_source_line(&definition.path, position.line)?;
+                                            let character: usize = line.chars().take(position.column.saturating_sub(1))
+                                                .map(char::len_utf16).sum();
+                                            Some(json!({"line": position.line.saturating_sub(1), "character": character}))
+                                        };
+                                        json!({"start": position(definition.span.start)?, "end": position(definition.span.end)?})
+                                    };
+                                    Some(json!({"uri": super::uri::uri_from_path(&definition.path), "range": range}))
+                                }).collect::<Vec<_>>();
+                                return response(
+                                    id,
+                                    match locations.len() {
+                                        0 => Value::Null,
+                                        1 => locations.into_iter().next().unwrap(),
+                                        _ => Value::Array(locations),
+                                    },
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
+                    // General asset facts come from the same checked
+                    // loader identity and captured index as CLI/API/MCP.
+                    match request {
+                        RequestKind::Hover => {
+                            if let Some(hover) =
+                                self.analysis.adopted_asset_hover(&analysis, position)
+                            {
+                                return response(id, lsp_hover_from_core(hover, document.source));
+                            }
+                        }
+                        RequestKind::Completion => {
+                            if let Some(completions) =
+                                self.analysis.adopted_asset_completions(&analysis, position)
+                            {
+                                return self.adopted_resolved_completions(
+                                    id,
+                                    &document,
+                                    position,
+                                    completions,
+                                );
+                            }
+                        }
+                        RequestKind::Definition => {
+                            if let Some(definition) =
+                                self.analysis.adopted_asset_definition(&analysis, position)
+                            {
+                                // Binary asset navigation targets the actual
+                                // indexed file entry, not a typed declaration.
+                                return response(
+                                    id,
+                                    json!({"uri":uri_from_path(&definition.path),
+                                    "range":lsp_range_for_source("",definition.span)}),
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
+                    let Some(query) = analysis
+                        .analysis
+                        .queries
+                        .iter()
+                        .find(|query| query.id == "editor")
+                    else {
+                        return error_response(id, -32603, "Missing native editor result".into());
+                    };
+                    if let Some(field) = &query.schema_field {
+                        if request == RequestKind::Definition {
+                            if let Some((uri, source, span)) = field.document() {
+                                return response(
+                                    id,
+                                    json!({"uri":uri, "range":
+                                    super::protocol::lsp_range_for_source(&source, span)}),
+                                );
+                            }
+                        }
+                        if request == RequestKind::Hover {
+                            return response(
+                                id,
+                                json!({"contents":{"kind":"markdown","value":
+                                format!("```luau\n(field) {}: {}\n```",field.field,field.ty)},
+                                "range":field.span.to_source_span(document.source)
+                                    .map(|span|super::protocol::lsp_range_for_source(document.source,span))}),
+                            );
+                        }
+                    }
+                    if let Some(details) = query.details.as_ref() {
+                        if request == RequestKind::Implementation {
+                            use tua_core::analysis::luau_spike::{
+                                LuauEditorLocation, LuauQueryDetails,
+                            };
+                            let LuauQueryDetails::CallHierarchyPrepare { items } = details else {
+                                return error_response(
+                                    id,
+                                    -32603,
+                                    "Missing checked function origins".into(),
+                                );
+                            };
+                            // The checked call graph already qualifies actual function
+                            // values and their authored declarations at this cursor.
+                            let locations = items
+                                .iter()
+                                .map(|item| {
+                                    self.adopted_location(&LuauEditorLocation {
+                                        module: item.module.clone(),
+                                        span: item.selection_range,
+                                        module_entry: false,
+                                    })
+                                })
+                                .collect::<Result<Vec<_>, _>>();
+                            return match locations {
+                                Ok(locations) => response(id, json!(locations)),
+                                Err(error) => error_response(id, -32603, error),
+                            };
+                        }
+                        // This final ordinary native branch is distinct
+                        // from Signal, shader, asset and builtin-schema
+                        // navigation above. Only complete actual authored
+                        // locations qualify exact definition presentation.
+                        if request == RequestKind::Definition
+                            && matches!(details,
+                                tua_core::analysis::luau_spike::LuauQueryDetails::Definition {
+                                    locations, omitted_targets
+                                } if !locations.is_empty() && omitted_targets.is_empty())
+                        {
+                            tokens.qualify_native_presentation_memo();
+                        }
+                        return self.adopted_details_response(id, details, document.source);
+                    }
+                    if complete {
+                        let items = query
+                            .ordered_completions()
+                            .into_iter()
+                            .filter_map(|(label, ty)| {
+                                let facts = query.completion_metadata.get(label)?;
+                                let mut item = super::protocol::lsp_native_completion_item(
+                                    label,
+                                    ty.as_deref(),
+                                    facts,
+                                    document.source,
+                                    self.client_completion_snippets,
+                                )?;
+                                item["data"] = json!({
+                                    "tuaNativeCompletion": true,
+                                    "tuaNativeRevision": self.analysis.revision(),
+                                    "uri": document.uri,
+                                    "position": lsp_position_for_source(document.source, position),
+                                    "label": label
+                                });
+                                Some(item)
+                            })
+                            .collect::<Vec<_>>();
+                        response(
+                            id,
+                            json!({"isIncomplete":query.completion_incomplete,
+                                "usageRankingLimited":query.usage_ranking_limited,"items":items}),
+                        )
+                    } else {
+                        let hover = query.ty.as_ref().or_else(|| query.binding.as_ref().map(|binding| &binding.ty)).map(|ty| {
+                            let documentation = query.documentation.as_ref().map_or_else(String::new, |text| format!("\n\n{text}"));
+                            if let Some((label, span)) = query.authored_hover_label(document.source) {
+                                json!({"contents":{"kind":"markdown","value":format!("```luau\n{label}: {ty}\n```{documentation}")},
+                                    "range": lsp_range_for_source(document.source, span)})
+                            } else {
+                                json!({"contents":{"kind":"markdown","value":format!("```luau\n{ty}\n```{documentation}")}})
+                            }
+                        });
+                        response(id, hover.unwrap_or(Value::Null))
+                    }
+                }
+                _ => error_response(
+                    id,
+                    -32601,
+                    "This editor query has not yet been migrated to upstream Luau".into(),
+                ),
+            }
+        }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_completion_resolve(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{LuauQuery, LuauStatus};
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(mut item) = message.get("params").cloned() else {
+            return error_response(id, -32602, "Expected a native completion item".into());
+        };
+        if item
+            .pointer("/data/tuaNativeRevision")
+            .and_then(Value::as_u64)
+            != Some(self.analysis.revision())
+        {
+            return error_response(id, -32801, "Native completion item is stale".into());
+        }
+        let Some(uri) = item.pointer("/data/uri").and_then(Value::as_str) else {
+            return error_response(id, -32602, "Missing native completion document".into());
+        };
+        let path = path_from_uri(uri);
+        let Some(source) = self.analysis.luau_source_text(&path) else {
+            return error_response(
+                id,
+                -32801,
+                "Native completion source is no longer present".into(),
+            );
+        };
+        let Some(position) = item
+            .pointer("/data/position")
+            .and_then(|position| source_position_for_source(source, position))
+        else {
+            return error_response(id, -32602, "Invalid native completion selection".into());
+        };
+        let Some(label) = item
+            .pointer("/data/label")
+            .and_then(Value::as_str)
+            .filter(|label| item.get("label").and_then(Value::as_str) == Some(*label))
+            .map(str::to_owned)
+        else {
+            return error_response(id, -32602, "Missing native completion identity".into());
+        };
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native Luau cancellation".into());
+        };
+        // Query the same retained frontend at the exact current cursor.
+        // Resolve adds documentation only; edits and sorting never change.
+        let analysis = match self.analysis.luau_analysis(
+            &path,
+            &[LuauQuery {
+                id: "completion-resolve".into(),
+                position,
+                complete: true,
+                operation: None,
+                options: None,
+            }],
+            cancellation,
+        ) {
+            Ok(analysis) => analysis,
+            Err(error) => return adopted_error(id, error),
+        };
+        if analysis.analysis.status != LuauStatus::Checked {
+            return error_response(
+                id,
+                -32803,
+                format!(
+                    "Native completion resolve is unqualified: {:?}",
+                    analysis.analysis.status
+                ),
+            );
+        }
+        let Some(result) = analysis.analysis.queries.first() else {
+            return error_response(
+                id,
+                -32603,
+                "Missing native completion resolve result".into(),
+            );
+        };
+        let Some(facts) = result.completion_metadata.get(&label) else {
+            return error_response(
+                id,
+                -32803,
+                "Native completion identity is no longer qualified".into(),
+            );
+        };
+        if let Some(documentation) = facts.documentation() {
+            item["documentation"] = json!({"kind":"markdown","value":documentation});
+        }
+        if let Some(detail) = result.completions.get(&label).and_then(Option::as_deref) {
+            item["detail"] = json!(detail);
+        }
+        response(id, item)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_resolved_completions(
+        &self,
+        id: Value,
+        document: &DocumentRequest<'_>,
+        position: SourcePosition,
+        completions: Vec<tua_core::Completion>,
+    ) -> Value {
+        let metadata = completions
+            .iter()
+            .map(|item| {
+                (
+                    item.label.clone(),
+                    (item.detail.clone(), item.documentation.clone()),
+                )
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let mut items = lsp_completion_array(
+            document.uri,
+            position,
+            document.source,
+            completions,
+            self.client_completion_label_details,
+            self.client_completion_snippets,
+        );
+        if let Some(items) = items.as_array_mut() {
+            for item in items {
+                let label = item
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if let Some((detail, documentation)) = metadata.get(label) {
+                    if let Some(detail) = detail {
+                        item["detail"] = json!(detail);
+                    }
+                    if let Some(documentation) = documentation {
+                        item["documentation"] =
+                            json!({"kind": "markdown", "value": documentation} );
+                    }
+                }
+                // These items are already resolved; do not
+                // route a later resolve through legacy data.
+                if let Some(object) = item.as_object_mut() {
+                    object.remove("data");
+                }
+            }
+        }
+        response(id, json!({"isIncomplete": false, "items": items}))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_document_response(
+        &self,
+        message: &Value,
+        request: RequestKind,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{
+            LuauEditorOperation, LuauEditorOptions, LuauQuery, LuauQueryDetails, LuauStatus,
+        };
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(document) = self.document_request(message) else {
+            return error_response(id, -32602, "Expected open text document".into());
+        };
+        let operation = match request {
+            RequestKind::DocumentSymbol => LuauEditorOperation::DocumentSymbols,
+            RequestKind::FoldingRange => LuauEditorOperation::FoldingRanges,
+            RequestKind::SelectionRange => LuauEditorOperation::SelectionRange,
+            RequestKind::InlayHint => LuauEditorOperation::InlayHints,
+            RequestKind::CodeLens => LuauEditorOperation::CodeLenses,
+            RequestKind::SemanticTokensFull
+            | RequestKind::SemanticTokensDelta
+            | RequestKind::SemanticTokensRange => LuauEditorOperation::SemanticTokens,
+            _ => unreachable!("not an adopted document operation"),
+        };
+        let mut options = None;
+        let positions = if operation == LuauEditorOperation::SelectionRange {
+            let Some(positions) = document.params.get("positions").and_then(Value::as_array) else {
+                return error_response(id, -32602, "Expected selection positions".into());
+            };
+            if positions.len() > 64 {
+                return error_response(id, -32602, "Too many selection positions".into());
+            }
+            let Some(positions) = positions
+                .iter()
+                .map(|position| source_position_for_source(document.source, position))
+                .collect::<Option<Vec<_>>>()
+            else {
+                return error_response(id, -32602, "Invalid selection position".into());
+            };
+            if positions.is_empty() {
+                return response(id, json!([]));
+            }
+            positions
+        } else {
+            if operation == LuauEditorOperation::InlayHints
+                || request == RequestKind::SemanticTokensRange
+            {
+                let Some(range) = document
+                    .params
+                    .get("range")
+                    .and_then(|range| source_range_for_source(document.source, range))
+                else {
+                    return error_response(id, -32602, "Expected native editor query range".into());
+                };
+                options = Some(LuauEditorOptions {
+                    range: Some(SourceSpan {
+                        start: range.start,
+                        end: range.end,
+                    }),
+                    ..Default::default()
+                });
+            }
+            vec![SourcePosition { line: 1, column: 1 }]
+        };
+        if document
+            .path
+            .extension()
+            .is_some_and(|extension| extension == "tdialogue")
+        {
+            return self.adopted_dialogue_structure(id, &document, request, &positions);
+        }
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native Luau cancellation".into());
+        };
+        let queries = positions
+            .iter()
+            .enumerate()
+            .map(|(index, position)| LuauQuery {
+                id: format!("document-{index}"),
+                position: *position,
+                complete: false,
+                operation: Some(operation),
+                options: options.clone(),
+            })
+            .collect::<Vec<_>>();
+        let analysis = match self
+            .analysis
+            .luau_analysis(&document.path, &queries, cancellation)
+        {
+            Ok(analysis) => analysis,
+            Err(error) => return adopted_error(id, error),
+        };
+        if analysis.analysis.status != LuauStatus::Checked {
+            return error_response(
+                id,
+                -32603,
+                format!(
+                    "Upstream Luau document query is unqualified: {:?}",
+                    analysis.analysis.status
+                ),
+            );
+        }
+        if operation == LuauEditorOperation::SelectionRange {
+            let mut selections = Vec::new();
+            for query in &queries {
+                let Some(LuauQueryDetails::SelectionRange { ranges }) = analysis
+                    .analysis
+                    .queries
+                    .iter()
+                    .find(|result| result.id == query.id)
+                    .and_then(|result| result.details.as_ref())
+                else {
+                    return error_response(
+                        id,
+                        -32603,
+                        "Missing native selection query result".into(),
+                    );
+                };
+                let mut parent = None;
+                for range in ranges.iter().rev() {
+                    let Some(span) = range.to_source_span(document.source) else {
+                        return error_response(id, -32603, "Invalid native selection range".into());
+                    };
+                    let mut selection =
+                        json!({"range":lsp_range_for_source(document.source, span)});
+                    if let Some(parent) = parent {
+                        selection["parent"] = parent;
+                    }
+                    parent = Some(selection);
+                }
+                // LSP requires one result per cursor. No containing AST node
+                // (e.g. trailing whitespace) selects only the cursor itself.
+                selections.push(parent.unwrap_or_else(|| {
+                    json!({
+                        "range":lsp_range_for_source(document.source, SourceSpan {
+                            start:query.position,end:query.position
+                        })
+                    })
+                }));
+            }
+            response(id, json!(selections))
+        } else {
+            match analysis
+                .analysis
+                .queries
+                .first()
+                .and_then(|query| query.details.as_ref())
+            {
+                Some(LuauQueryDetails::SemanticTokens { tokens }) => {
+                    let Some(tokens) =
+                        tua_core::analysis::luau_spike::LuauSemanticToken::to_core_tokens(
+                            tokens,
+                            document.source,
+                        )
+                    else {
+                        return error_response(
+                            id,
+                            -32603,
+                            "Invalid native semantic token coordinates".into(),
+                        );
+                    };
+                    let data = lsp_semantic_token_data_from_core(tokens, document.source);
+                    if request == RequestKind::SemanticTokensRange {
+                        return response(id, lsp_semantic_tokens(data, None));
+                    }
+                    let previous_data = if request == RequestKind::SemanticTokensDelta {
+                        document
+                            .params
+                            .get("previousResultId")
+                            .and_then(Value::as_str)
+                            .and_then(|result_id| {
+                                self.semantic_tokens
+                                    .lock()
+                                    .expect("semantic tokens lock poisoned")
+                                    .results
+                                    .get(result_id)
+                                    .filter(|entry| entry.uri == document.uri)
+                                    .map(|entry| entry.data.clone())
+                            })
+                    } else {
+                        None
+                    };
+                    let result_id = self.store_semantic_token_result(document.uri, &data);
+                    response(
+                        id,
+                        match previous_data {
+                            Some(previous) => lsp_semantic_token_delta(&previous, data, &result_id),
+                            None => lsp_semantic_tokens(data, Some(&result_id)),
+                        },
+                    )
+                }
+                Some(LuauQueryDetails::CodeLenses { lenses }) => {
+                    use tua_core::analysis::luau_spike::LuauCodeLensKind;
+                    let mut result = Vec::with_capacity(lenses.len());
+                    for lens in lenses {
+                        let Some(span) = lens.span.to_source_span(document.source) else {
+                            return error_response(
+                                id,
+                                -32603,
+                                "Invalid native code lens span".into(),
+                            );
+                        };
+                        result.push(json!({
+                            "range": lsp_range_for_source(document.source, span),
+                            "data": {
+                                "kind": "references",
+                                "symbolKind": match lens.kind {
+                                    LuauCodeLensKind::ExportedFunction => "exportedFunction",
+                                    LuauCodeLensKind::TypeAlias => "typeAlias",
+                                },
+                                "uri": document.uri,
+                                "position": lsp_position_for_source(document.source, span.start),
+                                "name": lens.name,
+                                "tuaNativeRevision": self.analysis.revision(),
+                                "nativeLens": lens
+                            }
+                        }));
+                    }
+                    response(id, json!(result))
+                }
+                Some(details) => {
+                    if matches!(details, LuauQueryDetails::InlayHints { .. })
+                        && analysis.analysis.diagnostics.is_empty()
+                        && analysis.analysis.projection_diagnostics.is_empty()
+                        && analysis.analysis.unresolved_requires.is_empty()
+                        && analysis.analysis.unqualified_domains.is_empty()
+                    {
+                        tokens.qualify_native_presentation_memo();
+                    }
+                    self.adopted_details_response(id, details, document.source)
+                }
+                None => error_response(id, -32603, "Missing native document result".into()),
+            }
+        }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_code_lens_resolve(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{
+            LuauCodeLensFact, LuauCodeLensKind, LuauEditorOperation, LuauEditorOptions, LuauQuery,
+            LuauQueryDetails, LuauReferenceCategory, LuauStatus,
+        };
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(mut lens) = message.get("params").cloned() else {
+            return error_response(id, -32602, "Expected a native code lens".into());
+        };
+        if lens
+            .pointer("/data/tuaNativeRevision")
+            .and_then(Value::as_u64)
+            != Some(self.analysis.revision())
+        {
+            return error_response(
+                id,
+                -32801,
+                "Native code lens is stale; request a new lens".into(),
+            );
+        }
+        let Some(uri) = lens
+            .pointer("/data/uri")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+        else {
+            return error_response(id, -32602, "Missing native code lens document".into());
+        };
+        let path = path_from_uri(&uri);
+        let Some(fact) = lens
+            .pointer("/data/nativeLens")
+            .cloned()
+            .and_then(|fact| serde_json::from_value::<LuauCodeLensFact>(fact).ok())
+        else {
+            return error_response(id, -32602, "Missing native code lens declaration".into());
+        };
+        let Some(source) = self.analysis.luau_source_text(&path) else {
+            return error_response(
+                id,
+                -32801,
+                "Native code lens source is no longer present".into(),
+            );
+        };
+        let Some(span) = fact.span.to_source_span(source) else {
+            return error_response(
+                id,
+                -32602,
+                "Invalid native code lens declaration span".into(),
+            );
+        };
+        if fact.span.start >= fact.span.end
+            || lens["range"] != lsp_range_for_source(source, span)
+            || lens.pointer("/data/position") != Some(&lsp_position_for_source(source, span.start))
+        {
+            return error_response(
+                id,
+                -32602,
+                "Native code lens identity does not match its range".into(),
+            );
+        }
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native Luau cancellation".into());
+        };
+        let analysis = match self.analysis.luau_analysis(
+            &path,
+            &[LuauQuery {
+                id: "lens-references".into(),
+                position: span.start,
+                complete: false,
+                operation: Some(LuauEditorOperation::References),
+                options: Some(LuauEditorOptions {
+                    include_declaration: Some(false),
+                    ..Default::default()
+                }),
+            }],
+            cancellation,
+        ) {
+            Ok(analysis) => analysis,
+            Err(error) => return adopted_error(id, error),
+        };
+        if analysis.analysis.status != LuauStatus::Checked {
+            return error_response(
+                id,
+                -32803,
+                format!(
+                    "Native code lens references are unqualified: {:?}",
+                    analysis.analysis.status
+                ),
+            );
+        }
+        let Some(LuauQueryDetails::References {
+            locations,
+            omitted_targets,
+            category,
+        }) = analysis
+            .analysis
+            .queries
+            .first()
+            .and_then(|query| query.details.as_ref())
+        else {
+            return error_response(id, -32603, "Missing native code lens references".into());
+        };
+        if let Some(omitted) = omitted_targets.first() {
+            return error_response(id, -32803, omitted.reason.clone());
+        }
+        let expected = match fact.kind {
+            LuauCodeLensKind::ExportedFunction => LuauReferenceCategory::Function,
+            LuauCodeLensKind::TypeAlias => LuauReferenceCategory::TypeAlias,
+        };
+        if *category != Some(expected) {
+            return error_response(
+                id,
+                -32803,
+                "Native code lens no longer identifies a qualified declaration".into(),
+            );
+        }
+        let locations = match locations
+            .iter()
+            .map(|location| self.adopted_location(location))
+            .collect::<Result<Vec<_>, _>>()
+        {
+            Ok(locations) => locations,
+            Err(error) => return error_response(id, -32603, error),
+        };
+        let title = match locations.len() {
+            1 => "1 reference".to_owned(),
+            count => format!("{count} references"),
+        };
+        lens["command"] = json!({
+            "title": title,
+            "command": "tua.hover.references",
+            "arguments": [{"uri": uri, "position": lsp_position_for_source(source, span.start)}, locations]
+        });
+        response(id, lens)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_code_actions_response(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{
+            adopted_editor_code_actions, LuauEditorOperation, LuauQuery, LuauQueryDetails,
+            LuauStatus,
+        };
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(document) = self.document_request(message) else {
+            return error_response(id, -32602, "Expected open text document".into());
+        };
+        let Some(range) = document
+            .params
+            .get("range")
+            .and_then(|range| source_range_for_source(document.source, range))
+        else {
+            return error_response(id, -32602, "Expected code action source range".into());
+        };
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native Luau cancellation".into());
+        };
+        let kinds = code_action_kinds_from_request(message);
+        if kinds.is_empty()
+            && document
+                .params
+                .pointer("/context/only")
+                .and_then(Value::as_array)
+                .is_some_and(|only| !only.is_empty())
+        {
+            return response(id, json!([]));
+        }
+        if document
+            .path
+            .extension()
+            .is_some_and(|extension| extension == "tdialogue")
+        {
+            let actions = if kinds.is_empty()
+                || kinds.contains(&tua_core::AssistKind::RefactorDialogueText)
+            {
+                tua_core::dialogue_asset::editor::selection_actions(
+                    &document.path,
+                    document.source,
+                    tua_core::AssistRange {
+                        start: range.start,
+                        end: range.end,
+                    },
+                )
+                .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            return response(
+                id,
+                json!(actions
+                    .into_iter()
+                    .filter_map(|action| super::protocol::lsp_code_action_for_source(
+                        action,
+                        &document.path,
+                        document.source
+                    ))
+                    .collect::<Vec<_>>()),
+            );
+        }
+        let analysis = match self.analysis.luau_analysis(
+            &document.path,
+            &[LuauQuery {
+                id: "actions".into(),
+                position: range.start,
+                complete: false,
+                operation: Some(LuauEditorOperation::CodeActions),
+                options: None,
+            }],
+            cancellation,
+        ) {
+            Ok(analysis) => analysis,
+            Err(error) => return adopted_error(id, error),
+        };
+        if analysis.analysis.status != LuauStatus::Checked {
+            return error_response(
+                id,
+                -32803,
+                format!(
+                    "Native code actions are unqualified: {:?}",
+                    analysis.analysis.status
+                ),
+            );
+        }
+        let Some(LuauQueryDetails::CodeActions {
+            actions,
+            omission,
+            pool_wraps,
+            ..
+        }) = analysis
+            .analysis
+            .queries
+            .first()
+            .and_then(|query| query.details.as_ref())
+        else {
+            return error_response(id, -32603, "Missing native code action result".into());
+        };
+        if let Some(reason) = omission {
+            return error_response(id, -32803, reason.clone());
+        }
+        let diagnostics = self.analysis.adopted_diagnostics_for_analysis(&analysis);
+        let selection = SourceSpan {
+            start: range.start,
+            end: range.end,
+        };
+        let mut actions = adopted_editor_code_actions(
+            actions,
+            &document.path,
+            document.source,
+            selection,
+            &kinds,
+            &diagnostics,
+        );
+        if kinds.is_empty() || kinds.contains(&tua_core::AssistKind::QuickFix) {
+            actions.extend(tua_core::analysis::luau_spike::adopted_pool_wrap_actions(
+                pool_wraps,
+                &document.path,
+                document.source,
+                selection,
+            ));
+            match self.analysis.adopted_type_import_actions(
+                &analysis,
+                selection,
+                &diagnostics,
+                cancellation,
+            ) {
+                Ok(imports) => actions.extend(imports),
+                Err(error) => return adopted_error(id, error),
+            }
+        }
+        let Some(mut items) = actions
+            .into_iter()
+            .map(|action| {
+                super::protocol::lsp_code_action_for_source(action, &document.path, document.source)
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            return error_response(
+                id,
+                -32603,
+                "Native code action escaped its authored document".into(),
+            );
+        };
+        if kinds.is_empty() || kinds.contains(&tua_core::AssistKind::QuickFix) {
+            for action in self.analysis.adopted_i18n_quick_fixes(&analysis, selection) {
+                let mut changes = BTreeMap::new();
+                for (path, edits) in action.edit.changes {
+                    let Some(source) = self.analysis.luau_source_text(&path) else {
+                        return error_response(
+                            id,
+                            -32603,
+                            "Missing current I18n catalog source".into(),
+                        );
+                    };
+                    changes.insert(
+                        uri_from_path(&path),
+                        edits
+                            .into_iter()
+                            .map(|edit| lsp_text_edit(edit, source))
+                            .collect::<Vec<_>>(),
+                    );
+                }
+                items.push(
+                    json!({"title": action.title, "kind":"quickfix", "edit":{"changes":changes}}),
+                );
+            }
+        }
+        response(id, json!(items))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_document_links(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::LuauStatus;
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(document) = self.document_request(message) else {
+            return error_response(id, -32602, "Expected open text document".into());
+        };
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native Luau cancellation".into());
+        };
+        if document
+            .path
+            .extension()
+            .is_some_and(|extension| extension == "tdialogue")
+        {
+            // Only resolve valid recovery headers; a link does not need to
+            // analyze the generated data or any full-language user cursor.
+            return match self.analysis.luau_dialogue_facts(
+                &document.path,
+                Some(SourcePosition { line: 1, column: 1 }),
+                cancellation,
+            ) {
+                Ok(facts) => response(
+                    id,
+                    json!(facts
+                        .document_links(document.source)
+                        .into_iter()
+                        .map(|link| lsp_document_link_from_core(link, document.source))
+                        .collect::<Vec<_>>()),
+                ),
+                Err(error) => adopted_error(id, error),
+            };
+        }
+        match self
+            .analysis
+            .luau_analysis(&document.path, &[], cancellation)
+        {
+            Ok(analysis) if analysis.analysis.status == LuauStatus::Checked => response(
+                id,
+                json!(analysis
+                    .document_links(&document.path, document.source)
+                    .into_iter()
+                    .map(|link| lsp_document_link_from_core(link, document.source))
+                    .collect::<Vec<_>>()),
+            ),
+            Ok(analysis) => error_response(
+                id,
+                -32803,
+                format!(
+                    "Native require links are unqualified: {:?}",
+                    analysis.analysis.status
+                ),
+            ),
+            Err(error) => adopted_error(id, error),
+        }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_hierarchy_item(
+        &self,
+        item: &tua_core::analysis::luau_spike::LuauCallHierarchyItem,
+    ) -> Result<Value, String> {
+        use tua_core::analysis::luau_spike::LuauCallHierarchyKind;
+        let source = self
+            .analysis
+            .luau_source_text(&item.module)
+            .ok_or_else(|| "Missing authored call hierarchy item source".to_owned())?;
+        let range = item
+            .range
+            .to_source_span(source)
+            .ok_or_else(|| "Invalid native call hierarchy item range".to_owned())?;
+        let selection = item
+            .selection_range
+            .to_source_span(source)
+            .ok_or_else(|| "Invalid native call hierarchy item selection".to_owned())?;
+        Ok(json!({
+            "name":item.name, "kind": match item.kind {
+                LuauCallHierarchyKind::Function => 12,
+                LuauCallHierarchyKind::Method => 6,
+            },
+            "uri":uri_from_path(&item.module),
+            "range":lsp_range_for_source(source, range),
+            "selectionRange":lsp_range_for_source(source, selection),
+            "data":{"tuaNativeRevision":self.analysis.revision(), "nativeItem":item}
+        }))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_hierarchy_followup(
+        &self,
+        message: &Value,
+        request: RequestKind,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{
+            LuauCallHierarchyItem, LuauEditorOperation, LuauQuery, LuauQueryDetails, LuauStatus,
+        };
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(item) = message.pointer("/params/item") else {
+            return error_response(id, -32602, "Expected native call hierarchy item".into());
+        };
+        let Some(revision) = item
+            .pointer("/data/tuaNativeRevision")
+            .and_then(Value::as_u64)
+        else {
+            return error_response(id, -32602, "Missing native call hierarchy revision".into());
+        };
+        if revision != self.analysis.revision() {
+            return error_response(
+                id,
+                -32801,
+                "Call hierarchy item is stale; prepare again".into(),
+            );
+        }
+        let Some(expected) = item
+            .pointer("/data/nativeItem")
+            .cloned()
+            .and_then(|item| serde_json::from_value::<LuauCallHierarchyItem>(item).ok())
+        else {
+            return error_response(id, -32602, "Missing native function identity".into());
+        };
+        if item
+            .get("uri")
+            .and_then(Value::as_str)
+            .map(path_from_uri)
+            .as_ref()
+            != Some(&expected.module)
+        {
+            return error_response(
+                id,
+                -32602,
+                "Call hierarchy item URI does not match its function identity".into(),
+            );
+        }
+        let Some(source) = self.analysis.luau_source_text(&expected.module) else {
+            return error_response(
+                id,
+                -32801,
+                "Call hierarchy item source is no longer present".into(),
+            );
+        };
+        let Some(position) = expected.selection_range.start.to_source_position(source) else {
+            return error_response(id, -32602, "Invalid native function selection".into());
+        };
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native Luau cancellation".into());
+        };
+        let incoming = request == RequestKind::IncomingCalls;
+        let analysis = match self.analysis.luau_analysis(
+            &expected.module,
+            &[LuauQuery {
+                id: "hierarchy".into(),
+                position,
+                complete: false,
+                operation: Some(if incoming {
+                    LuauEditorOperation::CallHierarchyIncoming
+                } else {
+                    LuauEditorOperation::CallHierarchyOutgoing
+                }),
+                options: None,
+            }],
+            cancellation,
+        ) {
+            Ok(analysis) => analysis,
+            Err(error) => return adopted_error(id, error),
+        };
+        if analysis.analysis.status != LuauStatus::Checked {
+            return error_response(
+                id,
+                -32803,
+                format!(
+                    "Native call hierarchy is unqualified: {:?}",
+                    analysis.analysis.status
+                ),
+            );
+        }
+        let Some(details) = analysis
+            .analysis
+            .queries
+            .first()
+            .and_then(|query| query.details.as_ref())
+        else {
+            return error_response(id, -32603, "Missing upstream call hierarchy result".into());
+        };
+        let (selected, calls, omission) = match details {
+            LuauQueryDetails::CallHierarchyIncoming {
+                selected,
+                calls,
+                omission,
+            } if incoming => (selected, calls, omission),
+            LuauQueryDetails::CallHierarchyOutgoing {
+                selected,
+                calls,
+                omission,
+            } if !incoming => (selected, calls, omission),
+            _ => {
+                return error_response(
+                    id,
+                    -32603,
+                    "Native call hierarchy operation mismatch".into(),
+                );
+            }
+        };
+        if let Some(reason) = omission {
+            return error_response(id, -32803, reason.clone());
+        }
+        if selected.as_ref() != Some(&expected) {
+            return error_response(
+                id,
+                -32801,
+                "Native function identity changed; prepare again".into(),
+            );
+        }
+        let mut result = Vec::new();
+        for call in calls {
+            let target = match self.adopted_hierarchy_item(&call.item) {
+                Ok(target) => target,
+                Err(error) => return error_response(id, -32603, error),
+            };
+            let call_source = if incoming {
+                let Some(caller) = self.analysis.luau_source_text(&call.item.module) else {
+                    return error_response(id, -32603, "Native caller source is absent".into());
+                };
+                caller
+            } else {
+                source
+            };
+            let Some(ranges) = call
+                .from_ranges
+                .iter()
+                .map(|range| {
+                    range
+                        .to_source_span(call_source)
+                        .map(|span| lsp_range_for_source(call_source, span))
+                })
+                .collect::<Option<Vec<_>>>()
+            else {
+                return error_response(id, -32603, "Invalid native call site ranges".into());
+            };
+            if incoming {
+                result.push(json!({"from":target,"fromRanges":ranges}));
+            } else {
+                result.push(json!({"to":target,"fromRanges":ranges}));
+            }
+        }
+        response(id, json!(result))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_location(
+        &self,
+        location: &tua_core::analysis::luau_spike::LuauEditorLocation,
+    ) -> Result<Value, String> {
+        let source = self
+            .analysis
+            .luau_source_text(&location.module)
+            .ok_or_else(|| "Native editor target source is not available".to_owned())?;
+        let span = location
+            .span
+            .to_source_span(source)
+            .ok_or_else(|| "Native editor target has invalid source coordinates".to_owned())?;
+        Ok(json!({"uri":super::uri::uri_from_path(&location.module),
+            "range":super::protocol::lsp_range_for_source(source, span)}))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_details_response(
+        &self,
+        id: Value,
+        details: &tua_core::analysis::luau_spike::LuauQueryDetails,
+        source: &str,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::LuauQueryDetails;
+        match details {
+            LuauQueryDetails::Definition {
+                locations,
+                omitted_targets,
+            }
+            | LuauQueryDetails::TypeDefinition {
+                locations,
+                omitted_targets,
+            } => {
+                let result = locations
+                    .iter()
+                    .map(|location| self.adopted_location(location))
+                    .collect::<Result<Vec<_>, _>>();
+                let mut result = match result {
+                    Ok(result) => result,
+                    Err(error) => return error_response(id, -32603, error),
+                };
+                if result.is_empty() {
+                    if let Some(omitted) = omitted_targets.first() {
+                        return error_response(id, -32803, omitted.reason.clone());
+                    }
+                    response(id, Value::Null)
+                } else if result.len() == 1 {
+                    response(id, result.pop().unwrap())
+                } else {
+                    response(id, json!(result))
+                }
+            }
+            LuauQueryDetails::References {
+                locations,
+                omitted_targets,
+                ..
+            } => {
+                if let Some(omission) = omitted_targets.first() {
+                    // LSP's Location[] has no incomplete qualifier. Never
+                    // claim a partial reference set is a complete one.
+                    return error_response(id, -32803, omission.reason.clone());
+                }
+                match locations
+                    .iter()
+                    .map(|location| self.adopted_location(location))
+                    .collect::<Result<Vec<_>, _>>()
+                {
+                    Ok(locations) => response(id, json!(locations)),
+                    Err(error) => error_response(id, -32603, error),
+                }
+            }
+            LuauQueryDetails::PrepareRename {
+                target,
+                placeholder,
+                omission,
+            } => {
+                if let Some(omission) = omission {
+                    return error_response(id, -32803, omission.clone());
+                }
+                let Some(target) = target else {
+                    return response(id, Value::Null);
+                };
+                match self.adopted_location(target) {
+                    Ok(location) => response(
+                        id,
+                        json!({"range":location["range"],"placeholder":placeholder}),
+                    ),
+                    Err(error) => error_response(id, -32603, error),
+                }
+            }
+            LuauQueryDetails::Rename {
+                edits, omission, ..
+            } => {
+                if let Some(omission) = omission {
+                    return error_response(id, -32803, omission.clone());
+                }
+                let mut changes: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+                for edit in edits {
+                    let location = match self.adopted_location(&edit.location) {
+                        Ok(location) => location,
+                        Err(error) => return error_response(id, -32603, error),
+                    };
+                    let uri = super::uri::uri_from_path(&edit.location.module);
+                    changes
+                        .entry(uri)
+                        .or_default()
+                        .push(json!({"range":location["range"],"newText":edit.new_text}));
+                }
+                response(id, json!({"changes":changes}))
+            }
+            LuauQueryDetails::DocumentSymbols { symbols } => {
+                match symbols
+                    .iter()
+                    .map(|symbol| adopted_document_symbol(symbol, source))
+                    .collect::<Option<Vec<_>>>()
+                {
+                    Some(symbols) => response(id, json!(symbols)),
+                    None => error_response(id, -32603, "Invalid native document symbols".into()),
+                }
+            }
+            LuauQueryDetails::FoldingRanges { ranges } => {
+                use tua_core::analysis::luau_spike::LuauFoldingKind;
+                let mut result = Vec::new();
+                for range in ranges {
+                    let Some(span) = range.span.to_source_span(source) else {
+                        return error_response(id, -32603, "Invalid native folding range".into());
+                    };
+                    let lsp = lsp_range_for_source(source, span);
+                    let mut item = json!({"startLine":lsp["start"]["line"],
+                        "startCharacter":lsp["start"]["character"],
+                        "endLine":lsp["end"]["line"],
+                        "endCharacter":lsp["end"]["character"]});
+                    if let Some(kind) = range.kind {
+                        item["kind"] = json!(match kind {
+                            LuauFoldingKind::Comment => "comment",
+                            LuauFoldingKind::Region => "region",
+                        });
+                    }
+                    result.push(item);
+                }
+                response(id, json!(result))
+            }
+            LuauQueryDetails::InlayHints { hints } => {
+                use tua_core::analysis::luau_spike::{LuauBytePosition, LuauInlayKind};
+                // Native positions are byte offsets on the exact authored
+                // line. Index lines once rather than rescanning the entire
+                // prefix twice per hint (quadratic for large documents).
+                let lines = source.split('\n').collect::<Vec<_>>();
+                let mut result = Vec::with_capacity(hints.len());
+                for hint in hints {
+                    let LuauBytePosition(line, byte) = hint.position;
+                    let Some(prefix) = lines.get(line as usize).and_then(|text| {
+                        text.strip_suffix('\r').unwrap_or(text).get(..byte as usize)
+                    }) else {
+                        return error_response(id, -32603, "Invalid native inlay position".into());
+                    };
+                    result.push(
+                        json!({"position":{"line":line,"character":prefix.encode_utf16().count()},
+                        "label":hint.label,"kind":match hint.kind {
+                            LuauInlayKind::Type => 1,
+                            LuauInlayKind::Parameter => 2,
+                        }}),
+                    );
+                }
+                response(id, Value::Array(result))
+            }
+            LuauQueryDetails::TypeImports { .. } => error_response(
+                id,
+                -32603,
+                "Native type import contracts require the code action route".into(),
+            ),
+            LuauQueryDetails::ExplainType { .. } => error_response(
+                id,
+                -32603,
+                "Type explanation requires the authored inspection route".into(),
+            ),
+            LuauQueryDetails::ModelFacts { .. } | LuauQueryDetails::ModuleExports { .. } => {
+                error_response(
+                    id,
+                    -32603,
+                    "Native model facts require the model API route".into(),
+                )
+            }
+            LuauQueryDetails::DialogueRegistry { .. } => error_response(
+                id,
+                -32603,
+                "Dialogue registry facts require the authored domain route".into(),
+            ),
+            LuauQueryDetails::SignalGraph {} => error_response(
+                id,
+                -32603,
+                "Signal graph requires the workspace graph route".into(),
+            ),
+            LuauQueryDetails::ObjectPoolGraph {} | LuauQueryDetails::EcsGraph {} => error_response(
+                id,
+                -32603,
+                "Game graph requires the workspace graph route".into(),
+            ),
+            LuauQueryDetails::AudioGraph {} => error_response(
+                id,
+                -32603,
+                "Audio graph requires the workspace graph route".into(),
+            ),
+            LuauQueryDetails::Inspect {} => error_response(
+                id,
+                -32601,
+                "Static game inspection requires the inspector request".into(),
+            ),
+            LuauQueryDetails::AssetProject {} => error_response(
+                id,
+                -32601,
+                "Asset project facts require the inventory request".into(),
+            ),
+            LuauQueryDetails::I18nUses {} => error_response(
+                id,
+                -32603,
+                "Localization uses require the domain navigation route".into(),
+            ),
+            LuauQueryDetails::CodeActions { .. } => error_response(
+                id,
+                -32603,
+                "Code actions require current effective diagnostics".into(),
+            ),
+            LuauQueryDetails::CallHierarchyPrepare { items } => {
+                match items
+                    .iter()
+                    .map(|item| self.adopted_hierarchy_item(item))
+                    .collect::<Result<Vec<_>, _>>()
+                {
+                    Ok(items) => response(id, json!(items)),
+                    Err(error) => error_response(id, -32603, error),
+                }
+            }
+            LuauQueryDetails::CodeLenses { .. } => error_response(
+                id,
+                -32603,
+                "Native code lenses require a document identity".into(),
+            ),
+            LuauQueryDetails::CallHierarchyIncoming { .. }
+            | LuauQueryDetails::CallHierarchyOutgoing { .. } => error_response(
+                id,
+                -32603,
+                "Call hierarchy followup requires function identity".into(),
+            ),
+            LuauQueryDetails::DocumentHighlights {
+                highlights,
+                omission,
+            } => {
+                use tua_core::analysis::luau_spike::LuauHighlightKind;
+                if let Some(reason) = omission {
+                    return error_response(id, -32803, reason.clone());
+                }
+                let mut result = Vec::new();
+                for highlight in highlights {
+                    let Some(span) = highlight.span.to_source_span(source) else {
+                        return error_response(
+                            id,
+                            -32603,
+                            "Invalid native highlight coordinates".into(),
+                        );
+                    };
+                    result.push(json!({"range":lsp_range_for_source(source, span), "kind":match highlight.kind {
+                        LuauHighlightKind::Text => 1,
+                        LuauHighlightKind::Read => 2,
+                        LuauHighlightKind::Write => 3,
+                    }}));
+                }
+                response(id, json!(result))
+            }
+            LuauQueryDetails::SemanticTokens { .. } => error_response(
+                id,
+                -32603,
+                "Semantic tokens require a document token request".into(),
+            ),
+            LuauQueryDetails::SelectionRange { .. } => error_response(
+                id,
+                -32603,
+                "Selection ranges require a document selection batch".into(),
+            ),
+            LuauQueryDetails::Signature {
+                signatures,
+                active_signature,
+                active_parameter,
+            } => {
+                if signatures.is_empty() {
+                    return response(id, Value::Null);
+                }
+                let signatures = signatures
+                    .iter()
+                    .map(|signature| {
+                        let mut value =
+                            json!({"label":signature.label, "parameters":signature.parameters});
+                        if let Some(active) = signature.active_parameter {
+                            value["activeParameter"] = json!(active);
+                        }
+                        value
+                    })
+                    .collect::<Vec<_>>();
+                let mut result = json!({"signatures":signatures});
+                if let Some(active) = active_signature {
+                    result["activeSignature"] = json!(active);
+                }
+                if let Some(active) = active_parameter {
+                    result["activeParameter"] = json!(active);
+                }
+                response(id, result)
+            }
+        }
+    }
+
+    pub(super) fn adopted_diagnostic_response(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+        pull: bool,
+    ) -> Value {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        if let Some(uri) = message
+            .get("params")
+            .and_then(document_uri)
+            .filter(|uri| is_config_uri(uri))
+        {
+            let diagnostics = self.configuration_diagnostics(uri);
+            let result = if pull {
+                super::protocol::document_diagnostic_report(diagnostics)
+            } else {
+                json!(diagnostics)
+            };
+            return response(id, result);
+        }
+        #[cfg(not(feature = "luau-migration-spike"))]
+        {
+            let _ = (tokens, pull);
+            error_response(
+                id,
+                -32603,
+                "This server was built without upstream Luau support".into(),
+            )
+        }
+        #[cfg(feature = "luau-migration-spike")]
+        {
+            let Some(uri) = message.get("params").and_then(document_uri) else {
+                return error_response(id, -32602, "Expected text document URI".into());
+            };
+            let Some(cancellation) = tokens.luau.as_ref() else {
+                return error_response(
+                    id,
+                    -32603,
+                    "Could not allocate native Luau request cancellation".into(),
+                );
+            };
+            let path = path_from_uri(uri);
+            let diagnostics = match self.analysis.luau_diagnostics(&path, cancellation) {
+                Ok(diagnostics) => diagnostics,
+                Err(error) => return adopted_error(id, error),
+            };
+            let mut by_uri: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+            for diagnostic in diagnostics {
+                let source = self
+                    .analysis
+                    .luau_source_text(&diagnostic.file)
+                    .unwrap_or("");
+                let location = if diagnostic.file == path {
+                    uri.to_owned()
+                } else {
+                    super::uri::uri_from_path(&diagnostic.file)
+                };
+                by_uri
+                    .entry(location)
+                    .or_default()
+                    .push(lsp_diagnostic_from_core(diagnostic, source));
+            }
+            let mut own = by_uri.remove(uri).unwrap_or_default();
+            own.extend(self.shader_diagnostics(uri));
+            if pull {
+                let mut report = super::protocol::document_diagnostic_report(own);
+                if !by_uri.is_empty() {
+                    report["relatedDocuments"] = Value::Object(
+                        by_uri
+                            .into_iter()
+                            .map(|(uri, items)| {
+                                (uri, super::protocol::document_diagnostic_report(items))
+                            })
+                            .collect(),
+                    );
+                }
+                response(id, report)
+            } else {
+                let mut result = response(id, json!(own));
+                // Separate file-owned diagnostics from the requested entry.
+                // The scheduler publishes them only for the matching revision.
+                result["tuaRelatedDiagnostics"] = json!(by_uri);
+                result
+            }
+        }
+    }
+
     fn handle_notification(&mut self, message: &Value, method: &str) -> Option<Vec<Value>> {
-        match NotificationKind::from_method(method)? {
+        let kind = NotificationKind::from_method(method)?;
+        #[cfg(feature = "luau-migration-spike")]
+        if tua_core::analysis::luau_spike::enabled()
+            && !matches!(
+                kind,
+                NotificationKind::DidOpen
+                    | NotificationKind::DidChange
+                    | NotificationKind::DidClose
+                    | NotificationKind::Exit
+            )
+        {
+            return None;
+        }
+        match kind {
             NotificationKind::Initialized => self.initialized_notifications(),
             NotificationKind::Exit => {
                 self.should_exit = true;
@@ -734,6 +2912,20 @@ impl LspServer {
         let project_inputs_changed =
             self.analysis
                 .open_document(uri.clone(), text, &self.workspace_folders, &self.settings);
+        #[cfg(feature = "luau-migration-spike")]
+        if tua_core::analysis::luau_spike::enabled() {
+            self.bump_document_generation(&uri, version);
+            return None;
+        }
+        let path = path_from_uri(&uri);
+        if self.analysis.is_luau_path(&path) || self.analysis.is_standalone_luau_config(&path) {
+            self.bump_document_generation(&uri, version);
+            self.clear_semantic_token_results(&uri);
+            let now = Instant::now();
+            self.queue_pattern_corpus_path(path_from_uri(&uri), now);
+            self.queue_adopted_diagnostics_after_edit(&uri, now);
+            return None;
+        }
         self.queue_workspace_warm_path(
             path_from_uri(&uri),
             tua_core::AnalysisWarmPriority::High,
@@ -773,6 +2965,22 @@ impl LspServer {
 
         self.analysis
             .update_document(uri.clone(), text, &self.workspace_folders, &self.settings);
+        #[cfg(feature = "luau-migration-spike")]
+        if tua_core::analysis::luau_spike::enabled() {
+            self.bump_document_generation(&uri, version);
+            return None;
+        }
+        let path = path_from_uri(&uri);
+        if self.analysis.is_luau_path(&path) || self.analysis.is_standalone_luau_config(&path) {
+            self.bump_document_generation(&uri, version);
+            // Prior full token data is only a bounded LSP delta base,
+            // never a semantic answer for this new revision. Retain it
+            // across edits; the native scheduler still rejects stale facts.
+            let now = Instant::now();
+            self.queue_pattern_corpus_path(path_from_uri(&uri), now);
+            self.queue_adopted_diagnostics_after_edit(&uri, now);
+            return None;
+        }
         self.queue_workspace_warm_path(
             path_from_uri(&uri),
             tua_core::AnalysisWarmPriority::High,
@@ -818,6 +3026,11 @@ impl LspServer {
             self.bump_document_generation(&uri, version);
         }
 
+        let path = path_from_uri(&uri);
+        if self.analysis.is_luau_path(&path) || self.analysis.is_standalone_luau_config(&path) {
+            self.queue_adopted_diagnostics_after_edit(&uri, Instant::now());
+            return None;
+        }
         self.pending_slow_diagnostics.remove(&uri);
         self.pending_fast_diagnostics.remove(&uri);
         self.pending_pull_fast_diagnostics.remove(&uri);
@@ -849,6 +3062,13 @@ impl LspServer {
 
         let path = path_from_uri(&uri);
         self.analysis.close_document(&uri);
+        #[cfg(feature = "luau-migration-spike")]
+        if tua_core::analysis::luau_spike::enabled() {
+            self.document_generations.remove(&uri);
+            self.document_versions.remove(&uri);
+            return None;
+        }
+        let adopted = self.analysis.is_luau_path(&path);
         self.queue_pattern_corpus_path(path, Instant::now());
         self.pending_slow_diagnostics.remove(&uri);
         self.pending_fast_diagnostics.remove(&uri);
@@ -859,6 +3079,14 @@ impl LspServer {
         self.recent_document_changes.remove(&uri);
         self.clear_semantic_token_results(&uri);
 
+        if adopted {
+            self.queue_adopted_open_diagnostics(Instant::now());
+        } else if self
+            .analysis
+            .is_standalone_luau_config(&path_from_uri(&uri))
+        {
+            self.queue_adopted_diagnostics_after_edit(&uri, Instant::now());
+        }
         if self.client_pull_diagnostics {
             return None;
         }
@@ -874,7 +3102,29 @@ impl LspServer {
         let mut asset_changed = false;
 
         for change in changes {
+            let path = path_from_uri(&change.uri);
+            if self.analysis.refresh_standalone_luau_configuration(&path) {
+                self.queue_adopted_diagnostics_after_edit(&change.uri, Instant::now());
+                continue;
+            }
+            if self
+                .analysis
+                .is_output_manifest_path(&path_from_uri(&change.uri))
+            {
+                should_reindex = true;
+                continue;
+            }
+            if super::analysis::is_luaurc_path(&path_from_uri(&change.uri))
+                && self.analysis.is_luau_path(&path_from_uri(&change.uri))
+            {
+                self.analysis
+                    .cache_disk_file(&change.uri, &self.workspace_folders, &self.settings);
+                source_changes.push(change.uri);
+                continue;
+            }
             if is_config_uri(&change.uri) {
+                self.analysis
+                    .refresh_document_config_roots(&path_from_uri(&change.uri));
                 should_reindex = true;
                 continue;
             }
@@ -943,6 +3193,9 @@ impl LspServer {
             }
         }
 
+        if diagnostics_may_have_changed && (should_reindex || self.analysis.has_luau_projects()) {
+            self.queue_adopted_open_diagnostics(Instant::now());
+        }
         if self.client_pull_diagnostics {
             return diagnostics_may_have_changed
                 .then(|| self.diagnostic_refresh_notifications())
@@ -953,6 +3206,9 @@ impl LspServer {
         let mut published = BTreeSet::new();
 
         for uri in source_changes {
+            if self.analysis.is_luau_path(&path_from_uri(&uri)) {
+                continue;
+            }
             let diagnostics = if self.analysis.contains_document(&uri) {
                 self.diagnostics_for(&uri)
             } else {
@@ -963,6 +3219,9 @@ impl LspServer {
         }
 
         for uri in deleted_sources {
+            if self.analysis.is_luau_path(&path_from_uri(&uri)) {
+                continue;
+            }
             let diagnostics = if self.analysis.contains_document(&uri) {
                 self.diagnostics_for(&uri)
             } else {
@@ -972,6 +3231,9 @@ impl LspServer {
         }
 
         for uri in self.analysis.open_uris() {
+            if self.analysis.is_luau_path(&path_from_uri(&uri)) {
+                continue;
+            }
             push_diagnostics_publication(
                 &mut publications,
                 &mut published,
@@ -1002,6 +3264,7 @@ impl LspServer {
         self.reset_pattern_corpus_queue();
         self.pending_pull_fast_diagnostics.clear();
 
+        self.queue_adopted_open_diagnostics(Instant::now());
         if self.client_pull_diagnostics {
             self.diagnostic_refresh_notifications()
         } else {
@@ -1020,6 +3283,7 @@ impl LspServer {
         self.pending_slow_diagnostics.clear();
         self.pending_pull_fast_diagnostics.clear();
 
+        self.queue_adopted_open_diagnostics(Instant::now());
         if self.client_pull_diagnostics {
             return self.diagnostic_refresh_notifications();
         }
@@ -1036,12 +3300,17 @@ impl LspServer {
         self.analysis
             .open_uris()
             .into_iter()
+            .filter(|uri| !self.analysis.is_luau_path(&path_from_uri(uri)))
             .map(|uri| publish_diagnostics(&uri, self.diagnostics_for(&uri)))
             .collect()
     }
 
     pub(super) fn diagnostics_for(&self, uri: &str) -> Vec<Value> {
-        if !self.analysis.contains_document(uri) {
+        if is_config_uri(uri) {
+            return self.configuration_diagnostics(uri);
+        }
+        if !self.analysis.contains_document(uri) || self.analysis.is_luau_path(&path_from_uri(uri))
+        {
             return Vec::new();
         }
 
@@ -1065,6 +3334,9 @@ impl LspServer {
     }
 
     pub(super) fn fast_diagnostics_for(&self, uri: &str) -> Vec<Value> {
+        if is_config_uri(uri) {
+            return self.configuration_diagnostics(uri);
+        }
         self.analysis
             .fast_diagnostics_for_uri(uri)
             .into_iter()
@@ -1074,6 +3346,64 @@ impl LspServer {
             })
             .chain(self.shader_diagnostics(uri))
             .collect()
+    }
+
+    fn configuration_diagnostics(&self, uri: &str) -> Vec<Value> {
+        use tua_core::config::{parse_config, ConfigError};
+
+        let path = path_from_uri(uri);
+        let source = self.analysis.document_text(uri);
+        let diagnostic = match source {
+            Some(text) => parse_config(text)
+                .err()
+                .map(|source| ConfigError::Parse { path, source }.to_diagnostic()),
+            None => self
+                .analysis
+                .project_model_error()
+                .filter(|error| error.file == path)
+                .cloned(),
+        };
+        diagnostic
+            .into_iter()
+            .map(|item| lsp_diagnostic_from_core(item, source.unwrap_or("")))
+            .collect()
+    }
+
+    fn queue_adopted_open_diagnostics(&mut self, now: Instant) {
+        for uri in self.analysis.open_uris() {
+            if self.analysis.is_luau_path(&path_from_uri(&uri)) {
+                self.queue_adopted_document_diagnostics(uri, now);
+            }
+        }
+    }
+
+    fn queue_adopted_diagnostics_after_edit(&mut self, uri: &str, now: Instant) {
+        let path = path_from_uri(uri);
+        if self.analysis.is_standalone_luau(&path) {
+            self.queue_adopted_document_diagnostics(uri.to_owned(), now);
+        } else if self.analysis.is_standalone_luau_config(&path) {
+            for uri in self.analysis.open_uris() {
+                let sibling = path_from_uri(&uri);
+                if sibling.parent() == path.parent() && self.analysis.is_standalone_luau(&sibling) {
+                    self.queue_adopted_document_diagnostics(uri, now);
+                }
+            }
+        } else {
+            self.queue_adopted_open_diagnostics(now);
+        }
+    }
+
+    fn queue_adopted_document_diagnostics(&mut self, uri: String, now: Instant) {
+        let Some(generation) = self.document_generations.get(&uri).copied() else {
+            return;
+        };
+        let version = self.document_versions.get(&uri).copied();
+        self.pending_fast_diagnostics.remove(&uri);
+        if self.client_pull_diagnostics {
+            self.queue_pull_fast_diagnostics(uri, generation, version, now);
+        } else {
+            self.queue_slow_diagnostics(uri, generation, version, now);
+        }
     }
 
     fn queue_slow_diagnostics(
@@ -1087,13 +3417,18 @@ impl LspServer {
             return;
         }
 
+        let delay = if self.analysis.is_luau_path(&path_from_uri(&uri)) {
+            ADOPTED_DIAGNOSTICS_COALESCE
+        } else {
+            SLOW_DIAGNOSTICS_DEBOUNCE
+        };
         self.pending_slow_diagnostics.insert(
             uri,
             PendingDiagnostics {
                 generation,
                 version,
                 analysis_revision: self.analysis.revision(),
-                due_at: now + SLOW_DIAGNOSTICS_DEBOUNCE,
+                due_at: now + delay,
             },
         );
     }
@@ -1135,13 +3470,18 @@ impl LspServer {
             return;
         }
 
+        let delay = if self.analysis.is_luau_path(&path_from_uri(&uri)) {
+            ADOPTED_DIAGNOSTICS_COALESCE
+        } else {
+            SLOW_DIAGNOSTICS_DEBOUNCE
+        };
         self.pending_pull_fast_diagnostics.insert(
             uri,
             PendingDiagnostics {
                 generation,
                 version,
                 analysis_revision: self.analysis.revision(),
-                due_at: now + SLOW_DIAGNOSTICS_DEBOUNCE,
+                due_at: now + delay,
             },
         );
     }
@@ -1312,7 +3652,30 @@ impl LspServer {
                 continue;
             }
 
-            let diagnostics = self.diagnostics_for(&uri);
+            let diagnostics = if self.analysis.is_luau_path(&path_from_uri(&uri)) {
+                let tokens = super::scheduler::RequestCancellation::new(true);
+                let result = self.adopted_diagnostic_response(
+                    &json!({"params":{"textDocument":{"uri":uri}}}),
+                    &tokens,
+                    false,
+                );
+                if let Some(related) = result
+                    .get("tuaRelatedDiagnostics")
+                    .and_then(Value::as_object)
+                {
+                    for (related_uri, diagnostics) in related {
+                        if let Some(items) = diagnostics.as_array() {
+                            publications.push(publish_diagnostics(related_uri, items.clone()));
+                        }
+                    }
+                }
+                let Some(items) = result.get("result").and_then(Value::as_array) else {
+                    continue;
+                };
+                items.clone()
+            } else {
+                self.diagnostics_for(&uri)
+            };
             if let Some(publication) = self.publish_diagnostics_if_changed(&uri, diagnostics) {
                 publications.push(publication);
             }
@@ -1426,7 +3789,10 @@ impl LspServer {
     }
 
     fn should_use_pull_fast_diagnostics(&self, uri: &str, now: Instant) -> bool {
-        if !self.client_pull_diagnostics || !self.analysis.contains_document(uri) {
+        if self.analysis.is_luau_path(&path_from_uri(uri))
+            || !self.client_pull_diagnostics
+            || !self.analysis.contains_document(uri)
+        {
             return false;
         }
 
@@ -1511,6 +3877,9 @@ impl LspServer {
         }
 
         let uri = message.get("params").and_then(document_uri)?;
+        if self.analysis.is_luau_path(&path_from_uri(uri)) {
+            return None;
+        }
         let changed_at = self.recent_document_changes.get(uri)?;
 
         (changed_at.elapsed() < ACTIVE_EDIT_BACKGROUND_REQUEST_COOLDOWN).then_some(uri)
@@ -1631,6 +4000,9 @@ impl LspServer {
         };
 
         let path = path_from_uri(&data.uri);
+        if self.analysis.is_luau_path(&path) {
+            return item;
+        }
         let snapshot = {
             let _profile = tua_core::profile::span("lsp.completion.resolve.snapshot");
 
@@ -1819,7 +4191,7 @@ impl LspServer {
             .expect("pattern corpus disposal queue lock poisoned")
             .len();
 
-        json!({
+        let mut result = json!({
             "parse": {
                 "hits": stats.parse_hits,
                 "misses": stats.parse_misses
@@ -1882,6 +4254,7 @@ impl LspServer {
                     stats.inline_candidate_parses
                 )
             },
+            "nativeLuau": self.analysis.luau_session_health(),
             "workspaceWarm": {
                 "discovered": self.workspace_warm.files_discovered,
                 "warmed": self.workspace_warm.warmed.len(),
@@ -1924,7 +4297,11 @@ impl LspServer {
             },
             "invalidations": stats.invalidations,
             "dependentInvalidations": stats.dependent_invalidations
-        })
+        });
+        result["nativeCompletionCache"] = json!(self.scheduler_health.native_completion);
+        result["nativeDefinitionCache"] = json!(self.scheduler_health.native_definition);
+        result["nativeInlayCache"] = json!(self.scheduler_health.native_inlay);
+        result
     }
 
     fn health_response(&self) -> Value {
@@ -1955,7 +4332,7 @@ impl LspServer {
             + corpus_queued
             + corpus_disposals;
 
-        json!({
+        let mut result = json!({
             "revision": self.analysis.revision(),
             "documents": {
                 "open": self.document_versions.len(),
@@ -2056,7 +4433,11 @@ impl LspServer {
                     + self.pattern_corpus.generation_rejections
             },
             "latency": latency
-        })
+        });
+        result["nativeCompletionCache"] = json!(self.scheduler_health.native_completion);
+        result["nativeDefinitionCache"] = json!(self.scheduler_health.native_definition);
+        result["nativeInlayCache"] = json!(self.scheduler_health.native_inlay);
+        result
     }
 
     fn reset_completion_stats_response(&mut self) -> Value {
@@ -2069,12 +4450,151 @@ impl LspServer {
         })
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_signal_graph_response(
+        &self,
+        id: Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery, LuauStatus};
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(
+                id,
+                -32603,
+                "Could not allocate native Signal graph cancellation".into(),
+            );
+        };
+        // The legacy snapshot deliberately contains only legacy project
+        // sources. Adopted graphs are checked lazily in their own one
+        // retained upstream session, never via a legacy semantic route.
+        let project_model = self.analysis.project_model();
+        let snapshot = project_model
+            .as_ref()
+            .is_some_and(|model| {
+                model
+                    .workspaces()
+                    .iter()
+                    .any(|workspace| workspace.config().language != tua_core::ProjectLanguage::Luau)
+            })
+            .then(|| {
+                self.analysis
+                    .snapshot(&self.workspace_folders, &self.settings)
+            });
+        let mut graph = snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.signal_graph())
+            .unwrap_or_default();
+        if let Some(model) = project_model {
+            let files = self.analysis.file_paths();
+            for workspace in model
+                .workspaces()
+                .iter()
+                .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
+            {
+                let entry = files.iter().find(|path| {
+                    self.analysis
+                        .luau_workspace_for_path(path)
+                        .is_some_and(|owner| owner.root() == workspace.root())
+                        && workspace.source_classification(path).is_typed()
+                });
+                let Some(entry) = entry else {
+                    continue;
+                };
+                let analysis = match self.analysis.luau_analysis(
+                    entry,
+                    &[LuauQuery {
+                        id: "signal-graph".into(),
+                        position: SourcePosition { line: 1, column: 1 },
+                        complete: false,
+                        operation: Some(LuauEditorOperation::SignalGraph),
+                        options: None,
+                    }],
+                    cancellation,
+                ) {
+                    Ok(analysis) => analysis,
+                    Err(error) => return adopted_error(id, error),
+                };
+                if analysis.analysis.status != LuauStatus::Checked {
+                    return error_response(
+                        id,
+                        -32603,
+                        format!(
+                            "Upstream Signal graph was not qualified: {:?}",
+                            analysis.analysis.status
+                        ),
+                    );
+                }
+                graph
+                    .events
+                    .extend(analysis.analysis.signal_catalog.graph().events);
+            }
+        }
+        graph.events.sort_by(|left, right| left.id.cmp(&right.id));
+        response(
+            id,
+            super::protocol::lsp_signal_graph_from_sources(graph, |path| {
+                self.analysis
+                    .luau_source_text(path)
+                    .or_else(|| snapshot.as_ref().and_then(|snapshot| snapshot.source(path)))
+            }),
+        )
+    }
+
     fn signal_graph_response(&self) -> Value {
         let snapshot = self
             .analysis
             .snapshot(&self.workspace_folders, &self.settings);
 
         lsp_signal_graph_from_core(snapshot.signal_graph(), &snapshot)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_asset_inventory_response(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(
+                id,
+                -32603,
+                "Could not allocate native asset query cancellation".into(),
+            );
+        };
+        let (mut inventory, complete) = match self.analysis.adopted_asset_inventory(cancellation) {
+            Ok(result) => result,
+            Err(error) => return adopted_error(id, error),
+        };
+        if self.analysis.has_legacy_projects() {
+            let snapshot = self
+                .analysis
+                .snapshot(&self.workspace_folders, &self.settings);
+            let mut legacy = snapshot.asset_inventory();
+            legacy
+                .assets
+                .retain(|asset| !self.analysis.is_luau_path(&asset.path));
+            legacy
+                .diagnostics
+                .retain(|diagnostic| !self.analysis.is_luau_path(&diagnostic.file));
+            inventory.assets.extend(legacy.assets);
+            inventory.diagnostics.extend(legacy.diagnostics);
+        }
+        if message
+            .pointer("/params/diagnosticsOnly")
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
+            inventory.assets.clear();
+        }
+        response(
+            id,
+            json!({
+                "analysisRevision": self.analysis.revision(),
+                "coverage": if complete {"static-typed"} else {"checked-typed-partial"},
+                "inventory": super::protocol::lsp_asset_inventory_from_sources(inventory, |path| self.analysis.luau_source_text(path)),
+            }),
+        )
     }
 
     fn asset_inventory_response(&self, message: &Value) -> Value {
@@ -2113,9 +4633,6 @@ impl LspServer {
     }
 
     fn localization_catalog_response(&self, message: &Value) -> Value {
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
         let params = message.get("params");
         let search = params
             .and_then(|params| params.get("search"))
@@ -2128,6 +4645,13 @@ impl LspServer {
         let source_uri = params
             .and_then(|params| params.get("uri"))
             .and_then(Value::as_str);
+        #[cfg(feature = "luau-migration-spike")]
+        if let Some(page) = self.adopted_localization_page(source_uri, search, offset) {
+            return page;
+        }
+        let snapshot = self
+            .analysis
+            .snapshot(&self.workspace_folders, &self.settings);
         let page = snapshot.localization_page(source_uri, search, offset, 100);
         let rows = page.rows.into_iter().map(|row| json!({
             "key": row.key,
@@ -2166,6 +4690,264 @@ impl LspServer {
             "analysisRevision": snapshot.revision(),
             "graph": lsp_object_pool_graph_from_core(snapshot.object_pool_graph(), &snapshot)
         })
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_game_graph_response(
+        &self,
+        id: Value,
+        pool: bool,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery, LuauStatus};
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(
+                id,
+                -32603,
+                "Could not allocate native game graph cancellation".into(),
+            );
+        };
+        // In a mixed workspace merge owned presentation facts only. The
+        // legacy route can never analyze adopted project sources.
+        let model = self.analysis.project_model();
+        let legacy = model
+            .as_ref()
+            .is_some_and(|model| {
+                model
+                    .workspaces()
+                    .iter()
+                    .any(|workspace| workspace.config().language != tua_core::ProjectLanguage::Luau)
+            })
+            .then(|| {
+                self.analysis
+                    .snapshot(&self.workspace_folders, &self.settings)
+            });
+        let mut pools = if pool {
+            legacy
+                .as_ref()
+                .map(|snapshot| snapshot.object_pool_graph())
+                .unwrap_or_default()
+        } else {
+            tua_core::ObjectPoolGraph::default()
+        };
+        let mut ecs = if pool {
+            tua_core::EcsGraph::default()
+        } else {
+            legacy
+                .as_ref()
+                .map(|snapshot| snapshot.ecs_graph())
+                .unwrap_or_default()
+        };
+        if let Some(model) = model {
+            let files = self.analysis.file_paths();
+            for workspace in model
+                .workspaces()
+                .iter()
+                .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
+            {
+                let Some(entry) = files.iter().find(|path| {
+                    self.analysis
+                        .luau_workspace_for_path(path)
+                        .is_some_and(|owner| owner.root() == workspace.root())
+                        && workspace.source_classification(path).is_typed()
+                }) else {
+                    continue;
+                };
+                let facts = match self.analysis.luau_analysis(
+                    entry,
+                    &[LuauQuery {
+                        id: "game-graph".into(),
+                        position: SourcePosition { line: 1, column: 1 },
+                        complete: false,
+                        operation: Some(if pool {
+                            LuauEditorOperation::ObjectPoolGraph
+                        } else {
+                            LuauEditorOperation::EcsGraph
+                        }),
+                        options: None,
+                    }],
+                    cancellation,
+                ) {
+                    Ok(facts) => facts,
+                    Err(error) => return adopted_error(id, error),
+                };
+                if facts.analysis.status != LuauStatus::Checked {
+                    return error_response(
+                        id,
+                        -32603,
+                        format!(
+                            "Upstream game graph was not qualified: {:?}",
+                            facts.analysis.status
+                        ),
+                    );
+                }
+                if pool {
+                    let graph = facts.analysis.object_pool_graph;
+                    pools.pools.extend(graph.pools);
+                    pools.operations.extend(graph.operations);
+                    pools.insights.extend(graph.insights);
+                } else {
+                    let graph = facts.analysis.ecs_graph;
+                    ecs.components.extend(graph.components);
+                    ecs.systems.extend(graph.systems);
+                    ecs.queries.extend(graph.queries);
+                    ecs.insights.extend(graph.insights);
+                }
+            }
+        }
+        let source = |path: &std::path::Path| {
+            self.analysis
+                .luau_source_text(path)
+                .or_else(|| legacy.as_ref().and_then(|snapshot| snapshot.source(path)))
+        };
+        let graph = if pool {
+            pools
+                .pools
+                .sort_by(|left, right| left.name.cmp(&right.name).then(left.id.cmp(&right.id)));
+            if pools
+                .pools
+                .iter()
+                .map(|fact| &fact.path)
+                .chain(pools.operations.iter().map(|fact| &fact.path))
+                .chain(pools.insights.iter().map(|fact| &fact.path))
+                .any(|path| source(path).is_none())
+            {
+                return error_response(
+                    id,
+                    -32603,
+                    "ObjectPool graph source is no longer available".into(),
+                );
+            }
+            crate::server::protocol::lsp_object_pool_graph_from_sources(pools, source)
+        } else {
+            ecs.components.sort_by(|left, right| {
+                left.runtime_name
+                    .cmp(&right.runtime_name)
+                    .then(left.id.cmp(&right.id))
+            });
+            if ecs
+                .components
+                .iter()
+                .map(|fact| &fact.path)
+                .chain(ecs.systems.iter().map(|fact| &fact.path))
+                .chain(ecs.queries.iter().map(|fact| &fact.path))
+                .chain(ecs.insights.iter().map(|fact| &fact.path))
+                .any(|path| source(path).is_none())
+            {
+                return error_response(
+                    id,
+                    -32603,
+                    "ECS graph source is no longer available".into(),
+                );
+            }
+            crate::server::protocol::lsp_ecs_graph_from_sources(ecs, source)
+        };
+        response(
+            id,
+            json!({"analysisRevision": self.analysis.revision(), "graph": graph}),
+        )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_audio_graph_response(
+        &self,
+        id: Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery, LuauStatus};
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(
+                id,
+                -32603,
+                "Could not allocate native Audio graph cancellation".into(),
+            );
+        };
+        // The legacy snapshot excludes adopted project sources. Mixed
+        // workspaces merge owned presentation facts, never run the old
+        // general-purpose checker on a Luau source.
+        let model = self.analysis.project_model();
+        let legacy = model
+            .as_ref()
+            .is_some_and(|model| {
+                model
+                    .workspaces()
+                    .iter()
+                    .any(|workspace| workspace.config().language != tua_core::ProjectLanguage::Luau)
+            })
+            .then(|| {
+                self.analysis
+                    .snapshot(&self.workspace_folders, &self.settings)
+            });
+        let mut graph = legacy
+            .as_ref()
+            .map(|snapshot| snapshot.audio_graph())
+            .unwrap_or_default();
+        if let Some(model) = model {
+            let files = self.analysis.file_paths();
+            for workspace in model
+                .workspaces()
+                .iter()
+                .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
+            {
+                let Some(entry) = files.iter().find(|path| {
+                    self.analysis
+                        .luau_workspace_for_path(path)
+                        .is_some_and(|owner| owner.root() == workspace.root())
+                        && workspace.source_classification(path).is_typed()
+                }) else {
+                    continue;
+                };
+                let facts = match self.analysis.luau_analysis(
+                    entry,
+                    &[LuauQuery {
+                        id: "audio-graph".into(),
+                        position: SourcePosition { line: 1, column: 1 },
+                        complete: false,
+                        operation: Some(LuauEditorOperation::AudioGraph),
+                        options: None,
+                    }],
+                    cancellation,
+                ) {
+                    Ok(facts) => facts,
+                    Err(error) => return adopted_error(id, error),
+                };
+                if facts.analysis.status != LuauStatus::Checked {
+                    return error_response(
+                        id,
+                        -32603,
+                        format!(
+                            "Upstream Audio graph was not qualified: {:?}",
+                            facts.analysis.status
+                        ),
+                    );
+                }
+                graph.systems.extend(facts.analysis.audio_graph.systems);
+            }
+        }
+        graph.systems.sort_by(|left, right| left.id.cmp(&right.id));
+        let source = |path: &std::path::Path| {
+            self.analysis
+                .luau_source_text(path)
+                .or_else(|| legacy.as_ref().and_then(|snapshot| snapshot.source(path)))
+        };
+        if graph
+            .systems
+            .iter()
+            .any(|system| source(&system.path).is_none())
+        {
+            return error_response(
+                id,
+                -32603,
+                "Audio graph source is no longer available".into(),
+            );
+        }
+        response(
+            id,
+            json!({
+                "analysisRevision": self.analysis.revision(),
+                "graph": crate::server::protocol::lsp_audio_graph_from_sources(graph, source)
+            }),
+        )
     }
 
     fn audio_graph_response(&self) -> Value {
@@ -2211,6 +4993,82 @@ impl LspServer {
         })
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_inspector_response(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(request) = self.document_request(message) else {
+            return error_response(id, -32602, "Expected open text document".into());
+        };
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(
+                id,
+                -32603,
+                "Could not allocate native preview cancellation".into(),
+            );
+        };
+        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery};
+        let analysis = match self.analysis.luau_analysis(
+            &request.path,
+            &[LuauQuery {
+                id: "inspect".into(),
+                position: SourcePosition { line: 1, column: 1 },
+                complete: false,
+                operation: Some(LuauEditorOperation::Inspect),
+                options: None,
+            }],
+            cancellation,
+        ) {
+            Ok(analysis) => analysis,
+            Err(error) => return adopted_error(id, error),
+        };
+        if analysis.analysis.status != tua_core::analysis::luau_spike::LuauStatus::Checked {
+            return error_response(
+                id,
+                -32603,
+                format!(
+                    "Native inspection did not return checked facts: {:?}",
+                    analysis.analysis.status
+                ),
+            );
+        }
+        let kind = request.params.get("kind").and_then(Value::as_str);
+        let inspect = |position| {
+            let mut items = self.analysis.adopted_inspections(&analysis, position);
+            if let Some(kind) = kind {
+                items.retain(|item| {
+                    matches!(
+                        (kind, item),
+                        ("spriteSheet", InspectorItem::SpriteSheet(_))
+                            | ("stateMachine", InspectorItem::StateMachine(_))
+                            | ("behaviorTree", InspectorItem::BehaviorTree(_))
+                    )
+                });
+            }
+            items
+        };
+        let position = request.position();
+        let mut items = inspect(position);
+        let fallback_applied = position.is_some()
+            && items.is_empty()
+            && request.params.get("fallbackToAll").and_then(Value::as_bool) == Some(true);
+        if fallback_applied {
+            items = inspect(None);
+        }
+        response(
+            id,
+            json!({
+                "analysisRevision": analysis.analysis.revision(),
+                "documentVersion": self.document_versions.get(request.uri).copied(),
+                "fallbackApplied": fallback_applied,
+                "items": lsp_inspector_items_from_core(items, request.source),
+            }),
+        )
+    }
+
     fn inspector_response(&self, message: &Value) -> Value {
         let Some(request) = self.document_request(message) else {
             return json!({
@@ -2254,6 +5112,80 @@ impl LspServer {
         })
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_type_explanation_response(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery, LuauQueryDetails};
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let Some(document) = self.document_request(message) else {
+            return error_response(id, -32602, "Missing authored document".into());
+        };
+        let Some(position) = document.position() else {
+            return error_response(id, -32602, "Invalid explanation position".into());
+        };
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(id, -32603, "Missing native cancellation".into());
+        };
+        let result = match self.analysis.luau_analysis(
+            &document.path,
+            &[LuauQuery {
+                id: "explain-type".into(),
+                position,
+                complete: false,
+                operation: Some(LuauEditorOperation::ExplainType),
+                options: None,
+            }],
+            cancellation,
+        ) {
+            Ok(result) => result,
+            Err(error) => return adopted_error(id, error),
+        };
+        let explanation = (|| {
+            let Some(LuauQueryDetails::ExplainType { fact: Some(fact) }) =
+                result.analysis.queries.first()?.details.as_ref()
+            else {
+                return None;
+            };
+            let span = fact.selection.span.to_source_span(document.source)?;
+            let range = lsp_range_for_source(document.source, span);
+            let start = exact_byte_offset_from_lsp_position(document.source, range.get("start")?)?;
+            let end = exact_byte_offset_from_lsp_position(document.source, range.get("end")?)?;
+            let expression = document.source.get(start..end)?;
+            let mut steps = vec![json!({
+                "kind": if fact.is_any {"dynamic"} else {"inference"},
+                "title": "Checked expression type", "detail": "Type at this authored expression in the upstream Luau snapshot.",
+                "type": fact.ty, "uri": document.uri, "range": range,
+            })];
+            if let Some(ty) = &fact.expected_type {
+                steps.push(json!({"kind":"inference","title":"Expected type","detail":"Contextual expected type recorded by Luau.",
+                    "type":ty,"uri":document.uri,"range":range}));
+            }
+            if let Some(ty) = &fact.binding_type {
+                steps.push(json!({"kind":"inference","title":"Binding type","detail":"Type of the resolved binding in Luau scope.",
+                    "type":ty,"uri":document.uri,"range":range}));
+            }
+            for location in &fact.locations {
+                if let Some(source) = self.analysis.luau_source_text(&location.module) {
+                    if let Some(span) = location.span.to_source_span(source) {
+                        steps.push(json!({"kind":"module","title":"Resolved declaration","detail":"Authored declaration found by Luau navigation.",
+                            "type":fact.binding_type,"uri":uri_from_path(&location.module),"range":lsp_range_for_source(source, span)}));
+                    }
+                }
+            }
+            Some(
+                json!({"expression":expression, "type":fact.ty, "isAny":fact.is_any, "range":range, "steps":steps}),
+            )
+        })();
+        response(
+            id,
+            json!({"analysisRevision":result.analysis.revision(),
+            "documentVersion":self.document_versions.get(document.uri).copied(),"explanation":explanation}),
+        )
+    }
+
     fn type_explanation_response(&self, message: &Value) -> Value {
         let Some(request) = self.document_request(message) else {
             return json!({
@@ -2282,7 +5214,12 @@ impl LspServer {
         })
     }
 
-    fn inline_completion_context_response(&self, message: &Value) -> Value {
+    fn inline_completion_context_response(
+        &self,
+        message: &Value,
+        #[cfg_attr(not(feature = "luau-migration-spike"), allow(unused_variables))]
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
         let Some(request) = self.document_request(message) else {
             return Value::Null;
         };
@@ -2307,11 +5244,28 @@ impl LspServer {
             .map(|value| value as usize)
             .unwrap_or(DEFAULT_MODEL_CONTEXT_BYTES)
             .min(MAX_MODEL_CONTEXT_BYTES);
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-        let Some(context) = snapshot.model_completion_context(&request.path, position, budget)
-        else {
+        let legacy = || {
+            self.analysis
+                .snapshot(&self.workspace_folders, &self.settings)
+                .model_completion_context(&request.path, position, budget)
+        };
+        #[cfg(feature = "luau-migration-spike")]
+        let context = if self.analysis.is_luau_path(&request.path) {
+            match self.analysis.adopted_model_context(
+                &request.path,
+                position,
+                budget,
+                tokens.luau.as_ref(),
+            ) {
+                Ok(context) => context,
+                Err(_) => return Value::Null,
+            }
+        } else {
+            legacy()
+        };
+        #[cfg(not(feature = "luau-migration-spike"))]
+        let context = legacy();
+        let Some(context) = context else {
             return Value::Null;
         };
 
@@ -2424,7 +5378,12 @@ impl LspServer {
             .execute(cancelled)
     }
 
-    fn validate_inline_completion_response(&self, message: &Value) -> Value {
+    fn validate_inline_completion_response(
+        &self,
+        message: &Value,
+        #[cfg_attr(not(feature = "luau-migration-spike"), allow(unused_variables))]
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
         let Some(request) = self.document_request(message) else {
             return rejected_inline_completion(ModelCompletionRejectionReason::Stale, None);
         };
@@ -2472,17 +5431,37 @@ impl LspServer {
             return rejected_inline_completion(ModelCompletionRejectionReason::Empty, None);
         };
 
-        let validation = self.analysis.validate_model_completion(
-            &request.path,
-            ModelCompletionValidationRequest {
-                context_id,
-                analysis_revision,
-                context_bytes: (context_bytes as usize).min(MAX_MODEL_CONTEXT_BYTES),
-                source_fingerprint,
-                position,
-                candidate,
-            },
-        );
+        let validation_request = ModelCompletionValidationRequest {
+            context_id,
+            analysis_revision,
+            context_bytes: (context_bytes as usize).min(MAX_MODEL_CONTEXT_BYTES),
+            source_fingerprint,
+            position,
+            candidate,
+        };
+        #[cfg(feature = "luau-migration-spike")]
+        let validation = if self.analysis.is_luau_path(&request.path) {
+            match self.analysis.adopted_validate_model(
+                &request.path,
+                validation_request,
+                tokens.luau.as_ref(),
+            ) {
+                Ok(validation) => validation,
+                Err(_) => {
+                    return rejected_inline_completion(
+                        ModelCompletionRejectionReason::NewError,
+                        None,
+                    )
+                }
+            }
+        } else {
+            self.analysis
+                .validate_model_completion(&request.path, validation_request)
+        };
+        #[cfg(not(feature = "luau-migration-spike"))]
+        let validation = self
+            .analysis
+            .validate_model_completion(&request.path, validation_request);
         json!({
             "status": validation.status.as_str(),
             "reason": validation.reason.map(|reason| reason.as_str()),
@@ -2717,12 +5696,23 @@ impl LspServer {
         let request = self.document_request(message)?;
         let source = self.analysis.document_text(request.uri)?;
         let options = self.format_options_for_path(&request.path);
-        let formatted = tua_core::format_source(
-            &request.path,
-            source,
-            &options,
-            self.analysis.format_language_for_path(&request.path),
-        )
+        let formatted = if self.analysis.uses_luau_formatter(request.uri) {
+            #[cfg(feature = "luau-migration-spike")]
+            {
+                tua_core::formatter::format_luau_source(&request.path, source, &options)
+            }
+            #[cfg(not(feature = "luau-migration-spike"))]
+            {
+                return None;
+            }
+        } else {
+            tua_core::format_source(
+                &request.path,
+                source,
+                &options,
+                self.analysis.format_language_for_path(&request.path),
+            )
+        }
         .ok()?;
 
         if formatted == source {
@@ -2747,16 +5737,35 @@ impl LspServer {
             .and_then(|range| source_range_for_source(request.source, range))?;
         let source = self.analysis.document_text(request.uri)?;
         let options = self.format_options_for_path(&request.path);
-        let edits = tua_core::format_source_range(
-            &request.path,
-            source,
-            &options,
-            SourceSpan {
-                start: range.start,
-                end: range.end,
-            },
-            self.analysis.format_language_for_path(&request.path),
-        )
+        let edits = if self.analysis.uses_luau_formatter(request.uri) {
+            #[cfg(feature = "luau-migration-spike")]
+            {
+                tua_core::formatter::format_luau_source_range(
+                    &request.path,
+                    source,
+                    &options,
+                    SourceSpan {
+                        start: range.start,
+                        end: range.end,
+                    },
+                )
+            }
+            #[cfg(not(feature = "luau-migration-spike"))]
+            {
+                return None;
+            }
+        } else {
+            tua_core::format_source_range(
+                &request.path,
+                source,
+                &options,
+                SourceSpan {
+                    start: range.start,
+                    end: range.end,
+                },
+                self.analysis.format_language_for_path(&request.path),
+            )
+        }
         .ok()?;
 
         Some(Value::Array(
@@ -2780,14 +5789,31 @@ impl LspServer {
         let trigger = request.params.get("ch").and_then(Value::as_str)?;
         let source = self.analysis.document_text(request.uri)?;
         let options = self.format_options_for_path(&request.path);
-        let edits = tua_core::format_source_on_type(
-            &request.path,
-            source,
-            &options,
-            position,
-            trigger,
-            self.analysis.format_language_for_path(&request.path),
-        )
+        let edits = if self.analysis.uses_luau_formatter(request.uri) {
+            #[cfg(feature = "luau-migration-spike")]
+            {
+                tua_core::formatter::format_luau_source_on_type(
+                    &request.path,
+                    source,
+                    &options,
+                    position,
+                    trigger,
+                )
+            }
+            #[cfg(not(feature = "luau-migration-spike"))]
+            {
+                return None;
+            }
+        } else {
+            tua_core::format_source_on_type(
+                &request.path,
+                source,
+                &options,
+                position,
+                trigger,
+                self.analysis.format_language_for_path(&request.path),
+            )
+        }
         .ok()?;
 
         Some(Value::Array(
@@ -3072,7 +6098,7 @@ impl LspServer {
         tokens
     }
 
-    fn store_semantic_token_result(&self, uri: &str, data: &[usize]) -> String {
+    pub(super) fn store_semantic_token_result(&self, uri: &str, data: &[usize]) -> String {
         let mut semantic_tokens = self
             .semantic_tokens
             .lock()
@@ -3128,6 +6154,52 @@ impl LspServer {
             .expect("semantic tokens lock poisoned")
             .results
             .retain(|_, entry| entry.uri != uri);
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn adopted_workspace_symbol_response(
+        &self,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Value {
+        let id = message.get("id").cloned().unwrap_or(Value::Null);
+        let query = message
+            .pointer("/params/query")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let Some(cancellation) = tokens.luau.as_ref() else {
+            return error_response(
+                id,
+                -32603,
+                "Missing native workspace-symbol cancellation".into(),
+            );
+        };
+        let symbols = match self.analysis.luau_workspace_symbols(query, cancellation) {
+            Ok(symbols) => symbols,
+            Err(error) => return adopted_error(id, error),
+        };
+        let mut items = Vec::new();
+        for symbol in symbols {
+            let Some(source) = self.analysis.luau_source_text(&symbol.path) else {
+                return error_response(
+                    id,
+                    -32603,
+                    "Missing authored workspace-symbol source".into(),
+                );
+            };
+            items.push(super::protocol::lsp_workspace_symbol_for_source(
+                symbol, source,
+            ));
+        }
+        // Separate unadopted roots retain their legacy index. The shared
+        // legacy snapshot filters adopted files out, so this is never a
+        // second general-purpose analysis of adopted modules.
+        if self.analysis.has_legacy_projects() {
+            if let Some(legacy) = self.workspace_symbol_response(message).as_array() {
+                items.extend(legacy.iter().cloned());
+            }
+        }
+        response(id, json!(items))
     }
 
     fn workspace_symbol_response(&self, message: &Value) -> Value {
@@ -3187,6 +6259,62 @@ impl LspServer {
     fn format_options_for_path(&self, path: &Path) -> tua_core::FormatOptions {
         self.analysis.format_options_for_path(path, &self.settings)
     }
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn adopted_symbol_kind(kind: tua_core::analysis::luau_spike::LuauDocumentSymbolKind) -> u8 {
+    use tua_core::analysis::luau_spike::LuauDocumentSymbolKind::*;
+    match kind {
+        Variable | Parameter => 13,
+        Function => 12,
+        Method => 6,
+        TypeAlias => 11,
+        Field => 8,
+    }
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn adopted_document_symbol(
+    symbol: &tua_core::analysis::luau_spike::LuauDocumentSymbol,
+    source: &str,
+) -> Option<Value> {
+    Some(json!({
+        "name":symbol.name,
+        "kind":adopted_symbol_kind(symbol.kind),
+        "range":lsp_range_for_source(source, symbol.range.to_source_span(source)?),
+        "selectionRange":lsp_range_for_source(source, symbol.selection_range.to_source_span(source)?),
+        "children":symbol.children.iter().map(|child| adopted_document_symbol(child, source))
+            .collect::<Option<Vec<_>>>()?,
+    }))
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn adopted_error(id: Value, error: tua_core::analysis::luau_spike::LuauError) -> Value {
+    use tua_core::analysis::luau_spike::LuauError;
+    let code = match error {
+        LuauError::Cancelled => -32800,
+        LuauError::Stale { .. } | LuauError::Conflict { .. } => -32801,
+        LuauError::InvalidInput(_)
+        | LuauError::DomainRejected(_)
+        | LuauError::PairedLuaRuntime(_) => -32602,
+        LuauError::Transport(_) => -32603,
+    };
+    error_response(id, code, error.to_string())
+}
+
+pub(super) fn request_document_uri<'a>(params: &'a Value, method: &str) -> Option<&'a str> {
+    document_uri(params).or_else(|| match method {
+        "callHierarchy/incomingCalls" | "callHierarchy/outgoingCalls" => {
+            params.pointer("/item/uri").and_then(Value::as_str)
+        }
+        "codeLens/resolve" if params.pointer("/data/nativeLens").is_some() => {
+            params.pointer("/data/uri").and_then(Value::as_str)
+        }
+        "completionItem/resolve" if params.pointer("/data/tuaNativeCompletion").is_some() => {
+            params.pointer("/data/uri").and_then(Value::as_str)
+        }
+        _ => None,
+    })
 }
 
 fn document_uri(params: &Value) -> Option<&str> {
@@ -3676,6 +6804,9 @@ fn register_watched_files_request(id: u64) -> Value {
                     "registerOptions": {
                         "watchers": [
                             { "globPattern": "**/*.tua" },
+                            { "globPattern": "**/*.luau" },
+                            { "globPattern": "**/.luaurc" },
+                            { "globPattern": "**/.tua-build-manifest.json" },
                             { "globPattern": "**/*.lua" },
                             { "globPattern": "**/*.tdialogue" },
                             { "globPattern": "**/tua.toml" },

@@ -59,6 +59,7 @@ const outputPath = path.resolve(
     let lsp;
 
     try {
+      prepareGeneratedSources(project, copied.root);
       lsp = await profileLspProject({
         command,
         root: copied.root,
@@ -122,6 +123,7 @@ function profileCliProject(project) {
       args: ["lint"],
       trace: true,
       tempCopy: true,
+      prepareGeneratedSources: true,
       acceptDiagnosticExit: true,
     },
     { label: "fmt --check", args: ["fmt", "--check"], trace: false, tempCopy: true },
@@ -174,17 +176,22 @@ function runCliCommand(project, item) {
     env.TUA_TRACE = "diagnostics";
   }
 
-  const started = process.hrtime.bigint();
-  const result = childProcess.spawnSync(command, item.args, {
-    cwd,
-    env,
-    encoding: "utf8",
-    windowsHide: true,
-  });
-  const elapsedMs = Number(process.hrtime.bigint() - started) / 1_000_000;
-
-  if (copied) {
-    copied.cleanup();
+  let result;
+  let elapsedMs;
+  try {
+    if (item.prepareGeneratedSources && copied) {
+      prepareGeneratedSources(project, copied.root);
+    }
+    const started = process.hrtime.bigint();
+    result = childProcess.spawnSync(command, item.args, {
+      cwd,
+      env,
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    elapsedMs = Number(process.hrtime.bigint() - started) / 1_000_000;
+  } finally {
+    copied?.cleanup();
   }
 
   if (result.error) {
@@ -203,10 +210,13 @@ function runCliCommand(project, item) {
           accepted.severity === reported.severity && accepted.code === reported.code,
       ),
     );
-  const expectedDiagnosticExit =
-    result.status === 1 &&
-    parseDiagnosticTrace(stderr) !== null &&
-    (item.acceptDiagnosticExit || acceptedDiagnosticExit);
+  const diagnosticTrace = item.trace ? parseDiagnosticTrace(stderr) : null;
+  // Native lint can deliberately fail on warnings without emitting a
+  // legacy trace. Missing generated inputs and hard diagnostics still fail.
+  const acceptedLintExit = item.acceptDiagnosticExit &&
+    (diagnosticTrace !== null || (reportedDiagnostics.length > 0 &&
+      reportedDiagnostics.every(({ severity }) => severity !== "error")));
+  const expectedDiagnosticExit = result.status === 1 && (acceptedLintExit || acceptedDiagnosticExit);
 
   if (result.status !== 0 && !expectedDiagnosticExit) {
     throw new Error(
@@ -217,8 +227,24 @@ function runCliCommand(project, item) {
 
   return {
     elapsedMs,
-    trace: item.trace ? parseDiagnosticTrace(stderr) : null,
+    trace: diagnosticTrace,
   };
+}
+
+function prepareGeneratedSources(project, root) {
+  if (!project.hasAssetPipelines) return;
+  // Lint and LSP never invoke project importers. Prepare the same authored
+  // generated inputs a developer has after checking, outside timed work
+  // and only in the disposable project copy.
+  const result = childProcess.spawnSync(command, ["check"], {
+    cwd: root,
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(`${project.name}: source preparation failed\n${result.stdout}${result.stderr}`);
+  }
 }
 
 function parseDiagnosticHeaders(stderr) {
@@ -276,6 +302,7 @@ function discoverExampleProjects() {
         root,
         relativeRoot: path.relative(repoRoot, root).replaceAll(path.sep, "/"),
         sourceRoot: path.join(root, config.source || "src"),
+        hasAssetPipelines: config.hasAssetPipelines,
       };
     })
     .filter(Boolean)
@@ -286,6 +313,9 @@ function parseTuaToml(configPath) {
   const config = {};
 
   for (const line of fs.readFileSync(configPath, "utf8").split(/\r?\n/)) {
+    if (/^\s*\[\[\s*asset_pipelines\s*\]\]/.test(line)) {
+      config.hasAssetPipelines = true;
+    }
     const match = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]*)"/.exec(line.trim());
 
     if (match) {

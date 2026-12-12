@@ -3,6 +3,7 @@
 const vscode = require("vscode");
 const { COMMANDS } = require("../constants");
 const { ensureExperimentalPreviewEnabled } = require("../shared/preview-gate");
+const { createVisiblePreviewRefresh } = require("../shared/visible-preview-refresh");
 const { inspectSpriteSheets } = require("./sprite-preview/inspector");
 const { createSpritePreviewState } = require("./sprite-preview/state");
 const {
@@ -21,16 +22,26 @@ function registerSpritePreviewFeature({
   isTuaDocument,
 }) {
   const state = createSpritePreviewState();
+  const refresh = createVisiblePreviewRefresh(
+    state.panel,
+    () => reloadSpritePreview({ getClient, state, reveal: false }),
+    180,
+  );
+  const changes = vscode.workspace.onDidChangeTextDocument((event) => {
+    if (event.document.uri.toString() === state.document()?.uri.toString()) refresh.schedule();
+  });
 
   return vscode.Disposable.from(
     vscode.commands.registerCommand(COMMANDS.previewSprites, () =>
-      previewSpriteAnimations({ configurationTarget, getClient, isTuaDocument, state }),
+      previewSpriteAnimations({ configurationTarget, getClient, isTuaDocument, state, refresh }),
     ),
     vscode.commands.registerCommand(COMMANDS.reloadSpritePreview, () =>
       reloadSpritePreview({ getClient, state }),
     ),
+    changes,
     {
       dispose() {
+        refresh.cancel();
         state.dispose();
       },
     },
@@ -42,6 +53,7 @@ async function previewSpriteAnimations({
   getClient,
   isTuaDocument,
   state,
+  refresh,
 }) {
   if (
     !(await ensureExperimentalPreviewEnabled(
@@ -74,17 +86,18 @@ async function previewSpriteAnimations({
     return undefined;
   }
 
+  refresh.cancel();
   const existingPanel = state.panel();
   const panel =
     existingPanel ||
-    createPreviewPanel(state, () => reloadSpritePreview({ getClient, state }));
+    createPreviewPanel(state, refresh, () => reloadSpritePreview({ getClient, state }));
 
   existingPanel?.reveal?.(vscode.ViewColumn.Beside, false);
 
   return renderSpritePreviewPanel({ client, document, panel, state });
 }
 
-async function reloadSpritePreview({ getClient, state }) {
+async function reloadSpritePreview({ getClient, state, reveal = true }) {
   const panel = state.panel();
   const document = state.document();
   const client = getClient();
@@ -98,19 +111,19 @@ async function reloadSpritePreview({ getClient, state }) {
     return undefined;
   }
 
-  const result = await renderSpritePreviewPanel({ client, document, panel, state });
+  const result = await renderSpritePreviewPanel({ client, document, panel, state, loading: reveal });
 
-  if (result) {
+  if (result && reveal) {
     panel.reveal?.(vscode.ViewColumn.Beside, false);
   }
 
   return result;
 }
 
-async function renderSpritePreviewPanel({ client, document, panel, state }) {
+async function renderSpritePreviewPanel({ client, document, panel, state, loading = true }) {
   const renderId = state.beginRender(document);
 
-  panel.webview.html = spritePreviewLoadingHtml(panel.webview, document.uri.fsPath);
+  if (loading) panel.webview.html = spritePreviewLoadingHtml(panel.webview, document.uri.fsPath);
 
   try {
     const inspection = await inspectSpriteSheets({ client, document });
@@ -122,9 +135,7 @@ async function renderSpritePreviewPanel({ client, document, panel, state }) {
     const viewModel = spritePreviewViewModel(panel.webview, document, inspection);
 
     if (viewModel.sprites.length === 0) {
-      vscode.window.showWarningMessage(
-        "No spriteSheet definitions were found in the active Tua file.",
-      );
+      if (loading) vscode.window.showWarningMessage("No spriteSheet definitions were found in the active Tua file.");
       panel.webview.html = spritePreviewErrorHtml(
         panel.webview,
         document.uri.fsPath,
@@ -151,7 +162,7 @@ async function renderSpritePreviewPanel({ client, document, panel, state }) {
   }
 }
 
-function createPreviewPanel(state, onReload) {
+function createPreviewPanel(state, refresh, onReload) {
   const panel = vscode.window.createWebviewPanel(
     "tuaSpritePreview",
     "Tua Sprite Preview",
@@ -160,7 +171,11 @@ function createPreviewPanel(state, onReload) {
   );
 
   state.attach(panel);
-  panel.onDidDispose?.(() => state.clearPanel(panel));
+  panel.onDidDispose?.(() => {
+    refresh.cancel();
+    state.clearPanel(panel);
+  });
+  panel.onDidChangeViewState?.(() => refresh.onVisible());
   panel.webview.onDidReceiveMessage?.(async (message) => {
     if (message?.command === "reload") {
       try {

@@ -1,0 +1,462 @@
+//! Source roles and analysis-only LuaCATS interfaces. Runtime Lua bytes and
+//! canonical package identity never change when their interface is projected.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::module_path_index::ModulePathIndex;
+use crate::vfs::{ModulePathSeparator, VfsSourceVersion};
+use crate::{
+    ProjectSourceKind, ProjectTypeLibrary, ProjectWorkspace, ResolvedLuauModule, VfsSnapshot,
+};
+
+use super::luau_dialogue_source::{self, DialogueProjection};
+use super::luau_luacats::{
+    luacats_declared_module_key, project_luacats_interface, project_static_lua_interface,
+    LuaCatsDeclarationMapping, LuaCatsInput, LuaCatsIssue, LuaCatsProjection,
+};
+use super::luau_spike::{
+    LuauAnalysisSourceOverride, LuauAnalysisSourceRole, LuauError, LuauProjectionOrigin,
+};
+
+#[derive(Debug)]
+struct CachedMapping {
+    version: VfsSourceVersion,
+    library: ProjectTypeLibrary,
+    mapping: Option<LuaCatsDeclarationMapping>,
+}
+
+#[derive(Debug)]
+struct CachedInterface {
+    version: VfsSourceVersion,
+    module: ResolvedLuauModule,
+    library: Option<ProjectTypeLibrary>,
+    source_override: Option<LuauAnalysisSourceOverride>,
+    projection: Option<Arc<LuaCatsProjection>>,
+}
+
+type CachedDialogueProjection = (
+    VfsSourceVersion,
+    Result<Arc<DialogueProjection>, Vec<crate::Diagnostic>>,
+);
+
+#[derive(Debug, Default)]
+pub(super) struct SourceCatalog {
+    mappings: BTreeMap<PathBuf, CachedMapping>,
+    interfaces: BTreeMap<PathBuf, CachedInterface>,
+    dialogues: BTreeMap<PathBuf, CachedDialogueProjection>,
+    dialogue_duplicates: Arc<Vec<crate::Diagnostic>>,
+    rejected_lua: BTreeMap<PathBuf, (VfsSourceVersion, Vec<crate::Diagnostic>)>,
+    paired_lua_syntax: BTreeMap<PathBuf, (VfsSourceVersion, Vec<crate::Diagnostic>)>,
+}
+
+#[derive(Debug)]
+pub(super) struct SourcePlan {
+    pub paths: Vec<PathBuf>,
+    pub declarations: BTreeMap<String, Vec<PathBuf>>,
+    pub overrides: Vec<LuauAnalysisSourceOverride>,
+    pub projections: BTreeMap<PathBuf, Arc<LuaCatsProjection>>,
+    pub dialogues: BTreeMap<PathBuf, Arc<DialogueProjection>>,
+    pub dialogue_diagnostics: Vec<crate::Diagnostic>,
+    pub rejected_dialogues: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
+    pub rejected_lua: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
+    pub paired_lua: BTreeSet<PathBuf>,
+}
+
+fn library_for<'a>(workspace: &'a ProjectWorkspace, path: &Path) -> Option<&'a ProjectTypeLibrary> {
+    workspace
+        .type_libraries()
+        .iter()
+        .filter(|library| path.starts_with(library.root()))
+        .max_by_key(|library| library.root().components().count())
+}
+
+fn issue_error(path: &Path, issue: LuaCatsIssue) -> LuauError {
+    LuauError::InvalidInput(format!(
+        "LuaCATS interface {} is not qualified: {issue:?}",
+        path.display()
+    ))
+}
+
+fn canonical_key(key: &str, separator: ModulePathSeparator) -> String {
+    match separator {
+        ModulePathSeparator::Dot => key.replace('/', "."),
+        ModulePathSeparator::Slash => key.replace('.', "/"),
+    }
+}
+
+impl SourceCatalog {
+    pub(super) fn paired_runtime_diagnostics(
+        &mut self,
+        snapshot: &VfsSnapshot,
+        path: &Path,
+    ) -> Vec<crate::Diagnostic> {
+        let Some(file) = snapshot.file(path) else {
+            return Vec::new();
+        };
+        let version = file.version();
+        if let Some((prior, diagnostics)) = self.paired_lua_syntax.get(path) {
+            if *prior == version {
+                return diagnostics.clone();
+            }
+        }
+        // The paired declaration has already supplied the typed interface.
+        // Only validate the original stock Lua syntax on a runtime request.
+        let diagnostics = crate::parse_raw_lua_source(path, file.source())
+            .err()
+            .unwrap_or_default();
+        self.paired_lua_syntax
+            .insert(path.to_path_buf(), (version, diagnostics.clone()));
+        diagnostics
+    }
+
+    pub(super) fn remember_rejected_lua(
+        &mut self,
+        path: &Path,
+        version: VfsSourceVersion,
+        diagnostics: Vec<crate::Diagnostic>,
+    ) {
+        self.rejected_lua
+            .insert(path.to_path_buf(), (version, diagnostics));
+    }
+
+    pub fn projection(&self, path: &Path) -> Option<Arc<LuaCatsProjection>> {
+        self.interfaces.get(path)?.projection.clone()
+    }
+    pub fn project_static(
+        &mut self,
+        snapshot: &VfsSnapshot,
+        path: &Path,
+    ) -> Result<Option<LuauAnalysisSourceOverride>, LuauError> {
+        let Some(cached) = self.interfaces.get_mut(path) else {
+            return Ok(None);
+        };
+        if let Some(source_override) = &cached.source_override {
+            return Ok(Some(source_override.clone()));
+        }
+        let Some(source) = snapshot.source(path) else {
+            return Ok(None);
+        };
+        let projection = project_static_lua_interface(LuaCatsInput {
+            module: &cached.module,
+            declaration_path: path,
+            source,
+            library: cached.library.as_ref(),
+        })
+        .map_err(|issue| match issue {
+            LuaCatsIssue::Parse(diagnostics) => LuauError::DomainRejected(diagnostics),
+            issue => issue_error(path, issue),
+        })?;
+        let projection = Arc::new(projection);
+        let override_source = LuauAnalysisSourceOverride {
+            role: LuauAnalysisSourceRole::LuaCatsInterface,
+            module: path.to_path_buf(),
+            authored_path: projection.declaration_path.clone(),
+            authored_version: cached.version,
+            analysis_source: Arc::from(projection.analysis_source.as_str()),
+            origins: Arc::new(
+                projection
+                    .origins
+                    .iter()
+                    .map(|origin| LuauProjectionOrigin {
+                        authored: origin.source.clone(),
+                        generated: origin.projected.clone(),
+                    })
+                    .collect(),
+            ),
+        };
+        cached.source_override = Some(override_source.clone());
+        cached.projection = Some(projection);
+        Ok(Some(override_source))
+    }
+
+    pub fn prepare(
+        &mut self,
+        snapshot: &VfsSnapshot,
+        workspace: &ProjectWorkspace,
+        modules: &ModulePathIndex,
+    ) -> Result<SourcePlan, LuauError> {
+        let files = snapshot
+            .files()
+            .filter(|file| {
+                let path = file.path();
+                !workspace.is_ignored(path)
+                    && (library_for(workspace, path).is_some()
+                        || workspace
+                            .require_roots()
+                            .iter()
+                            .any(|root| path.starts_with(root))
+                            && matches!(
+                                workspace.source_classification(path),
+                                ProjectSourceKind::Typed
+                                    | ProjectSourceKind::Declaration
+                                    | ProjectSourceKind::Dialogue
+                                    | ProjectSourceKind::Lua
+                            ))
+            })
+            .collect::<Vec<_>>();
+        let active = files
+            .iter()
+            .map(|file| file.path())
+            .collect::<BTreeSet<_>>();
+        self.mappings
+            .retain(|path, _| active.contains(path.as_path()));
+        self.interfaces
+            .retain(|path, _| active.contains(path.as_path()));
+        self.rejected_lua
+            .retain(|path, _| active.contains(path.as_path()));
+        let prior_dialogues = self.dialogues.len();
+        self.dialogues.retain(|path, _| {
+            active.contains(path.as_path())
+                && workspace.source_classification(path) == ProjectSourceKind::Dialogue
+        });
+        let mut dialogue_changed = self.dialogues.len() != prior_dialogues;
+        let mut declarations: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+        let mut mapped_keys = BTreeMap::new();
+        for file in &files {
+            let path = file.path();
+            let Some(library) = library_for(workspace, path) else {
+                continue;
+            };
+            let version = file.version();
+            if self
+                .mappings
+                .get(path)
+                .is_none_or(|cached| cached.version != version || cached.library != *library)
+            {
+                let mapping = match luacats_declared_module_key(path, file.source(), library) {
+                    Ok(mapping) => Some(mapping),
+                    Err(LuaCatsIssue::NoContract) => None,
+                    Err(issue) => return Err(issue_error(path, issue)),
+                };
+                self.mappings.insert(
+                    path.to_path_buf(),
+                    CachedMapping {
+                        version,
+                        library: library.clone(),
+                        mapping,
+                    },
+                );
+            }
+            if let Some(mapping) = self.mappings[path].mapping.as_ref() {
+                let key = canonical_key(&mapping.runtime_key, workspace.require_path_separator());
+                declarations
+                    .entry(key.clone())
+                    .or_default()
+                    .push(path.to_path_buf());
+                mapped_keys.insert(path.to_path_buf(), key);
+            }
+        }
+        for (key, paths) in &declarations {
+            if paths.len() > 1 {
+                return Err(LuauError::InvalidInput(format!(
+                    "Duplicate LuaCATS module identity {key:?}: {}",
+                    paths
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )));
+            }
+        }
+        let mut paths = Vec::new();
+        let mut overrides = Vec::new();
+        let mut projections = BTreeMap::new();
+        let mut dialogues = BTreeMap::new();
+        let mut rejected_dialogues = BTreeMap::new();
+        let mut rejected_lua = BTreeMap::new();
+        let mut paired_lua = BTreeSet::new();
+        for file in files {
+            let path = file.path();
+            let library = library_for(workspace, path);
+            let role = workspace.source_classification(path);
+            if role == ProjectSourceKind::Dialogue && library.is_none() {
+                let version = file.version();
+                if self
+                    .dialogues
+                    .get(path)
+                    .is_none_or(|(prior, _)| *prior != version)
+                {
+                    let projected =
+                        luau_dialogue_source::project_dialogue_source(path, file.source())
+                            .map(Arc::new);
+                    self.dialogues
+                        .insert(path.to_path_buf(), (version, projected));
+                    dialogue_changed = true;
+                }
+                match &self.dialogues[path].1 {
+                    Ok(projection) => {
+                        paths.push(path.to_path_buf());
+                        overrides.push(LuauAnalysisSourceOverride {
+                            role: LuauAnalysisSourceRole::DialogueInterface,
+                            module: path.to_path_buf(),
+                            authored_path: path.to_path_buf(),
+                            authored_version: version,
+                            analysis_source: projection.analysis_source.clone(),
+                            origins: projection.origins.clone(),
+                        });
+                        dialogues.insert(path.to_path_buf(), projection.clone());
+                    }
+                    Err(errors) => {
+                        rejected_dialogues.insert(path.to_path_buf(), errors.clone());
+                    }
+                }
+                continue;
+            }
+            // A declaration library may contain auxiliary type annotations
+            // without a module @meta. They are not runtime module candidates.
+            // Cross-file auxiliary alias aggregation remains a domain gate.
+            let key = if library.is_some() {
+                let Some(key) = mapped_keys.get(path) else {
+                    continue;
+                };
+                Some(key.clone())
+            } else {
+                workspace.module_name_for_path(path)
+            };
+            if role != ProjectSourceKind::Lua && library.is_none() {
+                paths.push(path.to_path_buf());
+                continue;
+            }
+            let Some(key) = key else {
+                // A root entry Lua source has no require identity but may
+                // still be ordinary compatible source.
+                paths.push(path.to_path_buf());
+                continue;
+            };
+            let module = modules
+                .resolve_luau_requirement_with_declarations(
+                    &workspace.configured_main_source_path(),
+                    &key,
+                    &workspace.config().extension,
+                    workspace.require_path_separator(),
+                    None,
+                    &declarations,
+                )
+                .map_err(|error| {
+                    LuauError::InvalidInput(format!(
+                        "Cannot resolve Lua analysis identity {key:?}: {error:?}"
+                    ))
+                })?;
+            if module.analysis_path != path {
+                // A paired declaration supplies the actual analyzer
+                // interface. Never feed unrelated LuaJIT-only runtime text
+                // to the typed parser merely to recreate its interface.
+                if role == ProjectSourceKind::Lua && library.is_none() {
+                    paired_lua.insert(path.to_path_buf());
+                }
+                continue;
+            }
+            let version = file.version();
+            let output_only =
+                library.is_none() && snapshot.options().authored_output_paths.contains(path);
+            if let Some((prior, errors)) = self.rejected_lua.get(path) {
+                if *prior == version {
+                    rejected_lua.insert(path.to_path_buf(), errors.clone());
+                    continue;
+                }
+                self.rejected_lua.remove(path);
+            }
+            if self.interfaces.get(path).is_none_or(|cached| {
+                cached.version != version
+                    || cached.module != module
+                    || cached.library.as_ref() != library
+            }) {
+                let projection = match project_luacats_interface(LuaCatsInput {
+                    module: &module,
+                    declaration_path: path,
+                    source: file.source(),
+                    library,
+                }) {
+                    Ok(projection) => Some(Arc::new(projection)),
+                    Err(LuaCatsIssue::NoContract) => None,
+                    Err(LuaCatsIssue::Parse(errors)) if library.is_none() => {
+                        self.remember_rejected_lua(path, version, errors.clone());
+                        rejected_lua.insert(path.to_path_buf(), errors);
+                        continue;
+                    }
+                    Err(issue) if output_only => {
+                        let errors = vec![crate::Diagnostic::error(
+                            path,
+                            1,
+                            1,
+                            issue_error(path, issue).to_string(),
+                        )];
+                        self.remember_rejected_lua(path, version, errors.clone());
+                        rejected_lua.insert(path.to_path_buf(), errors);
+                        continue;
+                    }
+                    Err(issue) => return Err(issue_error(path, issue)),
+                };
+                let source_override =
+                    projection
+                        .as_ref()
+                        .map(|projection| LuauAnalysisSourceOverride {
+                            role: LuauAnalysisSourceRole::LuaCatsInterface,
+                            module: path.to_path_buf(),
+                            authored_path: projection.declaration_path.clone(),
+                            authored_version: version,
+                            analysis_source: Arc::from(projection.analysis_source.as_str()),
+                            origins: Arc::new(
+                                projection
+                                    .origins
+                                    .iter()
+                                    .map(|origin| LuauProjectionOrigin {
+                                        authored: origin.source.clone(),
+                                        generated: origin.projected.clone(),
+                                    })
+                                    .collect(),
+                            ),
+                        });
+                self.interfaces.insert(
+                    path.to_path_buf(),
+                    CachedInterface {
+                        version,
+                        module,
+                        library: library.cloned(),
+                        source_override,
+                        projection,
+                    },
+                );
+            }
+            paths.push(path.to_path_buf());
+            if let Some(source_override) = self.interfaces[path].source_override.as_ref() {
+                overrides.push(source_override.clone());
+            }
+            if let Some(projection) = self.projection(path) {
+                projections.insert(path.to_path_buf(), projection);
+            }
+        }
+        if dialogue_changed {
+            self.dialogue_duplicates = Arc::new(luau_dialogue_source::duplicate_text_ids(
+                &dialogues
+                    .iter()
+                    .map(|(path, projection)| (path.clone(), projection.document.clone()))
+                    .collect(),
+            ));
+        }
+        let mut dialogue_diagnostics = self.dialogue_duplicates.as_ref().clone();
+        dialogue_diagnostics.extend(rejected_dialogues.values().flatten().cloned());
+        dialogue_diagnostics.extend(
+            dialogues
+                .values()
+                .flat_map(|projection| projection.diagnostics.iter().cloned()),
+        );
+        paths.sort();
+        self.paired_lua_syntax
+            .retain(|path, _| paired_lua.contains(path));
+        overrides.sort_by(|left, right| left.module.cmp(&right.module));
+        Ok(SourcePlan {
+            paths,
+            declarations,
+            overrides,
+            projections,
+            dialogues,
+            rejected_dialogues,
+            rejected_lua,
+            paired_lua,
+            dialogue_diagnostics,
+        })
+    }
+}

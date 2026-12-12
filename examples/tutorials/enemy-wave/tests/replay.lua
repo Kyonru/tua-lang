@@ -2,13 +2,17 @@ local host
 local function firstEnemy()
   local selected
   host.wave.enemies:each(function(id)
-    if not selected or id < selected then selected = id end
+    if not selected or id < selected then
+      selected = id
+    end
   end)
   return selected
 end
 local function shootFirst()
   local id = firstEnemy()
-  if not id then return end
+  if not id then
+    return
+  end
   local position = host.wave.readPosition(id)
   love.mousepressed(position.x, position.y - 28, 1)
 end
@@ -27,9 +31,15 @@ local function beforeFrame(context)
     shootFirst()
     assert(host.wave.enemies:count() == 7 and host.effects.activeCount() == 1)
   end
-  if frame == 50 then assert(host.effects.activeCount() == 0) end
-  if frame >= 60 and frame <= 90 then shootFirst() end
-  if frame == 95 then assert(host.wave.enemies:count() == 0) end
+  if frame == 50 then
+    assert(host.effects.activeCount() == 0)
+  end
+  if frame >= 60 and frame <= 90 then
+    shootFirst()
+  end
+  if frame == 95 then
+    assert(host.wave.enemies:count() == 0)
+  end
   if frame == 110 then
     love.keypressed("space")
     love.keypressed("space")

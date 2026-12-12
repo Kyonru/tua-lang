@@ -1,6 +1,9 @@
 use super::*;
 use full_moon::visitors::Visit;
 
+static NEXT_ASSET_INDEX_GENERATION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(1);
+
 #[derive(Default)]
 struct SelectedProjectFacts<'a> {
     parsed: Option<&'a ParsedSource>,
@@ -214,6 +217,8 @@ impl AnalysisHost {
         self.vfs.set_source_roots(roots);
         self.bump_module_path_revision();
         self.asset_index = None;
+        self.asset_index_generation =
+            NEXT_ASSET_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.invalidate_all_analysis();
         self.bump_revision();
     }
@@ -229,6 +234,38 @@ impl AnalysisHost {
         self.bump_module_path_revision();
         self.invalidate_all_analysis();
         self.bump_revision();
+    }
+
+    pub fn set_authored_output_paths(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
+        let paths = paths
+            .into_iter()
+            .map(normalize_path)
+            .collect::<BTreeSet<_>>();
+        if self.vfs.options().authored_output_paths == paths {
+            return;
+        }
+        self.vfs.set_authored_output_paths(paths);
+        self.bump_module_path_revision();
+        self.invalidate_all_analysis();
+        self.bump_revision();
+    }
+
+    pub fn is_authored_output_path(&self, path: &Path) -> bool {
+        self.vfs.options().authored_output_paths.contains(path)
+    }
+
+    pub fn set_authored_output_path(&mut self, path: &Path, admitted: bool) {
+        let path = normalize_path(path);
+        if self.is_authored_output_path(&path) == admitted {
+            return;
+        }
+        let mut paths = self.vfs.options().authored_output_paths.clone();
+        if admitted {
+            paths.insert(path);
+        } else {
+            paths.remove(&path);
+        }
+        self.set_authored_output_paths(paths);
     }
 
     pub fn asset_roots(&self) -> &[PathBuf] {
@@ -346,6 +383,8 @@ impl AnalysisHost {
 
         self.asset_roots = roots;
         self.asset_index = None;
+        self.asset_index_generation =
+            NEXT_ASSET_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.invalidate_all_analysis();
         self.bump_revision();
     }
@@ -359,8 +398,10 @@ impl AnalysisHost {
             self.shader_overlays.remove(&path);
         }
         if let Some(index) = &mut self.asset_index {
-            index.update_shader(&path, source);
+            index.update_shader_overlays(&self.shader_overlays, Some(&path));
         }
+        self.asset_index_generation =
+            NEXT_ASSET_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.cache.borrow_mut().invalidate_all();
         self.clear_query_caches();
         self.bump_revision();
@@ -370,15 +411,15 @@ impl AnalysisHost {
         let roots = analysis_asset_roots(self.source_roots(), &self.asset_roots).to_vec();
         let mut index =
             asset::AssetIndex::from_roots_with_previous(&roots, self.asset_index.as_ref());
-        for (path, source) in &self.shader_overlays {
-            index.update_shader(path, Some(source.clone()));
-        }
+        index.update_shader_overlays(&self.shader_overlays, None);
 
         if self.asset_index.as_ref() == Some(&index) {
             return;
         }
 
         self.asset_index = Some(index);
+        self.asset_index_generation =
+            NEXT_ASSET_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.cache.borrow_mut().invalidate_all();
         self.clear_query_caches();
         self.bump_revision();
@@ -445,6 +486,18 @@ impl AnalysisHost {
 
         if self.vfs.disk_file_matches(&path, &source, vfs_kind) {
             return false;
+        }
+
+        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
+            // The native semantic session consumes VFS source versions and
+            // resolves its own upstream dependency invalidation. Do not run
+            // the legacy parser/export comparison on an opted-in edit.
+            self.vfs.set_disk_file(&path, source, vfs_kind);
+            if had_module_path != self.has_module_path(&path) {
+                self.bump_module_path_revision();
+            }
+            self.bump_revision();
+            return true;
         }
 
         self.adopt_current_snapshot_files();
@@ -518,6 +571,15 @@ impl AnalysisHost {
             return;
         }
 
+        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
+            self.vfs.open_file(&path, source, vfs_kind);
+            if had_module_path != self.has_module_path(&path) {
+                self.bump_module_path_revision();
+            }
+            self.bump_revision();
+            return;
+        }
+
         self.adopt_current_snapshot_files();
         // Opening an indexed file changes overlay ownership, not its semantics.
         if self.vfs.source(&path) == Some(source.as_str()) && self.vfs.kind(&path) == Some(vfs_kind)
@@ -568,6 +630,652 @@ impl AnalysisHost {
         self.bump_revision();
     }
 
+    /// M1 research query over the exact current VFS revision, without
+    /// invoking the legacy general-language checker for this query.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_migration_probe(
+        &self,
+        path: &Path,
+        position: Option<SourcePosition>,
+        cancelled: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<serde_json::Value, String> {
+        let vfs = self.vfs.snapshot();
+        let modules = self.module_path_index(&vfs);
+        let mut session = self
+            .luau_spike_session
+            .lock()
+            .map_err(|_| "Luau migration session lock poisoned".to_owned())?;
+        super::luau_spike::analyze_snapshot(
+            &mut session,
+            self.revision,
+            &vfs,
+            &modules,
+            path,
+            position,
+            cancelled,
+        )
+    }
+
+    /// Preview static module-reference edits against a hypothetical relocated
+    /// module index. The checked project and VFS revision must still be current;
+    /// this method cannot run project code or apply edits.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_file_rename_edits(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        analysis: &super::luau_project::LuauProjectAnalysis,
+        pairs: &[(PathBuf, PathBuf)],
+        config_sources: &BTreeMap<PathBuf, String>,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<Vec<crate::TextEdit>, super::luau_spike::LuauError> {
+        use super::luau_spike::{LuauError, LuauStatus};
+        let vfs = self.vfs.snapshot();
+        if !analysis.analysis.stamp.matches(self.revision, &vfs) {
+            return Err(LuauError::Stale {
+                revision: analysis.analysis.revision(),
+                accepted_revision: self.revision,
+            });
+        }
+        if analysis.analysis.status != LuauStatus::Checked
+            || analysis.analysis.project_global_writes.contains("require")
+            || analysis.analysis.project_global_writes.contains("_G")
+        {
+            return Err(LuauError::InvalidInput(
+                "Module move requires a qualified stock loader and current native source graph"
+                    .into(),
+            ));
+        }
+        let modules = self.module_path_index(&vfs);
+        let mut projects = self
+            .luau_projects
+            .lock()
+            .map_err(|_| LuauError::Transport("Luau project session lock poisoned".into()))?;
+        projects
+            .get_mut(workspace.root())
+            .ok_or_else(|| LuauError::InvalidInput("Missing current module move project".into()))?
+            .file_rename_edits(
+                self.revision,
+                &vfs,
+                workspace,
+                &modules,
+                pairs,
+                config_sources,
+                cancellation,
+            )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn luau_module_graph_paths(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<Vec<PathBuf>, super::luau_spike::LuauError> {
+        use super::luau_spike::LuauError;
+        let vfs = self.luau_vfs_snapshot()?;
+        let modules = self.module_path_index(&vfs);
+        self.luau_projects
+            .lock()
+            .map_err(|_| LuauError::Transport("Luau project session lock poisoned".into()))?
+            .entry(workspace.root().to_path_buf())
+            .or_default()
+            .module_graph_paths(self.revision, &vfs, workspace, &modules, cancellation)
+    }
+
+    /// Parse-only workspace symbol facts from the same retained source
+    /// scans as upstream require discovery, with no legacy semantic warm.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_workspace_symbols(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        query: &str,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<Vec<crate::WorkspaceSymbol>, super::luau_spike::LuauError> {
+        use super::luau_spike::LuauError;
+        let vfs = self.vfs.snapshot();
+        let modules = self.module_path_index(&vfs);
+        let mut projects = self
+            .luau_projects
+            .lock()
+            .map_err(|_| LuauError::Transport("Luau project session lock poisoned".into()))?;
+        projects
+            .entry(workspace.root().to_path_buf())
+            .or_default()
+            .workspace_symbols(
+                self.revision,
+                &vfs,
+                workspace,
+                &modules,
+                query,
+                cancellation,
+            )
+    }
+
+    /// Additional quick fixes for an actual missing type diagnostic. The
+    /// parse-only export candidate index and explicit native contract check
+    /// share the retained project session; only checked export/return TypeId
+    /// identity can authorize a standard erased import.
+    #[cfg(feature = "luau-migration-spike")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn luau_type_import_actions(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        analysis: &super::luau_project::LuauProjectAnalysis,
+        selection: crate::SourceSpan,
+        diagnostics: &[crate::Diagnostic],
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<Vec<crate::CodeAction>, super::luau_spike::LuauError> {
+        use super::luau_spike::{
+            LuauEditorOperation, LuauEditorOptions, LuauError, LuauQuery, LuauQueryDetails,
+            LuauStatus,
+        };
+        let path = &analysis.analysis.entry;
+        let vfs = self.vfs.snapshot();
+        if !analysis.analysis.stamp.matches(self.revision, &vfs) {
+            return Err(LuauError::Stale {
+                revision: analysis.analysis.revision(),
+                accepted_revision: self.revision,
+            });
+        }
+        if analysis.analysis.status != LuauStatus::Checked
+            || !workspace.source_classification(path).is_typed()
+        {
+            return Ok(Vec::new());
+        }
+        let source = vfs
+            .source(path)
+            .ok_or_else(|| LuauError::InvalidInput("Missing authored type import source".into()))?;
+        let missing = analysis
+            .analysis
+            .queries
+            .iter()
+            .find_map(|query| match query.details.as_ref() {
+                Some(LuauQueryDetails::CodeActions {
+                    missing_types,
+                    omission: None,
+                    ..
+                }) => Some(missing_types),
+                _ => None,
+            })
+            .into_iter()
+            .flatten()
+            .filter(|fact| fact.applies(path, source, selection, diagnostics))
+            .collect::<Vec<_>>();
+        if missing.is_empty() {
+            return Ok(Vec::new());
+        }
+        let names = missing
+            .iter()
+            .map(|fact| fact.name.clone())
+            .collect::<std::collections::BTreeSet<_>>();
+        let modules = self.module_path_index(&vfs);
+        let targets = {
+            let mut projects = self
+                .luau_projects
+                .lock()
+                .map_err(|_| LuauError::Transport("Luau project session lock poisoned".into()))?;
+            projects
+                .get_mut(workspace.root())
+                .ok_or_else(|| {
+                    LuauError::InvalidInput("Missing current type import project session".into())
+                })?
+                .type_import_targets(
+                    self.revision,
+                    &vfs,
+                    workspace,
+                    &modules,
+                    path,
+                    &names,
+                    cancellation,
+                )?
+        };
+        if targets.is_empty() {
+            return Ok(Vec::new());
+        }
+        let result = self.luau_editor_analysis(
+            workspace,
+            path,
+            &[LuauQuery {
+                id: "type-import-contracts".into(),
+                position: crate::SourcePosition { line: 1, column: 1 },
+                complete: false,
+                operation: Some(LuauEditorOperation::TypeImports),
+                options: Some(LuauEditorOptions {
+                    type_import_candidates: targets
+                        .iter()
+                        .map(|target| target.candidate.clone())
+                        .collect(),
+                    ..Default::default()
+                }),
+            }],
+            definitions,
+            config,
+            cancellation,
+        )?;
+        if result.analysis.status != LuauStatus::Checked {
+            return Err(LuauError::Transport(format!(
+                "Native type import contracts are unqualified: {:?}",
+                result.analysis.status
+            )));
+        }
+        let Some(LuauQueryDetails::TypeImports { contracts }) = result
+            .analysis
+            .queries
+            .first()
+            .and_then(|query| query.details.as_ref())
+        else {
+            return Err(LuauError::Transport(
+                "Missing checked type import contracts".into(),
+            ));
+        };
+        Ok(super::luau_project::type_imports::compose(
+            path, source, &missing, &targets, contracts,
+        ))
+    }
+
+    /// Project-wide upstream semantic query, with one retained session per
+    /// configured workspace. The caller supplies trusted generated catalog
+    /// definitions and effective project settings, never legacy type facts.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_project_analysis(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        queries: &[super::luau_spike::LuauQuery],
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<super::luau_project::LuauProjectAnalysis, super::luau_spike::LuauError> {
+        self.luau_project_analysis_impl(
+            workspace,
+            path,
+            queries,
+            definitions,
+            config,
+            cancellation,
+            false,
+            true,
+        )
+    }
+
+    /// Editor recovery is still the same retained upstream Frontend. It
+    /// admits upstream parser recovery ASTs after the nonexecution/target
+    /// preflight; compiler/build requests retain the strict legality gate.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_editor_analysis(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        queries: &[super::luau_spike::LuauQuery],
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<super::luau_project::LuauProjectAnalysis, super::luau_spike::LuauError> {
+        self.luau_project_analysis_impl(
+            workspace,
+            path,
+            queries,
+            definitions,
+            config,
+            cancellation,
+            true,
+            true,
+        )
+    }
+
+    /// Narrow read-only cursor/document facts without the entry-wide
+    /// usage and import/erasure inventory. Domain capture, diagnostics,
+    /// source mapping and actual upstream queries are unchanged.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_editor_cursor_analysis(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        queries: &[super::luau_spike::LuauQuery],
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<super::luau_project::LuauProjectAnalysis, super::luau_spike::LuauError> {
+        self.luau_project_analysis_impl(
+            workspace,
+            path,
+            queries,
+            definitions,
+            config,
+            cancellation,
+            true,
+            false,
+        )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[allow(clippy::too_many_arguments)] // Explicit immutable shared snapshot inputs and query policy.
+    fn luau_project_analysis_impl(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        queries: &[super::luau_spike::LuauQuery],
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+        allow_incomplete: bool,
+        include_usage_facts: bool,
+    ) -> Result<super::luau_project::LuauProjectAnalysis, super::luau_spike::LuauError> {
+        use super::luau_project::ProjectRequest;
+        use super::luau_spike::LuauError;
+        let vfs = self.luau_vfs_snapshot()?;
+        let modules = self.module_path_index(&vfs);
+        let mut projects = self
+            .luau_projects
+            .lock()
+            .map_err(|_| LuauError::Transport("Luau project session lock poisoned".to_owned()))?;
+        projects
+            .entry(workspace.root().to_path_buf())
+            .or_default()
+            .analyze(
+                ProjectRequest {
+                    revision: self.revision,
+                    module_path_revision: self.module_path_revision,
+                    snapshot: &vfs,
+                    modules: &modules,
+                    workspace,
+                    asset_index: self.asset_index.as_ref(),
+                    asset_index_generation: self.asset_index_generation,
+                    entry: path,
+                    queries,
+                    definitions,
+                    config,
+                    jit: &self.config_for_path(path).jit,
+                    allow_incomplete,
+                    include_usage_facts,
+                },
+                cancellation,
+            )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn luau_vfs_snapshot(&self) -> Result<Arc<VfsSnapshot>, super::luau_spike::LuauError> {
+        use super::luau_spike::LuauError;
+        let versions = self.vfs.source_identity();
+        let mut cache = self
+            .luau_vfs_snapshot
+            .lock()
+            .map_err(|_| LuauError::Transport("Luau VFS snapshot cache lock poisoned".into()))?;
+        if let Some((_, snapshot)) = cache.as_ref().filter(|(revision, snapshot)| {
+            *revision == self.revision
+                && Arc::ptr_eq(snapshot.source_identity(), &versions)
+                && snapshot.options() == self.vfs.options()
+        }) {
+            return Ok(Arc::clone(snapshot));
+        }
+        let snapshot = Arc::new(self.vfs.snapshot());
+        // An older detached request must never displace a newer host cache.
+        if cache
+            .as_ref()
+            .is_none_or(|(revision, _)| *revision <= self.revision)
+        {
+            *cache = Some((self.revision, Arc::clone(&snapshot)));
+        }
+        Ok(snapshot)
+    }
+
+    /// Read-only health from actual completed native requests. No parsing,
+    /// type-checking or legacy semantic warm-up is triggered by this call.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_session_health(
+        &self,
+    ) -> Result<
+        Option<BTreeMap<PathBuf, super::luau_project::LuauSessionHealth>>,
+        super::luau_spike::LuauError,
+    > {
+        use std::sync::TryLockError;
+        let projects = match self.luau_projects.try_lock() {
+            Ok(projects) => projects,
+            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::Poisoned(_)) => {
+                return Err(super::luau_spike::LuauError::Transport(
+                    "Luau project session lock poisoned".into(),
+                ))
+            }
+        };
+        Ok(Some(
+            projects
+                .iter()
+                .filter_map(|(root, session)| {
+                    session
+                        .health()
+                        .map(|health| (root.clone(), health.clone()))
+                })
+                .collect(),
+        ))
+    }
+
+    /// Resolve actual authored DSL header modules using the same cached
+    /// project module index and retained upstream Frontend. Incomplete
+    /// dialogue buffers use only their valid recovery imports; no synthetic
+    /// document is constructed and no legacy semantic snapshot is involved.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_dialogue_editor_facts(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        position: Option<crate::SourcePosition>,
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<super::luau_dialogue_contracts::LuauDialogueEditorFacts, super::luau_spike::LuauError>
+    {
+        use super::luau_dialogue_contracts::LuauDialogueEditorFacts;
+        use super::luau_spike::{
+            LuauEditorOperation, LuauError, LuauQuery, LuauQueryDetails, LuauStatus,
+        };
+        use crate::dialogue_asset;
+        let vfs = self.vfs.snapshot();
+        let text = vfs
+            .source(path)
+            .ok_or_else(|| LuauError::InvalidInput("Missing authored Dialogue source".into()))?;
+        let imports = dialogue_asset::character_imports(text);
+        if imports.len() > 128 {
+            return Err(LuauError::InvalidInput(
+                "Dialogue header import count exceeds its static bound".into(),
+            ));
+        }
+        let selected = position.and_then(|position| {
+            if let Some(target) = dialogue_asset::expressions::target_at(path, text, position) {
+                return Some(target.import.alias.value);
+            }
+            if let Some((token, _)) = dialogue_asset::speaker_token(text, position, false) {
+                if let Some((alias, _)) = token.split_once('.') {
+                    return Some(alias.to_owned());
+                }
+            }
+            if dialogue_asset::contracts::token_at(text, position).is_some() {
+                let action = text
+                    .lines()
+                    .nth(position.line.saturating_sub(1))
+                    .is_some_and(|line| line.trim_start().starts_with("@action"));
+                return Some(if action { "__actions" } else { "__events" }.into());
+            }
+            if dialogue_asset::paths::token_at(text, position, true).is_some()
+                || dialogue_asset::placeholders::name_at(text, position).is_some()
+            {
+                return Some("__context".into());
+            }
+            None
+        });
+        let modules = self.module_path_index(&vfs);
+        let mut result = LuauDialogueEditorFacts::default();
+        if position
+            .is_some_and(|position| dialogue_asset::voice::cue_at(text, position, true).is_some())
+        {
+            let mut projects = self
+                .luau_projects
+                .lock()
+                .map_err(|_| LuauError::Transport("Luau project session lock poisoned".into()))?;
+            result.voice_cues = projects
+                .entry(workspace.root().to_path_buf())
+                .or_default()
+                .dialogue_voice_facts(self.revision, &vfs, workspace)?;
+        }
+
+        let mut counts = std::collections::BTreeMap::new();
+        for import in &imports {
+            *counts.entry(import.alias.value.as_str()).or_insert(0usize) += 1;
+        }
+        for import in &imports {
+            if counts[import.alias.value.as_str()] != 1 {
+                continue;
+            }
+            let Ok(target) = modules.resolve_luau_requirement(
+                path,
+                &import.module.value,
+                &workspace.config().extension,
+                workspace.require_path_separator(),
+            ) else {
+                continue;
+            };
+            let alias = &import.alias.value;
+            result
+                .imports
+                .insert(alias.clone(), target.analysis_path.clone());
+            // Cursor operations only need the selected actual module. A
+            // source-only label/voice/rich query needs no upstream check.
+            if position.is_some() && selected.as_ref() != Some(alias) {
+                continue;
+            }
+            let query = LuauQuery {
+                id: "dialogue-registry".into(),
+                position: crate::SourcePosition { line: 1, column: 1 },
+                complete: false,
+                operation: Some(LuauEditorOperation::DialogueRegistry),
+                options: None,
+            };
+            let analysis = self.luau_editor_analysis(
+                workspace,
+                &target.analysis_path,
+                &[query],
+                definitions,
+                config,
+                cancellation,
+            )?;
+            if analysis.analysis.status != LuauStatus::Checked {
+                return Err(LuauError::InvalidInput(
+                    "Dialogue imported registry analysis did not complete".into(),
+                ));
+            }
+            let Some(LuauQueryDetails::DialogueRegistry { facts }) = analysis
+                .analysis
+                .queries
+                .first()
+                .and_then(|query| query.details.as_ref())
+            else {
+                return Err(LuauError::Transport(
+                    "missing checked Dialogue registry facts".into(),
+                ));
+            };
+            let mut facts = facts.clone();
+            if matches!(alias.as_str(), "__context" | "__events" | "__actions") {
+                // A wrong-kind recovery import must never publish another
+                // registry's names as if its authored directive declared them.
+                let kind = alias.trim_start_matches("__");
+                facts.origins.retain(|actual, _| actual == kind);
+                if kind != "context" {
+                    facts.context_fields.clear();
+                }
+                if kind != "events" {
+                    facts.events.clear();
+                }
+                if kind != "actions" {
+                    facts.actions.clear();
+                }
+                result
+                    .contracts
+                    .merge(facts)
+                    .map_err(LuauError::InvalidInput)?;
+            } else {
+                result
+                    .characters
+                    .insert(alias.clone(), std::mem::take(&mut facts.characters));
+            }
+        }
+        Ok(result)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_project_semantic_diagnostics(
+        &self,
+        analysis: &super::luau_project::LuauProjectAnalysis,
+        workspace: &crate::ProjectWorkspace,
+    ) -> Vec<crate::Diagnostic> {
+        let snapshot = self.vfs.snapshot();
+        if !analysis.analysis.stamp.matches(self.revision, &snapshot) {
+            return vec![crate::Diagnostic::error(
+                workspace.config_path(),
+                1,
+                1,
+                "Stale Luau analysis result was discarded",
+            )
+            .with_code(crate::DiagnosticCode::CONFIG_PARSE)];
+        }
+        let mut diagnostics = analysis.diagnostics(&snapshot, workspace.config_path());
+        diagnostics.extend(self.adopted_asset_diagnostics(analysis, workspace));
+        diagnostics.extend(self.adopted_sprite_diagnostics(analysis, workspace));
+        if let Some(source) = snapshot.source(&analysis.analysis.entry) {
+            diagnostics.extend(analysis.shader_catalog.loader_diagnostics(
+                self.asset_index.as_ref(),
+                workspace,
+                &analysis.analysis.entry,
+                source,
+                &analysis.analysis.shader_loaders,
+            ));
+        }
+        super::luau_diagnostic_policy::apply_project_policy(
+            analysis,
+            &snapshot,
+            &workspace.config().diagnostics,
+            diagnostics,
+        )
+    }
+
+    /// Standard Luau and hard stock-runtime qualification have a shared
+    /// source owner. Build uses semantic diagnostics plus its emitted plan,
+    /// avoiding a second extraction just to check target requirements.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_project_diagnostics(
+        &self,
+        analysis: &super::luau_project::LuauProjectAnalysis,
+        workspace: &crate::ProjectWorkspace,
+    ) -> Vec<crate::Diagnostic> {
+        use super::luau_spike::{LuauDiagnosticOrigin, LuauStatus};
+        let mut diagnostics = self.luau_project_semantic_diagnostics(analysis, workspace);
+        let path = &analysis.analysis.entry;
+        if analysis.analysis.status == LuauStatus::Checked
+            && analysis
+                .analysis
+                .stamp
+                .matches(self.revision, &self.vfs.snapshot())
+            && workspace.source_classification(path)
+                == crate::project_model::ProjectSourceKind::Typed
+            && !analysis.analysis.diagnostics.iter().any(|item| {
+                item.module == *path
+                    && matches!(
+                        item.origin,
+                        LuauDiagnosticOrigin::Syntax
+                            | LuauDiagnosticOrigin::Compiler
+                            | LuauDiagnosticOrigin::Target
+                    )
+            })
+        {
+            if let Some(source) = self.source_text(path) {
+                diagnostics.extend(crate::emit::adopted::luau_target_diagnostics(
+                    path, source, workspace, analysis,
+                ));
+            }
+        }
+        diagnostics
+    }
+
     pub fn snapshot(&self) -> AnalysisSnapshot {
         let _profile = profile::span("analysis.snapshot");
         if let Some(cached) = self
@@ -585,6 +1293,9 @@ impl AnalysisHost {
         let source_roots = vfs.source_roots().to_vec();
         let live_paths = vfs
             .files()
+            .filter(|file| {
+                self.config_for_path(file.path()).language == crate::ProjectLanguage::Legacy
+            })
             .map(|file| file.path().to_path_buf())
             .collect::<BTreeSet<_>>();
         let files = {
@@ -593,6 +1304,7 @@ impl AnalysisHost {
             cache.retain_paths(&live_paths);
 
             vfs.files()
+                .filter(|file| live_paths.contains(file.path()))
                 .map(|file| {
                     let analysis_file = cache.cached_file(
                         file.path(),
@@ -744,9 +1456,23 @@ impl AnalysisHost {
         drop(last_good_files);
         self.refresh_last_good_files(&files);
 
+        let mut input_errors = self.input_errors.clone();
+        for file in vfs.files() {
+            if !live_paths.contains(file.path()) {
+                input_errors.entry(file.path().to_path_buf()).or_insert_with(|| {
+                    crate::Diagnostic::error(
+                        file.path(),
+                        1,
+                        1,
+                        "Luau projects require the upstream semantic query; legacy analysis is disabled",
+                    )
+                    .with_code(crate::DiagnosticCode::CONFIG_PARSE)
+                });
+            }
+        }
         let snapshot = AnalysisSnapshot {
             dialogue_diagnostics: Arc::new(OnceLock::new()),
-            input_errors: self.input_errors.clone(),
+            input_errors,
             revision: self.revision,
             config: self.config.clone(),
             workspace_configs: self.workspace_configs.clone(),
@@ -813,6 +1539,12 @@ impl AnalysisHost {
 
     pub(crate) fn detached_clone_for_ephemeral_analysis(&self) -> Self {
         let mut detached = self.clone();
+        #[cfg(feature = "luau-migration-spike")]
+        {
+            detached.luau_spike_session = Arc::new(Mutex::new(Default::default()));
+            detached.luau_projects = Arc::new(Mutex::new(Default::default()));
+            detached.luau_vfs_snapshot = Arc::new(Mutex::new(None));
+        }
         // Keep the VFS clone intact: its source-version allocator is shared by
         // one VFS lineage, so coordinator and ephemeral edits cannot assign
         // the same version to different effective sources.
@@ -1018,6 +1750,15 @@ impl AnalysisHost {
 
     pub fn fast_diagnostics(&self, path: impl AsRef<Path>) -> Vec<Diagnostic> {
         let path = normalize_path(path.as_ref());
+        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
+            return vec![crate::Diagnostic::error(
+                &path,
+                1,
+                1,
+                "Luau projects require the upstream diagnostic query; legacy analysis is disabled",
+            )
+            .with_code(crate::DiagnosticCode::CONFIG_PARSE)];
+        }
         let Some(source) = self.vfs.source(&path) else {
             return Vec::new();
         };
@@ -1532,6 +2273,17 @@ impl AnalysisHost {
         }
     }
 
+    /// A configuration overlay can change effective semantic inputs without
+    /// changing an authored VFS source version.
+    pub fn invalidate_luau_project_inputs(&mut self) {
+        self.bump_revision();
+    }
+
+    /// Exact overlay-first VFS text for protocol coordinate conversion.
+    pub fn source_text(&self, path: &Path) -> Option<&str> {
+        self.vfs.source(path)
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -1719,6 +2471,27 @@ impl AnalysisHost {
         self.prepare_local_inline_completion_with_sources(path, include_project, false)
     }
 
+    fn native_inline_pattern_targets(&self, _path: &Path) -> Option<BTreeSet<PathBuf>> {
+        #[cfg(not(feature = "luau-migration-spike"))]
+        return None;
+        #[cfg(feature = "luau-migration-spike")]
+        {
+            let path = _path;
+            let version = self.vfs.source_version(path)?;
+            let projects = self.luau_projects.try_lock().ok()?;
+            let (_, project) = projects
+                .iter()
+                .filter(|(root, _)| path.starts_with(root))
+                .max_by_key(|(root, _)| root.components().count())?;
+            project.inline_pattern_targets(
+                self.revision,
+                path,
+                version,
+                self.project_pattern_limits.max_related_targets,
+            )
+        }
+    }
+
     pub fn prepare_local_inline_completion_with_sources(
         &self,
         path: impl AsRef<Path>,
@@ -1726,9 +2499,15 @@ impl AnalysisHost {
         include_statistical: bool,
     ) -> Option<crate::PreparedInlineCompletion> {
         let path = normalize_path(path.as_ref());
+        let adopted = self.config_for_path(&path).language == crate::ProjectLanguage::Luau;
+        if adopted && !cfg!(feature = "luau-migration-spike") {
+            return None;
+        }
         let source = self.vfs.source(&path)?.to_owned();
         let kind = self.vfs.kind(&path).map(analysis_source_kind)?;
-        let baseline_parse_errors = self.peek_current_parse_errors(&path);
+        let baseline_parse_errors = (!adopted)
+            .then(|| self.peek_current_parse_errors(&path))
+            .flatten();
         self.inline_completion_stats
             .requests
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1739,7 +2518,32 @@ impl AnalysisHost {
         };
         counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
-        let project = (include_project || include_statistical).then(|| {
+        // Adopted retrieval consumes the current native dependency set.
+        // A speculative request never acquires the checker or scans source.
+        let native_targets = (adopted && (include_project || include_statistical))
+            .then(|| self.native_inline_pattern_targets(&path))
+            .flatten();
+        let statistical_scope = if !include_statistical {
+            None
+        } else if adopted {
+            if self.inline_statistical_enabled
+                && kind == AnalysisSourceKind::Tua
+                && source.len() <= crate::inline_completion::statistical::MAX_SOURCE_BYTES
+            {
+                self.vfs.source_version(&path).and_then(|version| {
+                    self.project_pattern_corpus
+                        .native_statistical_scope(&path, &source, version)
+                })
+            } else {
+                None
+            }
+        } else {
+            self.peek_current_statistical_scope(&path)
+        };
+        let project = ((!adopted && (include_project || include_statistical))
+            || native_targets.is_some()
+            || statistical_scope.is_some())
+        .then(|| {
             // Capture the live epoch before any immutable project value. A
             // concurrent generation change or clear after this point makes
             // the prepared request stale instead of blessing the old corpus
@@ -1752,16 +2556,15 @@ impl AnalysisHost {
                 generation: self.project_pattern_eligibility.generation(),
                 eligibility_epoch,
                 limits: self.project_pattern_limits,
+                native_targets,
             }
         });
-        let statistical_scope = include_statistical
-            .then(|| self.peek_current_statistical_scope(&path))
-            .flatten();
         let include_ecs = self.config_for_path(&path).ecs.enabled;
         Some(crate::PreparedInlineCompletion {
             path,
             source,
             kind,
+            adopted,
             include_ecs,
             baseline_parse_errors,
             project,
@@ -1800,7 +2603,9 @@ impl AnalysisHost {
         let path = normalize_path(path.as_ref());
         let kind = analysis_source_kind(self.vfs.kind(&path)?);
         let include_exact = self.project_pattern_exact_enabled.unwrap_or(true);
-        if !include_exact && (!self.inline_statistical_enabled || kind != AnalysisSourceKind::Tua) {
+        let adopted = self.config_for_path(&path).language == crate::ProjectLanguage::Luau;
+        let include_statistical = self.inline_statistical_enabled;
+        if !include_exact && (!include_statistical || kind != AnalysisSourceKind::Tua) {
             return None;
         }
         Some(crate::PatternCorpusBuildInput::new(
@@ -1809,7 +2614,8 @@ impl AnalysisHost {
             kind,
             self.vfs.source_version(&path)?,
             include_exact,
-            self.inline_statistical_enabled,
+            include_statistical,
+            adopted,
         ))
     }
 
@@ -2069,25 +2875,32 @@ impl AnalysisHost {
         let Some(source) = self.vfs.source(&path) else {
             return Vec::new();
         };
-        self.project_pattern_corpus.query(
-            crate::inline_completion::PatternCorpusQuery {
-                generation: self.project_pattern_eligibility.generation(),
-                active_path: &path,
-                active_source: source,
-                prefix,
-                active_line,
-                max_results,
-                max_active_source_bytes: self.project_pattern_limits.max_active_source_bytes,
-                max_query_patterns: self.project_pattern_limits.max_query_patterns,
-                max_query_prefix_bytes: self.project_pattern_limits.max_query_prefix_bytes,
-                max_related_targets: self.project_pattern_limits.max_related_targets,
-                rank_same_directory: self.project_pattern_limits.rank_same_directory,
-                rest_of_project_only: false,
-                budget: *budget,
-                cancelled,
-            },
-            |candidate| self.vfs.source_version(candidate),
-        )
+        let request = crate::inline_completion::PatternCorpusQuery {
+            generation: self.project_pattern_eligibility.generation(),
+            active_path: &path,
+            active_source: source,
+            prefix,
+            active_line,
+            max_results,
+            max_active_source_bytes: self.project_pattern_limits.max_active_source_bytes,
+            max_query_patterns: self.project_pattern_limits.max_query_patterns,
+            max_query_prefix_bytes: self.project_pattern_limits.max_query_prefix_bytes,
+            max_related_targets: self.project_pattern_limits.max_related_targets,
+            rank_same_directory: self.project_pattern_limits.rank_same_directory,
+            rest_of_project_only: false,
+            budget: *budget,
+            cancelled,
+        };
+        let current = |candidate: &Path| self.vfs.source_version(candidate);
+        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
+            let Some(targets) = self.native_inline_pattern_targets(&path) else {
+                return Vec::new();
+            };
+            self.project_pattern_corpus
+                .query_with_targets(request, Some(&targets), current)
+        } else {
+            self.project_pattern_corpus.query(request, current)
+        }
     }
 
     pub fn project_declared_love_callbacks(&self) -> BTreeSet<String> {
@@ -2145,6 +2958,9 @@ impl AnalysisHost {
 
     fn current_analysis_file(&self, path: &Path) -> Option<AnalysisFile> {
         let path = normalize_path(path);
+        if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
+            return None;
+        }
         let _profile = profile::span_for_path("analysis.current_file", &path);
         let source = self.vfs.source(&path)?;
         let kind = analysis_source_kind(self.vfs.kind(&path)?);

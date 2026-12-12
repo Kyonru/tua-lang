@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use full_moon::ast::{Call, Expression, FunctionArgs, FunctionCall, Prefix, Suffix};
 use full_moon::tokenizer::TokenType;
 
-use crate::module_link::{module_specifier_literals, ModuleSpecifierKind};
+use crate::module_link::lua_required_modules;
 
 #[derive(Clone, Copy)]
 pub struct BundledRuntime {
@@ -15,6 +15,27 @@ pub struct BundledRuntime {
 }
 
 pub const RUNTIMES: &[BundledRuntime] = &[
+    BundledRuntime {
+        module: "shove",
+        file_name: "shove.lua",
+        source: || include_str!("../../../vendor/runtime/shove/shove.lua"),
+        dependencies: &["shove-profiler", "shove.LICENSE"],
+        explicit_import: true,
+    },
+    BundledRuntime {
+        module: "shove-profiler",
+        file_name: "shove-profiler.lua",
+        source: || include_str!("../../../vendor/runtime/shove/shove-profiler.lua"),
+        dependencies: &["shove.LICENSE"],
+        explicit_import: true,
+    },
+    BundledRuntime {
+        module: "shove.LICENSE",
+        file_name: "shove.LICENSE",
+        source: || include_str!("../../../vendor/runtime/shove/LICENSE"),
+        dependencies: &[],
+        explicit_import: false,
+    },
     BundledRuntime {
         module: "tuadialogue.history",
         file_name: "tuadialogue/history.lua",
@@ -149,6 +170,13 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         file_name: "tuasprite.lua",
         source: crate::tuasprite_runtime_source,
         dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
+        module: "tuaspritesheet",
+        file_name: "tuaspritesheet.lua",
+        source: || include_str!("../../../vendor/runtime/tuaspritesheet.lua"),
+        dependencies: &["anim8", "tuasprite"],
         explicit_import: false,
     },
     BundledRuntime {
@@ -287,6 +315,109 @@ pub const RUNTIMES: &[BundledRuntime] = &[
         explicit_import: true,
     },
     BundledRuntime {
+        module: "tuapgm",
+        file_name: "tuapgm.lua",
+        source: || crate::builtin_module::PGM.source,
+        dependencies: &[],
+        explicit_import: true,
+    },
+    BundledRuntime {
+        module: "tuascene3d_daylight",
+        file_name: "tuascene3d_daylight.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_daylight.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
+        module: "tuascene3d_foliage",
+        file_name: "tuascene3d_foliage.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_foliage.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
+        module: "tuascene3d_field",
+        file_name: "tuascene3d_field.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_field.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
+        module: "tuascene3d_particles",
+        file_name: "tuascene3d_particles.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_particles.lua"),
+        dependencies: &["tuascene3d_daylight"],
+        explicit_import: false,
+    },
+    BundledRuntime {
+        module: "tuascene3d_water",
+        file_name: "tuascene3d_water.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_water.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
+        module: "tuascene3d_paint",
+        file_name: "tuascene3d_paint.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_paint.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
+        module: "tuascene3d_terrain_sweep",
+        file_name: "tuascene3d_terrain_sweep.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_terrain_sweep.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
+        module: "tuascene3d_ramp_sweep",
+        file_name: "tuascene3d_ramp_sweep.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_ramp_sweep.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
+        module: "tuascene3d_capsule",
+        file_name: "tuascene3d_capsule.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_capsule.lua"),
+        dependencies: &[],
+        explicit_import: false,
+    },
+    BundledRuntime {
+        module: "tuascene3d_heightfield",
+        file_name: "tuascene3d_heightfield.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_heightfield.lua"),
+        dependencies: &["tuascene3d_terrain_sweep"],
+        explicit_import: false,
+    },
+    BundledRuntime {
+        module: "tuascene3d_animation",
+        file_name: "tuascene3d_animation.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_animation.lua"),
+        dependencies: &["tuascene3d_model"],
+        explicit_import: true,
+    },
+    BundledRuntime {
+        module: "tuascene3d_model",
+        file_name: "tuascene3d_model.lua",
+        source: || include_str!("../../../vendor/runtime/tuascene3d/tuascene3d_model.lua"),
+        dependencies: &["tuascene3d"],
+        explicit_import: true,
+    },
+    BundledRuntime {
+        module: "tuascene3d",
+        file_name: "tuascene3d.lua",
+        source: || crate::builtin_module::SCENE3D.source,
+        dependencies: &[
+            "tuascene3d_heightfield",
+            "tuascene3d_capsule",
+            "tuascene3d_ramp_sweep",
+            "tuascene3d_paint",
+        ],
+        explicit_import: true,
+    },
+    BundledRuntime {
         module: "tuacamera",
         file_name: "tuacamera.lua",
         source: crate::tuacamera_runtime_source,
@@ -335,11 +466,76 @@ pub fn bundled_runtime(module: &str) -> Option<&'static BundledRuntime> {
 }
 
 pub fn bundled_runtime_requirements(source: &str) -> BTreeSet<&'static str> {
-    let mut required = module_specifier_literals(source)
-        .into_iter()
-        .filter(|literal| literal.kind == ModuleSpecifierKind::Require && !literal.type_only)
-        .filter_map(|literal| bundled_runtime(&literal.module).map(|runtime| runtime.module))
+    let mut required = lua_required_modules(source)
+        .filter_map(|module| bundled_runtime(&module).map(|runtime| runtime.module))
         .collect::<BTreeSet<_>>();
+    // A factory may be referenced through a local alias of Scene3D. Inspect its
+    // literal member name; the build combines requirements across source files.
+    if [
+        "waterSurface",
+        "foliageMaterial",
+        "daylight",
+        "addModel",
+        "emit",
+        "startEmitter",
+        "addParticleField",
+    ]
+    .iter()
+    .any(|name| source.contains(name))
+    {
+        use full_moon::tokenizer::{Lexer, LexerResult};
+        let tokens = Lexer::new(source, full_moon::LuaVersion::luau().with_luajit()).collect();
+        if let LexerResult::Ok(tokens) | LexerResult::Recovered(tokens, _) = tokens {
+            let tokens: Vec<_> = tokens
+                .iter()
+                .filter(|t| !t.token_type().is_trivia())
+                .collect();
+            if tokens.iter().any(|t| {
+                matches!(t.token_type(),
+                TokenType::StringLiteral { literal, .. } if literal.as_str() == "daylight")
+            }) {
+                required.insert("tuascene3d_daylight");
+            }
+            for pair in tokens.windows(2) {
+                let name = match pair[1].token_type() {
+                    TokenType::Identifier { identifier } if pair[0].to_string() == "." => {
+                        identifier.as_str()
+                    }
+                    TokenType::StringLiteral { literal, .. } if pair[0].to_string() == "[" => {
+                        literal.as_str()
+                    }
+                    TokenType::Identifier { identifier }
+                        if pair[0].to_string() == ":"
+                            && matches!(
+                                identifier.as_str(),
+                                "addModel" | "emit" | "startEmitter" | "addParticleField"
+                            ) =>
+                    {
+                        identifier.as_str()
+                    }
+                    _ => continue,
+                };
+                match name {
+                    "addModel" => {
+                        required.insert("tuascene3d_daylight");
+                    }
+                    "addParticleField" => {
+                        required.insert("tuascene3d_field");
+                    }
+                    "emit" | "startEmitter" => {
+                        required.insert("tuascene3d_particles");
+                    }
+                    "waterSurface" => {
+                        required.insert("tuascene3d_water");
+                    }
+                    "foliageMaterial" => {
+                        required.insert("tuascene3d_foliage");
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
     let mut pending = required.iter().copied().collect::<Vec<_>>();
 
     while let Some(module) = pending.pop() {
@@ -405,6 +601,19 @@ local ignored = "require(\"brinevector\")"
             required,
             BTreeSet::from(["tuaaudio", "tuasignal", "tuastore"])
         );
+    }
+
+    #[test]
+    fn water_is_selected_by_literal_member_access() {
+        for source in [
+            "local f = scene.waterSurface",
+            "return scene['waterSurface']",
+            "local f = scene. -- cached factory\nwaterSurface",
+        ] {
+            assert!(bundled_runtime_requirements(source).contains("tuascene3d_water"));
+        }
+        let dry = "local waterSurface = 'waterSurface' -- scene.waterSurface";
+        assert!(!bundled_runtime_requirements(dry).contains("tuascene3d_water"));
     }
 
     #[test]

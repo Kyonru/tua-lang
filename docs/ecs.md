@@ -126,16 +126,19 @@ System access is inferred conservatively from callback parameters:
   is not used;
 - `read` and `write` are proven references and assignments;
 - `read + write` includes compound assignments such as `position.x += dx`;
-- `unknown mutation` means a method was called on the component value and Tua
-  cannot prove whether that method mutates it.
+- `unknown mutation` means a method was called on the component value, the
+  whole mutable payload escaped to another function, or the callback body
+  was not statically available. Tua cannot prove how it mutates the payload.
 
-Module-qualified references such as `Components.Position` resolve through the
-same project definition index as go-to-definition. Dynamic component lists stay
-unresolved rather than being guessed.
+In a standard Luau project, module-qualified references such as
+`Components.Position` carry the actual checked component source identity
+through imports and re-exports. Components with an omitted or dynamically
+computed schema retain their known authored name without inventing field
+types. Dynamic component lists stay unresolved rather than being guessed.
 
 !!! note "Insights are profiling prompts"
     The Insights tab reports conservative performance observations, not
-    compiler errors. It currently highlights queries wider than three
+    compiler errors. It currently highlights queries wider than four
     components, allocations inside per-entity callbacks, and LOVE resource
     construction inside those callbacks. These observations are prompts to
     profile; they do not change diagnostics or builds.

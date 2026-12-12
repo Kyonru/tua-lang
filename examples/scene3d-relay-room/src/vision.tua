@@ -1,0 +1,60 @@
+local RANGE = 8
+local HALF_ANGLE = math.rad(37)
+local MIN_DOT = math.cos(HALF_ANGLE)
+local COVER_FILTER: SceneQueryFilter = { mask = { cover = true } }
+local SAMPLE_HEIGHTS = { 0.88, 0.55 }
+
+local function eye(guard: SceneCharacter): ScenePoint
+  local shape = guard:shape()
+  return { x = shape.feet.x, y = shape.feet.y + shape.height - 0.12, z = shape.feet.z }
+end
+
+local function coverDistance(world: SceneWorld, origin: ScenePoint, direction: ScenePoint): number
+  local hit = world:raycast({ origin = origin, direction = direction }, RANGE, COVER_FILTER)
+  return hit and hit.distance or RANGE
+end
+
+local function canSee(
+  world: SceneWorld,
+  guard: SceneCharacter,
+  player: SceneCharacter,
+  facing: ScenePoint,
+  crouched: boolean
+): boolean
+  local origin = eye(guard)
+  local shape = player:shape()
+  local x = shape.feet.x - origin.x
+  local z = shape.feet.z - origin.z
+  local range = crouched and 5.6 or RANGE
+  local horizontal = math.sqrt(x * x + z * z)
+  if
+    horizontal > range or (horizontal > 0 and x * facing.x + z * facing.z < horizontal * MIN_DOT)
+  then
+    return false
+  end
+
+  -- A partially exposed player is visible if either sample can be reached.
+  for _, sample in ipairs(SAMPLE_HEIGHTS) do
+    local y = shape.feet.y + shape.height * sample - origin.y
+    local distance = math.sqrt(x * x + y * y + z * z)
+    if distance > 0 and distance <= range then
+      local hit = world:raycast(
+        { origin = origin, direction = { x = x, y = y, z = z } },
+        distance,
+        COVER_FILTER
+      )
+      if not hit then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+return {
+  eye = eye,
+  coverDistance = coverDistance,
+  canSee = canSee,
+  range = RANGE,
+  halfAngle = HALF_ANGLE,
+}

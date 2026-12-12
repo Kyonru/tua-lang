@@ -1,0 +1,85 @@
+local mazes = require("maze")
+type Cell = mazes.Cell
+local layout = require("layout")
+
+local COVER: SceneQueryFilter = { mask = { cover = true } }
+
+local function create(world: SceneWorld, maze: mazes.Maze, index: number)
+  local site = maze.patrol[index]
+  local start = layout.point(site.center, 0)
+  local body: SceneCharacter = world:addCharacter({
+    feet = start,
+    radius = 0.30,
+    height = 1.72,
+    layer = "actors",
+  })
+  local route: { Cell } = {}
+  local nextStop = 1
+  local room = index
+  local sweeping = false
+  local facing: ScenePoint = { x = 0, y = 0, z = 1 }
+  local pause = 0.15 * index
+
+  local function passable(x: number, y: number): boolean
+    local owner = mazes.owner(maze.owners, x, y)
+    return mazes.open(maze.tiles, x, y)
+      and owner ~= maze.startRoom
+      and owner ~= maze.exitRoom
+      and (x ~= maze.gate.x or y ~= maze.gate.y)
+  end
+
+  local function plan()
+    local feet = layout.cell(body:shape().feet)
+    if not sweeping then
+      -- Inspect a small loop inside this room before moving on to the next.
+      local c = maze.patrol[room].center
+      route = {
+        { x = c.x + 1, y = c.y },
+        { x = c.x + 1, y = c.y + 1 },
+        { x = c.x, y = c.y + 1 },
+        c,
+      }
+    else
+      room = room % #maze.patrol + 1
+      route = mazes.route(feet, maze.patrol[room].center, passable)
+    end
+    sweeping = not sweeping
+    nextStop = 1
+  end
+
+  local function update(dt: number)
+    if pause > 0 then
+      pause = pause - dt
+      return
+    end
+    if not route[nextStop] then
+      plan()
+    end
+    local targetCell = route[nextStop]
+    if not targetCell then
+      pause = 0.5
+      return
+    end
+
+    local from = body:shape().feet
+    local target = layout.point(targetCell, 0)
+    local x, z = target.x - from.x, target.z - from.z
+    local distance = math.sqrt(x * x + z * z)
+    if distance <= 0.004 then
+      nextStop = nextStop + 1
+      pause = sweeping and 0.17 or 0
+      return
+    end
+    facing = { x = x / distance, y = 0, z = z / distance }
+    local travel = math.min(distance, (sweeping and 1.68 or 2.02) * dt)
+    body:move({ x = facing.x * travel, y = 0, z = facing.z * travel }, false, COVER)
+  end
+
+  local function heading(): ScenePoint
+    return facing
+  end
+
+  return { body = body, update = update, heading = heading }
+end
+
+return { create = create }

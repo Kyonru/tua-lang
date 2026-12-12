@@ -538,6 +538,13 @@ pub(crate) fn builtin_type_field_definition(
 
 pub fn builtin_definition_document(uri: &str) -> Option<String> {
     let id = uri.strip_prefix(BUILTIN_DEFINITION_URI_PREFIX)?;
+    if let Some(field) = id
+        .strip_prefix("ObjectPoolOptions.")
+        .and_then(|id| id.strip_suffix(".luau"))
+    {
+        return crate::analysis::luau_definitions::luau_object_pool_field_document(field)
+            .map(|(source, _)| source);
+    }
     let id = id.strip_suffix(".tua").unwrap_or(id);
 
     all_builtin_items()

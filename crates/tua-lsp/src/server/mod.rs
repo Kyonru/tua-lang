@@ -1,6 +1,7 @@
 mod analysis;
 mod auto_import;
 mod capabilities;
+mod completion_response_cache;
 mod completion_stats;
 mod config;
 mod configuration;
@@ -371,6 +372,7 @@ fn run_with_shader_validator(
             write_message(&mut writer, &message)?;
         }
         scheduler.cancel_stale_pattern_corpus(server.pattern_corpus.generation);
+        scheduler.cancel_stale_native_requests(server.analysis.revision());
         server.input_backlog_active = false;
 
         if server.should_exit && !scheduler.has_in_flight() {
@@ -557,6 +559,9 @@ struct LspServer {
 struct SchedulerHealthState {
     coordinator_queue_depth: usize,
     in_flight_jobs: usize,
+    native_completion: completion_response_cache::CacheStats,
+    native_definition: completion_response_cache::CacheStats,
+    native_inlay: completion_response_cache::CacheStats,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -726,9 +731,14 @@ impl LspServer {
             .open_paths()
             .into_iter()
             .collect::<BTreeSet<_>>();
-        let paths = self.analysis.file_paths();
+        let paths = self
+            .analysis
+            .file_paths()
+            .into_iter()
+            .filter(|path| !self.analysis.is_luau_path(path))
+            .collect::<Vec<_>>();
         let mut state = WorkspaceWarmState {
-            enabled: true,
+            enabled: self.analysis.has_legacy_projects(),
             files_discovered: paths.len(),
             ..WorkspaceWarmState::default()
         };
@@ -748,8 +758,11 @@ impl LspServer {
 
     fn reset_pattern_corpus_queue(&mut self) {
         let generation = self.pattern_corpus.generation.saturating_add(1).max(1);
-        let enabled =
-            self.settings.inline_project_enabled() || self.settings.inline_statistical_enabled();
+        let legacy = self.analysis.has_legacy_projects();
+        let adopted = cfg!(feature = "luau-migration-spike") && self.analysis.has_luau_projects();
+        let enabled = (legacy || adopted)
+            && (self.settings.inline_project_enabled()
+                || self.settings.inline_statistical_enabled());
         self.analysis
             .set_project_pattern_eligibility_generation(generation);
 
@@ -1026,8 +1039,16 @@ impl LspServer {
         priority: tua_core::AnalysisWarmPriority,
         invalidated: bool,
     ) {
+        if self.analysis.is_luau_path(&path) {
+            return;
+        }
         self.workspace_warm.enabled = true;
-        self.workspace_warm.files_discovered = self.analysis.file_paths().len();
+        self.workspace_warm.files_discovered = self
+            .analysis
+            .file_paths()
+            .iter()
+            .filter(|path| !self.analysis.is_luau_path(path))
+            .count();
         self.workspace_warm.snapshot_ready_revision = None;
         self.workspace_warm.snapshot_failed_revision = None;
         self.workspace_warm.queue(path, priority, invalidated);
@@ -1130,6 +1151,9 @@ impl LspServer {
         self.scheduler_health = SchedulerHealthState {
             coordinator_queue_depth,
             in_flight_jobs: scheduler.in_flight_count(),
+            native_completion: scheduler.native_completion_cache_stats(),
+            native_definition: scheduler.native_definition_cache_stats(),
+            native_inlay: scheduler.native_inlay_cache_stats(),
         };
     }
 

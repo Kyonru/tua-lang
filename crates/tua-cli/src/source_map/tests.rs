@@ -217,3 +217,116 @@ local greeting: string = "Olá"
         })
     );
 }
+
+#[test]
+fn luau_source_map_v3_columns_and_unmapped_segments_keep_delta_state() {
+    use tua_core::emit::luau::LuauDebuggerSourcePoint;
+    let point = |generated_line, generated_column, source| LuauDebuggerMappingPoint {
+        generated_line,
+        generated_column,
+        source,
+    };
+    let original = |line, column| Some(LuauDebuggerSourcePoint { line, column });
+    let points = [
+        point(1, 0, None),
+        point(2, 0, original(1, 0)),
+        point(2, 5, original(1, 6)),
+        point(2, 9, None),
+        point(2, 11, original(3, 2)),
+        point(4, 0, original(2, 0)),
+    ];
+    // Standard V3 one-field segments for generated-only origins, source
+    // line/column deltas carried across unmapped pieces and empty lines.
+    assert_eq!(debugger_point_mappings(&points), "A;AAAA,KAAM,I,EAEJ;;AADF");
+}
+
+#[test]
+fn luau_source_map_writer_preserves_existing_traceback_shape_and_exact_debugger_anchors() {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use tua_core::emit::luau::{
+        apply_luau_operations, LuauEmissionPart, LuauLoweringOperation, LuauOperationKind,
+    };
+
+    let source = "-- 🌳\r\nreturn 7\r\n";
+    // A generated-only capture prelude is deliberately not attributed to
+    // line 1. A generated edit after a non-BMP character uses UTF-16 columns.
+    let anchor_start = source.find("🌳").unwrap();
+    let anchor_end = anchor_start + "🌳".len();
+    let operations = [
+        LuauLoweringOperation {
+            kind: LuauOperationKind::RuntimePrelude,
+            range: 0..0,
+            segments: vec![LuauEmissionPart::Generated {
+                text: "local __capture = tostring\n".into(),
+                anchor: None,
+                kind: LuauOperationKind::RuntimePrelude,
+            }],
+        },
+        LuauLoweringOperation {
+            kind: LuauOperationKind::StringEscape,
+            range: anchor_start..anchor_end,
+            segments: vec![LuauEmissionPart::Generated {
+                text: "tree".into(),
+                anchor: Some(anchor_start..anchor_end),
+                kind: LuauOperationKind::StringEscape,
+            }],
+        },
+    ];
+    let emission = apply_luau_operations(source, &operations).unwrap();
+    assert_eq!(
+        emission.lua.code,
+        "local __capture = tostring\n-- tree\r\nreturn 7\r\n"
+    );
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let cwd = std::env::temp_dir().join(format!(
+        "tua-luau-source-map-{}-{nonce}",
+        std::process::id()
+    ));
+    fs::create_dir(&cwd).unwrap();
+    let authored = cwd.join("src/main.luau");
+    let output = cwd.join("build/nested/main.lua");
+
+    let result = (|| -> Result<(), Diagnostic> {
+        write_luau_source_map(&cwd, &cwd, &authored, &output, &emission)?;
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let _ = fs::remove_dir_all(&cwd);
+        panic!("map write failed: {error:?}");
+    }
+    let traceback: Value =
+        serde_json::from_str(&fs::read_to_string(source_map_path_for(&output)).unwrap()).unwrap();
+    let debugger: Value =
+        serde_json::from_str(&fs::read_to_string(debugger_source_map_path_for(&output)).unwrap())
+            .unwrap();
+    let loaded = load_traceback_maps(&cwd.join("build")).unwrap();
+    fs::remove_dir_all(&cwd).unwrap();
+
+    assert_eq!(
+        traceback,
+        json!({
+            "version":1,"generated":"build/nested/main.lua","source":"src/main.luau",
+            "lineMappings":[
+                {"generatedLine":2,"sourceLine":1},
+                {"generatedLine":3,"sourceLine":2}
+            ]
+        })
+    );
+    assert_eq!(
+        debugger,
+        json!({
+            "version":3,"file":"main.lua","sourceRoot":"../..","sources":["src/main.luau"],
+            "names":[],
+            // line 2 generated column 3 anchors original column 3;
+            // copied CRLF begins at generated col 7, original UTF-16 col 5.
+            "mappings":"A;AAAA,GAAG,IAAE;AACL"
+        })
+    );
+    assert_eq!(loaded[0].lines.get(&1), None);
+    assert_eq!(loaded[0].lines[&2], 1);
+    assert_eq!(loaded[0].lines[&3], 2);
+}

@@ -1,5 +1,9 @@
+#[cfg(feature = "luau-migration-spike")]
+mod adopted_luau;
 mod dialogue;
 mod stylua;
+#[cfg(feature = "luau-migration-spike")]
+pub use adopted_luau::{format_luau_source, format_luau_source_on_type, format_luau_source_range};
 
 use std::path::Path;
 
@@ -228,13 +232,29 @@ fn validated_local_format_edits(
     allow_line_count_change: bool,
     language: ParsedLanguage,
 ) -> Vec<TextEdit> {
-    let edits = local_format_edits(
-        path.clone(),
+    let path_for_validation = path.clone();
+    validated_local_format_edits_with(
+        path,
         source,
         formatted,
         range,
         allow_line_count_change,
-    );
+        |edited| {
+            parse_source(&path_for_validation, edited, language).is_ok()
+                && stylua::equivalent_sources(source, edited, language)
+        },
+    )
+}
+
+fn validated_local_format_edits_with(
+    path: std::path::PathBuf,
+    source: &str,
+    formatted: &str,
+    range: SourceSpan,
+    allow_line_count_change: bool,
+    equivalent: impl FnOnce(&str) -> bool,
+) -> Vec<TextEdit> {
+    let edits = local_format_edits(path, source, formatted, range, allow_line_count_change);
     if edits.is_empty() {
         return edits;
     }
@@ -244,9 +264,7 @@ fn validated_local_format_edits(
         let end = source_byte_offset(source, edit.span.end);
         edited.replace_range(start..end, &edit.new_text);
     }
-    if parse_source(&path, &edited, language).is_ok()
-        && stylua::equivalent_sources(source, &edited, language)
-    {
+    if equivalent(&edited) {
         edits
     } else {
         Vec::new()

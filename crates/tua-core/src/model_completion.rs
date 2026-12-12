@@ -16,6 +16,12 @@ pub const MAX_MODEL_COMPLETION_LINES: usize = 64;
 const LOCAL_MODEL_COMPLETION_BYTES: usize = 1024;
 const LOCAL_MODEL_COMPLETION_LINES: usize = 8;
 pub const LANGUAGE_CONTRACT: &str = include_str!("../../../llms.txt");
+// During staged adoption, legacy workspaces retain their exact old prompt.
+// The normal Luau contract is generated from docs/llms.txt.
+const LEGACY_LANGUAGE_CONTRACT: &str =
+    include_str!("../../../docs/plans/legacy-model-contract.txt");
+#[cfg(feature = "luau-migration-spike")]
+mod adopted;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ModelCompletionContext {
@@ -461,6 +467,10 @@ pub fn language_contract() -> &'static str {
     LANGUAGE_CONTRACT
 }
 
+pub fn legacy_language_contract() -> &'static str {
+    LEGACY_LANGUAGE_CONTRACT
+}
+
 fn model_harness_preamble() -> String {
     let mut preamble = String::with_capacity(2 * 1024);
     preamble.push_str(
@@ -498,7 +508,7 @@ fn model_harness_preamble() -> String {
 }
 
 fn append_commented_language_contract(preamble: &mut String) {
-    for line in LANGUAGE_CONTRACT.lines() {
+    for line in LEGACY_LANGUAGE_CONTRACT.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with("# ") {
             continue;
@@ -1207,16 +1217,16 @@ mod tests {
         let contract = language_contract();
 
         for expected in [
-            "Tua is Lua first",
-            "Locals infer one stable widened type",
+            "standard Luau syntax",
+            "Upstream Luau infers ordinary local types",
             "LuaDoc/LuaCATS",
             "LOVE 11.x foundation",
-            "Tua types and syntax",
+            "Standard Luau types and syntax",
             "spriteSheet({...})",
             "stateMachine({...})",
             "objectPool({...})",
             "Built-in `ECS`",
-            "Generic aliases, free functions, and classes support binders",
+            "generic aliases and generic",
             "BehaviorTree.new(...)` supplies",
             "Camera.new(...)` follows",
             "AudioDesign.render({...})",

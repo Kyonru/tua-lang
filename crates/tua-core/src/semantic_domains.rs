@@ -174,6 +174,9 @@ impl BuiltinDomainRegistry {
         };
 
         match module {
+            "shove" => Some(crate::builtin_module::module_type(
+                &crate::builtin_module::SHOVE,
+            )),
             "tuaboundedqueue" => Some(crate::bounded_queue::module_type()),
             "tuadialogue" => Some(crate::dialogue::module_type()),
             vector::RUNTIME_MODULE => constructor(BuiltinDomain::Vector),
@@ -196,6 +199,12 @@ impl BuiltinDomainRegistry {
                 .find_map(|(name, ty)| (name == crate::save::MODULE_NAME).then_some(ty)),
             runtime if runtime == crate::builtin_module::TWEEN.runtime => Some(
                 crate::builtin_module::module_type(&crate::builtin_module::TWEEN),
+            ),
+            runtime if runtime == crate::builtin_module::PGM.runtime => Some(
+                crate::builtin_module::module_type(&crate::builtin_module::PGM),
+            ),
+            runtime if runtime == crate::builtin_module::SCENE3D.runtime => Some(
+                crate::builtin_module::module_type(&crate::builtin_module::SCENE3D),
             ),
             runtime if runtime == crate::builtin_module::CAMERA.runtime => Some(
                 crate::builtin_module::module_type(&crate::builtin_module::CAMERA),

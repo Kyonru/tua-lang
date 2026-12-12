@@ -51,7 +51,7 @@ fn lua_runtime() -> Option<&'static str> {
 }
 
 fn build_and_run(temp: &TempProject, lua: &str) -> (String, String) {
-    let build = Command::new(env!("CARGO_BIN_EXE_tua"))
+    let build = support::tua()
         .arg("build")
         .current_dir(temp.path())
         .output()
@@ -532,7 +532,7 @@ end
 "#,
     )
     .expect("write LÖVE preload source");
-    let build = Command::new(env!("CARGO_BIN_EXE_tua"))
+    let build = support::tua()
         .arg("build")
         .current_dir(temp.path())
         .output()

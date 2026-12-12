@@ -6,8 +6,24 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+- Add the opt-in standard Luau project path for both typed source suffixes,
+  using a retained upstream checker and stock Lua/LÖVE-compatible emitted
+  source. Preserve precise source-aware game-domain inference and runtime
+  dependency inclusion. The default switch remains gated by migration
+  qualification.
+- Add a read-only legacy conversion report, reviewable standard Luau patches,
+  canonical module paths, exact source-backed lowering and shared editor
+  analysis. See the migration plan for adoption and compatibility details.
+
+- Show an interactive stack sample heatmap in LÖVE performance captures, with
+  full stack details and links to Tua source.
+- Show per-frame LÖVE presentation timing in the performance profiler.
 - Split the dialogue guide into focused chapters and add a complete dialect,
   rich-text tag and named-style reference, including formatting toolbar guidance.
+- Allow `SceneWorld`, `SceneCharacter`, `SceneCapsuleContact`, `ScenePoint`,
+  `SceneMeshAsset`, `SceneMeshPose`, and `SceneMeshVertex` in Tua annotations.
+- Import glTF models with optional identity base-color UV transforms, including
+  the original Kenney GLBs in the courtyard tutorial.
 
 ## [0.12.0] - 2026-11-27
 

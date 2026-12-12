@@ -5,6 +5,7 @@ use std::path::Path;
 
 mod actions;
 pub mod contracts;
+pub mod editor;
 pub mod expressions;
 pub mod flow;
 mod media;
@@ -110,6 +111,51 @@ pub struct DialogueSection {
 pub struct CharacterImport {
     pub alias: DialogueName,
     pub module: DialogueName,
+}
+
+pub(crate) fn speaker_token(
+    source: &str,
+    position: SourcePosition,
+    prefix: bool,
+) -> Option<(String, SourceSpan)> {
+    let line = source.lines().nth(position.line.checked_sub(1)?)?;
+    let start = line.chars().count() - line.trim_start().chars().count() + 1;
+    let trimmed = line.trim_start();
+    let token_end = trimmed
+        .char_indices()
+        .find(|(_, ch)| !ch.is_alphanumeric() && !matches!(ch, '_' | '.' | '-'))
+        .map_or(trimmed.len(), |(byte, _)| byte);
+    let token = &trimmed[..token_end];
+    // A real authored alias prefix can be incomplete before an existing
+    // suffix/prose. Preserve its token for recovery without treating prose
+    // as a character module; callers require a resolved header alias.
+    if token.is_empty()
+        || (!trimmed[token_end..].trim_start().starts_with(':') && !token.contains('.'))
+    {
+        return None;
+    }
+    let end = start + token.chars().count();
+    if position.column < start || position.column > end {
+        return None;
+    }
+    let token = if prefix {
+        token.chars().take(position.column - start).collect()
+    } else {
+        token.to_owned()
+    };
+    Some((
+        token,
+        SourceSpan {
+            start: SourcePosition {
+                line: position.line,
+                column: start,
+            },
+            end: SourcePosition {
+                line: position.line,
+                column: end,
+            },
+        },
+    ))
 }
 
 /// The same directive parser serves strict validation and incomplete editor buffers.

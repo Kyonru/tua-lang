@@ -1,0 +1,1330 @@
+local scene = require("tuascene3d")
+local g = love.graphics
+local near =
+  { center = { x = 0, y = 0, z = 3 }, size = { x = 1, y = 1, z = 1 }, color = { 1, 0, 0 } }
+local far =
+  { center = { x = 0, y = 0, z = 7 }, size = { x = 4, y = 4, z = 1 }, color = { 0, 1, 0 } }
+
+local function verify(options, first, second)
+  local view = scene.camera(options)
+  view:setViewport(10, 5, 80, 80)
+  view:setProjectionOffset(12, -7)
+  local world = scene.world()
+  world:addBox(first)
+  world:addBox(second)
+  local out = g.newCanvas(100, 100)
+  g.setCanvas(out)
+  g.clear(0, 0, 1, 1)
+  g.setColor(0.25, 0.5, 0.75)
+  world:draw(view, "solid")
+  assert(g.getCanvas() == out and math.abs(g.getColor() - 0.25) < 0.01)
+  g.setCanvas()
+  local pixels = out:newImageData()
+  local r, g1, b = pixels:getPixel(62, 38)
+  assert(r > 0.4 and g1 < 0.01 and b < 0.01, ("front %f %f %f"):format(r, g1, b))
+  local x = options.projection == "perspective" and 60 or 65
+  r, g1, b = pixels:getPixel(x + 12, 38)
+  assert(g1 > 0.4 and r < 0.01 and b < 0.01, ("back %f %f %f"):format(r, g1, b))
+  assert(select(3, pixels:getPixel(0, 0)) == 1)
+  pixels:release()
+  out:release()
+end
+
+local function verifySprite(options)
+  local view = scene.camera(options)
+  view:setViewport(0, 0, 100, 100)
+  local world = scene.world()
+  world:addBox({
+    center = { x = -1, y = 0, z = 3 },
+    size = { x = 1.5, y = 3, z = 1 },
+    color = { 1, 0, 0 },
+  })
+  local data = love.image.newImageData(4, 4)
+  for y = 0, 3 do
+    for x = 0, 3 do
+      data:setPixel(x, y, 1, 0, 1, x < 2 and 1 or 0)
+    end
+  end
+  local front = g.newImage(data)
+  data:mapPixel(function()
+    return 1, 1, 0, 1
+  end)
+  local back = g.newImage(data)
+  front:setFilter("nearest", "nearest")
+  local target = g.newCanvas(100, 100)
+  g.setCanvas(target)
+  g.clear(0, 0, 1, 1)
+  local saved
+  world:draw(view, "solid", function(frame)
+    saved = frame
+    frame:billboard(front, { x = 0, y = -2, z = 4 }, { height = 4 })
+    frame:billboard(back, { x = 0, y = 0, z = 6 }, { height = 6, anchor = "center" })
+  end)
+  assert(not pcall(saved.billboard, saved, front, { x = 0, y = 0, z = 4 }, { height = 2 }))
+  g.setCanvas()
+  local pixels = target:newImageData()
+  local r, green, b = pixels:getPixel(40, 50)
+  assert(r > 0.4 and green < 0.01 and b < 0.01, "box must cover left side of sprite")
+  r, green, b = pixels:getPixel(48, 50)
+  assert(r > 0.9 and green < 0.01 and b > 0.9, "opaque sprite must cover farther sprite")
+  r, green, b = pixels:getPixel(56, 50)
+  assert(r > 0.9 and green > 0.9 and b < 0.01, "transparent texel must leave depth free")
+  pixels:release()
+  target:release()
+  front:release()
+  back:release()
+  data:release()
+end
+
+local function verifyStack(options)
+  local data = love.image.newImageData(8, 8)
+  data:mapPixel(function(x, y)
+    local layer = math.floor(y / 4) * 2 + math.floor(x / 4)
+    if layer == 0 then
+      return 1, 1, 0, 1
+    end
+    if layer == 1 and x % 4 == 0 then
+      return 0, 1, 0, 1
+    end
+    if layer == 2 and x % 4 >= 2 then
+      return 1, 0, 1, 1
+    end
+    return 0, 0, 0, 0
+  end)
+  local sheet = g.newImage(data)
+  sheet:setFilter("nearest", "nearest")
+  assert(not pcall(scene.spriteStack, sheet, { columns = 3, rows = 1, slices = 2 }))
+  assert(not pcall(scene.spriteStack, sheet, { columns = 2, rows = 2, slices = 5 }))
+  local stack = scene.spriteStack(sheet, { columns = 2, rows = 2, slices = 3 })
+  local view = scene.camera(options)
+  view:lookAt({ x = 0, y = 8, z = 0 }, { x = 0, y = 0, z = 0 })
+  view:setViewport(0, 0, 160, 160)
+  local canvas = g.newCanvas(160, 160)
+  for _, yaw in ipairs({ 0, math.pi / 2 }) do
+    local function position(x, y)
+      return { x = x * math.cos(yaw), y = y, z = -x * math.sin(yaw) }
+    end
+    local world = scene.world()
+    world:addBox({
+      center = position(-0.8, 0.5),
+      size = { x = 0.5, y = 0.3, z = 0.5 },
+      color = { 1, 0, 0 },
+    })
+    g.setCanvas(canvas)
+    g.clear(0, 0, 1, 1)
+    world:draw(view, "solid", function(frame)
+      frame:stack(stack, { position = position(0, 0), yaw = yaw }, {
+        width = 4,
+        depth = 2,
+        height = 2,
+      })
+    end)
+    g.setCanvas()
+    local pixels = canvas:newImageData()
+    local function check(x, y, r, g, b, label)
+      local at = view:project(position(x, y))
+      local red, green, blue = pixels:getPixel(math.floor(at.x), math.floor(at.y))
+      assert(
+        math.abs(red - r) < 0.05 and math.abs(green - g) < 0.05 and math.abs(blue - b) < 0.05,
+        ("%s at %.1f %.1f: %.2f %.2f %.2f"):format(label, at.x, at.y, red, green, blue)
+      )
+    end
+    check(-1.85, 1, 0, 1, 0, "middle slice")
+    check(-0.8, 0.65, 1, 0, 0, "cover above bottom slice")
+    check(-0.2, 0, 1, 1, 0, "bottom through upper cutouts")
+    check(0.8, 2, 1, 0, 1, "upper slice from second atlas row")
+    pixels:release()
+  end
+  canvas:release()
+  sheet:release()
+  data:release()
+end
+
+local function verifyRampMaterial(yaw)
+  local view = scene.camera({ projection = "orthographic", span = 5 })
+  view:setViewport(0, 0, 100, 100)
+  local world = scene.world()
+  world:addRamp({
+    center = { x = 0, y = 0, z = 5 },
+    size = { x = 2, y = 2, z = 2 },
+    scale = { x = 2, y = 1, z = 1 },
+    yaw = yaw,
+    material = { color = { 0.7, 0, 0 }, outlineWidth = 0.16, ditherLevels = 2 },
+  })
+  local target = g.newCanvas(100, 100)
+  g.setCanvas(target)
+  g.clear(0, 0, 1, 1)
+  world:draw(view, "solid")
+  g.setCanvas()
+  local pixels = target:newImageData()
+  local function pixel(x, y)
+    if yaw == math.pi then
+      x = 99 - x
+    end
+    local r, _, b = pixels:getPixel(x, y)
+    return r, b
+  end
+  assert(select(2, pixel(25, 40)) > 0.9, "empty half above wedge")
+  assert(select(2, pixel(70, 56)) < 0.01, "wedge face covers background")
+  local bright, dark = 0, 0
+  for x = 68, 71 do
+    for y = 54, 57 do
+      if pixel(x, y) > 0.9 then
+        bright = bright + 1
+      else
+        dark = dark + 1
+      end
+    end
+  end
+  assert(bright > 0 and dark > 0, "ordered material tones")
+  for y = 49, 53 do
+    local red, blue = pixel(89, y)
+    assert(red < 0.01 and blue < 0.01, "visible black end edge")
+  end
+  pixels:release()
+  target:release()
+end
+
+local function verifyTilt()
+  local world = scene.world()
+  local handle = world:addBox({
+    center = { x = 0, y = 0, z = 5 },
+    size = { x = 4, y = 0.5, z = 1 },
+    roll = math.pi / 4,
+    color = { 1, 0, 0 },
+  })
+  local view = scene.camera({ projection = "orthographic", span = 5 })
+  view:setViewport(0, 0, 100, 100)
+  local target = g.newCanvas(100, 100)
+  g.setCanvas(target)
+  g.clear(0, 0, 1, 1)
+  world:draw(view, "solid")
+  g.setCanvas()
+  local pixels = target:newImageData()
+  for _, sample in ipairs({ { 70, 30, true }, { 70, 70, false } }) do
+    local x, y, expected = sample[1], sample[2], sample[3]
+    local hit = world:raycast(view:screenRay(x + 0.5, y + 0.5), 10)
+    local red = pixels:getPixel(x, y)
+    assert((hit ~= nil and hit.instance == handle) == expected)
+    assert((red > 0.4) == expected)
+  end
+  pixels:release()
+  target:release()
+end
+
+local function verifyTexturedMaterial(stackMode)
+  local view = scene.camera({ projection = "orthographic", span = 5 })
+  view:setViewport(0, 0, 100, 100)
+  local at = { x = 0, y = 0, z = 5 }
+  if stackMode then
+    view:lookAt({ x = 0, y = 5, z = 5 }, at)
+  end
+  local data = love.image.newImageData(stackMode and 32 or 16, 16)
+  data:mapPixel(function(x)
+    return 1, 1, 1, x < 8 and 0 or 1
+  end)
+  local image = g.newImage(data)
+  image:setFilter("nearest", "nearest")
+  local material = { color = { 0, 0.75, 0 }, outlineWidth = 0.4, ditherLevels = 3 }
+  local world = scene.world()
+  local target = g.newCanvas(100, 100)
+  g.setCanvas(target)
+  g.clear(0, 0, 1, 1)
+  world:draw(view, "solid", function(frame)
+    if stackMode then
+      local asset = scene.spriteStack(image, { columns = 2, rows = 1, slices = 1 })
+      frame:stack(asset, { position = at }, {
+        width = 4,
+        height = 1,
+        depth = 4,
+        material = material,
+      })
+    else
+      frame:billboard(image, at, { height = 4, anchor = "center", material = material })
+    end
+    frame:billboard(image, { x = -2, y = 0, z = 5 }, { height = 0.5, anchor = "center" })
+  end)
+  g.setCanvas()
+  local pixels = target:newImageData()
+  local wr, wg, wb = pixels:getPixel(12, 50)
+  assert(wr > 0.95 and wg > 0.95 and wb > 0.95, "material must stay on its own object")
+  assert(select(3, pixels:getPixel(35, 60)) > 0.9, "transparent hole must preserve background")
+  for _, x in ipairs({ 53, 87 }) do
+    local r, green, b = pixels:getPixel(x, 60)
+    assert(r < 0.01 and green < 0.01 and b < 0.01, "inner and outer silhouette edges")
+  end
+  local low, high = 1, 0
+  for x = 66, 69 do
+    local r, green, b = pixels:getPixel(x, 60)
+    assert(r < 0.01 and b < 0.01, "texture tint")
+    low, high = math.min(low, green), math.max(high, green)
+  end
+  assert(low > 0.45 and low < 0.55 and high > 0.95, "dithered green tones")
+  pixels:release()
+  target:release()
+  image:release()
+  data:release()
+end
+
+local function verifyBillboardBatches()
+  local world = scene.world()
+  local view = scene.camera({ projection = "orthographic", span = 4 })
+  view:setViewport(0, 0, 80, 80)
+  local target = g.newCanvas(80, 80)
+  local data = love.image.newImageData(2, 2)
+  data:mapPixel(function()
+    return 1, 1, 1, 1
+  end)
+  local whiteImage = g.newImage(data)
+  data:mapPixel(function()
+    return 0, 1, 0, 1
+  end)
+  local greenImage = g.newImage(data)
+  local stack = scene.spriteStack(greenImage, { columns = 1, rows = 1, slices = 1 })
+  local red = { height = 0.5, anchor = "center", material = { color = { 1, 0, 0 } } }
+  local plain = { height = 0.5, anchor = "center" }
+  local center = { x = 0, y = 0, z = 4 }
+  local side = { x = -1, y = 0, z = 4 }
+  local function render(expectedCalls, submit)
+    g.setCanvas(target)
+    g.clear(0, 0, 1, 1)
+    g.flushBatch()
+    local before = g.getStats().drawcalls
+    world:draw(view, "solid", submit)
+    g.flushBatch()
+    local calls = g.getStats().drawcalls - before
+    assert(calls == expectedCalls, ("expected %d draws, got %d"):format(expectedCalls, calls))
+    g.setCanvas()
+  end
+  for _, count in ipairs({ 1, 5, 64, 3 }) do
+    render(2, function(frame)
+      for i = 1, count do
+        frame:billboard(whiteImage, i == count and center or side, red)
+      end
+    end)
+  end
+  local perspective = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
+  perspective:setViewport(0, 0, 80, 80)
+  local edge = { x = 4.2, y = 0, z = 4 }
+  assert(not perspective:sphereVisible(edge, 0.05))
+  assert(perspective:sphereVisible(edge, 0.2))
+  perspective:setProjectionOffset(-10, 0)
+  assert(perspective:sphereVisible(edge, 0.05))
+  perspective:setFovY(math.pi / 4)
+  assert(not perspective:sphereVisible(edge, 0.05))
+  assert(perspective:sphereVisible({ x = 0, y = 0, z = -0.1 }, 0.2))
+  assert(not perspective:sphereVisible({ x = 0, y = 0, z = -1 }, 0.2))
+  assert(not pcall(scene.billboardBatch, greenImage, {}, 0))
+  -- From +Z, a world-X card fills the center while a world-Z card is edge-on.
+  for _, yaw in ipairs({ 0, math.pi / 2 }) do
+    local fixed = scene.billboardBatch(greenImage, { { position = center, height = 1, yaw = yaw } })
+    render(2, function(frame)
+      frame:billboardBatch(fixed)
+    end)
+    local image = target:newImageData()
+    local green = select(2, image:getPixel(36, 30))
+    assert(math.abs(green - (yaw == 0 and 1 or 0)) < 0.02, "fixed heading lost")
+    image:release()
+    fixed:release()
+  end
+  local retained = scene.billboardBatch(greenImage, {
+    { position = center, height = 1 },
+    { position = { x = 200, y = 0, z = 4 }, height = 1 },
+  }, 8)
+  render(2, function(frame)
+    frame:billboardBatch(retained)
+  end)
+  local pixels = target:newImageData()
+  assert(select(2, pixels:getPixel(40, 30)) > 0.9)
+  assert(select(3, pixels:getPixel(40, 45)) > 0.9)
+  pixels:release()
+  render(0, function(frame)
+    frame:billboardBatch(retained, 1)
+  end)
+  render(2, function(frame)
+    frame:billboardBatch(retained, 3.9)
+  end)
+  local sway = { x = 1, z = 0, phase = -math.pi / 2, waveX = 0, waveZ = 0 }
+  local function verifyRootedTip(expected)
+    local image = target:newImageData()
+    assert(math.abs(select(2, image:getPixel(57, 23)) - expected) < 0.02)
+    assert(select(2, image:getPixel(36, 39)) > 0.98, "billboard foot moved")
+    image:release()
+  end
+  render(2, function(frame)
+    frame:billboardBatch(retained, nil, sway)
+  end)
+  verifyRootedTip(1)
+  render(2, function(frame)
+    frame:billboardBatch(retained)
+  end)
+  verifyRootedTip(0)
+  render(2, function(frame)
+    frame:billboard(greenImage, center, { height = 1, tipOffset = { x = 1, y = 0, z = 0 } })
+  end)
+  verifyRootedTip(1)
+  view:setProjectionOffset(400, 0)
+  render(0, function(frame)
+    frame:billboardBatch(retained)
+  end)
+  view:setProjectionOffset(0, 0)
+  retained:release()
+  retained:release()
+  assert(not pcall(world.draw, world, view, "solid", function(frame)
+    frame:billboardBatch(retained)
+  end))
+  local views = scene.directionalSprite(whiteImage, { directions = 2 })
+  render(2, function(frame)
+    frame:directional(views, { position = side, yaw = 0 }, plain)
+    frame:directional(views, { position = center, yaw = math.pi }, plain)
+    frame:billboard(whiteImage, side, plain)
+  end)
+  render(3, function(frame)
+    local outline = { outlineWidth = 0.1 }
+    frame:billboard(whiteImage, side, { height = 1, material = outline })
+    frame:billboard(whiteImage, center, { height = 1, material = { outlineWidth = 0.1 } })
+    frame:billboard(whiteImage, side, { height = 2, material = outline })
+  end)
+  -- White-green-white at equal depth: merging nonconsecutive white runs
+  -- would draw white first at the center and hide the green sprite.
+  render(4, function(frame)
+    frame:billboard(whiteImage, side, plain)
+    frame:billboard(greenImage, center, plain)
+    frame:billboard(whiteImage, center, plain)
+  end)
+  local pixels = target:newImageData()
+  local r, green = pixels:getPixel(40, 40)
+  assert(r < 0.01 and green > 0.99, "batching changed coplanar submission order")
+  pixels:release()
+  render(4, function(frame)
+    frame:billboard(whiteImage, center, red)
+    frame:billboard(whiteImage, side, plain)
+    frame:stack(stack, { position = center }, { width = 1, depth = 1, height = 1 })
+    frame:billboard(whiteImage, side, plain)
+  end)
+  pixels = target:newImageData()
+  assert(pixels:getPixel(40, 40) > 0.99 and select(2, pixels:getPixel(40, 40)) < 0.01)
+  assert(select(2, pixels:getPixel(20, 40)) > 0.99)
+  pixels:release()
+  -- A short run following a long one must draw only its live indices.
+  render(2, function(frame)
+    frame:billboard(whiteImage, side, plain)
+  end)
+  pixels = target:newImageData()
+  assert(select(3, pixels:getPixel(40, 40)) == 1 and pixels:getPixel(40, 40) == 0)
+  pixels:release()
+  target:release()
+  greenImage:release()
+  whiteImage:release()
+  data:release()
+end
+
+local function verifyCustomDepth()
+  local pass = scene.depthPass()
+  if not g.getCanvasFormats().r32f then
+    assert(pass:render(function()
+      error("unavailable depth pass ran")
+    end) == nil)
+    return
+  end
+  local target = g.newCanvas(8, 4, { dpiscale = 2 })
+  g.setCanvas(target)
+  local function fill(w, h)
+    assert(w == 8 and h == 4)
+    g.clear(9, 0, 0, 1)
+  end
+  local map = pass:render(fill)
+  assert(g.getCanvas() == target and map:getDPIScale() == 2)
+  assert(map:newImageData():getPixel(0, 0) == 9)
+  assert(pass:render(fill) == map)
+  assert(not pcall(function()
+    pass:render(function()
+      error("fixture")
+    end)
+  end))
+  assert(g.getCanvas() == target and pass:render(fill) == map)
+  g.setCanvas()
+  local replacement = pass:render(function() end)
+  assert(replacement ~= map and replacement:newImageData():getPixel(0, 0) > 100000)
+  pass:release()
+  assert(not pcall(pass.render, pass, fill))
+  map:release()
+  target:release()
+end
+
+local function verifyTerrain()
+  local grid = { originX = -2, originZ = -1, cellsX = 1, cellsZ = 1, spacingX = 4, spacingZ = 2 }
+  local samples = { 0, 0, 0, 4 }
+  local field = scene.heightfield(grid, samples)
+  samples[4], grid.spacingX = 99, 8
+  local world = scene.world()
+  local ground = world:addTerrain(field, { color = { 1, 0, 0 } })
+  local platform = world:addBox({
+    center = { x = 0, y = 0.9, z = 0 },
+    size = { x = 4, y = 0.2, z = 2 },
+    color = { 0, 1, 0 },
+  })
+  local view = scene.camera({ projection = "orthographic", span = 4 })
+  view:setViewport(0, 0, 80, 80)
+  view:lookAt({ x = 0, y = 8, z = 0 }, { x = 0, y = 0, z = 0 })
+  local output = g.newCanvas(80, 80)
+  g.setCanvas(output)
+  world:draw(view, "solid")
+  g.setCanvas()
+  local pixels = output:newImageData()
+  for _, p in ipairs({ { x = -1, y = 1, z = -0.5 }, { x = 1.5, y = 2.5, z = 0.5 } }) do
+    local screen = view:project(p)
+    local hit = assert(world:raycast(view:screenRay(screen.x, screen.y), 10))
+    local r, green = pixels:getPixel(math.floor(screen.x), math.floor(screen.y))
+    if p.x < 0 then
+      assert(hit.instance == platform and green > 0.9 and r < 0.1)
+    else
+      assert(hit.instance == ground and r > 0.9 and green < 0.1)
+      assert(
+        math.abs(hit.point.y - p.y) < 1e-8 and math.abs(hit.normal.z + 2 / math.sqrt(6)) < 1e-8
+      )
+    end
+  end
+  pixels:release()
+  output:release()
+end
+
+local function verifyPlane()
+  local world = scene.world()
+  world:addPlane({
+    center = { x = 0, y = 0, z = 0 },
+    width = 2,
+    depth = 2,
+    material = { color = { 1, 0, 0 }, outlineWidth = 0.1 },
+  })
+  local view = scene.camera({ projection = "orthographic", span = 4 })
+  view:setViewport(0, 0, 64, 64)
+  local output = g.newCanvas(64, 64)
+  for _, sign in ipairs({ -1, 1 }) do
+    view:lookAt({ x = 0, y = sign * 4, z = 0 }, { x = 0, y = 0, z = 0 })
+    g.setCanvas(output)
+    g.clear(0, 0, 0, 1)
+    world:draw(view, "wireframe")
+    world:draw(view, "solid")
+    g.setCanvas()
+    local pixels = output:newImageData()
+    assert(pixels:getPixel(32, 32) > 0.9)
+    assert(pixels:getPixel(8, 8) < 0.1)
+    pixels:release()
+  end
+  output:release()
+end
+
+local function verifyEffects()
+  local addRed = g.newShader([[
+    vec4 effect(vec4 c, Image image, vec2 uv, vec2 p) {
+      return Texel(image, uv) + vec4(0.3, 0.0, 0.0, 0.0);
+    }
+  ]])
+  local flip = g.newShader([[
+    vec4 effect(vec4 c, Image image, vec2 uv, vec2 p) {
+      return Texel(image, uv).bgra;
+    }
+  ]])
+  local stack = scene.effectStack({ addRed, flip, addRed })
+  for _, size in ipairs({ 8, 16 }) do
+    local out = g.newCanvas(size, size, { dpiscale = 2 })
+    g.setCanvas(out)
+    assert(not pcall(stack.draw, stack, function()
+      error("draw failed")
+    end))
+    assert(g.getCanvas() == out)
+    stack:draw(function()
+      local w, h = g.getCanvas():getDimensions()
+      assert(w == size and h == size and g.getCanvas():getDPIScale() == 2)
+      g.clear(0, 0, 0.2, 1)
+    end)
+    assert(g.getCanvas() == out)
+    g.setCanvas()
+    local pixels = out:newImageData()
+    local r, _, b = pixels:getPixel(size, size)
+    assert(math.abs(r - 0.5) < 0.02 and math.abs(b - 0.3) < 0.02)
+    pixels:release()
+    out:release()
+  end
+  stack:release()
+  assert(not pcall(stack.draw, stack, function() end))
+  addRed:release()
+  flip:release()
+end
+
+local function verifyPaint()
+  local world = scene.world()
+  world:addBox({
+    center = { x = -1, y = 0, z = 2 },
+    size = { x = 2, y = 4, z = 0.2 },
+    color = { 0, 1, 0 },
+  })
+  local camera = scene.camera({ projection = "orthographic", span = 4 })
+  camera:setViewport(0, 0, 80, 80)
+  local ring = scene.billboardArt(function(p)
+    p:setColor(1, 0, 0)
+    p:setLineWidth(0.25)
+    p:circle("line", 0, 0, 1)
+  end)
+  local out = g.newCanvas(80, 80)
+  g.setCanvas(out)
+  g.clear(0, 0, 0, 1)
+  world:draw(camera, "solid", function(frame)
+    frame:billboardAt({ x = 0, y = 0, z = 4 }, { opacity = 0.5 }, ring)
+    frame:billboardAt({ x = 1.4, y = -0.7, z = 4 }, { opacity = 0.25, scale = 0.5 }, ring)
+    assert(not pcall(frame.billboardAt, frame, { x = 0, y = 0, z = 1 }, {}, function(p)
+      p:rectangle("fill", -1, -1, 2, 2)
+      error("discard partial paint")
+    end))
+    frame:billboardAt({ x = 0, y = 0, z = 4 }, {}, function(p)
+      p:push()
+      p:translate(0.5, 0)
+      p:rotate(math.pi / 2)
+      p:setColor(0, 0, 1)
+      p:setLineWidth(0.12)
+      p:line(-0.3, 0, 0.3, 0)
+      p:pop()
+    end)
+  end)
+  assert(g.getCanvas() == out)
+  g.setCanvas()
+  local pixels = out:newImageData()
+  local r, green = pixels:getPixel(19, 40)
+  assert(r < 0.05 and green > 0.4, "near box must cover ring")
+  r = pixels:getPixel(60, 40)
+  assert(math.abs(r - 0.5) < 0.05, "uncovered half-opacity ring")
+  assert(math.abs(pixels:getPixel(78, 54) - 0.25) < 0.05, "second placement scale and opacity")
+  assert(select(3, pixels:getPixel(50, 41)) > 0.9, "transformed stroke")
+  assert(pixels:getPixel(44, 40) < 0.05, "ring center should stay clear")
+  pixels:release()
+  out:release()
+end
+
+local function verifyLiveGeometry()
+  local world = scene.world()
+  local camera = scene.camera({ projection = "orthographic", span = 4 })
+  camera:setViewport(0, 0, 64, 64)
+  local spec =
+    { center = { x = 0, y = 0, z = 3 }, size = { x = 1, y = 1, z = 1 }, color = { 1, 0, 0 } }
+  local hidden = world:addBox({ center = spec.center, size = spec.size, visible = false })
+  spec.collision = false
+  local red = world:addBox(spec)
+  local out = g.newCanvas(64, 64)
+  local function middle()
+    g.setCanvas(out)
+    g.clear(0, 0, 0, 1)
+    world:draw(camera, "solid")
+    g.setCanvas()
+    local data = out:newImageData()
+    local r, green = data:getPixel(32, 32)
+    data:release()
+    return r, green
+  end
+  local ray = { origin = { x = 0, y = 0, z = 0 }, direction = { x = 0, y = 0, z = 1 } }
+  assert(world:raycast(ray, 5).instance == hidden)
+  assert(middle() > 0.4)
+  red:setTransform({ center = { x = 1.4, y = 0, z = 3 } })
+  assert(middle() < 0.05)
+  world:remove(red)
+  assert(middle() < 0.05)
+  g.setCanvas(out)
+  g.clear(0, 0, 0, 1)
+  g.setColor(1, 1, 1, 1)
+  world:draw(camera, "wireframe")
+  g.setCanvas()
+  local wire = out:newImageData()
+  for y = 0, 63 do
+    for x = 0, 63 do
+      assert(wire:getPixel(x, y) < 0.05, "hidden collider drew a wireframe edge")
+    end
+  end
+  wire:release()
+  spec.color = { 0, 1, 0 }
+  world:addBox(spec)
+  local r, green = middle()
+  assert(r < 0.05 and green > 0.4)
+  hidden:setTransform({ center = { x = -1, y = 0, z = 3 } })
+  assert(not world:raycast(ray, 5))
+  world:remove(hidden)
+  assert(select(2, middle()) > 0.4)
+  world:release()
+  assert(not pcall(world.draw, world, camera, "solid"))
+  out:release()
+end
+
+local function verifyDirectional()
+  local pixels = love.image.newImageData(16, 12)
+  -- Four colored columns, a middle row with two views, and a single asymmetric top.
+  pixels:mapPixel(function(x, y)
+    local column = math.floor(x / 4)
+    if y >= 8 then
+      return 1, x < 2 and 1 or 0, 1, 1
+    end
+    if y >= 4 then
+      return 0, 1, column == 0 and 1 or 0, 1
+    end
+    return column == 0 and 1 or 0, column == 1 and 1 or 0, column == 2 and 1 or 0, 1
+  end)
+  local sheet = g.newImage(pixels)
+  local sprite = scene.directionalSprite(sheet, {
+    rows = {
+      { elevation = -0.5, directions = 4 },
+      { elevation = 0.5, directions = 2 },
+      { elevation = math.pi / 2, directions = 1 },
+    },
+  })
+  assert(not pcall(scene.directionalSprite, sheet, { directions = 3 }))
+  assert(not pcall(scene.directionalSprite, sheet, {
+    rows = {
+      { elevation = 0, directions = 1 },
+      { elevation = -1, directions = 2 },
+    },
+  }))
+  local world = scene.world()
+  local view = scene.camera({ projection = "orthographic", span = 4 })
+  local perspective = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
+  local target = g.newCanvas(80, 80)
+  local origin = { x = 0, y = 0, z = 0 }
+  local function sample(camera, eye, yaw, sx, sy)
+    camera:lookAt(eye, origin)
+    camera:setViewport(0, 0, 80, 80)
+    g.setCanvas(target)
+    g.clear(0, 0, 0, 1)
+    world:draw(camera, "solid", function(frame)
+      frame:directional(sprite, { position = origin, yaw = yaw }, { height = 2, anchor = "center" })
+    end)
+    g.setCanvas()
+    local data = target:newImageData()
+    local r, green, b = data:getPixel(sx or 40, sy or 40)
+    data:release()
+    return r > 0.9, green > 0.9, b > 0.9
+  end
+  -- This placement is to the side of the optical axis. Its side view wins in
+  -- perspective even though the camera looks straight down the Z axis.
+  perspective:lookAt({ x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 1 })
+  perspective:setViewport(0, 0, 80, 80)
+  local placement = { x = 2.4, y = 0.4, z = 3 }
+  g.setCanvas(target)
+  g.clear(0, 0, 0, 1)
+  world:draw(perspective, "solid", function(frame)
+    -- Optical-axis selection would choose column one (red). The true
+    -- sprite-to-eye azimuth selects column two (green).
+    frame:directional(
+      sprite,
+      { position = placement, yaw = 2.6 },
+      { height = 1, anchor = "center" }
+    )
+  end)
+  g.setCanvas()
+  local offAxis = target:newImageData()
+  local spot = perspective:project(placement)
+  assert(select(2, offAxis:getPixel(math.floor(spot.x), math.floor(spot.y))) > 0.9)
+  offAxis:release()
+  local front = { x = 0, y = -1, z = 4 }
+  assert(sample(view, front, 0))
+  assert(select(2, sample(view, front, -math.pi / 2)))
+  assert(select(3, sample(perspective, front, math.pi)))
+  local r, green, b = sample(view, { x = 0, y = 2, z = 4 }, 0)
+  assert(not r and green and b)
+  local top = { x = 0, y = 4, z = 0 }
+  local _, before = sample(view, top, 0, 30, 40)
+  local _, after = sample(view, top, math.pi, 30, 40)
+  assert(before ~= after, "single overhead view turns with heading")
+  target:release()
+  sheet:release()
+  pixels:release()
+  world:release()
+end
+
+local function verifyIndexedMesh(useCanvas)
+  local data = love.image.newImageData(2, 1)
+  data:setPixel(0, 0, 1, 0, 0, 1)
+  data:setPixel(1, 0, 0, 1, 0, 1)
+  local image = g.newImage(data)
+  image:setFilter("nearest", "nearest")
+  data:setPixel(0, 0, 0, 0, 1, 1)
+  data:setPixel(1, 0, 0, 0, 1, 1)
+  local behind = g.newImage(data)
+  local normal = { x = 0, y = 0, z = -1 }
+  local function vertex(x, y, u, v)
+    return { position = { x = x, y = y, z = 0 }, normal = normal, u = u, v = v }
+  end
+  local texture = image
+  if useCanvas then
+    texture = g.newCanvas(2, 1, { dpiscale = 1 })
+    texture:setFilter("nearest", "nearest")
+  end
+  local asset = scene.indexedMesh(texture, {
+    vertex(-1, -1, 0, 1),
+    vertex(1, -1, 1, 1),
+    vertex(1, 1, 1, 0),
+    vertex(-1, 1, 0, 0),
+  }, { 1, 2, 3, 1, 3, 4 })
+  if useCanvas then
+    -- Write after mesh creation. The next draw must sample the live canvas.
+    g.push("all")
+    g.setCanvas(texture)
+    g.origin()
+    g.setShader()
+    g.setColor(1, 1, 1, 1)
+    g.draw(image)
+    g.pop()
+  end
+  local world = scene.world()
+  local out = g.newCanvas(80, 80)
+  local pose = { position = { x = 0, y = 0, z = 2 } }
+  for _, projection in ipairs({
+    { projection = "orthographic", span = 4 },
+    { projection = "perspective", fovY = math.pi / 2 },
+  }) do
+    local view = scene.camera(projection)
+    view:setViewport(0, 0, 80, 80)
+    for _, meshFirst in ipairs({ true, false }) do
+      g.setCanvas(out)
+      g.clear(0, 0, 0, 1)
+      world:draw(view, "solid", function(frame)
+        if meshFirst then
+          frame:mesh(asset, pose)
+        end
+        frame:billboard(behind, { x = 0, y = 0, z = 4 }, { height = 4, anchor = "center" })
+        if not meshFirst then
+          frame:mesh(asset, pose)
+        end
+      end)
+      g.setCanvas()
+      local pixels = out:newImageData()
+      local left = view:project({ x = -0.5, y = 0, z = 2 })
+      local right = view:project({ x = 0.5, y = 0, z = 2 })
+      assert(pixels:getPixel(math.floor(left.x), math.floor(left.y)) > 0.9)
+      assert(select(2, pixels:getPixel(math.floor(right.x), math.floor(right.y))) > 0.9)
+      assert(select(3, pixels:getPixel(68, 40)) > 0.9)
+      pixels:release()
+    end
+  end
+  asset:release()
+  asset:release()
+  world:release()
+  out:release()
+  behind:release()
+  if useCanvas then
+    texture:release()
+  end
+  image:release()
+  data:release()
+end
+
+local function verifyFoliage(options)
+  local view = scene.camera(options)
+  view:setViewport(0, 0, 80, 80)
+  local data = love.image.newImageData(2, 1)
+  data:setPixel(0, 0, 1, 1, 1, 1)
+  data:setPixel(1, 0, 1, 1, 1, 0)
+  local shape = g.newImage(data)
+  shape:setFilter("nearest", "nearest")
+  data:mapPixel(function()
+    return 1, 0, 0, 1
+  end)
+  local ramp = g.newImage(data)
+  local material = scene.foliageMaterial({ shape = shape, ramp = ramp })
+  local world = scene.world()
+  world:addBox({
+    center = { x = 0, y = 0, z = 4 },
+    size = { x = 6, y = 6, z = 1 },
+    color = { 0, 1, 0 },
+  })
+  local function vertex(x, y, u)
+    return { position = { x = x, y = y, z = 0 }, normal = { x = 0, y = 0, z = -1 }, u = u, v = 0.5 }
+  end
+  local mesh = scene.indexedMesh(shape, {
+    vertex(-1, -1, 0),
+    vertex(1, -1, 1),
+    vertex(1, 1, 1),
+    vertex(-1, 1, 0),
+  }, { 1, 2, 3, 1, 3, 4 })
+  local out = g.newCanvas(80, 80)
+  for _, fog in ipairs({ false, true }) do
+    if fog then
+      view:setFog({
+        startDepth = 0,
+        endDepth = 1,
+        near = { 0, 0, 1, 1 },
+        middle = { 0, 0, 1, 1 },
+        far = { 0, 0, 1, 1 },
+      })
+    end
+    world:draw(view, "solid", function(frame)
+      frame:foliage(mesh, { position = { x = 0, y = 0, z = 2 } }, material)
+    end, out)
+    local pixels = out:newImageData()
+    local r, _, blue = pixels:getPixel(34, 40)
+    local _, green = pixels:getPixel(46, 40)
+    assert(fog and blue > 0.9 or not fog and r > 0.9 and green > 0.4, "foliage ramp, cutout or fog")
+    pixels:release()
+  end
+  world:release()
+  mesh:release()
+  shape:release()
+  ramp:release()
+  data:release()
+  out:release()
+end
+
+local function verifyLineBatch()
+  local world = scene.world()
+  world:addBox({
+    center = { x = 0, y = 0, z = 2 },
+    size = { x = 0.45, y = 2, z = 0.5 },
+    color = { 0, 1, 0 },
+  })
+  local style = { width = 0.12, color = { 1, 0, 0 } }
+  local batch = scene.lineBatch(style)
+  local target = g.newCanvas(80, 80)
+  local a, b = { x = -1.4, y = -0.2, z = 3 }, { x = 1.4, y = 0.2, z = 3 }
+  local function render(camera, count, batched)
+    g.setCanvas(target)
+    g.clear(0, 0, 0, 1)
+    world:draw(camera, "solid", function(frame)
+      if batched then
+        frame:lineBatch(batch)
+      else
+        for i = 1, count do
+          frame:line3D(a, b, style)
+        end
+      end
+    end)
+    g.setCanvas()
+    local pixels = target:newImageData()
+    local bytes = pixels:getString()
+    pixels:release()
+    return bytes
+  end
+  for _, count in ipairs({ 0, 1, 17, 2, 0 }) do
+    batch:clear()
+    for i = 1, count do
+      batch:add(a, b)
+    end
+    for _, options in ipairs({
+      { projection = "perspective", fovY = math.pi / 2 },
+      { projection = "orthographic", span = 4 },
+    }) do
+      local camera = scene.camera(options)
+      camera:setViewport(0, 0, 80, 80)
+      assert(
+        render(camera, count, false) == render(camera, count, true),
+        "batched strokes must match the immediate path through occlusion"
+      )
+    end
+  end
+  batch:release()
+  batch:release()
+  assert(not pcall(batch.add, batch, a, b))
+  world:release()
+  target:release()
+end
+
+local function verifyGradientFog()
+  local profile = {
+    startDepth = 2,
+    endDepth = 6,
+    near = { 1, 1, 1, 0 },
+    middle = { 0, 0, 1, 0.5 },
+    far = { 0, 1, 0, 1 },
+  }
+  local world = scene.world()
+  local target = g.newCanvas(64, 64)
+  local batch = scene.lineBatch({ width = 1, color = { 1, 0, 0 } })
+  local function sample(view, depth, expected, height)
+    height = height or 0
+    batch:clear()
+    batch:add({ x = -1, y = height, z = depth }, { x = 1, y = height, z = depth })
+    g.setCanvas(target)
+    g.clear(0, 0, 0, 0)
+    world:draw(view, "solid", function(frame)
+      frame:lineBatch(batch)
+    end)
+    g.setCanvas()
+    local pixels = target:newImageData()
+    local center = view:project({ x = 0, y = height, z = depth })
+    local r, green, b, alpha = pixels:getPixel(math.floor(center.x), math.floor(center.y))
+    if expected == "partial" then
+      local count = 0
+      for y = 30, 33 do
+        for x = 30, 33 do
+          if select(4, pixels:getPixel(x, y)) > 0 then
+            count = count + 1
+          end
+        end
+      end
+      assert(count > 0 and count < 16, "the fade must expose some background before the cutoff")
+      pixels:release()
+      return
+    end
+    if not expected then
+      assert(alpha == 0, "geometry past the visibility range should reveal the background")
+      pixels:release()
+      return
+    end
+    for i, channel in ipairs({ r, green, b }) do
+      assert(math.abs(channel - expected[i]) < 0.015, "incorrect depth palette color")
+    end
+    assert(alpha == 1 and select(4, pixels:getPixel(0, 0)) == 0)
+    pixels:release()
+  end
+  for _, options in ipairs({
+    { projection = "perspective", fovY = math.pi / 2 },
+    { projection = "orthographic", span = 4 },
+  }) do
+    local view = scene.camera(options)
+    local clear = scene.camera(options)
+    view:setViewport(0, 0, 64, 64)
+    clear:setViewport(0, 0, 64, 64)
+    assert(view:sphereVisible({ x = 0, y = 0, z = 40 }, 8, 32))
+    assert(not view:sphereVisible({ x = 0, y = 0, z = 40.01 }, 8, 32))
+    assert(view:sphereVisible({ x = 0, y = 0, z = 40.01 }, 8))
+    view:setFog(profile)
+    assert(not pcall(view.setFog, view, { startDepth = 6, endDepth = 2 }))
+    sample(view, 1, { 1, 0, 0 })
+    sample(view, 4, { 0.5, 0, 0.5 })
+    sample(view, 8, { 0, 1, 0 })
+    g.setCanvas(target)
+    g.clear(0, 0, 0, 1)
+    world:draw(view, "solid", function(frame)
+      frame:billboardAt({ x = 0, y = 0, z = 8 }, { opacity = 0.5 }, function(brush)
+        brush:setColor(1, 0, 0)
+        brush:rectangle("fill", -1, -1, 2, 2)
+      end)
+    end)
+    g.setCanvas()
+    local pixels = target:newImageData()
+    local r, green, b = pixels:getPixel(32, 32)
+    assert(r < 0.01 and b < 0.01 and math.abs(green - 0.5) < 0.02, "fog preserves paint opacity")
+    pixels:release()
+    sample(clear, 8, { 1, 0, 0 })
+    local custom = {
+      startDepth = 1,
+      middleDepth = 2,
+      endDepth = 9,
+      intensity = 0.5,
+      near = { 0, 0, 0, 0 },
+      middle = { 0, 1, 0, 1 },
+      far = { 0, 0, 1, 1 },
+    }
+    view:setFog(custom)
+    custom.middle[2] = 0
+    sample(view, 2, { 0.5, 0.5, 0 })
+    assert(not pcall(view.setFog, view, { startDepth = 1, middleDepth = 1, endDepth = 4 }))
+    view:setFog()
+    sample(view, 8, { 1, 0, 0 })
+  end
+  local view = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
+  view:setViewport(0, 0, 64, 64)
+  profile.distanceMode = "ground"
+  profile.visibilityRange = 8
+  view:setFog(profile)
+  sample(view, 7, "partial")
+  for _, x in ipairs({ 0, 0.65, -0.65 }) do
+    view:lookAt({ x = 0, y = 0, z = 0 }, { x = x, y = 0, z = 1 })
+    sample(view, 4, { 0.5, 0, 0.5 })
+    sample(view, 9, nil)
+  end
+  local blue = { 0, 0, 1, 1 }
+  profile.near, profile.middle, profile.far = blue, blue, blue
+  profile.visibilityRange = nil
+  profile.density = math.log(2) / 4
+  profile.heightFalloff = 0.1
+  view:setFog(profile)
+  view:lookAt({ x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 1 })
+  for _, depth in ipairs({ 1, 2, 4, 6, 8 }) do
+    local contrast = math.exp(-profile.density * depth)
+    sample(view, depth, { contrast, 0, 1 - contrast })
+  end
+  view:lookAt({ x = 0, y = 10, z = 0 }, { x = 0, y = 10, z = 1 })
+  local contrast = math.exp(-profile.density * 4 * math.exp(-1))
+  sample(view, 4, { contrast, 0, 1 - contrast }, 10)
+  batch:release()
+  target:release()
+  world:release()
+end
+
+local function verifyReadableDepth()
+  local formats = g.getCanvasFormats(true)
+  local format = formats.depth24 and "depth24" or "depth16"
+  if not formats[format] then
+    return
+  end
+  local depth = g.newCanvas(64, 64, { format = format, readable = true, dpiscale = 1 })
+  depth:setFilter("nearest", "nearest")
+  local target = g.newCanvas(64, 64)
+  local readback = g.newCanvas(64, 64)
+  local world = scene.world()
+  local box = world:addBox(near)
+  local shader = g.newShader([[
+    #pragma language glsl3
+    extern Image depths;
+    extern float factor, perspective;
+    vec4 effect(vec4 tint, Image image, vec2 uv, vec2 px) {
+      highp float d = Texel(depths, uv).r;
+      highp float z = perspective > 0.5 ? factor / max(.00001, 1.0-d) : d * factor;
+      return vec4(z / 10.0, d == 1.0 ? 1.0 : 0.0, 0.0, 1.0);
+    }
+  ]])
+  shader:send("depths", depth)
+  for _, projection in ipairs({ "perspective", "orthographic" }) do
+    local cam = scene.camera({ projection = projection, span = 4, fovY = math.pi / 2 })
+    cam:setViewport(0, 0, 64, 64)
+    local factor = world:draw(cam, "solid", nil, target, depth)
+    g.push("all")
+    g.setCanvas(readback)
+    g.setShader(shader)
+    shader:send("factor", factor)
+    shader:send("perspective", projection == "perspective" and 1 or 0)
+    g.draw(target)
+    g.pop()
+    local data = readback:newImageData()
+    assert(math.abs(data:getPixel(32, 32) * 10 - 2.5) < 0.05, "decode nearest box face")
+    assert(select(2, data:getPixel(1, 1)) == 1, "uncovered depth is one")
+    data:release()
+  end
+  world:remove(box)
+  local cam = scene.camera({ projection = "orthographic", span = 4 })
+  cam:setViewport(0, 0, 64, 64)
+  assert(world:draw(cam, "solid", nil, target, depth) == 1, "empty draw refreshes depth")
+  world:release()
+  shader:release()
+  readback:release()
+  target:release()
+  depth:release()
+end
+
+local function verifyDirectCanvas()
+  local world = scene.world()
+  world:addBox(near)
+  local camera = scene.camera({ projection = "perspective", fovY = math.pi / 2 })
+  camera:setViewport(0, 0, 64, 64)
+  local target = g.newCanvas(64, 64)
+  local function draw(direct)
+    g.setCanvas(target)
+    g.clear(0, 0, 1, 1)
+    world:draw(camera, "solid", nil, direct and target or nil)
+    assert(g.getCanvas() == target)
+    g.setCanvas()
+    local pixels = target:newImageData()
+    local result = pixels:getString()
+    pixels:release()
+    return result
+  end
+  assert(draw(false) == draw(true), "direct canvas should preserve the background and depth")
+  camera:setViewport(1, 0, 63, 64)
+  assert(not pcall(world.draw, world, camera, "solid", nil, target))
+  world:release()
+  target:release()
+end
+
+local function verifyBackground()
+  local world = scene.world()
+  local camera = scene.camera({ projection = "orthographic", span = 4 })
+  camera:setViewport(0, 0, 64, 64)
+  local target = g.newCanvas(64, 64)
+  local shader = g.newShader([[
+    vec4 position(mat4 transform_projection, vec4 v) {
+      vec4 clip = transform_projection * v;
+      clip.z = clip.w;
+      return clip;
+    }
+  ]])
+  local function sky()
+    g.setShader(shader)
+    g.setColor(0, 0, 1)
+    g.rectangle("fill", 0, 0, 64, 64)
+  end
+  local function background(frame)
+    frame:background(sky)
+  end
+  for _, direct in ipairs({ false, true }) do
+    local destination = direct and target or nil
+    g.setCanvas(target)
+    g.clear(0, 0, 0, 1)
+    world:draw(camera, "solid", background, destination)
+    g.setCanvas()
+    local pixels = target:newImageData()
+    assert(select(3, pixels:getPixel(0, 0)) == 1, "empty scene background")
+    pixels:release()
+  end
+  world:addBox(near)
+  for _, direct in ipairs({ false, true }) do
+    local destination = direct and target or nil
+    g.setCanvas(target)
+    local ok = pcall(world.draw, world, camera, "solid", function(frame)
+      frame:background(function()
+        error("sky failed")
+      end)
+    end, destination)
+    assert(not ok and g.getCanvas() == target)
+    world:draw(camera, "solid", function(frame)
+      frame:background(sky)
+      frame:billboardAt({ x = 1, y = 0, z = 3 }, { opacity = 0.5 }, function(brush)
+        brush:setColor(0, 1, 0)
+        brush:rectangle("fill", -0.5, -0.5, 1, 1)
+      end)
+    end, destination)
+    g.setCanvas()
+    local pixels = target:newImageData()
+    local r, green, b = pixels:getPixel(32, 32)
+    assert(r > 0.4 and b == 0, "opaque box occludes sky")
+    r, green, b = pixels:getPixel(48, 32)
+    assert(green > 0.48 and b > 0.48, "paint composites over sky")
+    pixels:release()
+  end
+  shader:release()
+  target:release()
+  world:release()
+end
+
+local function verifyWater()
+  local center = { x = 0, y = 0, z = 0 }
+  local pond = scene.waterSurface({ center = center, size = { x = 10, z = 8 } })
+  assert(pond:depthAt(0, 0) == 1 and pond:depthAt(5.1, 0) == 0)
+  assert(not pond:disturb(6, 0, { strength = 1 }))
+  local eye = { x = 3, y = 2, z = -3 }
+  local function read(view)
+    local data = pond:texture(view):newImageData()
+    local bytes = data:getString()
+    data:release()
+    return bytes
+  end
+  local still = read(eye)
+  local other = { x = -3, y = 0.6, z = 1 }
+  assert(still ~= read(other), "second eye reused first reflection")
+  assert(still == read(eye), "rendering a view advanced the simulation")
+  local a, b = pond:wakeEmitter(), pond:wakeEmitter()
+  for i = 0, 24 do
+    a:move(-2 + i * 0.09, 1, -1, 0.05)
+    b:move(2 - i * 0.09, 1, 1, 0.05)
+    pond:update(0.05)
+  end
+  assert(read(eye) == still, "airborne feet disturbed the water")
+  for i = 1, 20 do
+    a:move(0.16 - i * 0.09, -0.3, -1, 0.05)
+    b:move(-0.16 + i * 0.09, -0.3, 1, 0.05)
+    pond:update(0.05)
+  end
+  local moving = read(eye)
+  local north, south = false, false
+  local width = pond:texture(eye):getWidth()
+  for row = 30, 81 do
+    local start = row * width * 4 + 1
+    if still:sub(start, start + width * 4 - 1) ~= moving:sub(start, start + width * 4 - 1) then
+      if row < 51 then
+        north = true
+      end
+      if row > 60 then
+        south = true
+      end
+    end
+  end
+  assert(north and south, "expected independent crossing wakes on both paths")
+  local world = scene.world()
+  local camera = scene.camera({ projection = "perspective", fovY = math.rad(60) })
+  camera:setViewport(0, 0, 80, 80)
+  for _, position in ipairs({ eye, other }) do
+    camera:lookAt(position, center)
+    world:draw(camera, "solid", function(frame)
+      frame:water(pond)
+    end)
+  end
+  assert(read(eye) == moving)
+  world:release()
+  pond:release()
+  pond:release()
+  assert(not pcall(a.move, a, 0, 0, 0, 0.05))
+end
+
+local function verifyDaylightTerrain()
+  local world = scene.world({ lighting = "daylight" })
+  local heights = scene.heightfield({
+    originX = -2,
+    originZ = -2,
+    cellsX = 1,
+    cellsZ = 1,
+    spacingX = 4,
+    spacingZ = 4,
+  }, { 0, 0, 0, 0 })
+  world:addTerrain(heights, { color = { 1, 1, 1 } })
+  local camera = scene.camera({ projection = "orthographic", span = 5 })
+  camera:setViewport(0, 0, 64, 64)
+  camera:lookAt({ x = 0, y = 5, z = 0 }, { x = 0, y = 0, z = 0 })
+  local target = g.newCanvas(64, 64)
+  local function center()
+    world:draw(camera, "solid", nil, target)
+    local pixels = target:newImageData()
+    local red = pixels:getPixel(32, 32)
+    pixels:release()
+    return red
+  end
+  world.sun:setDirection({ x = 0, y = -1, z = 0 })
+  local lit = center()
+  center()
+  assert(world.sun.shadowUpdates == 1)
+  world.sun:setDirection({ x = 0, y = 1, z = 0 })
+  local shaded = center()
+  assert(lit > shaded + 0.2, "terrain normal must respond to the world sun")
+  world:release()
+  target:release()
+end
+
+function love.load()
+  local ok, message = pcall(function()
+    verifyBackground()
+    verifyReadableDepth()
+    verifyDirectCanvas()
+    verifyGradientFog()
+    verifyLineBatch()
+    verifyIndexedMesh(false)
+    verifyIndexedMesh(true)
+    verifyDirectional()
+    verifyWater()
+    verifyEffects()
+    verifyDaylightTerrain()
+    verifyLiveGeometry()
+    verifyPaint()
+    verifyPlane()
+    verifyTerrain()
+    verifyCustomDepth()
+    verifyBillboardBatches()
+    verifyTexturedMaterial(false)
+    verifyTexturedMaterial(true)
+    verifyTilt()
+    verifyRampMaterial(0)
+    verifyRampMaterial(math.pi)
+    for _, options in ipairs({
+      { projection = "perspective", fovY = math.pi / 2 },
+      { projection = "orthographic", span = 5 },
+    }) do
+      verify(options, near, far)
+      verify(options, far, near)
+      verifyFoliage(options)
+      verifySprite(options)
+      verifyStack(options)
+    end
+  end)
+  if not ok then
+    print(message)
+  else
+    print("Depth and viewport readbacks passed for both camera modes and draw orders")
+  end
+  love.filesystem.setIdentity("tua-scene3d-readback")
+  local renderer, version, vendor, device = love.graphics.getRendererInfo()
+  local result = ok and "PASS" or tostring(message)
+  love.filesystem.write(
+    "scene3d-readback.txt",
+    table.concat({
+      result,
+      renderer,
+      version,
+      vendor,
+      device,
+    }, "\n")
+  )
+  love.event.quit(ok and 0 or 1)
+end

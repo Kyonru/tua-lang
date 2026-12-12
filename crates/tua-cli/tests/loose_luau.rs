@@ -1,0 +1,109 @@
+#![cfg(feature = "luau-migration-spike")]
+
+mod support;
+
+use std::{fs, io::Write, process::Stdio};
+use support::{tua, TempDir};
+
+#[test]
+fn explicit_loose_luau_formatting_preserves_project_ownership() {
+    let project = TempDir::new("explicit-loose-luau");
+    let root = project.path();
+    let source = "return if true then   1 else   2\n";
+    let original = root.join("snippet.tua");
+    fs::write(&original, source).unwrap();
+    let from_stdin = |arguments: &[&str]| {
+        let mut child = tua()
+            .args(arguments)
+            .current_dir(root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(source.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let native = from_stdin(&[
+        "fmt",
+        "--language",
+        "luau",
+        "--stdin-filepath",
+        "snippet.tua",
+    ]);
+    assert!(
+        native.status.success(),
+        "{}",
+        String::from_utf8_lossy(&native.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(native.stdout).unwrap(),
+        "return if true then 1 else 2\n"
+    );
+    let by_suffix = from_stdin(&["fmt", "--stdin-filepath", "snippet.luau"]);
+    assert!(by_suffix.status.success());
+    assert_eq!(
+        String::from_utf8(by_suffix.stdout).unwrap(),
+        "return if true then 1 else 2\n"
+    );
+    assert_eq!(fs::read_to_string(&original).unwrap(), source);
+    assert!(!from_stdin(&["fmt", "--stdin-filepath", "snippet.tua"])
+        .status
+        .success());
+
+    fs::write(root.join("tua.toml"), "source = \".\"\n").unwrap();
+    let legacy = from_stdin(&[
+        "fmt",
+        "--language",
+        "luau",
+        "--stdin-filepath",
+        "snippet.tua",
+    ]);
+    assert!(!legacy.status.success());
+    assert!(String::from_utf8_lossy(&legacy.stderr).contains("requires an adopted typed source"));
+    assert_eq!(fs::read_to_string(&original).unwrap(), source);
+}
+
+#[test]
+fn explicit_loose_luau_check_uses_upstream_and_stock_target_diagnostics() {
+    let project = TempDir::new("explicit-loose-luau-check");
+    let root = project.path();
+    fs::write(root.join("snippet.luau"), "return if true then 1 else 2\n").unwrap();
+    fs::write(
+        root.join("snippet.tua"),
+        "local value: number = \"wrong\"\nreturn value\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("unsupported.luau"),
+        "--!nocheck\nreturn buffer.create(1)\n",
+    )
+    .unwrap();
+    let run = |arguments: &[&str]| tua().args(arguments).current_dir(root).output().unwrap();
+
+    let supported = run(&["check", "./snippet.luau"]);
+    assert!(
+        supported.status.success(),
+        "{}",
+        String::from_utf8_lossy(&supported.stderr)
+    );
+    assert!(!root.join("build").exists());
+    let invalid = run(&["check", "--language", "luau", "snippet.tua"]);
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("TL1100"));
+    let target = run(&["check", "unsupported.luau"]);
+    assert!(!target.status.success());
+    assert!(String::from_utf8_lossy(&target.stderr).contains("TL2010"));
+    let ambiguous = run(&["check", "snippet.tua"]);
+    assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("use `--language luau`"));
+
+    fs::write(root.join("tua.toml"), "source = \".\"\n").unwrap();
+    let configured = run(&["check", "--language", "luau", "snippet.tua"]);
+    assert!(!configured.status.success());
+    assert!(String::from_utf8_lossy(&configured.stderr).contains("configured project root"));
+}

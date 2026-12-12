@@ -136,6 +136,12 @@ impl WatchLayout {
         self.type_library_roots
             .iter()
             .chain(&self.pipeline_watch_roots)
+            .chain(
+                (self.project_config.language == tua_core::ProjectLanguage::Luau
+                    && self.out_dir.is_dir()
+                    && !self.in_place)
+                    .then_some(&self.out_dir),
+            )
             .cloned()
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -349,11 +355,12 @@ fn run_watch_with_options<W: Write, E: Write>(
             continue;
         }
 
-        let removed = if layout.in_place {
-            RemovalOutcome::default()
-        } else {
-            remove_deleted_outputs(cwd, &loaded, &changes.deleted)
-        };
+        let removed =
+            if layout.in_place || loaded.config.language == tua_core::ProjectLanguage::Luau {
+                RemovalOutcome::default()
+            } else {
+                remove_deleted_outputs(cwd, &loaded, &changes.deleted)
+            };
         let mut outcome = build_session.rebuild(changes.changed, changes.deleted);
         outcome.diagnostics.extend(removed.diagnostics);
 
@@ -409,37 +416,65 @@ fn snapshot_watch_tree(
     let pipeline_inputs = asset_pipeline_input_files(&layout.project_root, &layout.project_config)?
         .into_iter()
         .collect::<BTreeSet<_>>();
-    let source_files = match fs::metadata(&layout.source_dir) {
-        Ok(metadata) if metadata.is_dir() => discover_build_files(
-            &layout.source_dir,
-            &layout.extension,
-            (!layout.in_place).then_some(layout.out_dir.as_path()),
-        )?,
-        Ok(_) => {
-            return Err(io_diagnostic(
+    let adopted = layout.project_config.language == tua_core::ProjectLanguage::Luau;
+    let source_files = if adopted && layout.source_dir.is_dir() {
+        let workspace = ProjectWorkspace::from_loaded(
+            &layout.project_root,
+            LoadedConfig {
+                path: layout.config_path.clone(),
+                found: layout.config_path.is_file(),
+                config: layout.project_config.clone(),
+            },
+        );
+        let mut files = crate::source::discover_project_files(
+            &workspace,
+            false,
+            &if layout.in_place {
+                vec![]
+            } else {
+                vec![layout.out_dir.as_path()]
+            },
+        )?;
+        files.extend(
+            crate::source::authored_output_lua_paths(&workspace)?
+                .into_iter()
+                .map(|path| crate::source::SourceFile {
+                    path,
+                    kind: crate::source::SourceKind::Asset,
+                }),
+        );
+        files
+    } else {
+        match fs::metadata(&layout.source_dir) {
+            Ok(metadata) if metadata.is_dir() => discover_build_files(
                 &layout.source_dir,
-                io::Error::new(
-                    io::ErrorKind::NotADirectory,
-                    "source root is not a directory",
-                ),
-            ));
+                &layout.extension,
+                (!layout.in_place).then_some(layout.out_dir.as_path()),
+            )?,
+            Ok(_) => {
+                return Err(io_diagnostic(
+                    &layout.source_dir,
+                    io::Error::new(
+                        io::ErrorKind::NotADirectory,
+                        "source root is not a directory",
+                    ),
+                ));
+            }
+            Err(source) if source.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(source) => return Err(io_diagnostic(&layout.source_dir, source)),
         }
-        Err(source) if source.kind() == io::ErrorKind::NotFound => Vec::new(),
-        Err(source) => return Err(io_diagnostic(&layout.source_dir, source)),
     };
 
     for source_file in source_files {
         if layout.is_type_library_path(&source_file.path) {
             continue;
         }
-        if layout.in_place && source_file.kind == SourceKind::Asset {
+        if !adopted && layout.in_place && source_file.kind == SourceKind::Asset {
             continue;
         }
 
         let path = source_file.path;
-        let fingerprint = fingerprint_path(&path, previous, batch)?;
-
-        files.insert(path, fingerprint);
+        insert_fingerprint(&mut files, path, previous, batch)?;
     }
 
     for root in &layout.type_library_roots {
@@ -459,22 +494,38 @@ fn snapshot_watch_tree(
         };
 
         for path in paths {
-            let fingerprint = fingerprint_path(&path, previous, batch)?;
-            files.insert(path, fingerprint);
+            insert_fingerprint(&mut files, path, previous, batch)?;
         }
     }
 
     if layout.config_path.is_file() {
-        let fingerprint = fingerprint_path(&layout.config_path, previous, batch)?;
-        files.insert(layout.config_path.clone(), fingerprint);
+        insert_fingerprint(&mut files, layout.config_path.clone(), previous, batch)?;
+    }
+
+    if adopted {
+        // Every ancestor config between the workspace and source root
+        // participates in nearest .luaurc semantics.
+        let mut directory = Some(layout.source_dir.as_path());
+        while let Some(root) = directory {
+            if !root.starts_with(&layout.project_root) {
+                break;
+            }
+            let config = root.join(".luaurc");
+            if config.is_file() && !files.contains_key(&config) {
+                insert_fingerprint(&mut files, config, previous, batch)?;
+            }
+            if root == layout.project_root {
+                break;
+            }
+            directory = root.parent();
+        }
     }
 
     for path in &pipeline_inputs {
         if files.contains_key(path) {
             continue;
         }
-        let fingerprint = fingerprint_path(path, previous, batch)?;
-        files.insert(path.clone(), fingerprint);
+        insert_fingerprint(&mut files, path.clone(), previous, batch)?;
     }
 
     Ok(SourceSnapshot {
@@ -483,12 +534,30 @@ fn snapshot_watch_tree(
     })
 }
 
+fn insert_fingerprint(
+    files: &mut BTreeMap<PathBuf, SourceFingerprint>,
+    path: PathBuf,
+    previous: Option<&SourceSnapshot>,
+    batch: &WatchBatch,
+) -> Result<(), Diagnostic> {
+    match fingerprint_path(&path, previous, batch) {
+        Ok(fingerprint) => {
+            files.insert(path, fingerprint);
+        }
+        // A concurrent author deletion between inventory and read belongs
+        // to this revision; the next reconcile sees a recreated file.
+        Err(source) if source.kind() == io::ErrorKind::NotFound => {}
+        Err(source) => return Err(io_diagnostic(&path, source)),
+    }
+    Ok(())
+}
+
 fn fingerprint_path(
     path: &Path,
     previous: Option<&SourceSnapshot>,
     batch: &WatchBatch,
-) -> Result<SourceFingerprint, Diagnostic> {
-    let metadata = fs::metadata(path).map_err(|source| io_diagnostic(path, source))?;
+) -> io::Result<SourceFingerprint> {
+    let metadata = fs::metadata(path)?;
     let len = metadata.len();
     let modified = metadata.modified().unwrap_or(UNIX_EPOCH);
     let previous = previous.and_then(|snapshot| snapshot.files.get(path));
@@ -514,15 +583,13 @@ fn fingerprint_path(
     })
 }
 
-fn hash_file(path: &Path) -> Result<u64, Diagnostic> {
-    let mut file = File::open(path).map_err(|source| io_diagnostic(path, source))?;
+fn hash_file(path: &Path) -> io::Result<u64> {
+    let mut file = File::open(path)?;
     let mut buffer = [0u8; 16 * 1024];
     let mut hash = FNV_OFFSET_BASIS;
 
     loop {
-        let read = file
-            .read(&mut buffer)
-            .map_err(|source| io_diagnostic(path, source))?;
+        let read = file.read(&mut buffer)?;
         if read == 0 {
             return Ok(hash);
         }
@@ -696,6 +763,15 @@ fn write_watch_target<W: Write>(
     layout: &WatchLayout,
     stdout: &mut W,
 ) -> Result<(), CliError> {
+    if layout.project_config.language == tua_core::ProjectLanguage::Luau {
+        return write_stdout(
+            stdout,
+            &format!(
+                "watching {} (typed .tua/.luau sources, Lua and assets)",
+                display_path(cwd, &layout.source_dir.join("**/*"))
+            ),
+        );
+    }
     write_stdout(
         stdout,
         &format!(

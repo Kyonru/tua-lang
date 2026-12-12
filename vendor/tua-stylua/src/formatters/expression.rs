@@ -278,15 +278,21 @@ fn format_expression_internal(
             }
         }
         Expression::UnaryOperator { unop, expression } => {
+            let hanging = unary_boundary_comments(unop, expression);
             let unop = format_unop(ctx, unop, shape);
-            let shape = shape + strip_leading_trivia(&unop).to_string().len();
+            let operand_shape = if hanging {
+                shape.reset().increment_additional_indent()
+            } else {
+                shape + strip_leading_trivia(&unop).to_string().len()
+            };
             let expression = format_expression_internal(
                 ctx,
                 expression,
                 ExpressionContext::UnaryOrBinary,
-                shape,
+                operand_shape,
             );
-            let expression = parenthesise_double_minus(&unop, expression);
+            let (unop, expression) =
+                finish_unary(ctx, unop, expression, shape, operand_shape, hanging);
 
             Expression::UnaryOperator {
                 unop,
@@ -918,6 +924,55 @@ pub fn format_unop(ctx: &Context, unop: &UnOp, shape: Shape) -> UnOp {
     }, |other| panic!("unknown node {:?}", other))
 }
 
+// A line comment between a prefix operator and operand is an authored
+// token boundary. Compacting the prefix must never comment out its operand.
+fn unary_boundary_comments(operator: &UnOp, operand: &Expression) -> bool {
+    operator.token().has_trailing_comments(CommentSearch::All)
+        || operand.has_leading_comments(CommentSearch::All)
+}
+
+fn finish_unary(
+    ctx: &Context,
+    operator: UnOp,
+    operand: Expression,
+    shape: Shape,
+    operand_shape: Shape,
+    hanging: bool,
+) -> (UnOp, Expression) {
+    if !hanging {
+        let operand = parenthesise_double_minus(&operator, operand);
+        return (operator, operand);
+    }
+    let token =
+        crate::formatters::assignment::hang_equal_token(ctx, operator.token(), shape, false);
+    let operator = match operator {
+        UnOp::Minus(_) => UnOp::Minus(token),
+        UnOp::Not(_) => UnOp::Not(token),
+        UnOp::Hash(_) => UnOp::Hash(token),
+        #[cfg(feature = "lua53")]
+        UnOp::Tilde(_) => UnOp::Tilde(token),
+        other => panic!("unknown unary operator {:?}", other),
+    };
+    let (operand, leading_comments) = take_leading_comments(&operand);
+    let leading = leading_comments
+        .into_iter()
+        .flat_map(|comment| {
+            [
+                create_indent_trivia(ctx, operand_shape),
+                comment,
+                create_newline_trivia(ctx),
+            ]
+        })
+        .chain(std::iter::once(create_indent_trivia(ctx, operand_shape)))
+        .collect();
+    // There is now an explicit newline between two unary minus tokens; a
+    // synthetic parenthesis is not needed to avoid forming a comment.
+    (
+        operator,
+        operand.update_leading_trivia(FormatTriviaType::Replace(leading)),
+    )
+}
+
 /// If we have a unary minus whose operand is also a unary minus (e.g. `- -foo`),
 /// the two minus signs would collapse into `--foo`, which is a comment in Lua.
 /// This function wraps the operand in parentheses when necessary: `- -foo` → `-(-foo)`.
@@ -1470,16 +1525,22 @@ fn format_hanging_expression_(
             }
         }
         Expression::UnaryOperator { unop, expression } => {
+            let hanging = unary_boundary_comments(unop, expression);
             let unop = format_unop(ctx, unop, shape);
-            let shape = shape + strip_leading_trivia(&unop).to_string().len();
+            let operand_shape = if hanging {
+                shape.reset().increment_additional_indent()
+            } else {
+                shape + strip_leading_trivia(&unop).to_string().len()
+            };
             let expression = format_hanging_expression_(
                 ctx,
                 expression,
-                shape,
+                operand_shape,
                 ExpressionContext::UnaryOrBinary,
                 lhs_range,
             );
-            let expression = parenthesise_double_minus(&unop, expression);
+            let (unop, expression) =
+                finish_unary(ctx, unop, expression, shape, operand_shape, hanging);
 
             Expression::UnaryOperator {
                 unop,

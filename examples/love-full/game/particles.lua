@@ -17,12 +17,7 @@ local particles = {}
 
 function particles.create_stars()
   local ps = love.graphics.newParticleSystem(stars, 1000)
-  ps:setColors(
-    115 / 255,
-    95 / 255,
-    50 / 255,
-    1
-  )
+  ps:setColors(115 / 255, 95 / 255, 50 / 255, 1)
   ps:setDirection(math.pi)
   ps:setEmissionArea("borderrectangle", 0, screen_height, 0, false)
   ps:setEmissionRate(1)
@@ -47,6 +42,7 @@ function particles.create_stars()
   }
 end
 
+---@return ParticleSystem
 function particles.create_trail()
   local ps = love.graphics.newParticleSystem(ring, 30)
   ps:setColors(1, 0, 0, 0.18, 1, 0.65, 0.21875, 1, 1, 1, 1, 1, 0.5, 0.5, 0.5, 1, 0, 0, 0, 1)
@@ -121,6 +117,9 @@ function particles.init_heart_explosion()
   }
 end
 
+---@param x number
+---@param y number
+---@param size number
 function particles.create_block_explosion(x, y, size)
   local wave = particles.block_explosion[1]
   local block_particle = particles.block_explosion[2]
@@ -134,6 +133,8 @@ function particles.create_block_explosion(x, y, size)
   block_particle:emit(40)
 end
 
+---@param x number
+---@param y number
 function particles.create_heart_explosion(x, y)
   local wave = particles.heart_explosion[1]
   wave:setPosition(x, y)
@@ -147,6 +148,7 @@ function particles.load()
   particles.init_heart_explosion()
 end
 
+---@param dt number
 function particles.update(dt)
   for i = 1, #particles.list do
     local ps = particles.list[i].vfx

@@ -110,6 +110,45 @@ mod ecs_queries;
 mod editor_queries;
 mod host;
 mod inspector_queries;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_assets;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_audio;
+pub mod luau_definitions;
+#[cfg(feature = "luau-migration-spike")]
+mod luau_diagnostic_policy;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_dialogue_contracts;
+#[cfg(feature = "luau-migration-spike")]
+mod luau_dialogue_source;
+#[cfg(feature = "luau-migration-spike")]
+mod luau_game_graph;
+pub mod luau_host_modules;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_i18n;
+#[cfg(feature = "luau-migration-spike")]
+mod luau_inspectors;
+pub mod luau_luacats;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_module_graph;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_project;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_project_config;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_shader;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_signal;
+#[cfg(feature = "luau-migration-spike")]
+mod luau_sources;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_spike;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_sprite;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_standalone;
+#[cfg(feature = "luau-migration-spike")]
+pub mod luau_test_discovery;
 mod module_queries;
 mod navigation_queries;
 mod object_pool_queries;
@@ -159,8 +198,17 @@ struct InlineStatisticalScopeEntry {
     pinned_open_document: bool,
 }
 
+#[cfg(feature = "luau-migration-spike")]
+type CachedLuauVfsSnapshot = Arc<Mutex<Option<(u64, Arc<VfsSnapshot>)>>>;
+
 #[derive(Clone, Debug, Default)]
 pub struct AnalysisHost {
+    #[cfg(feature = "luau-migration-spike")]
+    luau_spike_session: Arc<Mutex<luau_spike::NativeSession>>,
+    #[cfg(feature = "luau-migration-spike")]
+    luau_projects: Arc<Mutex<BTreeMap<PathBuf, luau_project::ProjectSession>>>,
+    #[cfg(feature = "luau-migration-spike")]
+    luau_vfs_snapshot: CachedLuauVfsSnapshot,
     shader_overlays: BTreeMap<PathBuf, String>,
     input_sizes: BTreeMap<PathBuf, usize>,
     input_errors: BTreeMap<PathBuf, Diagnostic>,
@@ -170,6 +218,8 @@ pub struct AnalysisHost {
     require_path_separator: ModulePathSeparator,
     asset_roots: Vec<PathBuf>,
     asset_index: Option<asset::AssetIndex>,
+    // Globally unique asset capture identity, also safe across cloned hosts.
+    asset_index_generation: u64,
     builtin_catalogs: BuiltinCatalogs,
     cache: RefCell<AnalysisQueryCache>,
     last_good_files: RefCell<BTreeMap<PathBuf, AnalysisFile>>,

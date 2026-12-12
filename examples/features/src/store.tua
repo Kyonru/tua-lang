@@ -1,11 +1,5 @@
 -- Feature: explicit typed shared state without an ambient global.
 -- The initial table defines completion and checking for every Store method.
-type GameState = {
-  score: number,
-  paused: boolean,
-  playerName: string,
-}
-
 local game = store({
   score = 0,
   paused = false,
@@ -13,7 +7,7 @@ local game = store({
 })
 
 -- Feature: keyed watchers derive the key and callback value types.
-local stopScore = game:watch("score", function(score: number, previous: number, state: GameState)
+local stopScore = game:watch("score", function(score, previous, state)
   print("score", previous, score, state.playerName)
 end)
 

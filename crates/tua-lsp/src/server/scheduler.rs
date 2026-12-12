@@ -13,6 +13,9 @@ use serde_json::json;
 use serde_json::Value;
 
 use super::analysis::AnalysisHost;
+use super::completion_response_cache::{
+    CacheStats as NativeResponseCacheStats, NativeResponseCache, RequestKey as NativeResponseKey,
+};
 use super::handlers::{LocalInlineCompletionWork, RequestTrace};
 use super::protocol::{error_response, response};
 use super::{
@@ -66,6 +69,9 @@ pub(super) struct RequestScheduler {
     speculative_priority_until: Option<Instant>,
     received_input: SharedReceivedInputState,
     next_job_id: u64,
+    native_completion_cache: NativeResponseCache,
+    native_definition_cache: NativeResponseCache,
+    native_inlay_cache: NativeResponseCache,
 }
 
 pub(super) struct WorkerResult {
@@ -117,6 +123,52 @@ struct WorkspaceWarmResult {
     succeeded: bool,
 }
 
+/// Bridge existing scheduler cancellation to the cooperative native Luau
+/// token. No polling thread or second project analysis is involved.
+pub(super) struct RequestCancellation {
+    flag: AtomicBool,
+    native_presentation_qualified: AtomicBool,
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) luau: Option<tua_core::analysis::luau_spike::LuauCancellation>,
+}
+
+impl RequestCancellation {
+    pub(super) fn new(adopted: bool) -> Self {
+        #[cfg(not(feature = "luau-migration-spike"))]
+        let _ = adopted;
+        Self {
+            flag: AtomicBool::new(false),
+            native_presentation_qualified: AtomicBool::new(false),
+            #[cfg(feature = "luau-migration-spike")]
+            luau: adopted
+                .then(tua_core::analysis::luau_spike::LuauCancellation::new)
+                .and_then(Result::ok),
+        }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn qualify_native_presentation_memo(&self) {
+        self.native_presentation_qualified
+            .store(true, Ordering::Release);
+    }
+
+    fn cancel(&self) {
+        self.flag.store(true, Ordering::Release);
+        #[cfg(feature = "luau-migration-spike")]
+        if let Some(cancellation) = &self.luau {
+            cancellation.cancel();
+        }
+    }
+}
+
+impl std::ops::Deref for RequestCancellation {
+    type Target = AtomicBool;
+
+    fn deref(&self) -> &Self::Target {
+        &self.flag
+    }
+}
+
 struct WorkerJob {
     job_id: u64,
     queued_at: Option<Instant>,
@@ -124,16 +176,25 @@ struct WorkerJob {
     local_inline: Option<LocalInlineCompletionWork>,
     message: Value,
     method: String,
-    cancelled: Arc<AtomicBool>,
+    cancelled: Arc<RequestCancellation>,
     warm_work: Option<WorkspaceWarmWork>,
     corpus_work: Option<PatternCorpusWork>,
 }
 
+#[derive(Clone, Copy)]
+enum NativePresentationKind {
+    Completion,
+    Definition,
+    InlayHints,
+}
+
 struct InFlightJob {
+    native_revision: Option<u64>,
+    native_presentation_key: Option<(NativePresentationKind, NativeResponseKey)>,
     non_interactive: bool,
     uri: Option<String>,
     generation: Option<u64>,
-    cancelled: Arc<AtomicBool>,
+    cancelled: Arc<RequestCancellation>,
     coalesce_key: Option<String>,
     newest_wins_key: Option<String>,
     waiters: Vec<RequestWaiter>,
@@ -194,6 +255,9 @@ impl RequestScheduler {
             speculative_priority_until: None,
             received_input,
             next_job_id: 0,
+            native_completion_cache: NativeResponseCache::default(),
+            native_definition_cache: NativeResponseCache::default(),
+            native_inlay_cache: NativeResponseCache::default(),
         }
     }
 
@@ -220,6 +284,22 @@ impl RequestScheduler {
         let background = request_runs_in_background(&method);
         let inlay = method == "textDocument/inlayHint";
         let reference_resolve = method == "codeLens/resolve";
+        let adopted = uri.as_ref().is_some_and(|uri| {
+            server
+                .analysis
+                .is_luau_path(&super::uri::path_from_uri(uri))
+        }) || (matches!(
+            method.as_str(),
+            "workspace/symbol"
+                | "tua/signalGraph"
+                | "tua/moduleGraph"
+                | "tua/audioGraph"
+                | "tua/objectPoolGraph"
+                | "tua/ecsGraph"
+                | "tua/assetInventory"
+                | "workspace/willRenameFiles"
+                | "tua/localizationCatalog"
+        ) && server.analysis.has_luau_projects());
         let speculative = matches!(
             method.as_str(),
             "tua/localInlineCompletion" | "textDocument/inlineCompletion"
@@ -232,8 +312,14 @@ impl RequestScheduler {
             )];
         }
         let non_interactive = background || inlay || speculative;
-        let coalesce_key = ((background || inlay) && uri.is_some())
-            .then(|| coalesce_key(&method, &message, generation));
+        let coalesce_key = ((background || inlay) && uri.is_some()).then(|| {
+            let key = coalesce_key(&method, &message, generation);
+            if adopted {
+                format!("{key}:native-revision={}", server.analysis.revision())
+            } else {
+                key
+            }
+        });
         let newest_wins_key = speculative
             .then(|| uri.as_ref().map(|uri| format!("inline:{uri}")))
             .flatten();
@@ -277,6 +363,59 @@ impl RequestScheduler {
                 -32600,
                 "request id is already in flight".to_owned(),
             ));
+            return outbound;
+        }
+
+        // Only already-published native presentation results at the exact
+        // current document generation/revision may bypass a worker. The
+        // ordinary definition producer explicitly qualifies source identity.
+        let presentation_kind = match method.as_str() {
+            "textDocument/completion" => Some(NativePresentationKind::Completion),
+            "textDocument/definition" => Some(NativePresentationKind::Definition),
+            "textDocument/inlayHint" => Some(NativePresentationKind::InlayHints),
+            _ => None,
+        };
+        let native_presentation_key = if cfg!(feature = "luau-migration-spike")
+            && adopted
+            && presentation_kind.is_some()
+            && !server.input_backlog_active
+        {
+            uri.as_deref()
+                .zip(generation)
+                .zip(document_version)
+                .and_then(|((uri, generation), version)| {
+                    let path = super::uri::path_from_uri(uri);
+                    if !server.analysis.is_luau_typed_path(&path)
+                        || server.document_versions.get(uri) != Some(&version)
+                        || self.received_document_version_is_stale(uri, Some(version))
+                    {
+                        return None;
+                    }
+                    let kind = presentation_kind?;
+                    let cache = match kind {
+                        NativePresentationKind::Completion => &mut self.native_completion_cache,
+                        NativePresentationKind::Definition => &mut self.native_definition_cache,
+                        NativePresentationKind::InlayHints => &mut self.native_inlay_cache,
+                    };
+                    Some((
+                        kind,
+                        cache.key(server, message.get("params")?, generation, version),
+                    ))
+                })
+        } else {
+            None
+        };
+        if let Some(result) = native_presentation_key
+            .as_ref()
+            .and_then(|(kind, key)| match kind {
+                NativePresentationKind::Completion => self.native_completion_cache.get(key),
+                NativePresentationKind::Definition => self.native_definition_cache.get(key),
+                NativePresentationKind::InlayHints => self.native_inlay_cache.get(key),
+            })
+        {
+            let response = response(id, result);
+            outbound.extend(server.finish_request_trace(trace, &response));
+            outbound.push(response);
             return outbound;
         }
 
@@ -346,7 +485,7 @@ impl RequestScheduler {
 
         self.next_job_id = self.next_job_id.saturating_add(1);
         let job_id = self.next_job_id;
-        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::new(RequestCancellation::new(adopted));
         let local_inline = speculative.then(|| {
             let _profile = tua_core::profile::span("inline.request.prepare");
             if method == "textDocument/inlineCompletion" {
@@ -367,6 +506,8 @@ impl RequestScheduler {
             corpus_work: None,
         };
         let in_flight = InFlightJob {
+            native_revision: adopted.then(|| server.analysis.revision()),
+            native_presentation_key,
             non_interactive,
             uri,
             generation,
@@ -443,7 +584,10 @@ impl RequestScheduler {
 
         self.next_job_id = self.next_job_id.saturating_add(1);
         let job_id = self.next_job_id;
-        let cancelled = Arc::new(AtomicBool::new(false));
+        let adopted = server
+            .analysis
+            .is_luau_path(&super::uri::path_from_uri(&uri));
+        let cancelled = Arc::new(RequestCancellation::new(adopted));
         let message = json!({
             "jsonrpc": "2.0",
             "id": Value::Null,
@@ -466,6 +610,8 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
+                native_presentation_key: None,
+                native_revision: adopted.then(|| server.analysis.revision()),
                 non_interactive: true,
                 uri: Some(uri.clone()),
                 generation: Some(pending.generation),
@@ -503,7 +649,7 @@ impl RequestScheduler {
         };
         self.next_job_id = self.next_job_id.saturating_add(1);
         let job_id = self.next_job_id;
-        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::new(RequestCancellation::new(false));
         let worker = WorkerJob {
             job_id,
             server: Some(server.clone()),
@@ -519,6 +665,8 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
+                native_presentation_key: None,
+                native_revision: None,
                 non_interactive: true,
                 uri: Some(uri.clone()),
                 generation: Some(pending.generation),
@@ -549,7 +697,7 @@ impl RequestScheduler {
 
         self.next_job_id = self.next_job_id.saturating_add(1);
         let job_id = self.next_job_id;
-        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::new(RequestCancellation::new(false));
         let worker = WorkerJob {
             job_id,
             server: Some(server.clone()),
@@ -565,6 +713,8 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
+                native_presentation_key: None,
+                native_revision: None,
                 non_interactive: true,
                 uri: None,
                 generation: None,
@@ -601,7 +751,7 @@ impl RequestScheduler {
 
         self.next_job_id = self.next_job_id.saturating_add(1);
         let job_id = self.next_job_id;
-        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::new(RequestCancellation::new(false));
         let generation = work.generation;
         let paths = work.paths.clone();
         let worker = WorkerJob {
@@ -619,6 +769,8 @@ impl RequestScheduler {
         self.jobs.insert(
             job_id,
             InFlightJob {
+                native_presentation_key: None,
+                native_revision: None,
                 non_interactive: true,
                 uri: None,
                 generation: None,
@@ -648,7 +800,18 @@ impl RequestScheduler {
                 .as_ref()
                 .is_some_and(|(job_generation, _)| *job_generation != generation)
             {
-                job.cancelled.store(true, Ordering::Release);
+                job.cancelled.cancel();
+            }
+        }
+    }
+
+    pub(super) fn cancel_stale_native_requests(&mut self, revision: u64) {
+        self.native_completion_cache.invalidate_revision(revision);
+        self.native_definition_cache.invalidate_revision(revision);
+        self.native_inlay_cache.invalidate_revision(revision);
+        for job in self.jobs.values() {
+            if job.native_revision.is_some_and(|old| old != revision) {
+                job.cancelled.cancel();
             }
         }
     }
@@ -691,7 +854,7 @@ impl RequestScheduler {
             job.waiters.remove(index);
         }
         if job.waiters.is_empty() {
-            job.cancelled.store(true, Ordering::Release);
+            job.cancelled.cancel();
         }
 
         vec![error_response(
@@ -751,7 +914,7 @@ impl RequestScheduler {
             }
 
             if stale_generation || job.waiters.is_empty() {
-                job.cancelled.store(true, Ordering::Release);
+                job.cancelled.cancel();
             }
         }
 
@@ -773,7 +936,7 @@ impl RequestScheduler {
 
         for job_id in internal_jobs {
             if let Some(job) = self.jobs.get(&job_id) {
-                job.cancelled.store(true, Ordering::Release);
+                job.cancelled.cancel();
             }
             self.remove_job(job_id);
         }
@@ -856,6 +1019,12 @@ impl RequestScheduler {
                 return outbound;
             }
             if result.response.get("error").is_some() {
+                if job
+                    .native_revision
+                    .is_some_and(|old| old != server.analysis.revision())
+                {
+                    let _ = server.finish_slow_diagnostics(&uri, pending, Vec::new());
+                }
                 return outbound;
             }
             let diagnostics = result
@@ -864,6 +1033,24 @@ impl RequestScheduler {
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
+            if pending.analysis_revision == server.analysis.revision() {
+                if let Some(related) = result
+                    .response
+                    .get("tuaRelatedDiagnostics")
+                    .and_then(Value::as_object)
+                {
+                    for (related_uri, diagnostics) in related {
+                        if let Some(items) = diagnostics.as_array() {
+                            // Dependency diagnostics are file-owned, never
+                            // squeezed into the entry document's positions.
+                            outbound.push(super::protocol::publish_diagnostics(
+                                related_uri,
+                                items.clone(),
+                            ));
+                        }
+                    }
+                }
+            }
             if let Some(publication) = server.finish_slow_diagnostics(&uri, pending, diagnostics) {
                 outbound.push(publication);
             }
@@ -890,12 +1077,16 @@ impl RequestScheduler {
             return outbound;
         }
 
+        let mut native_presentation_key = job.native_presentation_key;
         for waiter in job.waiters {
             self.request_jobs.remove(&request_id_key(&waiter.id));
             if waiter.cancelled {
                 continue;
             }
             let stale = stale_generation
+                || job
+                    .native_revision
+                    .is_some_and(|old| old != server.analysis.revision())
                 || job.uri.as_ref().is_some_and(|uri| {
                     self.received_document_version_is_stale(uri, waiter.document_version)
                 });
@@ -909,6 +1100,38 @@ impl RequestScheduler {
                 continue;
             }
 
+            if !job.cancelled.load(Ordering::Acquire) {
+                if let Some(((kind, key), completed)) = native_presentation_key
+                    .take()
+                    .zip(result.response.get("result"))
+                {
+                    match kind {
+                        NativePresentationKind::Completion => {
+                            self.native_completion_cache.store(server, key, completed)
+                        }
+                        NativePresentationKind::Definition
+                            if job
+                                .cancelled
+                                .native_presentation_qualified
+                                .load(Ordering::Acquire) =>
+                        {
+                            self.native_definition_cache
+                                .store_definition(server, key, completed)
+                        }
+                        NativePresentationKind::InlayHints
+                            if job
+                                .cancelled
+                                .native_presentation_qualified
+                                .load(Ordering::Acquire) =>
+                        {
+                            self.native_inlay_cache
+                                .store_inlay_hints(server, key, completed)
+                        }
+                        NativePresentationKind::Definition | NativePresentationKind::InlayHints => {
+                        }
+                    }
+                }
+            }
             let mut response = result.response.clone();
             response["id"] = waiter.id;
             outbound.extend(server.finish_request_trace(waiter.trace, &response));
@@ -920,6 +1143,18 @@ impl RequestScheduler {
 
     pub(super) fn has_in_flight(&self) -> bool {
         !self.jobs.is_empty() || !self.deferred.is_empty()
+    }
+
+    pub(super) fn native_completion_cache_stats(&self) -> NativeResponseCacheStats {
+        self.native_completion_cache.stats()
+    }
+
+    pub(super) fn native_definition_cache_stats(&self) -> NativeResponseCacheStats {
+        self.native_definition_cache.stats()
+    }
+
+    pub(super) fn native_inlay_cache_stats(&self) -> NativeResponseCacheStats {
+        self.native_inlay_cache.stats()
     }
 
     pub(super) fn in_flight_count(&self) -> usize {
@@ -982,7 +1217,7 @@ impl RequestScheduler {
             return Vec::new();
         };
 
-        job.cancelled.store(true, Ordering::Release);
+        job.cancelled.cancel();
         job.waiters
             .into_iter()
             .filter(|waiter| !waiter.cancelled)
@@ -1311,7 +1546,7 @@ fn execute_worker_request(
     server: &mut LspServer,
     message: Value,
     method: &str,
-    cancelled: &AtomicBool,
+    cancelled: &RequestCancellation,
 ) -> Value {
     if method == INTERNAL_FAST_DIAGNOSTICS {
         let id = message.get("id").cloned().unwrap_or(Value::Null);
@@ -1321,6 +1556,14 @@ fn execute_worker_request(
         return json!({"jsonrpc":"2.0","id":id,"result":diagnostics});
     }
     if method == INTERNAL_SLOW_DIAGNOSTICS {
+        if let Some(uri) = document_uri(&message) {
+            if server
+                .analysis
+                .is_luau_path(&super::uri::path_from_uri(uri))
+            {
+                return server.adopted_diagnostic_response(&message, cancelled, false);
+            }
+        }
         let id = message.get("id").cloned().unwrap_or(Value::Null);
         let diagnostics = document_uri(&message)
             .map(|uri| server.diagnostics_for(uri))
@@ -1347,7 +1590,7 @@ fn execute_worker_request(
         });
     }
 
-    server.execute_request_with_cancellation(message, method, cancelled)
+    server.execute_request_with_tokens(message, method, cancelled)
 }
 
 #[cfg(test)]
@@ -1371,6 +1614,10 @@ fn run_speculative_test_controls(message: &Value) {
 fn request_runs_in_background(method: &str) -> bool {
     method_is_background_refresh(method)
         || method == "tua/signalGraph"
+        || method == "tua/audioGraph"
+        || method == "tua/objectPoolGraph"
+        || method == "tua/ecsGraph"
+        || method == "tua/localizationCatalog"
         || cfg!(test) && method == "tua/testSlowBackground"
 }
 
@@ -1398,9 +1645,8 @@ fn request_id_key(id: &Value) -> String {
 }
 
 fn document_uri(message: &Value) -> Option<&str> {
-    message
-        .get("params")?
-        .get("textDocument")?
-        .get("uri")?
-        .as_str()
+    super::handlers::request_document_uri(
+        message.get("params")?,
+        message.get("method").and_then(Value::as_str).unwrap_or(""),
+    )
 }

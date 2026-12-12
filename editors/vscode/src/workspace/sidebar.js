@@ -1,5 +1,7 @@
 "use strict";
 
+const { isTypedSourcePath } = require("../shared/documents");
+
 const path = require("path");
 const vscode = require("vscode");
 const { COMMANDS } = require("../constants");
@@ -31,13 +33,13 @@ function registerWorkspaceSidebar({ getClient }) {
     watcher.onDidChange(scheduleFileRefresh),
     watcher.onDidDelete(scheduleFileRefresh),
     vscode.workspace.onDidChangeTextDocument(event => {
-      if (/\.(tua|lua|toml)$/i.test(event.document.uri.path)) scheduleRefresh();
+      if (/\.(tua|luau|lua|toml)$/i.test(event.document.uri.path)) scheduleRefresh();
     }),
     vscode.workspace.onDidOpenTextDocument(document => {
-      if (/\.(tua|lua|toml)$/i.test(document.uri.path)) scheduleRefresh();
+      if (/\.(tua|luau|lua|toml)$/i.test(document.uri.path)) scheduleRefresh();
     }),
     vscode.workspace.onDidCloseTextDocument(document => {
-      if (/\.(tua|lua|toml)$/i.test(document.uri.path)) scheduleRefresh();
+      if (/\.(tua|luau|lua|toml)$/i.test(document.uri.path)) scheduleRefresh();
     }),
     vscode.commands.registerCommand("tua.workspace.open", () => vscode.commands.executeCommand("workbench.view.extension.tua")),
     vscode.commands.registerCommand("tua.workspace.refresh", refresh),
@@ -48,7 +50,7 @@ function registerWorkspaceSidebar({ getClient }) {
         return vscode.commands.executeCommand(command);
       })),
     vscode.workspace.onDidSaveTextDocument(document => {
-      if (/\.(tua|lua|toml)$/i.test(document.uri.path)) refresh();
+      if (/\.(tua|luau|lua|toml)$/i.test(document.uri.path)) refresh();
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(refresh),
   );
@@ -101,7 +103,7 @@ class WorkspaceTree {
     item.id = node.id;
     item.description = node.description;
     item.tooltip = node.tooltip || node.label;
-    item.contextValue = node.graphCommand ? "tuaWorkspace.graph" : node.uri?.endsWith(".tua") ? "tuaWorkspace.source" : "tuaWorkspace.item";
+    item.contextValue = node.graphCommand ? "tuaWorkspace.graph" : isTypedSourcePath(node.uri) ? "tuaWorkspace.source" : "tuaWorkspace.item";
     if (node.uri) item.resourceUri = vscode.Uri.parse(node.uri);
     if (node.icon) item.iconPath = new vscode.ThemeIcon(node.icon);
     if (node.command) item.command = { command: node.command, title: node.label };
@@ -126,7 +128,7 @@ class WorkspaceTree {
       if (node.kind === "directory") {
         const entries = await vscode.workspace.fs.readDirectory(vscode.Uri.parse(node.uri));
         return entries.filter(([name, type]) => !(type & vscode.FileType.SymbolicLink) && !name.startsWith(".") &&
-          !["node_modules", "build", "dist", "target"].includes(name) && (type === vscode.FileType.Directory || /\.(tua|lua|toml)$/i.test(name)))
+          !["node_modules", "build", "dist", "target"].includes(name) && (type === vscode.FileType.Directory || /\.(tua|luau|lua|toml)$/i.test(name)))
           .sort((a, b) => (b[1] === vscode.FileType.Directory) - (a[1] === vscode.FileType.Directory) || a[0].localeCompare(b[0], undefined, { numeric: true }))
           .map(([name, type]) => {
             const uri = vscode.Uri.joinPath(vscode.Uri.parse(node.uri), name).toString();

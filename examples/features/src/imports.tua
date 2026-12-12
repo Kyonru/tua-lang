@@ -1,5 +1,5 @@
 local Functions = require("functions")
-local Legacy = import("legacy")
+local Legacy = require("legacy")
 
 -- Feature: child-relative and project-module imports emit plain Lua require
 -- calls, while participating in the same module graph as require.

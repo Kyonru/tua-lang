@@ -1,9 +1,9 @@
 # love-minimal
 
-Minimal tua project for validating emitted Lua under LOVE 11.x.
+Minimal standard-Luau Tua project for validating emitted Lua under LOVE 11.x.
 
 ```sh
-cargo run -p tua-cli -- build
+tua build
 love build
 ```
 

@@ -1,0 +1,77 @@
+local scene = require("scene")
+local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(58) })
+local view = "Bridge"
+
+local function setView(name: string)
+  view = name
+  if name == "Underpass" then
+    camera:lookAt({ x = 0, y = 1.25, z = -7 }, { x = 0, y = 1.25, z = 0 })
+  elseif name == "Overhead" then
+    camera:lookAt({ x = 0, y = 13, z = 0 }, { x = 0, y = 0, z = 0 })
+  else
+    camera:lookAt({ x = 8, y = 7, z = -11 }, { x = 0, y = 2, z = 0 })
+  end
+end
+
+setView(view)
+
+function love.keypressed(key: string)
+  if key == "1" then
+    setView("Bridge")
+  end
+  if key == "2" then
+    setView("Underpass")
+  end
+  if key == "3" then
+    setView("Overhead")
+  end
+end
+
+function love.draw()
+  local width, height = love.graphics.getDimensions()
+  camera:setViewport(0, 0, width, height)
+  scene.world:draw(camera, "solid")
+  local x, y = love.mouse.getPosition()
+  if view == "Underpass" then
+    x, y = width / 2, height / 2
+  end
+  local hit = scene.world:raycast(camera:screenRay(x, y), 30)
+  local label = "Clear"
+  if hit then
+    label = "Added object"
+    if hit.instance == scene.deck then
+      label = "Deck"
+    end
+    if hit.instance == scene.ground then
+      label = "Ground"
+    end
+    for _, support in ipairs(scene.supports) do
+      if hit.instance == support then
+        label = "Support"
+      end
+    end
+    local face = "Side face"
+    if hit.inside then
+      face = "Inside"
+    elseif hit.normal.y > 0 then
+      face = "Top face"
+    elseif hit.normal.y < 0 then
+      face = "Bottom face"
+    end
+    label = string.format(
+      "%s   %s   Hit (%.2f, %.2f, %.2f)   Normal (%.0f, %.0f, %.0f)",
+      label,
+      face,
+      hit.point.x,
+      hit.point.y,
+      hit.point.z,
+      hit.normal.x,
+      hit.normal.y,
+      hit.normal.z
+    )
+  end
+  love.graphics.setColor(1, 1, 1)
+  love.graphics.circle("line", x, y, 5)
+  love.graphics.print("1 Bridge   2 Underpass   3 Overhead", 12, 12)
+  love.graphics.print(view .. "   " .. label, 12, 32)
+end

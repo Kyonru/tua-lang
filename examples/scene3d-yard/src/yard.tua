@@ -1,0 +1,118 @@
+local Gate = require("switched_gate")
+local function create()
+  local world = Scene3D.world()
+  world:addPlane({
+    center = { x = 0, y = 0, z = 0 },
+    width = 14,
+    depth = 12,
+    color = { 0.19, 0.23, 0.26 },
+    layer = "floor",
+  })
+  local assembly = Gate.place(world, { x = -3, y = 0, z = 0 }, { x = -5, y = 0.1, z = -2 })
+  local gate = assembly.gate
+  local target = world:addBox({
+    center = { x = -3, y = 1, z = 3 },
+    size = { x = 1, y = 2, z = 1 },
+    color = { 0.74, 0.21, 0.24 },
+    layer = "target",
+  })
+  local lift = world:addPlane({
+    center = { x = 3, y = 1, z = 1 },
+    width = 3,
+    depth = 3,
+    color = { 0.35, 0.64, 0.89 },
+    collisionSide = "front",
+    layer = "lift",
+  })
+  local pickup = world:addBox({
+    center = { x = 0, y = 0.5, z = -2 },
+    size = { x = 0.7, y = 1, z = 0.7 },
+    color = { 0.38, 0.82, 0.48 },
+    sensor = true,
+    layer = "pickups",
+  })
+  local rider = world:addCharacter({ feet = { x = 3, y = 1, z = 1 }, radius = 0.25, height = 1 })
+  local riderMarker = world:addBox({
+    center = { x = 3, y = 1.5, z = 1 },
+    size = { x = 0.5, y = 1, z = 0.5 },
+    color = { 0.7, 0.5, 1 },
+    collision = false,
+  })
+  local liftY = 1
+  local shot = { origin = { x = -3, y = 1, z = -4 }, direction = { x = 0, y = 0, z = 1 } }
+  local function toggleLift()
+    local dy = liftY >= 3 and -2 or 3 - liftY
+    local fraction = lift:translateWithRiders({ x = 0, y = dy, z = 0 }, { rider })
+    liftY = liftY + fraction * dy
+    local feet = rider:shape().feet
+    riderMarker:setTransform({ center = { x = feet.x, y = feet.y + 0.5, z = feet.z } })
+  end
+  local function aim()
+    return world:raycast(shot, 12, { mask = { cover = true, target = true } })
+  end
+  local marker = world:addBox({
+    center = { x = -3, y = 0.4, z = -3 },
+    size = { x = 0.5, y = 0.8, z = 0.5 },
+    color = { 0.9, 0.8, 0.4 },
+    collision = false,
+  })
+  local points = {
+    { x = -3, y = 0, z = -3 },
+    { x = -1, y = 0, z = -3 },
+    { x = -1, y = 0, z = 2 },
+    { x = -3, y = 0, z = 2 },
+  }
+  local links = { { 4, 2 }, { 3 }, { 4 }, {} }
+  local function dispatch(detour: boolean)
+    local feet = { x = -3, y = 0, z = -3 }
+    local body = world:addCharacter({ feet = feet, radius = 0.25, height = 0.8 })
+    local function moveTo(x: number, z: number)
+      feet = body:move(
+        { x = x - feet.x, y = 0, z = z - feet.z },
+        false,
+        { mask = { cover = true } }
+      ).feet
+    end
+    local legs = 0
+    if detour then
+      local route =
+        world:routeCapsule(body:shape(), points, links, 1, 4, { mask = { cover = true } })
+      if route then
+        legs = #route - 1
+        for _, id in ipairs(route) do
+          moveTo(points[id].x, points[id].z)
+        end
+      end
+    else
+      legs = 1
+      moveTo(-3, 2)
+    end
+    world:remove(body)
+    marker:setTransform({ center = { x = feet.x, y = feet.y + 0.4, z = feet.z } })
+    return math.abs(feet.z - 2) < 0.00001 and math.abs(feet.x + 3) < 0.00001, legs
+  end
+  local function collect(center)
+    local nearby = world:overlapSphere(center, 0.6, { sensors = "only", mask = { pickups = true } })
+    if #nearby == 0 then
+      return false
+    end
+    world:remove(nearby[1].instance)
+    return true
+  end
+  return {
+    world = world,
+    gate = gate,
+    target = target,
+    lift = lift,
+    rider = rider,
+    pickup = pickup,
+    toggleGate = assembly.toggle,
+    plate = assembly.switch,
+    toggleLift = toggleLift,
+    aim = aim,
+    dispatch = dispatch,
+    collect = collect,
+  }
+end
+
+return { create = create }

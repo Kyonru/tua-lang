@@ -35,7 +35,7 @@ test("compact core contract stays within its intended learning budget", () => {
 
 test("model evaluation describes supported generics and exercises current game features", () => {
   const core = requestFor(tasks[0]).prompt.split("\n\nTask:")[0];
-  assert.match(core, /supports generic aliases, free functions, and classes/);
+  assert.match(core, /supports generic aliases and functions/);
   assert.doesNotMatch(core, /do not emit[^\n]*generics/i);
   for (const id of ["class-generic", "class-protocol", "love-behavior-helper", "trap-no-callsite-generics"]) {
     assert(tasks.some((item) => item.id === id), `${id} is missing from the corpus`);

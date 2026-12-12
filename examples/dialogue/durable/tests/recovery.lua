@@ -6,20 +6,26 @@ local Profile = require("profile")
 local function fails(fn, fragment)
   local ok, message = pcall(fn)
   assert(not ok, "expected rejection")
-  if fragment then assert(tostring(message):find(fragment, 1, true), tostring(message)) end
+  if fragment then
+    assert(tostring(message):find(fragment, 1, true), tostring(message))
+  end
 end
 local function setup()
   local storage = Memory.new()
   local journal = Journals.new(storage.backend)
   fails(journal.load, "initialize")
-  fails(function() Sessions.new(storage.backend).recover() end, "initialize")
+  fails(function()
+    Sessions.new(storage.backend).recover()
+  end, "initialize")
   journal.initialize()
   return storage, journal, Sessions.new(storage.backend)
 end
 local function counters(journal, coins, shells)
   local value = journal.load()
-  assert(value.coins == coins and value.shells == shells,
-    "persisted counters must change exactly once per successful operation")
+  assert(
+    value.coins == coins and value.shells == shells,
+    "persisted counters must change exactly once per successful operation"
+  )
 end
 local function finish(storage, journal)
   local recovered = assert(Sessions.new(storage.backend).recover())
@@ -29,7 +35,9 @@ local function finish(storage, journal)
   counters(journal, committed and 5 or 10, committed and 1 or 0)
   assert(recovered.player:runAction())
   counters(journal, 5, 1)
-  if committed then assert(storage.writes() == before, "receipt replay never writes a reward") end
+  if committed then
+    assert(storage.writes() == before, "receipt replay never writes a reward")
+  end
   assert(recovered.player:snapshot().nodeId == "done")
   recovered.acknowledge()
   assert(Sessions.new(storage.backend).recover() == nil)
@@ -44,7 +52,9 @@ do
   counters(journal, 10, 0)
   fails(sessions.begin, "outstanding")
   fails(active.acknowledge, "consume")
-  fails(function() active.player:checkpoint() end, "checkpoint")
+  fails(function()
+    active.player:checkpoint()
+  end, "checkpoint")
   active.player:dispose()
   finish(storage, journal)
 end
@@ -95,7 +105,9 @@ for _, mode in ipairs({ "before", "after", "readback" }) do
     finish(storage, journal)
   else
     assert(Sessions.new(storage.backend).recover() == nil)
-    fails(function() journal.receipt(active.key) end, "stale")
+    fails(function()
+      journal.receipt(active.key)
+    end, "stale")
   end
 end
 
@@ -103,18 +115,30 @@ end
 for _, phase in ipairs({ "prepare", "commit", "acknowledge" }) do
   local storage, journal, sessions = setup()
   local active
-  if phase ~= "prepare" then active = sessions.begin() end
-  if phase == "acknowledge" then assert(active.player:runAction()) end
+  if phase ~= "prepare" then
+    active = sessions.begin()
+  end
+  if phase == "acknowledge" then
+    assert(active.player:runAction())
+  end
   storage.fail("torn")
-  if phase == "prepare" then fails(sessions.begin)
-  elseif phase == "commit" then assert(not active.player:runAction())
-  else fails(active.acknowledge) end
+  if phase == "prepare" then
+    fails(sessions.begin)
+  elseif phase == "commit" then
+    assert(not active.player:runAction())
+  else
+    fails(active.acknowledge)
+  end
   local writes = storage.writes()
   fails(journal.load, "damaged_slot_unverified")
   fails(journal.initialize, "damaged_slot_unverified")
-  fails(function() Sessions.new(storage.backend).recover() end, "damaged_slot_unverified")
+  fails(function()
+    Sessions.new(storage.backend).recover()
+  end, "damaged_slot_unverified")
   assert(storage.writes() == writes, "recovery issues never trigger automatic writes")
-  if active then active.player:dispose() end
+  if active then
+    active.player:dispose()
+  end
 end
 
 -- A completed receipt is replayable; a new occurrence gets a new key. False is durable too.
@@ -126,11 +150,17 @@ do
     assert(active.key == "demo:" .. operation)
     local request = active.player:snapshot().action
     if oldKey then
-      fails(function() journal.commit(oldKey, { item = "shell" }, request) end, "stale")
+      fails(function()
+        journal.commit(oldKey, { item = "shell" }, request)
+      end, "stale")
     end
-    fails(function() journal.commit(active.key, { item = "wrong" }, request) end, "payload")
+    fails(function()
+      journal.commit(active.key, { item = "wrong" }, request)
+    end, "payload")
     assert(active.player:runAction())
-    fails(function() active.player:checkpoint() end, "registries")
+    fails(function()
+      active.player:checkpoint()
+    end, "registries")
     local expected = operation < 3
     assert(journal.receipt(active.key).success == expected)
     local writes = storage.writes()
@@ -141,7 +171,9 @@ do
       replay.player:dispose()
     end
     assert(storage.writes() == writes)
-    fails(function() journal.abandon(active.key) end, "committed")
+    fails(function()
+      journal.abandon(active.key)
+    end, "committed")
     oldKey = active.key
     active.acknowledge()
   end
@@ -161,7 +193,9 @@ do
   assert(sessions.recover() == nil)
   local nextSession = sessions.begin()
   assert(nextSession.key == "demo:2")
-  fails(function() journal.receipt(active.key) end, "stale")
+  fails(function()
+    journal.receipt(active.key)
+  end, "stale")
   journal.abandon(nextSession.key)
   counters(journal, 10, 0)
   active.player:dispose()
@@ -170,14 +204,30 @@ end
 
 -- A shape-valid but incompatible record is still rejected before dispatch.
 for _, mutate in ipairs({
-  function(value) value.intent.contentVersion = "future" end,
-  function(value) value.intent.key = "other:1" end,
-  function(value) value.intent.price = 6 end,
-  function(value) value.intent.nodeId = "done" end,
-  function(value) value.intent.actionId = "other" end,
-  function(value) value.intent.operation = 9 end,
-  function(value) value.intent.success = true end,
-  function(value) value.coins = -1 end,
+  function(value)
+    value.intent.contentVersion = "future"
+  end,
+  function(value)
+    value.intent.key = "other:1"
+  end,
+  function(value)
+    value.intent.price = 6
+  end,
+  function(value)
+    value.intent.nodeId = "done"
+  end,
+  function(value)
+    value.intent.actionId = "other"
+  end,
+  function(value)
+    value.intent.operation = 9
+  end,
+  function(value)
+    value.intent.success = true
+  end,
+  function(value)
+    value.coins = -1
+  end,
 }) do
   local storage, journal, sessions = setup()
   local active = sessions.begin()
@@ -186,7 +236,9 @@ for _, mutate in ipairs({
   mutate(value)
   assert(raw:save(value))
   local writes = storage.writes()
-  fails(function() Sessions.new(storage.backend).recover() end)
+  fails(function()
+    Sessions.new(storage.backend).recover()
+  end)
   assert(storage.writes() == writes)
   active.player:dispose()
 end
@@ -197,7 +249,9 @@ do
   local target = scene.nodes.buy.success
   scene.nodes.buy.success = "declined"
   local writes = storage.writes()
-  fails(function() Sessions.new(storage.backend).recover() end, "authored action changed")
+  fails(function()
+    Sessions.new(storage.backend).recover()
+  end, "authored action changed")
   assert(storage.writes() == writes)
   counters(journal, 10, 0)
   scene.nodes.buy.success = target

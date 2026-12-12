@@ -64,3 +64,11 @@ end
 
 local text = [=[long text]=]
 --[=[block comment]=]
+
+export type LuauPoint = { x: number, y: number }
+local luauCount = (1 :: number)
+local luauText = `Count: {luauCount}`
+luauCount ^= 2
+while true do
+  continue
+end

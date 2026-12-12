@@ -31,7 +31,7 @@ Defines a named type alias.
 ---@class Name
 ```
 
-Describes a Lua table type; this does not create a native Tua class.
+Describes a Lua table shape; this does not create a runtime object.
 
 ## @field
 
@@ -95,7 +95,9 @@ Types variadic Lua function arguments.
 ---@deprecated Use replacement instead
 ```
 
-Marks an API deprecated; uses report TL4056 and editor surfaces show the guidance.
+Reports TL4056 at uses of a deprecated API and shows the guidance in the editor.
+An annotation such as `---@deprecated use replacement` offers an editor fix
+when the same receiver exposes the named member with an equivalent checked signature.
 
 ## @nodiscard
 
@@ -104,6 +106,7 @@ Marks an API deprecated; uses report TL4056 and editor surfaces show the guidanc
 ```
 
 Reports TL4068 for a direct call statement that discards the resolved function result.
+The editor can capture the result in a fresh local binding.
 
 ## @generic
 
@@ -111,7 +114,7 @@ Reports TL4068 for a direct call statement that discards the resolved function r
 ---@generic T
 ```
 
-An unbounded `---@generic T` on a documented function binds T in its `---@param`, `---@vararg`, and `---@return` types. Calls infer each use independently. Generic bounds and generic methods are unsupported in LuaDoc; use native Tua syntax for bounded generics and generic classes. See Generic Type Aliases in the Typing In Tua guide and Generic Protocol Bounds in the Classes guide.
+An unbounded `---@generic T` on a documented function binds T in its `---@param`, `---@vararg`, and `---@return` types. Calls infer each use independently. Generic bounds and generic methods are unsupported in LuaDoc; use standard Luau generic functions and structural type aliases for typed modules. See Generic Type Aliases in the Typing guide.
 
 ## @version
 

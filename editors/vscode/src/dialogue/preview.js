@@ -89,7 +89,7 @@ function registerDialoguePreview({ configurationTarget, getClient }) {
       watcher = vscode.workspace.createFileSystemWatcher("**/*.{tdialogue,tua,lua,png,jpg,jpeg,webp}");
       const onDiskChange = (uri, deleted) => {
         if (uri.toString() !== document?.uri.toString()) {
-          if (!/\.(tua|lua|png|jpe?g|webp)$/i.test(uri.toString())) return;
+          if (!/\.(tua|luau|lua|png|jpe?g|webp)$/i.test(uri.toString())) return;
           sequence += 1;
           renderedVersion = undefined;
           refresh.schedule();

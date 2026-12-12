@@ -1,0 +1,7 @@
+language = "luau"
+source = "src"
+out = "build"
+target = "love11-luajit"
+
+[scene3d]
+enabled = true

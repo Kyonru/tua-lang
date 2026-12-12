@@ -416,3 +416,100 @@ return { makePlayer = makePlayer }
         );
     }
 }
+
+#[test]
+fn scene3d_placement_exposes_world_methods_and_guarded_hit_fields() {
+    let uri = "file:///tmp/scene3d-placement.tua";
+    let source = "local world = Scene3D.world()
+local camera = Scene3D.camera({ projection = 'orthographic', span = 8 })
+camera:setProjectionOffset(0, 8)
+local targets = Scene3D.colliders()
+local point = { x = 0, y = 1, z = 0 }
+local contact = targets:castSphere(point, point, 0.12)
+if contact then print(contact.fraction) end
+local crate = world:addBox({ center = { x = 0, y = 1, z = 0 }, size = { x = 2, y = 2, z = 2 } })
+crate:setTransform({ yaw = 1 })
+local body = world:addCharacter({ feet = { x = 0, y = 0, z = 0 }, height = 2, radius = 0.5 })
+body:support(0)
+local hit = world:raycast(camera:screenRay(0, 0), 20)
+if hit then print(hit.normal.y) end
+";
+    let output = run_messages(vec![
+        did_open(uri, source),
+        completion_request(9, uri, source, "camera:"),
+        completion_request(10, uri, source, "targets:"),
+        completion_request(11, uri, source, "print(contact."),
+        signature_help_request(12, uri, source, "targets:castSphere(point, point, "),
+        completion_request(7, uri, source, "crate:"),
+        completion_request(8, uri, source, "body:"),
+        signature_help_request(6, uri, source, "world:addBox("),
+        hover_request(5, uri, source, "Scene3D.world"),
+        completion_request(2, uri, source, "world:"),
+        completion_request(3, uri, source, "print(hit."),
+        signature_help_request(4, uri, source, "world:raycast(camera:screenRay(0, 0), "),
+    ]);
+    assert_hover_contains(&output, 5, "full dimensions");
+    let placement = &response_with_id(&output, 6)["result"]["signatures"][0]["parameters"][0];
+    assert!(
+        placement["documentation"]["value"]
+            .as_str()
+            .is_some_and(|doc| doc.contains("bounding-box center") && doc.contains("full width")),
+        "{placement}"
+    );
+    assert!(completion_labels(&output, 7).contains(&"setTransform"));
+    assert!(completion_labels(&output, 9).contains(&"setProjectionOffset"));
+    let queries = completion_labels(&output, 10);
+    assert!(queries.contains(&"castSphere") && queries.contains(&"castSegment"));
+    let contact = completion_labels(&output, 11);
+    for field in ["id", "fraction", "point"] {
+        assert!(contact.contains(&field), "{contact:?}");
+    }
+    let sweep = &response_with_id(&output, 12)["result"];
+    assert_eq!(sweep["activeParameter"], 2, "{sweep}");
+    let radius = &sweep["signatures"][0]["parameters"][2]["label"];
+    assert!(
+        radius
+            .as_str()
+            .is_some_and(|label| label.contains("radius") && label.contains("number")),
+        "{sweep}"
+    );
+    let character_methods = completion_labels(&output, 8);
+    for method in ["move", "support", "shape", "tryHeight"] {
+        assert!(character_methods.contains(&method), "{character_methods:?}");
+    }
+    let methods = completion_labels(&output, 2);
+    assert!(
+        [
+            "addBox",
+            "addRamp",
+            "raycast",
+            "moveCapsule",
+            "addCharacter"
+        ]
+        .iter()
+        .all(|method| methods.contains(method)),
+        "{methods:?}"
+    );
+    let fields = completion_labels(&output, 3);
+    for field in [
+        "point", "normal", "inside", "instance", "distance", "layer", "owner", "sensor",
+    ] {
+        assert!(fields.contains(&field), "{fields:?}");
+    }
+    let help = &response_with_id(&output, 4)["result"];
+    assert_eq!(help["activeParameter"], 1, "{help}");
+    let params = help["signatures"][0]["parameters"].as_array().unwrap();
+    assert_eq!(params.len(), 3, "{help}");
+    assert!(params[0]["documentation"]["value"]
+        .as_str()
+        .unwrap()
+        .contains("nonzero direction"));
+    assert!(params[1]["documentation"]["value"]
+        .as_str()
+        .unwrap()
+        .contains("Inclusive maximum distance in world units"));
+    assert!(
+        params[1]["label"].as_str().unwrap().ends_with("number"),
+        "{help}"
+    );
+}

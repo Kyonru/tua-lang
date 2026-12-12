@@ -1,0 +1,165 @@
+//! Exact upstream missing-type and checked type-only import contracts.
+//! Candidate discovery/require resolution belongs to the shared project
+//! model; native facts qualify actual exported TypeId identity.
+use super::super::{
+    transport, AuthoredLines, LuauBytePosition, LuauDiagnosticOrigin, LuauError, LuauProjectInput,
+    LuauSnapshotStamp, LuauSpan,
+};
+use super::LuauCodeActionDiagnostic;
+use crate::{Diagnostic, SourceSpan};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+pub(crate) const MAX_TYPE_IMPORT_CANDIDATES: usize = 16;
+
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct LuauTypeImportCandidate {
+    pub module: PathBuf,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauMissingType {
+    pub name: String,
+    pub diagnostic: LuauCodeActionDiagnostic,
+    pub insertion: LuauBytePosition,
+}
+
+fn identifier(name: &str) -> bool {
+    let mut chars = name.bytes();
+    name.len() <= 1024
+        && chars
+            .next()
+            .is_some_and(|first| first == b'_' || first.is_ascii_alphabetic())
+        && chars.all(|byte| byte == b'_' || byte.is_ascii_alphanumeric())
+}
+
+pub(super) fn valid_type_import_candidates(candidates: &[LuauTypeImportCandidate]) -> bool {
+    !candidates.is_empty()
+        && candidates.len() <= MAX_TYPE_IMPORT_CANDIDATES
+        && candidates.iter().all(|candidate| {
+            identifier(&candidate.name) && super::super::validate_path(&candidate.module).is_ok()
+        })
+        && candidates.iter().collect::<BTreeSet<_>>().len() == candidates.len()
+}
+
+pub(super) fn validate_type_import_contracts(
+    contracts: &[LuauTypeImportCandidate],
+    requested: &[LuauTypeImportCandidate],
+    input: &LuauProjectInput<'_>,
+    stamp: &LuauSnapshotStamp,
+) -> Result<(), LuauError> {
+    if !valid_type_import_candidates(requested)
+        || contracts.len() > requested.len()
+        || contracts.iter().collect::<BTreeSet<_>>().len() != contracts.len()
+        || contracts.iter().any(|contract| {
+            !requested.contains(contract)
+                || contract.module == input.entry
+                || stamp.source_version(&contract.module).is_none()
+                || stamp.source_version(&contract.module)
+                    != input.snapshot.source_version(&contract.module)
+                || input
+                    .source_overrides
+                    .iter()
+                    .any(|source| source.module == contract.module)
+        })
+    {
+        return Err(transport("Invalid native type-only import identity"));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_missing_types(
+    missing: &[LuauMissingType],
+    omission: Option<&str>,
+    source: &str,
+) -> Result<(), LuauError> {
+    let lines = AuthoredLines::new(source);
+    if missing.len() > 64 || (omission.is_some() && !missing.is_empty()) {
+        return Err(transport("Invalid native missing-type fact count"));
+    }
+    for fact in missing {
+        let diagnostic = &fact.diagnostic;
+        if !identifier(&fact.name)
+            || diagnostic.origin != LuauDiagnosticOrigin::Type
+            || diagnostic.code.is_some()
+            || diagnostic.message.is_empty()
+            || diagnostic.message.len() > 8192
+            || diagnostic.span.start >= diagnostic.span.end
+            || diagnostic.span.start.0 != diagnostic.span.end.0
+            || !lines.contains(diagnostic.span)
+            || fact.insertion > diagnostic.span.start
+            || !lines.contains(LuauSpan {
+                start: fact.insertion,
+                end: fact.insertion,
+            })
+            || lines
+                .0
+                .get(diagnostic.span.start.0 as usize)
+                .and_then(|line| {
+                    line.get(diagnostic.span.start.1 as usize..diagnostic.span.end.1 as usize)
+                })
+                != Some(fact.name.as_str())
+        {
+            return Err(transport(
+                "Invalid native missing-type identity or insertion",
+            ));
+        }
+    }
+    Ok(())
+}
+
+impl LuauMissingType {
+    /// Apply only a real active diagnostic at the requested editor range.
+    /// Suppressed type errors cannot create an automatic import action.
+    pub(crate) fn applies(
+        &self,
+        path: &Path,
+        source: &str,
+        selection: SourceSpan,
+        diagnostics: &[Diagnostic],
+    ) -> bool {
+        let Some(reason) = self.diagnostic.span.to_source_span(source) else {
+            return false;
+        };
+        let key = |position: crate::SourcePosition| (position.line, position.column);
+        key(reason.start) <= key(selection.end)
+            && key(selection.start) <= key(reason.end)
+            && diagnostics.iter().any(|diagnostic| {
+                diagnostic.file == path
+                    && diagnostic.message == self.diagnostic.message
+                    && (
+                        diagnostic.line,
+                        diagnostic.column,
+                        diagnostic.end_line,
+                        diagnostic.end_column,
+                    ) == (
+                        reason.start.line,
+                        reason.start.column,
+                        reason.end.line,
+                        reason.end.column,
+                    )
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn luau_editor_missing_type_rejects_wrong_name_and_future_insertion() {
+        let source = "--!strict\r\nlocal node: Node = {}\r\n";
+        let mut fact: LuauMissingType = serde_json::from_value(serde_json::json!({
+            "name":"Node","diagnostic":{"origin":"type","code":null,"message":"Unknown type 'Node'",
+                "span":{"start":[1,12],"end":[1,16]}},"insertion":[1,0]
+        }))
+        .unwrap();
+        assert!(validate_missing_types(&[fact.clone()], None, source).is_ok());
+        fact.name = "Peer".into();
+        assert!(validate_missing_types(&[fact.clone()], None, source).is_err());
+        fact.name = "Node".into();
+        fact.insertion = LuauBytePosition(1, 17);
+        assert!(validate_missing_types(&[fact], None, source).is_err());
+    }
+}

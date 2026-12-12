@@ -117,15 +117,17 @@ end
 Call `retireParticle` when the particle expires. If an ECS component owns it,
 release it during component removal or scene cleanup.
 
-!!! tip "Annotate the factory return"
-    A return annotation such as `Bullet` lets completion, hover, checking,
-    signatures, and inlay hints carry the item type through
-    `bullets:acquire()`. An unannotated factory remains valid and permissive,
-    but its acquired values have type `any`.
+!!! tip "Let the factory establish the item type"
+    The standard Luau project checker infers the factory's actual return shape.
+    Completion, hover, checking, signatures, and inlay hints carry that type
+    through `bullets:acquire()`. You do not have to repeat a return annotation
+    or the callback parameter annotations. An explicit `Bullet` return
+    annotation is useful when you want a named shared contract.
 
-The factory return type supplies the `reset` and `dispose` parameter types.
-You can omit their parameter annotations; incompatible explicit hook types are
-reported, and dynamic factories remain permissive.
+The factory return type supplies the `reset` and `dispose` parameter types,
+even when those fields appear before `create` in the options table.
+Incompatible explicit hook types are reported. A dynamically typed factory
+keeps its explicit dynamic boundary.
 
 The `reset` hook runs before a released object becomes available again. Keep it
 small and deterministic. If resetting fails, the object remains active instead
@@ -234,21 +236,37 @@ The language server keeps object-pool facts in the shared semantic snapshot:
   selected call to `bulletPool:acquire()`;
 - `TL5007` warns when a directly acquired same-file local, such as
   `local bullet = bullets:acquire()`, has no later same-file
-  `bullets:release(bullet)` or `bullets:clear()` call;
+  release, clear, or recognized collection cleanup;
 - `Tua: Show Object Pool Explorer` opens a compiler-backed view of pool
   declarations, `acquire`, `release`, `clear`, and `prewarm` calls, and
   lifecycle warnings.
 
-The lifecycle warning is conservative. It does not try to prove ownership
-through aliases, closures, module boundaries, or dynamic control flow. When
-Tua sees a directly acquired local passed to a typed ECS `world:add`, the
-warning names the receiving component and asks for the release in component
-removal or cleanup. It remains a warning until you add the exact-code
-suppression: passing a value to ECS does not prove that the game releases it.
+The lifecycle warning is conservative. It examines visible same-file
+acquisitions and releases, using the actual checked pool methods and lexical
+value binding identities. In a standard Luau project an immutable local alias
+and an extracted lifecycle method can be associated with the same pool; a
+foreign or shadowed pool does not count as its release. Dynamic identity
+changes, ownership crossing module boundaries, and arbitrary control flow are
+not proofs of cleanup.
 
-When an ECS component or another owner takes responsibility for release, mark
-that specific acquisition with an exact-code suppression and keep the release
-in the new owner's cleanup path:
+Tua also recognizes a same-file array owner. Use `table.insert(active, item)`
+in the same block as the acquisition. In a reverse loop over that array,
+read `active[index]` and put the pool release immediately before
+`table.remove(active, index)` on the same branch. A record field such as
+`state.items` can serve as the array. A full reset can release each item in an
+`ipairs(state.items)` loop and immediately replace that field with `{}`.
+Both cleanup forms must use the original pool. Unmatched collection writes or
+removals keep the warning visible.
+
+For a typed ECS `world:add`, Tua can recognize a same-file system dedicated to
+the receiving component on the same world. Destroy the callback's entity and
+release its component value to the original pool immediately afterward on the
+same branch. Tua links those operations using the actual bindings. The Explorer
+shows authored operations and any remaining ownership warnings.
+
+For another ownership transfer, keep the release in the new owner's cleanup
+path. After verifying that cleanup, you can mark the specific acquisition
+with an exact-code suppression:
 
 ```tua
 -- Effect matches the x/y fields produced by the effects pool.

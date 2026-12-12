@@ -20,13 +20,14 @@ folder in VS Code and use **Tua: Run LOVE Project** without building the compile
 | `love-save` | A playable typed save contract with a store binding, migration, checkpoint, and recovery controls. |
 | `starfall` | A playable game with scenes, input, camera, and persistence. |
 | `love-tua` | A game combining typed systems with existing Lua libraries. |
+| `authored-level` | [Painted placements, PGM heights and LDtk paths](level-authoring.md) in a headless harbor example. |
 | `audio-system` | Audio buses, cues, music scenes, and analysis metadata. |
 | `dialogue/durable` | Typed local-action reconciliation with Save receipts and crash-window recovery tests. |
 | `dialogue/showcase` | [Seven interchangeable LÖVE presentations](dialogue/showcase.md), localized story, rich text, voice, bounded channels and presentation controls. |
 | `dialogue/checkpoint` | Line, choice and wait checkpoints; optional typed Save persistence with recovery tests. |
 | `dialogue/audio` | Playable character chatter, recording cues, independent mute and pause controls. |
 | `dialogue/localization` | Headless English/French conversations, plural text, independent locales and translation coverage. |
-| `unit-testing` | Typed class and plain Lua specs run through Busted. |
+| `unit-testing` | Typed functions and plain Lua specs run through Busted. |
 | `linter` | Intentionally failing examples of diagnostics. |
 
 ## `examples/features`
@@ -53,10 +54,10 @@ Both run in repository CI.
 The [feature file index](https://github.com/Kyonru/tua-lang/blob/main/examples/features/README.md)
 lists the language, game-helper, and Lua interop examples.
 
-For shared class contracts, start with `src/protocols.tua`: it demonstrates
-protocol dispatch and bounded generic helpers, with assertions that run without
-LÖVE. `src/polymorphism.tua` demonstrates imported class hierarchies and typed
-adapters; see the [migration guide](lua-interop.md#migrate-singleton-tables-and-mixins).
+For structural update contracts, start with `src/protocols.tua`: it
+demonstrates function-valued records and generic helpers, with assertions
+that run without LÖVE. `src/polymorphism.tua` demonstrates imported shared
+methods and typed adapters; see the [migration guide](lua-interop.md#migrate-singleton-tables-and-mixins).
 
 `src/timer_services.tua` binds an existing handle-based timer to a typed service
 with cancellation closures. `examples/type-libraries/hump/timer.lua` is a
@@ -168,7 +169,7 @@ make build-project-model
 
 ## `examples/unit-testing`
 
-A headless unit-test project with a typed class, an exported instance alias,
+A headless unit-test project with typed data, an exported alias,
 and mixed Tua/Lua specs. Install Busted, then run from the repository root:
 
 ```bash

@@ -1,0 +1,331 @@
+type UpgradeCard = index<typeof(require("./types")), "UpgradeCard">
+
+local session = require("session")
+local art = require("art").create()
+local jetpack = require("jetpack")
+local lifts = require("lifts")
+local flight = require("flight")
+local draftView = require("draft_view")
+local draft = draftView.create()
+
+local graphics = love.graphics
+local camera = Scene3D.camera({ projection = "perspective", fovY = math.rad(53) })
+local sky = graphics.newShader("shaders/sky.glsl")
+local title = graphics.newFont(26)
+local bodyFont = graphics.newFont(16)
+local label = graphics.newFont(13)
+local TICK = flight.tick
+local ORBIT_STEP = math.pi / 8
+local FADE_OUT = 0.28
+local FADE_IN = 0.48
+local accumulator = 0
+local queuedJump = false
+local queuedSkill = false
+local transitionAge = -1
+local nextLevel = 0
+local draftAge = -1
+local cards: { UpgradeCard } = {}
+local draftOrigin: ScenePoint = { x = 0.5, y = 0.5, z = 0 }
+local selected = 0
+local run = session.get()
+local exhaust = jetpack.create(run.world)
+local anchor: ScenePoint = { x = 0, y = 0, z = 0 }
+local yaw = 0
+local orbitOffset = 0
+local manualYaw = 0
+local autoAim = true
+local viewVersion = -1
+
+local function updateView(dt: number, snap: boolean)
+  local feet = run.feet()
+  if snap then
+    exhaust.reset(feet, run.state.heading)
+  end
+  local amount = snap and 1 or 1 - math.exp(-dt * 10)
+  anchor.x = anchor.x + (feet.x - anchor.x) * amount
+  anchor.y = anchor.y + (feet.y - anchor.y) * amount
+  anchor.z = anchor.z + (feet.z - anchor.z) * amount
+  local targetYaw = manualYaw
+  if autoAim then
+    targetYaw = yaw
+    local index = run.challenge and run.state.platform
+      or math.min(run.state.platform, #run.layout.decks - 1)
+    local here, ahead = run.layout.decks[index], run.layout.decks[index + 1]
+    if ahead then
+      targetYaw = math.atan2(ahead.center.x - here.center.x, ahead.center.z - here.center.z)
+        + orbitOffset
+    end
+  end
+  local turn = targetYaw - yaw
+  yaw = yaw + math.atan2(math.sin(turn), math.cos(turn)) * amount
+  local x, z = math.sin(yaw), math.cos(yaw)
+  camera:lookAt({ x = anchor.x - x * 7.5, y = anchor.y + 5.6, z = anchor.z - z * 7.5 }, {
+    x = anchor.x + x * 2.6,
+    y = anchor.y + 0.4,
+    z = anchor.z + z * 2.6,
+  })
+  if viewVersion ~= run.state.layoutVersion then
+    art.setLayout(run.layout, run.challenge)
+    viewVersion = run.state.layoutVersion
+  end
+  art.update(feet, run.starPosition(), run.state, dt, snap)
+end
+
+function love.load()
+  love.window.setMode(1060, 740, { resizable = true, minwidth = 800, minheight = 560 })
+  love.window.setTitle("Windward Run")
+  updateView(0, true)
+end
+
+local function openCourse()
+  run = session.get()
+  viewVersion = -1
+  exhaust = jetpack.create(run.world)
+  queuedJump = false
+  queuedSkill = false
+  accumulator = 0
+  updateView(0, true)
+end
+
+local function openDraft()
+  local width, height = graphics.getDimensions()
+  local point = camera:project(run.starPosition())
+  draftOrigin.x = point.visible and point.x and math.max(0.05, math.min(0.95, point.x / width))
+    or 0.5
+  draftOrigin.y = point.visible and point.y and math.max(0.05, math.min(0.95, point.y / height))
+    or 0.5
+  cards = session.options()
+  draftAge = 0
+end
+
+local function chooseUpgrade(index: number)
+  if draftAge < draftView.ready or selected ~= 0 or not cards[index] then
+    return
+  end
+  selected = index
+  transitionAge = 0
+  nextLevel = run.level + 1
+end
+
+function love.mousepressed(x: number, y: number, button: number)
+  if button == 1 and draftAge >= draftView.ready then
+    local width, height = graphics.getDimensions()
+    chooseUpgrade(draftView.hit(x, y, width, height, #cards))
+  end
+end
+
+function love.keypressed(key: string)
+  if key == "escape" then
+    love.event.quit()
+  elseif transitionAge >= 0 then
+    return
+  elseif draftAge >= 0 then
+    chooseUpgrade(tonumber(key) or 0)
+  elseif key == "space" then
+    queuedJump = true
+  elseif key == "f" then
+    queuedSkill = true
+  elseif key == "tab" then
+    autoAim = not autoAim
+    if autoAim then
+      orbitOffset = 0
+    else
+      manualYaw = yaw
+    end
+  elseif key == "q" or key == "e" then
+    local turn = key == "q" and -ORBIT_STEP or ORBIT_STEP
+    if autoAim then
+      orbitOffset = (orbitOffset + turn) % (2 * math.pi)
+    else
+      manualYaw = (manualYaw + turn) % (2 * math.pi)
+    end
+  elseif key == "c" then
+    session.toggleChallenge()
+    openCourse()
+  elseif key == "n" then
+    session.restart()
+    openCourse()
+  elseif key == "r" then
+    run.respawn()
+    queuedJump = false
+    queuedSkill = false
+    accumulator = 0
+    updateView(0, true)
+  end
+end
+
+local function pressed(first: KeyConstant, second: KeyConstant): number
+  return love.keyboard.isDown(first, second) and 1 or 0
+end
+
+function love.update(dt: number)
+  local elapsed = math.min(dt, 0.1)
+  if transitionAge >= 0 then
+    transitionAge = transitionAge + elapsed
+    if run.level < nextLevel and transitionAge >= FADE_OUT then
+      assert(session.advance(selected), "cannot apply the selected upgrade")
+      selected = 0
+      draftAge = -1
+      cards = {}
+      openCourse()
+    end
+    if transitionAge >= FADE_OUT + FADE_IN then
+      transitionAge = -1
+    end
+    return
+  end
+  if draftAge >= 0 then
+    draftAge = math.min(1, draftAge + elapsed)
+    return
+  end
+  accumulator = accumulator + elapsed
+  local retries = run.state.retries
+  local right = pressed("d", "right") - pressed("a", "left")
+  local forward = pressed("w", "up") - pressed("s", "down")
+  local sine, cosine = math.sin(yaw), math.cos(yaw)
+  local x, z = right * cosine + forward * sine, forward * cosine - right * sine
+  local holdJump = love.keyboard.isDown("space")
+  while accumulator >= TICK do
+    run.step({ x = x, z = z, jump = queuedJump, holdJump = holdJump, skill = queuedSkill }, TICK)
+    exhaust.update(run.feet(), run.state.heading, run.state.boosting, TICK)
+    queuedJump = false
+    queuedSkill = false
+    accumulator = accumulator - TICK
+    if run.state.finished then
+      openDraft()
+      break
+    end
+  end
+  updateView(elapsed, retries ~= run.state.retries)
+end
+
+local function hint(): string
+  local here, ahead = run.layout.decks[run.state.platform], run.layout.decks[run.state.platform + 1]
+  if not ahead then
+    return run.challenge and "The next island is appearing." or "Collect the gold star."
+  elseif
+    (lifts.moving(here.travel) or lifts.moving(ahead.travel))
+    and lifts.dockRemaining(run.state.seconds) < ahead.dockTime
+  then
+    return "Wait for the lift at its marked dock."
+  elseif ahead.airJump then
+    return "Boost, then tap Space again near the top."
+  elseif ahead.transfer == "drop" then
+    return "Walk off the edge to the lower island."
+  elseif ahead.transfer == "boost" then
+    return "Jump and hold Space to boost."
+  end
+  return "Jump across to the next island."
+end
+
+local function submit(frame: SceneFrame)
+  art.draw(frame, run.state, run.challenge)
+  exhaust.draw(frame)
+end
+
+function love.draw()
+  local width, height = graphics.getDimensions()
+  camera:setViewport(0, 0, width, height)
+  graphics.setColor(1, 1, 1)
+  sky:send("viewport", { width, height })
+  graphics.setShader(sky)
+  graphics.rectangle("fill", 0, 0, width, height)
+  graphics.setShader()
+  run.world:draw(camera, "solid", submit)
+
+  local state = run.state
+  local goal = run.challenge and string.format("Endless Challenge    Island %d", state.progress)
+    or string.format(
+      "Standard    Level %d    Island %d / %d",
+      run.level,
+      state.platform,
+      #run.layout.decks
+    )
+  local retries = string.format("%d %s", state.retries, state.retries == 1 and "retry" or "retries")
+  graphics.setColor(0.035, 0.065, 0.13, 0.92)
+  graphics.rectangle("fill", 20, 20, 397, 114, 10, 10)
+  local jumps = run.stats.airJumps > 0
+  local skill = run.stats.skill
+  local hudHeight = 152 + (jumps and 19 or 0) + (skill ~= "none" and 19 or 0)
+  graphics.rectangle("fill", width - 194, 20, 174, hudHeight, 10, 10)
+  graphics.rectangle("fill", 20, height - 79, 536, 59, 8, 8)
+
+  graphics.setColor(1.0, 0.71, 0.34)
+  graphics.rectangle("fill", 36, 36, 5, 23, 2, 2)
+  graphics.setFont(title)
+  graphics.setColor(0.96, 0.96, 0.99)
+  graphics.print("Windward Run", 51, 31)
+  graphics.printf(string.format("%.1f s", state.seconds), width - 181, 32, 148, "right")
+
+  graphics.setFont(label)
+  graphics.setColor(0.54, 0.95, 0.82)
+  graphics.print(goal, 36, 72)
+  graphics.printf(retries, width - 181, 73, 148, "right")
+  graphics.setColor(0.83, 0.89, 1.0)
+  graphics.print(
+    "WASD / Arrows  Move     Space  Jump / Hold to boost     Q / E  Rotate",
+    35,
+    height - 66
+  )
+  local aimLabel = autoAim and "on" or "off"
+  graphics.print(
+    "Tab  Auto-aim " .. aimLabel .. "     C  Mode     R  Retry     N  New course     Esc  Quit",
+    35,
+    height - 47
+  )
+  graphics.print(string.format("Jetpack  %.2f s", run.stats.fuelSeconds), width - 178, 99)
+  graphics.printf(
+    string.format("%d%%", math.floor(state.fuel * 100 + 0.5)),
+    width - 178,
+    99,
+    142,
+    "right"
+  )
+  graphics.setColor(0.15, 0.22, 0.32)
+  graphics.rectangle("fill", width - 178, 121, 142, 10, 4, 4)
+  if state.boosting then
+    graphics.setColor(1.0, 0.71, 0.34)
+  else
+    graphics.setColor(0.36, 0.86, 0.88)
+  end
+  graphics.rectangle("fill", width - 178, 121, 142 * state.fuel, 10, 4, 4)
+  graphics.setColor(0.83, 0.89, 1.0)
+  graphics.printf("Seed " .. run.seed, width - 178, 141, 142, "right")
+  if jumps then
+    graphics.printf(
+      string.format("Air jumps  %d / %d", state.airJumps, run.stats.airJumps),
+      width - 178,
+      159,
+      142,
+      "right"
+    )
+  end
+  if skill ~= "none" then
+    local name = skill == "dash" and "Air dash" or (skill == "brake" and "Air brake" or "Dive")
+    local status = state.skillReady and "ready" or "spent"
+    graphics.printf(
+      "F  " .. name .. "  " .. status,
+      width - 178,
+      jumps and 178 or 159,
+      142,
+      "right"
+    )
+  end
+  graphics.setFont(bodyFont)
+  graphics.print(hint(), 36, 94)
+
+  if draftAge >= 0 then
+    draft.draw(cards, width, height, draftAge, draftOrigin, selected)
+  end
+
+  if transitionAge >= 0 then
+    local fade = transitionAge < FADE_OUT and transitionAge / FADE_OUT
+      or 1 - (transitionAge - FADE_OUT) / FADE_IN
+    local opacity = fade * fade * (3 - 2 * fade)
+    graphics.setColor(0.035, 0.065, 0.13, opacity)
+    graphics.rectangle("fill", 0, 0, width, height)
+    graphics.setColor(1.0, 0.78, 0.42, opacity)
+    graphics.setFont(title)
+    graphics.printf("Level " .. nextLevel, 0, height / 2 - title:getHeight() / 2, width, "center")
+  end
+end

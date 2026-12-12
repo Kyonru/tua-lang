@@ -1,0 +1,465 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const fs = require("node:fs");
+const vscode = require("vscode");
+const { verifyDialoguePreview } = require("./suite/dialogue-preview");
+const { previewContext } = require("./suite/graph-previews");
+const { BrowserSession, waitFor } = require("../webview/cdp");
+
+function position(document, text, prefix) {
+  const offset = document.getText().indexOf(text);
+  assert(offset >= 0, text);
+  return document.positionAt(offset + prefix.length);
+}
+
+async function eventually(request, validate, label) {
+  let latest;
+  for (let i = 0; i < 80; i++) {
+    try {
+      latest = await request();
+      if (validate(latest)) return latest;
+    } catch (error) {
+      latest = String(error);
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error(label + ": " + JSON.stringify(latest));
+}
+
+function label(item) {
+  return typeof item.label === "string" ? item.label : item.label.label;
+}
+
+async function verifyStore(main, root) {
+  const provider = await vscode.workspace.openTextDocument(path.join(root, "src/state.luau"));
+  const uri = main.uri;
+  const key = position(main, 'watch("paused"', 'watch("pa');
+  await eventually(() => vscode.commands.executeCommand("vscode.executeHoverProvider", uri, key),
+    result => result?.some(item => item.contents.some(text => (text.value || text).includes("boolean"))),
+    "checked Store key hover");
+  await eventually(() => vscode.commands.executeCommand("vscode.executeDefinitionProvider", uri, key),
+    result => result?.some(location => {
+      const target = location.targetUri || location.uri;
+      const range = location.targetSelectionRange || location.range;
+      return target?.toString() === provider.uri.toString() && provider.getText(range) === "paused";
+    }), "Store key definition in the imported initial table");
+  await eventually(() => vscode.commands.executeCommand("vscode.executeSignatureHelpProvider", uri, key),
+    result => {
+      const selected = result?.signatures?.[result.activeSignature];
+      return result?.signatures?.length === 2 && selected?.label.includes('key: "paused"') &&
+        selected.label.includes("boolean, boolean");
+    }, "Store key-specific callback signature");
+  const originalMain = main.getText();
+  await replace(main, originalMain.replace('watch("paused"', 'watch(""'));
+  const emptyKey = position(main, 'watch(""', 'watch("');
+  await eventually(() => vscode.commands.executeCommand("vscode.executeCompletionItemProvider", uri, emptyKey),
+    result => result?.items?.map(label).sort().join(",") === "paused,score", "Store watcher key completion");
+  await replace(main, originalMain);
+  const emittedState = position(main, "state.paused", "state.");
+  await eventually(() => vscode.commands.executeCommand("vscode.executeCompletionItemProvider", uri, emittedState, "."),
+    result => result?.items?.map(label).sort().join(",") === "paused,score",
+    "Store state fields from the imported Signal emitter reach the unannotated listener");
+  const signalField = position(main, "state.paused", "state.pau");
+  const signalType = type => () => vscode.commands.executeCommand("vscode.executeHoverProvider", uri, signalField)
+    .then(result => result?.some(item => item.contents.some(text => (text.value || text).includes(type))));
+  await eventually(signalType("boolean"), Boolean, "checked Store field type in the unannotated Signal listener");
+  const originalStore = provider.getText();
+  await replace(provider, originalStore.replace("paused = false", 'paused = "ready"'));
+  await eventually(() => vscode.languages.getDiagnostics(uri), result => result.some(item =>
+    String(item.code?.value ?? item.code) === "TL1100" && item.message.includes("string") && item.message.includes("boolean")),
+  "unannotated Store watcher after editing its provider");
+  await eventually(signalType("string"), Boolean, "an unsaved Store edit updates the listener in another module");
+  await replace(provider, originalStore);
+  await eventually(() => vscode.languages.getDiagnostics(uri),
+    result => !result.some(item => String(item.code?.value ?? item.code) === "TL1100"), "restored Store provider");
+  assert.equal(fs.readFileSync(provider.uri.fsPath, "utf8"), originalStore, "Store overlay modified disk");
+  console.log("REAL_ADOPTED_STORE checked imported keyed callback, completion, hover, signature, source navigation and Signal composition passed");
+}
+
+async function replace(document, text) {
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(document.uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), text);
+  assert(await vscode.workspace.applyEdit(edit));
+}
+
+async function verifyStoreSave(root) {
+  const provider = await vscode.workspace.openTextDocument(path.join(root, "src/profile.luau"));
+  const consumer = await vscode.workspace.openTextDocument(path.join(root, "src/persistence.tua"));
+  await vscode.window.showTextDocument(consumer);
+  const member = position(consumer, "state.saved.score", "state.saved.");
+  const complete = () => vscode.commands.executeCommand("vscode.executeCompletionItemProvider", consumer.uri, member, ".");
+  const exactFields = fields => result => result?.items?.map(label).sort().join(",") === fields;
+  const selectorError = () => vscode.languages.getDiagnostics(consumer.uri).find(item =>
+    String(item.code?.value ?? item.code) === "TL1100" && item.message.includes("'score'") &&
+    item.message.includes("points"));
+
+  await eventually(complete, exactFields("mode,score"), "Save selector completes exactly the Store's persisted fields");
+  const original = provider.getText();
+  await replace(provider, original.replace("score = Save.number", "points = Save.number"));
+  await eventually(selectorError, Boolean, "Save schema overlay diagnoses the old field inside the Store selector");
+  await eventually(complete, exactFields("mode,points"), "Save schema overlay updates the Store selector completion");
+  await replace(provider, original);
+  await eventually(complete, exactFields("mode,score"), "restored Save schema updates the Store selector completion");
+  await eventually(selectorError, error => !error, "restored Save schema clears the Store selector diagnostic");
+  assert.equal(fs.readFileSync(provider.uri.fsPath, "utf8"), original, "Save schema overlay modified disk");
+  console.log("REAL_ADOPTED_STORE_SAVE checked selector fields and unsaved cross-module schema updates passed");
+}
+
+async function verifyLooseLuauEditing(root) {
+  const file = path.join(path.dirname(root), "loose.luau");
+  const source = "--!strict\nlocal score = 12\nif true then\nlocal display: string = score\nprint(display)\nend\n";
+  fs.writeFileSync(file, source);
+  const document = await vscode.workspace.openTextDocument(file);
+  await vscode.window.showTextDocument(document);
+  const scorePosition = document.positionAt(source.lastIndexOf("score") + 1);
+  await eventually(() => vscode.commands.executeCommand("vscode.executeHoverProvider", document.uri, scorePosition),
+    result => result?.some(hover => hover.contents.some(content => /\bnumber\b/.test(content.value))),
+    "standalone Luau hover in the installed editor");
+  const typeErrors = () => vscode.languages.getDiagnostics(document.uri).filter(item =>
+    (typeof item.code === "object" ? item.code.value : item.code) === "TL1100");
+  await eventually(typeErrors, items => items.some(item => item.range.start.line === 3),
+    "standalone Luau type diagnostic with authored range");
+  await replace(document, source.replace("display: string", "display: number"));
+  await eventually(typeErrors, items => items.length === 0, "standalone unsaved edit clears the type diagnostic");
+  await replace(document, source);
+  await eventually(() => vscode.commands.executeCommand("vscode.executeFormatDocumentProvider", document.uri,
+    { tabSize: 2, insertSpaces: true }), result => {
+    if (!result?.length) return false;
+    const edits = result.map(edit => ({
+      start: document.offsetAt(edit.range.start),
+      end: document.offsetAt(edit.range.end),
+      newText: edit.newText,
+    })).sort((left, right) => right.start - left.start);
+    let formatted = source;
+    let nextStart = source.length;
+    for (const edit of edits) {
+      if (edit.end > nextStart) return false;
+      formatted = formatted.slice(0, edit.start) + edit.newText + formatted.slice(edit.end);
+      nextStart = edit.start;
+    }
+    return formatted === "--!strict\nlocal score = 12\nif true then\n  local display: string = score\n  print(display)\nend\n";
+  },
+  "standalone Luau format in the installed editor");
+  assert.equal(fs.readFileSync(file, "utf8"), source);
+  console.log("REAL_ADOPTED_LOOSE_EDIT standalone checked hover, unsaved diagnostics and formatting passed");
+}
+
+async function verifyAssetInventory(root) {
+  const textures = await vscode.workspace.openTextDocument(path.join(root, "src/textures.luau"));
+  const imagePath = "assets/player.png";
+  const missingPath = "assets/missing-player.png";
+  const imageUri = vscode.Uri.file(path.join(root, "src", imagePath));
+  const pathPosition = position(textures, imagePath, "assets/pl");
+  await vscode.window.showTextDocument(textures);
+  await eventually(() => vscode.commands.executeCommand("vscode.executeCompletionItemProvider", textures.uri, pathPosition),
+    result => result?.items?.some(item => label(item) === imagePath), "asset path completion on a native LÖVE loader");
+  await eventually(() => vscode.commands.executeCommand("vscode.executeHoverProvider", textures.uri, pathPosition),
+    result => result?.some(item => item.contents.some(text => {
+      const value = text.value || text;
+      return value.includes(imagePath) && value.includes("902x902");
+    })), "asset metadata hover on a native LÖVE loader");
+  await vscode.commands.executeCommand("tua.assets.focus");
+  const refresh = () => vscode.commands.executeCommand("tua.assets.refresh");
+  const image = inventory => inventory?.assets?.find(asset => vscode.Uri.parse(asset.uri).toString() === imageUri.toString());
+  const reference = inventory => image(inventory)?.references.find(item =>
+    vscode.Uri.parse(item.uri).toString() === textures.uri.toString());
+  const inventory = await eventually(refresh, reply => !!reference(reply), "Asset Explorer includes the authored .luau reference");
+  assert.deepEqual(image(inventory).dimensions, { width: 902, height: 902 });
+  assert.equal(await vscode.commands.executeCommand("tua.assets.preview", { asset: image(inventory) }), imageUri.toString());
+  await eventually(() => vscode.window.tabGroups.all.flatMap(group => group.tabs),
+    tabs => tabs.some(tab => tab.input?.uri?.toString() === imageUri.toString()), "the stock image preview opens the asset");
+  await vscode.commands.executeCommand("tua.assets.openReference", { reference: reference(inventory) });
+  await eventually(() => vscode.window.activeTextEditor,
+    editor => editor?.document.uri.toString() === textures.uri.toString() && editor.selection.contains(pathPosition),
+    "Asset Explorer opens the exact authored loader literal");
+  const original = textures.getText();
+  await replace(textures, original.replace(imagePath, missingPath));
+  const missing = diagnostics => diagnostics.some(item =>
+    String(item.code?.value ?? item.code) === "TL2004" && item.message.includes(missingPath));
+  const diagnostics = () => vscode.languages.getDiagnostics(textures.uri);
+  await eventually(diagnostics, missing, "the unsaved missing image is diagnosed on the loader");
+  await eventually(refresh, reply => image(reply) && !reference(reply), "Asset Explorer uses the unsaved loader path");
+  await replace(textures, original);
+  await eventually(diagnostics, reply => !missing(reply), "restoring the valid path clears the missing-image diagnostic");
+  await eventually(refresh, reply => !!reference(reply), "Asset Explorer restores the valid loader path");
+  assert.equal(fs.readFileSync(textures.uri.fsPath, "utf8"), original, "asset overlay modified disk");
+  console.log("REAL_ADOPTED_ASSET_INVENTORY native loader completion, metadata, preview, navigation and overlay diagnostics passed");
+}
+
+async function verifyNativeRun(root) {
+  const project = path.join(root, "runtime-proof");
+  const marker = path.join(project, "starts.txt");
+  const main = await vscode.workspace.openTextDocument(path.join(project, "src/main.luau"));
+  await vscode.window.showTextDocument(main, { preview: false });
+  const port = process.env.TUA_REAL_SERVER_CDP_PORT;
+  const target = await waitFor(async () => {
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    return targets.find(item => item.type === "page" && item.url.includes("workbench"));
+  }, "the installed Run fixture workbench");
+  const browser = await BrowserSession.connect(target.webSocketDebuggerUrl);
+  const started = () => fs.existsSync(marker) ? fs.readFileSync(marker, "utf8") : "";
+  const expected = { configurationName: "Native Luau run", console: true,
+    instances: [{ name: "qualification", args: [marker, "launch-argument"] }] };
+  try {
+    const launched = await vscode.commands.executeCommand("tua.runLoveProject", expected);
+    assert.equal(launched?.outputDirectory, path.join(project, "build"));
+    await waitFor(() => started() === "started\n", "stock LÖVE start with configured arguments", 15000);
+    await vscode.commands.executeCommand("tua.console.open");
+    const line = position(main, "logger.info", "").line + 1;
+    await waitFor(() => browser.evaluate(`Array.from(document.querySelectorAll('.monaco-list-row'))
+      .some(row => row.getAttribute('aria-label')?.includes('NATIVE_LUAU_RUN') &&
+        row.getAttribute('aria-label')?.includes('main.luau:${line}'))`), "the mapped Game Console log", 15000);
+    await vscode.commands.executeCommand("tua.restartLoveProject");
+    await waitFor(() => started() === "started\nstarted\n", "stock LÖVE restart with the original configuration", 15000);
+    assert.equal(await vscode.commands.executeCommand("tua.stopLoveProject"), true);
+    await waitFor(() => vscode.tasks.taskExecutions.length === 0, "the stopped LÖVE task", 12000);
+    assert.equal(started(), "started\nstarted\n");
+  } finally {
+    if (vscode.tasks.taskExecutions.length) await vscode.commands.executeCommand("tua.stopLoveProject");
+    browser.dispose();
+  }
+  console.log("REAL_ADOPTED_RUN stock LÖVE Run, Restart, Stop and mapped Game Console passed");
+}
+
+async function verifyAdoptedGraphs(main, root) {
+  const port = process.env.TUA_REAL_SERVER_CDP_PORT;
+  assert(port, "the adopted installed host must expose its local test CDP port");
+  const components = await vscode.workspace.openTextDocument(path.join(root, "src/components.luau"));
+  const events = await vscode.workspace.openTextDocument(path.join(root, "src/events.luau"));
+  const originalMain = main.getText();
+  async function view(command, title, target, validate, selector = "#detail .detail-header button", document = main) {
+    await vscode.window.showTextDocument(document, { preview: false });
+    await vscode.commands.executeCommand(command, target);
+    return await renderedView(title, validate, selector);
+  }
+  async function renderedView(title, validate, selector) {
+    return await waitFor(async () => {
+      const result = await previewContext(port, title);
+      try {
+        const facts = await result.browser.evaluate(`({
+          text: document.body.textContent,
+          insights: document.getElementById("insight-count")?.textContent,
+          payload: document.querySelector(".inspector-head code")?.textContent,
+          fps: document.querySelector(".fps-value")?.textContent,
+          source: !!document.querySelector(${JSON.stringify(selector)})
+        })`, result.context);
+        if (validate(facts)) return result;
+      } catch (error) {
+        // VS Code can replace the webview between finding its title and
+        // reading the checked facts. Acquire the current context on retry.
+        if (error.message !== "Cannot find context with specified id") {
+          result.browser.dispose();
+          throw error;
+        }
+      }
+      result.browser.dispose();
+    }, "actual adopted " + title, 15000);
+  }
+  const sourceAction = async ({ browser, context }, expected, needle, selector = "#detail .detail-header button") => {
+    try {
+      const line = position(expected, needle, "").line;
+      await browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`, context);
+      await waitFor(() => {
+        const editor = vscode.window.activeTextEditor;
+        return editor?.document.uri.toString() === expected.uri.toString() && editor.selection.active.line === line;
+      }, "graph source navigation to " + expected.fileName, 10000);
+    } finally {
+      browser.dispose();
+    }
+  };
+  const ecs = await view("tua.showEcsExplorer", "ECS Explorer",
+    { focusUri: main.uri.toString(), componentName: "Position" },
+    facts => facts.source && facts.text.includes("Position") && facts.text.includes("system") && facts.text.includes("x"));
+  await sourceAction(ecs, components, "local Position");
+  await eventually(() => vscode.languages.getDiagnostics(main.uri),
+    result => result.some(item => String(item.code?.value ?? item.code) === "TL5007"),
+    "checked pool lifecycle warning");
+  const pool = await view("tua.showObjectPoolExplorer", "Object Pool Explorer", { uri: main.uri.toString(), name: "bullets" },
+    facts => facts.source && facts.text.includes("bullets") && facts.text.includes("acquire") &&
+      facts.text.includes("active: boolean") && facts.insights === "1");
+  // With an unreleased acquisition the default mode intentionally opens
+  // Insights. Switch to the authored pool declaration before testing its
+  // distinct Source action (the insight action navigates the acquisition).
+  await pool.browser.evaluate(`document.querySelector('[data-mode="pools"]').click()`, pool.context);
+  await waitFor(() => pool.browser.evaluate(
+    'document.querySelector("#detail .detail-title")?.textContent === "bullets"', pool.context),
+    "selected authored bullets declaration");
+  await sourceAction(pool, main, "local bullets");
+  await replace(main, originalMain + "bullets:release(bullet)\n");
+  await eventually(() => vscode.languages.getDiagnostics(main.uri),
+    result => !result.some(item => String(item.code?.value ?? item.code) === "TL5007"),
+    "unsaved pool lifecycle cleanup");
+  const changed = await view("tua.showObjectPoolExplorer", "Object Pool Explorer", { uri: main.uri.toString(), name: "bullets" },
+    facts => facts.source && facts.text.includes("release") && facts.insights === "0");
+  changed.browser.dispose();
+  await replace(main, originalMain);
+  assert.equal(fs.readFileSync(main.uri.fsPath, "utf8"), originalMain, "graph overlay modified disk");
+
+  const signalEmitter = ".call-row.role-emit";
+  const showSignal = type => view("tua.showSignalGraph", "Signal Graph", { eventName: "enemy.hit" },
+    facts => facts.source && facts.payload?.includes(": " + type) && facts.text.includes("events.luau"), signalEmitter);
+  const signal = await showSignal("number");
+  await sourceAction(signal, events, "Events:emit", signalEmitter);
+  const originalEvents = events.getText();
+  await replace(events, originalEvents.replace(", 3)", ", true)"));
+  await eventually(() => vscode.languages.getDiagnostics(main.uri),
+    result => result.some(item => String(item.code?.value ?? item.code) === "TL1100" &&
+      item.message.includes("boolean") && item.message.includes("number")),
+    "unannotated Signal callback observes the unsaved emitter type");
+  const changedSignal = await showSignal("boolean");
+  changedSignal.browser.dispose();
+  await replace(events, originalEvents);
+  const restoredSignal = await showSignal("number");
+  restoredSignal.browser.dispose();
+  assert.equal(fs.readFileSync(events.uri.fsPath, "utf8"), originalEvents, "Signal overlay modified disk");
+
+  const moduleGraph = await view("tua.showModuleGraph", "Module Graph", undefined,
+    facts => facts.source && facts.text.includes("events.luau"), ".module-node.selected");
+  await moduleGraph.browser.evaluate(`Array.from(document.querySelectorAll(".tab"))
+    .find(tab => tab.textContent === "Dependencies").click()`, moduleGraph.context);
+  const eventImport = await moduleGraph.browser.evaluate(`(() => {
+    const rows = Array.from(document.querySelectorAll(".dependency-row"));
+    const index = rows.findIndex(row => row.querySelector(".row-title")?.textContent.endsWith("events.luau") &&
+      row.classList.contains("resolved"));
+    return index < 0 ? null : index + 1;
+  })()`, moduleGraph.context);
+  assert(eventImport, "Module Graph shows the resolved .tua to .luau import");
+  await sourceAction(moduleGraph, main, 'require("./events")', `.rows .dependency-row:nth-child(${eventImport})`);
+
+  const machine = await vscode.workspace.openTextDocument(path.join(root, "src/state_machine.tua"));
+  const statePreview = "Tua State Machine Preview";
+  const machineSource = 'button[title="Open state-machine declaration"]';
+  const state = await view("tua.previewStateMachine", statePreview, undefined,
+    facts => facts.source && facts.text.includes("green is initial") && facts.text.includes("warn"), machineSource, machine);
+  state.browser.dispose();
+  const originalMachine = machine.getText();
+  await replace(machine, originalMachine.replace('name = "warn"', 'name = "caution"')
+    .replace('"panic" | "warn"', '"panic" | "caution"').replace(":warn(", ":caution("));
+  const updatedState = await renderedView(statePreview,
+    facts => facts.source && facts.text.includes("caution") && !facts.text.includes("warn"), machineSource);
+  await sourceAction(updatedState, machine, "local trafficLight", machineSource);
+  await replace(machine, originalMachine);
+  assert.equal(fs.readFileSync(machine.uri.fsPath, "utf8"), originalMachine, "state machine overlay modified disk");
+
+  const behavior = await vscode.workspace.openTextDocument(path.join(root, "src/behavior_tree.luau"));
+  const behaviorPreview = "Behavior Tree Preview";
+  const waitNode = 'button.node[aria-label^="Open Wait "]';
+  const tree = await view("tua.previewBehaviorTree", behaviorPreview, undefined,
+    facts => facts.source && facts.text.includes("Condition") && facts.text.includes("Action"), waitNode, behavior);
+  tree.browser.dispose();
+  const originalBehavior = behavior.getText();
+  await replace(behavior, originalBehavior.replace("BehaviorTree.wait(0.25)", "BehaviorTree.invert(BehaviorTree.wait(0.25))"));
+  const invertNode = 'button.node[aria-label^="Open Invert "]';
+  const changedTree = await renderedView(behaviorPreview,
+    facts => facts.source && facts.text.includes("Wait"), invertNode);
+  await sourceAction(changedTree, behavior, "BehaviorTree.invert", invertNode);
+  await replace(behavior, originalBehavior);
+  assert.equal(fs.readFileSync(behavior.uri.fsPath, "utf8"), originalBehavior, "behavior tree overlay modified disk");
+
+  const sprites = await vscode.workspace.openTextDocument(path.join(root, "src/sprites.luau"));
+  const spritePreview = "Tua Sprite Preview";
+  const frame = ".frame-chip";
+  const sprite = await view("tua.previewSprites", spritePreview, undefined,
+    facts => facts.source && facts.fps === "8 fps", frame, sprites);
+  const scrubbed = await sprite.browser.evaluate(`(() => {
+    Array.from(document.querySelectorAll(".animation-tabs button")).find(tab => tab.textContent === "green").click();
+    const frames = document.querySelectorAll(".frame-chip");
+    frames[4].click();
+    return { count: frames.length, selected: frames[4].getAttribute("aria-pressed"),
+      cell: frames[4].querySelector("span").textContent, timing: frames[4].querySelector("small").textContent };
+  })()`, sprite.context);
+  assert.deepEqual(scrubbed, { count: 9, selected: "true", cell: "6,1", timing: "125 ms" });
+  sprite.browser.dispose();
+  const originalSprites = sprites.getText();
+  await replace(sprites, originalSprites.replace(/fps = 8,(\r?\n\s+markers)/u, "fps = 10,$1"));
+  const changedSprite = await renderedView(spritePreview, facts => facts.source && facts.fps === "10 fps", frame);
+  assert.equal(await changedSprite.browser.evaluate('document.querySelector(".frame-chip small").textContent',
+    changedSprite.context), "100 ms");
+  changedSprite.browser.dispose();
+  await replace(sprites, originalSprites);
+  assert.equal(fs.readFileSync(sprites.uri.fsPath, "utf8"), originalSprites, "sprite overlay modified disk");
+
+  const audio = await vscode.workspace.openTextDocument(path.join(root, "src/audio.luau"));
+  const cueSource = ".detail .actions button[data-uri]";
+  const workbench = await view("tua.showAudioExplorer", "Audio Workbench", undefined,
+    facts => facts.source && facts.text.includes("assets/jump.wav") && facts.text.includes("sfx"), cueSource, audio);
+  await sourceAction(workbench, audio, "jump =", cueSource);
+
+  const localization = await vscode.workspace.openTextDocument(path.join(root, "src/localization.tua"));
+  const locale = await vscode.workspace.openTextDocument(path.join(root, "src/locales/fr.lua"));
+  const greeting = 'tr[data-key="menu.greeting"] button';
+  const translations = await view("tua.showLocalizationExplorer", "Tua Localization", undefined,
+    facts => facts.source && facts.text.includes("2 locales"), greeting, localization);
+  await translations.browser.evaluate(`document.querySelector(${JSON.stringify(greeting)}).click()`, translations.context);
+  const frenchEntry = "#details .locale:nth-of-type(2) button";
+  assert.equal(await translations.browser.evaluate('document.querySelector("#details .locale:nth-of-type(2) .sample").textContent',
+    translations.context), "Bonjour, Ada!");
+  await sourceAction(translations, locale, "greeting =", frenchEntry);
+  console.log("REAL_ADOPTED_GRAPH_PREVIEWS ECS, pool, Signal and module facts, source actions and unsaved refresh passed");
+  console.log("REAL_ADOPTED_GAME_PREVIEWS State Machine and Behavior Tree source actions and unsaved refresh passed");
+  console.log("REAL_ADOPTED_ASSET_PREVIEWS Sprite scrubbing and authored FPS, Audio Workbench cues and Localization catalog navigation passed");
+}
+
+async function run() {
+  const extension = vscode.extensions.getExtension("SolenodonteLabs.tua");
+  assert(extension);
+  assert.equal(fs.realpathSync(extension.extensionPath), fs.realpathSync(process.env.TUA_EXPECTED_EXTENSION_PATH));
+  await extension.activate();
+  const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+  const main = await vscode.workspace.openTextDocument(path.join(root, "src/main.tua"));
+  const provider = await vscode.workspace.openTextDocument(path.join(root, "src/factory.luau"));
+  assert.equal(main.languageId, "tua");
+  assert.equal(provider.languageId, "tua");
+  await vscode.window.showTextDocument(main);
+  const completion = (doc, pos) => vscode.commands.executeCommand("vscode.executeCompletionItemProvider", doc.uri, pos, ".");
+  const valuePosition = position(main, "value.score", "value.");
+  await eventually(() => completion(main, valuePosition), result => result?.items?.some(item => label(item) === "score"), "native member completion");
+  const bodyPosition = position(main, "position.x", "position.");
+  await eventually(() => completion(main, bodyPosition), result => {
+    const labels = result?.items?.map(label) || [];
+    return labels.includes("x") && labels.includes("y") && !labels.includes("speed");
+  }, "unannotated ECS callback completion");
+  const velocityPosition = position(main, "velocity.speed", "velocity.");
+  await eventually(() => completion(main, velocityPosition), result => {
+    const labels = result?.items?.map(label) || [];
+    return labels.includes("speed") && !labels.includes("x") && !labels.includes("y");
+  }, "heterogeneous ECS callback keeps velocity fields separate");
+  const definitions = await eventually(
+    () => vscode.commands.executeCommand("vscode.executeDefinitionProvider", main.uri, position(main, "Factory.create", "Factory.cr")),
+    result => result?.some(location => (location.targetUri || location.uri)?.fsPath.endsWith("factory.luau")),
+    "mixed-suffix definition"
+  );
+  assert(definitions.length > 0);
+  await eventually(async () => {
+    const targets = await vscode.commands.executeCommand("vscode.executeImplementationProvider", main.uri,
+      position(main, "Factory.create", "Factory.cr"));
+    return targets?.map(target => ({ uri: (target.targetUri || target.uri)?.toString(),
+      range: target.targetSelectionRange || target.range }));
+  }, targets => targets?.some(target => target.uri === provider.uri.toString() &&
+    provider.getText(target.range) === "create"), "Go to Implementation follows the imported checked function body");
+  const original = provider.getText();
+  await replace(provider, original.replace("score = 4", 'score = "changed"'));
+  await eventually(() => vscode.languages.getDiagnostics(main.uri),
+    result => result.some(item => String(item.code?.value ?? item.code) === "TL1100" && item.severity === vscode.DiagnosticSeverity.Error),
+    "native unsaved dependency type change");
+  await replace(provider, original);
+  await eventually(() => vscode.languages.getDiagnostics(main.uri),
+    result => !result.some(item => String(item.code?.value ?? item.code) === "TL1100" && item.severity === vscode.DiagnosticSeverity.Error),
+    "native restored dependency");
+  assert.equal(fs.readFileSync(provider.uri.fsPath, "utf8"), original, "overlay modified disk");
+  await replace(provider, original.replace("score = 4", "score=4"));
+  await eventually(() => vscode.commands.executeCommand("vscode.executeFormatDocumentProvider", provider.uri, { tabSize: 2, insertSpaces: true }),
+    result => result?.length > 0, "upstream syntax formatting under .luau");
+  await replace(provider, original);
+  await verifyDialoguePreview(main.uri.fsPath);
+  await verifyStore(main, root);
+  await verifyAdoptedGraphs(main, root);
+  await verifyAssetInventory(root);
+  await verifyStoreSave(root);
+  await verifyLooseLuauEditing(root);
+  if (fs.existsSync(path.join(root, "runtime-proof/tua.toml"))) await verifyNativeRun(root);
+  console.log("Installed VSIX native .tua/.luau completion, ECS context, definitions, overlay diagnostics and format passed");
+}
+module.exports = { run };

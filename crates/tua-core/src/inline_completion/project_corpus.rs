@@ -103,6 +103,7 @@ pub struct PatternCorpusBuildInput {
     version: VfsSourceVersion,
     include_exact: bool,
     include_statistical: bool,
+    adopted: bool,
 }
 
 impl PatternCorpusBuildInput {
@@ -113,6 +114,7 @@ impl PatternCorpusBuildInput {
         version: VfsSourceVersion,
         include_exact: bool,
         include_statistical: bool,
+        adopted: bool,
     ) -> Self {
         Self {
             path,
@@ -121,6 +123,7 @@ impl PatternCorpusBuildInput {
             version,
             include_exact,
             include_statistical,
+            adopted,
         }
     }
 
@@ -159,6 +162,54 @@ impl PatternCorpusBuildInput {
         } else {
             None
         };
+        // For adopted projects the active request receives its required
+        // modules from the current native resolver. A pattern table alone
+        // carries no claims about authored bindings or module identities.
+        if self.adopted {
+            #[cfg(feature = "luau-migration-spike")]
+            let (statistical, native_scope) = if self.include_statistical
+                && self.kind == AnalysisSourceKind::Tua
+                && self.source.len() <= statistical::MAX_SOURCE_BYTES
+            {
+                match crate::analysis::luau_spike::scan_inline_scope(&self.source) {
+                    Some(scan) => {
+                        let facts = StatisticalScopeFacts::from_native_scope(
+                            scan.locals,
+                            scan.valid_through,
+                        );
+                        let statistical = if scan.complete {
+                            StatisticalFileTable::build_from_source(&self.source, &facts)
+                                .map(Arc::new)
+                        } else {
+                            None
+                        };
+                        (
+                            statistical,
+                            Some(NativeStatisticalScope {
+                                source: Arc::from(self.source),
+                                facts,
+                            }),
+                        )
+                    }
+                    None => (None, None),
+                }
+            } else {
+                (None, None)
+            };
+            #[cfg(not(feature = "luau-migration-spike"))]
+            let (statistical, native_scope) = (None, None);
+            return PatternCorpusBuildOutcome::Built(PatternFileBuild {
+                path: self.path,
+                version: self.version,
+                kind: self.kind,
+                table,
+                specifier_identities: Vec::new(),
+                resolved_targets: BTreeSet::new(),
+                declared_love_callbacks: BTreeSet::new(),
+                statistical,
+                native_scope,
+            });
+        }
         let literals = if self.kind == AnalysisSourceKind::Dialogue {
             Vec::new()
         } else {
@@ -207,6 +258,7 @@ impl PatternCorpusBuildInput {
             resolved_targets,
             declared_love_callbacks,
             statistical,
+            native_scope: None,
         })
     }
 }
@@ -255,6 +307,13 @@ pub struct PatternFileBuild {
     resolved_targets: BTreeSet<PathBuf>,
     declared_love_callbacks: BTreeSet<String>,
     statistical: Option<Arc<StatisticalFileTable>>,
+    native_scope: Option<NativeStatisticalScope>,
+}
+
+#[derive(Clone, Debug)]
+struct NativeStatisticalScope {
+    source: Arc<str>,
+    facts: StatisticalScopeFacts,
 }
 
 #[derive(Clone, Debug)]
@@ -332,6 +391,7 @@ struct CorpusFile {
     resolved_targets: BTreeSet<PathBuf>,
     declared_love_callbacks: BTreeSet<String>,
     statistical: Option<Arc<StatisticalFileTable>>,
+    native_scope: Option<NativeStatisticalScope>,
 }
 
 #[derive(Clone, Debug)]
@@ -672,6 +732,15 @@ impl ProjectPatternCorpus {
         request: PatternCorpusQuery<'_>,
         current_version: impl Fn(&Path) -> Option<VfsSourceVersion>,
     ) -> Vec<PatternCorpusMatch> {
+        self.query_with_targets(request, None, current_version)
+    }
+
+    pub(crate) fn query_with_targets(
+        &self,
+        request: PatternCorpusQuery<'_>,
+        native_targets: Option<&BTreeSet<PathBuf>>,
+        current_version: impl Fn(&Path) -> Option<VfsSourceVersion>,
+    ) -> Vec<PatternCorpusMatch> {
         if request.generation != self.eligibility_generation
             || request.max_results == 0
             || request.max_query_patterns == 0
@@ -688,17 +757,23 @@ impl ProjectPatternCorpus {
         }
         let active_id = self.path_ids.get(&active_path).copied();
         let required_targets = if request.active_source.len() <= request.max_active_source_bytes {
-            let Some(targets) = self.related_targets(
+            if let Some(targets) = native_targets {
+                if targets.len() > request.max_related_targets {
+                    return Vec::new();
+                }
+                targets.clone()
+            } else if let Some(targets) = self.related_targets(
                 active_id,
                 request.active_source,
                 active_version,
                 request.max_related_targets,
                 request.budget,
                 request.cancelled,
-            ) else {
+            ) {
+                targets
+            } else {
                 return Vec::new();
-            };
-            targets
+            }
         } else {
             BTreeSet::new()
         };
@@ -894,6 +969,7 @@ impl ProjectPatternCorpus {
     pub(crate) fn query_required_module_common_prefix(
         &self,
         mut request: PatternCorpusQuery<'_>,
+        native_targets: Option<&BTreeSet<PathBuf>>,
         min_support: usize,
         min_full_prefix_support: usize,
         current_version: impl Fn(&Path) -> Option<VfsSourceVersion>,
@@ -908,7 +984,11 @@ impl ProjectPatternCorpus {
         let budget = request.budget;
         let cancelled = request.cancelled;
         let mut by_tier = BTreeMap::<PatternCorpusTier, BTreeMap<String, usize>>::new();
-        for (index, hit) in self.query(request, current_version).into_iter().enumerate() {
+        for (index, hit) in self
+            .query_with_targets(request, native_targets, current_version)
+            .into_iter()
+            .enumerate()
+        {
             if index.is_multiple_of(32)
                 && (cancelled.load(Ordering::Relaxed) || budget.is_expired())
             {
@@ -972,6 +1052,7 @@ impl ProjectPatternCorpus {
         active_source: &str,
         offset: usize,
         scope: &StatisticalScopeFacts,
+        native_targets: Option<&BTreeSet<PathBuf>>,
         budget: super::InlineCompletionBudget,
         cancelled: &AtomicBool,
         current_version: impl Fn(&Path) -> Option<VfsSourceVersion>,
@@ -989,14 +1070,18 @@ impl ProjectPatternCorpus {
             return None;
         }
         let active_id = self.path_ids.get(&active_path).copied();
-        let required_targets = self.related_targets(
-            active_id,
-            active_source,
-            Some(active_version),
-            256,
-            budget,
-            cancelled,
-        )?;
+        let required_targets = if scope.is_native() {
+            native_targets.cloned().unwrap_or_default()
+        } else {
+            self.related_targets(
+                active_id,
+                active_source,
+                Some(active_version),
+                256,
+                budget,
+                cancelled,
+            )?
+        };
         let mut bytes = 0usize;
         let mut evidence = Vec::new();
         'tiers: for wanted_tier in [
@@ -1018,6 +1103,7 @@ impl ProjectPatternCorpus {
                 }
                 if file.path == active_path
                     || file.kind != AnalysisSourceKind::Tua
+                    || file.native_scope.is_some() != scope.is_native()
                     || current_version(&file.path) != Some(file.version)
                     || tier_for(&file.path, &active_path, &required_targets, true) != wanted_tier
                 {
@@ -1042,6 +1128,29 @@ impl ProjectPatternCorpus {
             }
         }
         statistical::predict(&evidence, active_source, offset, scope, budget, cancelled)
+    }
+
+    pub(crate) fn native_statistical_scope(
+        &self,
+        path: &Path,
+        source: &str,
+        version: VfsSourceVersion,
+    ) -> Option<StatisticalScopeFacts> {
+        let id = self.path_ids.get(path)?;
+        let file = self.files.get(id)?;
+        let cached = file.native_scope.as_ref()?;
+        if version == file.version {
+            return Some(cached.facts.clone());
+        }
+        if version.lineage() != file.version.lineage() {
+            return None;
+        }
+        let common = source
+            .bytes()
+            .zip(cached.source.bytes())
+            .take_while(|(current, previous)| current == previous)
+            .count();
+        Some(cached.facts.clone().restricted_to_common_prefix(common))
     }
 
     /// Iterate corpus files in path order so background batch/adoption order
@@ -1196,6 +1305,7 @@ impl PatternFileBuild {
             resolved_targets: self.resolved_targets,
             declared_love_callbacks: self.declared_love_callbacks,
             statistical: self.statistical,
+            native_scope: self.native_scope,
         }
     }
 }
@@ -1227,6 +1337,9 @@ impl CorpusFile {
                 .statistical
                 .as_ref()
                 .map_or(0, |table| table.approximate_bytes())
+            + self.native_scope.as_ref().map_or(0, |scope| {
+                scope.source.len() + scope.facts.approximate_bytes()
+            })
     }
 }
 

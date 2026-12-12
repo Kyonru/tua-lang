@@ -7,10 +7,11 @@ local frames, stacks, frameCount, stackCount, sampleCount = {}, {}, 0, 0, 0
 local stackOrder, stackIds, sampleEvents, sampleEventCount = {}, {}, {}, 0
 local droppedSamples, profile, profileError = 0, nil, nil
 local startTime, ended = nil, false
-local updateMs, drawMs, drawCalls, luaKb = nil, nil, nil, nil
+local updateMs, drawMs, presentMs, drawCalls, luaKb = nil, nil, nil, nil, nil
 local gcSamples, vmStates = 0, {}
 local errorMessage, errorTraceback
 local originalUpdate, originalDraw
+local restorePresent
 local trace, traceError
 local input, inputError
 local jitEnabledStart
@@ -79,6 +80,7 @@ local function writeReport(reason)
   if input then input.stop() end
   if originalUpdate then love.update = originalUpdate end
   if originalDraw then love.draw = originalDraw end
+  if restorePresent then restorePresent() end
   local now = clock()
   local parts = {
     '{"version":1,"reason":', quote(reason),
@@ -98,6 +100,7 @@ local function writeReport(reason)
     if index > frameCount - retained + 1 then parts[#parts + 1] = "," end
     parts[#parts + 1] = '{"index":' .. index .. ',"wallMs":' .. number(item.wallMs) ..
       ',"updateMs":' .. number(item.updateMs) .. ',"drawMs":' .. number(item.drawMs) ..
+      ',"presentMs":' .. number(item.presentMs) ..
       ',"drawCalls":' .. number(item.drawCalls) .. ',"luaKb":' .. number(item.luaKb) ..
       ',"gcSamples":' .. tostring(item.gcSamples) .. '}'
   end
@@ -262,6 +265,21 @@ function M.install()
         return result
       end
     end
+    local graphics = love.graphics
+    local present = graphics and graphics.present
+    if type(present) == "function" then
+      local function recordPresent(before, ...)
+        presentMs = (presentMs or 0) + (clock() - before) * 1000
+        return ...
+      end
+      local function timedPresent(...)
+        return recordPresent(clock(), present(...))
+      end
+      graphics.present = timedPresent
+      restorePresent = function()
+        if graphics.present == timedPresent then graphics.present = present end
+      end
+    end
     start()
     local nextStopCheck = 0
     return function(...)
@@ -272,9 +290,9 @@ function M.install()
       if frameCount % 10 == 1 then luaKb = collectgarbage("count") end
       frames[(frameCount - 1) % MAX_FRAMES + 1] = {
         wallMs = (clock() - before) * 1000, updateMs = updateMs,
-        drawMs = drawMs, drawCalls = drawCalls, luaKb = luaKb, gcSamples = gcSamples,
+        drawMs = drawMs, presentMs = presentMs, drawCalls = drawCalls, luaKb = luaKb, gcSamples = gcSamples,
       }
-      updateMs, drawMs, drawCalls, gcSamples = nil, nil, nil, 0
+      updateMs, drawMs, presentMs, drawCalls, gcSamples = nil, nil, nil, nil, 0
       local now = clock()
       if not ended and durationSeconds > 0 and now - startTime >= durationSeconds then
         writeReport("duration")

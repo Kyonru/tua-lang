@@ -1,0 +1,3297 @@
+// Shared native Luau boundary. Accepts only host-owned source snapshots and
+// explicit resolver edges; it never discovers files or executes project code.
+// M1 fixture mode remains available alongside the M2 revisioned boundary.
+#include <Luau/Allocator.h>
+#include <Luau/Ast.h>
+#include <Luau/AstQuery.h>
+#include <Luau/Autocomplete.h>
+#include <Luau/BuiltinDefinitions.h>
+#include <Luau/BytecodeBuilder.h>
+#include <Luau/Cancellation.h>
+#include <Luau/Compiler.h>
+#include <Luau/Config.h>
+#include <Luau/ConfigResolver.h>
+#include <Luau/Frontend.h>
+#include <Luau/Parser.h>
+#include <Luau/ToString.h>
+#include <Luau/TypeArena.h>
+
+#include <nlohmann/json.hpp>
+
+#include "ecs_magic.hpp"
+#include "store_magic.hpp"
+#include "love_magic.hpp"
+#include "love_callback_order.hpp"
+#include "host_environment.hpp"
+#include "game_magic.hpp"
+#include "pool_magic.hpp"
+#include "save_magic.hpp"
+#include "state_machine_magic.hpp"
+#include "behavior_magic.hpp"
+#include "input_magic.hpp"
+#include "audio_magic.hpp"
+#include "sprite_magic.hpp"
+#include "sprite_editor.hpp"
+#include "game_inspectors.hpp"
+#include "game_math.hpp"
+#include "vector_fusion.hpp"
+#include "vector_length.hpp"
+#include "jit_guidance.hpp"
+#include "document_annotations.hpp"
+#include "pool_graph.hpp"
+#include "pool_editor.hpp"
+#include "ecs_graph.hpp"
+#include "game_graph_index.hpp"
+#include "asset_magic.hpp"
+#include "asset_project.hpp"
+#include "editor_intelligence.hpp"
+#include "editor_references.hpp"
+#include "editor_property_references.hpp"
+#include "editor_document.hpp"
+#include "audio_graph_index.hpp"
+#include "editor_model_facts.hpp"
+#include "editor_semantic.hpp"
+#include "editor_highlights.hpp"
+#include "editor_call_hierarchy.hpp"
+#include "editor_function_references.hpp"
+#include "editor_completion.hpp"
+#include "editor_require_completion.hpp"
+#include "editor_code_actions.hpp"
+#include "love_conf_projection.hpp"
+#include "test_discovery.hpp"
+#include "session_delta.hpp"
+#include "../domains/signal_index.hpp"
+#include "../domains/signal_signature.hpp"
+#include "../domains/signal_diagnostic.hpp"
+#include "../domains/shader/shader_contract.hpp"
+#include "i18n_magic.hpp"
+#include "dialogue_editor.hpp"
+#include "readonly_library.hpp"
+#include "source_text_gate.hpp"
+
+#include <cstring>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <set>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+LUAU_FASTFLAG(LuauSolverV2)
+LUAU_FASTFLAG(LuauSubtypingMissingPropertiesAsNil)
+
+using Json = nlohmann::json;
+using namespace Luau;
+
+namespace
+{
+constexpr size_t maxRequestBytes = 1024 * 1024;
+constexpr size_t maxSources = 128;
+
+void initializeSolver()
+{
+    static std::once_flag flags;
+    std::call_once(flags, [] {
+        FFlag::LuauSolverV2.value = true;
+        // Standard optional read properties accept absent table members
+        // as nil without permitting an unsafe write through that view.
+        FFlag::LuauSubtypingMissingPropertiesAsNil.value = true;
+    });
+}
+
+bool productionRequest(const Json& request)
+{
+    return request.value("production", false);
+}
+
+Mode parseMode(const std::string& strictness)
+{
+    if (strictness == "strict")
+        return Mode::Strict;
+    if (strictness == "nonstrict")
+        return Mode::Nonstrict;
+    if (strictness == "nocheck")
+        return Mode::NoCheck;
+    throw std::runtime_error("Unknown Luau strictness");
+}
+
+Json span(const Location& location)
+{
+    return {{"start", {location.begin.line, location.begin.column}}, {"end", {location.end.line, location.end.column}}};
+}
+
+Json diagnostic(const std::string& module, const std::string& origin, const Location& location, const std::string& message)
+{
+    return {{"module", module}, {"origin", origin}, {"span", span(location)}, {"message", message}};
+}
+
+Json parseConfigMetadata(const char* input, size_t length)
+{
+    if (!input || length > tua_luau_boundary::maxSourceBytes)
+        throw std::runtime_error("Luau config input exceeds bound");
+    Config config;
+    // Parse with opposing defaults to identify exactly the settings this
+    // layer changed, including an explicit false/default-valued rule.
+    config.enabledLint.warningMask = 0;
+    config.fatalLint.warningMask = 0;
+    config.lintErrors = config.typeErrors = false;
+    // A sentinel distinguishes absence of languageMode from an explicit
+    // nonstrict setting without reimplementing upstream's JSON parser.
+    config.mode = Mode::Definition;
+    ConfigOptions options;
+    options.aliasOptions = ConfigOptions::AliasOptions{"@owned-config", true};
+    const auto error = Luau::parseConfig(std::string(input, length), config, options);
+    Json aliases = Json::object();
+    Json originalCases = Json::object();
+    Json errors = Json::array();
+    Json unsupported = Json::array();
+    Json policy = Json::object();
+    Json mode = nullptr;
+    if (error)
+        errors.push_back(*error);
+    else
+    {
+        for (const auto& [key, alias] : config.aliases)
+        {
+            aliases[key] = alias.value;
+            originalCases[key] = alias.originalCase;
+        }
+        switch (config.mode)
+        {
+        case Mode::Strict: mode = "strict"; break;
+        case Mode::Nonstrict: mode = "nonstrict"; break;
+        case Mode::NoCheck: mode = "nocheck"; break;
+        case Mode::Definition: break;
+        }
+        Config opposite;
+        opposite.enabledLint.warningMask = ~uint64_t(0);
+        opposite.fatalLint.warningMask = ~uint64_t(0);
+        opposite.lintErrors = opposite.typeErrors = true;
+        if (auto secondError = Luau::parseConfig(std::string(input, length), opposite, options))
+            throw std::runtime_error(*secondError);
+        policy = {{"enabledSet", config.enabledLint.warningMask},
+            {"enabledClear", ~opposite.enabledLint.warningMask},
+            {"fatalSet", config.fatalLint.warningMask},
+            {"fatalClear", ~opposite.fatalLint.warningMask},
+            {"lintErrors", config.lintErrors == opposite.lintErrors ? Json(config.lintErrors) : Json(nullptr)},
+            {"typeErrors", config.typeErrors == opposite.typeErrors ? Json(config.typeErrors) : Json(nullptr)},
+            {"globals", config.globals}};
+
+    }
+    return {{"version", 2}, {"status", error ? "config-rejected" : "checked"},
+        {"aliases", std::move(aliases)}, {"aliasOriginalCase", std::move(originalCases)}, {"mode", std::move(mode)},
+        {"errors", std::move(errors)}, {"unsupportedSettings", std::move(unsupported)}, {"policy", std::move(policy)}};
+}
+
+struct LiteralRequire
+{
+    AstExprCall* call;
+    AstExprConstantString* literal;
+};
+
+std::optional<LiteralRequire> literalRequire(AstExpr* expr)
+{
+    auto call = expr->as<AstExprCall>();
+    auto global = call ? call->func->as<AstExprGlobal>() : nullptr;
+    if (!global || call->self || global->name != "require" || call->args.size == 0)
+        return std::nullopt;
+    auto literal = call->args.data[0]->as<AstExprConstantString>();
+    if (!literal)
+        return std::nullopt;
+    return LiteralRequire{call, literal};
+}
+
+std::string literalValue(const LiteralRequire& require)
+{
+    return {require.literal->value.data, require.literal->value.size};
+}
+
+bool validRequireLiteral(const std::string& value)
+{
+    if (value.empty() || value.size() > tua_luau_boundary::maxIdentifierBytes ||
+        value.find('\0') != std::string::npos)
+        return false;
+    // The Rust resolver owns Unicode module IDs; decoded invalid byte paths
+    // cannot be changed by JSON replacement or mapped to a different file.
+    try
+    {
+        const auto encoded = Json(value).dump();
+        (void)encoded;
+        return true;
+    }
+    catch (const Json::type_error&)
+    {
+        return false;
+    }
+}
+
+Json invalidRequireDiagnostic(const std::string& module, const LiteralRequire& require)
+{
+    const auto value = literalValue(require);
+    auto result = diagnostic(module, "target", require.literal->location,
+        value.empty() ? "Empty require literal" : "Invalid UTF-8 or oversized require literal");
+    if (value.empty())
+        result["code"] = "EmptyRequireLiteral";
+    return result;
+}
+
+bool writesStaticRequire(AstExpr* variable)
+{
+    if (!variable)
+        return false;
+    if (const auto global = variable->as<AstExprGlobal>())
+        return global->name == "require" || global->name == "_G";
+    if (const auto member = variable->as<AstExprIndexName>())
+        if (const auto root = member->expr->as<AstExprGlobal>())
+            return root->name == "_G" && member->index == "require";
+    if (const auto member = variable->as<AstExprIndexExpr>())
+        if (const auto root = member->expr->as<AstExprGlobal>(); root && root->name == "_G")
+        {
+            const auto key = member->index->as<AstExprConstantString>();
+            return !key || std::string_view(key->value.data, key->value.size) == "require";
+        }
+    return false;
+}
+
+struct RequireScanner : AstVisitor
+{
+    Json requires = Json::array();
+    Json rawStringLiterals = Json::array();
+    Json diagnostics = Json::array();
+    size_t typeExpressionDepth = 0;
+    bool requireWrite = false;
+    tua_editor::MemberUsageScan memberUsage;
+
+    explicit RequireScanner(const std::string& source) : memberUsage(source) {}
+
+    bool visit(AstExprIndexName* node) override
+    {
+        if (!typeExpressionDepth)
+            memberUsage.noteMember(node);
+        return true;
+    }
+
+    bool visit(AstStatAssign* node) override
+    {
+        if (!typeExpressionDepth)
+            for (auto variable : node->vars)
+                requireWrite |= writesStaticRequire(variable);
+        return true;
+    }
+    bool visit(AstStatFunction* node) override
+    {
+        if (!typeExpressionDepth)
+            requireWrite |= writesStaticRequire(node->name);
+        return true;
+    }
+    bool visit(AstStatCompoundAssign* node) override
+    {
+        if (!typeExpressionDepth)
+            requireWrite |= writesStaticRequire(node->var);
+        return true;
+    }
+
+    bool visit(AstType*) override { return true; }
+
+    bool visit(AstTypeTypeof* node) override
+    {
+        ++typeExpressionDepth;
+        node->expr->visit(this);
+        --typeExpressionDepth;
+        return false;
+    }
+
+    bool visit(AstExprCall* node) override
+    {
+        if (!typeExpressionDepth)
+            memberUsage.noteCall(node);
+        if (!typeExpressionDepth)
+            for (auto arg : node->args)
+                if (auto literal = tua_assets::staticExpression(arg)->as<AstExprConstantString>(); literal && literal->quoteStyle == AstExprConstantString::QuoteStyle::QuotedRaw)
+                {
+                    std::string value(literal->value.data, literal->value.size);
+                    // Non-UTF8 raw bytes are valid Lua data but cannot be GLSL
+                    // source or JSON text. Never change their decoded value.
+                    try
+                    {
+                        (void)Json(value).dump();
+                        rawStringLiterals.push_back({{"literal", std::move(value)}, {"span", span(literal->location)}});
+                    }
+                    catch (const Json::type_error&) {}
+                }
+        if (auto require = literalRequire(node))
+        {
+            auto value = literalValue(*require);
+            if (validRequireLiteral(value))
+            {
+                Json fact{{"literal", std::move(value)}, {"span", span(require->literal->location)}};
+                if (typeExpressionDepth)
+                    fact["typeOnly"] = true;
+                requires.push_back(std::move(fact));
+            }
+            else
+                diagnostics.push_back(invalidRequireDiagnostic("", *require));
+        }
+        return true;
+    }
+};
+
+Json scanRequires(const char* input, size_t length)
+{
+    if (!input || length > tua_luau_boundary::maxSourceBytes)
+        throw std::runtime_error("Require scan source exceeds bound");
+    if (auto where = tua_source_text::rawZero({input, length}))
+    {
+        auto fact = diagnostic("", "syntax", *where, tua_source_text::rawZeroMessage);
+        fact["code"] = "FatalParse";
+        return {{"version", 2}, {"status", "syntax-rejected"}, {"diagnostics", Json::array({fact})},
+            {"requires", Json::array()}, {"recoveredRequires", Json::array()},
+            {"rawStringLiterals", Json::array()}, {"memberUses", Json::array()},
+            {"symbols", Json::array()}, {"symbolsStatus", "unqualified"},
+            {"symbolsMessage", "Source text is not admitted by the upstream parser boundary"}};
+    }
+    Allocator allocator;
+    AstNameTable names(allocator);
+    // Literal extraction is syntax-only; invalid sources provide no guessed
+    // edges. The shared host retains syntax diagnostics and owns confinement.
+    auto result = Parser::parse(input, length, names, allocator);
+    Json diagnostics = Json::array();
+    for (const auto& error : result.errors)
+    {
+        auto fact = diagnostic("", "syntax", error.getLocation(), error.getMessage());
+        if (!result.root)
+            fact["code"] = "FatalParse";
+        diagnostics.push_back(std::move(fact));
+    }
+    // The pinned parser returns a null root after a fatal syntax error,
+    // including its own resource-limit rejection. There is no recovered AST
+    // to visit or to use as evidence for a require, symbol, or member.
+    if (!result.root)
+        return {{"version", 2}, {"status", "syntax-rejected"}, {"diagnostics", std::move(diagnostics)},
+            {"requires", Json::array()}, {"recoveredRequires", Json::array()},
+            {"rawStringLiterals", Json::array()}, {"memberUses", Json::array()},
+            {"symbols", Json::array()}, {"symbolsStatus", "unqualified"},
+            {"symbolsMessage", "Upstream parser did not return a recovered source tree"}};
+    const std::string source(input, length);
+    RequireScanner scanner(source);
+    result.root->visit(&scanner);
+    for (auto& item : scanner.diagnostics)
+        diagnostics.push_back(std::move(item));
+    auto recovered = result.errors.empty() ? Json::array() : std::move(scanner.requires);
+    Json response = {{"version", 2}, {"status", result.errors.empty() ? "checked" : "syntax-rejected"},
+        {"diagnostics", std::move(diagnostics)}, {"requires", result.errors.empty() ? std::move(scanner.requires) : Json::array()},
+        {"recoveredRequires", std::move(recovered)}, {"rawStringLiterals", std::move(scanner.rawStringLiterals)},
+        {"requireWrite",scanner.requireWrite},
+        {"memberUses",std::move(scanner.memberUsage.uses)}, {"memberUsageLimited",scanner.memberUsage.limited}};
+    try
+    {
+        response["symbols"] = tua_editor::documentSymbols(result.root, source);
+        response["symbolsStatus"] = "checked";
+    }
+    catch (const std::runtime_error& error)
+    {
+        response["symbols"] = Json::array();
+        response["symbolsStatus"] = "unqualified";
+        response["symbolsMessage"] = error.what();
+    }
+    return response;
+
+}
+
+Json runtimeCapabilityDiagnostic(const std::string& module, const Location& where, std::string message)
+{
+    auto fact = diagnostic(module, "target", where, std::move(message));
+    fact["code"] = "RuntimeCapability";
+    return fact;
+}
+
+bool isRuntimeCapabilityDiagnostic(const Json& fact)
+{
+    return fact.at("origin") == "target" && fact.value("code", std::string{}) == "RuntimeCapability";
+}
+
+struct Preflight : AstVisitor
+{
+    const std::string& module;
+    Json& diagnostics;
+    bool ecsRoot = false;
+    bool signalsRoot = false;
+    bool assetRoot = false;
+    const Json& environment;
+    // Bounded, source-only provenance for stock library objects. This
+    // tracks only identities relevant to target legality, never ordinary
+    // language expression types, and uses upstream lexical AstLocal IDs.
+    using LibraryRoots = std::set<std::string>;
+    using LibraryAliases = std::map<const AstLocal*, LibraryRoots>;
+    LibraryAliases libraryAliases;
+    std::set<std::string> globalWrites;
+    size_t typeExpressionDepth = 0;
+    std::set<std::string> unavailable;
+    std::map<std::string, std::set<std::string>> members;
+
+    Preflight(const std::string& module, Json& diagnostics, const Json& environment)
+        : module(module)
+        , diagnostics(diagnostics)
+        , environment(environment)
+    {
+        if (!environment.is_null())
+        {
+            unavailable = environment.at("unavailableGlobals").get<std::set<std::string>>();
+            members = environment.at("members").get<std::map<std::string, std::set<std::string>>>();
+        }
+    }
+
+    bool visit(AstType*) override
+    {
+        // Visit types as well as runtime expressions, including typeof(...).
+        return true;
+    }
+
+    bool visit(AstTypeTypeof* node) override
+    {
+        ++typeExpressionDepth;
+        node->expr->visit(this);
+        --typeExpressionDepth;
+        return false;
+    }
+
+    bool visit(AstStatTypeFunction* node) override
+    {
+        diagnostics.push_back(diagnostic(module, "target", node->location, "User-defined type functions are not allowed in analysis"));
+        return false;
+    }
+
+    // Lexical stock binding provenance is a hard target check independent
+    // of strictness. Upstream ordinary type checking still owns expression
+    // semantics; local shadows cannot be mistaken for host libraries.
+    bool visit(AstExprGlobal* node) override
+    {
+        const std::string_view name = node->name.value;
+        // Same lexical identities used by the trusted M1 domain extractor.
+        // A local replacement of these globals cannot introduce a domain.
+        ecsRoot |= name == "ECS";
+        signalsRoot |= name == "signal";
+        assetRoot |= tua_assets::potentialAssetRoot(name);
+        if (environment.is_null() ? (name == "buffer" || name == "vector" || name == "bit32" || name == "typeof")
+            : unavailable.count(std::string(name)) != 0)
+            diagnostics.push_back(runtimeCapabilityDiagnostic(module, node->location, "Unavailable runtime global: " + std::string(name)));
+        return true;
+    }
+
+    static void mergeRoots(LibraryRoots& into, const LibraryRoots& from)
+    {
+        into.insert(from.begin(), from.end());
+    }
+
+    static void mergeAliases(LibraryAliases& into, const LibraryAliases& from)
+    {
+        for (const auto& [local, roots] : from)
+            mergeRoots(into[local], roots);
+    }
+
+    LibraryRoots library(AstExpr* receiver)
+    {
+        if (const auto global = receiver->as<AstExprGlobal>())
+        {
+            std::string name = global->name.value;
+            if (members.count(name) || name == "_G")
+                return {name};
+        }
+        if (const auto local = receiver->as<AstExprLocal>())
+        {
+            if (auto it = libraryAliases.find(local->local); it != libraryAliases.end())
+                return it->second;
+        }
+        if (const auto group = receiver->as<AstExprGroup>())
+            return library(group->expr);
+        if (const auto cast = receiver->as<AstExprTypeAssertion>())
+            return library(cast->expr);
+        if (const auto branch = receiver->as<AstExprIfElse>())
+        {
+            auto roots = library(branch->trueExpr);
+            mergeRoots(roots, library(branch->falseExpr));
+            return roots;
+        }
+        if (const auto indexed = receiver->as<AstExprIndexName>())
+            if (library(indexed->expr).count("_G") && members.count(indexed->index.value))
+                return {indexed->index.value};
+        if (const auto indexed = receiver->as<AstExprIndexExpr>())
+            if (library(indexed->expr).count("_G"))
+                if (const auto literal = indexed->index->as<AstExprConstantString>())
+                {
+                    std::string name(literal->value.data, literal->value.size);
+                    if (members.count(name))
+                        return {name};
+                }
+        return {};
+    }
+
+    bool visit(AstStatIf* node) override
+    {
+        if (environment.is_null())
+            return true;
+        node->condition->visit(this);
+        const auto before = libraryAliases;
+        node->thenbody->visit(this);
+        auto combined = std::move(libraryAliases);
+        libraryAliases = before;
+        if (node->elsebody)
+            node->elsebody->visit(this);
+        mergeAliases(libraryAliases, combined);
+        return false;
+    }
+
+    bool visit(AstStatWhile* node) override
+    {
+        if (environment.is_null())
+            return true;
+        node->condition->visit(this);
+        const auto before = libraryAliases;
+        node->body->visit(this);
+        mergeAliases(libraryAliases, before);
+        return false;
+    }
+
+    bool visit(AstStatRepeat* node) override
+    {
+        if (environment.is_null())
+            return true;
+        const auto before = libraryAliases;
+        node->body->visit(this);
+        node->condition->visit(this);
+        mergeAliases(libraryAliases, before);
+        return false;
+    }
+
+    bool visit(AstExprFunction* node) override
+    {
+        if (environment.is_null())
+            return true;
+        const auto before = libraryAliases;
+        for (auto local : node->args)
+            if (local->annotation)
+                local->annotation->visit(this);
+        if (node->self && node->self->annotation)
+            node->self->annotation->visit(this);
+        if (node->returnAnnotation)
+            node->returnAnnotation->visit(this);
+        if (node->varargAnnotation)
+            node->varargAnnotation->visit(this);
+        for (auto generic : node->generics)
+            generic->visit(this);
+        for (auto generic : node->genericPacks)
+            generic->visit(this);
+        node->body->visit(this);
+        // A closure may be called later or never; preserve the possible
+        // captured identities without pretending it executed here.
+        mergeAliases(libraryAliases, before);
+        return false;
+    }
+
+    bool visit(AstStatLocal* node) override
+    {
+        if (environment.is_null())
+            return true;
+        // Lexical AstLocal identity, not the local's spelling. Initializers
+        // are visited before installing the new aliases.
+        for (auto value : node->values)
+            value->visit(this);
+        for (size_t i = 0; i < node->vars.size && i < node->values.size; ++i)
+            if (auto roots = library(node->values.data[i]); !roots.empty())
+                libraryAliases.emplace(node->vars.data[i], std::move(roots));
+        for (auto local : node->vars)
+            if (local->annotation)
+                local->annotation->visit(this);
+        return false;
+    }
+
+    void markGlobalWrite(AstExpr* target)
+    {
+        if (typeExpressionDepth)
+            return;
+        if (auto global = target->as<AstExprGlobal>())
+        {
+            globalWrites.insert(global->name.value);
+            return;
+        }
+        AstExpr* receiver = nullptr;
+        std::optional<std::string> member;
+        if (auto indexed = target->as<AstExprIndexName>())
+        {
+            receiver = indexed->expr;
+            member = indexed->index.value;
+        }
+        else if (auto indexed = target->as<AstExprIndexExpr>())
+        {
+            receiver = indexed->expr;
+            if (auto literal = indexed->index->as<AstExprConstantString>())
+                member = std::string(literal->value.data, literal->value.size);
+        }
+        if (receiver)
+            for (const auto& root : library(receiver))
+            {
+                if (root == "_G" && member)
+                    globalWrites.insert(*member);
+                else if (member)
+                    globalWrites.insert(root + "." + *member);
+                else
+                    globalWrites.insert(root);
+            }
+    }
+
+    bool visit(AstStatCompoundAssign* node) override
+    {
+        markGlobalWrite(node->var);
+        return true;
+    }
+
+    bool visit(AstStatFunction* node) override
+    {
+        markGlobalWrite(node->name);
+        return true;
+    }
+
+    bool visit(AstStatAssign* node) override
+    {
+        for (auto variable : node->vars)
+            markGlobalWrite(variable);
+        if (environment.is_null())
+            return true;
+        std::vector<LibraryRoots> identities;
+        for (auto value : node->values)
+        {
+            value->visit(this);
+            identities.push_back(library(value));
+        }
+        for (size_t i = 0; i < node->vars.size; ++i)
+        {
+            auto variable = node->vars.data[i];
+            variable->visit(this);
+            if (const auto local = variable->as<AstExprLocal>())
+            {
+                libraryAliases.erase(local->local);
+                if (i < identities.size() && !identities[i].empty())
+                    libraryAliases.emplace(local->local, std::move(identities[i]));
+            }
+        }
+        return false;
+    }
+
+    void validateTableMember(AstExpr* receiver, std::string_view name, const Location& location)
+    {
+        if (!environment.is_null())
+        {
+            for (const auto& root : library(receiver))
+            {
+                const bool missing = root == "_G" ? unavailable.count(std::string(name)) != 0
+                    : !members.at(root).count(std::string(name));
+                if (missing)
+                    diagnostics.push_back(runtimeCapabilityDiagnostic(module, location,
+                        "Unavailable runtime member: " + root + "." + std::string(name)));
+            }
+            return;
+        }
+        const auto global = receiver->as<AstExprGlobal>();
+        if (!global || std::string_view(global->name.value) != "table")
+            return;
+        if (name == "freeze" || name == "isfrozen" || name == "clone" || name == "clear" || name == "create" || name == "find")
+            diagnostics.push_back(runtimeCapabilityDiagnostic(module, location, "Unavailable runtime table member: " + std::string(name)));
+    }
+
+    bool visit(AstExprCall* node) override
+    {
+        if (auto require = literalRequire(node); require && !validRequireLiteral(literalValue(*require)))
+            diagnostics.push_back(invalidRequireDiagnostic(module, *require));
+        return true;
+    }
+
+    bool visit(AstExprIndexName* node) override
+    {
+        // The pinned parser creates a zero-width synthetic name after an
+        // incomplete dot. Its syntax diagnostic remains mandatory for build,
+        // but the synthetic placeholder is not an authored runtime member.
+        if (node->indexLocation.begin != node->indexLocation.end ||
+            std::string_view(node->index.value) != kParseNameError)
+            validateTableMember(node->expr, node->index.value, node->indexLocation);
+        return true;
+    }
+
+    bool visit(AstExprIndexExpr* node) override
+    {
+        if (const auto literal = node->index->as<AstExprConstantString>())
+            validateTableMember(node->expr, {literal->value.data, literal->value.size}, node->index->location);
+        else if (!environment.is_null() && !library(node->expr).empty())
+            diagnostics.push_back(runtimeCapabilityDiagnostic(module, node->index->location,
+                "Computed stock library member is not statically qualified for the target"));
+        return true;
+    }
+};
+
+// Check every input, even unreachable modules and definition files, before
+// constructing Frontend. Malformed syntax fails closed for this experiment.
+struct ValidatedSource
+{
+    std::string text;
+    bool ecsRoot = false;
+    bool signalsRoot = false;
+    bool assetRoot = false;
+    Json syntaxDiagnostics = Json::array();
+    Json loveConfigEdits = Json::array();
+    Json inlineIgnoreComments = Json::array();
+    std::set<std::string> globalWrites;
+};
+
+ValidatedSource validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics, const Json& environment)
+{
+    if (auto where = tua_source_text::rawZero(source))
+    {
+        auto fact = diagnostic(module, "syntax", *where, tua_source_text::rawZeroMessage);
+        fact["code"] = "FatalParse";
+        diagnostics.push_back(std::move(fact));
+        return ValidatedSource{source};
+    }
+    Allocator allocator;
+    AstNameTable names(allocator);
+    ParseOptions options;
+    options.allowDeclarationSyntax = definition;
+    options.captureComments = !definition;
+    ParseResult result = Parser::parse(source.data(), source.size(), names, allocator, options);
+    for (const ParseError& error : result.errors)
+    {
+        auto fact = diagnostic(module, "syntax", error.getLocation(), error.getMessage());
+        if (!result.root)
+            fact["code"] = "FatalParse";
+        diagnostics.push_back(std::move(fact));
+    }
+    if (!result.root)
+        return ValidatedSource{source};
+    // Even a recovered AST must pass the no-user-type-function and
+    // hard-target preflight. Frontend uses the same pinned parser; a
+    // parse error is never permission to evaluate authored type functions.
+    const size_t before = diagnostics.size();
+    Preflight visitor(module, diagnostics, environment);
+    result.root->visit(&visitor);
+    ValidatedSource validated{source, visitor.ecsRoot, visitor.signalsRoot, visitor.assetRoot};
+    validated.globalWrites = std::move(visitor.globalWrites);
+    // Use only the pinned lexer's real comment ranges, not a scan that
+    // mistakes strings, interpolation or multiline comments for directives.
+    if (!definition && source.find("tua-ignore-") != std::string::npos)
+    {
+        std::vector<size_t> lines{0};
+        for (size_t i = 0; i < source.size(); ++i)
+            if (source[i] == '\n')
+                lines.push_back(i + 1);
+        for (const auto& comment : result.commentLocations)
+            if (comment.type == Lexeme::Comment && comment.location.begin.line == comment.location.end.line &&
+                comment.location.begin.line < lines.size())
+            {
+                const size_t first = lines[comment.location.begin.line] + comment.location.begin.column;
+                const size_t end = lines[comment.location.end.line] + comment.location.end.column;
+                if (first <= end && end <= source.size() &&
+                    std::string_view(source).substr(first, end-first).find("tua-ignore-") != std::string_view::npos)
+                    validated.inlineIgnoreComments.push_back(span(comment.location));
+            }
+    }
+    if (!definition && source.find("love") != std::string::npos && source.find("conf") != std::string::npos)
+        validated.loveConfigEdits = tua_love_conf::collect(source, result.root);
+    // Runtime availability is independent of compiler legality. A retained
+    // disconnected-output capability diagnostic never skips this check.
+    if (!result.errors.empty() || definition ||
+        std::any_of(diagnostics.begin() + before, diagnostics.end(), [](const Json& fact) {
+            return !isRuntimeCapabilityDiagnostic(fact);
+        }))
+        return validated;
+
+    // Compilation verifies non-type semantic legality (but never loads or
+    // executes the resulting bytecode). The bytecode itself is discarded.
+    try
+    {
+        BytecodeBuilder bytecode;
+        compileOrThrow(bytecode, result, names);
+    }
+    catch (const CompileError& error)
+    {
+        diagnostics.push_back(diagnostic(module, "compiler", error.getLocation(), error.what()));
+    }
+    return validated;
+}
+
+class SnapshotResolver : public FileResolver
+{
+public:
+    std::map<std::string, std::string> sources;
+    std::map<std::pair<std::string, std::string>, std::string> edges;
+    std::set<std::string> testModules;
+
+    std::optional<std::string> getEnvironmentForModule(const ModuleName& name) const override
+    {
+        return testModules.count(name) ? std::optional<std::string>("tua-busted") : std::nullopt;
+    }
+
+    std::optional<SourceCode> readSource(const ModuleName& name) override
+    {
+        const auto it = sources.find(name);
+        if (it == sources.end())
+            return std::nullopt;
+        return SourceCode{it->second, SourceCode::Module};
+    }
+
+    std::optional<ModuleInfo> resolveModule(const ModuleInfo* context, AstExpr* expression, const TypeCheckLimits&) override
+    {
+        if (!context)
+            return std::nullopt;
+        const auto literal = expression->as<AstExprConstantString>();
+        if (!literal)
+            return std::nullopt;
+        const auto it = edges.find({context->name, std::string(literal->value.data, literal->value.size)});
+        if (it == edges.end() || !sources.count(it->second))
+            return std::nullopt;
+        return ModuleInfo{it->second};
+    }
+};
+
+std::set<std::string> unreachableRuntimeOutputs(const Json& request, const SnapshotResolver& resolver)
+{
+    auto unreachable = request.value("runtimeOutputModules", std::set<std::string>{});
+    if (unreachable.empty())
+        return unreachable;
+    // Use only the exact admitted edges already owned by the shared host.
+    // No source scans, guessed spellings or project-wide semantic analysis.
+    std::set<std::string> visited;
+    std::vector<std::string> pending{request.at("entry").get<std::string>()};
+    while (!pending.empty() && !unreachable.empty())
+    {
+        auto module = std::move(pending.back());
+        pending.pop_back();
+        if (!visited.insert(module).second)
+            continue;
+        unreachable.erase(module);
+        for (auto edge = resolver.edges.lower_bound({module, {}});
+            edge != resolver.edges.end() && edge->first.first == module; ++edge)
+            pending.push_back(edge->second);
+    }
+    return unreachable;
+}
+
+// Use the upstream global scope/type table (the LSP has a similar
+// disabledGlobals facility). This demonstrates typed environment control,
+// not an assertion that deleting a signature enforces runtime validity.
+void restrictGlobals(GlobalTypes& globals)
+{
+    unfreeze(globals.globalTypes);
+    for (const char* name : {"buffer", "vector", "typeof", "bit32"})
+    {
+        const AstName symbol = globals.globalNames.names->get(name);
+        if (symbol.value)
+            globals.globalScope->bindings.erase(symbol);
+    }
+    if (auto table = getMutable<TableType>(follow(getGlobalBinding(globals, "table"))))
+    {
+        for (const char* name : {"freeze", "isfrozen", "clone", "create", "clear", "find"})
+            table->props.erase(name);
+    }
+    freeze(globals.globalTypes);
+}
+
+struct UsageFacts : AstVisitor
+{
+    Json values = Json::array();
+    Json types = Json::array();
+    Json globals = Json::array();
+    Json iterators = Json::array();
+    Json imports = Json::array();
+    const Module& module;
+    const SourceModule& source;
+    const SnapshotResolver& resolver;
+    bool production;
+    size_t typeExpressionDepth = 0;
+    std::set<const AstExpr*> globalWrites;
+
+    struct ImportCandidate
+    {
+        AstLocal* local;
+        Location statement;
+        std::string target;
+    };
+    std::map<std::string, std::vector<ImportCandidate>> candidates;
+
+    UsageFacts(const Module& module, const SourceModule& source, const SnapshotResolver& resolver, bool production)
+        : module(module), source(source), resolver(resolver), production(production)
+    {
+    }
+
+    bool visit(AstType*) override
+    {
+        return true;
+    }
+
+    bool visit(AstTypeTypeof* node) override
+    {
+        ++typeExpressionDepth;
+        node->expr->visit(this);
+        --typeExpressionDepth;
+        return false;
+    }
+
+    bool visit(AstExprLocal* node) override
+    {
+        Json fact{{"name", node->local->name.value}, {"use", span(node->location)}, {"binding", span(node->local->location)}};
+        if (production && typeExpressionDepth)
+            fact["typeOnly"] = true;
+        values.push_back(std::move(fact));
+        return true;
+    }
+
+    bool visit(AstExprGlobal* node) override
+    {
+        // These are upstream AST lexical globals, not a second resolver.
+        // Local shadowing is represented by AstExprLocal and never appears here.
+        if (production)
+        {
+            Json fact{{"name", node->name.value}, {"use", span(node->location)}};
+            if (typeExpressionDepth)
+                fact["typeOnly"] = true;
+            if (globalWrites.count(node))
+                fact["write"] = true;
+            globals.push_back(std::move(fact));
+        }
+        return true;
+    }
+
+    void markGlobalWrite(AstExpr* node)
+    {
+        if (node->is<AstExprGlobal>())
+            globalWrites.insert(node);
+    }
+
+    bool visit(AstStatAssign* node) override
+    {
+        for (auto variable : node->vars)
+            markGlobalWrite(variable);
+        return true;
+    }
+
+    bool visit(AstStatCompoundAssign* node) override
+    {
+        markGlobalWrite(node->var);
+        return true;
+    }
+
+    bool visit(AstStatFunction* node) override
+    {
+        markGlobalWrite(node->name);
+        return true;
+    }
+
+    static bool luaIterator(TypeId type, size_t depth = 0)
+    {
+        if (depth > 16)
+            return false;
+        type = follow(type);
+        if (get<FunctionType>(type))
+            return true;
+        if (auto intersection = get<IntersectionType>(type))
+            return !intersection->parts.empty() && std::all_of(intersection->parts.begin(), intersection->parts.end(),
+                [&](TypeId part) { return luaIterator(part, depth + 1); });
+        if (auto unionType = get<UnionType>(type))
+            return !unionType->options.empty() && std::all_of(unionType->options.begin(), unionType->options.end(),
+                [&](TypeId part) { return luaIterator(part, depth + 1); });
+        return false;
+    }
+
+    bool visit(AstStatForIn* node) override
+    {
+        if (!production || node->values.size == 0)
+            return true;
+        const auto first = node->values.data[0];
+        bool qualified = first->is<AstExprFunction>();
+        // Use the first upstream result in the actual expression pack.
+        if (const auto type = module.astTypes.find(first))
+            qualified |= luaIterator(*type);
+        if (const auto pack = module.astTypePacks.find(first))
+        {
+            const auto head = flatten(*pack).first;
+            if (!head.empty())
+                qualified |= luaIterator(head.front());
+        }
+        // Standard iterator calls remain qualified in nocheck mode,
+        // subject to the emission owner's check for global writes.
+        std::string builtin;
+        if (auto call = first->as<AstExprCall>())
+            if (auto global = call->func->as<AstExprGlobal>())
+                if (global->name == "pairs" || global->name == "ipairs")
+                    builtin = global->name.value;
+        if (auto global = first->as<AstExprGlobal>())
+            if (global->name == "next")
+                builtin = global->name.value;
+        const auto last = node->values.data[node->values.size - 1];
+        iterators.push_back({{"use", span(Location{first->location.begin, last->location.end})},
+            {"qualified", qualified}, {"builtin", builtin}});
+        return true;
+    }
+
+    bool visit(AstStatLocal* node) override
+    {
+        if (!production || node->vars.size != 1 || node->values.size != 1)
+            return true;
+        const auto require = literalRequire(node->values.data[0]);
+        if (!require || require->call->args.size != 1)
+            return true;
+        const auto literal = literalValue(*require);
+        const auto edge = resolver.edges.find({source.name, literal});
+        if (edge == resolver.edges.end())
+            return true;
+        auto local = node->vars.data[0];
+        imports.push_back({{"name", local->name.value}, {"binding", span(local->location)},
+            {"statement", span(node->location)}, {"require", span(require->call->location)},
+            {"literal", literal}, {"target", edge->second}});
+        candidates[local->name.value].push_back({local, node->location, edge->second});
+        return true;
+    }
+
+    bool visit(AstTypeReference* node) override
+    {
+        if (!node->prefix || !node->prefixLocation)
+            return true;
+        const std::string alias = node->prefix->value;
+        Json fact{{"namespace", alias}, {"name", node->name.value}, {"use", span(*node->prefixLocation)}};
+        if (production)
+        {
+            // Resolve type namespaces through upstream scopes. If the same
+            // alias has several plausible local import declarations, do not
+            // invent a binding for the erasure pass. Ambiguity remains an
+            // explicit unknown fact rather than permission to remove a require.
+            const auto found = candidates.find(alias);
+            if (found != candidates.end())
+            {
+                for (auto scope = findScopeAtPosition(module, node->prefixLocation->begin); scope; scope = scope->parent)
+                {
+                    const auto imported = scope->importedModules.find(alias);
+                    if (imported == scope->importedModules.end())
+                        continue;
+                    AstLocal* binding = nullptr;
+                    for (const auto& candidate : found->second)
+                    {
+                        if (candidate.target != imported->second || node->prefixLocation->begin < candidate.statement.end ||
+                            scope->bindings.find(candidate.local) == scope->bindings.end())
+                            continue;
+                        if (binding)
+                        {
+                            binding = nullptr;
+                            break;
+                        }
+                        binding = candidate.local;
+                    }
+                    if (binding)
+                        fact["binding"] = span(binding->location);
+                    break;
+                }
+            }
+        }
+        types.push_back(std::move(fact));
+        return true;
+    }
+};
+
+struct SnapshotConfigResolver : ConfigResolver
+{
+    Config defaultConfig;
+    std::map<ModuleName, Config> modules;
+
+    const Config& getConfig(const ModuleName& name, const TypeCheckLimits&) const override
+    {
+        auto it = modules.find(name);
+        return it == modules.end() ? defaultConfig : it->second;
+    }
+};
+
+void applyDiagnosticPolicy(Config& config, const Json& policy)
+{
+    config.enabledLint.warningMask = policy.value("enabled", uint64_t(0));
+    config.fatalLint.warningMask = policy.value("fatal", uint64_t(0));
+    config.lintErrors = policy.value("lintErrors", false);
+    config.typeErrors = policy.value("typeErrors", true);
+    config.globals = policy.value("globals", std::vector<std::string>{});
+}
+
+struct Session
+{
+    // Destruction order matters: Frontend can reference these resolver/config
+    // objects and its types; it is destroyed before both (declared last).
+    SnapshotResolver resolver;
+    SnapshotConfigResolver config;
+    std::string definitions;
+    std::string mode;
+    std::string strictness;
+    std::map<std::string, std::string> moduleStrictness;
+    Json diagnosticPolicy = Json::object();
+    Json moduleDiagnosticPolicies = Json::object();
+    std::set<std::string> nativeDomains;
+    Json hostEnvironment = nullptr;
+    bool loveClearNative = false;
+    bool shadersEnabled = false;
+    bool i18nEnabled = false;
+    tua_luau_boundary::DeltaSession delta;
+    // Only the latest exact input generation/entry/recovery mode is retained.
+    // The projected request is already bounded by the existing source limit.
+    Json preparedRequest;
+    Json preparedPreflight;
+    std::optional<uint64_t> preparedGeneration;
+    bool preparedReady = false;
+    std::map<std::string, ValidatedSource> validated;
+    Json projectionKey;
+    Json projectedRequest;
+    tua_domain_spike::ProjectionMapping projection;
+    tua_domain_spike::SignalIndexCache signalIndex;
+    std::optional<uint64_t> revision;
+    std::unique_ptr<Frontend> frontend;
+    // Retained contract arenas must be dropped before the upstream arena.
+    tua_shader::ShaderContracts shaderContracts;
+    tua_i18n::Catalog i18nCatalog;
+    std::map<ModuleName, ErrorVec> dialogueErrors;
+    std::map<ModuleName, Json> dialogueContracts;
+    std::map<ModuleName, Json> dialogueRegistryFacts;
+    std::map<std::string, Json> assetLoaders;
+    std::optional<uint64_t> assetProjectRevision;
+    tua_assets::AssetRoots assetProjectModules;
+    bool assetSourceCoverageComplete = true;
+    std::map<std::string, Json> spriteConstructions;
+    std::map<std::string, Json> spritePreviews;
+    std::map<std::string, Json> spriteNameUses;
+    std::map<std::string, Json> gameInspections;
+    bool gameMathAvailable = false;
+    std::map<std::string, Json> gameMathUses;
+    std::optional<TypeId> vectorFusionType;
+    std::map<std::string, Json> vectorFusions;
+    std::map<std::string, std::vector<tua_vector_length::Site>> vectorLengths;
+    std::map<ModuleName, std::vector<tua_jit::Finding>> jitGuidance;
+    std::map<ModuleName, Json> loveCallbackOrder;
+    tua_doc::Index documentAnnotations;
+    std::map<ModuleName, Json> documentGuidance;
+    tua_audio::GraphIndex audioGraph;
+    tua_game_graph::Index poolGraph{tua_game_graph::Kind::Pool};
+    tua_game_graph::Index ecsGraph{tua_game_graph::Kind::Ecs};
+    tua_domain_spike::SignalContracts signalContracts;
+    tua_domain_spike::SignalEditor signalEditor;
+
+    void resetFrontend()
+    {
+        preparedReady = false;
+        preparedPreflight = nullptr;
+        signalContracts.reset();
+        signalEditor.reset();
+        shaderContracts.reset();
+        i18nCatalog.reset();
+        dialogueErrors.clear();
+        dialogueContracts.clear();
+        dialogueRegistryFacts.clear();
+        assetLoaders.clear();
+        assetProjectRevision.reset();
+        assetProjectModules.clear();
+        assetSourceCoverageComplete = true;
+        spriteConstructions.clear();
+        spritePreviews.clear();
+        spriteNameUses.clear();
+        gameInspections.clear();
+        gameMathAvailable = false;
+        gameMathUses.clear();
+        vectorFusionType.reset();
+        vectorFusions.clear();
+        vectorLengths.clear();
+        jitGuidance.clear();
+        loveCallbackOrder.clear();
+        documentAnnotations.documents.clear();
+        documentGuidance.clear();
+        audioGraph.reset();
+        poolGraph.reset();
+        ecsGraph.reset();
+        frontend.reset();
+    }
+};
+
+SnapshotResolver resolverFrom(const Json& request)
+{
+    const auto sourceLimit = productionRequest(request) ? tua_luau_boundary::maxSources : maxSources;
+    if (request.at("sources").size() > sourceLimit)
+        throw std::runtime_error("Too many snapshot sources");
+    if (productionRequest(request) && request.at("edges").size() > tua_luau_boundary::maxEdges)
+        throw std::runtime_error("Too many snapshot require edges");
+    SnapshotResolver resolver;
+    for (const auto& entry : request.at("sources").items())
+        resolver.sources.emplace(entry.key(), entry.value().get<std::string>());
+    for (const auto& edge : request.at("edges"))
+    {
+        if (!resolver.edges.emplace(std::make_pair(edge.at("from").get<std::string>(), edge.at("literal").get<std::string>()), edge.at("to").get<std::string>()).second)
+            throw std::runtime_error("Ambiguous snapshot edge");
+    }
+    const auto environment = request.value("hostEnvironment", Json(nullptr));
+    if (!environment.is_null())
+        if (const auto test = environment.value("testEnvironment", Json(nullptr)); !test.is_null())
+        {
+            resolver.testModules = test.at("modules").get<std::set<std::string>>();
+            for (const auto& module : resolver.testModules)
+                if (!resolver.sources.count(module))
+                    throw std::runtime_error("Test environment names an absent source");
+        }
+    return resolver;
+}
+
+std::set<std::string> changedModules(const SnapshotResolver& previous, const SnapshotResolver& next)
+{
+    std::set<std::string> changed;
+    for (const auto& [name, source] : next.sources)
+    {
+        auto old = previous.sources.find(name);
+        if (old == previous.sources.end() || old->second != source)
+            changed.insert(name);
+    }
+    for (const auto& [name, _] : previous.sources)
+    {
+        if (!next.sources.count(name))
+            changed.insert(name);
+    }
+    auto edgesChanged = [&changed](const auto& before, const auto& after) {
+        for (const auto& [key, target] : before)
+        {
+            auto other = after.find(key);
+            if (other == after.end() || other->second != target)
+                changed.insert(key.first);
+        }
+    };
+    edgesChanged(previous.edges, next.edges);
+    edgesChanged(next.edges, previous.edges);
+    return changed;
+}
+
+void remapProjectionQueries(Json& request, const tua_domain_spike::ProjectionMapping& projection)
+{
+    if (!projection.applied)
+        return;
+    const auto& entry = projection.modules.at(projection.entry);
+    for (auto& query : request.at("queries"))
+    {
+        const Position original(query.at("line"), query.at("column"));
+        const Position projected = tua_domain_spike::positionAt(entry.projected,
+            entry.toProjected(tua_domain_spike::offset(entry.original, original)));
+        query["line"] = projected.line;
+        query["column"] = projected.column;
+    }
+}
+
+void adoptCachedProjection(Json& request, const Session& session)
+{
+    // The projection owns only a conservative domain-connected subset. The
+    // rest of the new snapshot must reach the same ordinary Frontend unchanged.
+    for (const auto& [module, source] : session.projectedRequest.at("sources").items())
+        request["sources"][module] = source;
+    request["definitions"] = session.projectedRequest.at("definitions");
+    // A source-backed Signal projection can introduce analysis-only requires.
+    // Merge only new resolver edges into the caller-owned canonical graph.
+    // A conflicting synthetic edge must fail rather than override a real one.
+    std::map<std::pair<std::string, std::string>, std::string> existing;
+    for (const auto& edge : request.at("edges"))
+        existing.emplace(std::make_pair(edge.at("from").get<std::string>(), edge.at("literal").get<std::string>()),
+            edge.at("to").get<std::string>());
+    for (const auto& edge : session.projectedRequest.at("edges"))
+    {
+        auto key = std::make_pair(edge.at("from").get<std::string>(), edge.at("literal").get<std::string>());
+        auto target = edge.at("to").get<std::string>();
+        auto [it, added] = existing.emplace(std::move(key), target);
+        if (added)
+            request["edges"].push_back(edge);
+        else if (it->second != target)
+            throw std::runtime_error("Conflicting projected resolution edge");
+    }
+    remapProjectionQueries(request, session.projection);
+}
+
+// The source-backed prototype recognizes only lexical global domain roots
+// and values propagated over explicit module edges. Both directions of the
+// graph matter: e.g. an otherwise unreachable emitter can constrain listeners
+// importing the same bus. Keep entire connected components containing roots,
+// so imported schema aliases and nested re-exports are never dropped. This is
+// a conservative isolation bound, not a full per-event invalidation index.
+Json projectionInput(const Json& request, const SnapshotResolver& resolver,
+    const std::map<std::string, ValidatedSource>& validated, const std::string& mode)
+{
+    std::set<std::string> selected;
+    std::vector<std::string> pending;
+    std::map<std::string, std::vector<std::string>> adjacent;
+    for (const auto& [key, target] : resolver.edges)
+    {
+        if (resolver.sources.count(key.first) && resolver.sources.count(target))
+        {
+            adjacent[key.first].push_back(target);
+            adjacent[target].push_back(key.first);
+        }
+    }
+    auto add = [&](const std::string& module) {
+        if (selected.insert(module).second)
+            pending.push_back(module);
+    };
+    Json loveConfigEdits = Json::object();
+    const auto nativeDomains = request.value("nativeDomains", Json::array());
+    const bool projectLoveConf = mode == "signals-index"
+        && std::find(nativeDomains.begin(), nativeDomains.end(), "love-config") != nativeDomains.end();
+    for (const auto& [module, source] : resolver.sources)
+    {
+        // Keep the prototype's reserved-name check for all authored sources,
+        // including disconnected modules omitted from domain extraction.
+        if (source.find(tua_domain_spike::prefix) != std::string::npos)
+            throw std::runtime_error("Authored source collides with reserved domain experiment names");
+        const auto& facts = validated.at("authored:" + module);
+        if (projectLoveConf && !facts.loveConfigEdits.empty())
+        {
+            loveConfigEdits[module] = facts.loveConfigEdits;
+            add(module);
+        }
+        if ((mode == "ecs-context" && facts.ecsRoot) || ((mode == "signals-context" || mode == "signals-index") && facts.signalsRoot))
+            add(module);
+    }
+    for (size_t i = 0; i < pending.size(); ++i)
+        for (const auto& neighbor : adjacent[pending[i]])
+            add(neighbor);
+
+    // The entry is also needed for exact query mapping. A root-free component
+    // has no recognized domain facts; include just this unchanged entry file.
+    const auto entry = request.at("entry").get<std::string>();
+    if (!resolver.sources.count(entry))
+        throw std::runtime_error("Entry source unavailable");
+    selected.insert(entry);
+    Json sources = Json::object();
+    for (const auto& module : selected)
+        sources[module] = resolver.sources.at(module);
+    Json edges = Json::array();
+    for (const auto& edge : request.at("edges"))
+        if (selected.count(edge.at("from").get<std::string>()) && selected.count(edge.at("to").get<std::string>()))
+            edges.push_back(edge);
+    return {{"domainProjection", mode}, {"production", productionRequest(request)},
+        {"allowIncomplete", request.value("allowIncomplete", false)},
+        {"signalHostDefined", productionRequest(request) || request.value("signalHostDefined", false)},
+        {"entry", entry}, {"sources", std::move(sources)},
+        {"loveConfigEdits", std::move(loveConfigEdits)},
+        {"edges", std::move(edges)}, {"definitions", request.at("definitions")}};
+}
+
+std::set<std::string> selectNativeDomains(const Json& request, const std::string& mode, std::string& definitions)
+{
+    std::set<std::string> domains;
+    if (request.contains("nativeDomains"))
+    {
+        // Generated host declarations are authoritative. Never append a
+        // competing type graph when the host explicitly selects domain hooks.
+        if (!request.at("nativeDomains").is_array())
+            throw std::runtime_error("Expected nativeDomains array");
+        for (const auto& item : request.at("nativeDomains"))
+        {
+            auto domain = item.get<std::string>();
+            if ((domain != "ecs" && domain != "store" && domain != "love" && domain != "love-config" && domain != "game") || !domains.insert(domain).second)
+                throw std::runtime_error("Invalid or duplicate native domain: " + domain);
+        }
+    }
+    else if (mode == "native-ecs" || mode == "native-context")
+    {
+        if (productionRequest(request))
+            throw std::runtime_error("Production requests require explicit native domain selection");
+        // The historical fixtures supplied ordinary host definitions and
+        // omitted the native declarations. These test-only strings must not
+        // shadow an already supplied constructor/type alias.
+        Allocator allocator;
+        AstNameTable names(allocator);
+        ParseOptions options;
+        options.allowDeclarationSyntax = true;
+        auto result = Parser::parse(definitions.data(), definitions.size(), names, allocator, options);
+        if (!result.root)
+            throw std::runtime_error("Host declarations did not produce a source tree");
+        std::set<std::string> existing;
+        for (auto stat : result.root->body)
+        {
+            if (auto alias = stat->as<AstStatTypeAlias>())
+                existing.insert(alias->name.value);
+            else if (auto global = stat->as<AstStatDeclareGlobal>())
+                existing.insert(global->name.value);
+            else if (auto function = stat->as<AstStatDeclareFunction>())
+                existing.insert(function->name.value);
+        }
+        domains.insert("ecs");
+        if (!existing.count("ECS") && !existing.count("ecs") && !existing.count("EcsWorld") &&
+            !existing.count("EcsComponent") && !existing.count("EcsModule") &&
+            !existing.count("EcsSystem") && !existing.count("EcsQuery"))
+            definitions += tua_ecs_spike::definitions;
+        if (mode == "native-context")
+        {
+            domains.insert("store");
+            if (!existing.count("store") && !existing.count("Store"))
+                definitions += tua_store::definitions;
+        }
+    }
+    if (mode == "ecs-context" && domains.count("ecs"))
+        throw std::runtime_error("Native and projected ECS types cannot be enabled together");
+    return domains;
+}
+
+Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCancellationToken>& cancellation,
+    bool reusePrepared = false)
+{
+    if (request.at("version") != 1)
+        throw std::runtime_error("Unsupported experiment ABI version");
+    const auto revision = request.at("revision").get<uint64_t>();
+    Json response{{"version", 1}, {"revision", revision}, {"diagnostics", Json::array()}, {"queries", Json::array()}};
+    auto& diagnostics = response.at("diagnostics");
+    response["metrics"] = {{"validatedModules", 0}, {"projectionRecomputed", false}, {"frontendRebuilt", false},
+        {"dirtyModules", Json::array()}, {"checkedModules", Json::array()}, {"retainedModules", 0}};
+    auto& metrics = response.at("metrics");
+    if (session.revision && revision < *session.revision)
+    {
+        response["status"] = "stale";
+        return response;
+    }
+    session.revision = revision;
+    if (cancellation->requested())
+    {
+        response["status"] = "cancelled";
+        return response;
+    }
+
+    const bool production = productionRequest(request);
+    const std::string mode = request.value("domainProjection", std::string{});
+    const Json emptyRoles = Json::object();
+    const Json& roles = request.contains("sourceRoles") ? request.at("sourceRoles") : emptyRoles;
+    const bool allowIncomplete = production && request.value("allowIncomplete", false);
+    std::string definitions = reusePrepared ? std::string{} : request.at("definitions").get<std::string>();
+    const auto nativeDomains = reusePrepared ? session.nativeDomains : selectNativeDomains(request, mode, definitions);
+    const bool nativeEcs = nativeDomains.count("ecs") != 0;
+    const bool nativeStore = nativeDomains.count("store") != 0;
+    const bool nativeLove = nativeDomains.count("love") != 0;
+    const bool nativeGame = nativeDomains.count("game") != 0;
+    const Json nullCatalog;
+    const Json& shaderAssets = request.contains("shaderAssets") ? request.at("shaderAssets") : nullCatalog;
+    const bool nativeShaders = nativeLove && !shaderAssets.is_null();
+    const Json& i18nCatalog = request.contains("i18nCatalog") ? request.at("i18nCatalog") : nullCatalog;
+    const bool nativeI18n = nativeGame && !i18nCatalog.is_null();
+    decltype(session.resolver.edges) authoredEdgesStorage;
+    const auto& authoredEdges = production ? session.delta.edges : authoredEdgesStorage;
+    std::set<std::string> changed;
+    FrontendOptions options;
+    options.retainFullTypeGraphs = true;
+    options.runLintChecks = production;
+    options.moduleTimeLimitSec = 2.0;
+    options.cancellationToken = cancellation;
+    tua_domain_spike::ProjectionMapping projection;
+    if (reusePrepared)
+    {
+        // This path is reachable only through a validated, unchanged delta
+        // generation, with the same entry and incomplete-source mode.
+        // No resolver, preflight or domain synchronization is repeated.
+        diagnostics = session.preparedPreflight.at("diagnostics");
+        response["projectGlobalWrites"] = session.preparedPreflight.at("projectGlobalWrites");
+        response["inlineIgnoreComments"] = session.preparedPreflight.at("inlineIgnoreComments");
+        projection = session.projection;
+        metrics["preparedSnapshotReused"] = true;
+    }
+    else
+    {
+        // Preflight cache is keyed by exact immutable bytes and role. Store only
+        // current, valid inputs; deleted or malformed sources cannot retain a
+        // stale validation result. The analyzer never receives unchecked input.
+        const auto environment = request.value("hostEnvironment", Json(nullptr));
+        const auto editorRecoverable = [](const Json& item) {
+            return (item.at("origin") == "syntax" && item.value("code", std::string{}) != "FatalParse") ||
+                (item.at("origin") == "target" && item.value("code", std::string{}) == "EmptyRequireLiteral");
+        };
+        auto resolver = resolverFrom(request);
+        const auto unreachableOutputs = production ? unreachableRuntimeOutputs(request, resolver) : std::set<std::string>{};
+        bool runtimeOutputEntryBound = false;
+        auto blockingPreflight = [&] {
+            bool blocked = false;
+            for (const auto& item : diagnostics)
+            {
+                const auto module = item.at("module").get<std::string>();
+                if (isRuntimeCapabilityDiagnostic(item) && unreachableOutputs.count(module))
+                {
+                    runtimeOutputEntryBound = true;
+                    continue;
+                }
+                blocked |= !allowIncomplete || !editorRecoverable(item)
+                    || module == "@host" || roles.value(module, "authored") != "authored";
+            }
+            return blocked;
+        };
+        std::map<std::string, ValidatedSource> validated;
+        auto validateInput = [&](const std::string& key, const std::string& module, const std::string& text, bool definition) {
+            auto old = session.validated.find(key);
+            if (old != session.validated.end() && old->second.text == text && session.hostEnvironment == environment)
+            {
+                for (const auto& item : old->second.syntaxDiagnostics)
+                    diagnostics.push_back(item);
+                validated.emplace(key, old->second);
+                return;
+            }
+            const auto before = diagnostics.size();
+            auto facts = validate(module, text, definition, diagnostics, environment);
+            metrics["validatedModules"] = metrics["validatedModules"].get<size_t>() + 1;
+            // Recovered facts are required by the trusted domain index. Keep
+            // their syntax diagnostics with their exact bytes, so a subsequent
+            // strict request never mistakes cached recovery for valid syntax.
+            bool recoverable = !definition;
+            for (size_t i = before; i < diagnostics.size(); ++i)
+            {
+                recoverable &= editorRecoverable(diagnostics[i]) || isRuntimeCapabilityDiagnostic(diagnostics[i]);
+                facts.syntaxDiagnostics.push_back(diagnostics[i]);
+            }
+            if (diagnostics.size() == before || recoverable)
+                validated.emplace(key, std::move(facts));
+        };
+
+        if (!production)
+            authoredEdgesStorage = resolver.edges;
+
+        if (mode != "" && mode != "native-ecs" && mode != "native-context" &&
+            mode != "ecs-context" && mode != "signals-context" && mode != "signals-index")
+            throw std::runtime_error("Unknown domain projection mode");
+        const std::string strictness = request.value("strictness", "strict");
+        const Mode checkingMode = parseMode(strictness);
+        const auto moduleStrictness = request.value("moduleStrictness", std::map<std::string, std::string>{});
+        for (const auto& [name, mode] : moduleStrictness)
+        {
+            (void)name;
+            parseMode(mode);
+        }
+        const auto diagnosticPolicy = request.value("diagnosticPolicy", Json::object());
+        const auto moduleDiagnosticPolicies = request.value("moduleDiagnosticPolicies", Json::object());
+        request["definitions"] = definitions;
+        validateInput("authored:@host", "@host", definitions, true);
+        const auto testEnvironment = environment.is_null() ? Json(nullptr) : environment.value("testEnvironment", Json(nullptr));
+        if (!testEnvironment.is_null())
+            validateInput("test:@host", "@host", testEnvironment.at("definitions").get<std::string>(), true);
+        for (const auto& [module, source] : resolver.sources)
+            validateInput("authored:" + module, module, source, false);
+        if (blockingPreflight())
+        {
+            session.validated = std::move(validated);
+            response["status"] = "preflight-rejected";
+            return response;
+        }
+
+        if (productionRequest(request))
+        {
+            std::set<std::string> writes;
+            Json inlineIgnoreComments = Json::object();
+            for (const auto& [module, _] : resolver.sources)
+                if (roles.value(module, "authored") == "authored")
+                {
+                    const auto& facts = validated.at("authored:" + module);
+                    writes.insert(facts.globalWrites.begin(), facts.globalWrites.end());
+                    if (!facts.inlineIgnoreComments.empty())
+                        inlineIgnoreComments[module] = facts.inlineIgnoreComments;
+                }
+            response["projectGlobalWrites"] = writes;
+            response["inlineIgnoreComments"] = std::move(inlineIgnoreComments);
+        }
+
+        // The trusted source-backed domain fixture prepass is not a second
+        // semantic engine. Cache exact inputs in the domain-connected subset.
+        // A disconnected ordinary edit cannot force another domain extraction.
+        // M2/M4 still need finer-grained per-domain invalidation within this
+        // conservative graph component, where multiple roots can share imports.
+        if (mode == "ecs-context" || mode == "signals-context" || mode == "signals-index")
+        {
+            Json key = projectionInput(request, resolver, validated, mode);
+            if (session.projectionKey == key)
+            {
+                projection = session.projection;
+                adoptCachedProjection(request, session);
+            }
+            else
+            {
+                Json projected = key;
+                projected["queries"] = request.at("queries");
+                tua_domain_spike::applyDomainProjection(projected, projection, &session.signalIndex);
+                session.projectionKey = std::move(key);
+                session.projectedRequest = {{"sources", projected["sources"]}, {"definitions", projected["definitions"]},
+                    {"edges", projected["edges"]}};
+                session.projection = projection;
+                adoptCachedProjection(request, session);
+                metrics["projectionRecomputed"] = true;
+            }
+        }
+        else
+        {
+            session.projectionKey = nullptr;
+            session.projectedRequest = nullptr;
+            session.projection = {};
+        }
+        if (mode != "signals-index")
+            session.signalIndex = {};
+        if (projection.applied)
+        {
+            const size_t limit = productionRequest(request) ? tua_luau_boundary::maxSnapshotBytes : maxRequestBytes;
+            if (request.dump().size() > limit)
+                throw std::runtime_error("Projected snapshot exceeds input bound");
+            auto projected = resolverFrom(request);
+            definitions = request.at("definitions").get<std::string>();
+            validateInput("projected:@host", "@host", definitions, true);
+            for (const auto& [module, source] : projected.sources)
+            {
+                auto original = resolver.sources.find(module);
+                if (original == resolver.sources.end() || original->second != source)
+                    validateInput("projected:" + module, module, source, false);
+            }
+            resolver = std::move(projected);
+            if (blockingPreflight())
+            {
+                session.validated = std::move(validated);
+                response["status"] = "preflight-rejected";
+                tua_domain_spike::remapDomainProjection(response, projection);
+                return response;
+            }
+        }
+        session.validated = std::move(validated);
+        if (cancellation->requested())
+        {
+            response["status"] = "cancelled";
+            return response;
+        }
+
+        if (mode == "signals-index" && projection.stats.contains("unqualifiedEvents") &&
+            !projection.stats.at("unqualifiedEvents").empty())
+        {
+            response["status"] = "domain-unqualified";
+            tua_domain_spike::remapDomainProjection(response, projection);
+            return response;
+        }
+
+        changed = changedModules(session.resolver, resolver);
+        // Removing a source drops the whole old arena in this bounded prototype,
+        // ensuring arbitrarily many rename/delete edits do not retain modules.
+        // Ordinary source edits dirty only the upstream dependency closure.
+        bool removed = std::any_of(session.resolver.sources.begin(), session.resolver.sources.end(),
+            [&](const auto& item) { return !resolver.sources.count(item.first); });
+        const bool rebuild = !session.frontend || removed || session.definitions != definitions || session.mode != mode ||
+            session.strictness != strictness || session.moduleStrictness != moduleStrictness ||
+            session.nativeDomains != nativeDomains || session.hostEnvironment != environment ||
+            session.diagnosticPolicy != diagnosticPolicy || session.moduleDiagnosticPolicies != moduleDiagnosticPolicies ||
+            session.shadersEnabled != nativeShaders || session.i18nEnabled != nativeI18n;
+        if (rebuild)
+        {
+            session.resetFrontend();
+            session.resolver = std::move(resolver);
+            session.config.defaultConfig.mode = checkingMode;
+            applyDiagnosticPolicy(session.config.defaultConfig, diagnosticPolicy);
+            session.diagnosticPolicy = diagnosticPolicy;
+            session.moduleDiagnosticPolicies = moduleDiagnosticPolicies;
+            session.definitions = definitions;
+            session.mode = mode;
+            session.strictness = strictness;
+            session.moduleStrictness = moduleStrictness;
+            session.config.modules.clear();
+            for (const auto& [name, mode] : moduleStrictness)
+            {
+                Config config = session.config.defaultConfig;
+                config.mode = parseMode(mode);
+                session.config.modules.emplace(name, std::move(config));
+            }
+            for (const auto& [name, policy] : moduleDiagnosticPolicies.items())
+            {
+                auto [it, _] = session.config.modules.try_emplace(name, session.config.defaultConfig);
+                applyDiagnosticPolicy(it->second, policy);
+            }
+            session.nativeDomains = nativeDomains;
+            session.hostEnvironment = environment;
+            session.shadersEnabled = nativeShaders;
+            session.i18nEnabled = nativeI18n;
+            session.frontend = std::make_unique<Frontend>(&session.resolver, &session.config, options);
+            auto& frontend = *session.frontend;
+            registerBuiltinGlobals(frontend, frontend.globals);
+            tua_host::restrictStockGlobals(frontend.globals, environment);
+            unfreeze(frontend.globals.globalTypes);
+            tua_readonly::registerTypeFunction(frontend.globals);
+            if (mode == "signals-index")
+                tua_domain_spike::registerSignalConsensus(frontend.globals);
+            if (nativeLove)
+                tua_love::registerCatalogTypes(frontend.globals, frontend.builtinTypes);
+            auto loaded = frontend.loadDefinitionFile(frontend.globals, frontend.globals.globalScope, definitions, "@host", true);
+            if (!loaded.success)
+            {
+                if (loaded.module)
+                    for (const auto& error : loaded.module->errors)
+                        diagnostics.push_back(diagnostic("@host", "definition", error.location, toString(error)));
+                session.resetFrontend();
+                response["status"] = "definition-rejected";
+                tua_domain_spike::remapDomainProjection(response, projection);
+                return response;
+            }
+            if (nativeEcs)
+            {
+                unfreeze(frontend.globals.globalTypes);
+                tua_ecs_spike::registerHooks(frontend.globals);
+            }
+            if (nativeStore)
+            {
+                unfreeze(frontend.globals.globalTypes);
+                tua_store::registerHooks(frontend.globals);
+            }
+            unfreeze(frontend.globals.globalTypes);
+            tua_readonly::registerIteratorHooks(frontend.globals);
+            tua_readonly::registerReaderHooks(frontend.globals);
+            session.loveClearNative = nativeLove && tua_love::registerHooks(frontend.globals, frontend.builtinTypes);
+            if (nativeLove && production)
+                tua_assets::registerHooks(frontend.globals);
+            if (nativeGame)
+            {
+                tua_game::registerHooks(frontend.globals);
+                session.gameMathAvailable = production && tua_game_math::registerBindings(frontend.globals);
+                if (production) session.vectorFusionType = tua_vector_fusion::registerConstructor(frontend.globals);
+                tua_pool::registerHook(frontend.globals);
+                if (production) tua_pool::registerLifecycle(frontend.globals);
+                tua_save::registerHooks(frontend.globals);
+                tua_dialogue::registerHooks(frontend.globals);
+                tua_state_machine::registerHooks(frontend.globals);
+                tua_behavior::registerHooks(frontend.globals);
+                tua_input::registerHooks(frontend.globals);
+                tua_audio::registerHooks(frontend.globals, frontend.builtinTypes);
+                tua_sprite::registerHooks(frontend.globals, frontend.builtinTypes);
+            }
+            if (environment.is_null())
+                restrictGlobals(frontend.globals);
+            else
+                tua_host::registerAugmentations(frontend.globals, environment);
+            if (!testEnvironment.is_null())
+            {
+                auto scope = frontend.addEnvironment("tua-busted");
+                unfreeze(frontend.globals.globalTypes);
+                const auto loaded = frontend.loadDefinitionFile(frontend.globals, scope,
+                    testEnvironment.at("definitions").get<std::string>(), "@host-tests", true);
+                freeze(frontend.globals.globalTypes);
+                if (!loaded.success)
+                {
+                    if (loaded.module)
+                        for (const auto& error : loaded.module->errors)
+                            diagnostics.push_back(diagnostic("@host", "definition", error.location,
+                                "Busted definitions: " + toString(error)));
+                    session.resetFrontend();
+                    response["status"] = "definition-rejected";
+                    tua_domain_spike::remapDomainProjection(response, projection);
+                    return response;
+                }
+            }
+            // A globals allow-list describes dynamic *unknown* host names; never
+            // replace the precise generated or upstream types of existing APIs.
+            auto preserveKnown = [&](Config& config, const ScopePtr& scope) {
+                config.globals.erase(std::remove_if(config.globals.begin(), config.globals.end(), [&](const std::string& name) {
+                    return scope->lookup(frontend.globals.globalNames.names->getOrAdd(name.c_str())).has_value();
+                }), config.globals.end());
+            };
+            preserveKnown(session.config.defaultConfig, frontend.globals.globalScope);
+            for (auto& [name, config] : session.config.modules)
+                preserveKnown(config, session.resolver.testModules.count(name)
+                    ? frontend.getEnvironmentScope("tua-busted") : frontend.globals.globalScope);
+            for (const auto& name : session.resolver.testModules)
+                if (!session.config.modules.count(name))
+                {
+                    auto config = session.config.defaultConfig;
+                    preserveKnown(config, frontend.getEnvironmentScope("tua-busted"));
+                    session.config.modules.emplace(name, std::move(config));
+                }
+        }
+        else
+        {
+            // Existing resolver object stays at the same address; update only its
+            // immutable source values and explicit edges, then dirty changed IDs.
+            session.resolver = std::move(resolver);
+            for (const auto& module : changed)
+                session.frontend->markDirty(module);
+        }
+        auto& frontend = *session.frontend;
+        if (mode == "signals-index")
+        {
+            const auto signalDirty = session.signalContracts.synchronize(
+                session.signalIndex, session.projection, authoredEdges, changed, rebuild);
+            for (const auto& module : signalDirty)
+                if (session.resolver.sources.count(module))
+                {
+                    frontend.markDirty(module);
+                    changed.insert(module);
+                }
+            if (production)
+                session.signalEditor.synchronize(session.signalIndex, changed, rebuild);
+            if (rebuild)
+            {
+                unfreeze(frontend.globals.globalTypes);
+                session.signalContracts.attach(frontend);
+                freeze(frontend.globals.globalTypes);
+            }
+        }
+        if (nativeShaders)
+        {
+            const auto assetDirty = session.shaderContracts.synchronize(shaderAssets, session.projection);
+            for (const auto& module : assetDirty)
+                if (session.resolver.sources.count(module))
+                {
+                    frontend.markDirty(module);
+                    changed.insert(module);
+                }
+            if (rebuild)
+            {
+                unfreeze(frontend.globals.globalTypes);
+                session.shaderContracts.attach(frontend);
+                freeze(frontend.globals.globalTypes);
+            }
+            metrics["shaderAssetDirtyModules"] = assetDirty;
+        }
+        if (nativeI18n)
+        {
+            const auto dirty = session.i18nCatalog.synchronize(i18nCatalog);
+            session.i18nCatalog.synchronizeSources(session.resolver.sources, roles, authoredEdges, changed, session.projection);
+            for (const auto& module : dirty)
+                if (session.resolver.sources.count(module))
+                {
+                    frontend.markDirty(module);
+                    changed.insert(module);
+                }
+            if (rebuild)
+            {
+                unfreeze(frontend.globals.globalTypes);
+                session.i18nCatalog.attach(frontend);
+                freeze(frontend.globals.globalTypes);
+            }
+            metrics["i18nCatalogDirtyModules"] = dirty;
+        }
+        metrics["frontendRebuilt"] = rebuild;
+        metrics["dirtyModules"] = changed;
+        if (production)
+        {
+            session.preparedPreflight = {
+                {"diagnostics", diagnostics},
+                {"projectGlobalWrites", response.at("projectGlobalWrites")},
+                {"inlineIgnoreComments", response.at("inlineIgnoreComments")},
+                {"runtimeOutputEntryBound", runtimeOutputEntryBound}};
+            session.preparedReady = true;
+        }
+    }
+    auto& frontend = *session.frontend;
+    frontend.options.cancellationToken = cancellation;
+    const std::string entry = request.at("entry");
+    if (!session.resolver.sources.count(entry))
+        throw std::runtime_error("Entry source unavailable");
+    if (nativeLove && production)
+        for (auto it = session.assetLoaders.begin(); it != session.assetLoaders.end();)
+            if (!session.resolver.sources.count(it->first))
+                it = session.assetLoaders.erase(it);
+            else
+                ++it;
+    const bool inspectRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
+        [](const Json& query) { return query.value("operation", std::string{}) == "inspect"; });
+    if (production)
+        for (auto* cache : {&session.gameInspections, &session.gameMathUses, &session.vectorFusions,
+                 &session.loveCallbackOrder, &session.documentGuidance})
+            for (auto it = cache->begin(); it != cache->end();)
+                if (!session.resolver.sources.count(it->first))
+                    it = cache->erase(it);
+                else
+                    ++it;
+    for (auto it = session.documentAnnotations.documents.begin(); it != session.documentAnnotations.documents.end();)
+        if (!session.resolver.sources.count(it->first))
+            it = session.documentAnnotations.documents.erase(it);
+        else
+            ++it;
+    if (production)
+        for (auto it = session.vectorLengths.begin(); it != session.vectorLengths.end();)
+            if (!session.resolver.sources.count(it->first)) it = session.vectorLengths.erase(it);
+            else ++it;
+    for (auto it = session.jitGuidance.begin(); it != session.jitGuidance.end();)
+        if (!session.resolver.sources.count(it->first))
+            it = session.jitGuidance.erase(it);
+        else
+            ++it;
+    const bool assetProjectRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
+        [](const Json& query) { return query.value("operation", std::string{}) == "asset-project"; });
+    if (production && (nativeLove || assetProjectRequested) && session.assetProjectRevision != revision)
+    {
+        tua_assets::AssetRoots roots;
+        session.assetSourceCoverageComplete = true;
+        for (const auto& [name, _] : session.resolver.sources)
+        {
+            const auto found = session.validated.find("authored:" + name);
+            if (found == session.validated.end())
+                continue; // analysis-only projected helper
+            const auto role = roles.value(name, std::string("authored"));
+            if ((role != "authored" && role != "host-interface") || (role == "authored" && !found->second.syntaxDiagnostics.empty()))
+                session.assetSourceCoverageComplete = false;
+            if (nativeLove && found->second.assetRoot)
+                roots.insert(name);
+        }
+        session.assetProjectModules = tua_assets::assetCandidateClosure(roots, authoredEdges, roles);
+        session.assetProjectRevision = revision;
+    }
+    const auto audioConstructor = nativeGame ? tua_ecs_spike::lookupHostBinding(frontend.globals, "audioSystem") : std::nullopt;
+    const bool audioGraphAvailable = production && audioConstructor && tua_audio::constructorHook(*audioConstructor);
+    const auto spriteConstructor = nativeGame ? tua_ecs_spike::lookupHostBinding(frontend.globals, "spriteSheet") : std::nullopt;
+    const bool spriteAvailable = production && spriteConstructor && tua_sprite::constructorHook(*spriteConstructor);
+    if (spriteAvailable)
+        for (auto* cache : {&session.spriteConstructions, &session.spritePreviews, &session.spriteNameUses})
+            for (auto it = cache->begin(); it != cache->end();)
+                if (!session.resolver.sources.count(it->first))
+                    it = cache->erase(it);
+                else
+                    ++it;
+    const bool poolGraphAvailable = production && nativeGame &&
+        bool(tua_ecs_spike::lookupHostBinding(frontend.globals, "objectPool"));
+    const bool ecsGraphAvailable = production && nativeEcs;
+    if (poolGraphAvailable)
+        session.poolGraph.synchronize(session.resolver.sources, changed, projection);
+    if (ecsGraphAvailable)
+        session.ecsGraph.synchronize(session.resolver.sources, changed, projection);
+    if (audioGraphAvailable)
+        session.audioGraph.synchronize(session.resolver.sources, roles, changed, session.projection);
+    options.customModuleCheck = [&](const SourceModule& source, const Module& module) {
+        metrics["checkedModules"].push_back(source.name);
+        if (production)
+        {
+            session.gameInspections.erase(source.name);
+            session.gameMathUses.erase(source.name);
+            session.vectorFusions.erase(source.name);
+            session.vectorLengths.erase(source.name);
+            session.documentGuidance.erase(source.name);
+            if (const auto text = session.resolver.sources.find(source.name); text != session.resolver.sources.end())
+            {
+                const auto role = roles.value(source.name, "authored");
+                if (role == "authored" || role == "luacats-interface")
+                    session.documentAnnotations.update(source, text->second);
+            }
+        }
+        if (audioGraphAvailable)
+            session.audioGraph.invalidate(source.name);
+        if (poolGraphAvailable)
+            session.poolGraph.invalidate(source.name);
+        if (ecsGraphAvailable)
+            session.ecsGraph.invalidate(source.name);
+        if (nativeShaders && !cancellation->requested())
+            session.shaderContracts.capture(source, module);
+        if (nativeI18n && !cancellation->requested())
+            session.i18nCatalog.captureModule(source, module);
+        if (nativeLove && production && !cancellation->requested())
+            session.assetLoaders[source.name] = tua_assets::capture(source, module);
+        if (spriteAvailable && !cancellation->requested())
+        {
+            session.spriteConstructions[source.name] = tua_sprite::constructionFacts(source, module);
+            auto previews = tua_sprite::previewFacts(source, module);
+            if (nativeLove && production)
+                for (auto& loader : tua_sprite::imageLoaders(previews))
+                    session.assetLoaders[source.name].push_back(std::move(loader));
+            session.spritePreviews[source.name] = std::move(previews);
+            session.spriteNameUses[source.name] = tua_sprite::nameUses(source, module);
+        }
+        if (mode == "signals-index" && production && !cancellation->requested())
+            session.signalEditor.capture(session.signalIndex, session.projection, source, module, frontend.builtinTypes,
+                [&](TypeId type, const std::string& method) { return session.signalContracts.editorMethod(type, method); });
+    };
+    auto checked = mode == "signals-index"
+        ? session.signalContracts.check(frontend, entry, options, projection, metrics)
+        : frontend.check(entry, options);
+    if (cancellation->requested())
+    {
+        session.resetFrontend();
+        response["status"] = "cancelled";
+        return response;
+    }
+    if (!checked.timeoutHits.empty())
+    {
+        session.resetFrontend();
+        response["status"] = "timeout";
+        return response;
+    }
+    if (mode == "signals-index" && projection.stats.contains("unqualifiedEvents") &&
+        !projection.stats.at("unqualifiedEvents").empty())
+    {
+        response["status"] = "domain-unqualified";
+        tua_domain_spike::remapDomainProjection(response, projection);
+        return response;
+    }
+    // Explicit cross-module reference/rename requests may need importers
+    // outside the entry's dependency closure. Check only the exact reverse
+    // require closure of qualified declaration identities, never for hover,
+    // completion or ordinary diagnostics. The same retained Frontend and
+    // host Signal contract lifecycle own these incremental checks.
+    // Signal event names are domain-owned identities, not ordinary string
+    // symbol references. Only positional domain queries request event facts;
+    // the explicit graph request may lazily check all dirty event modules.
+    std::set<ModuleName> signalTargets;
+    std::set<std::string> signalQueries;
+    bool signalFactsRequested = false;
+    if (mode == "signals-index" && production)
+        for (const auto& query : request.at("queries"))
+        {
+            const auto operation = query.value("operation", std::string{});
+            if (operation == "signal-graph")
+            {
+                signalFactsRequested = true;
+                const auto graphModules = session.signalEditor.eventModules(session.signalIndex);
+                signalTargets.insert(graphModules.begin(), graphModules.end());
+                continue;
+            }
+            Position position(query.at("line"), query.at("column"));
+            if (projection.applied)
+                if (auto source = projection.modules.find(entry); source != projection.modules.end())
+                    position = tua_domain_spike::signal_editor::originalPosition(source->second, position);
+            if (!session.signalEditor.hasContext(session.signalIndex, entry, position))
+                continue;
+            signalFactsRequested = true;
+            signalQueries.insert(query.at("id").get<std::string>());
+            if (!query.value("complete", false))
+            {
+                const auto related = session.signalEditor.relatedModules(session.signalIndex, entry, position);
+                signalTargets.insert(related.begin(), related.end());
+            }
+        }
+    std::set<ModuleName> referenceTargets;
+    if (productionRequest(request))
+    {
+        auto entryModule = frontend.moduleResolver.getModule(entry);
+        auto entrySource = frontend.getSourceModule(entry);
+        if (entryModule && entrySource)
+            for (const auto& query : request.at("queries"))
+            {
+                const auto operation = query.value("operation", std::string{});
+                if (operation == "type-imports")
+                {
+                    for (const auto& candidate : query.at("typeImportCandidates"))
+                    {
+                        const auto target = candidate.at("module").get<std::string>();
+                        if (target == entry || !request.at("sources").contains(target) ||
+                            request.value("sourceRoles", Json::object()).value(target, "authored") != "authored")
+                            throw std::runtime_error("Type import candidate is outside the authored project snapshot");
+                        referenceTargets.insert(target);
+                    }
+                    if (referenceTargets.size() > tua_editor::maxReferenceModules)
+                        throw std::runtime_error("Aggregate editor contract scope exceeds bound");
+                    continue;
+                }
+                if (signalQueries.count(query.at("id").get<std::string>()))
+                    continue;
+                if (operation != "references" && operation != "rename" && operation != "call-hierarchy-incoming")
+                    continue;
+                const Position position(query.at("line"), query.at("column"));
+                if (operation == "call-hierarchy-incoming")
+                {
+                    auto callers = tua_editor::callHierarchyCheckTargets(frontend, *entryModule, *entrySource, position, request, cancellation);
+                    referenceTargets.insert(callers.begin(), callers.end());
+                }
+                else
+                {
+                    auto aliases = tua_editor::typeReferenceCheckTargets(frontend, *entryModule, *entrySource, entry, position, request);
+                    auto properties = tua_editor::propertyReferenceCheckTargets(*entryModule, *entrySource, entry, position, request);
+                    referenceTargets.insert(aliases.begin(), aliases.end());
+                    referenceTargets.insert(properties.begin(), properties.end());
+                    if (operation == "references")
+                    {
+                        auto functions = tua_editor::functionReferenceCheckTargets(frontend, *entryModule, *entrySource, position, request, cancellation);
+                        referenceTargets.insert(functions.begin(), functions.end());
+                    }
+                }
+                if (referenceTargets.size() > tua_editor::maxReferenceModules)
+                    throw std::runtime_error("Aggregate editor reverse-reference scope exceeds bound");
+            }
+    }
+    if (!signalTargets.empty())
+    {
+        metrics["editorSignalModules"] = signalTargets;
+        referenceTargets.insert(signalTargets.begin(), signalTargets.end());
+    }
+    const bool audioGraphRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
+        [](const Json& query) { return query.value("operation", std::string{}) == "audio-graph"; });
+    std::set<ModuleName> audioGraphTargets;
+    if (audioGraphRequested && audioGraphAvailable)
+    {
+        audioGraphTargets = session.audioGraph.targets(session.resolver.edges, roles);
+        referenceTargets.insert(audioGraphTargets.begin(), audioGraphTargets.end());
+    }
+    const bool poolGraphRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
+        [](const Json& query) { return query.value("operation", std::string{}) == "object-pool-graph"; });
+    const bool ecsGraphRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
+        [](const Json& query) { return query.value("operation", std::string{}) == "ecs-graph"; });
+    std::set<ModuleName> poolGraphTargets, ecsGraphTargets;
+    if (poolGraphRequested && poolGraphAvailable)
+    {
+        poolGraphTargets = session.poolGraph.targets(session.resolver.edges, roles);
+        referenceTargets.insert(poolGraphTargets.begin(), poolGraphTargets.end());
+    }
+    if (ecsGraphRequested && ecsGraphAvailable)
+    {
+        ecsGraphTargets = session.ecsGraph.targets(session.resolver.edges, roles);
+        referenceTargets.insert(ecsGraphTargets.begin(), ecsGraphTargets.end());
+    }
+    const bool i18nUsesRequested = production && std::any_of(request.at("queries").begin(), request.at("queries").end(),
+        [](const Json& query) { return query.value("operation", std::string{}) == "i18n-uses"; });
+    if (i18nUsesRequested && nativeI18n)
+        referenceTargets.insert(session.i18nCatalog.targets.begin(), session.i18nCatalog.targets.end());
+    if (assetProjectRequested)
+    {
+        size_t remaining = tua_assets::kAssetProjectCheckChunk;
+        metrics["assetProjectModules"] = session.assetProjectModules;
+        for (const auto& module : session.assetProjectModules)
+            if (remaining && frontend.isDirty(module))
+            {
+                referenceTargets.insert(module);
+                --remaining;
+            }
+    }
+    if (!referenceTargets.empty())
+    {
+        referenceTargets.insert(entry);
+        metrics["editorReferenceModules"] = referenceTargets;
+        const double deadline = TimeTrace::getClock() + 2.0;
+        auto mergeSignalMetrics = [&](const Json& extra) {
+            for (const char* key : {"signalContractModules", "signalContractProducerModules"})
+                if (extra.contains(key))
+                {
+                    auto names = metrics.value(key, Json::array()).get<std::set<std::string>>();
+                    auto other = extra.at(key).get<std::set<std::string>>();
+                    names.insert(other.begin(), other.end());
+                    metrics[key] = names;
+                }
+            if (extra.contains("signalContractRounds"))
+                metrics["signalContractRounds"] = metrics.value("signalContractRounds", size_t(0)) +
+                    extra.at("signalContractRounds").get<size_t>();
+            // These counters describe the same retained contract lifecycle;
+            // its latest values already include earlier target work.
+            for (const char* key : {"signalContractCaptures", "signalContractChanges", "signalContractResets"})
+                if (extra.contains(key))
+                    metrics[key] = extra.at(key);
+        };
+        bool stable = false;
+        // A newly checked importer can change a connected Signal contract
+        // and dirty an earlier module. Stabilize this bounded explicit
+        // target set before exporting any reference/rename location facts.
+        for (size_t round = 0; round < 8 && !stable; ++round)
+        {
+            for (const auto& target : referenceTargets)
+            {
+                if (cancellation->requested())
+                {
+                    session.resetFrontend();
+                    response["status"] = "cancelled";
+                    return response;
+                }
+                if (TimeTrace::getClock() >= deadline)
+                {
+                    session.resetFrontend();
+                    response["status"] = "timeout";
+                    return response;
+                }
+                if (!frontend.isDirty(target) && frontend.moduleResolver.getModule(target) && frontend.getSourceModule(target))
+                    continue;
+                FrontendOptions referenceOptions = options;
+                referenceOptions.moduleTimeLimitSec = std::min(options.moduleTimeLimitSec.value_or(2.0), deadline - TimeTrace::getClock());
+                Json extraMetrics = Json::object();
+                auto related = mode == "signals-index"
+                    ? session.signalContracts.check(frontend, target, referenceOptions, projection, extraMetrics)
+                    : frontend.check(target, referenceOptions);
+                mergeSignalMetrics(extraMetrics);
+                if (cancellation->requested())
+                {
+                    session.resetFrontend();
+                    response["status"] = "cancelled";
+                    return response;
+                }
+                if (!related.timeoutHits.empty())
+                {
+                    session.resetFrontend();
+                    response["status"] = "timeout";
+                    return response;
+                }
+                if (mode == "signals-index" && projection.stats.contains("unqualifiedEvents") &&
+                    !projection.stats.at("unqualifiedEvents").empty())
+                {
+                    response["status"] = "domain-unqualified";
+                    tua_domain_spike::remapDomainProjection(response, projection);
+                    return response;
+                }
+            }
+            stable = std::none_of(referenceTargets.begin(), referenceTargets.end(),
+                [&](const auto& target) { return frontend.isDirty(target); });
+        }
+        if (!stable)
+        {
+            session.resetFrontend();
+            response["status"] = "timeout";
+            return response;
+        }
+        for (const char* key : {"inferredConflicts", "unqualifiedEvents"})
+            if (projection.stats.contains(key))
+            {
+                auto& events = projection.stats[key];
+                Json unique = Json::array();
+                for (const auto& item : events)
+                    if (std::find(unique.begin(), unique.end(), item) == unique.end())
+                        unique.push_back(item);
+                events = std::move(unique);
+            }
+    }
+    // Upstream has finished its final checker pass. Re-attach exact native
+    // expectations only in freshly checked modules; also retain diagnostic
+    // ownership for upstream secondary errors that omit moduleName.
+    // Warm queries reuse these retained facts without another graph walk.
+    if (production)
+        metrics["attributedDiagnostics"] = 0;
+    const auto jitPolicy = session.diagnosticPolicy.find("jitHints");
+    const bool jitTableShape = production && jitPolicy != session.diagnosticPolicy.end() && jitPolicy->value("tableShapeDrift", false);
+    const bool jitHotLoop = production && jitPolicy != session.diagnosticPolicy.end() && jitPolicy->value("hotLoopHints", false);
+    const bool loveOrder = production && nativeLove && session.diagnosticPolicy.value("loveCallbackOrder", false);
+    const bool documentGuidance = production && !session.documentAnnotations.documents.empty() &&
+        session.diagnosticPolicy.value("documentGuidance", false);
+    if (production || nativeEcs || nativeStore || session.loveClearNative || nativeGame)
+    {
+        if (nativeEcs)
+            metrics["restoredNativeExpectations"] = Json::object();
+        if (session.loveClearNative)
+            metrics["checkedLoveClearCalls"] = Json::object();
+        if (nativeGame)
+            metrics["checkedGameCalls"] = Json::object();
+        const auto freshlyChecked = metrics.at("checkedModules").get<std::set<std::string>>();
+        for (const auto& name : freshlyChecked)
+        {
+            if (cancellation->requested())
+            {
+                session.resetFrontend();
+                response["status"] = "cancelled";
+                return response;
+            }
+            auto checkedModule = frontend.moduleResolver.getModule(name);
+            const auto* checkedSource = frontend.getSourceModule(name);
+            if (!checkedModule || !checkedSource)
+                throw std::runtime_error("Missing freshly checked native module");
+            if (loveOrder && roles.value(name, "authored") == "authored")
+            {
+                auto findings = Json::array();
+                for (const auto& [location, message] : tua_love::callbackOrder(*checkedSource->root))
+                {
+                    auto item = diagnostic(name, "lint", location, message);
+                    item["code"] = "TuaLoveCallbackOrder";
+                    item["severity"] = "warning";
+                    findings.push_back(std::move(item));
+                }
+                if (findings.empty())
+                    session.loveCallbackOrder.erase(name);
+                else
+                    session.loveCallbackOrder.insert_or_assign(name, std::move(findings));
+            }
+            if ((jitTableShape || jitHotLoop) && roles.value(name, "authored") == "authored")
+            {
+                tua_jit::Guidance guidance(*checkedModule, jitTableShape, jitHotLoop, *cancellation);
+                checkedSource->root->visit(&guidance);
+                session.jitGuidance.insert_or_assign(name, std::move(guidance.findings));
+            }
+            if (documentGuidance && roles.value(name, "authored") == "authored")
+            {
+                tua_doc::Guidance guidance(*checkedModule, session.documentAnnotations, *cancellation);
+                checkedSource->root->visit(&guidance);
+                if (!guidance.findings.empty())
+                {
+                    auto findings = Json::array();
+                    for (const auto& finding : guidance.findings)
+                    {
+                        auto item = diagnostic(name, "lint", finding.location, finding.message);
+                        item["code"] = finding.rule == tua_doc::Rule::Deprecated ? "TuaDocumentDeprecated" : "TuaDocumentMustUse";
+                        item["severity"] = "warning";
+                        findings.push_back(std::move(item));
+                    }
+                    session.documentGuidance.insert_or_assign(name, std::move(findings));
+                }
+            }
+            session.dialogueRegistryFacts.erase(name);
+            // Readonly is a language-level trusted type function. Its
+            // checked indexer mutation facts share the existing retained
+            // module diagnostics, independently of game-helper selection.
+            if (production || nativeGame)
+                for (const auto& error : tua_readonly::writes(*checkedSource, *checkedModule, frontend.globals))
+                    if (std::find(checkedModule->errors.begin(), checkedModule->errors.end(), error) == checkedModule->errors.end())
+                        checkedModule->errors.push_back(error);
+            if (nativeEcs)
+                metrics["restoredNativeExpectations"][name] = tua_ecs_spike::restoreExpectedTypes(*checkedSource, *checkedModule);
+            if (nativeStore)
+                tua_store::restoreExpectedTypes(*checkedSource, *checkedModule);
+            if (session.loveClearNative)
+                metrics["checkedLoveClearCalls"][name] = tua_love::checkOverloadedCalls(*checkedSource, *checkedModule, frontend.builtinTypes);
+            if (nativeGame)
+            {
+                metrics["checkedGameCalls"][name] = tua_game::checkNativeCalls(*checkedSource, *checkedModule, frontend.builtinTypes);
+                metrics["restoredStateMachineExpectations"][name] = tua_state_machine::restoreExpectedTypes(*checkedSource, *checkedModule);
+                tua_behavior::restoreExpectedTypes(*checkedSource, *checkedModule);
+                tua_input::restoreExpectedTypes(*checkedSource, *checkedModule);
+                tua_audio::restoreExpectedTypes(*checkedSource, *checkedModule, frontend.builtinTypes);
+                tua_sprite::restoreExpectedTypes(*checkedSource, *checkedModule);
+                auto& dialogueErrors = session.dialogueErrors[name];
+                dialogueErrors.clear();
+                if (roles.value(name, "authored") == "dialogue-interface")
+                {
+                    auto facts = tua_dialogue::documentContractFacts(*checkedSource, *checkedModule, frontend.builtinTypes, cancellation);
+                    dialogueErrors.insert(dialogueErrors.end(), facts.errors.begin(), facts.errors.end());
+                    session.dialogueContracts[name] = {{"contextFields", std::move(facts.contextFields)},
+                        {"events", std::move(facts.events)}, {"actions", std::move(facts.actions)}, {"origins", std::move(facts.origins)}};
+                }
+                else
+                {
+                    session.dialogueContracts.erase(name);
+                    auto errors = tua_dialogue::programmaticDocumentDiagnostics(*checkedSource, *checkedModule, frontend.builtinTypes, cancellation);
+                    dialogueErrors.insert(dialogueErrors.end(), errors.begin(), errors.end());
+                }
+                for (const auto& error : dialogueErrors)
+                    if (std::find(checkedModule->errors.begin(), checkedModule->errors.end(), error) == checkedModule->errors.end())
+                        checkedModule->errors.push_back(error);
+            }
+            if (production)
+            {
+                // TypeChecker2 can construct ExtraInformation{Available
+                // overloads...} without moduleName. The owning Module's
+                // error list is authoritative; never guess the requested
+                // entry or attribute an error from some other module.
+                for (auto& error : checkedModule->errors)
+                    if (error.moduleName.empty())
+                    {
+                        error.moduleName = checkedSource->name;
+                        metrics["attributedDiagnostics"] = metrics["attributedDiagnostics"].get<size_t>() + 1;
+                    }
+            }
+        }
+    }
+    // Frontend::check returns only newly checked modules on a dirty build.
+    // Reuse the upstream accumulated diagnostics to include cached dependency
+    // errors too, rather than dropping them on an unrelated importer edit.
+    auto accumulated = frontend.getCheckResult(entry, true);
+    if (!accumulated)
+        throw std::runtime_error("Missing accumulated upstream check result");
+    if (metrics.contains("signalContractProducerModules"))
+        for (const auto& producer : metrics.at("signalContractProducerModules"))
+            if (const auto result = frontend.getCheckResult(producer.get<std::string>(), true))
+                for (const auto& error : result->errors)
+                    if (std::find(accumulated->errors.begin(), accumulated->errors.end(), error) == accumulated->errors.end())
+                        accumulated->errors.push_back(error);
+    for (const auto& error : accumulated->errors)
+    {
+        if (production && !get<SyntaxError>(error) &&
+            !session.config.getConfig(error.moduleName, {}).typeErrors)
+            continue;
+        auto item = diagnostic(error.moduleName, get<SyntaxError>(error) ? "syntax" : "type", error.location,
+            production && mode == "signals-index" ? tua_domain_spike::signal_editor::publicDiagnostic(error, frontend, projection, session.signalEditor) : toString(error));
+        if (get<ExplicitFunctionAnnotationRecommended>(error))
+            item["code"] = "ExplicitFunctionAnnotationRecommended";
+        if (auto domain = session.dialogueErrors.find(error.moduleName); domain != session.dialogueErrors.end() &&
+            std::find(domain->second.begin(), domain->second.end(), error) != domain->second.end())
+        {
+            item["origin"] = "domain";
+            item["code"] = "TL5012";
+        }
+        if (get<SyntaxError>(error) && std::find(diagnostics.begin(), diagnostics.end(), item) != diagnostics.end())
+            continue;
+        if (production && get<ExtraInformation>(error))
+            item["severity"] = "info";
+        diagnostics.push_back(std::move(item));
+    }
+    if (production)
+    {
+        // Upstream owns lint filtering (including --!nolint) and fatal
+        // classification. Publish the entry's retained exact lint facts.
+        auto addLint = [&](const LintWarning& lint, const char* severity) {
+            auto item = diagnostic(entry, "lint", lint.location, lint.text);
+            item["code"] = LintWarning::getName(lint.code);
+            item["severity"] = severity;
+            diagnostics.push_back(std::move(item));
+        };
+        for (const auto& lint : accumulated->lintResult.errors)
+            addLint(lint, "error");
+        for (const auto& lint : accumulated->lintResult.warnings)
+            addLint(lint, "warning");
+        if (const auto order = session.loveCallbackOrder.find(entry); order != session.loveCallbackOrder.end())
+            for (const auto& item : order->second)
+                diagnostics.push_back(item);
+        if (const auto guidance = session.documentGuidance.find(entry); guidance != session.documentGuidance.end())
+            for (const auto& item : guidance->second)
+                diagnostics.push_back(item);
+        if (const auto guidance = session.jitGuidance.find(entry); guidance != session.jitGuidance.end())
+            for (const auto& finding : guidance->second)
+            {
+                const bool tableShape = finding.rule == tua_jit::Rule::TableShape;
+                auto item = diagnostic(entry, "lint", finding.location, finding.message);
+                item["code"] = tableShape ? "TuaJitTableShape" : "TuaJitHotLoop";
+                item["severity"] = tableShape ? "warning" : "hint";
+                diagnostics.push_back(std::move(item));
+            }
+    }
+    if (nativeShaders)
+    {
+        // Facts are retained per actually checked module and survive warm
+        // requests. Publish exact entry facts; callers check each admitted
+        // module in the common project inventory.
+        for (const auto& item : session.shaderContracts.diagnosticsFor({entry}))
+            diagnostics.push_back(item);
+        response["shaderSends"] = session.shaderContracts.sends(entry);
+        response["shaderLoaders"] = session.shaderContracts.loaders(entry);
+        if (production && (request.at("queries").empty() || assetProjectRequested))
+        {
+            // Only retained, clean authored modules have current checked
+            // loader facts. Explicit asset project work is bounded above.
+            auto projectLoaders = Json::object();
+            for (const auto& [name, facts] : session.shaderContracts.retained)
+                if (roles.value(name, "authored") == "authored" && !frontend.isDirty(name)
+                    && !facts.loaders.empty())
+                    projectLoaders[name] = facts.loaders;
+            response["shaderProjectLoaders"] = std::move(projectLoaders);
+        }
+        metrics["shaderConstructorCalls"] = session.shaderContracts.calls;
+        metrics["shaderHandlesCreated"] = session.shaderContracts.created;
+    }
+    if (nativeLove && production)
+    {
+        auto facts = session.assetLoaders.find(entry);
+        response["assetLoaders"] = facts == session.assetLoaders.end() ? Json::array() : facts->second;
+        if (request.at("queries").empty() || assetProjectRequested)
+        {
+            auto projectLoaders = Json::object();
+            for (const auto& [name, loaders] : session.assetLoaders)
+                if (roles.value(name, "authored") == "authored" && !frontend.isDirty(name) && !loaders.empty())
+                    projectLoaders[name] = loaders;
+            response["assetProjectLoaders"] = std::move(projectLoaders);
+        }
+    }
+    if (production && (assetProjectRequested || (nativeLove && request.at("queries").empty())))
+    {
+        const size_t pending = std::count_if(session.assetProjectModules.begin(), session.assetProjectModules.end(),
+            [&](const auto& module) { return frontend.isDirty(module); });
+        response["assetProjectComplete"] = pending == 0;
+        response["assetProjectCoverageComplete"] = pending == 0 && session.assetSourceCoverageComplete;
+        if (assetProjectRequested)
+            metrics["assetProjectRemaining"] = pending;
+    }
+    if (audioGraphRequested)
+    {
+        std::set<ModuleName> captured;
+        response["audioGraphs"] = audioGraphAvailable
+            ? session.audioGraph.graph(frontend, audioGraphTargets, session.resolver.sources, roles, session.projection, cancellation, captured)
+            : Json::object();
+        metrics["audioGraphModules"] = audioGraphTargets;
+        metrics["audioGraphCapturedModules"] = captured;
+    }
+    if (poolGraphRequested)
+    {
+        std::set<ModuleName> captured;
+        response["poolGraphs"] = poolGraphAvailable
+            ? session.poolGraph.graph(frontend, poolGraphTargets, session.resolver.sources, roles, projection,
+                cancellation, tua_pool::captureLifecycle, captured)
+            : Json::object();
+        metrics["poolGraphModules"] = poolGraphTargets;
+        metrics["poolGraphCapturedModules"] = captured;
+    }
+    if (ecsGraphRequested)
+    {
+        std::set<ModuleName> captured;
+        response["ecsGraphs"] = ecsGraphAvailable
+            ? session.ecsGraph.graph(frontend, ecsGraphTargets, session.resolver.sources, roles, projection,
+                cancellation, tua_ecs_graph::capture, captured)
+            : Json::object();
+        metrics["ecsGraphModules"] = ecsGraphTargets;
+        metrics["ecsGraphCapturedModules"] = captured;
+    }
+    // Lifecycle diagnostics and the explicit explorer consume identical
+    // retained authored facts. No project graph traversal on an edit.
+    Json poolInsights = Json::array();
+    if (poolGraphAvailable && request.at("queries").empty() && roles.value(entry, "authored") == "authored")
+    {
+        bool captured = false;
+        if (const auto facts = session.poolGraph.current(frontend, entry, session.resolver.sources, roles,
+                projection, cancellation, tua_pool::captureLifecycle, captured))
+            poolInsights = facts->at("insights");
+        metrics["poolLifecycleCaptured"] = captured;
+    }
+    if (nativeI18n)
+    {
+        for (const auto& item : session.i18nCatalog.diagnosticsFor({entry}))
+            diagnostics.push_back(item);
+        const auto targets = i18nUsesRequested ? session.i18nCatalog.targets : std::set<ModuleName>{entry};
+        response["i18nUses"] = session.i18nCatalog.usesFor(targets);
+        if (projection.applied)
+            for (auto& [name, uses] : response.at("i18nUses").items())
+                if (auto found = projection.modules.find(name); found != projection.modules.end())
+                    for (auto& use : uses)
+                        for (const auto field : {"span", "callSpan", "argumentsSpan"})
+                            if (use.contains(field))
+                                use[field] = found->second.remap(use.at(field));
+        if (i18nUsesRequested)
+            metrics["i18nUseModules"] = targets;
+    }
+    if (auto facts = session.dialogueContracts.find(entry); facts != session.dialogueContracts.end())
+    {
+        response["dialogueContracts"] = facts->second;
+        if (projection.applied)
+            for (auto& origin : response["dialogueContracts"]["origins"])
+                if (auto found = projection.modules.find(origin.at("module").get<std::string>()); found != projection.modules.end())
+                    origin["span"] = found->second.remap(origin.at("span"));
+    }
+    if (spriteAvailable && request.at("queries").empty())
+    {
+        const auto found = session.spriteConstructions.find(entry);
+        response["spriteConstructions"] = found == session.spriteConstructions.end()
+            ? Json::array() : found->second;
+    }
+    if (spriteAvailable && (request.at("queries").empty() || inspectRequested))
+    {
+        const auto previews = session.spritePreviews.find(entry);
+        response["spritePreviews"] = previews == session.spritePreviews.end() ? Json::array() : previews->second;
+    }
+    metrics["retainedModules"] = frontend.sourceModules.size();
+
+    auto module = frontend.moduleResolver.getModule(entry);
+    SourceModule* source = frontend.getSourceModule(entry);
+    if (!module || !source)
+        throw std::runtime_error("No checked entry module");
+    if (inspectRequested && roles.value(entry, "authored") == "authored" && !cancellation->requested())
+    {
+        auto found = session.gameInspections.find(entry);
+        if (found == session.gameInspections.end())
+        {
+            found = session.gameInspections.emplace(entry, tua_game_inspector::capture(*source, *module)).first;
+            metrics["inspectorCaptured"] = true;
+        }
+        response["gameInspections"] = found->second;
+    }
+    if (session.gameMathAvailable && request.at("queries").empty() && roles.value(entry, "authored") == "authored" && !cancellation->requested())
+    {
+        auto found = session.gameMathUses.find(entry);
+        if (found == session.gameMathUses.end())
+        {
+            found = session.gameMathUses.emplace(entry, tua_game_math::capture(*source, *module)).first;
+            metrics["gameMathCaptured"] = true;
+        }
+        if (!found->second.empty())
+            response["mathHelpers"] = found->second;
+    }
+    if (session.vectorFusionType && request.at("queries").empty() && !request.value("allowIncomplete", false)
+        && roles.value(entry, "authored") == "authored" && !cancellation->requested())
+    {
+        auto found = session.vectorFusions.find(entry);
+        if (found == session.vectorFusions.end())
+        {
+            const auto mapped = projection.modules.find(entry);
+            const auto& authoredNames = projection.applied && mapped != projection.modules.end()
+                ? mapped->second.original : session.resolver.sources.at(entry);
+            found = session.vectorFusions.emplace(entry, tua_vector_fusion::capture(*source, *module,
+                *session.vectorFusionType, frontend.builtinTypes->numberType, authoredNames)).first;
+            metrics["vectorFusionCaptured"] = true;
+        }
+        if (!found->second.at("operations").empty())
+            response["vectorFusions"] = found->second;
+    }
+    std::vector<tua_vector_length::AuthoredFact> vectorLengthFacts;
+    const bool lengthRequested = request.at("queries").empty() || std::any_of(request.at("queries").begin(), request.at("queries").end(),
+        [](const Json& query) { return query.value("operation", std::string{}) == "code-actions"; });
+    if (session.vectorFusionType && lengthRequested && roles.value(entry, "authored") == "authored" && !cancellation->requested())
+    {
+        auto found = session.vectorLengths.find(entry);
+        if (found == session.vectorLengths.end())
+            found = session.vectorLengths.emplace(entry, tua_vector_length::capture(*source, *module, *session.vectorFusionType)).first;
+        if (!found->second.empty())
+        {
+            const auto mapped = projection.modules.find(entry);
+            const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
+            const tua_editor::IndexedEditorSource view{session.resolver.sources.at(entry), mapping};
+            vectorLengthFacts = tua_vector_length::describe(*source, found->second, view);
+            for (const auto& fact : vectorLengthFacts)
+            {
+                auto item = diagnostic(entry, "lint", fact.projected, fact.message);
+                item["code"] = "TuaVectorLength";
+                item["severity"] = "warning";
+                diagnostics.push_back(std::move(item));
+            }
+        }
+    }
+    // Ordinary cursor/document operations already use the checked upstream
+    // AST and domain facts. Do not walk/serialize every entry occurrence for
+    // those explicit request shapes. Full facts remain mandatory for build,
+    // diagnostics, model, graph, code actions and semantic tokens.
+    if (!production || request.value("includeUsageFacts", true))
+    {
+        UsageFacts usage{*module, *source, session.resolver, production};
+        source->root->visit(&usage);
+        response["valueUses"] = std::move(usage.values);
+        response["typeUses"] = std::move(usage.types);
+        if (production)
+        {
+            response["globalUses"] = std::move(usage.globals);
+            response["iteratorUses"] = std::move(usage.iterators);
+            response["importBindings"] = std::move(usage.imports);
+        }
+        response["imports"] = module->getModuleScope()->importedModules;
+    }
+    else
+        response["usageFactsIncluded"] = false;
+    if (signalFactsRequested && !cancellation->requested())
+        response.update(session.signalEditor.facts(frontend, session.signalIndex, session.projection, entry,
+            [&](const auto& key) { return session.signalContracts.editorContract(key); },
+            [&](const auto& key) { return session.signalContracts.editorConflict(key); }));
+    const auto editorTypeLabel = [&](TypeId type) {
+        return production && mode == "signals-index" && projection.applied ? session.signalEditor.publicTypeLabel(type) : toString(type);
+    };
+    for (const auto& query : request.at("queries"))
+    {
+        Position position(query.at("line"), query.at("column"));
+        Json result{{"id", query.at("id")}, {"type", nullptr}, {"binding", nullptr}, {"completions", Json::object()}};
+        const bool modelFacts = query.value("operation", "") == "model-facts" || query.value("operation", "") == "module-exports" || query.value("operation", "") == "asset-project" ||
+            query.value("operation", "") == "inspect" || query.value("operation", "") == "dialogue-registry" ||
+            query.value("operation", "") == "i18n-uses" || query.value("operation", "") == "object-pool-graph" ||
+            query.value("operation", "") == "ecs-graph";
+        // An explicit interface fact request has no authored cursor. It
+        // must not return arbitrary generated LuaCATS body bindings.
+        if (!modelFacts)
+        {
+            // Use exactly the expression/type pairing from upstream
+            // findTypeAtPosition. The selected identifier is presentation
+            // provenance, not a new type lookup or inferred name.
+            auto expr = findExprAtPosition(*source, position);
+            std::optional<Location> hoverSelection;
+            if (expr)
+                if (auto type = module->astTypes.find(expr))
+                {
+                    result["type"] = editorTypeLabel(*type);
+                    if (auto member = expr->as<AstExprIndexName>(); member && member->indexLocation.containsClosed(position))
+                        hoverSelection = member->indexLocation;
+                    else if ((expr->is<AstExprLocal>() || expr->is<AstExprGlobal>()) && expr->location.containsClosed(position))
+                        hoverSelection = expr->location;
+                }
+            if (auto binding = findBindingAtPosition(*module, *source, position))
+                result["binding"] = {{"type", editorTypeLabel(binding->typeId)}, {"span", span(binding->location)}};
+            // API hover asks for the type and definition in one native query.
+            if (nativeStore && expr && expr->is<AstExprConstantString>() &&
+                !query.value("complete", false) &&
+                (!query.contains("operation") || query.value("operation", "") == "definition"))
+                if (auto key = tua_editor::storeKey(*module, findAstAncestryOfPosition(*source, position, true)))
+                    if (auto field = tua_store::Watch::fieldType(key->state, key->name))
+                    {
+                        result["type"] = editorTypeLabel(*field);
+                        const auto literal = key->literal;
+                        if (literal->location.begin.line == literal->location.end.line &&
+                            (literal->quoteStyle == AstExprConstantString::QuotedSimple ||
+                                literal->quoteStyle == AstExprConstantString::QuotedSingle))
+                            hoverSelection = literal->location;
+                    }
+            if (production && roles.value(entry, "authored") == "authored" &&
+                !query.value("complete", false) && !query.contains("operation") && hoverSelection)
+            {
+                const auto mapped = projection.modules.find(entry);
+                if (projection.applied && mapped != projection.modules.end())
+                {
+                    if (auto exact = tua_editor::exactProjectedSpan(mapped->second, *hoverSelection))
+                        result["hoverSelection"] = *exact;
+                }
+                else
+                    result["hoverSelection"] = span(*hoverSelection);
+            }
+            if (production && hoverSelection && !query.value("complete", false) &&
+                (!query.contains("operation") || query.value("operation", "") == "definition"))
+                if (const auto* tags = session.documentAnnotations.forExpression(*module, expr); tags && tags->deprecated)
+                    result["documentation"] = tua_doc::deprecationDocumentation(*tags->deprecated);
+            if (poolGraphAvailable && roles.value(entry, "authored") == "authored" &&
+                !query.value("complete", false) && !cancellation->requested() &&
+                (!query.contains("operation") || query.value("operation", "") == "definition"))
+            {
+                const auto mapped = projection.modules.find(entry);
+                const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
+                auto schema = tua_pool::schemaField(*source, *module, position, session.resolver.sources.at(entry), mapping, cancellation);
+                if (!schema.is_null())
+                {
+                    result["type"] = schema.at("type");
+                    result["schemaField"] = std::move(schema);
+                }
+            }
+            if (query.value("complete", false))
+            {
+                auto items = autocomplete(frontend, entry, position, {});
+                if (productionRequest(request))
+                {
+                    std::optional<Json> memberContext;
+                    result["completionMetadata"] = tua_editor::ownedCompletionMetadata(frontend, *module, items, entry,
+                        position, request, projection, cancellation, session.documentAnnotations, &memberContext);
+                    if (memberContext)
+                        result["memberContext"] = std::move(*memberContext);
+                    if (auto context = tua_editor::ownedRequireCompletionContext(*module, items, entry, position,
+                            request, projection, response))
+                        result["requireContext"] = std::move(*context);
+                }
+                for (const auto& [name, item] : items.entryMap)
+                    if (name.find(tua_domain_spike::prefix) != 0 &&
+                        (!productionRequest(request) || result["completionMetadata"].contains(name)))
+                        result["completions"][name] = item.type ? Json(editorTypeLabel(*item.type)) : Json(nullptr);
+            }
+        }
+        if (productionRequest(request) && query.contains("operation"))
+        {
+            const auto operation = query.at("operation").get<std::string>();
+            if (operation == "references" || operation == "prepare-rename" || operation == "rename")
+            {
+                std::optional<Json> details;
+                std::optional<std::string> category;
+                if (operation == "references" && !signalQueries.count(query.at("id").get<std::string>()))
+                {
+                    details = tua_editor::exportedFunctionReferences(frontend, *module, *source, entry, position,
+                        projection, cancellation, request, query);
+                    if (details)
+                        category = "function";
+                }
+                if (!details && !tua_editor::lexicalTarget(*source, position, response))
+                {
+                    details = tua_editor::typeReferenceDetails(frontend, *module, *source, entry, position,
+                        operation, projection, cancellation, request, query);
+                    if (details)
+                        category = "type-alias";
+                    if (!details)
+                    {
+                        details = tua_editor::propertyReferenceDetails(*module, *source, entry, position,
+                            operation, projection, cancellation, request, query, frontend);
+                        if (details)
+                            category = "table-field";
+                    }
+                }
+                if (!details)
+                {
+                    details = tua_editor::lexicalReferenceDetails(*source, entry, position,
+                        operation, projection, cancellation, request, response, query);
+                    category = tua_editor::lexicalReferenceCategory(*source, position, response);
+                }
+                if (operation == "references" && category)
+                    (*details)["category"] = *category;
+                result["details"] = std::move(*details);
+            }
+            else if (operation == "document-symbols" || operation == "folding-ranges" ||
+                operation == "selection-range" || operation == "inlay-hints")
+                result["details"] = tua_editor::documentDetails(*module, *source, entry, position,
+                    operation, projection, cancellation, request, query);
+            else if (operation == "semantic-tokens")
+                result["details"] = tua_editor::semanticTokensDetails(*module, *source, entry,
+                    projection, cancellation, request, query, response, frontend.globals.globalScope, session.documentAnnotations);
+            else if (operation == "document-highlights")
+                result["details"] = tua_editor::documentHighlightsDetails(frontend, *module, *source, entry,
+                    position, projection, cancellation, request, response);
+            else if (operation == "call-hierarchy-prepare" || operation == "call-hierarchy-incoming" ||
+                operation == "call-hierarchy-outgoing")
+                result["details"] = tua_editor::callHierarchyDetails(frontend, *module, *source, entry,
+                    position, operation, projection, cancellation, request);
+            else if (operation == "dialogue-registry")
+            {
+                auto found = session.dialogueRegistryFacts.find(entry);
+                if (found == session.dialogueRegistryFacts.end())
+                {
+                    auto facts = tua_dialogue::RegistryFacts(frontend, *module, cancellation).capture();
+                    found = session.dialogueRegistryFacts.emplace(entry, std::move(facts)).first;
+                    metrics["dialogueRegistryCaptured"] = true;
+                }
+                auto facts = found->second;
+                auto mapOrigin = [&](Json& origin) {
+                    const auto name = origin.at("module").get<std::string>();
+                    if (roles.value(name, "authored") != "authored")
+                        return false; // generated declarations need their own real source provenance
+                    if (projection.applied)
+                        if (auto mapped = projection.modules.find(name); mapped != projection.modules.end())
+                            origin["span"] = mapped->second.remap(origin.at("span"));
+                    return true;
+                };
+                auto& origins = facts["origins"];
+                for (auto it = origins.begin(); it != origins.end();)
+                    if (!mapOrigin(it.value()))
+                        it = origins.erase(it);
+                    else
+                        ++it;
+                auto optionalOrigin = [&](Json& item) {
+                    if (item.contains("origin") && !mapOrigin(item["origin"]))
+                        item.erase("origin");
+                };
+                for (auto& field : facts["contextFields"])
+                    optionalOrigin(field);
+                for (const char* kind : {"events", "actions"})
+                    for (auto& payload : facts[kind])
+                    {
+                        optionalOrigin(payload);
+                        for (auto& field : payload["fields"])
+                            optionalOrigin(field);
+                    }
+                for (auto& character : facts["characters"])
+                {
+                    if (character.contains("origin") && !mapOrigin(character["origin"]))
+                        character.erase("origin");
+                    for (auto& expression : character["expressions"])
+                        if (expression.contains("origin") && !mapOrigin(expression["origin"]))
+                            expression.erase("origin");
+                }
+                result["details"] = {{"kind", "dialogue-registry"}, {"facts", std::move(facts)}};
+            }
+            else if (operation == "explain-type")
+            {
+                auto selection = findExprOrLocalAtPosition(*source, position);
+                auto location = selection.getLocation();
+                auto type = findTypeAtPosition(*module, *source, position);
+                auto binding = findBindingAtPosition(*module, *source, position);
+                if (!type && binding && selection.getLocal())
+                    type = binding->typeId;
+                Json fact = nullptr;
+                if (location && type)
+                {
+                    tua_editor::LocationCollector selected{projection, request.at("sources")};
+                    selected.add(entry, *location);
+                    if (selected.locations.size() == 1)
+                    {
+                        auto navigation = tua_editor::details(frontend, *module, *source, entry,
+                            position, "definition", projection, cancellation, request);
+                        fact = {{"selection", std::move(selected.locations.front())},
+                            {"type", editorTypeLabel(*type)}, {"isAny", get<AnyType>(follow(*type)) != nullptr},
+                            {"locations", std::move(navigation.at("locations"))}};
+                        if (auto expected = findExpectedTypeAtPosition(*module, *source, position))
+                            fact["expectedType"] = editorTypeLabel(*expected);
+                        if (binding)
+                            fact["bindingType"] = editorTypeLabel(binding->typeId);
+                    }
+                }
+                result["details"] = {{"kind", "explain-type"}, {"fact", std::move(fact)}};
+            }
+            else if (operation == "model-facts" || operation == "module-exports")
+                result["details"] = tua_editor::modelFactsDetails(*module, *source, entry,
+                    projection, cancellation, request, operation == "module-exports");
+            else if (operation == "code-lenses")
+                result["details"] = tua_editor::codeLensDetails(frontend, *module, *source, entry,
+                    projection, cancellation, request);
+            else if (operation == "definition" && spriteAvailable)
+            {
+                auto sprite = tua_sprite::definitionDetails(frontend, entry, position,
+                    session.spriteNameUses, session.spriteConstructions, projection, request);
+                result["details"] = sprite ? std::move(*sprite) : tua_editor::details(frontend, *module, *source, entry,
+                    position, operation, projection, cancellation, request);
+            }
+            else if (operation == "signature" && mode == "signals-index")
+            {
+                auto captured = tua_domain_spike::signal_editor::capturedSignature(session.signalContracts, session.signalIndex,
+                    session.projection, *module, *source, position);
+                result["details"] = captured ? std::move(*captured) : tua_editor::details(frontend, *module, *source, entry,
+                    position, operation, projection, cancellation, request);
+            }
+            else if (operation == "signal-graph")
+                result["details"] = {{"kind", "signal-graph"}};
+            else if (operation == "audio-graph")
+                result["details"] = {{"kind", "audio-graph"}};
+            else if (operation == "object-pool-graph" || operation == "ecs-graph")
+                result["details"] = {{"kind", operation}};
+            else if (operation == "asset-project")
+                result["details"] = {{"kind", "asset-project"}};
+            else if (operation == "inspect")
+                result["details"] = {{"kind", "inspect"}};
+            else if (operation == "i18n-uses")
+                result["details"] = {{"kind", "i18n-uses"}};
+            else if (operation == "type-imports")
+                result["details"] = tua_editor::typeImportContractDetails(frontend, query, request, cancellation);
+            else if (operation == "code-actions")
+            {
+                const auto guidance = session.documentGuidance.find(entry);
+                auto details = tua_editor::codeActionDetails(*module, *source, entry, projection, cancellation,
+                    request, response, session.config.getConfig(entry, {}).typeErrors, session.documentAnnotations,
+                    guidance == session.documentGuidance.end() ? nullptr : &guidance->second);
+                if (!details.contains("omission"))
+                    for (const auto& fact : vectorLengthFacts)
+                    {
+                        if (details["actions"].size() >= tua_editor::maxCodeActions || cancellation->requested()) break;
+                        auto action = tua_vector_length::action(fact);
+                        if (!action.is_null()) details["actions"].push_back(std::move(action));
+                    }
+                if (!details.contains("omission") && poolGraphAvailable &&
+                    roles.value(entry, "authored") == "authored" && !cancellation->requested())
+                {
+                    const auto mapped = projection.modules.find(entry);
+                    const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
+                    details["poolWraps"] = tua_pool::wrapActions(frontend, *source, *module,
+                        session.resolver.sources.at(entry), mapping, cancellation);
+                }
+                result["details"] = std::move(details);
+            }
+            else
+                result["details"] = tua_editor::details(frontend, *module, *source, entry, position,
+                    operation, projection, cancellation, request);
+        }
+        response["queries"].push_back(std::move(result));
+    }
+    if (cancellation->requested())
+    {
+        session.resetFrontend();
+        response["status"] = "cancelled";
+        response["diagnostics"] = Json::array();
+        response["queries"] = Json::array();
+        response.erase("valueUses");
+        response.erase("typeUses");
+        response.erase("globalUses");
+        response.erase("iteratorUses");
+        response.erase("importBindings");
+        response.erase("imports");
+        response.erase("shaderSends");
+        response.erase("shaderLoaders");
+        response.erase("shaderProjectLoaders");
+        response.erase("assetLoaders");
+        response.erase("assetProjectLoaders");
+        response.erase("assetProjectComplete");
+        response.erase("assetProjectCoverageComplete");
+        response.erase("audioGraphs");
+        response.erase("poolGraphs");
+        response.erase("ecsGraphs");
+        response.erase("spriteConstructions");
+        response.erase("spritePreviews");
+        response.erase("gameInspections");
+        response.erase("mathHelpers");
+        response.erase("vectorFusions");
+        response.erase("signalEvents");
+        response.erase("signalSlots");
+        return response;
+    }
+    response["status"] = "checked";
+    if (nativeShaders && projection.applied)
+        if (auto found = projection.modules.find(entry); found != projection.modules.end())
+        {
+            for (auto& send : response.at("shaderSends"))
+                send["span"] = found->second.remap(send.at("span"));
+            for (auto& loader : response.at("shaderLoaders"))
+            {
+                loader["span"] = found->second.remap(loader.at("span"));
+                for (auto& literal : loader.at("literals"))
+                    literal["span"] = found->second.remap(literal.at("span"));
+            }
+        }
+    if (nativeShaders && projection.applied && response.contains("shaderProjectLoaders"))
+        for (auto& [name, loaders] : response.at("shaderProjectLoaders").items())
+            if (auto found = projection.modules.find(name); found != projection.modules.end())
+                for (auto& loader : loaders)
+                {
+                    loader["span"] = found->second.remap(loader.at("span"));
+                    for (auto& literal : loader.at("literals"))
+                        literal["span"] = found->second.remap(literal.at("span"));
+                }
+    const auto remapAssetLoaders = [&](const std::string& name, Json& loaders) {
+        if (auto found = projection.modules.find(name); found != projection.modules.end())
+            for (auto& loader : loaders)
+            {
+                loader["span"] = found->second.remap(loader.at("span"));
+                loader["callSpan"] = found->second.remap(loader.at("callSpan"));
+            }
+    };
+    if (projection.applied && response.contains("assetLoaders"))
+        remapAssetLoaders(entry, response.at("assetLoaders"));
+    if (projection.applied && response.contains("assetProjectLoaders"))
+        for (auto& [name, loaders] : response.at("assetProjectLoaders").items())
+            remapAssetLoaders(name, loaders);
+    if (projection.applied && response.contains("spriteConstructions"))
+        if (const auto found = projection.modules.find(entry); found != projection.modules.end())
+            for (auto& sprite : response.at("spriteConstructions"))
+            {
+                for (const auto field : {"callSpan", "argumentSpan", "configSpan"})
+                    sprite[field] = found->second.remap(sprite.at(field));
+                for (const auto collection : {"animationKeys", "childKeys", "markers"})
+                    for (auto& key : sprite.at(collection))
+                        key["span"] = found->second.remap(key.at("span"));
+            }
+    if (projection.applied && response.contains("spritePreviews"))
+        if (const auto found = projection.modules.find(entry); found != projection.modules.end())
+            tua_sprite::remapPreviews(response["spritePreviews"], found->second);
+    if (projection.applied && response.contains("gameInspections"))
+        if (const auto found = projection.modules.find(entry); found != projection.modules.end())
+            tua_game_inspector::remap(response["gameInspections"], found->second);
+    if (projection.applied && response.contains("mathHelpers"))
+        if (const auto found = projection.modules.find(entry); found != projection.modules.end())
+            for (auto& use : response["mathHelpers"])
+                use["span"] = found->second.remap(use.at("span"));
+    if (projection.applied && response.contains("vectorFusions"))
+        if (const auto found = projection.modules.find(entry); found != projection.modules.end())
+        {
+            // Optimization recipes need exact copied authored bytes, not
+            // the approximate diagnostic remap of a generated projection.
+            // Keep only operations wholly owned by one copied interval.
+            const tua_editor::IndexedEditorSource view{session.resolver.sources.at(entry), &found->second};
+            Json exact = Json::array();
+            auto& fusions = response["vectorFusions"];
+            for (auto& operation : fusions["operations"])
+            {
+                const auto authored = view.exact(tua_editor::readEditorSpan(operation.at("span")));
+                if (!authored) continue;
+                bool qualified = true;
+                operation["span"] = span(*authored);
+                for (auto& segment : operation["segments"])
+                {
+                    const auto key = segment.contains("copy") ? "copy" : "anchor";
+                    const auto location = view.exact(tua_editor::readEditorSpan(segment.at(key)));
+                    if (!location) { qualified = false; break; }
+                    segment[key] = span(*location);
+                }
+                if (qualified) exact.push_back(std::move(operation));
+            }
+            if (exact.empty()) response.erase("vectorFusions");
+            else fusions["operations"] = std::move(exact);
+        }
+    tua_domain_spike::remapDomainProjection(response, projection);
+    // These ownership facts are already in exact authored coordinates.
+    for (const auto& insight : poolInsights)
+    {
+        auto item = diagnostic(entry, "domain", tua_editor::editorSpanLocation(insight.at("span")),
+            insight.at("message").get<std::string>());
+        item["code"] = "TL5007";
+        item["severity"] = "warning";
+        diagnostics.push_back(std::move(item));
+    }
+    // Solver and final checker may independently report exactly the same
+    // trusted hook failure. Keep one identical final source-owned record;
+    // never suppress a different origin, range, severity, code or message.
+    std::set<std::string> seenDiagnostics;
+    Json uniqueDiagnostics = Json::array();
+    for (auto& item : diagnostics)
+        if (seenDiagnostics.insert(item.dump()).second)
+            uniqueDiagnostics.push_back(std::move(item));
+    diagnostics = std::move(uniqueDiagnostics);
+    return response;
+}
+
+std::string call(Session& session, const char* input, size_t length, const std::shared_ptr<FrontendCancellationToken>& cancellation)
+{
+    try
+    {
+        if (!input || length > maxRequestBytes)
+            throw std::runtime_error("Input exceeds experiment request bound");
+        initializeSolver();
+        auto request = Json::parse(input, input + length);
+        // Only the validated delta boundary may activate production limits.
+        request.erase("production");
+        if (session.delta.revision)
+            throw std::runtime_error("Cannot mix v1 and v2 session requests");
+        const bool includeMetrics = request.value("metrics", false);
+        auto response = analyze(session, request, cancellation);
+        if (!includeMetrics)
+            response.erase("metrics");
+        return response.dump();
+    }
+    catch (const std::exception& error)
+    {
+        session.resetFrontend();
+        return Json{{"version", 1}, {"status", "adapter-error"}, {"message", error.what()}}.dump();
+    }
+}
+} // namespace
+
+// Versioned, owned C ABI. No pointer into a Luau arena crosses this boundary.
+// Cancellation handle is retained by the caller until the call returns.
+extern "C" void* tua_luau_spike_cancellation_new()
+{
+    try
+    {
+        return new std::shared_ptr<FrontendCancellationToken>(std::make_shared<FrontendCancellationToken>());
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+extern "C" void tua_luau_spike_cancel(void* handle)
+{
+    (*static_cast<std::shared_ptr<FrontendCancellationToken>*>(handle))->cancel();
+}
+
+extern "C" void tua_luau_spike_cancellation_free(void* handle)
+{
+    delete static_cast<std::shared_ptr<FrontendCancellationToken>*>(handle);
+}
+
+extern "C" void* tua_luau_spike_session_new()
+{
+    try { return new Session; }
+    catch (...) { return nullptr; }
+}
+
+extern "C" void tua_luau_spike_session_free(void* session)
+{
+    delete static_cast<Session*>(session);
+}
+
+extern "C" char* tua_luau_spike_session_analyze(void* session, const char* input, size_t length, void* handle)
+{
+    if (!handle || !session)
+        return nullptr;
+    try
+    {
+        const auto result = call(*static_cast<Session*>(session), input, length, *static_cast<std::shared_ptr<FrontendCancellationToken>*>(handle));
+        auto output = std::make_unique<char[]>(result.size() + 1);
+        std::memcpy(output.get(), result.c_str(), result.size() + 1);
+        return output.release();
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+extern "C" char* tua_luau_session_apply(void* session, const char* input, size_t length, void* handle)
+{
+    if (!session || !handle)
+        return nullptr;
+    auto& state = *static_cast<Session*>(session);
+    try
+    {
+        initializeSolver();
+        const auto& cancellation = *static_cast<std::shared_ptr<FrontendCancellationToken>*>(handle);
+        if (!state.delta.revision && state.revision)
+            throw std::runtime_error("Cannot mix v1 and v2 session requests");
+        const auto response = tua_luau_boundary::applyDelta(
+            state.delta, input, length,
+            [&] { return cancellation->requested(); },
+            [&](const tua_luau_boundary::DeltaSession& retained, const Json& delta) {
+                // A real projection's coordinate/provenance map owns its
+                // original entry. Root-free snapshots have no such mapping:
+                // every classified source was preflight-validated and the
+                // same retained resolver can check a different entry.
+                const bool sameEntry = state.preparedReady &&
+                    state.preparedRequest.at("entry") == delta.at("entry");
+                const bool reuse = state.preparedReady && state.frontend &&
+                    state.preparedGeneration == retained.contentGeneration &&
+                    (sameEntry || (!state.projection.applied &&
+                        !state.preparedPreflight.value("runtimeOutputEntryBound", false))) &&
+                    state.preparedRequest.value("allowIncomplete", false) == delta.value("allowIncomplete", false);
+                if (reuse)
+                {
+                    state.preparedRequest["revision"] = *retained.revision;
+                    state.preparedRequest["entry"] = delta.at("entry");
+                    state.preparedRequest["queries"] = delta.at("queries");
+                    state.preparedRequest["includeUsageFacts"] = delta.value("includeUsageFacts", true);
+                    remapProjectionQueries(state.preparedRequest, state.projection);
+                }
+                else
+                {
+                    state.preparedReady = false;
+                    state.preparedPreflight = nullptr;
+                    state.preparedRequest = tua_luau_boundary::materialize(retained, delta);
+                    state.preparedGeneration = retained.contentGeneration;
+                }
+                auto result = analyze(state, state.preparedRequest, cancellation, reuse);
+                if (reuse && !sameEntry)
+                    result["metrics"]["preparedEntryChanged"] = true;
+                return result;
+            });
+        if (response.at("status") == "adapter-error")
+            state.resetFrontend();
+        auto bytes = response.dump();
+        if (bytes.size() > tua_luau_boundary::maxResponseBytes)
+            return nullptr;
+        auto output = std::make_unique<char[]>(bytes.size() + 1);
+        std::memcpy(output.get(), bytes.c_str(), bytes.size() + 1);
+        return output.release();
+    }
+    catch (...)
+    {
+        state.resetFrontend();
+        return nullptr;
+    }
+}
+
+extern "C" char* tua_luau_parse_config(const char* input, size_t length)
+{
+    try
+    {
+        const auto bytes = parseConfigMetadata(input, length).dump();
+        auto output = std::make_unique<char[]>(bytes.size() + 1);
+        std::memcpy(output.get(), bytes.c_str(), bytes.size() + 1);
+        return output.release();
+    }
+    catch (...) { return nullptr; }
+}
+
+extern "C" char* tua_luau_test_discovery(const char* input, size_t length)
+{
+    try
+    {
+        auto bytes = tua_test_discovery::discover(input, length).dump();
+        if (bytes.size() > tua_luau_boundary::maxResponseBytes)
+            return nullptr;
+        auto output = std::make_unique<char[]>(bytes.size() + 1);
+        std::memcpy(output.get(), bytes.c_str(), bytes.size() + 1);
+        return output.release();
+    }
+    catch (...) { return nullptr; }
+}
+
+extern "C" char* tua_luau_scan_requires(const char* input, size_t length)
+{
+    try
+    {
+        const auto bytes = scanRequires(input, length).dump();
+        if (bytes.size() > tua_luau_boundary::maxResponseBytes)
+            return nullptr;
+        auto output = std::make_unique<char[]>(bytes.size() + 1);
+        std::memcpy(output.get(), bytes.c_str(), bytes.size() + 1);
+        return output.release();
+    }
+    catch (...) { return nullptr; }
+}
+
+extern "C" char* tua_luau_scan_inline_scope(const char* input, size_t length)
+{
+    constexpr size_t maxInlineSourceBytes = 128 * 1024;
+    if (!input || length > maxInlineSourceBytes || tua_source_text::rawZero({input, length}))
+        return nullptr;
+    try
+    {
+        Allocator allocator;
+        AstNameTable names(allocator);
+        const auto parsed = Parser::parse(input, length, names, allocator);
+        if (!parsed.root)
+            return nullptr;
+        const std::string source(input, length);
+        tua_editor::InlineLexicalSpans visitor(source);
+        parsed.root->visit(&visitor);
+        size_t validThrough = length;
+        for (const auto& error : parsed.errors)
+            if (const auto position = visitor.view.index->authored.offset(error.getLocation().begin))
+                validThrough = std::min(validThrough, *position);
+            else
+                return nullptr;
+        visitor.spans.erase(std::remove_if(visitor.spans.begin(), visitor.spans.end(), [validThrough](const auto& span) {
+            return span.second > validThrough;
+        }), visitor.spans.end());
+        std::sort(visitor.spans.begin(), visitor.spans.end());
+        visitor.spans.erase(std::unique(visitor.spans.begin(), visitor.spans.end()), visitor.spans.end());
+        const auto bytes = Json{{"complete", parsed.errors.empty()}, {"validThrough", validThrough},
+            {"locals", visitor.spans}}.dump();
+        auto output = std::make_unique<char[]>(bytes.size() + 1);
+        std::memcpy(output.get(), bytes.c_str(), bytes.size() + 1);
+        return output.release();
+    }
+    catch (...) { return nullptr; }
+}
+
+extern "C" char* tua_luau_spike_analyze(const char* input, size_t length, void* handle)
+{
+    // One-shot reference path for simple contract tests. The shared core and
+    // persistent worker reuse a session instead.
+    try
+    {
+        Session session;
+        return tua_luau_spike_session_analyze(&session, input, length, handle);
+    }
+    catch (...) { return nullptr; }
+}
+
+extern "C" void tua_luau_spike_free(char* result)
+{
+    delete[] result;
+}
+
+#ifdef TUA_LUAU_SPIKE_WORKER
+// A persistent worker comparison using the same in-memory adapter. This is
+// an experiment protocol, not a production transport: compare overhead and
+// crash isolation, do not expose it as an unrestricted project service.
+int main()
+{
+    Session session;
+    std::string line;
+    while (std::getline(std::cin, line))
+        std::cout << call(session, line.data(), line.size(), std::make_shared<FrontendCancellationToken>()) << std::endl;
+}
+#endif

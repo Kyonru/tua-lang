@@ -1,3 +1,6 @@
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) mod luau;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -188,7 +191,11 @@ pub(crate) fn inspections(
             let image =
                 asset_for_declaration(assets, declaration).map(|asset| SpriteAssetInspection {
                     path: asset.relative_path.clone(),
-                    resolved_path: asset::resolved_asset_path(asset, asset_roots, asset_index),
+                    resolved_path: if let Some(index) = asset_index {
+                        index.resolved_indexed_path(asset)
+                    } else {
+                        asset::resolved_asset_path(asset, asset_roots, None)
+                    },
                     status: asset.status,
                     dimensions: asset.dimensions,
                     span: asset.span,

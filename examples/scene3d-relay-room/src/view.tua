@@ -1,0 +1,99 @@
+local TOP = 78
+local BOTTOM = 37
+local STEPS = 8
+local TURN_ANGLE = math.pi / 4
+local TURN_TIME = 0.24
+local DISTANCE = 26
+local RISE = DISTANCE * math.tan(math.rad(47))
+
+local function makeCamera(width: number, height: number)
+  local viewportHeight = height - TOP - BOTTOM
+  local camera = Scene3D.camera({
+    projection = "orthographic",
+    span = math.max(13.6, 19 * viewportHeight / width),
+  })
+  camera:setViewport(0, 0, width, viewportHeight)
+  return camera
+end
+
+local function create(width: number, height: number)
+  local camera = makeCamera(width, height)
+  local target: ScenePoint = { x = 0, y = 0.48, z = 0 }
+  local goalStep = 1
+  local yaw = TURN_ANGLE
+  local startYaw = yaw
+  local duration = TURN_TIME
+  local elapsed = TURN_TIME
+  local forwardX, forwardZ = math.sin(yaw), math.cos(yaw)
+
+  local function aim()
+    camera:lookAt({
+      x = target.x - forwardX * DISTANCE,
+      y = target.y + RISE,
+      z = target.z - forwardZ * DISTANCE,
+    }, target)
+  end
+
+  local function follow(feet: ScenePoint, dt: number)
+    local blend = 1 - math.exp(-8 * dt)
+    target.x = target.x + (feet.x - target.x) * blend
+    target.z = target.z + (feet.z - target.z) * blend
+    aim()
+  end
+
+  local function snap(feet: ScenePoint)
+    target.x, target.z = feet.x, feet.z
+    aim()
+  end
+
+  local function turn(direction: number)
+    startYaw = yaw
+    goalStep = goalStep + direction
+    duration = TURN_TIME * math.max(1, math.abs(goalStep - startYaw / TURN_ANGLE))
+    elapsed = 0
+  end
+
+  local function update(dt: number)
+    if elapsed >= duration then
+      return
+    end
+    elapsed = math.min(duration, elapsed + dt)
+    local progress = elapsed / duration
+    if progress == 1 then
+      goalStep = goalStep % STEPS
+      yaw = goalStep * TURN_ANGLE
+    else
+      -- Keep the target unwrapped in flight so a turn across zero stays local.
+      local eased = progress * progress * (3 - 2 * progress)
+      yaw = startYaw + (goalStep * TURN_ANGLE - startYaw) * eased
+    end
+    forwardX, forwardZ = math.sin(yaw), math.cos(yaw)
+    aim()
+  end
+
+  local function resize(nextWidth: number, nextHeight: number)
+    camera = makeCamera(nextWidth, nextHeight)
+    aim()
+  end
+
+  local function getCamera()
+    return camera
+  end
+
+  local function movement(right: number, up: number): (number, number)
+    return right * forwardZ + up * forwardX, up * forwardZ - right * forwardX
+  end
+
+  aim()
+  return {
+    turn = turn,
+    follow = follow,
+    snap = snap,
+    update = update,
+    resize = resize,
+    camera = getCamera,
+    movement = movement,
+  }
+end
+
+return { create = create, top = TOP, bottom = BOTTOM }

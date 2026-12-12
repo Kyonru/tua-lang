@@ -1,0 +1,71 @@
+local course = require("course")
+local upgrades = require("upgrades")
+local seedLimit = require("layout").seedLimit
+
+local function initialSeed(): number
+  local seed = tonumber(os.getenv("TUA_WINDWARD_SEED") or "")
+  if seed and seed >= 1 and seed <= seedLimit and seed == math.floor(seed) then
+    return seed
+  end
+  return (os.time() or 1) * 1009 % seedLimit + 1
+end
+
+local standardStats = upgrades.defaults()
+local standardPerks = 0
+local run = course.create(initialSeed(), 1, false, standardStats, standardPerks)
+
+local function get()
+  return run
+end
+
+local function restart(seed: number?, level: number?, challenge: boolean?)
+  local nextSeed = seed or (run.seed + 104729) % seedLimit + 1
+  local mode = challenge
+  if mode == nil then
+    mode = run.challenge
+  end
+  local replacement = course.create(
+    nextSeed,
+    level or run.level,
+    mode == true,
+    mode and upgrades.defaults() or standardStats,
+    mode and 0 or standardPerks
+  )
+  run.world:release()
+  run = replacement
+end
+
+local function options()
+  return upgrades.draft(run.seed, run.level, standardStats)
+end
+
+local function advance(choice: number): boolean
+  if run.challenge or not run.state.finished then
+    return false
+  end
+  local card = options()[choice]
+  if not card then
+    return false
+  end
+  if
+    card.kind ~= "continue"
+    and (standardStats.skill == "none" or card.stats.skill == standardStats.skill)
+  then
+    standardPerks = standardPerks + 1
+  end
+  standardStats = card.stats
+  restart(nil, run.level + 1)
+  return true
+end
+
+local function toggleChallenge()
+  restart(run.seed, nil, not run.challenge)
+end
+
+return {
+  get = get,
+  restart = restart,
+  options = options,
+  advance = advance,
+  toggleChallenge = toggleChallenge,
+}

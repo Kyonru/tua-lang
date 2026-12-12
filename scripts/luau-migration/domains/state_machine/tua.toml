@@ -1,0 +1,4 @@
+language = "luau"
+target = "luajit"
+source = "fixtures"
+out = "build"

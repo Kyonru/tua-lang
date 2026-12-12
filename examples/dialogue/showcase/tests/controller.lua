@@ -7,20 +7,34 @@ local function backend()
     stop = function() end,
     pause = function() end,
     resume = function() end,
-    dispose = function() disposed = disposed + 1 end,
-    voice = function() return false end,
-    speaking = function() return false end,
-    chatter = function() return true end,
+    dispose = function()
+      disposed = disposed + 1
+    end,
+    voice = function()
+      return false
+    end,
+    speaking = function()
+      return false
+    end,
+    chatter = function()
+      return true
+    end,
     volume = function() end,
-    wordStart = function() return true end,
+    wordStart = function()
+      return true
+    end,
   }
 end
 local host = Controller.new(backend(), backend(), "quick")
 host.update(0)
 assert(host.metrics().shown == 1 and host.metrics().revealed == 0)
-for index = 1, 4 do assert(host.enqueue("radio")) end
+for index = 1, 4 do
+  assert(host.enqueue("radio"))
+end
 assert(not host.enqueue("radio"))
-for index = 1, 2 do assert(host.enqueue("conversation")) end
+for index = 1, 2 do
+  assert(host.enqueue("conversation"))
+end
 assert(not host.enqueue("conversation"))
 assert(host.metrics().messages == 4 and host.metrics().conversations == 2)
 host.update(10)

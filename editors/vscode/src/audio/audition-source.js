@@ -79,7 +79,8 @@ function sceneSource(system, scene, target, quantize = "immediate") {
       assets.push({ path: assetPath, uri: layer.assetUri });
       layers.push(`[${JSON.stringify(layer.name)}] = { source = music(${JSON.stringify(assetPath)}), ${layerOptions.join(", ")} }`);
     }
-    definitions.push(`[${JSON.stringify(item.name)}] = { ${options.join(", ")}, layers = { ${layers.join(", ")} } }`);
+    options.push(`layers = { ${layers.join(", ")} }`);
+    definitions.push(`[${JSON.stringify(item.name)}] = { ${options.join(", ")} }`);
   }
   const buses = [];
   for (const bus of system.busItems || []) {

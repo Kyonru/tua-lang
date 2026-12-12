@@ -8,6 +8,7 @@ use super::{InlineCompletionBudget, InlineCompletionCandidate, InlineCompletionI
 const LUA_PARSE_CAP: usize = 31_428;
 const TUA_PARSE_CAP: usize = 6_855;
 const PARSE_BUDGET: Duration = Duration::from_millis(4);
+const NATIVE_VALIDATION_UNAVAILABLE: &str = "Native Luau validation unavailable:";
 
 pub(crate) fn validate(
     input: &InlineCompletionInput<'_>,
@@ -28,7 +29,15 @@ pub(crate) fn validate(
         budget,
         cancelled,
         baseline_parse_errors,
-        &mut parse_errors,
+        &mut |kind, path, source| {
+            if input.adopted && kind == AnalysisSourceKind::Tua {
+                #[cfg(feature = "luau-migration-spike")]
+                return native_parse_errors(path, &source);
+                #[cfg(not(feature = "luau-migration-spike"))]
+                return vec![Diagnostic::error(path, 1, 1, NATIVE_VALIDATION_UNAVAILABLE)];
+            }
+            parse_errors(kind, path, source)
+        },
     )
 }
 
@@ -65,6 +74,13 @@ fn validate_with_parser(
     edited.push_str(&input.source[offset..]);
     input.stats.candidate_parses.fetch_add(1, Ordering::Relaxed);
     let candidate_errors = parse(input.kind, input.path, edited);
+    if input.adopted
+        && candidate_errors
+            .iter()
+            .any(|error| error.message.starts_with(NATIVE_VALIDATION_UNAVAILABLE))
+    {
+        return None;
+    }
     let mut parse_count = 1;
     if candidate_errors.is_empty() {
         input
@@ -90,6 +106,13 @@ fn validate_with_parser(
         parse(input.kind, input.path, input.source.to_owned())
     };
     if cancelled.load(Ordering::Relaxed) || budget.is_expired() {
+        return None;
+    }
+    if input.adopted
+        && baseline_errors
+            .iter()
+            .any(|error| error.message.starts_with(NATIVE_VALIDATION_UNAVAILABLE))
+    {
         return None;
     }
     let baseline = crate::model_completion::baseline_error_multiset(baseline_errors);
@@ -124,6 +147,65 @@ fn can_parse(input: &InlineCompletionInput<'_>, budget: &InlineCompletionBudget)
     cap > 0
         && input.source.len() <= cap
         && budget.has_time_for(PARSE_BUDGET.mul_f64(input.source.len() as f64 / cap as f64))
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn native_parse_errors(path: &std::path::Path, source: &str) -> Vec<Diagnostic> {
+    use crate::emit::luau::{
+        extract_luau_operation_plan, LuauLoweringDiagnosticOrigin, LuauPlanStatus,
+    };
+    let unavailable = || Diagnostic::error(path, 1, 1, NATIVE_VALIDATION_UNAVAILABLE);
+    let native_position = |[line, column]: [usize; 2]| {
+        let line_text = source.split('\n').nth(line)?;
+        let prefix = line_text.get(..column)?;
+        Some(crate::SourcePosition {
+            line: line + 1,
+            column: prefix.chars().count() + 1,
+        })
+    };
+    match extract_luau_operation_plan(source) {
+        Ok(plan) if plan.status == LuauPlanStatus::Checked && plan.diagnostics.is_empty() => {
+            Vec::new()
+        }
+        Ok(plan) if !plan.diagnostics.is_empty() => plan
+            .diagnostics
+            .into_iter()
+            .map(|diagnostic| {
+                let span = diagnostic.source_span.or_else(|| {
+                    Some(crate::SourceSpan {
+                        // Native EOF recovery may not carry an absolute byte range.
+                        start: native_position(diagnostic.native_span.start)?,
+                        end: native_position(diagnostic.native_span.end)?,
+                    })
+                });
+                let Some(span) = span else {
+                    return unavailable();
+                };
+                let mut message = diagnostic.message;
+                // Typing the missing expression in an incomplete call/table
+                // can expose its already missing closing delimiter. Treat
+                // this precise parser recovery transition as the same error
+                // only at the same authored range and following token (the
+                // shared edit-delta check still rejects other new errors).
+                if diagnostic.origin == LuauLoweringDiagnosticOrigin::Syntax
+                    && (message.starts_with("Expected identifier when parsing expression, got ")
+                        || message.starts_with("Expected ')' (to close '('")
+                        || message.starts_with("Expected '}' (to close '{'"))
+                {
+                    if let Some((_, token)) = message.rsplit_once(", got ") {
+                        message = format!("Incomplete native expression before {token}");
+                    }
+                }
+                Diagnostic::error(path, span.start.line, span.start.column, message).with_range(
+                    span.start.line,
+                    span.start.column,
+                    span.end.line,
+                    span.end.column,
+                )
+            })
+            .collect(),
+        _ => vec![unavailable()],
+    }
 }
 
 fn parse_errors(
@@ -252,6 +334,7 @@ mod tests {
                 path,
                 source,
                 kind: AnalysisSourceKind::Lua,
+                adopted: false,
                 position,
                 include_ecs: false,
                 stats: &stats,
@@ -291,6 +374,7 @@ mod tests {
                     path,
                     source,
                     kind: AnalysisSourceKind::Lua,
+                    adopted: false,
                     position,
                     include_ecs: false,
                     stats: &stats,
@@ -309,6 +393,7 @@ mod tests {
                     path,
                     source,
                     kind: AnalysisSourceKind::Lua,
+                    adopted: false,
                     position,
                     include_ecs: false,
                     stats: &stats,
@@ -352,6 +437,7 @@ mod tests {
                 path,
                 source,
                 kind: AnalysisSourceKind::Lua,
+                adopted: false,
                 position,
                 include_ecs: false,
                 stats: &stats,
@@ -392,6 +478,7 @@ mod tests {
             path,
             source,
             kind: AnalysisSourceKind::Lua,
+            adopted: false,
             position,
             include_ecs: false,
             stats: &stats,

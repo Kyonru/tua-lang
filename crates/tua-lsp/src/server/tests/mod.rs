@@ -10,6 +10,12 @@ use tua_core::{
     SourcePosition,
 };
 
+#[cfg(feature = "luau-migration-spike")]
+mod adopted_file_rename;
+#[cfg(feature = "luau-migration-spike")]
+mod adopted_luau;
+#[cfg(feature = "luau-migration-spike")]
+mod adopted_member_ranking;
 mod assets;
 mod audio_graph;
 mod code_actions;

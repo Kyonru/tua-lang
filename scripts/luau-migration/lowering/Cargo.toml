@@ -1,0 +1,13 @@
+[package]
+name = "tua-luau-lowering-probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+darklua = "=0.19.0"
+full_moon = "=3.0.0"
+serde_json = "1.0"
+stylua = { version = "=2.6.0", default-features = false, features = ["luau", "luajit"] }

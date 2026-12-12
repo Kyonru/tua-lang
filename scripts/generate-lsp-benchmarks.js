@@ -16,7 +16,11 @@ const fixtureDefinitions = [
   { name: "graph-cycles-64", kind: "graph", shape: "cycles", width: 32 },
 ];
 
-function generateRepresentativeFixtures(outputRoot = defaultOutputRoot, selectedNames = null) {
+function generateRepresentativeFixtures(outputRoot = defaultOutputRoot, selectedNames = null, options = {}) {
+  const language = options.language || "luau";
+  if (language !== "luau" && language !== "legacy") {
+    throw new Error(`unknown representative language: ${language}`);
+  }
   const selected = selectedNames ? new Set(selectedNames) : null;
   const definitions = fixtureDefinitions.filter((fixture) => !selected || selected.has(fixture.name));
 
@@ -29,9 +33,10 @@ function generateRepresentativeFixtures(outputRoot = defaultOutputRoot, selected
 
   fs.mkdirSync(outputRoot, { recursive: true });
 
-  const fixtures = definitions.map((definition) => generateFixture(outputRoot, definition));
+  const fixtures = definitions.map((definition) => generateFixture(outputRoot, definition, language));
   const manifest = {
     schemaVersion: 1,
+    language,
     fixtures,
   };
 
@@ -44,24 +49,24 @@ function generateRepresentativeFixtures(outputRoot = defaultOutputRoot, selected
   return manifest;
 }
 
-function generateFixture(outputRoot, definition) {
+function generateFixture(outputRoot, definition, language) {
   const root = path.join(outputRoot, definition.name);
   const sourceRoot = path.join(root, "src");
 
   fs.rmSync(root, { force: true, recursive: true });
   fs.mkdirSync(sourceRoot, { recursive: true });
-  fs.writeFileSync(path.join(root, "tua.toml"), fixtureConfig(), "utf8");
+  fs.writeFileSync(path.join(root, "tua.toml"), fixtureConfig(language), "utf8");
 
   if (definition.kind === "single") {
     fs.writeFileSync(
       path.join(sourceRoot, "main.tua"),
-      singleFileSource(definition.lineCount),
+      singleFileSource(definition.lineCount, language),
       "utf8",
     );
   } else if (definition.kind === "project") {
-    writeProjectSource(sourceRoot, definition.fileCount);
+    writeProjectSource(sourceRoot, definition.fileCount, language);
   } else {
-    writeGraphProjectSource(sourceRoot, definition);
+    writeGraphProjectSource(sourceRoot, definition, language);
   }
 
   const sourceFiles = collectSourceFiles(sourceRoot);
@@ -89,13 +94,13 @@ function generateFixture(outputRoot, definition) {
   };
 }
 
-function writeGraphProjectSource(sourceRoot, definition) {
+function writeGraphProjectSource(sourceRoot, definition, language) {
   if (definition.shape === "chain") {
     writeChainGraph(sourceRoot, definition.depth);
   } else if (definition.shape === "diamond") {
     writeDiamondGraph(sourceRoot, definition.width);
   } else if (definition.shape === "cycles") {
-    writeCycleGraph(sourceRoot, definition.width);
+    writeCycleGraph(sourceRoot, definition.width, language);
   } else {
     throw new Error(`unknown graph shape: ${definition.shape}`);
   }
@@ -183,7 +188,7 @@ function writeDiamondGraph(sourceRoot, width) {
   );
 }
 
-function writeCycleGraph(sourceRoot, width) {
+function writeCycleGraph(sourceRoot, width, language) {
   const runtimeRoot = path.join(sourceRoot, "graph", "runtime");
   const typeRoot = path.join(sourceRoot, "graph", "types");
 
@@ -204,11 +209,14 @@ function writeCycleGraph(sourceRoot, width) {
       "utf8",
     );
     fs.writeFileSync(
-      path.join(typeRoot, `node_${current}.d.tua`),
+      path.join(typeRoot, `node_${current}.d.${language === "luau" ? "luau" : "tua"}`),
       [
         `-- Generated recursive structural type node ${current}.`,
-        `import type Next from "./node_${next}"`,
+        language === "luau"
+          ? `local Next = require("./node_${next}")`
+          : `import type Next from "./node_${next}"`,
         `export type Node${current} = { index: number, next: Next.Node${next} | nil }`,
+        ...(language === "luau" ? ["return {}"] : []),
         "",
       ].join("\n"),
       "utf8",
@@ -242,8 +250,9 @@ function graphMainSource(shape) {
   ].join("\n");
 }
 
-function fixtureConfig() {
+function fixtureConfig(language) {
   return [
+    ...(language === "luau" ? ['language = "luau"'] : []),
     'source = "src"',
     'out = "build"',
     'target = "love11-luajit"',
@@ -253,7 +262,7 @@ function fixtureConfig() {
   ].join("\n");
 }
 
-function singleFileSource(targetLines) {
+function singleFileSource(targetLines, language) {
   const header = [
     "-- Generated representative single-file LSP benchmark.",
     "type ProfileRecord = {",
@@ -276,13 +285,20 @@ function singleFileSource(targetLines) {
     "  definition = profile_definition_probe,",
     "}",
   ];
-  const fillerCount = targetLines - header.length - tail.length;
+  const fillerBudget = targetLines - header.length - tail.length;
 
-  if (fillerCount < 0) {
+  if (fillerBudget < 0) {
     throw new Error(`single-file target is too small: ${targetLines}`);
   }
 
-  const declarationStride = fillerCount > 1000 ? Math.ceil(fillerCount / 1000) : 1;
+  const declarationStride = fillerBudget > 1000 ? Math.ceil(fillerBudget / 1000) : 1;
+  // Stock Lua 5.1 and Luau limit active locals in a lexical block. Preserve
+  // exact source volume and nearly all filler declarations, using ordinary
+  // scoped blocks rather than relying on Luau dead-local optimization.
+  const maxBlockLines = 150 * declarationStride;
+  const blockCount = language === "luau" && fillerBudget > maxBlockLines
+    ? Math.ceil(fillerBudget / (maxBlockLines + 2)) : 0;
+  const fillerCount = fillerBudget - 2 * blockCount;
   const filler = Array.from({ length: fillerCount }, (_, index) => {
     const suffix = String(index + 1).padStart(5, "0");
 
@@ -293,10 +309,20 @@ function singleFileSource(targetLines) {
     return `-- Representative source-volume line ${suffix}.`;
   });
 
-  return `${[...header, ...filler, ...tail].join("\n")}\n`;
+  const scoped = blockCount ? [] : filler;
+  if (blockCount) {
+    // Distribute all filler lines among the exact number of blocks; reserve
+    // their two delimiter lines in the original source-volume budget.
+    for (let block = 0; block < blockCount; block++) {
+      const first = Math.floor(block * fillerCount / blockCount);
+      const last = Math.floor((block + 1) * fillerCount / blockCount);
+      scoped.push("do", ...filler.slice(first, last).map((line) => `  ${line}`), "end");
+    }
+  }
+  return `${[...header, ...scoped, ...tail].join("\n")}\n`;
 }
 
-function writeProjectSource(sourceRoot, fileCount) {
+function writeProjectSource(sourceRoot, fileCount, language) {
   const moduleCount = fileCount - 1;
   const moduleRoot = path.join(sourceRoot, "modules");
 
@@ -315,9 +341,19 @@ function writeProjectSource(sourceRoot, fileCount) {
     );
   }
 
+  const scoped = language === "luau" && requires.length > 150
+    ? [] : requires;
+  if (scoped !== requires) {
+    // Preserve every original binding and require edge, but keep at most
+    // 150 active local bindings at once. M0's 999 unscoped locals are rejected
+    // by Luau's compiler and the stock Lua 5.1 register limit.
+    for (let index = 0; index < requires.length; index += 150) {
+      scoped.push("do", ...requires.slice(index, index + 150).map((line) => `  ${line}`), "end");
+    }
+  }
   const main = [
     "-- Generated representative multi-file LSP benchmark.",
-    ...requires,
+    ...scoped,
     "type ProfileRecord = {",
     "  value: number,",
     "  label: string,",
@@ -360,7 +396,7 @@ function collectSourceFiles(sourceRoot) {
   const files = [];
 
   walk(sourceRoot, (filename) => {
-    if (!filename.endsWith(".tua") && !filename.endsWith(".lua")) {
+    if (!filename.endsWith(".tua") && !filename.endsWith(".lua") && !filename.endsWith(".luau")) {
       return;
     }
 
@@ -407,7 +443,9 @@ if (require.main === module) {
   const selectedNames = process.argv[3]
     ? process.argv[3].split(",").map((name) => name.trim()).filter(Boolean)
     : null;
-  const manifest = generateRepresentativeFixtures(outputRoot, selectedNames);
+  const manifest = generateRepresentativeFixtures(outputRoot, selectedNames, {
+    language: process.env.TUA_REPRESENTATIVE_LANGUAGE || "luau",
+  });
 
   for (const fixture of manifest.fixtures) {
     console.log(

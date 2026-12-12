@@ -32,7 +32,28 @@ pub(crate) fn expand_shader_includes(
     root: &Path,
     entry: &Path,
     source: &str,
+    read: impl FnMut(&Path) -> Result<String, String>,
+) -> Result<ExpandedShader, ShaderIncludeError> {
+    expand_shader_includes_impl(root, entry, source, read, true)
+}
+
+/// Expansion over a caller-owned, already confined source snapshot. No
+/// filesystem reads or canonicalization during an overlay or editor query.
+pub(crate) fn expand_shader_includes_owned(
+    root: &Path,
+    entry: &Path,
+    source: &str,
+    read: impl FnMut(&Path) -> Result<String, String>,
+) -> Result<ExpandedShader, ShaderIncludeError> {
+    expand_shader_includes_impl(root, entry, source, read, false)
+}
+
+fn expand_shader_includes_impl(
+    root: &Path,
+    entry: &Path,
+    source: &str,
     mut read: impl FnMut(&Path) -> Result<String, String>,
+    verify_filesystem: bool,
 ) -> Result<ExpandedShader, ShaderIncludeError> {
     let root = root.to_path_buf();
     let entry = normalize_project_path(entry).ok_or_else(|| ShaderIncludeError {
@@ -40,7 +61,10 @@ pub(crate) fn expand_shader_includes(
         line: 1,
         message: "shader path must stay inside the project root".to_owned(),
     })?;
-    let mut state = Expansion::default();
+    let mut state = Expansion {
+        verify_filesystem,
+        ..Expansion::default()
+    };
     state.visit(&root, &entry, Some(source), 0, &mut read)?;
     Ok(ExpandedShader {
         source: state.lines.join("\n"),
@@ -56,6 +80,7 @@ struct Expansion {
     expanded: BTreeSet<PathBuf>,
     dependencies: BTreeSet<PathBuf>,
     expanded_bytes: usize,
+    verify_filesystem: bool,
 }
 
 impl Expansion {
@@ -93,15 +118,17 @@ impl Expansion {
 
         let absolute = root.join(&relative);
         self.dependencies.insert(relative.clone());
-        if let (Ok(canonical_root), Ok(canonical_file)) =
-            (root.canonicalize(), absolute.canonicalize())
-        {
-            if !canonical_file.starts_with(&canonical_root) {
-                return Err(ShaderIncludeError {
-                    path: absolute,
-                    line: 1,
-                    message: "shader include resolves outside the project root".to_owned(),
-                });
+        if self.verify_filesystem {
+            if let (Ok(canonical_root), Ok(canonical_file)) =
+                (root.canonicalize(), absolute.canonicalize())
+            {
+                if !canonical_file.starts_with(&canonical_root) {
+                    return Err(ShaderIncludeError {
+                        path: absolute,
+                        line: 1,
+                        message: "shader include resolves outside the project root".to_owned(),
+                    });
+                }
             }
         }
         let source = match supplied {
@@ -140,16 +167,18 @@ impl Expansion {
                         });
                     };
                     let include_absolute = root.join(&include);
-                    if let (Ok(canonical_root), Ok(canonical_file)) =
-                        (root.canonicalize(), include_absolute.canonicalize())
-                    {
-                        if !canonical_file.starts_with(&canonical_root) {
-                            return Err(ShaderIncludeError {
-                                path: absolute.clone(),
-                                line: line_number,
-                                message: "shader include resolves outside the project root"
-                                    .to_owned(),
-                            });
+                    if self.verify_filesystem {
+                        if let (Ok(canonical_root), Ok(canonical_file)) =
+                            (root.canonicalize(), include_absolute.canonicalize())
+                        {
+                            if !canonical_file.starts_with(&canonical_root) {
+                                return Err(ShaderIncludeError {
+                                    path: absolute.clone(),
+                                    line: line_number,
+                                    message: "shader include resolves outside the project root"
+                                        .to_owned(),
+                                });
+                            }
                         }
                     }
                     // Include-once skips revisits, including an active cycle edge.

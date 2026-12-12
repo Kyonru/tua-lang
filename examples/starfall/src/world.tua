@@ -1,12 +1,25 @@
 -- The play field: stars to collect and pooled meteors to dodge.
-import type { Meteor, Star } from "types"
+type Star = {
+  x: number,
+  y: number,
+  spin: number,
+}
+
+type Meteor = {
+  x: number,
+  y: number,
+  vx: number,
+  vy: number,
+  radius: number,
+  active: boolean,
+}
 
 local WIDTH = 2400
 local HEIGHT = 1600
 local STAR_COUNT = 12
 
-local stars: Star[] = {}
-local activeMeteors: Meteor[] = {}
+local stars: { Star } = {}
+local activeMeteors: { Meteor } = {}
 
 local M = {
   width = WIDTH,

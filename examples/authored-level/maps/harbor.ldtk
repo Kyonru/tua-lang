@@ -1,0 +1,269 @@
+{
+  "bgColor": "#192128",
+  "defs": {
+    "entities": [
+      {
+        "color": "#E1A946",
+        "height": 8,
+        "identifier": "Beacon",
+        "nineSliceBorders": [],
+        "pivotX": 0.25,
+        "pivotY": 0.75,
+        "tileRenderMode": "Cover",
+        "uid": 3,
+        "width": 8,
+        "allowOutOfBounds": false,
+        "exportToToc": false,
+        "fieldDefs": [
+          {
+            "__type": "Float",
+            "canBeNull": false,
+            "identifier": "Heading",
+            "isArray": false,
+            "type": "F_Float",
+            "uid": 10,
+            "allowOutOfLevelRef": false,
+            "allowedRefTags": [],
+            "allowedRefs": "Any",
+            "autoChainRef": false,
+            "editorAlwaysShow": false,
+            "editorCutLongValues": false,
+            "editorDisplayMode": "NameAndValue",
+            "editorDisplayPos": "Above",
+            "editorDisplayScale": 1,
+            "editorLinkStyle": "ZigZag",
+            "editorShowInWorld": true,
+            "exportToToc": false,
+            "searchable": false,
+            "symmetricalRef": false,
+            "useForSmartColor": false
+          },
+          {
+            "__type": "Array<Point>",
+            "canBeNull": false,
+            "identifier": "Bends",
+            "isArray": true,
+            "type": "F_Point",
+            "uid": 11,
+            "allowOutOfLevelRef": false,
+            "allowedRefTags": [],
+            "allowedRefs": "Any",
+            "autoChainRef": false,
+            "editorAlwaysShow": false,
+            "editorCutLongValues": false,
+            "editorDisplayMode": "PointPath",
+            "editorDisplayPos": "Above",
+            "editorDisplayScale": 1,
+            "editorLinkStyle": "ZigZag",
+            "editorShowInWorld": true,
+            "exportToToc": false,
+            "searchable": false,
+            "symmetricalRef": false,
+            "useForSmartColor": false
+          }
+        ],
+        "fillOpacity": 1,
+        "hollow": false,
+        "keepAspectRatio": false,
+        "limitBehavior": "DiscardOldOnes",
+        "limitScope": "PerLayer",
+        "lineOpacity": 1,
+        "maxCount": 0,
+        "renderMode": "Rectangle",
+        "resizableX": false,
+        "resizableY": false,
+        "showName": false,
+        "tags": [],
+        "tileOpacity": 1
+      }
+    ],
+    "enums": [],
+    "externalEnums": [],
+    "layers": [
+      {
+        "__type": "Entities",
+        "displayOpacity": 1,
+        "gridSize": 16,
+        "identifier": "Objects",
+        "intGridValues": [],
+        "intGridValuesGroups": [],
+        "parallaxFactorX": 0,
+        "parallaxFactorY": 0,
+        "parallaxScaling": false,
+        "pxOffsetX": 2,
+        "pxOffsetY": -1,
+        "uid": 1,
+        "autoRuleGroups": [],
+        "canSelectWhenInactive": false,
+        "excludedTags": [],
+        "guideGridHei": 0,
+        "guideGridWid": 0,
+        "hideFieldsWhenInactive": false,
+        "hideInList": false,
+        "inactiveOpacity": 1,
+        "renderInWorldView": false,
+        "requiredTags": [],
+        "tilePivotX": 0,
+        "tilePivotY": 0,
+        "type": "Entities",
+        "uiFilterTags": [],
+        "useAsyncRender": false
+      }
+    ],
+    "levelFields": [],
+    "tilesets": []
+  },
+  "externalLevels": false,
+  "iid": "5b62b31e-1e1b-583a-ad68-b7f14cd2145c",
+  "jsonVersion": "1.5.3",
+  "levels": [
+    {
+      "__bgColor": "#293542",
+      "__neighbours": [],
+      "fieldInstances": [],
+      "identifier": "Harbor",
+      "iid": "7bd32687-a3ac-5eeb-9bef-108fe1479f78",
+      "pxHei": 32,
+      "pxWid": 48,
+      "uid": 4,
+      "worldDepth": 0,
+      "worldX": 0,
+      "worldY": 0,
+      "__smartColor": "#293542",
+      "bgPivotX": 0.5,
+      "bgPivotY": 0.5,
+      "useAutoIdentifier": false,
+      "layerInstances": [
+        {
+          "__cHei": 2,
+          "__cWid": 3,
+          "__gridSize": 16,
+          "__identifier": "Objects",
+          "__opacity": 1,
+          "__pxTotalOffsetX": 2,
+          "__pxTotalOffsetY": -1,
+          "__type": "Entities",
+          "autoLayerTiles": [],
+          "entityInstances": [
+            {
+              "__grid": [
+                0,
+                0
+              ],
+              "__identifier": "Beacon",
+              "__pivot": [
+                0.25,
+                0.75
+              ],
+              "__smartColor": "#E1A946",
+              "__tags": [],
+              "defUid": 3,
+              "fieldInstances": [
+                {
+                  "__identifier": "Heading",
+                  "__type": "Float",
+                  "__value": 30,
+                  "defUid": 10,
+                  "realEditorValues": [
+                    {
+                      "id": "V_Float",
+                      "params": [
+                        30
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "__identifier": "Bends",
+                  "__type": "Array<Point>",
+                  "__value": [
+                    {
+                      "cx": 0,
+                      "cy": 0
+                    },
+                    {
+                      "cx": 2,
+                      "cy": 0
+                    },
+                    {
+                      "cx": 2,
+                      "cy": 1
+                    }
+                  ],
+                  "defUid": 11,
+                  "realEditorValues": [
+                    {
+                      "id": "V_String",
+                      "params": [
+                        "0,0"
+                      ]
+                    },
+                    {
+                      "id": "V_String",
+                      "params": [
+                        "2,0"
+                      ]
+                    },
+                    {
+                      "id": "V_String",
+                      "params": [
+                        "2,1"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "height": 8,
+              "iid": "a6a714ff-ba70-5c08-866c-078e778fc8ea",
+              "px": [
+                6,
+                9
+              ],
+              "width": 8,
+              "__worldX": 8,
+              "__worldY": 8
+            }
+          ],
+          "gridTiles": [],
+          "iid": "2e38a793-0cdc-5281-8159-a1b455830f1b",
+          "intGridCsv": [],
+          "layerDefUid": 1,
+          "levelId": 4,
+          "pxOffsetX": 0,
+          "pxOffsetY": 0,
+          "visible": true,
+          "optionalRules": [],
+          "seed": 0
+        }
+      ],
+      "externalRelPath": null
+    }
+  ],
+  "toc": [],
+  "worlds": [],
+  "appBuildId": 0,
+  "backupLimit": 10,
+  "backupOnSave": false,
+  "customCommands": [],
+  "defaultEntityHeight": 8,
+  "defaultEntityWidth": 8,
+  "defaultGridSize": 16,
+  "defaultLevelBgColor": "#293542",
+  "defaultPivotX": 0,
+  "defaultPivotY": 0,
+  "dummyWorldIid": "099fa82c-4c9b-5454-9240-aea07e147c86",
+  "exportLevelBg": false,
+  "exportTiled": false,
+  "flags": [],
+  "identifierStyle": "Capitalize",
+  "imageExportMode": "None",
+  "levelNamePattern": "Level_%idx",
+  "minifyJson": false,
+  "nextUid": 12,
+  "simplifiedExport": false,
+  "worldLayout": "Free",
+  "worldGridWidth": 48,
+  "worldGridHeight": 32,
+  "defaultLevelWidth": 48,
+  "defaultLevelHeight": 32
+}

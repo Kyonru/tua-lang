@@ -8,8 +8,39 @@ pub const MAX_CONFIG_BYTES: usize = 1024 * 1024;
 pub const MAX_PROJECT_SOURCE_BYTES: usize = 128 * 1024 * 1024;
 pub const MAX_PROJECT_FILES: usize = 20_000;
 
+thread_local! {
+    static READ_PATHS: std::cell::RefCell<Option<std::collections::BTreeSet<std::path::PathBuf>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Capture semantic file reads on the build thread, including failed probes.
+pub fn with_input_reads<T>(
+    run: impl FnOnce() -> T,
+) -> (T, std::collections::BTreeSet<std::path::PathBuf>) {
+    struct Restore(Option<std::collections::BTreeSet<std::path::PathBuf>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            READ_PATHS.with(|paths| paths.replace(self.0.take()));
+        }
+    }
+    let _restore = Restore(READ_PATHS.with(|paths| paths.replace(Some(Default::default()))));
+    let result = run();
+    (result, READ_PATHS.with(|paths| paths.take().unwrap()))
+}
+
+pub(crate) fn observe_read(path: &Path) -> &Path {
+    READ_PATHS.with(|paths| {
+        if let Some(paths) = paths.borrow_mut().as_mut() {
+            if !paths.contains(path) {
+                paths.insert(path.to_owned());
+            }
+        }
+    });
+    path
+}
+
 pub fn read_text(path: &Path, limit: usize) -> io::Result<String> {
-    let file = File::open(path)?;
+    let file = File::open(observe_read(path))?;
     if file.metadata()?.len() > limit as u64 {
         return Err(io::Error::other(format!(
             "text input exceeds {limit} byte limit"

@@ -63,6 +63,8 @@ test("scene audition uses streamed layers and actual quantized runtime transitio
   assert.match(model.source, /audio:setMusicState\("combat", \{ quantize = "bar" \}\)/);
   assert.match(model.source, /elapsed >= 6/);
   assert.match(model.source, /tostring\(event\.reason\)/);
+  const withoutOptions = sceneSource(system, { ...exploration, properties: {} });
+  assert.match(withoutOptions.source, /\["exploration"\] = \{ layers =/);
   for (const mode of ["immediate", "beat", "bar"]) {
     assert.match(sceneSource(system, exploration, combat, mode).source,
       new RegExp(`quantize = "${mode}"`));

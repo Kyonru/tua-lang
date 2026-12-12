@@ -1,7 +1,7 @@
 {
   "replay": {
     "status": "passed",
-    "compiler": "/Users/kyonru/Documents/projects/Experiments/tlua/target/release/tua",
+    "compiler": "./target/release/tua",
     "compiler_sha256": "3e49f76e0ec726d9b0fb6cb24c8497b242c92ce170ba6320a31f6a16b85e48ec",
     "seed": 71,
     "frames": 130,

@@ -25,6 +25,14 @@ fn main() -> ExitCode {
 
 fn run_main() -> ExitCode {
     match parse_args(env::args().skip(1)) {
+        #[cfg(feature = "luau-migration-spike")]
+        Ok(CliAction::Command { name, .. })
+            if tua_core::analysis::luau_spike::enabled()
+                && !matches!(name, CommandName::Check | CommandName::Lsp) =>
+        {
+            eprintln!("Luau migration spike supports only check and the explicit LSP probe; no build or runtime operations are available in this experimental mode");
+            ExitCode::FAILURE
+        }
         Ok(CliAction::Help) => {
             print!("{HELP}");
             ExitCode::SUCCESS

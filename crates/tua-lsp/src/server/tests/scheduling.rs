@@ -2367,6 +2367,147 @@ fn idle_server_builds_and_reports_the_project_pattern_corpus() {
         .is_some_and(|bytes| bytes > 0));
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn adopted_project_patterns_follow_current_native_module_aliases() {
+    let project = TempProject::new("adopted-pattern-alias");
+    project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    project.write(".luaurc", r#"{"aliases":{"game":"./src/first"}}"#);
+    for (path, value) in [
+        ("src/first/score.tua", 31),
+        ("src/second/score.luau", 47),
+        ("src/unrelated.tua", 99),
+    ] {
+        project.write(
+            path,
+            &format!("local score = if true then 1 else 0\nprint(score, {value})\nprint(score, {value})\nreturn {{ hp = score }}\n"),
+        );
+    }
+    let source = "local model = require(\"@game/score\")\nlocal score = model.hp\nprint(score,";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let config = project.uri_for(".luaurc");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_root(1, project.uri()));
+    server.send_without_drain(did_open(&uri, source));
+    enable_project_pattern_corpus(&mut server.server);
+    let work = server
+        .server
+        .take_next_pattern_corpus_work(Instant::now() + Duration::from_secs(1))
+        .expect("adopted sources should be admitted to the opted-in background corpus");
+    finish_pattern_work(&mut server.server, work);
+    assert_eq!(
+        server.server.analysis.project_pattern_corpus_stats().files,
+        4
+    );
+    let inline = json!({"jsonrpc":"2.0","id":2,"method":"textDocument/inlineCompletion","params":{
+        "textDocument":{"uri":uri}, "position":lsp_position_after(source, "print(score,")
+    }});
+    let query = |server: &TestServer| {
+        server
+            .server
+            .prepare_standard_inline_completion(&inline)
+            .execute(&std::sync::atomic::AtomicBool::new(false))
+    };
+    let resolve = |server: &mut TestServer, id| {
+        server.send_without_drain(
+            json!({"jsonrpc":"2.0","id":id,"method":"textDocument/hover","params":{
+                "textDocument":{"uri":uri}, "position":lsp_position_after(source, "model.h")
+            }}),
+        );
+        let hover = response_with_id(server.output(), id);
+        assert!(
+            hover["result"]["contents"]["value"]
+                .as_str()
+                .is_some_and(|value| value.contains("number")),
+            "{hover}"
+        );
+    };
+    resolve(&mut server, 3);
+    let first = query(&server);
+    server.send_without_drain(cache_stats_request(20));
+    let inline_stats = &response_with_id(server.output(), 20)["result"]["inlineCompletion"];
+    assert!(
+        first[0]["insertText"]
+            .as_str()
+            .is_some_and(|value| value.trim_start().starts_with("31")),
+        "{first}, inline cache stats {inline_stats}"
+    );
+
+    server.send_without_drain(did_open(&config, r#"{"aliases":{"game":"./src/second"}}"#));
+    let stale = query(&server);
+    assert_eq!(stale, json!([]));
+    resolve(&mut server, 4);
+    let redirected = query(&server);
+    assert!(
+        redirected[0]["insertText"]
+            .as_str()
+            .is_some_and(|value| value.trim_start().starts_with("47")),
+        "{redirected}"
+    );
+
+    let provider = project.uri_for("src/second/score.luau");
+    server.send_without_drain(did_open(
+        &provider,
+        "local score = 1\nprint(score, 53)\nprint(score, 53)\nreturn { hp = score }\n",
+    ));
+    resolve(&mut server, 5);
+    assert_eq!(query(&server), json!([]));
+    let changed = server
+        .server
+        .take_next_pattern_corpus_work(Instant::now() + Duration::from_secs(1))
+        .expect("an unsaved adopted provider should refresh its exact line patterns");
+    assert_eq!(changed.paths, [project.path.join("src/second/score.luau")]);
+    finish_pattern_work(&mut server.server, changed);
+    let edited = query(&server);
+    assert!(
+        edited[0]["insertText"]
+            .as_str()
+            .is_some_and(|value| value.trim_start().starts_with("53")),
+        "{edited}"
+    );
+}
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn adopted_statistical_patterns_use_opt_in_background_work() {
+    let project = TempProject::new("adopted-statistical-patterns");
+    project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    for (path, local) in [("src/a.tua", "position"), ("src/b.luau", "velocity")] {
+        project.write(
+            path,
+            &format!(
+                "local {local} = if true then 0 else 1\n{}",
+                format!("{local} = 1\n").repeat(40)
+            ),
+        );
+    }
+    let source = "local point = 0\r\npoint =";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_root(1, project.uri()));
+    server.send_without_drain(did_open(&uri, source));
+    let now = Instant::now() + Duration::from_secs(1);
+    assert!(server.server.take_next_pattern_corpus_work(now).is_none());
+    server.send_without_drain(did_change_configuration(json!({
+        "completion": {"inline": {
+            "enabled": true,
+            "sources": {"semantic": false, "currentFile": false, "project": false, "statistical": true}
+        }}
+    })));
+    let work = server.server.take_next_pattern_corpus_work(now).unwrap();
+    finish_pattern_work(&mut server.server, work);
+    let inline = json!({"jsonrpc":"2.0","id":2,"method":"textDocument/inlineCompletion","params":{
+        "textDocument":{"uri":uri}, "position":lsp_position_after(source, "\r\npoint =")
+    }});
+    let result = server
+        .server
+        .prepare_standard_inline_completion(&inline)
+        .execute(&std::sync::atomic::AtomicBool::new(false));
+    assert_eq!(result[0]["insertText"], " 1", "{result}");
+}
+
 #[test]
 fn workspace_warm_batches_files_without_starving_open_file_priority() {
     let temp = TempProject::new("warm-file-batches");

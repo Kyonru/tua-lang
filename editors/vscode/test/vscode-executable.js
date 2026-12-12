@@ -7,6 +7,7 @@ const MACOS_EXECUTABLES = [
   "/Applications/Visual Studio Code.app/Contents/MacOS/Code",
   "/Applications/Visual Studio Code.app/Contents/MacOS/Electron",
 ];
+const TRANSIENT_DOWNLOAD_CODES = new Set(["EAI_AGAIN", "ENOTFOUND", "ECONNRESET", "ETIMEDOUT"]);
 
 function localVSCodeExecutable(options = {}) {
   const env = options.env || process.env;
@@ -24,6 +25,31 @@ function localVSCodeExecutable(options = {}) {
   return undefined;
 }
 
+async function downloadVSCodeExecutable({
+  version = process.env.TUA_TEST_VSCODE_VERSION,
+  platform = process.platform,
+  existsSync = fs.existsSync,
+  download = require("@vscode/test-electron").downloadAndUnzipVSCode,
+} = {}) {
+  let executable;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      executable = await download({ version, timeout: 30000 });
+      break;
+    } catch (error) {
+      // test-electron retries file transfers internally. Its version lookup
+      // can fail before the transfer loop starts.
+      const transient = error?.constructor?.name === "TimeoutError" || TRANSIENT_DOWNLOAD_CODES.has(error?.code);
+      if (!transient || attempt === 3) throw error;
+    }
+  }
+  if (platform === "darwin" && !existsSync(executable) && path.basename(executable) === "Electron") {
+    const code = path.join(path.dirname(executable), "Code");
+    if (existsSync(code)) return code;
+  }
+  return executable;
+}
+
 // test-electron assumes Microsoft's CLI filename even for a VSCodium app.
 function localVSCodeCliArgs(executable, options = {}) {
   const resolve = options.resolve || require("@vscode/test-electron").resolveCliArgsFromVSCodeExecutablePath;
@@ -37,6 +63,7 @@ function localVSCodeCliArgs(executable, options = {}) {
 }
 
 module.exports = {
+  downloadVSCodeExecutable,
   localVSCodeCliArgs,
   MACOS_EXECUTABLES,
   localVSCodeExecutable,

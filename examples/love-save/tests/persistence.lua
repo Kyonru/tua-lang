@@ -15,7 +15,9 @@ local function clear()
     "fixtures require isolated identity"
   )
   for _, path in ipairs(paths) do
-    if love.filesystem.getInfo(path) then assert(love.filesystem.remove(path)) end
+    if love.filesystem.getInfo(path) then
+      assert(love.filesystem.remove(path))
+    end
   end
 end
 local function oldContract(version, schema)
@@ -38,7 +40,9 @@ local function run(phase)
     clear()
     local session = Session.new()
     assert(session.issue() == nil and session.snapshot().score == 0)
-    for index = 1, 8 do assert(session.score()) end
+    for index = 1, 8 do
+      assert(session.score())
+    end
     assert(session.save())
     assert(session.dispose(false))
     print("SAVE_PHASE_1_OK persisted score=8")
@@ -89,10 +93,8 @@ local function run(phase)
   unchanged(a, b)
 
   clear()
-  local future = oldContract(
-    3,
-    Save.record({ score = Save.number(0), musicOn = Save.boolean(true) })
-  )
+  local future =
+    oldContract(3, Save.record({ score = Save.number(0), musicOn = Save.boolean(true) }))
   assert(future:save({ score = 99, musicOn = true }))
   session = Session.new()
   blocked(session, "future_version")
@@ -110,7 +112,9 @@ local function run(phase)
   session.update(20)
   unchanged(a, b)
   local remove = love.filesystem.remove
-  love.filesystem.remove = function() return nil, "injected reset failure" end
+  love.filesystem.remove = function()
+    return nil, "injected reset failure"
+  end
   assert(not session.confirmReset())
   assert(session.ui.confirmReset and session.ui.notice:find("injected reset failure", 1, true))
   love.filesystem.remove = remove
@@ -147,7 +151,9 @@ local function run(phase)
   session.requestReset()
   remove = love.filesystem.remove
   love.filesystem.remove = function(path)
-    if path == paths[2] then return nil, "second deletion failed" end
+    if path == paths[2] then
+      return nil, "second deletion failed"
+    end
     return remove(path)
   end
   assert(not session.confirmReset())
@@ -167,7 +173,9 @@ local function run(phase)
   session = Session.new()
   assert(session.score())
   local write = love.filesystem.write
-  love.filesystem.write = function() return nil, "injected write failure" end
+  love.filesystem.write = function()
+    return nil, "injected write failure"
+  end
   assert(not session.save())
   assert(session.snapshot().score == 1 and session.ui.notice:find("injected", 1, true))
   love.filesystem.write = write
@@ -176,6 +184,8 @@ local function run(phase)
   assert(Profile.new():load().score == 1)
   clear()
   love.filesystem.remove("__tua_saves")
-  print("SAVE_PHASE_2_OK restart, autosave, UI isolation, quit, migration, future, corruption, recovery, reset, retry")
+  print(
+    "SAVE_PHASE_2_OK restart, autosave, UI isolation, quit, migration, future, corruption, recovery, reset, retry"
+  )
 end
 return { run = run }

@@ -133,19 +133,20 @@ struct ScoredWorkspaceSymbol {
     symbol: WorkspaceSymbol,
 }
 
-fn symbol_score(symbol: &WorkspaceSymbol, query: &str) -> Option<usize> {
+pub(crate) fn symbol_score(symbol: &WorkspaceSymbol, query: &str) -> Option<usize> {
+    symbol_name_score(&symbol.name, symbol.container_name.as_deref(), query)
+}
+
+pub(crate) fn symbol_name_score(name: &str, container: Option<&str>, query: &str) -> Option<usize> {
     let query = query.trim();
 
     if query.is_empty() {
         return Some(0);
     }
 
-    let qualified = symbol
-        .container_name
-        .as_ref()
-        .map(|container| format!("{container}.{}", symbol.name));
+    let qualified = container.map(|container| format!("{container}.{name}"));
 
-    fuzzy_score(query, &symbol.name).or_else(|| {
+    fuzzy_score(query, name).or_else(|| {
         qualified
             .as_deref()
             .and_then(|qualified| fuzzy_score(query, qualified).map(|score| score + 25))

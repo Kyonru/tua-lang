@@ -26,12 +26,12 @@ const used = new Set();
 for (const [page, files] of Object.entries(coverage)) {
   if (!Array.isArray(files) || files.length === 0) throw new Error(`${page} needs at least one example`);
   for (const relative of files) {
-    if (!/^src\/[a-z_]+\.tua$/.test(relative)) throw new Error(`${page} has an invalid feature example path: ${relative}`);
+    if (!/^src\/[a-z_]+\.(?:tua|luau)$/.test(relative)) throw new Error(`${page} has an invalid feature example path: ${relative}`);
     if (used.has(relative)) throw new Error(`${relative} is assigned to more than one feature guide`);
     used.add(relative);
     const source = fs.readFileSync(path.join(featureRoot, relative), "utf8");
     if (!source.startsWith("-- Feature:")) throw new Error(`${relative} needs a feature description on its first line`);
-    const moduleName = path.basename(relative, ".tua");
+    const moduleName = path.parse(relative).name;
     if (!entry.includes(`require("${moduleName}")`)) throw new Error(`${relative} is not included in src/main.tua`);
     count += 1;
   }

@@ -8,8 +8,8 @@ use crate::source::{
     discover_project_files, io_diagnostic, read_source_file, SourceFile, SourceKind,
 };
 use tua_core::{
-    format_source, path_security::reject_symlink_path, LoadedConfig, ParsedLanguage,
-    ProjectWorkspace, VfsSourceKind,
+    format_source, path_security::reject_symlink_path, Diagnostic, FormatOptions, LoadedConfig,
+    ParsedLanguage, ProjectLanguage, ProjectWorkspace, VfsSourceKind,
 };
 
 pub(crate) fn run_fmt(
@@ -18,14 +18,11 @@ pub(crate) fn run_fmt(
     check: bool,
     paths: &[PathBuf],
     stdin_filepath: Option<&Path>,
+    select_luau: bool,
 ) -> Result<String, CliError> {
     let cwd = cwd.as_ref();
     let workspace = ProjectWorkspace::from_loaded(cwd, loaded);
     let options = workspace.config().format.options();
-    let language = |path: &Path| match workspace.source_kind_for_path(path) {
-        Some(VfsSourceKind::Lua) => ParsedLanguage::Lua,
-        _ => ParsedLanguage::Tua,
-    };
     if let Some(path) = stdin_filepath {
         if !paths.is_empty() {
             return Err(CliError::usage(
@@ -42,8 +39,8 @@ pub(crate) fn run_fmt(
         if source.len() > limit {
             return Err(CliError::usage("formatter stdin exceeds source byte limit"));
         }
-        let formatted =
-            format_source(&path, &source, &options, language(&path)).map_err(|errors| {
+        let formatted = format_workspace_source(&workspace, &path, &source, &options, select_luau)
+            .map_err(|errors| {
                 CliError::from_diagnostics("format failed", sorted_diagnostics(errors))
             })?;
         if check {
@@ -95,11 +92,12 @@ pub(crate) fn run_fmt(
                 continue;
             }
         };
-        let formatted = match format_source(
+        let formatted = match format_workspace_source(
+            &workspace,
             &source_file.path,
             &source,
             &options,
-            language(&source_file.path),
+            select_luau,
         ) {
             Ok(formatted) => formatted,
             Err(mut source_diagnostics) => {
@@ -145,6 +143,43 @@ pub(crate) fn run_fmt(
     }
 }
 
+fn format_workspace_source(
+    workspace: &ProjectWorkspace,
+    path: &Path,
+    source: &str,
+    options: &FormatOptions,
+    select_luau: bool,
+) -> Result<String, Vec<Diagnostic>> {
+    let adopted = workspace.config().language == ProjectLanguage::Luau
+        && workspace.source_classification(path).is_typed();
+    let standalone =
+        !workspace.config_found() && tua_core::config::is_explicit_loose_luau(path, select_luau);
+    if adopted || standalone {
+        #[cfg(feature = "luau-migration-spike")]
+        return tua_core::formatter::format_luau_source(path, source, options);
+        #[cfg(not(feature = "luau-migration-spike"))]
+        return Err(vec![Diagnostic::error(
+            path,
+            1,
+            1,
+            "This build does not include the native Luau formatter",
+        )]);
+    }
+    if select_luau {
+        return Err(vec![Diagnostic::error(
+            path,
+            1,
+            1,
+            "Luau formatting requires an adopted typed source or a standalone .tua or .luau file",
+        )]);
+    }
+    let language = match workspace.source_kind_for_path(path) {
+        Some(VfsSourceKind::Lua) => ParsedLanguage::Lua,
+        _ => ParsedLanguage::Tua,
+    };
+    format_source(path, source, options, language)
+}
+
 fn format_check_message(cwd: &Path, changed: &[PathBuf]) -> String {
     let mut lines = vec!["format check failed; run `tua fmt`".to_owned()];
 
@@ -177,13 +212,29 @@ fn explicit_path(
         .extension()
         .and_then(|value| value.to_str())
         .unwrap_or("");
+    if extension == "luau" {
+        if let Some(root) =
+            tua_core::config::nearest_config_root(&path).filter(|root| *root != workspace.root())
+        {
+            return Err(CliError::usage(format!(
+                "run `tua fmt` from the configured project root: {}",
+                root.display()
+            )));
+        }
+        if !workspace.config_found() {
+            return Ok(path);
+        }
+    }
+    let adopted_typed = workspace.config().language == ProjectLanguage::Luau
+        && workspace.source_classification(&path).is_typed();
     if extension != "lua"
         && extension != workspace.config().extension
         && extension != "tua"
         && extension != "tdialogue"
+        && !adopted_typed
     {
         return Err(CliError::usage(
-            "formatter paths must name a .tua, .lua, .tdialogue, or configured source file",
+            "formatter paths must name a .tua, .lua, .tdialogue, configured source file, or .luau in an adopted project",
         ));
     }
     Ok(path)

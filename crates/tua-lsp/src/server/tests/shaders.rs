@@ -463,3 +463,88 @@ fn inline_shader_worker_maps_errors_and_clears_them_after_unsaved_edits() {
         .any(|d| d["code"] == "TL2016"));
     assert_eq!(calls.load(Ordering::Relaxed), 2);
 }
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn adopted_shader_worker_reuses_checked_import_loader_and_overlay_model() {
+    let temp = TempProject::new("adopted-shader-worker");
+    temp.write(
+        "tua.toml",
+        "language = \"luau\"\nsource = \".\"\nout = \"build\"\n",
+    );
+    let source = "local effect = require(\"./producer\")\nprint(effect)\n";
+    temp.write("main.tua", source);
+    temp.write("producer.luau", "return shader(\"effect.glsl\")\n");
+    temp.write("effect.glsl", "vec4 effect() {}");
+    let mut initialize = initialize_with_root(1, temp.uri());
+    initialize["params"]["initializationOptions"] = json!({"workspaceTrusted": true});
+    let calls = Arc::new(AtomicUsize::new(0));
+    let shader_uri = temp.uri_for("effect.glsl");
+    let producer_uri = temp.uri_for("producer.luau");
+    let output = run_shader_chunks(
+        vec![
+            (
+                Duration::ZERO,
+                vec![
+                    initialize,
+                    did_open(&temp.uri_for("main.tua"), source),
+                    did_open(&shader_uri, "vec4 effect() { broken }"),
+                ],
+            ),
+            (
+                Duration::from_millis(1500),
+                vec![did_change(
+                    &temp.uri_for("main.tua"),
+                    &format!("{source}\n"),
+                    2,
+                )],
+            ),
+            (
+                Duration::from_millis(1000),
+                vec![did_change(&shader_uri, "vec4 effect() {}", 2)],
+            ),
+            (
+                Duration::from_millis(1200),
+                vec![json!({"jsonrpc":"2.0","method":"exit"})],
+            ),
+        ],
+        calls.clone(),
+    );
+    let publications = |uri: &str| {
+        output
+            .iter()
+            .filter(|message| {
+                message["method"] == "textDocument/publishDiagnostics"
+                    && message["params"]["uri"] == uri
+            })
+            .collect::<Vec<_>>()
+    };
+    let shader = publications(&shader_uri);
+    let producer = publications(&producer_uri);
+    let has_error = |message: &&Value| {
+        message["params"]["diagnostics"]
+            .as_array()
+            .is_some_and(|diagnostics| {
+                diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic["code"] == "TL2016")
+            })
+    };
+    assert!(shader.iter().any(has_error), "{output:#?}");
+    assert!(
+        producer.iter().any(has_error),
+        "actual checked import loader span missing: {output:#?}"
+    );
+    assert!(
+        shader.last().unwrap()["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "{output:#?}"
+    );
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        2,
+        "unchanged captured GLSL must reuse validator outcomes"
+    );
+}

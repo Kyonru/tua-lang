@@ -32,7 +32,7 @@ impl BuiltinModule {
     pub(crate) fn is_lazy(&self) -> bool {
         matches!(
             self.name,
-            "Log" | "AudioDesign" | "Dialogue" | "BoundedQueue"
+            "Log" | "AudioDesign" | "Dialogue" | "BoundedQueue" | "PGM" | "Shove"
         )
     }
 }
@@ -61,6 +61,31 @@ pub(crate) const CAMERA: BuiltinModule = BuiltinModule {
     summary: "built-in 2D camera module",
     documentation: "Create a 2D camera with `Camera.new({...})`: follow styles, \
         smoothing, bounds, zoom, shake, viewports, and screen/world conversion.",
+};
+
+pub(crate) const SHOVE: BuiltinModule = BuiltinModule {
+    name: "Shove",
+    runtime: "shove",
+    source: include_str!("../../../vendor/runtime/shove/contract.lua"),
+    summary: "fixed-resolution rendering and layer composition",
+    documentation: "Set a virtual resolution with Shove.setResolution, then wrap drawing in Shove.beginDraw() and Shove.endDraw(). Use Shove.screenToViewport for picking.",
+};
+
+pub(crate) const PGM: BuiltinModule = BuiltinModule {
+    name: "PGM",
+    runtime: "tuapgm",
+    source: include_str!("../../../vendor/runtime/tuapgm.lua"),
+    summary: "portable graymap decoder",
+    documentation: "Decode P2 or P5 bytes with PGM.decode(bytes). Read raw integer samples with raster:get(column, row) using zero-based coordinates.",
+};
+
+pub(crate) const SCENE3D: BuiltinModule = BuiltinModule {
+    name: "Scene3D",
+    runtime: "tuascene3d",
+    source: include_str!("../../../vendor/runtime/tuascene3d/tuascene3d.lua"),
+    summary: "experimental static 3D box world",
+    documentation:
+        "Create a world with `Scene3D.world()`. Place a box with `world:addBox({ center = ..., size = ... })`. Y points up, and size gives the full dimensions in world units. Pick a surface with `world:raycast(camera:screenRay(x, y), maxDistance)`. Enable `[scene3d]` in tua.toml to bundle the helper when used.",
 };
 
 pub(crate) const SHADER_SCAN: BuiltinModule = BuiltinModule {
@@ -122,21 +147,38 @@ pub(crate) const BOUNDED_QUEUE: BuiltinModule = BuiltinModule {
 // These modules are inferred together and shared by the common type environment.
 // Opt-in APIs below are inferred only for files that mention them.
 pub(crate) const EAGER_MODULES: &[BuiltinModule] =
-    &[TWEEN, CAMERA, SHADER_SCAN, ROT, BEHAVIOR_TREE];
+    &[TWEEN, CAMERA, SHADER_SCAN, ROT, BEHAVIOR_TREE, SCENE3D];
 pub(crate) const MODULES: &[BuiltinModule] = &[
     TWEEN,
     CAMERA,
     SHADER_SCAN,
     ROT,
     BEHAVIOR_TREE,
+    SCENE3D,
     TWEEN_PREFERRED,
     LOG,
     AUDIO_DESIGN,
     DIALOGUE,
     BOUNDED_QUEUE,
+    SHOVE,
+    PGM,
 ];
 
 pub(crate) const TWEEN_INSTANCE_TYPE: &str = "tween.Tween";
+
+struct ModuleContract {
+    value: Type,
+    aliases: Vec<(String, Type)>,
+}
+
+impl Default for ModuleContract {
+    fn default() -> Self {
+        Self {
+            value: Type::Any,
+            aliases: Vec::new(),
+        }
+    }
+}
 
 pub(crate) fn module(name: &str) -> Option<&'static BuiltinModule> {
     MODULES.iter().find(|module| module.name == name)
@@ -158,16 +200,26 @@ pub(crate) fn module_type(module: &BuiltinModule) -> Type {
     if module.name == TWEEN_PREFERRED.name {
         return module_type(&TWEEN);
     }
-    if module.name == LOG.name {
-        static LOG_TYPE: OnceLock<Type> = OnceLock::new();
-        return LOG_TYPE
+    static LOG_TYPE: OnceLock<Type> = OnceLock::new();
+    static AUDIO_TYPE: OnceLock<Type> = OnceLock::new();
+    static SHOVE_TYPE: OnceLock<Type> = OnceLock::new();
+    static PGM_TYPE: OnceLock<Type> = OnceLock::new();
+    let lazy = match module.name {
+        "Log" => Some((&LOG_TYPE, &LOG)),
+        "AudioDesign" => Some((&AUDIO_TYPE, &AUDIO_DESIGN)),
+        "Shove" => Some((&SHOVE_TYPE, &SHOVE)),
+        "PGM" => Some((&PGM_TYPE, &PGM)),
+        _ => None,
+    };
+    if let Some((cache, builtin)) = lazy {
+        return cache
             .get_or_init(|| {
                 std::thread::Builder::new()
-                    .name("tua-log-type".to_owned())
+                    .name(format!("tua-{}-type", builtin.name))
                     .stack_size(16 * 1024 * 1024)
-                    .spawn(|| {
+                    .spawn(move || {
                         INFERRING.with(|inferring| inferring.set(true));
-                        infer_module_type(&LOG)
+                        infer_module_contract(builtin).value
                     })
                     .ok()
                     .and_then(|thread| thread.join().ok())
@@ -175,25 +227,16 @@ pub(crate) fn module_type(module: &BuiltinModule) -> Type {
             })
             .clone();
     }
-    if module.name == AUDIO_DESIGN.name {
-        static AUDIO_TYPE: OnceLock<Type> = OnceLock::new();
-        return AUDIO_TYPE
-            .get_or_init(|| {
-                std::thread::Builder::new()
-                    .name("tua-audio-design-type".to_owned())
-                    .stack_size(16 * 1024 * 1024)
-                    .spawn(|| {
-                        INFERRING.with(|inferring| inferring.set(true));
-                        infer_module_type(&AUDIO_DESIGN)
-                    })
-                    .ok()
-                    .and_then(|thread| thread.join().ok())
-                    .unwrap_or(Type::Any)
-            })
-            .clone();
-    }
-    static TYPES: OnceLock<Vec<Type>> = OnceLock::new();
-    let types = TYPES.get_or_init(|| {
+    let index = EAGER_MODULES
+        .iter()
+        .position(|candidate| candidate.name == module.name)
+        .expect("module comes from MODULES");
+    eager_module_contracts()[index].value.clone()
+}
+
+fn eager_module_contracts() -> &'static [ModuleContract] {
+    static CONTRACTS: OnceLock<Vec<ModuleContract>> = OnceLock::new();
+    CONTRACTS.get_or_init(|| {
         // Inference recurses deeply over a whole module. Run it once on a
         // thread with a known stack, whichever thread asks first.
         std::thread::Builder::new()
@@ -203,33 +246,54 @@ pub(crate) fn module_type(module: &BuiltinModule) -> Type {
                 // The runtimes' own environments must not include the modules
                 // being inferred, or inference would wait on itself.
                 INFERRING.with(|inferring| inferring.set(true));
-                EAGER_MODULES.iter().map(infer_module_type).collect()
+                EAGER_MODULES.iter().map(infer_module_contract).collect()
             })
             .and_then(|thread| {
                 thread
                     .join()
                     .map_err(|_| std::io::Error::other("built-in module inference panicked"))
             })
-            .unwrap_or_else(|_| vec![Type::Any; EAGER_MODULES.len()])
-    });
-    let index = EAGER_MODULES
-        .iter()
-        .position(|candidate| candidate.name == module.name)
-        .expect("module comes from MODULES");
-    types[index].clone()
+            .unwrap_or_else(|_| {
+                EAGER_MODULES
+                    .iter()
+                    .map(|_| ModuleContract::default())
+                    .collect()
+            })
+    })
 }
 
-fn infer_module_type(module: &BuiltinModule) -> Type {
+fn infer_module_contract(module: &BuiltinModule) -> ModuleContract {
     let path = Path::new(module.runtime).with_extension("lua");
     let Ok(parsed) = crate::parse_lua_source(&path, module.source.to_owned()) else {
-        return Type::Any;
+        return ModuleContract::default();
     };
     let Ok(environment) = build_type_environment(&parsed) else {
-        return Type::Any;
+        return ModuleContract::default();
     };
-    crate::module_index::infer_module_exports_with_optional_environment(&parsed, Some(&environment))
-        .map(|exports| inline_aliases(&exports.value_type, &environment, &mut Vec::new()))
-        .unwrap_or(Type::Any)
+    let value = crate::module_index::infer_module_exports_with_optional_environment(
+        &parsed,
+        Some(&environment),
+    )
+    .map(|exports| inline_aliases(&exports.value_type, &environment, &mut Vec::new()))
+    .unwrap_or(Type::Any);
+    let mut aliases = Vec::new();
+    if module.name == SCENE3D.name {
+        for name in [
+            "SceneCapsuleContact",
+            "SceneCharacter",
+            "SceneMeshAsset",
+            "SceneMeshPose",
+            "SceneMeshVertex",
+            "ScenePoint",
+            "SceneWorld",
+        ] {
+            if environment.alias(name).is_some() {
+                let ty = inline_aliases(&Type::alias(name), &environment, &mut Vec::new());
+                aliases.push((name.to_owned(), ty));
+            }
+        }
+    }
+    ModuleContract { value, aliases }
 }
 
 /// Replace aliases defined by the runtime with their structure. A class that
@@ -296,6 +360,12 @@ fn inline_aliases(ty: &Type, environment: &TypeEnvironment, visiting: &mut Vec<S
         Type::Function(function) => {
             let mut function = function.clone();
             for parameter in &mut function.parameters {
+                if parameter.documentation.is_none() {
+                    if let Type::Alias(name) = &parameter.ty {
+                        parameter.documentation =
+                            environment.alias_documentation(name).map(str::to_owned);
+                    }
+                }
                 parameter.ty = inline_aliases(&parameter.ty, environment, visiting);
             }
             if let Some(vararg) = function.vararg_type.as_mut() {
@@ -374,7 +444,13 @@ pub(crate) fn builtin_type_aliases() -> Vec<(String, Type)> {
             other => other,
         }
     });
-    vec![(TWEEN_INSTANCE_TYPE.to_owned(), instance.clone())]
+    let mut aliases = vec![(TWEEN_INSTANCE_TYPE.to_owned(), instance.clone())];
+    aliases.extend(
+        eager_module_contracts()
+            .iter()
+            .flat_map(|contract| contract.aliases.iter().cloned()),
+    );
+    aliases
 }
 
 /// Locals that make the built-in modules visible in `parsed`. A module whose
@@ -918,5 +994,22 @@ mod rng_collection_tests {
                 "{errors:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod shove_tests {
+    use super::*;
+
+    #[test]
+    fn shove_viewport_contract_is_typed() {
+        let Type::Table(module) = module_type(&SHOVE) else {
+            panic!("Shove must expose a typed module");
+        };
+        let field = module.field("getViewportWidth").expect("width query");
+        assert!(
+            matches!(&field.ty, Type::Function(f) if *f.return_type == Type::number()),
+            "{field:?}"
+        );
     }
 }

@@ -93,37 +93,31 @@ project format; see [Quickstart](quickstart.md) for a first program and
 
 ## Build The CLI From Source
 
-Building from source requires Rust and Cargo. From the repository root:
+Building the explicit Luau preview from source requires Rust, Cargo, Python
+3.12+, CMake, Ninja, and a matching C++17 toolchain. Prepare the pinned
+analyzer archives once as a separate development dependency step:
 
-```bash
-cargo build -p tua-cli
+```sh
+D="$PWD/internal/luau-deps"
+python3 scripts/luau-migration/analyzer/prepare_deps.py --deps "$D" --fetch
+python3 scripts/luau-migration/analyzer/build_native.py --deps "$D" \
+  --native-out "$D/native" --native-work "$D/build"
+export TUA_LUAU_SPIKE_NATIVE="$D/native/static"
+cargo build --release --locked --offline -p tua-cli --features luau-migration-spike
 ```
 
-The debug binary is written to:
+The explicit `--fetch` is only a development-time archive download. For
+offline development, supply the exact pinned archives instead; the
+preparation and build scripts verify hashes. The release binary contains
+the native analyzer statically, so running the CLI or installing the
+matching VSIX requires no network fetch, C++ toolchain, shared Luau
+library, or extra analyzer installation.
 
-```text
-target/debug/tua
-```
-
-For a release build:
-
-```bash
-cargo build --release -p tua-cli
-```
-
-During development, commands can run directly through Cargo:
-
-```bash
-cargo run -p tua-cli -- --help
-```
-
-For example:
-
-```bash
-cargo run -p tua-cli -- init
-cargo run -p tua-cli -- check
-cargo run -p tua-cli -- build
-```
+Use `target/release/tua` for the CLI or select it as the VS Code server.
+Set `language = "luau"` in an adopted project's configuration. During
+the migration an ordinary Cargo build without the native feature supports
+legacy projects only and must refuse adopted projects. See the
+[migration guide](luau-migration.md).
 
 Repository contributors should use the setup and verification workflows in
 [CONTRIBUTING.md](https://github.com/Kyonru/tua-lang/blob/main/CONTRIBUTING.md).

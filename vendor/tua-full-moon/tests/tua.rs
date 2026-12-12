@@ -41,3 +41,17 @@ fn contextual_words_remain_ordinary_identifiers() {
         );
     }
 }
+
+#[test]
+fn ordinary_ascii_word_separators_round_trip() {
+    let source = "local\x0bvalue =\x0c 1\nreturn value\n";
+    for version in [LuaVersion::lua51(), LuaVersion::luau(), LuaVersion::tua()] {
+        assert_eq!(
+            parse_fallible(source, version)
+                .into_result()
+                .unwrap()
+                .to_string(),
+            source
+        );
+    }
+}

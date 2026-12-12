@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use tua_core::{
@@ -304,14 +304,22 @@ pub(super) fn lsp_hover_from_core(hover: Hover, source: &str) -> Value {
 }
 
 pub(super) fn lsp_signal_graph_from_core(graph: SignalGraph, snapshot: &AnalysisSnapshot) -> Value {
+    lsp_signal_graph_from_sources(graph, |path| snapshot.source(path))
+}
+
+pub(super) fn lsp_signal_graph_from_sources<'a>(
+    graph: SignalGraph,
+    source: impl Fn(&Path) -> Option<&'a str>,
+) -> Value {
     json!({
         "events": graph.events.into_iter().map(|event| {
-            json!({
+            let adopted = event.adopted;
+            let mut value = json!({
                 "id": event.id,
                 "name": event.name,
                 "bus": event.bus,
                 "busUri": uri_from_path(&event.bus_path),
-                "resolvedPayload": lsp_signal_graph_parameters(event.resolved_payload),
+                "resolvedPayload": lsp_signal_graph_parameters(event.resolved_payload, adopted),
                 "schemaConflict": event.schema_conflict,
                 "calls": event.calls.into_iter().map(|call| {
                     json!({
@@ -325,29 +333,38 @@ pub(super) fn lsp_signal_graph_from_core(graph: SignalGraph, snapshot: &Analysis
                             SignalGraphCallRole::Cleanup => "cleanup",
                             SignalGraphCallRole::Query => "query",
                         },
-                        "range": lsp_range_for_source(snapshot.source(&call.path).unwrap_or(""), call.span),
-                        "callRange": lsp_range_for_source(snapshot.source(&call.path).unwrap_or(""), call.call_span),
-                        "insertionPosition": lsp_position_for_source(snapshot.source(&call.path).unwrap_or(""), call.insertion_position),
+                        "range": lsp_range_for_source(source(&call.path).unwrap_or(""), call.span),
+                        "callRange": lsp_range_for_source(source(&call.path).unwrap_or(""), call.call_span),
+                        "insertionPosition": lsp_position_for_source(source(&call.path).unwrap_or(""), call.insertion_position),
                         "indentation": call.indentation,
-                        "payload": lsp_signal_graph_parameters(call.payload),
-                        "inferredPayload": lsp_signal_graph_parameters(call.inferred_emit_payload),
+                        "payload": lsp_signal_graph_parameters(call.payload, adopted),
+                        "inferredPayload": lsp_signal_graph_parameters(call.inferred_emit_payload, adopted),
                     })
                 }).collect::<Vec<_>>()
-            })
+            });
+            if adopted {
+                value["adopted"] = json!(true);
+                value["eventLiteral"] = json!(event.event_literal);
+            }
+            value
         }).collect::<Vec<_>>()
     })
 }
 
-fn lsp_signal_graph_parameters(parameters: Option<Vec<SignalGraphParameter>>) -> Value {
+fn lsp_signal_graph_parameters(
+    parameters: Option<Vec<SignalGraphParameter>>,
+    adopted: bool,
+) -> Value {
     parameters
         .map(|parameters| {
             parameters
                 .into_iter()
                 .map(|parameter| {
-                    json!({
-                        "name": parameter.name,
-                        "type": parameter.type_label
-                    })
+                    let mut value = json!({"name": parameter.name, "type": parameter.type_label});
+                    if adopted {
+                        value["insertType"] = json!(parameter.insert_type);
+                    }
+                    value
                 })
                 .collect::<Vec<_>>()
         })
@@ -358,6 +375,13 @@ fn lsp_signal_graph_parameters(parameters: Option<Vec<SignalGraphParameter>>) ->
 pub(super) fn lsp_asset_inventory_from_core(
     inventory: AssetInventory,
     snapshot: &AnalysisSnapshot,
+) -> Value {
+    lsp_asset_inventory_from_sources(inventory, |path| snapshot.source(path))
+}
+
+pub(super) fn lsp_asset_inventory_from_sources<'a>(
+    inventory: AssetInventory,
+    source: impl Fn(&std::path::Path) -> Option<&'a str>,
 ) -> Value {
     json!({
         "assets": inventory.assets.into_iter().map(|asset| {
@@ -375,7 +399,7 @@ pub(super) fn lsp_asset_inventory_from_core(
                 "references": asset.references.into_iter().map(|reference| {
                     json!({
                         "uri": uri_from_path(&reference.path),
-                        "range": lsp_range_for_source(snapshot.source(&reference.path).unwrap_or(""), reference.span),
+                        "range": lsp_range_for_source(source(&reference.path).unwrap_or(""), reference.span),
                         "loaderKind": reference.loader_kind.name()
                     })
                 }).collect::<Vec<_>>()
@@ -383,7 +407,7 @@ pub(super) fn lsp_asset_inventory_from_core(
         }).collect::<Vec<_>>(),
         "diagnostics": inventory.diagnostics.into_iter().map(|diagnostic| {
             let uri = uri_from_path(&diagnostic.file);
-            let source = snapshot.source(&diagnostic.file).unwrap_or("");
+            let source = source(&diagnostic.file).unwrap_or("");
 
             json!({
                 "uri": uri,
@@ -483,6 +507,13 @@ pub(super) fn lsp_module_dependency_graph_from_core(
 }
 
 pub(super) fn lsp_ecs_graph_from_core(graph: EcsGraph, snapshot: &AnalysisSnapshot) -> Value {
+    lsp_ecs_graph_from_sources(graph, |path| snapshot.source(path))
+}
+
+pub(super) fn lsp_ecs_graph_from_sources<'a>(
+    graph: EcsGraph,
+    source: impl Fn(&Path) -> Option<&'a str>,
+) -> Value {
     json!({
         "components": graph.components.into_iter().map(|component| {
             json!({
@@ -490,13 +521,13 @@ pub(super) fn lsp_ecs_graph_from_core(graph: EcsGraph, snapshot: &AnalysisSnapsh
                 "uri": uri_from_path(&component.path),
                 "localName": component.local_name,
                 "runtimeName": component.runtime_name,
-                "range": lsp_range_for_source(snapshot.source(&component.path).unwrap_or(""), component.span),
-                "nameRange": lsp_range_for_source(snapshot.source(&component.path).unwrap_or(""), component.name_span),
+                "range": lsp_range_for_source(source(&component.path).unwrap_or(""), component.span),
+                "nameRange": lsp_range_for_source(source(&component.path).unwrap_or(""), component.name_span),
                 "fields": component.fields.into_iter().map(|field| {
                     json!({
                         "name": field.name,
                         "type": field.type_label,
-                        "range": lsp_range_for_source(snapshot.source(&component.path).unwrap_or(""), field.span)
+                        "range": lsp_range_for_source(source(&component.path).unwrap_or(""), field.span)
                     })
                 }).collect::<Vec<_>>()
             })
@@ -506,10 +537,10 @@ pub(super) fn lsp_ecs_graph_from_core(graph: EcsGraph, snapshot: &AnalysisSnapsh
                 "id": system.id,
                 "uri": uri_from_path(&system.path),
                 "name": system.name,
-                "range": lsp_range_for_source(snapshot.source(&system.path).unwrap_or(""), system.span),
-                "nameRange": system.name_span.map(|span| lsp_range_for_source(snapshot.source(&system.path).unwrap_or(""), span)),
-                "callbackRange": system.callback_span.map(|span| lsp_range_for_source(snapshot.source(&system.path).unwrap_or(""), span)),
-                "components": system.components.into_iter().map(|component| lsp_ecs_component_use(component, snapshot.source(&system.path).unwrap_or(""))).collect::<Vec<_>>()
+                "range": lsp_range_for_source(source(&system.path).unwrap_or(""), system.span),
+                "nameRange": system.name_span.map(|span| lsp_range_for_source(source(&system.path).unwrap_or(""), span)),
+                "callbackRange": system.callback_span.map(|span| lsp_range_for_source(source(&system.path).unwrap_or(""), span)),
+                "components": system.components.into_iter().map(|component| lsp_ecs_component_use(component, source(&system.path).unwrap_or(""))).collect::<Vec<_>>()
             })
         }).collect::<Vec<_>>(),
         "queries": graph.queries.into_iter().map(|query| {
@@ -523,9 +554,9 @@ pub(super) fn lsp_ecs_graph_from_core(graph: EcsGraph, snapshot: &AnalysisSnapsh
                     EcsQueryKind::Reader => "reader",
                 },
                 "ownerSystemId": query.owner_system_id,
-                "range": lsp_range_for_source(snapshot.source(&query.path).unwrap_or(""), query.span),
-                "nameRange": query.name_span.map(|span| lsp_range_for_source(snapshot.source(&query.path).unwrap_or(""), span)),
-                "components": query.components.into_iter().map(|component| lsp_ecs_component_use(component, snapshot.source(&query.path).unwrap_or(""))).collect::<Vec<_>>()
+                "range": lsp_range_for_source(source(&query.path).unwrap_or(""), query.span),
+                "nameRange": query.name_span.map(|span| lsp_range_for_source(source(&query.path).unwrap_or(""), span)),
+                "components": query.components.into_iter().map(|component| lsp_ecs_component_use(component, source(&query.path).unwrap_or(""))).collect::<Vec<_>>()
             })
         }).collect::<Vec<_>>(),
         "insights": graph.insights.into_iter().map(|insight| {
@@ -539,7 +570,7 @@ pub(super) fn lsp_ecs_graph_from_core(graph: EcsGraph, snapshot: &AnalysisSnapsh
                 "title": insight.title,
                 "message": insight.message,
                 "uri": uri_from_path(&insight.path),
-                "range": lsp_range_for_source(snapshot.source(&insight.path).unwrap_or(""), insight.span),
+                "range": lsp_range_for_source(source(&insight.path).unwrap_or(""), insight.span),
                 "subjectId": insight.subject_id
             })
         }).collect::<Vec<_>>()
@@ -550,6 +581,13 @@ pub(super) fn lsp_object_pool_graph_from_core(
     graph: ObjectPoolGraph,
     snapshot: &AnalysisSnapshot,
 ) -> Value {
+    lsp_object_pool_graph_from_sources(graph, |path| snapshot.source(path))
+}
+
+pub(super) fn lsp_object_pool_graph_from_sources<'a>(
+    graph: ObjectPoolGraph,
+    source: impl Fn(&Path) -> Option<&'a str>,
+) -> Value {
     json!({
         "pools": graph.pools.into_iter().map(|pool| {
             json!({
@@ -557,8 +595,8 @@ pub(super) fn lsp_object_pool_graph_from_core(
                 "uri": uri_from_path(&pool.path),
                 "name": pool.name,
                 "itemType": pool.item_type_label,
-                "range": lsp_range_for_source(snapshot.source(&pool.path).unwrap_or(""), pool.span),
-                "nameRange": lsp_range_for_source(snapshot.source(&pool.path).unwrap_or(""), pool.name_span)
+                "range": lsp_range_for_source(source(&pool.path).unwrap_or(""), pool.span),
+                "nameRange": lsp_range_for_source(source(&pool.path).unwrap_or(""), pool.name_span)
             })
         }).collect::<Vec<_>>(),
         "operations": graph.operations.into_iter().map(|operation| {
@@ -574,8 +612,8 @@ pub(super) fn lsp_object_pool_graph_from_core(
                     ObjectPoolOperationKind::Prewarm => "prewarm",
                 },
                 "itemName": operation.item_name,
-                "range": lsp_range_for_source(snapshot.source(&operation.path).unwrap_or(""), operation.span),
-                "itemRange": operation.item_span.map(|span| lsp_range_for_source(snapshot.source(&operation.path).unwrap_or(""), span))
+                "range": lsp_range_for_source(source(&operation.path).unwrap_or(""), operation.span),
+                "itemRange": operation.item_span.map(|span| lsp_range_for_source(source(&operation.path).unwrap_or(""), span))
             })
         }).collect::<Vec<_>>(),
         "insights": graph.insights.into_iter().map(|insight| {
@@ -587,7 +625,7 @@ pub(super) fn lsp_object_pool_graph_from_core(
                 "title": insight.title,
                 "message": insight.message,
                 "uri": uri_from_path(&insight.path),
-                "range": lsp_range_for_source(snapshot.source(&insight.path).unwrap_or(""), insight.span),
+                "range": lsp_range_for_source(source(&insight.path).unwrap_or(""), insight.span),
                 "poolId": insight.pool_id,
                 "acquireOperationId": insight.acquire_operation_id,
                 "itemName": insight.item_name
@@ -600,20 +638,27 @@ pub(super) fn lsp_audio_graph_from_core(
     graph: tua_core::AudioGraph,
     snapshot: &AnalysisSnapshot,
 ) -> Value {
+    lsp_audio_graph_from_sources(graph, |path| snapshot.source(path))
+}
+
+pub(super) fn lsp_audio_graph_from_sources<'a>(
+    graph: tua_core::AudioGraph,
+    source: impl Fn(&Path) -> Option<&'a str>,
+) -> Value {
     json!({
         "systems": graph.systems.into_iter().map(|system| json!({
             "id": system.id,
             "uri": uri_from_path(&system.path),
-            "range": lsp_range_for_source(snapshot.source(&system.path).unwrap_or(""), system.span),
+            "range": lsp_range_for_source(source(&system.path).unwrap_or(""), system.span),
             "buses": system.buses,
             "cues": system.cues,
             "effects": system.effects,
             "musicStates": system.music_states,
             "layers": system.layers,
-            "busItems": system.bus_items.into_iter().map(|item| lsp_audio_item(item, snapshot.source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
-            "cueItems": system.cue_items.into_iter().map(|item| lsp_audio_item(item, snapshot.source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
-            "effectItems": system.effect_items.into_iter().map(|item| lsp_audio_item(item, snapshot.source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
-            "sceneItems": system.scene_items.into_iter().map(|item| lsp_audio_item(item, snapshot.source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
+            "busItems": system.bus_items.into_iter().map(|item| lsp_audio_item(item, source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
+            "cueItems": system.cue_items.into_iter().map(|item| lsp_audio_item(item, source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
+            "effectItems": system.effect_items.into_iter().map(|item| lsp_audio_item(item, source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
+            "sceneItems": system.scene_items.into_iter().map(|item| lsp_audio_item(item, source(&system.path).unwrap_or(""))).collect::<Vec<_>>(),
         })).collect::<Vec<_>>()
     })
 }
@@ -1323,6 +1368,30 @@ pub(super) fn lsp_code_action_from_core(action: CodeAction, sources: &AnalysisSn
     })
 }
 
+#[cfg(feature = "luau-migration-spike")]
+pub(super) fn lsp_code_action_for_source(
+    action: CodeAction,
+    path: &std::path::Path,
+    source: &str,
+) -> Option<Value> {
+    if !action.edit.create_files.is_empty() || action.edit.changes.len() != 1 {
+        return None;
+    }
+    let edits = action.edit.changes.into_iter().next()?;
+    if edits.0 != path || edits.1.iter().any(|edit| edit.path != path) {
+        return None;
+    }
+    let edits = edits
+        .1
+        .into_iter()
+        .map(|edit| lsp_text_edit(edit, source))
+        .collect::<Vec<_>>();
+    Some(
+        json!({"title":action.title,"kind":lsp_code_action_kind(action.kind),
+        "edit":{"changes":{(uri_from_path(path)):edits}}}),
+    )
+}
+
 fn lsp_code_action_kind(kind: CodeActionKind) -> &'static str {
     match kind {
         CodeActionKind::RefactorDialogueText => "refactor.rewrite.dialogueText",
@@ -1472,12 +1541,17 @@ pub(super) fn lsp_workspace_symbol_from_core(
     symbol: WorkspaceSymbol,
     sources: &AnalysisSnapshot,
 ) -> Value {
+    let source = sources.source(&symbol.path).unwrap_or("");
+    lsp_workspace_symbol_for_source(symbol, source)
+}
+
+pub(super) fn lsp_workspace_symbol_for_source(symbol: WorkspaceSymbol, source: &str) -> Value {
     let mut item = json!({
         "name": symbol.name,
         "kind": lsp_workspace_symbol_kind(symbol.kind),
         "location": {
             "uri": uri_from_path(&symbol.path),
-            "range": lsp_range_for_source(sources.source(&symbol.path).unwrap_or(""), symbol.selection_range)
+            "range": lsp_range_for_source(source, symbol.selection_range)
         }
     });
 
@@ -2014,4 +2088,86 @@ fn lsp_dialogue_rich_runs(
     }
     *budget -= size;
     Some(runs)
+}
+
+/// Adapt only actual native autocomplete metadata. Use upstream's explicit
+/// parentheses recommendation and authored replacement span; the client may
+/// supply its ordinary word-prefix edit for a plain identifier.
+#[cfg(feature = "luau-migration-spike")]
+pub(super) fn lsp_native_completion_item(
+    label: &str,
+    detail: Option<&str>,
+    facts: &tua_core::analysis::luau_spike::LuauCompletionFact,
+    source: &str,
+    snippets: bool,
+) -> Option<Value> {
+    use tua_core::analysis::luau_spike::{
+        LuauCompletionEntryKind as Kind, LuauCompletionParentheses as Parens,
+    };
+    let kind = if facts.callable {
+        if facts.indexed_with_self {
+            2
+        } else {
+            3
+        }
+    } else {
+        match facts.kind {
+            Kind::Property => 5,
+            Kind::Binding => 6,
+            Kind::Keyword => 14,
+            Kind::String => 21,
+            Kind::Type => 8,
+            Kind::Module => 9,
+            Kind::GeneratedFunction => 3,
+            Kind::RequirePath => 17,
+            Kind::HotComment => 15,
+        }
+    };
+    let rank = facts.ranking_group();
+    let usage = u32::MAX - facts.usage_score;
+    let mut item =
+        json!({"label":label,"kind":kind,"sortText":format!("{rank}{usage:010}{label}")});
+    if let Some(detail) = detail {
+        item["detail"] = json!(detail);
+    }
+    if facts.deprecated {
+        item["tags"] = json!([1]);
+    }
+    let mut insert = facts.insert_text.clone();
+    if snippets && facts.parentheses != Parens::None {
+        let base = insert.take().unwrap_or_else(|| label.to_owned());
+        // Escape plain authored insertion text before adding LSP snippet
+        // placeholders. The source's dollar/braces/backslashes are literal.
+        let mut snippet = String::new();
+        for character in base.chars() {
+            if matches!(character, '\\' | '$' | '}') {
+                snippet.push('\\');
+            }
+            snippet.push(character);
+        }
+        snippet.push_str(match facts.parentheses {
+            Parens::CursorAfter => "()$0",
+            Parens::CursorInside => "($0)",
+            Parens::None => unreachable!(),
+        });
+        insert = Some(snippet);
+        item["insertTextFormat"] = json!(2);
+        if facts.parentheses == Parens::CursorInside {
+            item["command"] = json!({"title":"Trigger Signature Help","command":"editor.action.triggerParameterHints"});
+        }
+    }
+    match facts.replacement {
+        Some(span) => {
+            item["textEdit"] = json!({
+                "range":lsp_range_for_source(source, span.to_source_span(source)?),
+                "newText":insert?,
+            });
+        }
+        None => {
+            if let Some(insert) = insert {
+                item["insertText"] = json!(insert);
+            }
+        }
+    }
+    Some(item)
 }

@@ -1,0 +1,14 @@
+language = "luau"
+source = "src"
+out = "build"
+target = "love11-luajit"
+
+[scene3d]
+enabled = true
+
+[[asset_pipelines]]
+name = "zombie"
+builtin = "scene3d-model"
+inputs = ["models/zombie.glb"]
+output = "src/generated/zombie"
+options = { animation = true, source = "models/zombie.glb" }

@@ -27,12 +27,13 @@ it.
 === "Generated Lua"
 
     ```lua
-    local __tua_vec2 = require("brinevector")
-    local position = __tua_vec2(100, 200)
-    local velocity = __tua_vec2(60, -30)
+    local __tua_vecfusion_ctor_1 = require("brinevector")
+    local vec2 = __tua_vecfusion_ctor_1
+    local position = vec2(100, 200)
+    local velocity = vec2(60, -30)
 
     function love.update(dt)
-      position = __tua_vec2(position.x + velocity.x * dt, position.y + velocity.y * dt)
+      position = __tua_vecfusion_ctor_1((position.x + (velocity.x * dt)), (position.y + (velocity.y * dt)))
     end
 
     function love.draw()
@@ -137,7 +138,7 @@ position += velocity * dt
 ```
 
 ```lua
-position = __tua_vec2(position.x + velocity.x * dt, position.y + velocity.y * dt)
+position = __tua_vecfusion_ctor_1((position.x + (velocity.x * dt)), (position.y + (velocity.y * dt)))
 ```
 
 The result preserves floating-point rounding and allocates one vector. This
@@ -148,21 +149,34 @@ temporary vectors when it is on. Measure the effect in your game's hot loops.
 
 Fusion applies to `+`, `-`, unary `-`, `*` by a number or another `Vec2`, `/` by
 a nonzero number literal, and the matching compound assignments. Operands may be
-bare names, number expressions made from bare names and literals, or
-`vec2(...)` calls with such arguments.
+bare local names, number expressions made from bare local names and literals,
+or actual `vec2(...)` calls with such arguments. A locally aliased constructor
+can qualify when its checked value still refers to the original host factory;
+a same-signature replacement function is not elided.
 
 Field and index reads such as `self.pos` or `positions[i]` are also fused when
 the `Vec2` expression is the whole right-hand side of an assignment, compound
 assignment, `local` declaration, or `return`. Lua may run an `__index`
 metamethod on every read, so each read is bound to a local once, in the order
-Lua would evaluate it:
+Lua would evaluate it. Intermediate vector arithmetic is staged as numeric
+pairs before any later getter can change its inputs:
 
 ```tua
 self.pos += self.vel * dt
 ```
 
+The generated shape below uses simplified temporary names for readability:
+
 ```lua
-do local __tua_self_pos = self.pos; local __tua_self_vel = self.vel; self.pos = __tua_vec2(__tua_self_pos.x + __tua_self_vel.x * dt, __tua_self_pos.y + __tua_self_vel.y * dt) end
+do
+  local receiver = self
+  local current = receiver.pos
+  local velocity = self.vel
+  local scale = dt
+  local dx, dy = velocity.x * scale, velocity.y * scale
+  local x, y = current.x + dx, current.y + dy
+  receiver.pos = __tua_vecfusion_ctor_1(x, y)
+end
 ```
 
 These keep BrineVector's ordinary operators instead:
@@ -170,21 +184,23 @@ These keep BrineVector's ordinary operators instead:
 - an assignment target deeper than one field or key, such as
   `world.player.pos`
 - a `local` whose right-hand side mentions its own name
-- a `Vec2` expression nested inside a larger one, such as a call argument
-- expressions containing a function call, division by a variable, or a comment
-  inside the expression (comments before or after it are fine)
+- a nested expression with effectful field/index reads (a fully pure nested
+  vector expression can still qualify)
+- expressions containing a non-constructor function call, division by a
+  variable or vector, or a comment inside the expression (comments before or
+  after it are fine)
+- an unqualified or project-specific runtime replacement
 
 ### Trade-Offs
 
-The generated locals have two visible effects:
-
-- Runtime errors name the generated local. If `self.pos` is unexpectedly `nil`,
-  Lua reports an attempt to index local `__tua_self_pos`; the name identifies
-  the field that supplied the bad value.
-- Every field and index operand is read before the arithmetic starts. If an
-  earlier BrineVector operation would have failed, getters for later operands
-  have already run. This matters only when those reads have side effects
-  through `__index`.
+The generated code may use temporary names in runtime errors. Its source map
+anchors the generated arithmetic and copied operands to their authored spans.
+The compiler preserves the ordinary Lua assignment/store behavior and
+compound assignment receiver/key order. It evaluates each qualified
+intermediate arithmetic pair at its original point, without allocating an
+intermediate vector. As with any nominal optimization, this assumes values
+satisfy the actual checked stock BrineVector contract; an unknown operand or
+custom runtime keeps the ordinary operators.
 
 During project builds, fusion uses project-wide type information. A file
 doesn't need to mention `vec2` or `Vec2` itself: vectors that come from a
@@ -193,8 +209,9 @@ resolves to the built-in `Vec2`.
 
 To inspect a particular expression, put the cursor on its Tua line and run
 **Tua: Open Generated Lua Beside Tua**. The command rebuilds and opens the
-mapped generated line. A fused expression contains a single `__tua_vec2(...)`
-construction; an unfused expression keeps BrineVector operators. This shows
+mapped generated line. A fused expression contains a single generated `__tua_vecfusion_ctor_...(...)`
+construction (the exact temporary name varies); an unfused expression keeps
+BrineVector operators. This shows
 the actual lowering for the current project types without adding a runtime
 allocation probe.
 
@@ -249,4 +266,6 @@ name is kept.
 
 `vec2(...)` lowers to a cached `require("brinevector")` constructor, and builds
 write the bundled `brinevector.lua` only when a file uses vectors. A
-`brinevector.lua` already in your project is never overwritten.
+`brinevector.lua` already in your project is never overwritten. An authored
+replacement keeps its ordinary operators unless its bytes match the bundled
+stock runtime; fusion does not silently bypass a custom runtime's metamethods.

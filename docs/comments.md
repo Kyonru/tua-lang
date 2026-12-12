@@ -75,27 +75,26 @@ value; it is not a multiple-return list. Named return slots and repeated
 
 ## Document A Class Method
 
-```tua
-final class Health {
-  value: number = 100
+Shared Lua prototype functions use the same documentation comments:
 
-  --- Apply damage and report whether health is exhausted.
-  ---@param amount number Incoming damage.
-  ---@return boolean Whether health reached zero.
-  damage(amount: number): boolean {
-    self.value = math.max(0, self.value - amount)
-    return self.value == 0
-  }
-}
+```tua
+type HealthData = { value: number }
+local Health = {}
+Health.__index = Health
+
+--- Apply damage and report whether health is exhausted.
+---@param amount number Incoming damage.
+---@return boolean Whether health reached zero.
+function Health.damage(self: HealthData, amount: number): boolean
+  self.value = math.max(0, self.value - amount)
+  return self.value == 0
+end
 ```
 
-Resolved method hovers include the description and parameter/return tags,
-including methods reached through imported instances. Native class method
-signatures remain the source for their types. Do not assume every LuaDoc tag
-has the same effect on native class syntax as on a Lua function declaration.
-See [Classes](classes.md) for imports, inheritance, and editor support.
-The [feature-tour example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/comments.tua)
-shows both documented functions and class methods in one file.
+The actual typed function signature supplies the semantic receiver and
+parameter types. Documentation tags supplement rather than replace it.
+See [Objects and prototypes](classes.md) and the
+[runnable example](../examples/features/src/comments.tua).
 
 ## Choose The Right Annotation
 

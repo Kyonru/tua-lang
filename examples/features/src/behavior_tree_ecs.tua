@@ -12,11 +12,7 @@ type EnemyContext = {
 type Flash = { x: number, y: number, age: number }
 
 -- ECS schemas can name local type aliases, including the runner's context.
-type EnemyRunner = {
-  context: EnemyContext,
-  update: (self: Self, dt: number) -> "success" | "failure" | "running",
-  cancel: (self: Self) -> nil,
-}
+type EnemyRunner = BehaviorRunner<EnemyContext>
 local Brain = ECS.component("Brain", { context = "EnemyContext", runner = "EnemyRunner" })
 local FlashEffect = ECS.component("FlashEffect", {
   x = "number",

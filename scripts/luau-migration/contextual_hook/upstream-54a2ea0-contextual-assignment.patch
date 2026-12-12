@@ -1,0 +1,177 @@
+--- a/Analysis/src/ConstraintSolver.cpp
++++ b/Analysis/src/ConstraintSolver.cpp
+@@ -4,0 +5 @@
++#include "Luau/MagicFunctionContextualAssignment.h"
+@@ -771,0 +773,45 @@
++
++static const FunctionType* trustedAssignmentFunction(TypeId type)
++{
++    type = follow(type);
++    if (const auto function = get<FunctionType>(type); function && function->magic &&
++        dynamic_cast<const MagicFunctionContextualAssignment*>(function->magic.get()))
++        return function;
++    if (const auto alternatives = get<UnionType>(type))
++        for (auto option : alternatives->options)
++            if (const auto function = get<FunctionType>(follow(option)); function && function->magic &&
++                dynamic_cast<const MagicFunctionContextualAssignment*>(function->magic.get()))
++                return function;
++    return nullptr;
++}
++
++static const Constraint* rawAssignmentLambda(TypeId type, const Constraint& assignment)
++{
++    if (auto raw = get<BlockedType>(follow(type)); raw && raw->getOwner() && get<GeneralizationConstraint>(*raw->getOwner()))
++    {
++        const auto owner = raw->getOwner();
++        // A raw inline RHS is generated in its own signature scope under
++        // the assignment scope, after the source lvalue. Do not infer the
++        // body of an earlier named/forwarded function from a later write.
++        if (owner->scope->parent.get() == assignment.scope.get() && assignment.location.end <= owner->location.begin)
++            return owner;
++    }
++    return nullptr;
++}
++
++static bool boundedAssignmentRegion(const Constraint& raw)
++{
++    if (raw.dependencies.size() > 4096)
++        return false;
++    const auto fn = get<FunctionType>(follow(get<GeneralizationConstraint>(raw)->sourceType));
++    return fn && flatten(fn->argTypes).first.size() <= 64;
++}
++
++static bool hasTrustedAssignment(TypeId receiver, const std::string& name)
++{
++    receiver = follow(receiver);
++    if (const auto table = get<TableType>(receiver))
++        if (const auto prop = table->props.find(name); prop != table->props.end() && prop->second.writeTy)
++            return trustedAssignmentFunction(*prop->second.writeTy) != nullptr;
++    return false;
++}
+@@ -774,0 +821,19 @@
++    // Lazily discover actual registered markers in inherited host scopes,
++    // only when a raw inline property assignment has an unresolved receiver.
++    // Name membership is just a bounded prefilter; the resolved write
++    // TypeId must carry the marker before applying any special context.
++    std::optional<std::unordered_set<std::string>> assignmentFields;
++    auto registeredField = [&](const std::string& name) {
++        if (!assignmentFields)
++        {
++            assignmentFields.emplace();
++            for (auto scope = rootScope->parent; scope; scope = scope->parent)
++                for (const auto* bindings : {&scope->privateTypeBindings, &scope->exportedTypeBindings})
++                    for (const auto& [_, alias] : *bindings)
++                        if (const auto table = get<TableType>(follow(alias.type)))
++                            for (const auto& [field, property] : table->props)
++                                if (property.writeTy && trustedAssignmentFunction(*property.writeTy))
++                                    assignmentFields->insert(field);
++        }
++        return assignmentFields->count(name) != 0;
++    };
+@@ -812,0 +878,23 @@
++        // Defer the actual raw RHS lambda's existing constraint region
++        // until the property write type becomes available. Only a marked
++        // property supplies special context; unresolved receivers are
++        // held until that same ordinary assignment gate settles.
++        if (const auto assignment = get<AssignPropConstraint>(*c))
++            if (auto raw = rawAssignmentLambda(assignment->rhsType, *c); raw &&
++                (hasTrustedAssignment(assignment->lhsType, assignment->propName) ||
++                    (isBlocked(follow(assignment->lhsType)) && registeredField(assignment->propName))))
++            {
++                // Always hold the owner to resolve the actual write identity.
++                // Out-of-bound marked regions are reported explicitly; an
++                // ordinary same-name property never gets that diagnostic.
++                block(NotNull<const Constraint>{c.get()}, NotNull{raw});
++                if (boundedAssignmentRegion(*raw))
++                {
++                    for (auto body : raw->dependencies)
++                        block(NotNull<const Constraint>{c.get()}, body);
++                    const auto fn = get<FunctionType>(follow(get<GeneralizationConstraint>(*raw)->sourceType));
++                    for (auto parameter : flatten(fn->argTypes).first)
++                        if (get<FreeType>(follow(parameter)))
++                            maybeMutatedTypesPerConstraint.insert(follow(parameter));
++                }
++            }
+@@ -2351,0 +2440,68 @@
++    if (const auto raw = rawAssignmentLambda(rhsType, *constraint))
++    {
++        const auto waiting = blocked.find(constraint.get());
++        if (waiting != blocked.end() && waiting->second.contains(raw))
++        {
++            const auto [blockedTypes, expected, isIndex] = lookupTableProp(constraint, lhsType, propName, ValueContext::LValue);
++            if (!blockedTypes.empty())
++            {
++                for (auto type : blockedTypes)
++                    block(type, constraint);
++                return false;
++            }
++            if (const auto context = expected && !isIndex ? trustedAssignmentFunction(*expected) : nullptr)
++            {
++                if (!boundedAssignmentRegion(*raw))
++                {
++                    reportError(GenericError{"Trusted contextual assignment region exceeds its qualification bound"}, constraint->location);
++                    bind(constraint, c.propType, *expected);
++                    return true;
++                }
++                if (const auto lambda = get<FunctionType>(follow(get<GeneralizationConstraint>(*raw)->sourceType)))
++                {
++                    const auto parameters = flatten(lambda->argTypes).first;
++                    const auto expectedParameters = flatten(context->argTypes).first;
++                    for (size_t i = 0; i < parameters.size() && i < expectedParameters.size(); ++i)
++                        if (auto parameter = follow(parameters[i]); get<FreeType>(parameter) && parameter != follow(expectedParameters[i]))
++                            bind(constraint, parameter, expectedParameters[i]);
++                    // The original TypeChecker validates the actual
++                    // generalized lambda against the property type after
++                    // checking its ordinary body.
++                    bind(constraint, c.propType, *expected);
++                    return true;
++                }
++            }
++            // Not a marked property: release only this assignment's raw
++            // lambda region and let the original assignment run after
++            // its actual RHS generalizes. No context is fabricated.
++            DenseHashSet<const Constraint*> remaining{nullptr};
++            const bool heldBody = boundedAssignmentRegion(*raw);
++            for (const auto dependent : waiting->second)
++            {
++                const bool region = dependent == raw || (heldBody && std::any_of(raw->dependencies.begin(), raw->dependencies.end(),
++                    [&](auto body) { return body.get() == dependent; }));
++                const bool original = std::any_of(dependent->dependencies.begin(), dependent->dependencies.end(),
++                    [&](auto dependency) { return dependency.get() == constraint.get(); });
++                if (region && !original)
++                {
++                    auto& count = blockedConstraints[NotNull{dependent}];
++                    LUAU_ASSERT(count > 0);
++                    --count;
++                }
++                else
++                    remaining.insert(dependent);
++            }
++            if (logger)
++            {
++                logger->popBlock(constraint);
++                for (const auto dependent : remaining)
++                    logger->pushBlock(NotNull{dependent}, constraint);
++            }
++            if (remaining.empty())
++                blocked.erase(waiting);
++            else
++                waiting->second = std::move(remaining);
++            return block(rhsType, constraint);
++        }
++    }
++
+--- /dev/null
++++ b/Analysis/include/Luau/MagicFunctionContextualAssignment.h
+@@ -0,0 +1,11 @@
++#pragma once
++
++namespace Luau
++{
++// Trusted host marker on a resolved function-valued property write type.
++// Ordinary assignments never receive a specialized expected context.
++struct MagicFunctionContextualAssignment
++{
++    virtual ~MagicFunctionContextualAssignment() = default;
++};
++} // namespace Luau

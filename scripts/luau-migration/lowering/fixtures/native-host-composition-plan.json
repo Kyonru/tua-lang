@@ -1,0 +1,363 @@
+{
+  "source": "-- keep require identities\nlocal choice = if true then require(\"\\x2e/a\") else require(\"./b\")\nlocal values = { key = 5 }\nvalues[require(\"./key\")] += 1\nreturn choice, values.key\n",
+  "plan": {
+    "diagnostics": [],
+    "operations": [
+      {
+        "kind": "if-expression",
+        "range": [
+          42,
+          92
+        ],
+        "segments": [
+          {
+            "anchor": [
+              42,
+              44
+            ],
+            "kind": "if-expression",
+            "span": {
+              "end": [
+                1,
+                17
+              ],
+              "start": [
+                1,
+                15
+              ]
+            },
+            "text": "(("
+          },
+          {
+            "copy": [
+              44,
+              50
+            ],
+            "span": {
+              "end": [
+                1,
+                23
+              ],
+              "start": [
+                1,
+                17
+              ]
+            }
+          },
+          {
+            "anchor": [
+              50,
+              54
+            ],
+            "kind": "if-expression",
+            "span": {
+              "end": [
+                1,
+                27
+              ],
+              "start": [
+                1,
+                23
+              ]
+            },
+            "text": ") and { ("
+          },
+          {
+            "copy": [
+              54,
+              63
+            ],
+            "span": {
+              "end": [
+                1,
+                36
+              ],
+              "start": [
+                1,
+                27
+              ]
+            }
+          },
+          {
+            "anchor": [
+              63,
+              71
+            ],
+            "kind": "string-escape",
+            "span": {
+              "end": [
+                1,
+                44
+              ],
+              "start": [
+                1,
+                36
+              ]
+            },
+            "text": "\"./a\""
+          },
+          {
+            "copy": [
+              71,
+              73
+            ],
+            "span": {
+              "end": [
+                1,
+                46
+              ],
+              "start": [
+                1,
+                44
+              ]
+            }
+          },
+          {
+            "anchor": [
+              73,
+              77
+            ],
+            "kind": "if-expression",
+            "span": {
+              "end": [
+                1,
+                50
+              ],
+              "start": [
+                1,
+                46
+              ]
+            },
+            "text": ") } or { ("
+          },
+          {
+            "copy": [
+              77,
+              92
+            ],
+            "span": {
+              "end": [
+                1,
+                65
+              ],
+              "start": [
+                1,
+                50
+              ]
+            }
+          },
+          {
+            "anchor": [
+              73,
+              77
+            ],
+            "kind": "if-expression",
+            "span": {
+              "end": [
+                1,
+                50
+              ],
+              "start": [
+                1,
+                46
+              ]
+            },
+            "text": ") })[1]"
+          }
+        ],
+        "span": {
+          "end": [
+            1,
+            65
+          ],
+          "start": [
+            1,
+            15
+          ]
+        }
+      },
+      {
+        "kind": "compound-assignment",
+        "range": [
+          120,
+          149
+        ],
+        "segments": [
+          {
+            "anchor": [
+              120,
+              126
+            ],
+            "kind": "compound-assignment",
+            "span": {
+              "end": [
+                3,
+                6
+              ],
+              "start": [
+                3,
+                0
+              ]
+            },
+            "text": "do local __tua_receiver_1 = "
+          },
+          {
+            "copy": [
+              120,
+              126
+            ],
+            "span": {
+              "end": [
+                3,
+                6
+              ],
+              "start": [
+                3,
+                0
+              ]
+            }
+          },
+          {
+            "anchor": [
+              127,
+              143
+            ],
+            "kind": "compound-assignment",
+            "span": {
+              "end": [
+                3,
+                23
+              ],
+              "start": [
+                3,
+                7
+              ]
+            },
+            "text": "\nlocal __tua_key_2 = "
+          },
+          {
+            "copy": [
+              127,
+              143
+            ],
+            "span": {
+              "end": [
+                3,
+                23
+              ],
+              "start": [
+                3,
+                7
+              ]
+            }
+          },
+          {
+            "copy": [
+              144,
+              145
+            ],
+            "span": {
+              "end": [
+                3,
+                25
+              ],
+              "start": [
+                3,
+                24
+              ]
+            }
+          },
+          {
+            "anchor": [
+              145,
+              147
+            ],
+            "kind": "compound-assignment",
+            "span": {
+              "end": [
+                3,
+                27
+              ],
+              "start": [
+                3,
+                25
+              ]
+            },
+            "text": "\n__tua_receiver_1[__tua_key_2] = __tua_receiver_1[__tua_key_2] + ("
+          },
+          {
+            "copy": [
+              147,
+              149
+            ],
+            "span": {
+              "end": [
+                3,
+                29
+              ],
+              "start": [
+                3,
+                27
+              ]
+            }
+          },
+          {
+            "anchor": [
+              145,
+              147
+            ],
+            "kind": "compound-assignment",
+            "span": {
+              "end": [
+                3,
+                27
+              ],
+              "start": [
+                3,
+                25
+              ]
+            },
+            "text": ")\nend"
+          }
+        ],
+        "span": {
+          "end": [
+            3,
+            29
+          ],
+          "start": [
+            3,
+            0
+          ]
+        }
+      }
+    ],
+    "requirements": [],
+    "status": "checked",
+    "version": 1
+  },
+  "rewrites": [
+    {
+      "range": [
+        63,
+        71
+      ],
+      "text": "\"pkg.a\""
+    },
+    {
+      "range": [
+        86,
+        91
+      ],
+      "text": "\"pkg.b\""
+    },
+    {
+      "range": [
+        135,
+        142
+      ],
+      "text": "\"pkg.key\""
+    }
+  ],
+  "expected": "-- keep require identities\nlocal choice = (( true ) and { ( require(\"pkg.a\") ) } or { ( require(\"pkg.b\")) })[1]\nlocal values = { key = 5 }\ndo local __tua_receiver_1 = values\nlocal __tua_key_2 = require(\"pkg.key\") \n__tua_receiver_1[__tua_key_2] = __tua_receiver_1[__tua_key_2] + ( 1)\nend\nreturn choice, values.key\n"
+}

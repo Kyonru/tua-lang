@@ -239,6 +239,7 @@ impl TypeAlias {
 
 #[derive(Clone, Debug)]
 pub struct FunctionParameter {
+    pub documentation: Option<String>,
     pub name: Option<String>,
     pub ty: Type,
 }
@@ -261,12 +262,17 @@ impl Hash for FunctionParameter {
 
 impl FunctionParameter {
     pub fn anonymous(ty: Type) -> Self {
-        Self { name: None, ty }
+        Self {
+            name: None,
+            documentation: None,
+            ty,
+        }
     }
 
     pub fn named(name: impl Into<String>, ty: Type) -> Self {
         Self {
             name: Some(name.into()),
+            documentation: None,
             ty,
         }
     }

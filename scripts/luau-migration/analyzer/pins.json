@@ -1,0 +1,29 @@
+{
+  "purpose": "Exact analyzer revisions for the qualified explicit Luau preview; final production default remains gated",
+  "luau_lsp": {
+    "release": "1.62.0",
+    "revision": "cfa5c378c6370f0eca852910e6fbdf8e4d8921c6",
+    "archive": "luau-lsp-cfa5c378.tar.gz",
+    "url": "https://codeload.github.com/JohnnyMorganz/luau-lsp/tar.gz/cfa5c378c6370f0eca852910e6fbdf8e4d8921c6",
+    "sha256": "45109699f44aa72a7d1377704e1a4a18fb22abc4cdc394cea1cfb9d2b55c0eef",
+    "license": "MIT; embedded extern components have their own notices",
+    "build_options": {"LSP_BUILD_WITH_SENTRY": "OFF", "LSP_WERROR": "OFF"}
+  },
+  "luau": {
+    "revision": "54a2ea00831df4c791e6cfc896a98da75d1ae126",
+    "selection": "gitlink luau in pinned luau-lsp source tree",
+    "archive": "luau-54a2ea0.tar.gz",
+    "url": "https://codeload.github.com/luau-lang/luau/tar.gz/54a2ea00831df4c791e6cfc896a98da75d1ae126",
+    "sha256": "574ce5c8cac019463d081464a2072f0d15542182b4e348ba29180a277c0438da",
+    "license": "MIT",
+    "flags": {"LuauSolverV2": true, "LuauSubtypingMissingPropertiesAsNil": true},
+    "build_options": {"LUAU_BUILD_TESTS": "OFF", "LUAU_BUILD_CLI": "ON"}
+  },
+  "boundary": {
+    "abi_version": 1,
+    "input_ceiling_bytes": 1048576,
+    "source_ceiling": 128,
+    "module_time_limit_seconds": 2,
+    "runtime_dependency": false
+  }
+}

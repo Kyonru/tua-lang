@@ -232,7 +232,13 @@ the scene can't leak handlers onto a shared bus.
 - **Signal Graph:** run **Tua: Show Signal Graph** to see every indexed event
   across the project. It filters by bus, file, listener, or emitter, shows
   conflicting payload schemas, and can create a typed listener or an empty
-  `declare` from a known payload.
+  `declare` from a known payload. In a project using standard Luau syntax,
+  **Create typed listener** inserts an unannotated callback: its parameters,
+  including variadic payloads, receive the same checked event context as any
+  handwritten listener. Creating an explicit `declare` uses source-portable
+  checked types rather than copying an alias name from another module. The
+  declaration action is unavailable when the exact payload cannot be
+  expressed inline.
 - **Live-to-source navigation:** with the optional development
   [Runtime Inspector](debugging.md#live-runtime-inspector) enabled, select a
   recent emitted event to open its declaration, listeners, and emitters in the

@@ -55,7 +55,7 @@ local function beforeFrame(context: Context)
     assert(model.state.shots == 1, "held resume key does not fire")
     assert(model.state.gameplayTime <= frozenTime + 10 * context.dt + 0.00001)
     context.key("space", false)
-    love.focus(false)
+    assert(love.focus)(false)
     frozenTime = model.state.gameplayTime
   end
   if frame == 81 then
@@ -65,7 +65,7 @@ local function beforeFrame(context: Context)
     context.key("return", false)
   end
   if frame == 91 then
-    love.focus(true)
+    assert(love.focus)(true)
     assert(model.flow:is("paused"), "refocus does not automatically resume")
     assert(model.state.gameplayTime == frozenTime)
     context.key("r", true)

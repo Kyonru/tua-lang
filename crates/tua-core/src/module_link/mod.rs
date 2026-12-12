@@ -146,6 +146,14 @@ pub(crate) fn module_specifier_identities(source: &str) -> Vec<ModuleSpecifierId
     identities
 }
 
+/// Literal Lua runtime imports, excluding comments, strings and type-only dependencies.
+pub fn lua_required_modules(source: &str) -> impl Iterator<Item = String> {
+    module_specifier_literals(source)
+        .into_iter()
+        .filter(|literal| literal.kind == ModuleSpecifierKind::Require && !literal.type_only)
+        .map(|literal| literal.module)
+}
+
 pub(crate) fn module_specifier_literals(source: &str) -> Vec<ModuleSpecifierLiteral> {
     let mut state = RequireScanState::Code;
     let mut literals = source

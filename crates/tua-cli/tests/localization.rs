@@ -13,7 +13,7 @@ fn configured_project(name: &str) -> support::TempDir {
 }
 
 fn run(project: &support::TempDir, command: &str) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_tua"))
+    support::tua()
         .arg(command)
         .current_dir(project.path())
         .output()

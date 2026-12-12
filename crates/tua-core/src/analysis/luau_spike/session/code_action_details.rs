@@ -1,0 +1,310 @@
+//! Owned native edit proposals and source-action composition. Native
+//! diagnostics/AST qualify the edits; the same effective project diagnostic
+//! policy filters ignored or disabled rules before the editor exposes them.
+
+use super::super::{transport, AuthoredLines, LuauDiagnosticOrigin, LuauError, LuauSpan};
+use crate::{AssistEdit, AssistKind, CodeAction, Diagnostic, SourceSpan, TextEdit};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LuauCodeActionCategory {
+    UnusedPrefix,
+    UnusedDeclaration,
+    UnusedImportBinding,
+    Unreachable,
+    PropertyTypo,
+    VectorLength,
+    DeprecatedReplacement,
+    CaptureResult,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauCodeActionDiagnostic {
+    pub origin: LuauDiagnosticOrigin,
+    pub code: Option<String>,
+    pub span: LuauSpan,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauCodeActionEdit {
+    pub span: LuauSpan,
+    pub new_text: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauCodeAction {
+    pub title: String,
+    pub category: LuauCodeActionCategory,
+    pub diagnostic: LuauCodeActionDiagnostic,
+    pub safe_for_fix_all: bool,
+    pub edits: Vec<LuauCodeActionEdit>,
+}
+
+fn encloses(outer: LuauSpan, inner: LuauSpan) -> bool {
+    outer.start <= inner.start && inner.end <= outer.end
+}
+
+fn identifier(text: &str) -> bool {
+    let mut characters = text.chars();
+    characters
+        .next()
+        .is_some_and(|character| character == '_' || character.is_alphabetic())
+        && characters.all(|character| character == '_' || character.is_alphanumeric())
+}
+
+pub(super) fn validate_code_actions(
+    actions: &[LuauCodeAction],
+    omission: Option<&str>,
+    source: &str,
+) -> Result<(), LuauError> {
+    if let Some(reason) = omission {
+        if actions.is_empty() && !reason.is_empty() && reason.len() <= 8192 {
+            return Ok(());
+        }
+        return Err(transport("Unqualified code action result carried edits"));
+    }
+    if actions.len() > 512 {
+        return Err(transport("Native code action count exceeds bound"));
+    }
+    let lines = AuthoredLines::new(source);
+    for action in actions {
+        let diagnostic = &action.diagnostic;
+        let lint = diagnostic.origin == LuauDiagnosticOrigin::Lint
+            && matches!(
+                diagnostic.code.as_deref(),
+                Some("LocalUnused" | "FunctionUnused" | "ImportUnused" | "UnreachableCode")
+            );
+        let property = diagnostic.origin == LuauDiagnosticOrigin::Type && diagnostic.code.is_none();
+        if action.title.is_empty()
+            || action.title.len() > 8192
+            || diagnostic.message.is_empty()
+            || diagnostic.message.len() > 8192
+            || diagnostic.span.start >= diagnostic.span.end
+            || !lines.contains(diagnostic.span)
+            || action.edits.len() != 1
+        {
+            return Err(transport("Invalid native code action identity"));
+        }
+        let edit = &action.edits[0];
+        if !lines.contains(edit.span) || edit.new_text.len() > 8192 || edit.new_text.contains('\0')
+        {
+            return Err(transport("Invalid native code action edit range"));
+        }
+        use LuauCodeActionCategory::*;
+        let valid = match action.category {
+            UnusedPrefix => {
+                lint && action.safe_for_fix_all
+                    && edit.new_text == "_"
+                    && edit.span.start == diagnostic.span.start
+                    && edit.span.start == edit.span.end
+            }
+            UnusedDeclaration => {
+                lint && !action.safe_for_fix_all
+                    && edit.new_text.is_empty()
+                    && encloses(edit.span, diagnostic.span)
+            }
+            UnusedImportBinding => {
+                lint && diagnostic.code.as_deref() == Some("ImportUnused")
+                    && !action.safe_for_fix_all
+                    && edit.new_text.is_empty()
+                    && encloses(edit.span, diagnostic.span)
+            }
+            Unreachable => {
+                lint && diagnostic.code.as_deref() == Some("UnreachableCode")
+                    && !action.safe_for_fix_all
+                    && edit.new_text.is_empty()
+                    && edit.span == diagnostic.span
+            }
+            VectorLength => {
+                let current = (edit.span.start.0 == edit.span.end.0)
+                    .then(|| source.split('\n').nth(edit.span.start.0 as usize))
+                    .flatten()
+                    .and_then(|line| line.get(edit.span.start.1 as usize..edit.span.end.1 as usize))
+                    .and_then(|text| text.strip_prefix('#'))
+                    .map(str::trim);
+                diagnostic.origin == LuauDiagnosticOrigin::Lint
+                    && diagnostic.code.as_deref() == Some("TuaVectorLength")
+                    && !action.safe_for_fix_all
+                    && edit.span == diagnostic.span
+                    && current.is_some_and(|operand| {
+                        !operand.is_empty()
+                            && (edit.new_text == format!("{operand}.length")
+                                || edit.new_text == format!("({operand}).length"))
+                    })
+            }
+            DeprecatedReplacement => {
+                diagnostic.origin == LuauDiagnosticOrigin::Lint
+                    && diagnostic.code.as_deref() == Some("TuaDocumentDeprecated")
+                    && !action.safe_for_fix_all
+                    && edit.span == diagnostic.span
+                    && identifier(&edit.new_text)
+            }
+            CaptureResult => {
+                diagnostic.origin == LuauDiagnosticOrigin::Lint
+                    && diagnostic.code.as_deref() == Some("TuaDocumentMustUse")
+                    && !action.safe_for_fix_all
+                    && edit.span.start == edit.span.end
+                    && edit.span.start.0 == diagnostic.span.start.0
+                    && edit.span.start <= diagnostic.span.start
+                    && edit
+                        .new_text
+                        .strip_prefix("local ")
+                        .and_then(|text| text.strip_suffix(" = "))
+                        .is_some_and(identifier)
+            }
+            PropertyTypo => {
+                property
+                    && !action.safe_for_fix_all
+                    && !edit.new_text.is_empty()
+                    && edit.span.start < edit.span.end
+                    && encloses(diagnostic.span, edit.span)
+            }
+        };
+        if !valid {
+            return Err(transport(
+                "Native code action edit does not match its qualification",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn overlaps(left: SourceSpan, right: SourceSpan) -> bool {
+    let key = |position: crate::SourcePosition| (position.line, position.column);
+    key(left.start) <= key(right.end) && key(right.start) <= key(left.end)
+}
+
+fn action(title: String, kind: AssistKind, path: &Path, edits: Vec<TextEdit>) -> CodeAction {
+    CodeAction {
+        title,
+        kind,
+        edit: AssistEdit {
+            changes: BTreeMap::from([(path.to_path_buf(), edits)]),
+            create_files: Vec::new(),
+        },
+    }
+}
+
+fn disjoint(mut edits: Vec<TextEdit>) -> Vec<TextEdit> {
+    let key = |edit: &TextEdit| {
+        (
+            edit.span.start.line,
+            edit.span.start.column,
+            edit.span.end.line,
+            edit.span.end.column,
+        )
+    };
+    edits.sort_by_key(key);
+    edits.dedup();
+    if edits.windows(2).any(|pair| {
+        let left = key(&pair[0]);
+        let right = key(&pair[1]);
+        (left.2, left.3) > (right.0, right.1) || (left.0, left.1) == (right.0, right.1)
+    }) {
+        // Do not offer an ambiguous aggregate edit. Individual qualified
+        // quick fixes remain available.
+        return Vec::new();
+    }
+    edits
+}
+
+/// Compose actual native edit proposals only after the shared diagnostic
+/// owner applied the project's inline-ignore/severity policy. Runtime
+/// requires are never sorted or removed; unused bindings can be removed
+/// while retaining the original call in place.
+pub fn adopted_editor_code_actions(
+    actions: &[LuauCodeAction],
+    path: &Path,
+    source: &str,
+    selection: SourceSpan,
+    requested_kinds: &[AssistKind],
+    effective_diagnostics: &[Diagnostic],
+) -> Vec<CodeAction> {
+    let lines = AuthoredLines::new(source);
+    let mut result = Vec::new();
+    let mut fix_all = Vec::new();
+    let mut unused_imports = Vec::new();
+    let wants = |kind| requested_kinds.is_empty() || requested_kinds.contains(&kind);
+    for candidate in actions {
+        let Some(reason) = lines.span(candidate.diagnostic.span) else {
+            continue;
+        };
+        if !effective_diagnostics.iter().any(|diagnostic| {
+            diagnostic.file == path
+                && diagnostic.message == candidate.diagnostic.message
+                && (
+                    diagnostic.line,
+                    diagnostic.column,
+                    diagnostic.end_line,
+                    diagnostic.end_column,
+                ) == (
+                    reason.start.line,
+                    reason.start.column,
+                    reason.end.line,
+                    reason.end.column,
+                )
+        }) {
+            continue;
+        }
+        let Some(edits) = candidate
+            .edits
+            .iter()
+            .map(|edit| {
+                Some(TextEdit {
+                    path: path.to_path_buf(),
+                    span: lines.span(edit.span)?,
+                    new_text: edit.new_text.clone(),
+                })
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        if candidate.safe_for_fix_all {
+            fix_all.extend(edits.iter().cloned());
+        }
+        if candidate.category == LuauCodeActionCategory::UnusedImportBinding {
+            unused_imports.extend(edits.iter().cloned());
+        }
+        if wants(AssistKind::QuickFix) && overlaps(reason, selection) {
+            result.push(action(
+                candidate.title.clone(),
+                AssistKind::QuickFix,
+                path,
+                edits,
+            ));
+        }
+    }
+    let unused_imports = disjoint(unused_imports);
+    if !unused_imports.is_empty() {
+        for kind in [
+            AssistKind::SourceOrganizeImports,
+            AssistKind::SourceRemoveUnusedImports,
+        ] {
+            if requested_kinds.contains(&kind) {
+                result.push(action(
+                    "Remove unused import bindings (preserve require calls and order)".into(),
+                    kind,
+                    path,
+                    unused_imports.clone(),
+                ));
+            }
+        }
+    }
+    let fix_all = disjoint(fix_all);
+    if requested_kinds.contains(&AssistKind::SourceFixAll) && !fix_all.is_empty() {
+        result.push(action(
+            "Silence qualified unused local warnings".into(),
+            AssistKind::SourceFixAll,
+            path,
+            fix_all,
+        ));
+    }
+    result
+}

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "width": 3,
+  "height": 2,
+  "origin": { "x": -3, "z": 11 },
+  "unitsPerCell": 2,
+  "seed": 73,
+  "props": { "source": "props.png", "palette": { "#956541": { "prefab": "post" } } },
+  "cover": { "source": "cover.png", "palette": { "#2F9058": { "prefab": "reed", "count": 3 } } },
+  "heightMap": { "source": "bed.pgm", "min": -1, "max": 9 },
+  "ldtk": {
+    "source": "harbor.ldtk",
+    "level": "Harbor",
+    "entities": {
+      "layer": "Objects",
+      "prefabs": { "Beacon": { "prefab": "beacon", "heading": "Heading", "points": "Bends" } }
+    },
+    "paths": {
+      "layer": "Objects",
+      "definitions": { "Beacon": { "name": "channel", "points": "Bends" } }
+    }
+  }
+}

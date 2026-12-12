@@ -1,0 +1,1051 @@
+//! Owned editor operation results from the retained upstream Frontend.
+//! Navigation targets are validated against the same authored snapshot as
+//! ordinary semantic facts; generated declarations need real provenance.
+
+use super::completion_details::validate_completion_metadata;
+use super::document_details::{
+    validate_document_symbols, validate_folding_ranges, validate_inlay_hints,
+    validate_selection_ranges, LuauDocumentSymbol, LuauFoldingRange, LuauInlayHint,
+};
+use super::member_usage_details::validate_member_context;
+use super::require_completion_details::validate_require_completion_context;
+#[path = "call_hierarchy_details.rs"]
+mod call_hierarchy_details;
+#[path = "code_action_details.rs"]
+mod code_action_details;
+use code_action_details::validate_code_actions;
+pub use code_action_details::*;
+#[path = "type_import_details.rs"]
+mod type_import_details;
+pub use type_import_details::*;
+use type_import_details::{
+    valid_type_import_candidates, validate_missing_types, validate_type_import_contracts,
+};
+#[path = "code_lens_details.rs"]
+mod code_lens_details;
+use code_lens_details::validate_code_lenses;
+pub use code_lens_details::*;
+#[path = "reference_category_details.rs"]
+mod reference_category_details;
+pub use reference_category_details::*;
+#[path = "model_details.rs"]
+mod model_details;
+pub use model_details::*;
+use model_details::{validate_model_facts, validate_module_exports};
+#[path = "pool_editor_details.rs"]
+mod pool_editor_details;
+pub use pool_editor_details::*;
+#[path = "semantic_details.rs"]
+mod semantic_details;
+use super::{
+    transport, LuauBytePosition, LuauError, LuauProjectInput, LuauQueryResult, LuauSnapshotStamp,
+    LuauSpan, LuauStatus,
+};
+use crate::SourceSpan;
+pub use call_hierarchy_details::*;
+use call_hierarchy_details::{validate_hierarchy_edges, validate_prepare_items};
+pub use semantic_details::*;
+use semantic_details::{validate_document_highlights, validate_semantic_tokens};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+const MAX_LOCATIONS: usize = 512;
+const MAX_SIGNATURES: usize = 64;
+const MAX_PARAMETERS: usize = 128;
+const MAX_LABEL_BYTES: usize = 8192;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LuauEditorOperation {
+    Definition,
+    TypeDefinition,
+    Signature,
+    References,
+    PrepareRename,
+    Rename,
+    DocumentSymbols,
+    FoldingRanges,
+    SelectionRange,
+    InlayHints,
+    SemanticTokens,
+    DocumentHighlights,
+    CallHierarchyPrepare,
+    CallHierarchyIncoming,
+    CallHierarchyOutgoing,
+    CodeActions,
+    TypeImports,
+    SignalGraph,
+    AudioGraph,
+    ObjectPoolGraph,
+    EcsGraph,
+    I18nUses,
+    AssetProject,
+    Inspect,
+    CodeLenses,
+    ModelFacts,
+    ModuleExports,
+    ExplainType,
+    DialogueRegistry,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct LuauEditorOptions {
+    pub include_declaration: Option<bool>,
+    pub new_name: Option<String>,
+    pub range: Option<SourceSpan>,
+    pub type_import_candidates: Vec<LuauTypeImportCandidate>,
+}
+
+impl LuauEditorOptions {
+    pub(super) fn validate(
+        operation: Option<LuauEditorOperation>,
+        options: Option<&Self>,
+    ) -> Result<(), LuauError> {
+        use LuauEditorOperation::*;
+        let empty = options.is_none_or(|options| {
+            options.include_declaration.is_none()
+                && options.new_name.is_none()
+                && options.range.is_none()
+                && options.type_import_candidates.is_empty()
+        });
+        let valid = match operation {
+            Some(References) => options.is_some_and(|options| {
+                options.include_declaration.is_some()
+                    && options.new_name.is_none()
+                    && options.range.is_none()
+                    && options.type_import_candidates.is_empty()
+            }),
+            Some(Rename) => options.is_some_and(|options| {
+                options.include_declaration.is_none()
+                    && options.range.is_none()
+                    && options.type_import_candidates.is_empty()
+                    && options.new_name.as_ref().is_some_and(|name| {
+                        !name.is_empty() && name.len() <= 1024 && !name.contains('\0')
+                    })
+            }),
+            Some(InlayHints | SemanticTokens) => options.is_none_or(|options| {
+                options.include_declaration.is_none()
+                    && options.new_name.is_none()
+                    && options.type_import_candidates.is_empty()
+            }),
+            Some(TypeImports) => options.is_some_and(|options| {
+                options.include_declaration.is_none()
+                    && options.new_name.is_none()
+                    && options.range.is_none()
+                    && valid_type_import_candidates(&options.type_import_candidates)
+            }),
+            _ => empty,
+        };
+        valid
+            .then_some(())
+            .ok_or_else(|| super::invalid("invalid editor operation options"))
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauEditorLocation {
+    pub module: PathBuf,
+    pub span: LuauSpan,
+    /// A direct require targets the real module entry, not an arbitrary
+    /// zero-width symbol declaration. Other targets must have real spans.
+    #[serde(default)]
+    pub module_entry: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauOmittedEditorLocation {
+    pub module: Option<PathBuf>,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauParameter {
+    pub label: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauSignature {
+    pub label: String,
+    pub parameters: Vec<LuauParameter>,
+    pub active_parameter: Option<usize>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauEditorTextEdit {
+    pub location: LuauEditorLocation,
+    pub new_text: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum LuauQueryDetails {
+    Definition {
+        locations: Vec<LuauEditorLocation>,
+        #[serde(rename = "omittedTargets", default)]
+        omitted_targets: Vec<LuauOmittedEditorLocation>,
+    },
+    TypeDefinition {
+        locations: Vec<LuauEditorLocation>,
+        #[serde(rename = "omittedTargets", default)]
+        omitted_targets: Vec<LuauOmittedEditorLocation>,
+    },
+    References {
+        locations: Vec<LuauEditorLocation>,
+        #[serde(rename = "omittedTargets", default)]
+        omitted_targets: Vec<LuauOmittedEditorLocation>,
+        #[serde(default)]
+        category: Option<LuauReferenceCategory>,
+    },
+    PrepareRename {
+        target: Option<LuauEditorLocation>,
+        placeholder: Option<String>,
+        omission: Option<String>,
+    },
+    Rename {
+        edits: Vec<LuauEditorTextEdit>,
+        #[serde(rename = "oldName")]
+        old_name: Option<String>,
+        omission: Option<String>,
+    },
+    DocumentSymbols {
+        symbols: Vec<LuauDocumentSymbol>,
+    },
+    FoldingRanges {
+        ranges: Vec<LuauFoldingRange>,
+    },
+    SelectionRange {
+        ranges: Vec<LuauSpan>,
+    },
+    InlayHints {
+        hints: Vec<LuauInlayHint>,
+    },
+    SemanticTokens {
+        tokens: Vec<LuauSemanticToken>,
+    },
+    DocumentHighlights {
+        highlights: Vec<LuauDocumentHighlight>,
+        omission: Option<String>,
+    },
+    CallHierarchyPrepare {
+        items: Vec<LuauCallHierarchyItem>,
+    },
+    CallHierarchyIncoming {
+        selected: Option<LuauCallHierarchyItem>,
+        calls: Vec<LuauCallHierarchyEdge>,
+        omission: Option<String>,
+    },
+    CallHierarchyOutgoing {
+        selected: Option<LuauCallHierarchyItem>,
+        calls: Vec<LuauCallHierarchyEdge>,
+        omission: Option<String>,
+    },
+    SignalGraph {},
+    AudioGraph {},
+    ObjectPoolGraph {},
+    EcsGraph {},
+    I18nUses {},
+    AssetProject {},
+    Inspect {},
+    DialogueRegistry {
+        facts: crate::analysis::luau_dialogue_contracts::LuauDialogueContracts,
+    },
+    CodeLenses {
+        lenses: Vec<LuauCodeLensFact>,
+    },
+    ExplainType {
+        fact: Option<LuauTypeExplanationFact>,
+    },
+    ModuleExports {
+        exports: Vec<String>,
+        #[serde(rename = "typeExports")]
+        type_exports: Vec<String>,
+        #[serde(rename = "exportDetails")]
+        export_details: Vec<LuauModelExport>,
+        coverage: LuauModelExportCoverage,
+    },
+    ModelFacts {
+        bindings: Vec<LuauModelBinding>,
+        exports: Vec<String>,
+        #[serde(rename = "typeExports")]
+        type_exports: Vec<String>,
+        #[serde(rename = "exportDetails")]
+        export_details: Vec<LuauModelExport>,
+        coverage: LuauModelExportCoverage,
+        #[serde(rename = "authoredBindings")]
+        authored_bindings: bool,
+        symbols: Vec<LuauDocumentSymbol>,
+    },
+    CodeActions {
+        actions: Vec<LuauCodeAction>,
+        omission: Option<String>,
+        #[serde(rename = "missingTypes", default)]
+        missing_types: Vec<LuauMissingType>,
+        #[serde(rename = "poolWraps", default)]
+        pool_wraps: Vec<LuauPoolWrap>,
+    },
+    TypeImports {
+        contracts: Vec<LuauTypeImportCandidate>,
+    },
+    Signature {
+        signatures: Vec<LuauSignature>,
+        #[serde(rename = "activeSignature")]
+        active_signature: Option<usize>,
+        #[serde(rename = "activeParameter")]
+        active_parameter: Option<usize>,
+    },
+}
+
+impl LuauQueryDetails {
+    pub fn operation(&self) -> LuauEditorOperation {
+        match self {
+            Self::Definition { .. } => LuauEditorOperation::Definition,
+            Self::TypeDefinition { .. } => LuauEditorOperation::TypeDefinition,
+            Self::Signature { .. } => LuauEditorOperation::Signature,
+            Self::References { .. } => LuauEditorOperation::References,
+            Self::PrepareRename { .. } => LuauEditorOperation::PrepareRename,
+            Self::Rename { .. } => LuauEditorOperation::Rename,
+            Self::DocumentSymbols { .. } => LuauEditorOperation::DocumentSymbols,
+            Self::FoldingRanges { .. } => LuauEditorOperation::FoldingRanges,
+            Self::SelectionRange { .. } => LuauEditorOperation::SelectionRange,
+            Self::InlayHints { .. } => LuauEditorOperation::InlayHints,
+            Self::SemanticTokens { .. } => LuauEditorOperation::SemanticTokens,
+            Self::DocumentHighlights { .. } => LuauEditorOperation::DocumentHighlights,
+            Self::CallHierarchyPrepare { .. } => LuauEditorOperation::CallHierarchyPrepare,
+            Self::CallHierarchyIncoming { .. } => LuauEditorOperation::CallHierarchyIncoming,
+            Self::CallHierarchyOutgoing { .. } => LuauEditorOperation::CallHierarchyOutgoing,
+            Self::CodeActions { .. } => LuauEditorOperation::CodeActions,
+            Self::TypeImports { .. } => LuauEditorOperation::TypeImports,
+            Self::SignalGraph {} => LuauEditorOperation::SignalGraph,
+            Self::AudioGraph {} => LuauEditorOperation::AudioGraph,
+            Self::ObjectPoolGraph {} => LuauEditorOperation::ObjectPoolGraph,
+            Self::EcsGraph {} => LuauEditorOperation::EcsGraph,
+            Self::I18nUses {} => LuauEditorOperation::I18nUses,
+            Self::AssetProject {} => LuauEditorOperation::AssetProject,
+            Self::Inspect {} => LuauEditorOperation::Inspect,
+            Self::CodeLenses { .. } => LuauEditorOperation::CodeLenses,
+            Self::ModelFacts { .. } => LuauEditorOperation::ModelFacts,
+            Self::ModuleExports { .. } => LuauEditorOperation::ModuleExports,
+            Self::ExplainType { .. } => LuauEditorOperation::ExplainType,
+            Self::DialogueRegistry { .. } => LuauEditorOperation::DialogueRegistry,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauTypeExplanationFact {
+    pub selection: LuauEditorLocation,
+    #[serde(rename = "type")]
+    pub ty: String,
+    pub is_any: bool,
+    pub expected_type: Option<String>,
+    pub binding_type: Option<String>,
+    pub locations: Vec<LuauEditorLocation>,
+}
+
+fn valid_text(text: &str) -> bool {
+    !text.is_empty() && text.len() <= MAX_LABEL_BYTES
+}
+
+fn validate_signatures(
+    signatures: &[LuauSignature],
+    active_signature: Option<usize>,
+    active_parameter: Option<usize>,
+) -> Result<(), LuauError> {
+    if signatures.len() > MAX_SIGNATURES {
+        return Err(transport("native editor signature limit exceeded"));
+    }
+    for signature in signatures {
+        if !valid_text(&signature.label)
+            || signature.parameters.len() > MAX_PARAMETERS
+            || signature
+                .parameters
+                .iter()
+                .any(|parameter| !valid_text(&parameter.label))
+            || signature
+                .active_parameter
+                .is_some_and(|index| index >= signature.parameters.len())
+        {
+            return Err(transport("invalid native signature information"));
+        }
+    }
+    match active_signature {
+        Some(index) => {
+            let active = signatures
+                .get(index)
+                .ok_or_else(|| transport("native active signature index outside result"))?;
+            if active_parameter != active.active_parameter {
+                return Err(transport("inconsistent native active parameter"));
+            }
+        }
+        None if active_parameter.is_some() => {
+            return Err(transport(
+                "active parameter without native active signature",
+            ));
+        }
+        None => {}
+    }
+    Ok(())
+}
+
+fn remap_locations(
+    locations: &mut Vec<LuauEditorLocation>,
+    omitted: &mut Vec<LuauOmittedEditorLocation>,
+    input: &LuauProjectInput<'_>,
+    stamp: &LuauSnapshotStamp,
+) -> Result<(), LuauError> {
+    if locations.len() > MAX_LOCATIONS
+        || omitted.len() > MAX_LOCATIONS
+        || omitted.iter().any(|target| !valid_text(&target.reason))
+    {
+        return Err(transport("native editor location/omission limit exceeded"));
+    }
+    let hosts = input
+        .host_modules
+        .iter()
+        .map(|host| (&host.module, host.analysis_source.as_ref()))
+        .collect::<BTreeMap<_, _>>();
+    let overrides = input
+        .source_overrides
+        .iter()
+        .map(|projection| (&projection.module, projection))
+        .collect::<BTreeMap<_, _>>();
+
+    // The omission message is informative, not an authorized navigation
+    // path. Do not expose an unowned module identity supplied by native.
+    for target in omitted.iter_mut() {
+        if target.module.as_ref().is_some_and(|module| {
+            !hosts.contains_key(module) && stamp.source_version(module).is_none()
+        }) {
+            target.module = None;
+        }
+    }
+    let module_entry = LuauSpan {
+        start: LuauBytePosition(0, 0),
+        end: LuauBytePosition(0, 0),
+    };
+    let mut authored = Vec::with_capacity(locations.len());
+    let mut identities = BTreeSet::new();
+    for mut target in locations.drain(..) {
+        let source = if let Some(source) = hosts.get(&target.module) {
+            *source
+        } else if let Some(projection) = overrides.get(&target.module) {
+            projection.analysis_source.as_ref()
+        } else {
+            if stamp.source_version(&target.module).is_none() {
+                return Err(transport("native editor target names a foreign module"));
+            }
+            input
+                .snapshot
+                .source(&target.module)
+                .ok_or_else(|| transport("native editor target has no captured source"))?
+        };
+        if (target.module_entry && target.span != module_entry)
+            || (!target.module_entry && target.span.start >= target.span.end)
+            || target.span.to_source_span(source).is_none()
+        {
+            return Err(transport("invalid native editor target source coordinates"));
+        }
+        if hosts.contains_key(&target.module) {
+            omitted.push(LuauOmittedEditorLocation {
+                module: Some(target.module),
+                reason: "Trusted host interface has no authored navigation document".into(),
+            });
+            continue;
+        }
+        if let Some(projection) = overrides.get(&target.module) {
+            if let Some(span) = if target.module_entry {
+                Some(module_entry)
+            } else {
+                projection.map_generated_span(input.snapshot, target.span)
+            } {
+                target.module = projection.authored_path.clone();
+                target.span = span;
+            } else {
+                omitted.push(LuauOmittedEditorLocation {
+                    module: Some(projection.authored_path.clone()),
+                    reason: "Generated LuaCATS declaration has no unique authored origin".into(),
+                });
+                continue;
+            }
+        }
+        let authored_source = input
+            .snapshot
+            .source(&target.module)
+            .ok_or_else(|| transport("native editor target remapped to a missing source"))?;
+        if target.span.to_source_span(authored_source).is_none() {
+            return Err(transport(
+                "invalid remapped authored editor target coordinates",
+            ));
+        }
+        if identities.insert((target.module.clone(), target.span, target.module_entry)) {
+            authored.push(target);
+        }
+    }
+    if omitted.len() > MAX_LOCATIONS {
+        return Err(transport("native editor target omissions exceed limit"));
+    }
+    *locations = authored;
+    Ok(())
+}
+
+fn exact_symbol_text<'a>(
+    location: &LuauEditorLocation,
+    input: &LuauProjectInput<'a>,
+    stamp: &LuauSnapshotStamp,
+) -> Option<&'a str> {
+    if location.module_entry
+        || location.span.start.0 != location.span.end.0
+        || location.span.start >= location.span.end
+        || input
+            .source_overrides
+            .iter()
+            .any(|projection| projection.module == location.module)
+        || stamp.source_version(&location.module).is_none()
+    {
+        return None;
+    }
+    let source = input.snapshot.source(&location.module)?;
+    super::line_at(source, location.span.start.0 as usize + 1)?
+        .get(location.span.start.1 as usize..location.span.end.1 as usize)
+}
+
+fn validate_rename_target(
+    target: Option<&LuauEditorLocation>,
+    placeholder: Option<&str>,
+    omission: Option<&str>,
+    input: &LuauProjectInput<'_>,
+    stamp: &LuauSnapshotStamp,
+) -> Result<(), LuauError> {
+    match (target, placeholder, omission) {
+        (None, None, Some(reason)) if valid_text(reason) => Ok(()),
+        (Some(target), Some(name), None)
+            if valid_text(name) && exact_symbol_text(target, input, stamp) == Some(name) =>
+        {
+            Ok(())
+        }
+        _ => Err(transport(
+            "invalid native prepare-rename target or omission",
+        )),
+    }
+}
+
+fn validate_rename_edits(
+    edits: &[LuauEditorTextEdit],
+    old_name: Option<&str>,
+    omission: Option<&str>,
+    new_name: Option<&str>,
+    input: &LuauProjectInput<'_>,
+    stamp: &LuauSnapshotStamp,
+) -> Result<(), LuauError> {
+    if let Some(reason) = omission {
+        return (valid_text(reason) && edits.is_empty() && old_name.is_none())
+            .then_some(())
+            .ok_or_else(|| transport("unqualified native rename returned edits"));
+    }
+    let old_name = old_name
+        .filter(|name| valid_text(name))
+        .ok_or_else(|| transport("missing native rename symbol"))?;
+    let new_name =
+        new_name.ok_or_else(|| transport("native rename lacks requested replacement"))?;
+    if edits.len() > MAX_LOCATIONS || (edits.is_empty() && old_name != new_name) {
+        return Err(transport("invalid native rename edit count"));
+    }
+    let mut by_module: BTreeMap<&PathBuf, Vec<LuauSpan>> = BTreeMap::new();
+    for edit in edits {
+        if edit.new_text != new_name
+            || exact_symbol_text(&edit.location, input, stamp) != Some(old_name)
+        {
+            return Err(transport(
+                "native rename edit does not match exact authored symbol/replacement",
+            ));
+        }
+        by_module
+            .entry(&edit.location.module)
+            .or_default()
+            .push(edit.location.span);
+    }
+    for spans in by_module.values_mut() {
+        spans.sort_unstable();
+        if spans.windows(2).any(|pair| pair[0].end > pair[1].start) {
+            return Err(transport("overlapping native rename edits"));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn editor_query_range(
+    source: &str,
+    options: Option<&LuauEditorOptions>,
+) -> Result<Option<LuauSpan>, LuauError> {
+    let Some(range) = options.and_then(|options| options.range) else {
+        return Ok(None);
+    };
+    let start = LuauBytePosition::from_source_position(source, range.start)
+        .ok_or_else(|| super::invalid("editor range start outside authored source"))?;
+    let end = LuauBytePosition::from_source_position(source, range.end)
+        .ok_or_else(|| super::invalid("editor range end outside authored source"))?;
+    if end < start {
+        return Err(super::invalid("reversed editor range"));
+    }
+    Ok(Some(LuauSpan { start, end }))
+}
+
+pub(super) fn validate_and_remap(
+    result: &mut [LuauQueryResult],
+    status: LuauStatus,
+    input: &LuauProjectInput<'_>,
+    stamp: &LuauSnapshotStamp,
+) -> Result<(), LuauError> {
+    if status != LuauStatus::Checked {
+        // Ordinary query result validation separately forbids all facts on
+        // failed analysis. There are no editor details to remap.
+        return Ok(());
+    }
+    let source = input
+        .snapshot
+        .source(input.entry)
+        .ok_or_else(|| transport("missing authored editor source"))?;
+    let operations = input
+        .queries
+        .iter()
+        .map(|query| (query.id.as_str(), query))
+        .collect::<BTreeMap<_, _>>();
+    for query in result {
+        let expected = operations
+            .get(query.id.as_str())
+            .ok_or_else(|| transport("unexpected native editor query ID"))?;
+        validate_completion_metadata(
+            &query.completions,
+            &query.completion_metadata,
+            expected.complete,
+            expected.position,
+            source,
+        )?;
+        validate_require_completion_context(
+            query.require_context.as_ref(),
+            expected.complete,
+            expected.position,
+            source,
+        )?;
+        validate_member_context(
+            query.member_context.as_ref(),
+            expected.complete,
+            expected.position,
+            source,
+        )?;
+        if let Some(selection) = query.hover_selection {
+            let cursor = LuauBytePosition::from_source_position(source, expected.position)
+                .ok_or_else(|| transport("invalid native hover cursor"))?;
+            if expected.complete
+                || expected.operation.is_some()
+                || query.ty.is_none()
+                || selection.start > cursor
+                || cursor > selection.end
+                || query.authored_hover_label(source).is_none()
+                || input
+                    .source_overrides
+                    .iter()
+                    .any(|entry| entry.module == input.entry)
+            {
+                return Err(transport("invalid exact authored hover selection"));
+            }
+        }
+        if let Some(documentation) = &query.documentation {
+            if expected.complete
+                || !matches!(
+                    expected.operation,
+                    None | Some(LuauEditorOperation::Definition)
+                )
+                || query.ty.is_none()
+                || documentation.len() > 2048
+                || documentation
+                    .bytes()
+                    .any(|byte| byte.is_ascii_control() && byte != b'\t')
+            {
+                return Err(transport("invalid checked documentation for editor query"));
+            }
+        }
+        if let Some(field) = &query.schema_field {
+            if expected.complete
+                || !matches!(
+                    expected.operation,
+                    None | Some(LuauEditorOperation::Definition)
+                )
+                || !field.validate(source, expected.position)
+            {
+                return Err(transport("Invalid authored builtin schema field"));
+            }
+        }
+        if query.details.as_ref().map(LuauQueryDetails::operation) != expected.operation {
+            return Err(transport("native editor operation did not match request"));
+        }
+        match query.details.as_mut() {
+            Some(
+                LuauQueryDetails::Definition {
+                    locations,
+                    omitted_targets,
+                }
+                | LuauQueryDetails::TypeDefinition {
+                    locations,
+                    omitted_targets,
+                }
+                | LuauQueryDetails::References {
+                    locations,
+                    omitted_targets,
+                    ..
+                },
+            ) => remap_locations(locations, omitted_targets, input, stamp)?,
+            Some(LuauQueryDetails::Signature {
+                signatures,
+                active_signature,
+                active_parameter,
+            }) => validate_signatures(signatures, *active_signature, *active_parameter)?,
+            Some(LuauQueryDetails::PrepareRename {
+                target,
+                placeholder,
+                omission,
+            }) => validate_rename_target(
+                target.as_ref(),
+                placeholder.as_deref(),
+                omission.as_deref(),
+                input,
+                stamp,
+            )?,
+            Some(LuauQueryDetails::Rename {
+                edits,
+                old_name,
+                omission,
+            }) => validate_rename_edits(
+                edits,
+                old_name.as_deref(),
+                omission.as_deref(),
+                expected
+                    .options
+                    .as_ref()
+                    .and_then(|options| options.new_name.as_deref()),
+                input,
+                stamp,
+            )?,
+            Some(LuauQueryDetails::DocumentSymbols { symbols }) => {
+                validate_document_symbols(symbols, source)?
+            }
+            Some(LuauQueryDetails::FoldingRanges { ranges }) => {
+                validate_folding_ranges(ranges, source)?
+            }
+            Some(LuauQueryDetails::SelectionRange { ranges }) => {
+                let cursor = LuauBytePosition::from_source_position(source, expected.position)
+                    .ok_or_else(|| transport("invalid native selection request cursor"))?;
+                validate_selection_ranges(ranges, cursor, source)?;
+            }
+            Some(LuauQueryDetails::InlayHints { hints }) => validate_inlay_hints(
+                hints,
+                editor_query_range(source, expected.options.as_ref())?,
+                source,
+            )?,
+            Some(LuauQueryDetails::SemanticTokens { tokens }) => validate_semantic_tokens(
+                tokens,
+                editor_query_range(source, expected.options.as_ref())?,
+                source,
+            )?,
+            Some(LuauQueryDetails::DocumentHighlights {
+                highlights,
+                omission,
+            }) => validate_document_highlights(highlights, omission.as_deref(), source)?,
+            Some(LuauQueryDetails::CallHierarchyPrepare { items }) => {
+                validate_prepare_items(items, input, stamp)?
+            }
+            Some(
+                LuauQueryDetails::CallHierarchyIncoming {
+                    selected,
+                    calls,
+                    omission,
+                }
+                | LuauQueryDetails::CallHierarchyOutgoing {
+                    selected,
+                    calls,
+                    omission,
+                },
+            ) => validate_hierarchy_edges(
+                selected.as_ref(),
+                calls,
+                omission.as_deref(),
+                expected.operation == Some(LuauEditorOperation::CallHierarchyIncoming),
+                expected.position,
+                input,
+                stamp,
+            )?,
+            Some(
+                LuauQueryDetails::SignalGraph {}
+                | LuauQueryDetails::AudioGraph {}
+                | LuauQueryDetails::ObjectPoolGraph {}
+                | LuauQueryDetails::EcsGraph {}
+                | LuauQueryDetails::I18nUses {}
+                | LuauQueryDetails::AssetProject {}
+                | LuauQueryDetails::Inspect {},
+            ) => {}
+            Some(LuauQueryDetails::DialogueRegistry { facts }) => {
+                if !facts.validate(input.snapshot, |path| {
+                    input.source_paths.iter().any(|source| source == path)
+                }) {
+                    return Err(transport(
+                        "invalid dialogue registry origin or contract bound",
+                    ));
+                }
+            }
+            Some(LuauQueryDetails::CodeLenses { lenses }) => validate_code_lenses(lenses, source)?,
+            Some(LuauQueryDetails::ExplainType { fact }) => {
+                if let Some(value) = fact.as_mut() {
+                    if value.selection.module != input.entry
+                        || !valid_text(&value.ty)
+                        || value
+                            .expected_type
+                            .as_ref()
+                            .is_some_and(|ty| !valid_text(ty))
+                        || value
+                            .binding_type
+                            .as_ref()
+                            .is_some_and(|ty| !valid_text(ty))
+                    {
+                        return Err(transport("Invalid native type explanation"));
+                    }
+                    let mut selection = vec![value.selection.clone()];
+                    remap_locations(&mut selection, &mut Vec::new(), input, stamp)?;
+                    if let Some(location) = selection.pop() {
+                        value.selection = location;
+                        remap_locations(&mut value.locations, &mut Vec::new(), input, stamp)?;
+                    } else {
+                        *fact = None;
+                    }
+                }
+            }
+            Some(LuauQueryDetails::ModuleExports {
+                exports,
+                type_exports,
+                export_details,
+                coverage,
+            }) => {
+                validate_module_exports(exports, type_exports, export_details, *coverage)?;
+                for detail in export_details {
+                    if let Some(location) = detail.location.take() {
+                        let mut locations = vec![location];
+                        remap_locations(&mut locations, &mut Vec::new(), input, stamp)?;
+                        detail.location = locations.pop();
+                    }
+                }
+            }
+            Some(LuauQueryDetails::ModelFacts {
+                bindings,
+                exports,
+                type_exports,
+                export_details,
+                coverage,
+                authored_bindings,
+                symbols,
+            }) => {
+                validate_model_facts(
+                    bindings,
+                    exports,
+                    type_exports,
+                    export_details,
+                    *coverage,
+                    *authored_bindings,
+                    symbols,
+                    source,
+                    !input
+                        .source_overrides
+                        .iter()
+                        .any(|item| item.module == input.entry),
+                )?;
+                for detail in export_details {
+                    if let Some(location) = detail.location.take() {
+                        let mut locations = vec![location];
+                        remap_locations(&mut locations, &mut Vec::new(), input, stamp)?;
+                        detail.location = locations.pop();
+                    }
+                }
+            }
+
+            Some(LuauQueryDetails::CodeActions {
+                actions,
+                omission,
+                missing_types,
+                pool_wraps,
+            }) => {
+                validate_code_actions(actions, omission.as_deref(), source)?;
+                validate_missing_types(missing_types, omission.as_deref(), source)?;
+                pool_editor_details::validate_pool_wraps(pool_wraps, omission.as_deref(), source)?;
+            }
+            Some(LuauQueryDetails::TypeImports { contracts }) => {
+                validate_type_import_contracts(
+                    contracts,
+                    &expected
+                        .options
+                        .as_ref()
+                        .expect("validated type import options")
+                        .type_import_candidates,
+                    input,
+                    stamp,
+                )?;
+            }
+            None => {}
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn luau_editor_signature_validation_rejects_fabricated_indices() {
+        let signature = LuauSignature {
+            label: "(value: number) -> number".into(),
+            parameters: vec![LuauParameter {
+                label: "value: number".into(),
+            }],
+            active_parameter: Some(0),
+        };
+        assert!(validate_signatures(std::slice::from_ref(&signature), Some(0), Some(0)).is_ok());
+        assert!(validate_signatures(std::slice::from_ref(&signature), Some(1), Some(0)).is_err());
+        assert!(validate_signatures(std::slice::from_ref(&signature), Some(0), Some(1)).is_err());
+        assert!(validate_signatures(&[signature], None, Some(0)).is_err());
+    }
+    #[test]
+    fn luau_editor_locations_reject_foreign_modules_and_remap_only_exact_authored_origins() {
+        use super::super::{LuauAnalysisSourceOverride, LuauProjectionOrigin, LuauSettings};
+        use crate::vfs::{VfsSourceKind, VirtualFileSystem};
+        use std::sync::Arc;
+
+        let entry = PathBuf::from("src/main.luau");
+        let dependency = PathBuf::from("src/legacy.lua");
+        let authored = "-- 🧪\r\nfunction original(value) end\r\n";
+        let generated =
+            "local function projected(value: number): number\n  error(\"analysis only\")\nend\n";
+        let mut vfs = VirtualFileSystem::default();
+        vfs.set_disk_file(&entry, "return 1\n", VfsSourceKind::Tua);
+        vfs.set_disk_file(&dependency, authored, VfsSourceKind::Lua);
+        let snapshot = vfs.snapshot();
+        let stamp = LuauSnapshotStamp {
+            revision: 1,
+            source_versions: Arc::new(
+                snapshot
+                    .files()
+                    .map(|file| (file.path().to_path_buf(), file.version()))
+                    .collect(),
+            ),
+        };
+        let origin_start = authored.find("original").unwrap();
+        let generated_start = generated.find("projected").unwrap();
+        let projection = LuauAnalysisSourceOverride {
+            role: super::super::LuauAnalysisSourceRole::LuaCatsInterface,
+            module: dependency.clone(),
+            authored_path: dependency.clone(),
+            authored_version: snapshot.source_version(&dependency).unwrap(),
+            analysis_source: Arc::from(generated),
+            origins: Arc::new(vec![LuauProjectionOrigin {
+                authored: origin_start..origin_start + "original".len(),
+                generated: generated_start..generated_start + "projected".len(),
+            }]),
+        };
+        let paths = [entry.clone(), dependency.clone()];
+        let overrides = [projection];
+        let settings = LuauSettings::default();
+        let input = LuauProjectInput {
+            revision: 1,
+            snapshot: &snapshot,
+            source_paths: &paths,
+            source_overrides: &overrides,
+            host_modules: &[],
+            allow_incomplete: false,
+            edges: &[],
+            unresolved_requires: &[],
+            definitions: "",
+            settings: &settings,
+            entry: &entry,
+            queries: &[],
+        };
+        let location = |module: PathBuf, start: u32, end: u32| LuauEditorLocation {
+            module,
+            span: LuauSpan {
+                start: LuauBytePosition(0, start),
+                end: LuauBytePosition(0, end),
+            },
+            module_entry: false,
+        };
+        let mut targets = vec![
+            location(
+                dependency.clone(),
+                generated_start as u32,
+                (generated_start + 9) as u32,
+            ),
+            location(dependency.clone(), 0, 5), // generated glue has no origin
+        ];
+        let mut omitted = Vec::new();
+        remap_locations(&mut targets, &mut omitted, &input, &stamp).unwrap();
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].module, dependency);
+        assert_eq!(targets[0].span.start, LuauBytePosition(1, 9));
+        assert_eq!(targets[0].span.end, LuauBytePosition(1, 17));
+        assert_eq!(omitted.len(), 1);
+        let mut foreign = vec![location(PathBuf::from("src/foreign.lua"), 0, 1)];
+        assert!(remap_locations(&mut foreign, &mut Vec::new(), &input, &stamp).is_err());
+
+        // Ordinary targets must not split UTF-8 code units.
+        let mut invalid = vec![LuauEditorLocation {
+            module: entry.clone(),
+            span: LuauSpan {
+                start: LuauBytePosition(0, 0),
+                end: LuauBytePosition(0, 100),
+            },
+            module_entry: false,
+        }];
+        assert!(remap_locations(&mut invalid, &mut Vec::new(), &input, &stamp).is_err());
+
+        let edit = LuauEditorTextEdit {
+            location: location(entry.clone(), 0, 6), // real "return" token bytes
+            new_text: "result".into(),
+        };
+        assert!(validate_rename_edits(
+            std::slice::from_ref(&edit),
+            Some("return"),
+            None,
+            Some("result"),
+            &input,
+            &stamp
+        )
+        .is_ok());
+        assert!(validate_rename_edits(
+            &[edit.clone(), edit.clone()],
+            Some("return"),
+            None,
+            Some("result"),
+            &input,
+            &stamp
+        )
+        .is_err());
+        assert!(validate_rename_edits(
+            std::slice::from_ref(&edit),
+            Some("wrong"),
+            None,
+            Some("result"),
+            &input,
+            &stamp
+        )
+        .is_err());
+        assert!(validate_rename_edits(
+            &[edit],
+            Some("return"),
+            None,
+            Some("other"),
+            &input,
+            &stamp
+        )
+        .is_err());
+    }
+}

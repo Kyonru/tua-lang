@@ -717,6 +717,7 @@ impl ProjectTypeDatabase {
                     .parameters
                     .iter()
                     .map(|parameter| crate::FunctionParameter {
+                        documentation: parameter.documentation.clone(),
                         name: parameter.name.clone(),
                         ty: self.resolve_type_inner(
                             module_graph,

@@ -1,5 +1,5 @@
-import type { CounterInstance } from "counter"
 local Counter = require("counter")
+type CounterInstance = Counter.CounterInstance
 
 local function makeCounter(start: number): CounterInstance
   return Counter.new(start)

@@ -1,0 +1,217 @@
+local session = require("session")
+local view = require("view")
+local layout = require("layout")
+local minimap = require("minimap")
+local art = require("art").create()
+local effects = require("effects").create()
+
+local orbit = view.create(1080, 760)
+local title = love.graphics.newFont(19)
+local bodyFont = love.graphics.newFont(13)
+local labelFont = love.graphics.newFont(11)
+local accumulator = 0
+local interact = false
+local TICK = 1 / 120
+
+local function resetPresentation()
+  local run = session.get()
+  local player = run.player:shape()
+  art.place(run.layout)
+  art.courier.reset(player.feet, player.height, 0)
+  orbit.snap(player.feet)
+  for index, guard in ipairs(run.guards) do
+    local pose = guard.body:shape()
+    art.guards[index].reset(pose.feet, pose.height, 0)
+  end
+  effects.reset()
+end
+
+function love.load()
+  love.window.setMode(1080, 760, { minwidth = 900, minheight = 620, resizable = true })
+  love.window.setTitle("Relay Room")
+  local width, height = love.graphics.getDimensions()
+  orbit.resize(width, height)
+  resetPresentation()
+end
+
+function love.resize(width: number, height: number)
+  orbit.resize(width, height)
+end
+
+function love.keypressed(key: string)
+  if key == "e" then
+    interact = true
+  elseif key == "z" or key == "x" then
+    orbit.turn(key == "z" and -1 or 1)
+  elseif key == "r" or key == "n" then
+    if key == "n" then
+      session.newRoom()
+    else
+      session.reset()
+    end
+    resetPresentation()
+    accumulator = 0
+    interact = false
+  elseif key == "escape" then
+    love.event.quit()
+  end
+end
+
+local function pressed(first: KeyConstant, second: KeyConstant): number
+  return love.keyboard.isDown(first, second) and 1 or 0
+end
+
+function love.update(dt: number)
+  local frameDt = math.min(dt, 0.1)
+  orbit.update(frameDt)
+  accumulator = accumulator + frameDt
+  local elapsed = 0
+  local x, z = orbit.movement(
+    pressed("d", "right") - pressed("a", "left"),
+    pressed("w", "up") - pressed("s", "down")
+  )
+  while accumulator >= TICK do
+    local advanced = session.update({
+      x = x,
+      z = z,
+      crouch = love.keyboard.isDown("lshift", "rshift"),
+      interact = interact,
+    }, TICK)
+    interact = false
+    if advanced then
+      accumulator = 0
+      resetPresentation()
+      return
+    end
+    accumulator = accumulator - TICK
+    elapsed = elapsed + TICK
+  end
+  if elapsed > 0 then
+    local run = session.get()
+    local player = run.player:shape()
+    orbit.follow(player.feet, elapsed)
+    art.courier.update(player.feet, player.height, elapsed, run.state.crouched)
+    for index, guard in ipairs(run.guards) do
+      local pose = guard.body:shape()
+      art.guards[index].update(pose.feet, pose.height, elapsed, false, guard.heading())
+    end
+    effects.update(elapsed, run.state, run.layout.key, player.feet)
+  end
+end
+
+local function beacon(
+  camera: SceneCamera,
+  position: ScenePoint,
+  text: string,
+  r: number,
+  g: number,
+  b: number
+)
+  local pixel = camera:project(position)
+  local x, y = pixel.x, pixel.y
+  if pixel.visible and x and y then
+    local width = labelFont:getWidth(text)
+    local left, top = x - width / 2, y + view.top - 23
+    love.graphics.setColor(0.045, 0.079, 0.10, 0.94)
+    love.graphics.rectangle("fill", left - 6, top - 2, width + 12, 18)
+    love.graphics.setColor(r, g, b)
+    love.graphics.print(text, left, top)
+  end
+end
+
+function love.draw()
+  local run = session.get()
+  local state = run.state
+  local camera = orbit.camera()
+  local width, height = love.graphics.getDimensions()
+  local player = run.player:shape()
+  local guardVisible: { boolean } = {}
+  for index, guard in ipairs(run.guards) do
+    local cell = layout.cell(guard.body:shape().feet)
+    guardVisible[index] = run.fog.sees(cell.x, cell.y)
+  end
+  love.graphics.clear(0.034, 0.066, 0.083)
+  effects.draw(
+    run.world,
+    camera,
+    run.guards,
+    guardVisible,
+    run.fog,
+    state.detection,
+    width,
+    height - view.top - view.bottom,
+    view.top,
+    function(frame)
+      art.draw(frame, run, guardVisible)
+    end
+  )
+
+  love.graphics.setFont(labelFont)
+  beacon(
+    camera,
+    { x = player.feet.x, y = player.feet.y + player.height + 0.15, z = player.feet.z },
+    "YOU",
+    0.46,
+    0.91,
+    0.92
+  )
+  for i, guard in ipairs(run.guards) do
+    if guardVisible[i] then
+      local pose = guard.body:shape()
+      beacon(
+        camera,
+        { x = pose.feet.x, y = pose.feet.y + pose.height + 0.10, z = pose.feet.z },
+        "GUARD",
+        1,
+        0.51,
+        0.41
+      )
+    end
+  end
+  local maze = run.layout.maze
+  if not state.hasKey and run.fog.sees(maze.key.x, maze.key.y) then
+    beacon(camera, run.layout.key, "KEY", 1, 0.78, 0.38)
+  end
+  if run.fog.sees(maze.gate.x, maze.gate.y) then
+    beacon(camera, run.layout.reader, state.requestedDoor and "GATE" or "E  LOCK", 1, 0.78, 0.38)
+  end
+  if run.fog.sees(maze.exit.x, maze.exit.y) then
+    beacon(camera, run.layout.exit, "EXTRACT", 0.54, 0.97, 0.75)
+  end
+  minimap.draw(run, width - 18, view.top + 12)
+
+  love.graphics.setColor(0.040, 0.075, 0.094)
+  love.graphics.rectangle("fill", 0, 0, width, view.top)
+  love.graphics.rectangle("fill", 0, height - view.bottom, width, view.bottom)
+  love.graphics.setColor(0.48, 0.89, 0.88)
+  love.graphics.setFont(title)
+  love.graphics.print("RELAY ROOM", 22, 10)
+  love.graphics.setColor(0.85, 0.92, 0.94)
+  love.graphics.setFont(bodyFont)
+  love.graphics.print("DUNGEON " .. tostring(run.seed), 175, 15)
+  love.graphics.print(state.status, 22, 47)
+  love.graphics.print("DETECTION", width - 245, 14)
+  love.graphics.setColor(0.19, 0.28, 0.32)
+  love.graphics.rectangle("fill", width - 245, 37, 220, 9)
+  love.graphics.setColor(state.visible and 1 or 0.85, state.visible and 0.35 or 0.62, 0.26)
+  love.graphics.rectangle("fill", width - 245, 37, 220 * state.detection, 9)
+  love.graphics.setColor(0.77, 0.86, 0.87)
+  love.graphics.print(
+    "WASD / Arrows  Move   Shift  Crouch   Z / X  View   E  Unlock   R  Retry   N  New dungeon   Esc  Quit",
+    22,
+    height - 26
+  )
+  if state.crouched then
+    love.graphics.printf("CROUCHING", width - 220, height - 26, 195, "right")
+  end
+  love.graphics.setColor(1, 1, 1)
+end
+
+function love.quit()
+  session.get().world:release()
+  effects.release()
+  art.release()
+  title:release()
+  bodyFont:release()
+  labelFont:release()
+end

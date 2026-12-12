@@ -9,6 +9,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer};
 
 use crate::formatter::{FormatOptions, IndentStyle, LineEnding, QuoteStyle};
+use crate::project_model::ProjectLanguage;
 use crate::{Diagnostic, DiagnosticCode, DiagnosticSeverity};
 
 mod parser;
@@ -19,6 +20,22 @@ pub use parser::{
 };
 
 pub const CONFIG_FILE: &str = "tua.toml";
+
+pub fn nearest_config_root(source: &Path) -> Option<&Path> {
+    source
+        .parent()?
+        .ancestors()
+        .find(|directory| directory.join(CONFIG_FILE).is_file())
+}
+
+/// An explicitly addressed standalone file can select standard Luau by
+/// suffix or deliberate language selection. A manifest always owns its
+/// sources, even when a caller opens the file from another directory.
+pub fn is_explicit_loose_luau(source: &Path, select_luau: bool) -> bool {
+    let extension = source.extension().and_then(|extension| extension.to_str());
+    (extension == Some("luau") || (select_luau && extension == Some("tua")))
+        && nearest_config_root(source).is_none()
+}
 
 const GITIGNORE_FILE: &str = ".gitignore";
 const GITIGNORE_HEADER: &str = "# Tua generated files";
@@ -116,6 +133,7 @@ print(message)
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct ProjectConfig {
+    pub language: ProjectLanguage,
     pub source: PathBuf,
     pub out: PathBuf,
     pub main: PathBuf,
@@ -130,6 +148,7 @@ pub struct ProjectConfig {
     pub format: FormatConfig,
     pub jit: JitConfig,
     pub ecs: EcsConfig,
+    pub scene3d: Scene3dConfig,
     pub i18n: I18nConfig,
     pub shaders: ShadersConfig,
     pub diagnostics: DiagnosticsConfig,
@@ -138,6 +157,7 @@ pub struct ProjectConfig {
 impl Default for ProjectConfig {
     fn default() -> Self {
         Self {
+            language: ProjectLanguage::Legacy,
             source: PathBuf::from("src"),
             out: PathBuf::from("build"),
             main: PathBuf::from("main.tua"),
@@ -152,6 +172,7 @@ impl Default for ProjectConfig {
             format: FormatConfig::default(),
             jit: JitConfig::default(),
             ecs: EcsConfig::default(),
+            scene3d: Scene3dConfig::default(),
             i18n: I18nConfig::default(),
             shaders: ShadersConfig::default(),
             diagnostics: DiagnosticsConfig::default(),
@@ -358,6 +379,12 @@ impl Default for EcsConfig {
             backend: "tua".to_owned(),
         }
     }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Scene3dConfig {
+    pub enabled: bool,
 }
 
 /// Localization is opt-in because catalog paths and locale policy belong to

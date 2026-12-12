@@ -1,10 +1,43 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::config::{load_config_from_dir, ConfigError, LoadedConfig, ProjectConfig, CONFIG_FILE};
-use crate::module_path_index::ProjectModuleWorkspace;
+use crate::module_path_index::{ModulePathIndex, ProjectModuleWorkspace};
 use crate::vfs::{
-    module_path_without_runtime_suffix, normalize_path, ModulePathSeparator, VfsSourceKind,
+    module_path_without_runtime_suffix, normalize_path, ModulePathSeparator, VfsSnapshot,
+    VfsSourceKind,
 };
+
+mod luau_output;
+pub mod output_ownership;
+mod source_kind;
+mod target_capabilities;
+
+pub use crate::module_path_index::{LuauModuleResolutionError, ResolvedLuauModule};
+pub use luau_output::{LuauOutputConflict, LuauOutputPlan, PlannedLuauOutput};
+pub use source_kind::{classify_source_path, ProjectLanguage, ProjectSourceKind};
+pub use target_capabilities::LuauRuntimeCapabilities;
+
+/// Snapshot-owned static require resolver for an explicitly selected Luau
+/// project. Construct this once per source/module-index revision, not once
+/// for every require site.
+#[derive(Clone, Debug)]
+pub struct LuauModuleResolver {
+    index: ModulePathIndex,
+    extension: String,
+    separator: ModulePathSeparator,
+}
+
+impl LuauModuleResolver {
+    pub fn resolve(
+        &self,
+        importer: &Path,
+        literal: &str,
+    ) -> Result<ResolvedLuauModule, LuauModuleResolutionError> {
+        self.index
+            .resolve_luau_requirement(importer, literal, &self.extension, self.separator)
+    }
+}
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ProjectModel {
@@ -278,13 +311,19 @@ impl ProjectWorkspace {
     }
 
     pub fn is_spec_path(&self, path: &Path) -> bool {
-        path.extension()
-            .and_then(|s| s.to_str())
-            .is_some_and(|ext| ext == self.config.extension || ext == "lua")
-            && path
-                .file_stem()
+        (if self.config.language == ProjectLanguage::Luau {
+            matches!(
+                self.source_classification(path),
+                ProjectSourceKind::Typed | ProjectSourceKind::Lua
+            )
+        } else {
+            path.extension()
                 .and_then(|s| s.to_str())
-                .is_some_and(|stem| stem.ends_with("_spec"))
+                .is_some_and(|ext| ext == self.config.extension || ext == "lua")
+        }) && path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .is_some_and(|stem| stem.ends_with("_spec"))
     }
 
     pub fn is_production_path(&self, path: &Path) -> bool {
@@ -296,6 +335,23 @@ impl ProjectWorkspace {
 
     pub fn output_roots(&self) -> &[PathBuf] {
         &self.output_roots
+    }
+
+    /// Output-only VFS exclusions. An adopted in-place layout has
+    /// authored sources inside its output root; adapter discovery excludes
+    /// individually recorded unchanged build artifacts instead.
+    pub fn analysis_output_roots(&self) -> Vec<PathBuf> {
+        self.output_roots
+            .iter()
+            .filter(|output| {
+                self.config.language != ProjectLanguage::Luau
+                    || !self
+                        .source_roots
+                        .iter()
+                        .any(|source| source.starts_with(output))
+            })
+            .cloned()
+            .collect()
     }
 
     pub fn primary_output_root(&self) -> &Path {
@@ -336,7 +392,7 @@ impl ProjectWorkspace {
         source_path: impl AsRef<Path>,
     ) -> Option<Vec<PathBuf>> {
         let source_path = normalize_path(source_path);
-        if is_tua_declaration_path(&source_path, &self.config.extension) {
+        if self.source_classification(&source_path) == ProjectSourceKind::Declaration {
             return Some(Vec::new());
         }
         let mirrored = self.mirrored_output_path_for_source(&source_path)?;
@@ -365,6 +421,74 @@ impl ProjectWorkspace {
     pub fn module_path_workspace(&self) -> ProjectModuleWorkspace {
         ProjectModuleWorkspace::new(self.root.clone(), self.require_roots.iter().cloned())
             .with_type_libraries(self.type_libraries.iter().cloned())
+    }
+
+    pub fn luau_module_resolver(&self, snapshot: &VfsSnapshot) -> LuauModuleResolver {
+        LuauModuleResolver {
+            index: ModulePathIndex::build(
+                &[self.module_path_workspace()],
+                snapshot.files().map(|file| file.path()),
+                self.source_roots(),
+                self.require_path_separator,
+            ),
+            extension: self.config.extension.clone(),
+            separator: self.require_path_separator,
+        }
+    }
+
+    /// Capture config inputs outside the semantic engine. Only ancestors of
+    /// admitted source paths within explicitly configured roots are read;
+    /// editor overlays may replace or introduce a local .luaurc.
+    pub fn luau_config_sources(
+        &self,
+        source_paths: &[PathBuf],
+        overlays: &BTreeMap<PathBuf, String>,
+    ) -> Result<BTreeMap<PathBuf, String>, crate::Diagnostic> {
+        let mut directories = BTreeSet::from([(self.root.clone(), self.root.clone())]);
+        for path in source_paths {
+            let root = if path.starts_with(&self.root) {
+                Some(self.root())
+            } else {
+                self.require_roots
+                    .iter()
+                    .map(PathBuf::as_path)
+                    .chain(self.type_libraries.iter().map(ProjectTypeLibrary::root))
+                    .filter(|root| path.starts_with(root))
+                    .max_by_key(|root| root.components().count())
+            };
+            let Some(root) = root else {
+                continue;
+            };
+            let Some(parent) = path.parent() else {
+                continue;
+            };
+            for directory in parent.ancestors().take_while(|dir| dir.starts_with(root)) {
+                directories.insert((root.to_path_buf(), directory.to_path_buf()));
+            }
+        }
+        let mut inputs = BTreeMap::new();
+        for (root, directory) in directories {
+            let path = directory.join(".luaurc");
+            crate::path_security::reject_symlink_path(&root, &path).map_err(|message| {
+                crate::Diagnostic::error(&path, 1, 1, message)
+                    .with_code(crate::DiagnosticCode::CONFIG_IO)
+            })?;
+            if let Some(source) = overlays.get(&path) {
+                inputs.insert(path, source.clone());
+                continue;
+            }
+            match crate::input_limits::read_text(&path, crate::input_limits::MAX_CONFIG_BYTES) {
+                Ok(source) => {
+                    inputs.insert(path, source);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(crate::Diagnostic::error(&path, 1, 1, error.to_string())
+                        .with_code(crate::DiagnosticCode::CONFIG_IO))
+                }
+            }
+        }
+        Ok(inputs)
     }
 
     pub fn type_libraries(&self) -> &[ProjectTypeLibrary] {
@@ -402,24 +526,28 @@ impl ProjectWorkspace {
 
     pub fn source_kind_for_path(&self, path: impl AsRef<Path>) -> Option<VfsSourceKind> {
         let path = path.as_ref();
-        let extension = path.extension().and_then(|extension| extension.to_str());
 
-        if extension == Some("tdialogue") {
-            return Some(VfsSourceKind::Dialogue);
-        }
-
-        if extension.is_some_and(|extension| extension == self.config.extension) {
+        #[cfg(feature = "luau-migration-spike")]
+        if path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(crate::analysis::luau_spike::typed_extension_for_spike)
+        {
             return Some(VfsSourceKind::Tua);
         }
 
-        if extension == Some("lua") {
-            return Some(VfsSourceKind::Lua);
+        if let Some(kind) = self.source_classification(path).vfs_kind() {
+            return Some(kind);
         }
 
         self.file_associations
             .iter()
             .find(|association| path_matches_any_root(path, &association.pattern, &self.root))
             .map(|association| association.kind)
+    }
+
+    pub fn source_classification(&self, path: impl AsRef<Path>) -> ProjectSourceKind {
+        classify_source_path(path.as_ref(), self.config.language, &self.config.extension)
     }
 
     pub fn is_ignored(&self, path: impl AsRef<Path>) -> bool {

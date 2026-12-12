@@ -54,6 +54,8 @@ impl DiagnosticCode {
     pub const TYPE_GENERIC_ALIAS_RECURSION: Self = Self(1014);
     pub const TYPE_GENERIC_INFERENCE: Self = Self(1015);
     pub const TYPE_UNKNOWN_CLOSED_FIELD: Self = Self(1016);
+    /// Ordinary upstream Luau type-analysis diagnostic (not a legacy rule).
+    pub const TYPE_UPSTREAM_LUAU: Self = Self(1100);
     pub const LOWERING_COMPOUND_ASSIGNMENT: Self = Self(2001);
     pub const EMIT_IO: Self = Self(2002);
     pub const EMIT_OUTPUT_COLLISION: Self = Self(2003);
@@ -146,6 +148,7 @@ impl DiagnosticCode {
     pub const LINT_UNUSED_TYPE: Self = Self(4075);
     pub const LINT_LOVE_CALLBACK_ORDER: Self = Self(4076);
     pub const LINT_CLASS_DEFAULT_AFTER_INIT: Self = Self(4077);
+    pub const LINT_UPSTREAM_LUAU: Self = Self(4100);
     pub const DOMAIN_ECS_COMPONENT_VALUE: Self = Self(5002);
     pub const DOMAIN_ECS_QUERY: Self = Self(5003);
     pub const DOMAIN_SPRITE: Self = Self(5004);
@@ -157,6 +160,7 @@ impl DiagnosticCode {
     pub const DOMAIN_I18N: Self = Self(5010);
     pub const DOMAIN_SAVE: Self = Self(5011);
     pub const DOMAIN_DIALOGUE: Self = Self(5012);
+    pub const DOMAIN_UPSTREAM_LUAU: Self = Self(5099);
 
     pub fn new(number: u16) -> Option<Self> {
         if (1..=5999).contains(&number) {
@@ -205,6 +209,7 @@ impl DiagnosticCode {
                 | Self::TYPE_GENERIC_ALIAS_RECURSION
                 | Self::TYPE_GENERIC_INFERENCE
                 | Self::TYPE_UNKNOWN_CLOSED_FIELD
+                | Self::TYPE_UPSTREAM_LUAU
                 | Self::LOWERING_COMPOUND_ASSIGNMENT
                 | Self::EMIT_IO
                 | Self::EMIT_OUTPUT_COLLISION
@@ -278,6 +283,7 @@ impl DiagnosticCode {
                 | Self::LINT_CLASS_PARENT_CONSTRUCTOR
                 | Self::LINT_CLASS_VIRTUAL_CALL_IN_INIT
                 | Self::LINT_CLASS_DEFAULT_AFTER_INIT
+                | Self::LINT_UPSTREAM_LUAU
                 | Self::LINT_CLASS_REDUNDANT_INHERITED_FIELD
                 | Self::LINT_VECTOR_LENGTH
                 | Self::LINT_NEWLINE_CALL
@@ -307,6 +313,7 @@ impl DiagnosticCode {
                 | Self::DOMAIN_I18N
                 | Self::DOMAIN_SAVE
                 | Self::DOMAIN_DIALOGUE
+                | Self::DOMAIN_UPSTREAM_LUAU
         )
     }
 }

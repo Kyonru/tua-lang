@@ -207,112 +207,7 @@ impl AnalysisSnapshot {
         offset: usize,
         limit: usize,
     ) -> crate::LocalizationPage {
-        if !config.enabled {
-            return crate::LocalizationPage {
-                enabled: false,
-                locales: Vec::new(),
-                total: 0,
-                rows: Vec::new(),
-            };
-        }
-        let locales = config
-            .catalogs
-            .iter()
-            .map(|catalog| catalog.locale.clone())
-            .collect::<Vec<_>>();
-        let search = search
-            .trim()
-            .chars()
-            .take(100)
-            .collect::<String>()
-            .to_lowercase();
-        let matching = index
-            .entries
-            .iter()
-            .filter(|(key, _)| key.to_lowercase().contains(&search))
-            .collect::<Vec<_>>();
-        let total = matching.len();
-        let rows = matching
-            .into_iter()
-            .skip(offset)
-            .take(limit.min(200))
-            .map(|(key, entries)| {
-                let cells = locales
-                    .iter()
-                    .map(|locale| {
-                        let exact = entries.get(locale);
-                        let resolved = index.resolved_entry(key, locale, &config.fallback_locale);
-                        let status = match (exact, resolved) {
-                            (Some(entry), _)
-                                if matches!(entry.value, crate::i18n::CatalogValue::Dynamic) =>
-                            {
-                                "dynamic"
-                            }
-                            (Some(_), _) => "translated",
-                            (None, Some(entry))
-                                if matches!(entry.value, crate::i18n::CatalogValue::Dynamic) =>
-                            {
-                                "dynamic"
-                            }
-                            (None, Some(_)) => "fallback",
-                            (None, None) => "missing",
-                        };
-                        let (preview, forms) = match resolved.map(|entry| &entry.value) {
-                            Some(crate::i18n::CatalogValue::Text(value)) => {
-                                (Some(value.clone()), Vec::new())
-                            }
-                            Some(crate::i18n::CatalogValue::Dialogue(lines)) => {
-                                (Some(format!("{} dialogue lines", lines.len())), Vec::new())
-                            }
-                            Some(crate::i18n::CatalogValue::Plural(forms)) => (
-                                None,
-                                forms
-                                    .iter()
-                                    .map(|(name, text)| (name.clone(), text.clone()))
-                                    .collect(),
-                            ),
-                            _ => (None, Vec::new()),
-                        };
-                        crate::LocalizationCell {
-                            locale: locale.clone(),
-                            status,
-                            preview,
-                            forms,
-                            placeholders: resolved.map_or_else(Vec::new, |entry| {
-                                entry.placeholders.iter().cloned().collect()
-                            }),
-                            path: resolved.map(|entry| entry.path.clone()),
-                            span: resolved.map(|entry| entry.span),
-                        }
-                    })
-                    .collect();
-                crate::LocalizationRow {
-                    key: key.clone(),
-                    source: index
-                        .dialogue_sources
-                        .get(key)
-                        .map(|source| crate::LocalizationCell {
-                            locale: "source".into(),
-                            status: "source",
-                            preview: match &source.value {
-                                crate::i18n::CatalogValue::Text(text) => Some(text.clone()),
-                                _ => None,
-                            },
-                            forms: Vec::new(),
-                            placeholders: source.placeholders.iter().cloned().collect(),
-                            path: Some(source.path.clone()),
-                            span: Some(source.span),
-                        }),
-                    cells,
-                }
-            })
-            .collect();
-        crate::LocalizationPage {
-            enabled: true,
-            locales,
-            total,
-            rows,
-        }
+        index.page(config, search, offset, limit)
     }
 
     pub fn revision(&self) -> u64 {
@@ -819,6 +714,8 @@ impl AnalysisSnapshot {
                     bus_path,
                     resolved_payload,
                     schema_conflict,
+                    adopted: false,
+                    event_literal: None,
                     calls,
                 })
             })

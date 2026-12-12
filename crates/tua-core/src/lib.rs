@@ -131,8 +131,8 @@ pub use config::{
     init_project, load_config_from_dir, parse_config, AnnotationMode, AssetPipelineConfig,
     ConfigError, ConfigParseError, DiagnosticLevel, DiagnosticsConfig, EcsConfig, EmitConfig,
     FormatConfig, I18nCatalogConfig, I18nConfig, InitResult, JitConfig, LoadedConfig,
-    PackagePipelineConfig, ProjectConfig, ShaderValidationMode, ShadersConfig, TypeLibraryConfig,
-    CONFIG_FILE, DEFAULT_CONFIG_TEXT, DEFAULT_MAIN_TEXT,
+    PackagePipelineConfig, ProjectConfig, Scene3dConfig, ShaderValidationMode, ShadersConfig,
+    TypeLibraryConfig, CONFIG_FILE, DEFAULT_CONFIG_TEXT, DEFAULT_MAIN_TEXT,
 };
 pub use definition::{
     definition_parsed_source, definition_parsed_source_with_hir, definition_tua_source, Definition,
@@ -197,10 +197,10 @@ pub use inspector::{
 };
 pub use lua::builtin_definition_document;
 pub use model_completion::{
-    language_contract, ModelCompletionContext, ModelCompletionRejectionReason,
-    ModelCompletionScope, ModelCompletionStatus, ModelCompletionValidation,
-    ModelCompletionValidationRequest, DEFAULT_MODEL_CONTEXT_BYTES, MAX_MODEL_COMPLETION_BYTES,
-    MAX_MODEL_COMPLETION_LINES, MAX_MODEL_CONTEXT_BYTES,
+    language_contract, legacy_language_contract, ModelCompletionContext,
+    ModelCompletionRejectionReason, ModelCompletionScope, ModelCompletionStatus,
+    ModelCompletionValidation, ModelCompletionValidationRequest, DEFAULT_MODEL_CONTEXT_BYTES,
+    MAX_MODEL_COMPLETION_BYTES, MAX_MODEL_COMPLETION_LINES, MAX_MODEL_CONTEXT_BYTES,
 };
 pub use module_graph::{
     ModuleDependencyEdge, ModuleDependencyExport, ModuleDependencyGraph, ModuleDependencyModule,
@@ -237,8 +237,11 @@ pub use parser::{
 pub use project::project_description;
 pub use project_model::ProjectTypeLibrary;
 pub use project_model::{
-    is_tua_declaration_path, LoveVersion, LuaVersion, ProjectFileAssociation, ProjectModel,
-    ProjectModelOptions, ProjectTarget, ProjectWorkspace,
+    classify_source_path, is_tua_declaration_path, LoveVersion, LuaVersion,
+    LuauModuleResolutionError, LuauModuleResolver, LuauOutputConflict, LuauOutputPlan,
+    LuauRuntimeCapabilities, PlannedLuauOutput, ProjectFileAssociation, ProjectLanguage,
+    ProjectModel, ProjectModelOptions, ProjectSourceKind, ProjectTarget, ProjectWorkspace,
+    ResolvedLuauModule,
 };
 pub use references::{
     global_function_definition_count, global_function_name_for_definition,

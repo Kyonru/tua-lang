@@ -1,0 +1,277 @@
+local waterShader = [[
+extern Image panorama;
+extern float hasReflection;
+extern vec3 eye;
+extern vec2 windDirection, extent;
+extern float phase, windStrength, daylight;
+
+vec4 effect(vec4 tint, Image state, vec2 uv, vec2 screen) {
+  vec3 sampleData = Texel(state, uv).rgb;
+  float depth = sampleData.r;
+  float ripple = sampleData.g - 0.502;
+  vec2 p = (uv - 0.5) * extent;
+  float along = dot(p, windDirection);
+  float across = dot(p, vec2(-windDirection.y, windDirection.x));
+  float bend = sin(across * 2.8 + along * 0.7 - phase * 0.4);
+  float swell = along * 7.0 + bend * 1.7 - phase;
+  float curl = sin(across * 4.4 - along * 1.7 + phase * 0.3);
+  float wave = sin(swell + curl * 0.6);
+
+  // A brushed jade shelf, a turquoise middle band and a deep blue-green center.
+  float pigment = depth + bend * 0.022 + curl * 0.012;
+  vec3 water = mix(vec3(0.53, 0.70, 0.42), vec3(0.18, 0.64, 0.56),
+                   smoothstep(0.06, 0.12, pigment));
+  water = mix(water, vec3(0.055, 0.44, 0.46), smoothstep(0.19, 0.25, pigment));
+  water = mix(water, vec3(0.045, 0.30, 0.37), smoothstep(0.40, 0.46, pigment));
+
+  vec3 normal = normalize(vec3((sampleData.b - 0.502) * 1.6 - windDirection.x * wave * 0.085 * windStrength,
+                               1.0, ripple * 1.6 - windDirection.y * wave * 0.085 * windStrength));
+  vec3 incoming = normalize(vec3(p.x, 0.0, p.y) - eye);
+  vec3 ray = reflect(incoming, normal);
+  float elevation = asin(clamp(ray.y, 0.0, 1.0)) * 0.63662;
+  vec2 skyUV = vec2(atan(ray.x, ray.z) * 0.159155, 1.0 - elevation);
+  float trees = Texel(panorama, skyUV).a * hasReflection;
+  vec3 sky = mix(vec3(0.82, 0.84, 0.68), vec3(0.33, 0.66, 0.76), smoothstep(0.10, 0.52, elevation));
+  vec3 reflected = mix(sky, vec3(0.10, 0.29, 0.23), smoothstep(0.25, 0.72, trees));
+  float grazing = 1.0 - clamp(-dot(incoming, normal), 0.0, 1.0);
+  water = mix(water, reflected, 0.10 + 0.70 * grazing * grazing);
+
+  // Broken strokes across sunlit crests; raindrop and wading slopes catch the same light.
+  float fleck = smoothstep(0.78, 0.94, wave + ripple * 3.0)
+              * smoothstep(0.30, 0.65, curl) * windStrength;
+  float glint = max(fleck, smoothstep(0.035, 0.12, ripple));
+  water = mix(water, vec3(0.81, 0.95, 0.82), glint * (0.39 + 0.35 * clamp(daylight, 0.0, 1.0)));
+  float bank = depth - 0.068 - bend * 0.031 - wave * 0.021;
+  float foam = (1.0 - smoothstep(0.008, 0.037, abs(bank))) * smoothstep(-0.38, 0.32, curl + bend * 0.6);
+  water = mix(water, vec3(0.94, 0.94, 0.71), foam * 0.9);
+  return vec4(water, 1.0);
+}
+]]
+
+local function finite(n)
+  return type(n) == "number" and n == n and math.abs(n) < math.huge
+end
+
+local function create(spec, indexedMesh)
+  local c, size = spec.center, spec.size
+  assert(c and finite(c.x) and finite(c.y) and finite(c.z), "waterSurface needs a finite center")
+  assert(size and finite(size.x) and size.x > 0 and finite(size.z) and size.z > 0, "expected positive water extents")
+  assert(spec.shape == nil or spec.shape == "ellipse", "unsupported water shape")
+  local cx, cz, level, rx, rz = c.x, c.z, c.y, size.x / 2, size.z / 2
+  local terrain = spec.terrain
+  assert(terrain == nil or type(terrain.surface) == "function", "expected a heightfield")
+  local function ground(x, z)
+    if terrain then return terrain:surface(x, z) end
+    return level - 1
+  end
+  local function outside(x, z)
+    return ((x - cx) / rx) ^ 2 + ((z - cz) / rz) ^ 2 >= 1
+  end
+  local function depthAt(_, x, z)
+    assert(finite(x) and finite(z), "expected finite water coordinates")
+    if outside(x, z) then return 0 end
+    return math.max(0, level - ground(x, z))
+  end
+  local w, h = 49, 37
+  local current, previous, depths, wet = {}, {}, {}, {}
+  local data = love.image.newImageData(w, h)
+  local image = love.graphics.newImage(data)
+  image:setFilter("linear", "linear")
+  for row = 0, h - 1 do
+    for col = 0, w - 1 do
+      local x, z = cx + rx * (2 * col / (w - 1) - 1), cz + rz * (2 * row / (h - 1) - 1)
+      local i = row * w + col + 1
+      current[i], previous[i] = 0, 0
+      depths[i] = depthAt(nil, x, z)
+      if depths[i] > 0 and col > 0 and row > 0 and col < w - 1 and row < h - 1 then
+        wet[#wet + 1] = i
+      end
+    end
+  end
+  local normal = { x = 0, y = 1, z = 0 }
+  local vertices = { { position = { x = 0, y = 0, z = 0 }, normal = normal, u = 0.5, v = 0.5 } }
+  local indices = {}
+  for i = 0, 31 do
+    local angle = 2 * math.pi * i / 32
+    local x, z = math.cos(angle), math.sin(angle)
+    vertices[#vertices + 1] = {
+      position = { x = rx * x, y = 0, z = rz * z },
+      normal = normal,
+      u = 0.5 + 0.5 * x,
+      v = 0.5 + 0.5 * z,
+    }
+    indices[#indices + 1] = 1
+    indices[#indices + 1] = 2 + (i + 1) % 32
+    indices[#indices + 1] = 2 + i
+  end
+  local g = love.graphics
+  local surfaceScale = 3
+  local canvas = g.newCanvas(w * surfaceScale, h * surfaceScale, { dpiscale = 1 })
+  canvas:setFilter("linear", "linear")
+  local shader = g.newShader(waterShader)
+  local direction = { 1, 0 }
+  local view = { 0, 0, 0 }
+  shader:send("extent", { rx * 2, rz * 2 })
+  local version = 0
+  local function setReflection(_, texture)
+    shader:send("panorama", texture or image)
+    shader:send("hasReflection", texture and 1 or 0)
+    version = version + 1
+  end
+  setReflection(nil, spec.reflection)
+  local mesh = indexedMesh(canvas, vertices, indices, true)
+  local center = { x = cx, y = level, z = cz }
+  local pose = { position = center }
+  local function impulse(x, z, strength)
+    local u, v = (x - cx) / rx, (z - cz) / rz
+    if u * u + v * v >= 1 then
+      return false
+    end
+    local i = math.floor((v + 1) * (h - 1) / 2 + 0.5) * w
+      + math.floor((u + 1) * (w - 1) / 2 + 0.5)
+      + 1
+    if depths[i] > 0 then
+      current[i] = math.max(-1, math.min(1, current[i] + strength))
+      return true
+    end
+    return false
+  end
+  local elapsed = 0
+  local live = true
+  local function wakeEmitter()
+    assert(live, "water surface was released")
+    local foot, travel = 1, 0
+    local lastX, lastZ
+    local function move(_, x, feet, z, dt)
+      assert(live and finite(x) and finite(feet) and finite(z) and finite(dt) and dt >= 0, "invalid wake move")
+      if lastX and lastZ then
+        local dx, dz = x - lastX, z - lastZ
+        local distance = math.sqrt(dx * dx + dz * dz)
+        if distance > 1.0 or outside(x, z) or feet >= level or ground(x, z) >= level then
+          travel = 0
+        elseif distance > 0 then
+          local pace = math.min(1, distance / math.max(dt, 0.001) / 8)
+          local stride = 0.72 + 0.40 * pace
+          travel = travel + distance
+          if travel >= stride then
+            travel = travel - stride
+            local ux, uz = dx / distance, dz / distance
+            local fx, fz = x + foot * uz * 0.17, z - foot * ux * 0.17
+            local strength = 0.58 + 0.38 * pace
+            -- Push a short crest ahead of the foot and leave a trough behind it.
+            if impulse(fx, fz, -strength) then
+              local frontX, frontZ = fx + ux * 0.28, fz + uz * 0.28
+              impulse(frontX, frontZ, strength)
+              impulse(frontX + uz * 0.22, frontZ - ux * 0.22, strength * 0.45)
+              impulse(frontX - uz * 0.22, frontZ + ux * 0.22, strength * 0.45)
+            end
+            foot = -foot
+          end
+        end
+      end
+      lastX, lastZ = x, z
+    end
+    return { move = move }
+  end
+  local dirty = true
+  local phase, directionX, directionZ, windStrength = 0, 1, 0, 0
+  local function update(_, dt, wind)
+    assert(live and finite(dt) and dt >= 0, "expected a live surface and nonnegative dt")
+    local wx, wz = 0, 0
+    if wind then
+      wx, wz = wind.x, wind.z
+      assert(finite(wx) and finite(wz), "expected finite wind velocity")
+    end
+    local speed = math.sqrt(wx * wx + wz * wz)
+    if speed > 0.001 then
+      directionX, directionZ = wx / speed, wz / speed
+    end
+    windStrength = math.min(1, speed * 0.4)
+    phase = (phase + speed * dt) % (20 * math.pi)
+    elapsed = math.min(0.15, elapsed + dt)
+    while elapsed >= 0.05 do
+      elapsed = elapsed - 0.05
+      for _, i in ipairs(wet) do
+        local lap = current[i - 1]
+          + current[i + 1]
+          + current[i - w]
+          + current[i + w]
+          - 4 * current[i]
+        previous[i] = current[i] + 0.96 * (current[i] - previous[i]) + 0.35 * lap
+      end
+      current, previous = previous, current
+      dirty = true
+    end
+  end
+  local function pixel(x, y)
+    local i = y * w + x + 1
+    local slope = current[math.min(#current, i + w)] - current[i]
+    local crossSlope = current[math.min(#current, i + 1)] - current[i]
+    return depths[i],
+      math.max(0, math.min(1, 0.5 + 0.5 * slope)),
+      math.max(0, math.min(1, 0.5 + 0.5 * crossSlope)),
+      1
+  end
+  local lastVersion, lastX, lastY, lastZ, lastSun
+  local function texture(_, eye, sun)
+    assert(live and eye and finite(eye.x) and finite(eye.y) and finite(eye.z), "expected a live surface and eye position")
+    sun = sun or 1
+    assert(finite(sun), "expected finite light intensity")
+    if dirty then
+      data:mapPixel(pixel)
+      image:replacePixels(data)
+      dirty = false
+      version = version + 1
+    end
+    if lastVersion ~= version or eye.x ~= lastX or eye.y ~= lastY or eye.z ~= lastZ or sun ~= lastSun then
+      lastVersion, lastX, lastY, lastZ, lastSun = version, eye.x, eye.y, eye.z, sun
+      direction[1], direction[2] = directionX, directionZ
+      g.push("all")
+      g.setCanvas(canvas)
+      g.origin()
+      g.setScissor()
+      g.setColorMask(true, true, true, true)
+      g.setStencilTest()
+      g.setShader(shader)
+      g.setColor(1, 1, 1, 1)
+      g.setDepthMode()
+      g.setBlendMode("replace")
+      view[1], view[2], view[3] = eye.x - cx, eye.y - level, eye.z - cz
+      shader:send("eye", view)
+      shader:send("daylight", sun)
+      shader:send("windDirection", direction)
+      shader:send("windStrength", windStrength)
+      shader:send("phase", phase)
+      g.draw(image, 0, 0, 0, surfaceScale, surfaceScale)
+      g.pop()
+    end
+    return canvas
+  end
+  local function draw(self, frame, sun)
+    texture(self, frame.camera.eye, sun)
+    frame:mesh(mesh, pose)
+  end
+  local function release()
+    if not live then return end
+    live = false
+    mesh:release()
+    canvas:release()
+    shader:release()
+    image:release()
+    data:release()
+  end
+  return {
+    disturb = function(_, x, z, options)
+      assert(live and finite(x) and finite(z) and options and finite(options.strength), "invalid water impulse")
+      return impulse(x, z, options.strength)
+    end,
+    depthAt = depthAt,
+    wakeEmitter = wakeEmitter,
+    update = update,
+    _draw = draw,
+    release = release,
+    texture = texture,
+    setReflection = setReflection,
+  }
+end
+return { create = create }

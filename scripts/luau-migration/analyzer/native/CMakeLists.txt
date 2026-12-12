@@ -1,0 +1,155 @@
+cmake_minimum_required(VERSION 3.20)
+project(TuaLuauNative LANGUAGES C CXX)
+
+# All source/materialization is explicit and offline. No FetchContent, source
+# mutation, package installation, or network use in the native build.
+foreach(path TUA_PINNED_LUAU TUA_CONTEXT_DIR TUA_READONLY_DIR TUA_JSON_INCLUDE TUA_OUTPUT_DIR)
+    if(NOT IS_ABSOLUTE "${${path}}")
+        message(FATAL_ERROR "Missing absolute ${path}; use build_native.py")
+    endif()
+endforeach()
+
+set(TUA_ORIGINAL_SOLVER "${TUA_PINNED_LUAU}/Analysis/src/ConstraintSolver.cpp")
+set(TUA_CONTEXT_SOLVER "${TUA_CONTEXT_DIR}/Analysis/src/ConstraintSolver.cpp")
+set(TUA_ORIGINAL_CHECKER "${TUA_PINNED_LUAU}/Analysis/src/TypeChecker2.cpp")
+set(TUA_CONTEXT_CHECKER "${TUA_CONTEXT_DIR}/Analysis/src/TypeChecker2.cpp")
+set(TUA_ORIGINAL_UNIFIER "${TUA_PINNED_LUAU}/Analysis/src/Unifier2.cpp")
+set(TUA_CONTEXT_UNIFIER "${TUA_CONTEXT_DIR}/Analysis/src/Unifier2.cpp")
+file(SHA256 "${TUA_ORIGINAL_UNIFIER}" original_unifier_sha)
+file(SHA256 "${TUA_CONTEXT_UNIFIER}" context_unifier_sha)
+file(SHA256 "${TUA_ORIGINAL_SOLVER}" original_sha)
+file(SHA256 "${TUA_CONTEXT_SOLVER}" context_sha)
+file(SHA256 "${TUA_ORIGINAL_CHECKER}" original_checker_sha)
+file(SHA256 "${TUA_CONTEXT_CHECKER}" context_checker_sha)
+file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionExpectedArguments.h" context_header_sha)
+file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionOrderedArguments.h" ordered_header_sha)
+file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/MagicFunctionContextualAssignment.h" assignment_header_sha)
+if(NOT original_unifier_sha STREQUAL "2c4daf2695580ee26f79072b7255fbd266bc8a187418f5a6b2b70ffe0ff08698" OR
+   NOT context_unifier_sha STREQUAL "04599452bc73f7ca10dcecd94c72109a91e02f7110c55bfe3fbc8de3a71667a4")
+    message(FATAL_ERROR "Pinned late generic-bound unifier source differs; use verified preparation")
+endif()
+if(NOT original_checker_sha STREQUAL "819df578e4eed68cc013c997baa5ae57bacd0701f53b8671d85fa8b94e577ff5" OR
+   NOT context_checker_sha STREQUAL "e514f7703f5f9821246f05e6aaede9ddba5a61379968e752d0865a57c3c3c4e7")
+    message(FATAL_ERROR "Pinned generic-for checker source differs; use verified preparation")
+endif()
+if(NOT original_sha STREQUAL "c6b70dc949e2172b27724f04c5d9c5df3d5d1e6c4f5c442e970260ef64167fbe" OR
+   NOT context_sha STREQUAL "5c2b74a17786741c173ea476fdce8a57c6d3a89d3263d45f4891484ec0a798ff" OR
+   NOT context_header_sha STREQUAL "4440d2c85183a63a17ec202d79df48ccb1571e0187495d3d324195fcd93eb9b6" OR
+   NOT ordered_header_sha STREQUAL "97074be4cbc04ded1ed3a5c4deea2d05e6d056b8d055d04f38ae535df42bcb91" OR
+   NOT assignment_header_sha STREQUAL "9ced42ffaa1534ede453b9f792ef2a4bd433f7a18dcdeb5694d5ff1abe4c1631")
+    message(FATAL_ERROR "Pinned contextual/ordered retained-parameter assignment/declaration solver source differs; use verified preparation")
+endif()
+
+# The deep borrowed view uses the existing type-function graph, plus
+# marker-specific covariance/escape and declared-view assignment flow.
+foreach(name Subtyping Unifier2 ConstraintGenerator)
+    file(SHA256 "${TUA_READONLY_DIR}/Analysis/src/${name}.cpp" readonly_${name}_sha)
+endforeach()
+file(SHA256 "${TUA_PINNED_LUAU}/Analysis/src/Subtyping.cpp" original_subtyping_sha)
+file(SHA256 "${TUA_PINNED_LUAU}/Analysis/src/ConstraintGenerator.cpp" original_generator_sha)
+if(NOT original_subtyping_sha STREQUAL "8198f6cea4054b524440631e0f17b09471df4ab3187515becf4cdcb38b4e7269" OR
+   NOT original_generator_sha STREQUAL "c27292693ea735e108f93f67ecab4b174822386484c0fb5539124539aa012e20" OR
+   NOT readonly_Subtyping_sha STREQUAL "eea941aee42f802d79c943938a31c12fcbb4bdc3c469ed74eb44845cc8661f1b" OR
+   NOT readonly_Unifier2_sha STREQUAL "17db6b5121c2b2575fc05c6d2fcec364c2fa6e5079efd38cfbdc908cd56b3be4" OR
+   NOT readonly_ConstraintGenerator_sha STREQUAL "f6bcaeb31a8677b0e6ced885b10a64c2885bba9576de1ef05b686125ec462d19")
+    message(FATAL_ERROR "Pinned readonly borrow preparation differs; use build_native.py")
+endif()
+
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Cargo's static hint must not compete with a same-named shared library on
+# the linker search path (notably Apple's ld). Ship a static-only directory.
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${TUA_OUTPUT_DIR}/static")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${TUA_OUTPUT_DIR}")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${TUA_OUTPUT_DIR}")
+# Use one configured CRT/RTTI ABI for every native translation unit. The
+# C ABI owns its result allocations and does not expose a C++ type.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/GR>)
+else()
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-frtti>)
+endif()
+set(LUAU_BUILD_CLI OFF CACHE BOOL "" FORCE)
+set(LUAU_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LUAU_BUILD_WEB OFF CACHE BOOL "" FORCE)
+set(LUAU_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(LUAU_EXTERN_C OFF CACHE BOOL "" FORCE)
+set(LUAU_STATIC_CRT OFF CACHE BOOL "" FORCE)
+
+add_subdirectory("${TUA_PINNED_LUAU}" upstream EXCLUDE_FROM_ALL)
+
+# Compile the copied contextual/ordered solver in the original Analysis target
+# instead of relying on archive order or replacing symbols after linking.
+# Original pinned source remains untouched and present for M1 controls.
+get_target_property(analysis_sources Luau.Analysis SOURCES)
+set(original_count 0)
+set(original_checker_count 0)
+set(original_unifier_count 0)
+set(original_subtyping_count 0)
+set(original_generator_count 0)
+foreach(source IN LISTS analysis_sources)
+    if(source STREQUAL "Analysis/src/ConstraintSolver.cpp" OR source STREQUAL "${TUA_ORIGINAL_SOLVER}")
+        math(EXPR original_count "${original_count}+1")
+    endif()
+    if(source STREQUAL "Analysis/src/TypeChecker2.cpp" OR source STREQUAL "${TUA_ORIGINAL_CHECKER}")
+        math(EXPR original_checker_count "${original_checker_count}+1")
+    endif()
+    if(source STREQUAL "Analysis/src/Unifier2.cpp" OR source STREQUAL "${TUA_ORIGINAL_UNIFIER}")
+        math(EXPR original_unifier_count "${original_unifier_count}+1")
+    endif()
+    if(source STREQUAL "Analysis/src/Subtyping.cpp" OR source STREQUAL "${TUA_PINNED_LUAU}/Analysis/src/Subtyping.cpp")
+        math(EXPR original_subtyping_count "${original_subtyping_count}+1")
+    endif()
+    if(source STREQUAL "Analysis/src/ConstraintGenerator.cpp" OR source STREQUAL "${TUA_PINNED_LUAU}/Analysis/src/ConstraintGenerator.cpp")
+        math(EXPR original_generator_count "${original_generator_count}+1")
+    endif()
+endforeach()
+if(NOT original_count EQUAL 1 OR NOT original_checker_count EQUAL 1 OR NOT original_unifier_count EQUAL 1 OR
+   NOT original_subtyping_count EQUAL 1 OR NOT original_generator_count EQUAL 1)
+    message(FATAL_ERROR "Pinned Luau.Analysis layout changed")
+endif()
+set_source_files_properties("${TUA_ORIGINAL_SOLVER}" "${TUA_ORIGINAL_UNIFIER}" "${TUA_ORIGINAL_CHECKER}"
+    "${TUA_PINNED_LUAU}/Analysis/src/Subtyping.cpp" "${TUA_PINNED_LUAU}/Analysis/src/ConstraintGenerator.cpp"
+    DIRECTORY "${TUA_PINNED_LUAU}" PROPERTIES HEADER_FILE_ONLY ON)
+target_sources(Luau.Analysis PRIVATE "${TUA_CONTEXT_SOLVER}" "${TUA_CONTEXT_CHECKER}"
+    "${TUA_READONLY_DIR}/Analysis/src/Subtyping.cpp"
+    "${TUA_READONLY_DIR}/Analysis/src/Unifier2.cpp"
+    "${TUA_READONLY_DIR}/Analysis/src/ConstraintGenerator.cpp")
+target_include_directories(Luau.Analysis PRIVATE "${TUA_CONTEXT_DIR}/Analysis/include")
+
+set(native_libraries Luau.Analysis Luau.Ast Luau.Config Luau.Compiler Luau.VM Luau.Common)
+set(adapter "${CMAKE_CURRENT_SOURCE_DIR}/../adapter.cpp")
+set(operations "${CMAKE_CURRENT_SOURCE_DIR}/../../lowering/native_operations.cpp")
+
+function(tua_adapter_options target)
+    target_compile_features(${target} PRIVATE cxx_std_17)
+    if(MSVC)
+        # The adapter's instantiated templates exceed standard COFF section limits.
+        target_compile_options(${target} PRIVATE /bigobj)
+    endif()
+    target_include_directories(${target} PRIVATE "${TUA_CONTEXT_DIR}/Analysis/include")
+    target_include_directories(${target} SYSTEM PRIVATE "${TUA_JSON_INCLUDE}")
+    target_link_libraries(${target} PRIVATE ${native_libraries})
+endfunction()
+
+add_library(tua_luau_adapter_objects OBJECT "${adapter}" "${operations}")
+target_compile_definitions(tua_luau_adapter_objects PRIVATE TUA_LUAU_OPERATIONS_LIBRARY)
+tua_adapter_options(tua_luau_adapter_objects)
+
+add_library(tua_luau_spike STATIC $<TARGET_OBJECTS:tua_luau_adapter_objects>)
+target_link_libraries(tua_luau_spike PRIVATE ${native_libraries})
+
+add_library(tua_luau_shared SHARED $<TARGET_OBJECTS:tua_luau_adapter_objects>)
+target_link_libraries(tua_luau_shared PRIVATE ${native_libraries})
+set_target_properties(tua_luau_shared PROPERTIES OUTPUT_NAME tua_luau_spike WINDOWS_EXPORT_ALL_SYMBOLS ON)
+if(WIN32)
+    # Avoid colliding with the static Rust-link library name.
+    set_target_properties(tua_luau_shared PROPERTIES ARCHIVE_OUTPUT_NAME tua_luau_spike_import
+        ARCHIVE_OUTPUT_DIRECTORY "${TUA_OUTPUT_DIR}")
+endif()
+
+add_executable(tua-luau-worker "${adapter}" "${operations}")
+target_compile_definitions(tua-luau-worker PRIVATE TUA_LUAU_SPIKE_WORKER TUA_LUAU_OPERATIONS_LIBRARY)
+tua_adapter_options(tua-luau-worker)

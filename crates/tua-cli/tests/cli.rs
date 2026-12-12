@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use tua_core::{CONFIG_FILE, DEFAULT_CONFIG_TEXT, DEFAULT_MAIN_TEXT};
 
 fn tua() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_tua"))
+    support::tua()
 }
 
 struct TempDir {
@@ -484,6 +484,254 @@ end
 }
 
 #[test]
+fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
+    let temp = TempDir::new("scene3d-box");
+    fs::create_dir_all(temp.path().join("src")).unwrap();
+    let config = format!("language = \"luau\"\n{DEFAULT_CONFIG_TEXT}");
+    fs::write(temp.path().join(CONFIG_FILE), &config).unwrap();
+    let main = temp.path().join("src/main.tua");
+    let build = || {
+        tua()
+            .arg("build")
+            .current_dir(temp.path())
+            .output()
+            .unwrap()
+    };
+    fs::write(&main, "print(42)\n").unwrap();
+    assert!(build().status.success());
+    assert!(!temp.path().join("build/tuascene3d.lua").exists());
+    assert!(!temp.path().join("build/tuascene3d_ramp_sweep.lua").exists());
+    assert!(!temp
+        .path()
+        .join("build/tuascene3d_terrain_sweep.lua")
+        .exists());
+    assert!(!temp
+        .path()
+        .join("build/tuascene3d_heightfield.lua")
+        .exists());
+
+    fs::write(
+        &main,
+        "local Scene3D = { value = 42 }\nassert(Scene3D.value == 42)\n",
+    )
+    .unwrap();
+    let shadowed = build();
+    assert!(
+        shadowed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&shadowed.stderr)
+    );
+    assert!(!String::from_utf8_lossy(&shadowed.stderr).contains("[scene3d]"));
+    assert!(!temp.path().join("build/tuascene3d.lua").exists());
+
+    support::copy_dir_all(
+        &support::example_root("scene3d").join("src"),
+        &temp.path().join("src"),
+    )
+    .unwrap();
+    for disabled in [
+        tua()
+            .arg("check")
+            .current_dir(temp.path())
+            .output()
+            .unwrap(),
+        build(),
+    ] {
+        assert!(!disabled.status.success());
+        assert!(
+            String::from_utf8_lossy(&disabled.stderr).contains("[scene3d]"),
+            "disabled Scene3D needs actionable config guidance: {:?}",
+            disabled
+        );
+    }
+    assert!(!temp.path().join("build/tuascene3d.lua").exists());
+    assert!(!temp.path().join("build/tuascene3d_ramp_sweep.lua").exists());
+    assert!(!temp
+        .path()
+        .join("build/tuascene3d_terrain_sweep.lua")
+        .exists());
+    assert!(!temp
+        .path()
+        .join("build/tuascene3d_heightfield.lua")
+        .exists());
+
+    let enabled = format!("{config}\n[scene3d]\nenabled = true\n");
+    fs::write(temp.path().join(CONFIG_FILE), enabled).unwrap();
+    let output = build();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(temp.path().join("build/tuascene3d.lua").is_file());
+    assert!(temp
+        .path()
+        .join("build/tuascene3d_ramp_sweep.lua")
+        .is_file());
+    assert!(temp
+        .path()
+        .join("build/tuascene3d_terrain_sweep.lua")
+        .is_file());
+    let water_file = temp.path().join("build/tuascene3d_water.lua");
+    let foliage_file = temp.path().join("build/tuascene3d_foliage.lua");
+    assert!(!foliage_file.exists());
+    let daylight_file = temp.path().join("build/tuascene3d_daylight.lua");
+    assert!(!daylight_file.exists());
+    fs::write(
+        &main,
+        "local world = Scene3D.world({ lighting = 'daylight' })\n",
+    )
+    .unwrap();
+    assert!(build().status.success());
+    assert!(daylight_file.is_file());
+    if let Some(lua) = working_lua_runtime() {
+        let result = Command::new(lua)
+            .args(["-e", include_str!("fixtures/retained_daylight.lua")])
+            .current_dir(temp.path().join("build"))
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    let particles = temp.path().join("build/tuascene3d_particles.lua");
+    assert!(!particles.exists());
+    fs::write(
+        &main,
+        "local w = Scene3D.world({lighting='daylight'})\nlocal emit = w.emit\n",
+    )
+    .unwrap();
+    assert!(build().status.success());
+    assert!(particles.is_file());
+    if let Some(lua) = working_lua_runtime() {
+        let result = Command::new(lua)
+            .args(["-e", include_str!("fixtures/scene3d_particles.lua")])
+            .current_dir(temp.path().join("build"))
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    let field = temp.path().join("build/tuascene3d_field.lua");
+    assert!(!field.exists());
+    fs::write(
+        &main,
+        "local w = Scene3D.world({})\nw:addParticleField({position={x=0,y=0,z=0},count=3,lifetime=1,size=1})\n",
+    )
+    .unwrap();
+    assert!(build().status.success());
+    assert!(field.is_file());
+    assert!(!particles.exists());
+    assert!(!daylight_file.exists());
+    if let Some(lua) = working_lua_runtime() {
+        let result = Command::new(lua)
+            .args(["-e", include_str!("fixtures/scene3d_field.lua")])
+            .current_dir(temp.path().join("build"))
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    fs::write(&main, "local make = Scene3D.foliageMaterial\n").unwrap();
+    assert!(build().status.success());
+    assert!(foliage_file.is_file());
+    assert!(!field.exists());
+    assert!(!particles.exists());
+    assert!(!daylight_file.exists());
+    assert!(!water_file.exists());
+    fs::write(&main, "local pond = Scene3D.waterSurface({ center = {x=0, y=0, z=0}, size = {x=4, z=4} })\nlocal wake = pond:wakeEmitter()\nwake:move(0, -0.1, 0, 0.05)\npond:update(0.05)\n").unwrap();
+    let wet = build();
+    assert!(
+        wet.status.success(),
+        "{}",
+        String::from_utf8_lossy(&wet.stderr)
+    );
+    assert!(water_file.is_file());
+    assert!(!foliage_file.exists());
+    if let Some(lua) = working_lua_runtime() {
+        let output = Command::new(lua)
+            .args(["-e", include_str!("fixtures/scene3d_runtime.lua")])
+            .current_dir(temp.path().join("build"))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    if let Some(love) = support::love_executable() {
+        let output_dir = temp.path().join("build");
+        fs::write(
+            &main,
+            "local leaf = Scene3D.foliageMaterial\nlocal pond = Scene3D.waterSurface\nlocal world = Scene3D.world({lighting = 'daylight'})\n",
+        )
+        .unwrap();
+        assert!(build().status.success());
+        // An emitted file belongs to the build manifest. Run the same
+        // depth oracle against a disposable copy rather than overwriting
+        // the project's owned output and creating a deliberate collision.
+        let runtime = TempDir::new("scene3d-depth-runtime");
+        support::copy_dir_all(&output_dir, runtime.path()).unwrap();
+        fs::write(
+            runtime.path().join("main.lua"),
+            include_str!("fixtures/scene3d_depth.lua"),
+        )
+        .unwrap();
+        let child = Command::new(love)
+            .arg(runtime.path())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let result = support::wait_for_child_output(child, Duration::from_secs(10));
+        assert!(result.status.success(), "{result:?}");
+    }
+    fs::write(&main, "print(42)\n").unwrap();
+    assert!(build().status.success());
+    assert!(!water_file.exists());
+    assert!(!temp.path().join("build/tuascene3d.lua").exists());
+    assert!(!temp.path().join("build/tuascene3d_ramp_sweep.lua").exists());
+    assert!(!temp
+        .path()
+        .join("build/tuascene3d_terrain_sweep.lua")
+        .exists());
+    assert!(!temp
+        .path()
+        .join("build/tuascene3d_heightfield.lua")
+        .exists());
+
+    fs::write(&main, "local w = Scene3D.world()\nw:addBox(42)\n").unwrap();
+    let invalid = build();
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("main.tua:2:"));
+
+    fs::write(
+        &main,
+        "local c = Scene3D.camera({ projection = 'perspective', fovY = 1 })\nc:sphereVisible({ x = 0, y = 0, z = 0 }, 'wide')\n",
+    )
+    .unwrap();
+    let invalid_bounds = build();
+    assert!(!invalid_bounds.status.success());
+    let stderr = String::from_utf8_lossy(&invalid_bounds.stderr);
+    // The upstream diagnostic points at the offending radius argument
+    // itself rather than reporting the LuaDoc parameter name.
+    assert!(
+        stderr.contains("main.tua:2:42 error TL1100")
+            && stderr.contains("Type 'string' could not be converted into 'number'"),
+        "sphereVisible radius must reject a string at the authored argument: {stderr}"
+    );
+}
+
+#[test]
 fn builtin_camera_checks_and_bundles() {
     let temp = TempDir::new("builtin-camera");
 
@@ -874,6 +1122,20 @@ fn custom_package_helper() {
     let archive = std::env::var("TUA_PACKAGE_ARCHIVE").unwrap();
     let archive_bytes = fs::read(&archive).unwrap();
     assert!(archive_bytes.starts_with(b"PK"));
+    let members = stored_zip_names(&archive_bytes);
+    assert!(members.iter().any(|name| name == "main.lua"), "{members:?}");
+    assert!(
+        members
+            .iter()
+            .all(|name| !name.ends_with(".tua") && !name.ends_with(".luau")),
+        "{members:?}"
+    );
+    if std::env::var_os("TUA_TEST_ADOPTED_PACKAGE").is_some() {
+        assert!(
+            members.iter().any(|name| name == "payload.lua"),
+            "{members:?}"
+        );
+    }
     assert_eq!(std::env::var("TUA_PACKAGE_NAME").unwrap(), "Custom Game");
     assert_eq!(std::env::var("TUA_PACKAGE_TARGET").unwrap(), "portable");
     fs::write(
@@ -888,15 +1150,34 @@ fn custom_package_helper() {
 
 #[test]
 fn custom_package_targets_list_and_publish_atomically() {
+    verify_custom_package_pipeline(false);
+}
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn adopted_custom_package_targets_list_and_publish_atomically() {
+    verify_custom_package_pipeline(true);
+}
+
+fn verify_custom_package_pipeline(adopted: bool) {
     let temp = TempDir::new("package-custom");
     write_packaging_project(&temp);
     let executable = std::env::current_exe().unwrap();
     let program = serde_json::to_string(&executable.to_string_lossy().to_string()).unwrap();
     let pipeline = format!("[[package_pipelines]]\nname = \"portable\"\nlabel = \"Portable port\"\ncommand = [{program}, \"--exact\", \"custom_package_helper\", \"--nocapture\"]\n");
     let config_path = temp.path().join(CONFIG_FILE);
-    let config = fs::read_to_string(&config_path)
+    let mut config = fs::read_to_string(&config_path)
         .unwrap()
         .replace("package_pipelines = []", &pipeline);
+    if adopted {
+        config.insert_str(0, "language = \"luau\"\n");
+        fs::write(
+            temp.path().join("src/main.tua"),
+            "local score: number = require(\"./payload\")\nprint(score)\n",
+        )
+        .unwrap();
+        fs::write(temp.path().join("src/payload.luau"), "return 42\n").unwrap();
+    }
     fs::write(&config_path, config).unwrap();
 
     let listed = tua()
@@ -947,6 +1228,9 @@ fn custom_package_targets_list_and_publish_atomically() {
             ])
             .current_dir(temp.path())
             .env("TUA_TEST_PACKAGE_HELPER", "1");
+        if adopted {
+            command.env("TUA_TEST_ADOPTED_PACKAGE", "1");
+        }
         command
     };
     let success = package().output().unwrap();
@@ -1307,7 +1591,11 @@ fn protocol_polymorphic_dispatch_preserves_runtime_receiver_identity() {
         return;
     };
     let temp = TempDir::new("protocol-dispatch-runtime");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        format!("language = \"luau\"\n{DEFAULT_CONFIG_TEXT}"),
+    )
+    .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
     let source = include_str!("../../../examples/features/src/protocols.tua");
     let main = temp.path().join("src/main.tua");
@@ -1326,7 +1614,7 @@ fn protocol_polymorphic_dispatch_preserves_runtime_receiver_identity() {
     );
     let emitted = fs::read_to_string(temp.path().join("build/main.lua")).expect("read emitted Lua");
     assert!(!emitted.contains("Updatable") && !emitted.contains("implements"));
-    assert!(emitted.contains("item:update(dt)"));
+    assert!(emitted.contains("item.update(dt)"));
 
     let runtime = Command::new(&lua)
         .arg(temp.path().join("build/main.lua"))
@@ -1341,7 +1629,7 @@ fn protocol_polymorphic_dispatch_preserves_runtime_receiver_identity() {
 
     let invalid = source.replace(
         "return { items = items, updateAll = updateAll }",
-        "final class Incomplete implements Updatable {\n}\nreturn { items = items, updateAll = updateAll }",
+        "local incomplete: Updatable = {}\nreturn { items = items, updateAll = updateAll }",
     );
     fs::write(&main, invalid).expect("write missing-method negative case");
     let check = tua()
@@ -1351,13 +1639,15 @@ fn protocol_polymorphic_dispatch_preserves_runtime_receiver_identity() {
         .expect("check missing-method negative case");
     assert!(
         !check.status.success(),
-        "a nonconforming class was accepted"
+        "a nonconforming value was accepted"
     );
     let stderr = String::from_utf8_lossy(&check.stderr);
     assert!(
-        stderr.contains("Incomplete")
-            && stderr.contains("missing method `update`")
-            && stderr.contains("missing method `progress`"),
+        stderr.contains("error TL1100")
+            && stderr.contains("Updatable")
+            && stderr.contains("missing fields")
+            && stderr.contains("'update'")
+            && stderr.contains("'progress'"),
         "both missing protocol obligations should be reported:\n{stderr}"
     );
 }
@@ -2511,7 +2801,7 @@ fn asset_pipeline_surfaces_structured_importer_diagnostics() {
     fs::create_dir_all(temp.path().join("assets")).expect("failed to create assets");
     fs::create_dir_all(temp.path().join("tools")).expect("failed to create tools");
     fs::write(temp.path().join("src/main.tua"), "return {}\n").expect("failed to write main");
-    fs::write(temp.path().join("assets/world.txt"), "bad room\n").expect("failed to write input");
+    fs::write(temp.path().join("assets/world.txt"), "good room\n").expect("failed to write input");
     fs::write(
         temp.path().join(CONFIG_FILE),
         r#"source = "src"
@@ -2528,23 +2818,37 @@ output = "src/generated/world"
     fs::write(
         temp.path().join("tools/import.sh"),
         r#"set -eu
+if grep -q '^good room$' assets/world.txt; then
+    echo 'return 42' > "$TUA_ASSET_PIPELINE_OUTPUT_DIR/room.lua"
+    echo '{"version":1,"outputs":["room.lua"]}' > "$TUA_ASSET_PIPELINE_MANIFEST"
+    exit 0
+fi
 printf '{"version":1,"outputs":[],"diagnostics":[{"severity":"error","message":"unknown room symbol","path":"assets/world.txt","line":1,"column":5}]}\n' > "$TUA_ASSET_PIPELINE_MANIFEST"
 "#,
     )
     .expect("failed to write importer");
 
-    let output = tua()
-        .arg("check")
-        .current_dir(temp.path())
-        .output()
-        .expect("failed to run check");
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("assets/world.txt:1:5 error TL2011"),
-        "{stderr}"
-    );
-    assert!(stderr.contains("asset pipeline `world`: unknown room symbol"));
+    let check = || {
+        tua()
+            .arg("check")
+            .current_dir(temp.path())
+            .output()
+            .unwrap()
+    };
+    assert!(check().status.success());
+    fs::write(temp.path().join("assets/world.txt"), "bad room\n").unwrap();
+    let generated = temp.path().join("src/generated/world/room.lua");
+    for _ in 0..2 {
+        let output = check();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("assets/world.txt:1:5 error TL2011"),
+            "{stderr}"
+        );
+        assert!(stderr.contains("asset pipeline `world`: unknown room symbol"));
+        assert_eq!(fs::read_to_string(&generated).unwrap(), "return 42\n");
+    }
 }
 
 #[cfg(unix)]
@@ -2570,19 +2874,18 @@ timeout_ms = 20
 "#,
     )
     .expect("failed to write config");
-    fs::write(temp.path().join("tools/import.sh"), "sleep 2\n").expect("failed to write importer");
-
-    // A freshly linked macOS executable can spend seconds in OS validation.
-    // Measure importer cancellation independently of that first launch cost.
-    assert!(tua().arg("--version").output().unwrap().status.success());
-    let started = Instant::now();
-    let output = tua()
+    fs::write(temp.path().join("tools/import.sh"), "exec sleep 30\n")
+        .expect("failed to write importer");
+    let child = tua()
         .arg("check")
         .current_dir(temp.path())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .expect("failed to run check");
+    // The focused importer test times cancellation without CLI startup.
+    let output = wait_for_child_output(child, Duration::from_secs(10));
     assert!(!output.status.success());
-    assert!(started.elapsed() < Duration::from_millis(1_500));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("importer timed out after 20 ms"),
@@ -2686,6 +2989,89 @@ max_stderr_bytes = 8
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("abcdefgh… [stderr truncated]"), "{stderr}");
     assert!(!stderr.contains("SHOULD_NOT_APPEAR"), "{stderr}");
+}
+
+#[test]
+fn pgm_import_and_optional_decoder_preserve_integer_samples() {
+    let temp = TempDir::new("pgm");
+    let root = temp.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("height.pgm"), b"P5\n2 1\n65535\n\x01\x00\xab\xcd").unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        r#"source = "src"
+out = "build"
+[[asset_pipelines]]
+name = "terrain"
+builtin = "pgm"
+inputs = ["height.pgm"]
+output = "src/generated/terrain"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        r#"local map = require("generated.terrain.map")
+assert(map:get(0, 0) == 256 and map:get(1, 0) == 43981)
+"#,
+    )
+    .unwrap();
+    let build = || tua().arg("build").current_dir(root).output().unwrap();
+    let built = build();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let out = root.join("build");
+    assert!(out.join("generated/terrain/map.lua").is_file());
+    assert!(!out.join("tuapgm.lua").exists() && !out.join("height.pgm").exists());
+    if let Some(lua) = working_lua_runtime() {
+        assert!(Command::new(lua)
+            .arg("main.lua")
+            .current_dir(&out)
+            .status()
+            .unwrap()
+            .success());
+    }
+    fs::write(root.join("height.pgm"), "P2\n2 1\n65535\n9 11\n").unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        r#"local bytes = "P2 2 1 65535 9 11"
+local map = PGM.decode(bytes)
+local baked = require("generated.terrain.map")
+assert(map:get(1, 0) == baked:get(1, 0))
+"#,
+    )
+    .unwrap();
+    let built = build();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    assert!(out.join("tuapgm.lua").is_file());
+    if let Some(lua) = working_lua_runtime() {
+        for args in [
+            vec!["main.lua"],
+            vec!["-e", include_str!("fixtures/pgm.lua")],
+        ] {
+            assert!(Command::new(&lua)
+                .args(args)
+                .current_dir(&out)
+                .status()
+                .unwrap()
+                .success());
+        }
+    }
+    fs::write(root.join("height.pgm"), "P2 1 1 255 256").unwrap();
+    let bad = build();
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("sample exceeds maximum"));
+    fs::write(root.join("height.pgm"), "P2 1 1 1 1").unwrap();
+    fs::write(root.join("src/main.tua"), "print(1)\n").unwrap();
+    assert!(build().status.success());
+    assert!(!out.join("tuapgm.lua").exists());
 }
 
 #[test]
@@ -6102,7 +6488,7 @@ fn wait_for_child_output(mut child: process::Child, timeout: Duration) -> Output
                 let stdout = String::from_utf8_lossy(&output.stdout);
                 let stderr = String::from_utf8_lossy(&output.stderr);
 
-                panic!("watch did not exit before timeout\nstdout:\n{stdout}\nstderr:\n{stderr}");
+                panic!("child did not exit before timeout\nstdout:\n{stdout}\nstderr:\n{stderr}");
             }
             Err(error) => panic!("failed to wait for child process: {error}"),
         }
@@ -7179,6 +7565,35 @@ fn bounded_queue_runtime_preserves_reentrant_drain_boundaries() {
 }
 
 #[test]
+fn shove_is_packaged_on_reference_and_removed_after_last_use() {
+    let temp = TempDir::new("shove-opt-in");
+    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::create_dir_all(temp.path().join("src")).unwrap();
+    let main = temp.path().join("src/main.tua");
+    for (source, expected) in [
+        ("return Shove.getViewportWidth()\n", true),
+        ("local Shove = { width = 12 }\nreturn Shove.width\n", false),
+        ("return require('shove')\n", true),
+        ("return 1\n", false),
+    ] {
+        fs::write(&main, source).unwrap();
+        let build = tua()
+            .arg("build")
+            .current_dir(temp.path())
+            .output()
+            .unwrap();
+        assert!(build.status.success(), "{build:?}");
+        for file in ["shove.lua", "shove-profiler.lua", "shove.LICENSE"] {
+            assert_eq!(
+                temp.path().join("build").join(file).is_file(),
+                expected,
+                "{source}: {file}"
+            );
+        }
+    }
+}
+
+#[test]
 fn bounded_queue_is_opt_in_and_preserves_project_replacements() {
     let temp = TempDir::new("queue-opt-in");
     fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
@@ -7263,7 +7678,7 @@ fn structured_version_identifies_the_actual_executable_without_a_project() {
         .is_some_and(|target| !target.is_empty()));
     let hash = format!(
         "{:x}",
-        Sha256::digest(fs::read(env!("CARGO_BIN_EXE_tua")).unwrap())
+        Sha256::digest(fs::read(support::tua_binary()).unwrap())
     );
     assert_eq!(info["executableSha256"], hash);
     let ordinary = tua().arg("--version").output().unwrap();
@@ -7347,6 +7762,53 @@ fn fmt_explicit_paths_use_project_settings_and_leave_unselected_files_untouched(
     assert_eq!(
         fs::read_to_string(temp.path().join("src/other.tua")).unwrap(),
         "local x=1\n"
+    );
+}
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn fmt_standalone_luau_uses_its_explicit_suffix_and_respects_project_boundaries() {
+    let temp = TempDir::new("fmt-standalone-luau");
+    let loose = temp.path().join("loose.luau");
+    let source = "local score:number=if true then 1 else 0\n";
+    let formatted = "local score: number = if true then 1 else 0\n";
+    fs::write(&loose, source).unwrap();
+    let stdin = fmt_stdin(
+        &temp,
+        &["fmt", "--stdin-filepath", "loose.luau"],
+        source.as_bytes(),
+    );
+    assert!(stdin.status.success(), "{stdin:?}");
+    assert_eq!(stdin.stdout, formatted.as_bytes());
+    assert_eq!(fs::read_to_string(&loose).unwrap(), source);
+    let output = tua()
+        .args(["fmt", "loose.luau"])
+        .current_dir(temp.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(&loose).unwrap(), formatted);
+
+    let configured = temp.path().join("configured");
+    fs::create_dir(&configured).unwrap();
+    fs::write(configured.join(CONFIG_FILE), "source = \".\"\n").unwrap();
+    fs::write(configured.join("loose.luau"), source).unwrap();
+    let output = tua()
+        .args(["fmt", "configured/loose.luau"])
+        .current_dir(temp.path())
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("configured project root"));
+    let output = tua()
+        .args(["fmt", "loose.luau"])
+        .current_dir(&configured)
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(configured.join("loose.luau")).unwrap(),
+        source
     );
 }
 
@@ -7955,4 +8417,184 @@ fn fmt_respects_lua_as_a_configured_typed_extension() {
         stdin.stdout
     );
     assert_eq!(stdin.stdout, b"local value: number = 1\n");
+}
+
+#[test]
+fn painted_level_edits_are_local_and_failed_edits_preserve_output() {
+    let dir = TempDir::new("painted-level-edits");
+    let root = dir.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("maps")).unwrap();
+    fs::write(root.join(CONFIG_FILE), "source='src'\nout='build'\nmain='main.tua'\n[[asset_pipelines]]\nname='lane'\nbuiltin='level'\ninputs=['maps/*']\noutput='src/generated/lane'\n").unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        "local lane = require('generated.lane.level')\nassert(lane:corner(2, 1).y == 9)\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("maps/lane.json"),
+        r##"{
+        "version":1, "width":2, "height":1, "origin":{"x":-1,"z":2}, "unitsPerCell":2, "seed":73,
+        "props":{"source":"props.png","palette":{"#156B37":{"prefab":"oak"}}},
+        "cover":{"source":"cover.png","palette":{"#F5BB42":{"prefab":"wheat","count":3}}},
+        "heightMap":{"source":"height.pgm","min":-1,"max":9}
+    }"##,
+    )
+    .unwrap();
+    fs::write(root.join("maps/height.pgm"), b"P5\n3 2\n10\n\0\0\0\0\0\x0a").unwrap();
+    let draw = |name: &str, cells: [[u8; 4]; 2]| {
+        let file = fs::File::create(root.join("maps").join(name)).unwrap();
+        let mut encoder = png::Encoder::new(file, 2, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&cells.concat())
+            .unwrap();
+    };
+    let build = || tua().arg("build").current_dir(root).output().unwrap();
+    let good = || {
+        let result = build();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        fs::read_to_string(root.join("src/generated/lane/level.tua")).unwrap()
+    };
+    let empty = [99, 0, 0, 0];
+    let wheat = [245, 187, 66, 255];
+    let oak = [21, 107, 55, 255];
+    draw("props.png", [empty, empty]);
+    draw("cover.png", [wheat, wheat]);
+    let before = good();
+    assert_eq!(before.matches("id = \"cover:").count(), 6);
+    draw("props.png", [oak, empty]);
+    draw("cover.png", [empty, wheat]);
+    let after = good();
+    assert!(after.contains("id = \"props:0:0\", x = 0, z = 3"));
+    assert_eq!(after.matches("id = \"cover:").count(), 3);
+    for row in before.lines().filter(|s| s.contains("id = \"cover:1:0:")) {
+        assert!(after.contains(row));
+    }
+    let legend = fs::read_to_string(root.join("src/generated/lane/palette.txt")).unwrap();
+    assert!(legend.contains("cover #F5BB42 wheat x3"));
+    let report_path = root.join("src/generated/lane/level-info.txt");
+    let report = fs::read_to_string(&report_path).unwrap();
+    assert!(report.contains("Placements: 4\n  oak: 1\n  wheat: 3"));
+    let emitted_path = root.join("build/generated/lane/level.lua");
+    let emitted = fs::read(&emitted_path).unwrap();
+    if let Some(lua) = working_lua_runtime() {
+        assert!(Command::new(lua)
+            .arg("main.lua")
+            .current_dir(root.join("build"))
+            .status()
+            .unwrap()
+            .success());
+    }
+    for invalid in [[21, 107, 55, 128], [21, 107, 56, 255]] {
+        draw("props.png", [empty, invalid]);
+        let result = build();
+        assert!(!result.status.success());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            error.contains("props.png: pixel (1, 0)")
+                && error.contains(&format!(
+                    "RGBA ({}, {}, {}, {})",
+                    invalid[0], invalid[1], invalid[2], invalid[3]
+                )),
+            "{error}"
+        );
+        assert_eq!(
+            after,
+            fs::read_to_string(root.join("src/generated/lane/level.tua")).unwrap()
+        );
+        assert_eq!(report, fs::read_to_string(&report_path).unwrap());
+        assert_eq!(
+            legend,
+            fs::read_to_string(root.join("src/generated/lane/palette.txt")).unwrap()
+        );
+        assert_eq!(emitted, fs::read(&emitted_path).unwrap());
+    }
+}
+
+#[test]
+fn authored_paths_sample_world_distance_and_skip_duplicate_points() {
+    let temp = TempDir::new("authored-paths");
+    let root = temp.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        r#"
+source = "src"
+out = "build"
+main = "main.tua"
+
+[[asset_pipelines]]
+name = "routes"
+builtin = "level"
+inputs = ["map.json", "map.ldtk"]
+output = "src/generated/routes"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("map.json"),
+        r#"{
+        "version":1,"width":4,"height":3,"origin":{"x":-4,"z":7},"unitsPerCell":2,
+        "ldtk":{"source":"map.ldtk","level":"Map","paths":{
+          "layer":"Routes","definitions":{"Road":{"name":"road","points":"Bends"}}
+        }}
+    }"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("map.ldtk"),
+        r#"{
+        "jsonVersion":"1.5.3","levels":[{"identifier":"Map","iid":"level","pxWid":64,"pxHei":48,
+          "layerInstances":[{"__identifier":"Routes","__type":"Entities","__gridSize":16,
+            "__cWid":4,"__cHei":3,"__pxTotalOffsetX":0,"__pxTotalOffsetY":0,
+            "entityInstances":[{"__identifier":"Road","iid":"route","px":[0,0],"fieldInstances":[
+              {"__identifier":"Bends","__type":"Array<Point>","__value":[
+                {"cx":0,"cy":0},{"cx":3,"cy":0},{"cx":3,"cy":0},{"cx":3,"cy":2}
+              ]}
+            ]}]
+          }]
+        }]
+    }"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        r#"local level = require("generated.routes.level")
+local path = level:path("road")
+assert(path.length == 10)
+local function check(d, x, z, dx, dz)
+  local p, t = path:sampleDistance(d)
+  assert(p.x == x and p.z == z and t.x == dx and t.z == dz)
+end
+check(-1, -3, 8, 1, 0)
+check(5, 2, 8, 1, 0)
+check(6, 3, 8, 0, 1)
+check(9, 3, 11, 0, 1)
+check(12, 3, 12, 0, 1)
+assert(not pcall(level.path, level, "missing"))
+"#,
+    )
+    .unwrap();
+    let result = tua().arg("build").current_dir(root).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    if let Some(lua) = working_lua_runtime() {
+        assert!(Command::new(lua)
+            .arg("main.lua")
+            .current_dir(root.join("build"))
+            .status()
+            .unwrap()
+            .success());
+    }
 }

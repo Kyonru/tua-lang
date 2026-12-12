@@ -30,7 +30,10 @@ local function new()
     ui.notice = "Progress changed. Autosave pending."
     return true
   end
-  local function save(force: boolean = true): boolean
+  local function save(force: boolean?): boolean
+    if force == nil then
+      force = true
+    end
     if disposed or ui.confirmReset then
       return false
     end
@@ -58,10 +61,11 @@ local function new()
     end
   end
   local function acceptRecovery(): boolean
-    if disposed or ui.confirmReset or not loadIssue then
+    local issue = loadIssue
+    if disposed or ui.confirmReset or not issue then
       return false
     end
-    if loadIssue.code ~= "damaged_slot_unverified" then
+    if issue.code ~= "damaged_slot_unverified" then
       return false
     end
     if not profile:acceptRecovery() then
@@ -101,7 +105,10 @@ local function new()
     ui.notice = "Save reset. A new run has started."
     return true
   end
-  local function dispose(saveOnExit: boolean = true): boolean
+  local function dispose(saveOnExit: boolean?): boolean
+    if saveOnExit == nil then
+      saveOnExit = true
+    end
     if disposed then
       return true
     end

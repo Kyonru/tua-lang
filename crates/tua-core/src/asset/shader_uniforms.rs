@@ -139,7 +139,7 @@ impl ShaderSource {
     pub(crate) fn read(path: &Path, previous: Option<&Self>) -> Option<Self> {
         use std::io::Read;
         let mut source = String::new();
-        std::fs::File::open(path)
+        std::fs::File::open(crate::input_limits::observe_read(path))
             .ok()?
             .take(MAX_SHADER_BYTES as u64 + 1)
             .read_to_string(&mut source)

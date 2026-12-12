@@ -1,0 +1,228 @@
+//! Owned upstream completion entry metadata. No item kind, expected-type
+//! preference, insertion edit or documentation identity is inferred in LSP.
+use super::{transport, AuthoredLines, LuauBytePosition, LuauError, LuauSpan};
+use crate::SourcePosition;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LuauCompletionEntryKind {
+    Property,
+    Binding,
+    Keyword,
+    String,
+    Type,
+    Module,
+    GeneratedFunction,
+    RequirePath,
+    HotComment,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LuauCompletionTypeCorrect {
+    None,
+    Correct,
+    CorrectFunctionResult,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LuauCompletionParentheses {
+    None,
+    CursorAfter,
+    CursorInside,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauCompletionFact {
+    pub kind: LuauCompletionEntryKind,
+    pub callable: bool,
+    pub deprecated: bool,
+    pub wrong_index_type: bool,
+    pub type_correct: LuauCompletionTypeCorrect,
+    pub parentheses: LuauCompletionParentheses,
+    pub indexed_with_self: bool,
+    /// Host-owned lexical ranking signal, never native type evidence.
+    #[serde(skip)]
+    pub usage_score: u32,
+    #[serde(default)]
+    pub insert_text: Option<String>,
+    #[serde(default)]
+    pub replacement: Option<LuauSpan>,
+    #[serde(default)]
+    pub documentation_symbol: Option<String>,
+    #[serde(default)]
+    pub documentation: Option<String>,
+}
+
+impl LuauCompletionFact {
+    pub fn ranking_group(&self) -> u8 {
+        if self.deprecated {
+            9
+        } else if self.wrong_index_type {
+            8
+        } else {
+            match self.type_correct {
+                LuauCompletionTypeCorrect::Correct => 0,
+                LuauCompletionTypeCorrect::CorrectFunctionResult => 1,
+                LuauCompletionTypeCorrect::None => 2,
+            }
+        }
+    }
+
+    /// An actual upstream documentation identity can use the shared stock
+    /// catalog. A local function named `print`, or a member reached via a
+    /// structurally similar table, cannot acquire standard-library docs.
+    pub fn documentation(&self) -> Option<String> {
+        if let Some(documentation) = &self.documentation {
+            return Some(documentation.clone());
+        }
+        let symbol = self.documentation_symbol.as_deref()?;
+        let global = symbol.strip_prefix("@luau/global/")?;
+        let parts = global.split('.').map(str::to_owned).collect::<Vec<_>>();
+        let item = crate::lua::hover_item(&parts)?;
+        (!item.documentation.is_empty()).then(|| item.documentation.to_owned())
+    }
+}
+
+pub(super) fn validate_completion_metadata(
+    completions: &BTreeMap<String, Option<String>>,
+    metadata: &BTreeMap<String, LuauCompletionFact>,
+    requested: bool,
+    position: SourcePosition,
+    source: &str,
+) -> Result<(), LuauError> {
+    if !requested {
+        return (completions.is_empty() && metadata.is_empty())
+            .then_some(())
+            .ok_or_else(|| transport("Unexpected native completion facts"));
+    }
+    if completions.len() > 8192
+        || completions.len() != metadata.len()
+        || !completions.keys().eq(metadata.keys())
+    {
+        return Err(transport(
+            "Native completion metadata doesn't match candidates",
+        ));
+    }
+    let cursor = LuauBytePosition::from_source_position(source, position)
+        .ok_or_else(|| transport("Invalid native completion cursor"))?;
+    let lines = AuthoredLines::new(source);
+    let valid_text = |text: &str| {
+        !text.is_empty()
+            && text.len() <= 65536
+            && !text.contains('\0')
+            && !text.starts_with("__TuaM1Domain")
+    };
+    for (label, item) in metadata {
+        if !valid_text(label)
+            || item
+                .insert_text
+                .as_deref()
+                .is_some_and(|text| !valid_text(text) || text.contains("__TuaM1Domain"))
+            || item
+                .documentation_symbol
+                .as_deref()
+                .is_some_and(|text| !valid_text(text))
+            || item
+                .documentation
+                .as_deref()
+                .is_some_and(|text| !valid_text(text))
+            || completions[label]
+                .as_deref()
+                .is_some_and(|text| !valid_text(text))
+            || item.replacement.is_some_and(|span| {
+                item.insert_text.is_none()
+                    || span.start >= span.end
+                    || span.start.0 != span.end.0
+                    || cursor < span.start
+                    || span.end < cursor
+                    || !lines.contains(span)
+            })
+        {
+            return Err(transport("Invalid native completion entry metadata"));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn luau_editor_completion_metadata_validates_exact_candidate_range_and_identity() {
+        let source = "local _ = actor.\r\n";
+        let position = SourcePosition {
+            line: 1,
+            column: 17,
+        };
+        let fact = LuauCompletionFact {
+            kind: LuauCompletionEntryKind::Property,
+            callable: true,
+            deprecated: false,
+            wrong_index_type: false,
+            type_correct: LuauCompletionTypeCorrect::None,
+            parentheses: LuauCompletionParentheses::CursorInside,
+            indexed_with_self: false,
+            usage_score: 0,
+            insert_text: Some("[\"attack-miss\"]".into()),
+            replacement: Some(LuauSpan {
+                start: LuauBytePosition(0, 15),
+                end: LuauBytePosition(0, 16),
+            }),
+            documentation_symbol: None,
+            documentation: None,
+        };
+        let completions =
+            BTreeMap::from([("attack-miss".into(), Some("(number) -> number".into()))]);
+        let mut metadata = BTreeMap::from([("attack-miss".into(), fact)]);
+        assert!(
+            validate_completion_metadata(&completions, &metadata, true, position, source).is_ok()
+        );
+        assert!(
+            validate_completion_metadata(&completions, &metadata, false, position, source).is_err()
+        );
+        metadata
+            .get_mut("attack-miss")
+            .unwrap()
+            .replacement
+            .as_mut()
+            .unwrap()
+            .start = LuauBytePosition(0, 2);
+        metadata
+            .get_mut("attack-miss")
+            .unwrap()
+            .replacement
+            .as_mut()
+            .unwrap()
+            .end = LuauBytePosition(0, 3);
+        assert!(
+            validate_completion_metadata(&completions, &metadata, true, position, source).is_err()
+        );
+        assert!(validate_completion_metadata(
+            &completions,
+            &BTreeMap::new(),
+            true,
+            position,
+            source
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn luau_editor_completion_documentation_requires_real_symbol_identity() {
+        let mut item: LuauCompletionFact = serde_json::from_value(serde_json::json!({
+            "kind":"binding","callable":true,"deprecated":false,"wrongIndexType":false,
+            "typeCorrect":"none","parentheses":"none","indexedWithSelf":false
+        }))
+        .unwrap();
+        assert_eq!(item.documentation(), None);
+        item.documentation_symbol = Some("@luau/global/print".into());
+        assert!(item.documentation().is_some());
+        item.documentation_symbol = Some("@unrelated/global/print".into());
+        assert_eq!(item.documentation(), None);
+    }
+}

@@ -1,4 +1,7 @@
-import type { Position, Rotation, Velocity } from "./types"
+type Types = typeof(require("./types"))
+type Position = index<Types, "Position">
+type Rotation = index<Types, "Rotation">
+type Velocity = index<Types, "Velocity">
 
 -- Built-in ECS keeps the player data-oriented and gives the movement callback
 -- the exact component shapes requested by the system.

@@ -25,7 +25,7 @@ local function new(player: Movement.Position)
       bullet.hit = false
     end,
   })
-  local bullets: Bullet[] = {}
+  local bullets: { Bullet } = {}
   local state = {
     health = 10,
     attacks = 0,
@@ -40,7 +40,7 @@ local function new(player: Movement.Position)
     hitY = 0,
   }
   -- IDs only: no retained component payloads or second mutable enemy registry.
-  local attackers: number[] = {}
+  local attackers: { number } = {}
   local cooldown = 0
   local accumulator = 0
   local disposed = false
@@ -223,7 +223,10 @@ local function new(player: Movement.Position)
     end
     world:clear()
   end
-  local function reset(spawn: boolean = true)
+  local function reset(spawn: boolean?)
+    if spawn == nil then
+      spawn = true
+    end
     if disposed then
       return
     end

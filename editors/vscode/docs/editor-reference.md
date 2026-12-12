@@ -88,6 +88,10 @@ with light/dark variants. Direct run commands retain their task terminal.
 After a normal Run ends, starting the same configuration reuses its task
 terminal. An overlapping run or a changed configuration uses a separate
 terminal.
+Use `{ "name": "Handheld", "mode": "task", "task": "Deploy to handheld" }` to run a
+workspace task by its exact label from the Play button. Its output appears in
+the VS Code task terminal. Use **Tasks: Terminate Task** to stop a log stream.
+
 Customize names and modes in `tua.run.configurations`; packaging configurations
 can specify `packageTarget` (`love`, `windows`, `macos`, `web`, or
 `custom:<name>` from `tua.toml`). Existing launch

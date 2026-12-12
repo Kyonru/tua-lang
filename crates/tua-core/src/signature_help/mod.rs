@@ -1195,7 +1195,7 @@ fn signature_from_function_type(name: &str, function: &FunctionType) -> Signatur
         parameters.push(format!("...: {vararg_type}"));
     }
 
-    signature_from_parts(
+    let mut signature = signature_from_parts(
         format!(
             "function {name}{}({}): {}",
             generic_parameter_suffix(&function.generic_parameters),
@@ -1204,7 +1204,11 @@ fn signature_from_function_type(name: &str, function: &FunctionType) -> Signatur
         ),
         parameters,
         None,
-    )
+    );
+    for (hint, parameter) in signature.parameters.iter_mut().zip(&function.parameters) {
+        hint.documentation.clone_from(&parameter.documentation);
+    }
+    signature
 }
 
 fn format_type_list(types: &[Type]) -> String {

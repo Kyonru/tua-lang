@@ -97,13 +97,14 @@ fn love_full_example_builds_and_optionally_runs_with_love() {
 
     let stdout = String::from_utf8(build_output.stdout).expect("stdout should be valid UTF-8");
 
-    assert!(stdout.contains("built 5 file(s)"));
+    assert!(stdout.contains("built 6 file(s)"));
     assert!(temp.path().join("game/main.lua").is_file());
     assert!(temp.path().join("game/player.lua").is_file());
     assert!(temp.path().join("game/obstacles.lua").is_file());
     assert!(temp.path().join("game/friends.lua").is_file());
     assert!(temp.path().join("game/score.lua").is_file());
     assert!(temp.path().join("game/background.lua").is_file());
+    assert!(temp.path().join("game/screen.lua").is_file());
     assert!(temp.path().join("game/assets/player/idle.png").is_file());
 
     let main_output =
@@ -114,9 +115,12 @@ fn love_full_example_builds_and_optionally_runs_with_love() {
     assert!(main_output.contains(r#"require("background")"#));
     assert!(main_output.contains("---@param dt number"));
     assert!(!main_output.contains("function love.update(dt: number)"));
-    assert!(player_output.contains("player.lives = player.lives - amount"));
-    assert!(player_output.contains("---@alias PlayerModule"));
-    assert!(!player_output.contains("type PlayerModule ="));
+    // Signature metadata remains LuaCATS where representable; the
+    // compound member expression is erased for stock Lua.
+    assert!(player_output.contains("---@param amount number"));
+    assert!(player_output.contains("if player.lives <= 0 then"));
+    assert!(!player_output.contains("player.lives -="));
+    assert!(!player_output.contains("function player.damage(amount: number"));
 
     let Some(love) = love_executable() else {
         eprintln!(

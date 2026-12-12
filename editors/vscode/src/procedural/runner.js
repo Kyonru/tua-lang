@@ -122,11 +122,16 @@ function createProceduralRunner({ getServerCommand, getLoveCommand }) {
       const temp = fs.mkdtempSync(path.join(os.tmpdir(), "tua-rot-preview-"));
       try {
         fs.mkdirSync(path.join(temp, "src"));
-        fs.writeFileSync(path.join(temp, "tua.toml"), 'source = "src"\nout = "build"\nmain = "main.tua"\ntarget = "love11-luajit"\n');
-        fs.writeFileSync(path.join(temp, "src/main.tua"), previewSource(options));
+        fs.writeFileSync(path.join(temp, "tua.toml"), 'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.luau"\ntarget = "love11-luajit"\n');
+        fs.writeFileSync(path.join(temp, "src/main.luau"), previewSource(options));
+        fs.writeFileSync(path.join(temp, "src/conf.lua"), `function love.conf(t)
+  t.window.visible = false
+  t.window.width = 64
+  t.window.height = 64
+end
+`);
         await run(getServerCommand(), ["build"], temp, (child) => { if (current === generation) active = child; else child.kill(); }, 20000);
         if (current !== generation) throw new Error("Preview cancelled.");
-        fs.writeFileSync(path.join(temp, "build/conf.lua"), "function love.conf(t) t.window.visible=false; t.window.width=64; t.window.height=64 end\n");
         const output = await run(getLoveCommand(), [path.join(temp, "build")], temp, (child) => { if (current === generation) active = child; else child.kill(); }, 10000);
         if (current !== generation) throw new Error("Preview cancelled.");
         return parsePreview(output, options);

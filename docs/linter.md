@@ -46,8 +46,11 @@ silently doing nothing.
 
 ## Rules
 
-Tua's standard rules cover portable Lua/Tua code-quality checks. Several rules
-share an existing Tua code because they are the same analysis.
+Tua's standard rules cover portable Lua/Tua code-quality checks. During the
+migration, upstream Luau diagnostics in adopted projects use `TL1100` (type
+errors) and their upstream descriptions. The table also records legacy codes
+for existing projects and suppression migration. Legacy general-language or
+class rules are not a second solver in an adopted project.
 
 | Rule | Tua diagnostic |
 | --- | --- |
@@ -60,10 +63,10 @@ share an existing Tua code because they are the same analysis.
 | `ParameterUnused` | `TL4006` (named parameters and varargs) |
 | `FunctionUnused` | `TL4055` |
 | `DeprecatedApi` | `TL4056` |
-| `ParentConstructorPath` | `TL4057` |
-| `VirtualCallInInit` | `TL4058` |
-| `RedundantInheritedField` | `TL4059` |
-| `ClassDefaultAfterInit` | `TL4077` |
+| `ParentConstructorPath` (legacy only) | `TL4057` |
+| `VirtualCallInInit` (legacy only) | `TL4058` |
+| `RedundantInheritedField` (legacy only) | `TL4059` |
+| `ClassDefaultAfterInit` (legacy only) | `TL4077` |
 | `ImportUnused` | `TL4054` (runtime and type-only imports) |
 | `TypeUnused` | `TL4075` |
 | `LoveCallbackOrder` | `TL4076` (its own `love_callback_order` switch) |
@@ -405,7 +408,7 @@ warning. Hover presents the guidance, completion marks deprecated candidates,
 and semantic tokens mark resolved declarations and uses. Tua does not infer
 LOVE deprecations from prose in the generated API catalog.
 
-Class correctness and class style are separate. Invalid inheritance, missing or
+**Legacy projects only:** class correctness and class style are separate. Invalid inheritance, missing or
 spurious `override`, incompatible override signatures, unknown members, and
 uninitialized required fields remain always-on `TL1008` errors. The following
 class lints are suppressible standard rules and disappear when

@@ -12,13 +12,15 @@ of the arena game; there is no weapon or enemy yet.
 
 ## Play the checkpoint
 
-From a repository checkout:
+From the [Tua checkout root](index.md#follow-the-series), run:
 
 ```sh
-cd examples/tutorials/arena-game/checkpoints/01-playable-loop
-tua check --deny-warnings
-tua build
-love build
+(
+  cd examples/tutorials/arena-game/checkpoints/01-playable-loop &&
+  tua check --deny-warnings &&
+  tua build &&
+  love build
+)
 ```
 
 Press **Enter** to start, then **WASD** or **arrows** to move. **Escape** pauses;
@@ -28,13 +30,13 @@ set of clickable buttons. Returning to the window after focus loss requires an
 explicit resume.
 
 The [complete checkpoint](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/arena-game/checkpoints/01-playable-loop)
-is the source of truth. The following excerpts explain its construction; they are
-not extra entry files. Create a fresh project with the included `tua.toml` and copy
-its `src/assets` folder if following along from scratch.
+is the starting project. To make a working copy, copy the whole checkpoint folder,
+including `tua.toml` and `src/`. Open that copy as you read. The snippets below
+highlight parts of the complete source files, including the session and LÖVE host.
 
 ## 1. Separate the run from its presentation
 
-Create three files under `src/`:
+Open these three files under `src/`:
 
 | File | Owns |
 | --- | --- |
@@ -63,7 +65,7 @@ The side-facing Kenney sprite moves freely; there is no gravity or collision sol
 
 ## 2. Give transitions one owner
 
-In `session.tua`, create a state machine with these events:
+This excerpt from `session.tua` defines the state machine's events:
 
 ```tua
 local flow = stateMachine({
@@ -155,13 +157,15 @@ selecting the same animation preserves its frame progress.
 The camera follows the updated player, with smoothing 6:
 
 ```tua
-hero:play((x ~= 0 or y ~= 0) and "walk" or "idle")
+hero:play(if x ~= 0 or y ~= 0 then "walk" else "idle")
 hero:update(dt)
 camera:follow(player.x, player.y)
 camera:update(dt)
 ```
 
-All four operations belong after the session guard. Pausing freezes the current
+The standard Luau if-expression lets the animation's contextual type check
+both literal names without a cast or a separate annotation. All four
+operations belong after the session guard. Pausing freezes the current
 animation frame and camera position, not just the character coordinates. Restart
 snaps the camera to the reset character before the next draw, so it does not glide
 back from the previous run.
@@ -203,6 +207,11 @@ idle, check bindings and focus. If HUD text moves, draw it outside `camera:draw`
 If restart speeds up an animation, check that old tween groups or callbacks are no
 longer being updated. The [state-machine preview](../../state-machines.md#preview-the-graph)
 shows authored routes; live state still belongs to the running session.
+
+Use the [playable character example](https://github.com/Kyonru/tua-lang/tree/main/examples/tutorials/playable-character)
+to practice movement, sprite animation, and camera follow in a small project. The
+[pause and input example](https://github.com/Kyonru/tua-lang/tree/main/examples/pause-input)
+shows how a menu can keep animating while gameplay is paused.
 
 See [input](../../input.md), [sprites](../../sprites.md), [camera](../../camera.md)
 and [state machines](../../state-machines.md) for complete APIs. Continue with [combat and waves](combat-waves.md), extending this checkpoint
