@@ -1519,6 +1519,54 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn adopted_api_queries_and_previews_plain_lua_using_checked_facts() {
+        let project = TempProject::new();
+        project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+        project.write(".luaurc", r#"{"lint":{"LocalUnused":true}}"#);
+        let path = "src/model.lua";
+        let source =
+            "local unused = 1\nlocal model = { amount = 4, active = true }\nreturn model.amount\n";
+        project.write(path, source);
+        let mut session = ApiSession::load(&project.root).unwrap();
+        let query = |session: &mut ApiSession, operation, character| {
+            session
+                .dispatch_api(
+                    operation,
+                    &json!({"path": path, "position": {"line": 2, "character": character}}),
+                )
+                .unwrap()
+        };
+        assert_eq!(query(&mut session, "hover", 15)["type"], "number");
+        let completion = query(&mut session, "completion", 13);
+        let fields: BTreeSet<_> = completion["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["label"].as_str().unwrap())
+            .collect();
+        assert_eq!(fields, BTreeSet::from(["active", "amount"]));
+
+        let params = json!({ "path": path });
+        assert_eq!(
+            session
+                .dispatch_api("codeActions", &params)
+                .unwrap_err()
+                .code,
+            -32010
+        );
+        session.source_context = true;
+        let result = session.dispatch_api("codeActions", &params).unwrap();
+        assert_eq!(result["applied"], false);
+        assert!(result["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|action| action["title"] == "Remove unused local 'unused'"));
+        assert_eq!(fs::read_to_string(project.root.join(path)).unwrap(), source);
+    }
+
     #[test]
     fn refresh_preserves_monotonic_analysis_revisions() {
         let project = TempProject::new();

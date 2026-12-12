@@ -349,8 +349,8 @@ milestones or switch branches.
 | --- | --- | --- | --- |
 | M0 | none | passed (frozen baseline) | Freeze actual baseline artifacts, full inventory, tests and measurements |
 | M1 | M0 | conditional go (bounded feasibility) | [Decision](luau-migration-architecture.md); retain source-backed lowering and qualified formatter, one upstream engine with trusted domain extensions |
-| M2 | M1 conditional go | in progress | Project source kinds, marker, resolver, host declarations and typed facts |
-| M3 | M1, M2 | in progress (independent slices) | Target legality, actual project emission, maps, output ownership, formatter |
+| M2 | M1 conditional go | qualified in preview | The shared project model, source classifications, marker, resolver, generated host declarations and upstream facts serve the adopted CLI, editor, API and MCP. Replay after cutover. |
+| M3 | M1, M2 | qualified in preview | Source-backed emission, target controls, provenance, output ownership and the shared formatter pass. All 52 canonical projects and 971 emitted Lua files passed on the latest linked candidate. Replay after retirement. |
 | M4 | M1, M2 | in progress (first actual LSP route) | All shared semantic queries, overlay/cancellation, editor and performance |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
 | M6 | M2–M5 | in progress (52/52 canonical project adoptions; final gates pending) | Full migration corpus, tutorials, docs, generators, rollback tooling |
@@ -3671,3 +3671,18 @@ qualification, and M8 requires a replay using its final HEAD.
   `5a131d6f96242a85f48bdb048ec1b35be02e02af4dc6cfb84abbf35a25716dd9`,
   and `lsp-current.json` SHA
   `a3559b39ca9b660f97f3d335402814f9ebd8fc5382886aa092bee4443604d8db`.
+  The exact linked debug CLI also passed all 52 canonical projects and
+  971 emitted files. `canonical-plain-lua-policy/report.json` SHA
+  `d5318a16bce7c452470a7058b9b6a7bee3bcb1bfa5f95c41991a7282908062a6`.
+  The full native-linked LSP suite passed 582 unit tests and two doc
+  tests, SHA
+  `a623afefe91de7ea392fb84dd96c331a472a2409270923a51bf84b72c1b8a478`
+  (`plain-lua-policy-full-lsp.log`).
+- IDE.08 and PROJ.08: the actual upstream API now returns the number
+  hover and exact field completions from a compatible ordinary Lua
+  module. Read-only code-action previews honor the source capability,
+  use the same checked lint facts as LSP, and avoid type-only syntax
+  edits in raw Lua. The three mixed-source API regressions passed,
+  including the earlier paired runtime and source-error controls.
+  `plain-lua-policy-editor-api.log` SHA
+  `d86ed3863a2a0fc05c34203a6f12fb955380b0c5cd08058e8f314762b780e382`.

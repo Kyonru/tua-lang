@@ -381,7 +381,8 @@ impl AdoptedInputs {
         complete: bool,
     ) -> Result<Value, ApiError> {
         let role = workspace.source_classification(path);
-        if !role.is_typed() && role != ProjectSourceKind::Dialogue {
+        if !role.is_typed() && !matches!(role, ProjectSourceKind::Dialogue | ProjectSourceKind::Lua)
+        {
             return Err(ApiError::not_migrated(
                 "Luau position query for this source kind",
             ));

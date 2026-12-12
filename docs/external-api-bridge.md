@@ -71,7 +71,11 @@ and editor.
 `diagnostics` returns `coverage: "upstream-typed"` for native analysis,
 including source and target diagnostics available from the captured inputs.
 An unsaved Lua syntax error is reported on the authored file and its direct
-typed importer. Use the CLI build and check commands for native shader
+typed importer when the checker reads the Lua body. For a Lua runtime with a
+paired declaration, select the runtime file for its syntax diagnostics and
+the declaration for its checked types. Compatible Lua bodies without a
+paired declaration also support checked hover, completion and edit previews.
+Use the CLI build and check commands for native shader
 validation, asset generation and final emitted-output checks.
 
 Adopted source and `.luaurc` overlays stay in memory. A clear restores

@@ -18,7 +18,8 @@ impl AdoptedInputs {
         path: &Path,
         selection: SourceSpan,
     ) -> Result<Value, ApiError> {
-        if workspace.source_classification(path) == tua_core::ProjectSourceKind::Dialogue {
+        let role = workspace.source_classification(path);
+        if role == tua_core::ProjectSourceKind::Dialogue {
             let source = host
                 .source_text(path)
                 .ok_or_else(|| ApiError::invalid_params("path is not indexed"))?;
@@ -35,7 +36,7 @@ impl AdoptedInputs {
                 json!({"analysisRevision":host.revision(),"actions":actions.into_iter().map(assist_json).collect::<Vec<_>>(),"applied":false}),
             );
         }
-        if !workspace.source_classification(path).is_typed() {
+        if !role.is_typed() && role != tua_core::ProjectSourceKind::Lua {
             return Err(ApiError::not_migrated("code actions for this source kind"));
         }
         let source = host
@@ -94,26 +95,28 @@ impl AdoptedInputs {
             pool_wraps, path, source, selection,
         ));
         actions.extend(host.luau_i18n_quick_fixes(&analysis, workspace, selection));
-        let definitions = self
-            .definitions
-            .as_ref()
-            .map_err(|error| ApiError::internal(error.clone()))?;
-        let config = self
-            .effective
-            .as_ref()
-            .ok_or_else(|| ApiError::internal("Missing effective type import config"))?;
-        actions.extend(
-            host.luau_type_import_actions(
-                workspace,
-                &analysis,
-                selection,
-                &diagnostics,
-                definitions,
-                config,
-                None,
-            )
-            .map_err(|error| ApiError::internal(error.to_string()))?,
-        );
+        if role.is_typed() {
+            let definitions = self
+                .definitions
+                .as_ref()
+                .map_err(|error| ApiError::internal(error.clone()))?;
+            let config = self
+                .effective
+                .as_ref()
+                .ok_or_else(|| ApiError::internal("Missing effective type import config"))?;
+            actions.extend(
+                host.luau_type_import_actions(
+                    workspace,
+                    &analysis,
+                    selection,
+                    &diagnostics,
+                    definitions,
+                    config,
+                    None,
+                )
+                .map_err(|error| ApiError::internal(error.to_string()))?,
+            );
+        }
         Ok(json!({
             "analysisRevision": analysis.analysis.revision(),
             "actions": actions.into_iter().map(assist_json).collect::<Vec<_>>(),
