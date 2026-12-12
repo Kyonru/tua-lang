@@ -14,6 +14,9 @@ on:
 permissions:
   contents: read
 
+env:
+  TUA_TEST_VSCODE_VERSION: '1.142.0'
+
 jobs:
   development-artifacts:
     runs-on: ${{ (matrix.target == 'x86_64-apple-darwin' && inputs.trusted_intel_runner) && fromJSON('["self-hosted", "macOS", "X64", "tua-luau-qualification"]') || matrix.runner }}

@@ -1,8 +1,10 @@
 "use strict";
 
 const assert = require("assert/strict");
+const path = require("node:path");
 const test = require("node:test");
 const {
+  downloadVSCodeExecutable,
   localVSCodeCliArgs,
   MACOS_EXECUTABLES,
   localVSCodeExecutable,
@@ -48,6 +50,22 @@ test("unsupported platforms let @vscode/test-electron select its executable", ()
   );
 });
 
+
+test("the pinned macOS download finds Code when the test library returns Electron", async () => {
+  const directory = path.join("downloads", "Visual Studio Code.app", "Contents", "MacOS");
+  const electron = path.join(directory, "Electron");
+  const code = path.join(directory, "Code");
+  const version = "1.142.0";
+  assert.equal(await downloadVSCodeExecutable({
+    version,
+    platform: "darwin",
+    existsSync: candidate => candidate === code,
+    download: async options => {
+      assert.deepEqual(options, { version });
+      return electron;
+    },
+  }), code);
+});
 
 test("installed VSIX testing resolves VSCodium's sibling CLI and preserves arguments", () => {
   const args = ["/app/bin/code", "--user-data-dir=/tmp/profile"];

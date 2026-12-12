@@ -24,6 +24,20 @@ function localVSCodeExecutable(options = {}) {
   return undefined;
 }
 
+async function downloadVSCodeExecutable({
+  version = process.env.TUA_TEST_VSCODE_VERSION,
+  platform = process.platform,
+  existsSync = fs.existsSync,
+  download = require("@vscode/test-electron").downloadAndUnzipVSCode,
+} = {}) {
+  const executable = await download({ version });
+  if (platform === "darwin" && !existsSync(executable) && path.basename(executable) === "Electron") {
+    const code = path.join(path.dirname(executable), "Code");
+    if (existsSync(code)) return code;
+  }
+  return executable;
+}
+
 // test-electron assumes Microsoft's CLI filename even for a VSCodium app.
 function localVSCodeCliArgs(executable, options = {}) {
   const resolve = options.resolve || require("@vscode/test-electron").resolveCliArgsFromVSCodeExecutablePath;
@@ -37,6 +51,7 @@ function localVSCodeCliArgs(executable, options = {}) {
 }
 
 module.exports = {
+  downloadVSCodeExecutable,
   localVSCodeCliArgs,
   MACOS_EXECUTABLES,
   localVSCodeExecutable,

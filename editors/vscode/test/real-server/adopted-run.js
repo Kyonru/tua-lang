@@ -6,15 +6,15 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { runTests, downloadAndUnzipVSCode } = require("@vscode/test-electron");
-const { localVSCodeExecutable, localVSCodeCliArgs } = require("../vscode-executable");
+const { runTests } = require("@vscode/test-electron");
+const { downloadVSCodeExecutable, localVSCodeExecutable, localVSCodeCliArgs } = require("../vscode-executable");
 
 async function main() {
   const vsix = process.env.TUA_TEST_VSIX;
   assert(vsix && fs.existsSync(vsix), "Set TUA_TEST_VSIX to the locally qualified native package");
   let executable = localVSCodeExecutable();
   if (!executable && process.env.TUA_TEST_DOWNLOAD_VSCODE === "1") {
-    executable = await downloadAndUnzipVSCode();
+    executable = await downloadVSCodeExecutable();
   }
   assert(executable, "Set VSCODE_EXECUTABLE_PATH to a local editor or explicitly prepare a test editor");
   const portServer = net.createServer();
