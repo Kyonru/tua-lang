@@ -3335,3 +3335,29 @@ qualification, and M8 requires a replay using its final HEAD.
   deletion/recreation, dirty-buffer discard and hidden-panel refresh.
   `local-installed-dialogue-native-final.log` SHA
   `c856bedbe4e22260083c2d8b50d8ab3b67e540ab51833289462389ef51f898b0`.
+- The Windows job's detailed log confirmed that graphical inspector and
+  profiler had passed before the optional host `unzip` executable was
+  missing. The Rust replay reduced 21 failures to one CRLF-sensitive
+  assertion in the Behavior Tree artifact test; all other Rust targets
+  passed. Job log SHA
+  `4a15e401fe7e79e6d55ba225bc26eff24e3d7aff2ff381609147d983d0fba655`.
+  `bfc926f8` uses the already installed Python ZIP reader and validates
+  exact archive members, including map, source and development exclusions.
+  The stock macOS and fused harness and the focused declaration test passed.
+  The [full Windows replay](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48940757336)
+  is using `09e9eb8a94348af106a0cd8cc13cae191e3cc665`.
+- `09e9eb8a` delivers the checked Store field type to combined
+  definition/type requests. The exact optimized CLI passed API and MCP
+  hover, cross-module field navigation and key completions. The API's
+  unsaved boolean-to-string provider edit and subsequent restoration were
+  visible without changing disk. Native report SHA
+  `49e24bb5c8cc681c57e8cca082256c277f59fbd5a98c18ce533186d58aa14cae`.
+  Transport logs are in `m7/github-qualification/store-editor-transports-final/`.
+- The real isolated VS Code webview suite passed animation, graphs,
+  localization, profiler heatmap, error recovery, focus and selection
+  persistence. The installed-project and stock-runtime evidence above
+  supplies the underlying checked and sampled data. `webview-real-host.log`
+  SHA `14b6647be0f30efe39f1b2b926ddebe771f04fb2e067cd98e52d030c31b3ab3b`.
+  The pinned Luau parser/lowering legality probe also passed all 285
+  typed documentation fences, including three declared table fragments
+  (`current-docs-luau-syntax.json`).
