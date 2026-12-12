@@ -12,9 +12,10 @@ legacy deletion is authorized by a partial spike.
 
 - Resume on `migration/luau` from the evidence recorded at the end of this
   ledger. The latest installed Apple silicon preview uses the
-  `dec6b05b` implementation. Extracted packages and the installed editor
+  `6fe1e567` implementation. Extracted packages and the installed editor
   passed the generated LuaCATS, Readonly, native LÖVE return-pack, Signal,
-  ECS and shader checks, plus stock LÖVE Run/Restart/Stop.
+  ECS schema alias, State Machine snippet and shader checks, plus stock
+  LÖVE Run/Restart/Stop.
 - The local isolated Linux x64 replay of `26faf705` passed the exact
   build/package, installed-editor and stock LÖVE gates. After the private
   Windows runner failed to start, the approved [public Windows replay](#public-windows-preview-qualification)
@@ -1863,17 +1864,17 @@ not just runtime output, declaration presence or completion item counts.
 
 | ID | Priority, baseline fixture | Required candidate evidence |
 | --- | --- | --- |
-| GP.ECS.01 | P0, `ecs.tua` | [ECS schema alias replay](#ecs-schema-aliases-and-ordered-callbacks) verifies local and imported alias types, original definition ranges, hover, alias usage diagnostics and stock runtime behavior. Final installed qualification remains open. |
+| GP.ECS.01 | P0, `ecs.tua` | [ECS schema alias replay](#ecs-schema-aliases-and-ordered-callbacks) verifies local and imported alias types, original definition ranges, hover, alias usage diagnostics, stock runtime and installed editor behavior. Repeat on final artifacts. |
 | GP.ECS.02 | P0, `ecs.tua` | Actual CLI rejects the wrong literal type and the protocol fixture completes `motion` inside an incomplete `world:add`. See [mixed schemas](#mixed-ecs-schema-qualification) and [schema aliases](#ecs-schema-aliases-and-ordered-callbacks). Repeat on final artifacts. |
 | GP.ECS.03 | P0, `ecs.tua` | Both stock interpreters observe one payload identity through `add`, guarded `get`, `remove` and the nullable reader. The checked editor reports the full nullable return. See [schema aliases](#ecs-schema-aliases-and-ordered-callbacks). |
 | GP.ECS.04 | P0, `ecs.tua` | Actual type and stock runtime checks exercise opposite component order in an unannotated query and system, distinct shapes, the entity ID and numeric delta. The mixed-schema transport replay confirms callback diagnostics and overlay changes. |
 | GP.ECS.05 | P0, `ecs.tua` | The [schema alias replay](#ecs-schema-aliases-and-ordered-callbacks) follows a component through a nested export and re-export over both suffixes. Its guarded reader wrapper and both ordered callbacks preserve the payload. |
 | GP.ECS.06 | P0, `ecs.tua` | A computed label leaves literal fields checked and preserves its own field as unknown. Add accepts an omitted computed field. Mixed-suffix imports, annotation-free callbacks, actual editor overlay refresh, and both stock interpreters passed in the [ECS checkpoint](#mixed-ecs-schema-qualification). Repeat on final HEAD. |
 | GP.ECS.07 | P0, `ecs.tua` | ECS Explorer/source links, schema/access facts, unknown component/query diagnostics, disabled ECS and shadowed bindings |
-| GP.SIG.01 | P0, `signals.tua` | Event names derived from handlers/declarations/emitters |
-| GP.SIG.02 | P0, `signals.tua` | Bidirectional schema/listener/emit typing; unannotated listeners inferred from consistent emitters, typed listener schemas propagate to emit |
-| GP.SIG.03 | P0, `signals.tua` | Schema precedence/conflicting payload diagnostics; dynamic/contradictory behavior conservative; variadic/multiple payloads |
-| GP.SIG.04 | P0, `signals.tua` | Alias/export/re-export/cross-file bus identity; same event names on separate buses do not merge |
+| GP.SIG.01 | P0, `signals.tua` | The [Signal schema replay](#signal-schema-precedence-and-isolation) verifies declaration-only, listener-derived and emitter-derived completion, with the documented same-bus ranking. |
+| GP.SIG.02 | P0, `signals.tua` | The replay verifies explicit schema and inferred emitter types in unannotated callbacks. A typed listener's contract rejects the wrong emit, and an unsaved emitter edit updates the imported listener. |
+| GP.SIG.03 | P0, `signals.tua` | The replay verifies a conflicting explicit schema diagnostic, rejection of the wrong fixed and variadic payloads, an unknown contradictory inferred payload, and the exact variadic signature. |
+| GP.SIG.04 | P0, `signals.tua` | Both stock interpreters and the retained editor distinguish the same event on two aliased, nested and re-exported buses crossing both suffixes. Repeat on final artifacts. |
 | GP.SIG.05 | P0, `signals.tua` | [Signal preview parity](#signal-pattern-and-event-qualification) verifies pattern registration, emission, removal and clear on both stock interpreters, named and typed signatures in installed VS Code, and source-linked event completion/hover/definition/references/rename through the shared analysis. Repeat on final HEAD. |
 | GP.SIG.06 | P0, `signals.tua` | Native, protocol and installed graph replay preserve the original emitter source link and update the imported unannotated listener and displayed payload on an unsaved producer edit. See [Signal preview parity](#signal-pattern-and-event-qualification). Repeat on final HEAD. |
 | GP.STORE.01 | P1, `store.tua` | Initial table determines entire state shape |
@@ -4581,3 +4582,42 @@ qualification, and M8 requires a replay using its final HEAD.
   `eaee2dbfb663043e1238545ee7f8994158bde4b1fe37fe0226282f23449e3754`
   and `reference-lsp-qualified.log` SHA
   `1a70e8a8b0b22e09b089c1e26b8b1aca4588bf49f8ae4b84d95c8d658cdcb5b7`.
+- In installed VS Code, definition opened the exported `Motion` alias
+  and references linked the declaration. An unsaved provider edit
+  changed an unannotated imported ECS callback's field hover from
+  number to boolean and diagnosed arithmetic on that field. The
+  restoration cleared the error and disk bytes stayed unchanged.
+  The full installed replay also passed stock LÖVE Run/Restart/Stop.
+  `preview-ecs-alias-installed/installed.log` SHA
+  `d479a6025e8d288c844914898777242dfb0ab1be7b159297d28f08943ca909af`
+  and `package.log` SHA
+  `8a0e69eb46aed92cfba894642d6650febbcb045d9dc115a13cedde8705a9ea0f`.
+  The package binary embeds `ffaf6b0b` with the dirty flag because it
+  was built before the `6fe1e567` implementation commit. Executable SHA
+  `4467dcafe9f07639b679a88567ba573e43c869b91a80e3fbf6df4805eef5e734`,
+  archive SHA `48cd5c7a5687a967513e5c304037fa688d8df98906ef91b5e22579653affaf9a`,
+  and VSIX SHA `cf2649900ed4c80fac6fb562b5ee230124558f9d3d3cf10efb2805aba143ea99`.
+
+### Signal schema precedence and isolation
+
+- Two nested and re-exported buses use the same `impact` name. One
+  declaration supplies a record, boolean and numeric varargs. The
+  other bus infers a string and boolean from its emitter. The frozen
+  and adopted compilers both formatted, checked and built the fixture.
+  Each emitted program returned `20` on PUC Lua 5.1 and stock
+  LÖVE-linked LuaJIT. Both stock logs have SHA
+  `60c5ec0a44b1501a5f9bfbd3398b44ee8287d24f115dd7ec67f6434b26898b16`.
+- The actual staged editor session displayed the declared damage type,
+  the unrelated bus's inferred string, and the exact emitter-derived
+  field in an unannotated callback. It ranked same-bus declarations,
+  emitters and listeners first, including a declaration with no handler.
+  The signature showed the fixed and variadic operands. Rename edited
+  only the two authored occurrences, and an unsaved producer edit
+  changed the callback field and raised a diagnostic that cleared on
+  restoration. The CLI rejected incorrect declared, listener-derived
+  and variadic payloads. Conflicting explicit schemas reported `TL5005`,
+  while contradictory inferred emitters retained an unknown payload.
+  Under `signal-schema-precedence`, `editor.json` SHA
+  `a33294cfb821082f8a687ea15bdbd32d3838fdfb6c35c22f4ac0daff93bb0efa`
+  and `cli-controls.json` SHA
+  `d45f401ec8ea5fabd0ea1b5143ffc6dbd0d285da678e141a3b05cbee0926d892`.

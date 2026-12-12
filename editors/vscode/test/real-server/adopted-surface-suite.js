@@ -592,6 +592,62 @@ end)
   console.log("REAL_ADOPTED_ECS_MIXED literal and computed fields stay precise across unsaved module edits");
 }
 
+async function verifyEcsSchemaAliases(root) {
+  const typesPath = path.join(root, "src/ecs-schema-types.tua");
+  const schemaPath = path.join(root, "src/ecs-schema-definition.luau");
+  const consumerPath = path.join(root, "src/ecs-schema-consumer.tua");
+  const typeSource = "export type Motion = { dx: number }\nreturn {}\n";
+  fs.writeFileSync(typesPath, typeSource);
+  fs.writeFileSync(schemaPath, `local Types = require("./ecs-schema-types")
+type Detail = { health: number }
+type Actor = { current: Detail }
+local constructor = ECS.component
+return constructor("🧪Body", { actor = "Actor", motion = "Types.Motion" })
+`);
+  fs.writeFileSync(consumerPath, `local Body = require("./ecs-schema-definition")
+local world = ECS.world()
+world:query({ Body }):each(function(_, body)
+  print(body.actor.current.health, body.motion.dx + 1)
+end)
+`);
+  const types = await vscode.workspace.openTextDocument(typesPath);
+  const schema = await vscode.workspace.openTextDocument(schemaPath);
+  const consumer = await vscode.workspace.openTextDocument(consumerPath);
+  await vscode.window.showTextDocument(schema);
+
+  const slot = position(schema, '"Types.Motion"', '"Types.Mo');
+  await eventually(() => vscode.commands.executeCommand("vscode.executeDefinitionProvider", schema.uri, slot),
+    result => result?.some(location => {
+      const target = location.targetUri || location.uri;
+      const range = location.targetSelectionRange || location.range;
+      return target?.toString() === types.uri.toString() && types.getText(range) === "Motion";
+    }), "ECS literal schema type definition opens the authored alias name");
+  await eventually(() => vscode.commands.executeCommand("vscode.executeReferenceProvider", schema.uri, slot),
+    result => result?.some(location => location.uri.toString() === types.uri.toString() &&
+      types.getText(location.range) === "Motion"), "the installed references include the provider declaration");
+
+  const member = position(consumer, "body.motion.dx", "body.motion.d");
+  const hover = type => eventually(() => vscode.commands.executeCommand("vscode.executeHoverProvider", consumer.uri, member),
+    result => result?.some(item => item.contents.some(text => (text.value || text).includes(`dx: ${type}`))),
+    `unannotated ECS callback field dx is ${type}`);
+  const diagnostics = () => vscode.languages.getDiagnostics(consumer.uri);
+  const mismatch = items => items.some(item => String(item.code?.value ?? item.code) === "TL1100" &&
+    item.message.includes("boolean") && item.message.includes("+"));
+  await vscode.window.showTextDocument(consumer);
+  await hover("number");
+  await replace(types, typeSource.replace("number", "boolean"));
+  try {
+    await hover("boolean");
+    await eventually(diagnostics, mismatch, "changing the imported schema alias invalidates the unchanged callback");
+  } finally {
+    await replace(types, typeSource);
+  }
+  await hover("number");
+  await eventually(diagnostics, items => !mismatch(items), "restoring the schema alias clears the error");
+  assert.equal(fs.readFileSync(typesPath, "utf8"), typeSource, "the schema alias replay modified disk");
+  console.log("REAL_ADOPTED_ECS_ALIAS checked schema navigation, references and unsaved callback propagation passed");
+}
+
 async function verifyAdoptedGraphs(main, root) {
   const port = process.env.TUA_REAL_SERVER_CDP_PORT;
   assert(port, "the adopted installed host must expose its local test CDP port");
@@ -831,6 +887,7 @@ async function run() {
   await verifyStateMachineCallbackSnippet(root);
   await verifyAdoptedGraphs(main, root);
   await verifyPartialEcsSchema(root);
+  await verifyEcsSchemaAliases(root);
   await verifyAssetInventory(root);
   await verifyLoveReturnPack(root);
   await verifyShaderUniforms(root);
