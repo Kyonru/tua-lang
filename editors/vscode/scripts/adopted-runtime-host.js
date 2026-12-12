@@ -42,6 +42,15 @@ function love.update(dt)
   elapsed += dt
   if elapsed >= 1.6 then
     assert(game:get().score > 1)
+    local marker = os.getenv("TUA_FUSED_RUNTIME_MARKER")
+    if marker then
+      local output = io.open(marker, "w")
+      assert(output)
+      local written = output:write("ADOPTED_RUNTIME_PASS")
+      assert(written)
+      local closed = output:close()
+      assert(closed)
+    end
     print("ADOPTED_RUNTIME_PASS")
     love.event.quit()
   end
@@ -61,10 +70,28 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const lua = process.env.TUA_BIN || path.resolve(__dirname, "../../../target/release/tua");
 const love = process.env.TUA_LOVE || "/Applications/love.app/Contents/MacOS/love";
 
-function command(command, args, cwd) {
-  const result = spawnSync(command, args, { cwd, encoding: "utf8", timeout: 45000 });
+function command(command, args, cwd, env = process.env) {
+  const result = spawnSync(command, args, { cwd, env, encoding: "utf8", timeout: 45000 });
   assert.equal(result.status, 0, result.stderr || result.stdout || result.error?.message);
   return result.stdout;
+}
+
+function verifyFusedRuntime(root, distribution) {
+  const target = { win32: "windows", darwin: "macos" }[process.platform];
+  assert(target, "Fused qualification requires Windows or macOS");
+  const name = "adopted-host";
+  command(lua, ["package", "--target", target, "--love", distribution, "--name", name], root);
+  const output = path.join(root, "dist", target);
+  const executable = target === "windows"
+    ? path.join(output, name, `${name}.exe`)
+    : path.join(output, `${name}.app`, "Contents", "MacOS", "love");
+  if (target === "macos") {
+    command("codesign", ["--verify", "--deep", "--strict", path.join(output, `${name}.app`)], root);
+  }
+  const marker = path.join(root, "fused-runtime-marker.txt");
+  command(executable, [], root, { ...process.env, TUA_FUSED_RUNTIME_MARKER: marker });
+  assert.equal(fs.readFileSync(marker, "utf8"), "ADOPTED_RUNTIME_PASS");
+  return target;
 }
 
 function launch(directory, root) {
@@ -157,8 +184,10 @@ async function main() {
     assert(!/\.(tua|luau|map)(?:$|\n)|inspector|profiler|tuahotreload/u.test(members));
     const archiveOutput = command(love, [archive], root);
     assert.match(archiveOutput, /ADOPTED_RUNTIME_PASS/);
+    const distribution = process.env.TUA_TEST_LOVE_DISTRIBUTION;
+    const fusedTarget = distribution ? verifyFusedRuntime(root, distribution) : undefined;
     console.log(JSON.stringify({ status: "pass", frames: report.frameCount, samples: report.sampleCount,
-      mappedRuntimeOrigins: ["game", "world"], archive: archives[0], sourceSuffix: ".luau" }));
+      mappedRuntimeOrigins: ["game", "world"], archive: archives[0], sourceSuffix: ".luau", fusedTarget }));
   } finally {
     if (running?.child.exitCode === null) running.child.kill();
     if (running) await running.finished.catch(() => {});
