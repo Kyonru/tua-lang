@@ -84,6 +84,41 @@ async function replace(document, text) {
   assert(await vscode.workspace.applyEdit(edit));
 }
 
+async function verifySignalPatternSignatures(root) {
+  const sourcePath = path.join(root, "src/signal-patterns.luau");
+  fs.writeFileSync(sourcePath, `local bus = signal()
+bus:emit("ui:ready", 7)
+local function handler(count: number)
+  print(count)
+end
+bus:registerPattern("^ui:", handler)
+bus:emitPattern("^ui:", 7)
+bus:removePattern("^ui:", handler)
+bus:clearPattern("^ui:")
+`);
+  const source = await vscode.workspace.openTextDocument(sourcePath);
+  await vscode.window.showTextDocument(source);
+  const calls = [
+    ['registerPattern("^ui:", ', "handler: "],
+    ['emitPattern("^ui:", ', "...: unknown"],
+    ['removePattern("^ui:", ', "handler: "],
+    ["clearPattern(", undefined]
+  ];
+  for (const [call, secondLabel] of calls) {
+    const cursor = position(source, call, call);
+    await eventually(() => vscode.commands.executeCommand("vscode.executeSignatureHelpProvider", source.uri, cursor),
+      result => {
+        const signature = result?.signatures?.[result.activeSignature];
+        return signature?.label.includes("pattern: string") &&
+          signature.parameters[0]?.label === "pattern: string" &&
+          (secondLabel
+            ? result.activeParameter === 1 && signature.parameters[1]?.label.startsWith(secondLabel)
+            : signature.parameters.length === 1);
+      }, `Signal pattern signature for ${call}`);
+  }
+  console.log("REAL_ADOPTED_SIGNAL_PATTERNS named pattern, handler and variadic payload signatures passed");
+}
+
 async function verifyStoreSave(root) {
   const provider = await vscode.workspace.openTextDocument(path.join(root, "src/profile.luau"));
   const consumer = await vscode.workspace.openTextDocument(path.join(root, "src/persistence.tua"));
@@ -536,6 +571,7 @@ async function run() {
   await replace(provider, original);
   await verifyDialoguePreview(main.uri.fsPath);
   await verifyStore(main, root);
+  await verifySignalPatternSignatures(root);
   await verifyAdoptedGraphs(main, root);
   await verifyPartialEcsSchema(root);
   await verifyAssetInventory(root);

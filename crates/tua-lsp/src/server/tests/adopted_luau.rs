@@ -663,6 +663,66 @@ end)
 }
 
 #[test]
+fn adopted_luau_signal_pattern_signatures_name_visible_parameters() {
+    let project = TempProject::new("adopted-signal-pattern-signatures");
+    project.write("tua.toml", CONFIG);
+    let source = r#"--!strict
+local bus = signal()
+bus:emit("ui:ready", 7)
+local handler = function(count: number)
+    print(count)
+end
+bus:registerPattern("ui:*", handler)
+bus:emitPattern("ui:*", 7)
+bus:removePattern("ui:*", handler)
+bus:clearPattern("ui:*")
+"#;
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let calls = [
+        ("bus:registerPattern(\"ui:*\", ", Some("handler: ")),
+        ("bus:emitPattern(\"ui:*\", ", Some("...: unknown")),
+        ("bus:removePattern(\"ui:*\", ", Some("handler: ")),
+        ("bus:clearPattern(", None),
+    ];
+    let mut messages = vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+    ];
+    for (index, (call, _)) in calls.iter().enumerate() {
+        messages.push(request_after(
+            index as u64 + 2,
+            "textDocument/signatureHelp",
+            &uri,
+            source,
+            call,
+        ));
+    }
+    let output = run_messages(messages);
+    for (index, (_, second_label)) in calls.iter().enumerate() {
+        let result = &response_with_id(&output, index as u64 + 2)["result"];
+        let signature = &result["signatures"][0];
+        assert!(
+            signature["label"]
+                .as_str()
+                .unwrap()
+                .contains("pattern: string"),
+            "{signature}"
+        );
+        let parameters = signature["parameters"].as_array().unwrap();
+        assert_eq!(parameters.len(), 1 + usize::from(second_label.is_some()));
+        assert_eq!(parameters[0]["label"], "pattern: string");
+        if let Some(label) = second_label {
+            assert!(
+                parameters[1]["label"].as_str().unwrap().starts_with(label),
+                "{signature}"
+            );
+            assert_eq!(result["activeParameter"], 1);
+        }
+    }
+}
+
+#[test]
 fn adopted_luau_lexical_references_respect_shadowing_and_namespace_identity() {
     let project = TempProject::new("adopted-lexical-references");
     project.write("tua.toml", CONFIG);

@@ -924,13 +924,18 @@ private:
         // unknown tails cannot accept an incorrect statically typed payload.
         const std::string generic = "<T...>(" + name + ", string, (T...) -> ()) -> ((T...) -> ())";
         const std::string optional = "<T...>(" + name + ", string, ((T...) -> ())?) -> ()";
+        const std::string patternArgs = "self: " + name + ", pattern: string";
+        const std::string patternHandler = "<T...>(" + patternArgs + ", handler: (T...) -> ()) -> ((T...) -> ())";
+        const std::string optionalPatternHandler =
+            "<T...>(" + patternArgs + ", handler: ((T...) -> ())?) -> ()";
         return "export type " + name + " = { emit: (" + name + ", string, ...unknown) -> (), on: " +
             generic + ", once: " + generic + ", register: " + generic + ", off: " + optional +
             ", remove: " + optional + ", clear: (" + name + ", string?) -> (), has: (" + name +
             ", string) -> boolean, listeners: (" + name + ", string) -> { (...unknown) -> () }, declare: ((" +
-            name + ", string) -> " + name + ") & (" + generic + "), onPattern: " + generic +
-            ", registerPattern: " + generic + ", emitPattern: (" + name + ", string, ...unknown) -> (), offPattern: " +
-            optional + ", removePattern: " + optional + ", clearPattern: (" + name + ", string) -> () }\n";
+            name + ", string) -> " + name + ") & (" + generic + "), onPattern: " + patternHandler +
+            ", registerPattern: " + patternHandler + ", emitPattern: (" + patternArgs + ", ...unknown) -> (), offPattern: " +
+            optionalPatternHandler + ", removePattern: " + optionalPatternHandler +
+            ", clearPattern: (" + patternArgs + ") -> () }\n";
     }
 
     static bool reaches(const std::map<std::string, std::set<std::string>>& graph,
