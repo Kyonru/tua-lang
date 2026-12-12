@@ -401,12 +401,12 @@ explicitly authorized non-publishing native test facilities.
 | ID | Target | Baseline | Final candidate / open qualification |
 | --- | --- | --- | --- |
 | HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | Local release17 preview verified | Exact local link/archive/installed VSIX, stock LÖVE, quiet protocol and real games, and isolated visible editor gates passed. |
-| HOST.02 | `x86_64-apple-darwin`, darwin-x64 | Hosted native Rust, archive and VSIX package smoke passed | Installed editor and native stock game replay running after download failures. Local Intel stock and fused launches under Rosetta passed. |
+| HOST.02 | `x86_64-apple-darwin`, darwin-x64 | Hosted native Rust, archive, installed VSIX and stock/fused LÖVE passed across native runs | Confirm full focused replay result and repeat on M8 final HEAD. |
 | HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | Focused native runner passed Rust, archives, installed VSIX, canonical corpus, stock LÖVE, debugger and watch-dev | Repeat on M8 final HEAD. |
 | HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | Hosted native archive, VSIX package smoke and installed editor passed | Stock runtime and Rust suite remain open. |
 | GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | Release17 stock launch passed on Apple silicon and Linux amd64 Docker/Rosetta. Replay on M8 final HEAD. |
 | GAME.02 | Windows desktop fused | pending | matching native LÖVE and actual package launch |
-| GAME.03 | macOS desktop fused | Apple silicon local and hosted fused launches passed | Intel qualification is running. Repeat on M8 final HEAD. |
+| GAME.03 | macOS desktop fused | Native Intel and Apple silicon fused launches passed | Repeat on M8 final HEAD. |
 | GAME.04 | web standalone player | assembly and playback passed | The release17 mixed-suffix ECS game ran in Firefox with the pinned 2dengine LÖVE 11.5 player. Replay on M8 final HEAD. |
 | GAME.05 | custom configured pipeline | passed on the staged Apple silicon release and CLI regression | Both language routes verify explicit invocation, archive contents and failure, empty output and timeout preservation. Repeat on M8 final HEAD. |
 
@@ -3280,3 +3280,58 @@ qualification, and M8 requires a replay using its final HEAD.
   preservation. Both CLI tests passed with the staged release.
   `m7/github-qualification/adopted-custom-package-tests.log` SHA
   `24f0f744bd20c00db5e12d57481b4e10ee42700200b06327fba041ab51483c02`.
+- The focused Intel replay passed its installed VSIX, stock LÖVE build
+  and actual standalone and fused runtime step. Its repeat Rust suite is
+  still running. The focused Windows replay passed package and installed
+  VSIX checks. The stock runtime step failed again in six seconds, with
+  the exact failure log still gated on job completion. The independent
+  [Windows renderer probe](https://github.com/Kyonru/tua-luau-qualification/actions/runs/48940122863)
+  passed using OpenGL 4.5 Core, Mesa 25.0.2 LLVMpipe and stock LÖVE 11.5.
+  It rendered a real canvas. Job log SHA
+  `b313dfb46626683e78ddd085f7cd871b29f06b1f372dc45da5f256243974d473`.
+  This qualifies the runner's renderer independently of the Tua game.
+- GP.SPRITE.06 and GP.EDIT.07/08/09 installed editor slices: the
+  actual Sprite Preview exposed a manual-only refresh after an unsaved
+  animation edit. Commit `0e49dcd7` uses shared, debounced visible
+  refresh. The installed VSIX verified multi-row scrubbing, an authored
+  FPS edit changing frame time 125 ms to 100 ms, Audio Workbench cue
+  routing and navigation, and a French catalog's source action and
+  rendered placeholder sample. The 331 extension unit checks, activation
+  smoke and docs build passed. `local-installed-assets-localization-final.log`
+  SHA `d5c4b8a771ed74a7baee9e5dd9a7dc7662c57862acc573ea5f19f9f8704e37fd`.
+- GP.STORE.02/03/04 and GP.ECS.04: direct release17 reproduction
+  confirmed precise unannotated Store callback bodies but missing key
+  presentation (`store-editor-before.json` SHA
+  `be8e7df9648c916420fee3188450e22370fe97e51846dbc0fa091961f1148eac`).
+  Commit `33108f47` uses the resolved Store magic and real upstream state
+  types for key completion, exact field hover/definition and contextual
+  signatures. It restores autocomplete facts only in freshly checked
+  modules with a resolved Store watcher. Native testing confirmed alias
+  identity, shadow exclusion and one validated dependency after a source
+  edit with no Frontend rebuild. The installed VSIX typed distinct
+  Position and Velocity callbacks and the nested imported Store without
+  parameter annotations, including an unsaved boolean-to-string edit.
+  `local-installed-store-ecs-final.log` SHA
+  `9722002694ff80ad17d021f79d5133b392d11978b5dfd2888e53c0312f8d5aa6`.
+  Shared API/MCP replay found a remaining mismatch because its combined
+  type-and-definition query received the string literal type. The source
+  fix and expanded shared native assertion are under verification.
+- `a20aabdd` and `4fec9221` migrate the temporary procedural and audio
+  audition producers to explicit standard Luau while staging the stock
+  LÖVE configuration as plain Lua. The procedural test matched the
+  legacy control for deterministic seeds, three algorithms, routes and
+  sight. The actual silent-WAV cue and immediate scene transition passed
+  the stock host, process cleanup and generated Luau-to-Lua build.
+  `procedural-preview-luau.log` SHA
+  `b756b24430caa2d111b895697e4a415858f4133c8f3247596239aad2167613a8`,
+  `audio-audition-luau.log` SHA
+  `99ca5a789fdabe1bed25192257fcb7a0206abf9b613b9de6f3a6c90a30133634`.
+- GP.DLG.04/07: `fd159a7e` keeps background document structure requests
+  on authored dialogue prose. The prior native document query tried an
+  inadmissible cursor on the generated data interface. The fix preserves
+  the baseline's word/line selection and empty ordinary language results
+  with a focused UTF-16 test. The installed `.tdialogue` preview replay
+  passed source navigation, unsaved and invalid edits, external changes,
+  deletion/recreation, dirty-buffer discard and hidden-panel refresh.
+  `local-installed-dialogue-native-final.log` SHA
+  `c856bedbe4e22260083c2d8b50d8ab3b67e540ab51833289462389ef51f898b0`.
