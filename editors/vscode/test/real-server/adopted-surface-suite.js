@@ -47,12 +47,21 @@ async function verifyAdoptedGraphs(main, root) {
     await vscode.commands.executeCommand(command, target);
     return await waitFor(async () => {
       const result = await previewContext(port, title);
-      const facts = await result.browser.evaluate(`({
-        text: document.body.textContent,
-        insights: document.getElementById("insight-count")?.textContent,
-        source: !!document.querySelector("#detail .detail-header button")
-      })`, result.context);
-      if (validate(facts)) return result;
+      try {
+        const facts = await result.browser.evaluate(`({
+          text: document.body.textContent,
+          insights: document.getElementById("insight-count")?.textContent,
+          source: !!document.querySelector("#detail .detail-header button")
+        })`, result.context);
+        if (validate(facts)) return result;
+      } catch (error) {
+        // VS Code can replace the webview between finding its title and
+        // reading the checked facts. Acquire the current context on retry.
+        if (error.message !== "Cannot find context with specified id") {
+          result.browser.dispose();
+          throw error;
+        }
+      }
       result.browser.dispose();
     }, "actual adopted " + title, 15000);
   }
