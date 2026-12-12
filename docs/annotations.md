@@ -95,7 +95,7 @@ Types variadic Lua function arguments.
 ---@deprecated Use replacement instead
 ```
 
-Marks an API deprecated; uses report TL4056 and editor surfaces show the guidance.
+Reports TL4056 at uses of a deprecated API and shows the guidance in the editor.
 An annotation such as `---@deprecated use replacement` offers an editor fix
 when the same receiver exposes the named member with an equivalent checked signature.
 

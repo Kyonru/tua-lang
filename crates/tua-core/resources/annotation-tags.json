@@ -51,13 +51,13 @@
     "name": "deprecated",
     "detail": "deprecation annotation",
     "syntax": "---@deprecated Use replacement instead",
-    "description": "Marks an API deprecated; uses report TL4056 and editor surfaces show the guidance."
+    "description": "Reports TL4056 at uses of a deprecated API and shows the guidance in the editor.\nAn annotation such as `---@deprecated use replacement` offers an editor fix\nwhen the same receiver exposes the named member with an equivalent checked signature."
   },
   {
     "name": "nodiscard",
     "detail": "discarded result annotation",
     "syntax": "---@nodiscard",
-    "description": "Reports TL4068 for a direct call statement that discards the resolved function result."
+    "description": "Reports TL4068 for a direct call statement that discards the resolved function result.\nThe editor can capture the result in a fresh local binding."
   },
   {
     "name": "generic",
