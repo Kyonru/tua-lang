@@ -4298,3 +4298,25 @@ qualification, and M8 requires a replay using its final HEAD.
   `c918b86c18f003d7c73be8b0454abef7092dce014f5f3430db4bdac7da07c709`.
   This source precedes the installed mixed-ECS fixture in `57275e6f`,
   which was qualified on Apple silicon. The guest shut down after the replay.
+
+### Apple silicon broad preview checks
+
+- The `make -k verify ci-check` session used the shader-repair native
+  bundle and the clean `2c035dc0` packaged CLI for fixture replays.
+  The workspace suite passed 3,343 Rust tests with three ignored,
+  and workspace Clippy passed with warnings denied. The checkout
+  advanced during the session, so treat this as preview evidence.
+- The sandbox denied loopback binding in three extension tests and
+  subprocess creation in both representative profiler fixtures. With
+  the relevant local permissions, `make extension-check` passed all
+  331 tests and the startup checks. The profiler passed both fixtures.
+  Warm completion p95 was 0.05 and 0.06 ms, and completion under
+  contention was 8.99 and 8.30 ms, with zero stale results in either
+  fixture. Keep the separate matched native and installed-editor gates.
+- Logs under `m7/github-qualification/preview-2c035dc0-macos` are
+  `verify-ci.log` SHA
+  `b750e38e2d8626dcee3ea5f382b9df1c4071f2b3c842fe195b572d3e3037685e`,
+  `extension-check-loopback.log` SHA
+  `fef904a1995c450f9ea4c4860dd6bbe35d65a0a0901e592ade8344d4f4bfffd3`,
+  and `representative-profile-replay.json` SHA
+  `6a0e131b752270ffc3aff6710005f48edce9855a876e77e7647781a094393b6d`.
