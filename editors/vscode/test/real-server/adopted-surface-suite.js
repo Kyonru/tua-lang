@@ -57,16 +57,25 @@ async function verifyStore(main, root) {
   await eventually(() => vscode.commands.executeCommand("vscode.executeCompletionItemProvider", uri, emptyKey),
     result => result?.items?.map(label).sort().join(",") === "paused,score", "Store watcher key completion");
   await replace(main, originalMain);
+  const emittedState = position(main, "state.paused", "state.");
+  await eventually(() => vscode.commands.executeCommand("vscode.executeCompletionItemProvider", uri, emittedState, "."),
+    result => result?.items?.map(label).sort().join(",") === "paused,score",
+    "Store state fields from the imported Signal emitter reach the unannotated listener");
+  const signalField = position(main, "state.paused", "state.pau");
+  const signalType = type => () => vscode.commands.executeCommand("vscode.executeHoverProvider", uri, signalField)
+    .then(result => result?.some(item => item.contents.some(text => (text.value || text).includes(type))));
+  await eventually(signalType("boolean"), Boolean, "checked Store field type in the unannotated Signal listener");
   const originalStore = provider.getText();
   await replace(provider, originalStore.replace("paused = false", 'paused = "ready"'));
   await eventually(() => vscode.languages.getDiagnostics(uri), result => result.some(item =>
     String(item.code?.value ?? item.code) === "TL1100" && item.message.includes("string") && item.message.includes("boolean")),
   "unannotated Store watcher after editing its provider");
+  await eventually(signalType("string"), Boolean, "an unsaved Store edit updates the listener in another module");
   await replace(provider, originalStore);
   await eventually(() => vscode.languages.getDiagnostics(uri),
     result => !result.some(item => String(item.code?.value ?? item.code) === "TL1100"), "restored Store provider");
   assert.equal(fs.readFileSync(provider.uri.fsPath, "utf8"), originalStore, "Store overlay modified disk");
-  console.log("REAL_ADOPTED_STORE checked imported keyed callback, completion, hover, signature and source navigation passed");
+  console.log("REAL_ADOPTED_STORE checked imported keyed callback, completion, hover, signature, source navigation and Signal composition passed");
 }
 
 async function replace(document, text) {

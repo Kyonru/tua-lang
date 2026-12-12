@@ -72,8 +72,12 @@ return { Position = Position, Velocity = Velocity }
     fs.writeFileSync(path.join(source, "state.luau"), `local game = store({ score = 0, paused = false })
 return { wrapped = { game = game } }
 `);
-    fs.writeFileSync(path.join(source, "events.luau"), `local Events = signal()
+    fs.writeFileSync(path.join(source, "events.luau"), `local game = require("./state").wrapped.game
+local Events = signal()
 Events:emit("enemy.hit", 3)
+game:watch("score", function(current, previous, state)
+  Events:emit("score.changed", current - previous, state)
+end)
 return Events
 `);
     fs.writeFileSync(path.join(source, "main.tua"), `local Factory = require("./factory")
@@ -104,6 +108,11 @@ local Events = require("./events")
 Events:on("enemy.hit", function(damage)
   local score: number = damage
   print(score)
+end)
+Events:on("score.changed", function(change, state)
+  local updated: number = state.score + change
+  local paused: boolean = state.paused
+  print(updated, paused)
 end)
 local game = require("./state").wrapped.game
 game:watch("paused", function(current, previous, state)
