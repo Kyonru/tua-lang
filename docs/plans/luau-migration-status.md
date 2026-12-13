@@ -57,11 +57,11 @@ legacy deletion is authorized by a partial spike.
   check, build, watch, dev, test and packaging on the pinned path. The
   latest complete quiet CLI workflow replay passed all 199 cases and the
   complete linked Core replay passed 2,356 tests with one ignored. The
-  last complete linked editor replay at `a2133b80` passed 250 tests with
-  347 failures. Later focused editor replays cover stock document requests,
-  LuaCATS body checking and generic navigation. Continue the remaining
-  editor parity work from the end of this ledger. Exact final host,
-  package and latency qualification is pending.
+  latest full editor inventory passed 367 of 624 fixtures. Five subsequent
+  workspace checks and the stock side-effect import replay passed. Continue
+  from the evidence at the end of this ledger. Marker-free stock Lua
+  cutover, remaining fixture parity and exact final host, package and
+  latency qualification are pending.
 
 ## Baseline and resume point
 
@@ -6882,3 +6882,16 @@ qualification, and M8 requires a replay using its final HEAD.
   `1a3945434b9e32ae1d1bba908aad481ed52ed9b29e735807ff1c94759affb92f`.
   `discarded-stock-require-emitted-runtime.log` SHA
   `7ec8ed25fbef2021233cf9f6c2f566cf0d618eac8b86bafd5d96f5ed07a9ae09`.
+- The full linked editor inventory at the computed-require snapshot
+  finished with 367 passes and 257 failures across 624 tests in 884.65
+  seconds. Compared with the previous inventory, 18 existing fixtures
+  recovered and seven newly named cases passed. No previously passing case
+  failed in this replay. The generated-class inlay fixture was replaced
+  by the authored Signal projection control recorded above. This binary
+  preceded the five workspace ports and the side-effect require fix.
+  The remaining historical fixtures still need source-backed reconciliation
+  and a complete final replay.
+  `m8-lsp-stock-dynamic-require-inventory.log` SHA
+  `460a3238078b380ba6bb8ca6e2496f8898cd050404693ddc3781ee9c1d01e9d5`.
+  `m8-lsp-stock-dynamic-require-inventory-delta.json` SHA
+  `b477e225a635fdd97f1dc61651cebc2125e05eed4e4fe80ebb162c84cf538023`.
