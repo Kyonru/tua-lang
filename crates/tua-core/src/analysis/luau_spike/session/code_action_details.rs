@@ -228,6 +228,7 @@ pub fn adopted_editor_code_actions(
     selection: SourceSpan,
     requested_kinds: &[AssistKind],
     effective_diagnostics: &[Diagnostic],
+    diagnostics_config: &crate::DiagnosticsConfig,
 ) -> Vec<CodeAction> {
     let lines = AuthoredLines::new(source);
     let mut result = Vec::new();
@@ -235,10 +236,28 @@ pub fn adopted_editor_code_actions(
     let mut unused_imports = Vec::new();
     let wants = |kind| requested_kinds.is_empty() || requested_kinds.contains(&kind);
     if wants(AssistKind::QuickFix) {
-        for diagnostic in effective_diagnostics
-            .iter()
-            .filter(|diagnostic| diagnostic.file == path)
-        {
+        let diagnostic_range = |diagnostic: &Diagnostic| SourceSpan {
+            start: SourcePosition {
+                line: diagnostic.line,
+                column: diagnostic.column,
+            },
+            end: SourcePosition {
+                line: diagnostic.end_line,
+                column: diagnostic.end_column,
+            },
+        };
+        let selected = effective_diagnostics.iter().filter(|diagnostic| {
+            diagnostic.file == path && overlaps(diagnostic_range(diagnostic), selection)
+        });
+        result.extend(crate::code_action::checked_diagnostic_suppression_actions(
+            path,
+            source,
+            diagnostics_config,
+            selected.clone().filter(|diagnostic| {
+                !crate::analysis::luau_diagnostic_policy::protected_from_inline_ignores(diagnostic)
+            }),
+        ));
+        for diagnostic in selected {
             let action = match diagnostic.code {
                 Some(DiagnosticCode::DOMAIN_LOVE_CALLBACK) => {
                     crate::code_action::rename_love_callback_action
@@ -248,19 +267,7 @@ pub fn adopted_editor_code_actions(
                 }
                 _ => continue,
             };
-            let reason = SourceSpan {
-                start: SourcePosition {
-                    line: diagnostic.line,
-                    column: diagnostic.column,
-                },
-                end: SourcePosition {
-                    line: diagnostic.end_line,
-                    column: diagnostic.end_column,
-                },
-            };
-            if overlaps(reason, selection) {
-                result.extend(action(path, source, diagnostic));
-            }
+            result.extend(action(path, source, diagnostic));
         }
     }
     for candidate in actions {

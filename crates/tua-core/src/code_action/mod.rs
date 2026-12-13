@@ -312,32 +312,137 @@ fn diagnostic_suppression_actions(
     let mut actions = Vec::new();
 
     if can_add_directive {
-        if let Some(action) = suppress_diagnostic_on_line_action(parsed, diagnostic, code, config) {
+        let can_append = line_at(&parsed.source, diagnostic.line)
+            .is_some_and(|line| line_comment_start(line).is_none());
+        if let Some(action) = suppress_diagnostic_on_line_action(
+            &parsed.path,
+            &parsed.source,
+            diagnostic,
+            code,
+            config,
+            LineSuppression {
+                can_append,
+                can_prepend: true,
+            },
+        ) {
             actions.push(action);
         }
     }
 
-    if let Some(action) =
-        suppress_diagnostic_for_file_action(parsed, code, config, can_add_directive)
-    {
+    if let Some(action) = suppress_diagnostic_for_file_action(
+        &parsed.path,
+        &parsed.source,
+        code,
+        config,
+        can_add_directive,
+    ) {
         actions.push(action);
     }
 
     actions
 }
 
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) fn checked_diagnostic_suppression_actions<'a>(
+    path: &Path,
+    source: &str,
+    config: &DiagnosticsConfig,
+    diagnostics: impl Iterator<Item = &'a Diagnostic>,
+) -> Vec<Assist> {
+    use full_moon::ast::LuaVersion;
+    use full_moon::tokenizer::{Lexer, LexerResult};
+
+    let mut diagnostics = diagnostics
+        .filter_map(|diagnostic| {
+            let code = diagnostic.code.filter(|code| code.is_known())?;
+            (!matches!(
+                code,
+                DiagnosticCode::LINT_INLINE_IGNORE_INVALID
+                    | DiagnosticCode::LINT_INLINE_IGNORE_UNUSED
+            ))
+            .then_some((diagnostic, code))
+        })
+        .peekable();
+    if !config.inline_ignores || diagnostics.peek().is_none() {
+        return Vec::new();
+    }
+
+    // A suffix inside a multiline literal would change its runtime value.
+    // Check both edit boundaries and count only real line directives.
+    let LexerResult::Ok(tokens) = Lexer::new(source, LuaVersion::luau().with_luajit()).collect()
+    else {
+        return Vec::new();
+    };
+    let mut no_suffix = BTreeSet::new();
+    let mut no_prefix = BTreeSet::new();
+    let mut comments = Vec::new();
+    for token in &tokens {
+        let start = token.start_position().line();
+        let end = token.end_position().line();
+        match token.token_type() {
+            TokenType::Whitespace { .. } => continue,
+            TokenType::SingleLineComment { comment } => {
+                comments.push((start, comment.trim()));
+                no_suffix.insert(start);
+            }
+            _ if start < end => {
+                no_suffix.extend(start..end);
+                no_prefix.extend(start + 1..=end);
+            }
+            _ => {}
+        }
+    }
+    let can_add = config.inline_ignore_max_per_file == 0
+        || crate::inline_ignore::active_inline_ignore_comment_count(
+            path,
+            source,
+            config,
+            comments.into_iter(),
+        ) < config.inline_ignore_max_per_file;
+    let can_add_file = can_add && !source.starts_with('\u{feff}') && !source.starts_with("#!");
+    let mut actions = Vec::new();
+    for (diagnostic, code) in diagnostics {
+        if can_add {
+            actions.extend(suppress_diagnostic_on_line_action(
+                path,
+                source,
+                diagnostic,
+                code,
+                config,
+                LineSuppression {
+                    can_append: !no_suffix.contains(&diagnostic.line),
+                    can_prepend: !no_prefix.contains(&diagnostic.line),
+                },
+            ));
+        }
+        actions.extend(suppress_diagnostic_for_file_action(
+            path,
+            source,
+            code,
+            config,
+            can_add_file,
+        ));
+    }
+    actions
+}
+
+struct LineSuppression {
+    can_append: bool,
+    can_prepend: bool,
+}
+
 fn suppress_diagnostic_on_line_action(
-    parsed: &ParsedSource,
+    path: &Path,
+    source: &str,
     diagnostic: &Diagnostic,
     code: DiagnosticCode,
     config: &DiagnosticsConfig,
+    placement: LineSuppression,
 ) -> Option<Assist> {
-    let line = line_at(&parsed.source, diagnostic.line)?;
-    let edit = if inline_ignore_scope_enabled(config, "tua-ignore-line")
-        && line_comment_start(line).is_none()
-    {
+    let line = line_at(source, diagnostic.line)?;
+    let edit = if inline_ignore_scope_enabled(config, "tua-ignore-line") && placement.can_append {
         TextEdit {
-            path: parsed.path.clone(),
+            path: path.to_path_buf(),
             span: SourceSpan {
                 start: SourcePosition {
                     line: diagnostic.line,
@@ -350,9 +455,9 @@ fn suppress_diagnostic_on_line_action(
             },
             new_text: format!(" -- tua-ignore-line {code}"),
         }
-    } else if inline_ignore_scope_enabled(config, "tua-ignore-next-line") {
+    } else if inline_ignore_scope_enabled(config, "tua-ignore-next-line") && placement.can_prepend {
         TextEdit {
-            path: parsed.path.clone(),
+            path: path.to_path_buf(),
             span: SourceSpan {
                 start: SourcePosition {
                     line: diagnostic.line,
@@ -368,7 +473,7 @@ fn suppress_diagnostic_on_line_action(
                 line.chars()
                     .take_while(|character| character.is_whitespace())
                     .collect::<String>(),
-                source_newline(&parsed.source),
+                source_newline(source),
             ),
         }
     } else {
@@ -378,12 +483,13 @@ fn suppress_diagnostic_on_line_action(
     Some(Assist {
         title: format!("Suppress {code} for this line"),
         kind: AssistKind::QuickFix,
-        edit: edit_for(parsed.path.clone(), edit),
+        edit: edit_for(path.to_path_buf(), edit),
     })
 }
 
 fn suppress_diagnostic_for_file_action(
-    parsed: &ParsedSource,
+    path: &Path,
+    source: &str,
     code: DiagnosticCode,
     config: &DiagnosticsConfig,
     can_add_directive: bool,
@@ -392,9 +498,9 @@ fn suppress_diagnostic_for_file_action(
         return None;
     }
 
-    let edit = if let Some((line, column)) = file_ignore_line_end(&parsed.source) {
+    let edit = if let Some((line, column)) = file_ignore_line_end(source) {
         TextEdit {
-            path: parsed.path.clone(),
+            path: path.to_path_buf(),
             span: SourceSpan {
                 start: SourcePosition { line, column },
                 end: SourcePosition { line, column },
@@ -403,12 +509,9 @@ fn suppress_diagnostic_for_file_action(
         }
     } else if can_add_directive {
         TextEdit {
-            path: parsed.path.clone(),
+            path: path.to_path_buf(),
             span: empty_start_span(),
-            new_text: format!(
-                "-- tua-ignore-file {code}{}",
-                source_newline(&parsed.source)
-            ),
+            new_text: format!("-- tua-ignore-file {code}{}", source_newline(source)),
         }
     } else {
         return None;
@@ -417,7 +520,7 @@ fn suppress_diagnostic_for_file_action(
     Some(Assist {
         title: format!("Suppress {code} for this file"),
         kind: AssistKind::QuickFix,
-        edit: edit_for(parsed.path.clone(), edit),
+        edit: edit_for(path.to_path_buf(), edit),
     })
 }
 

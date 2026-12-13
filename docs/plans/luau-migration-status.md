@@ -6502,3 +6502,15 @@ qualification, and M8 requires a replay using its final HEAD.
   ranges.
   `checked-suppression-and-domain-completion-linked.log` SHA
   `639ccbce4d178abe4c58f5585f5309290fb550d3c687a1cb8d60036e20147e43`.
+- Restored exact diagnostic suppression edits for checked Luau sources
+  through the shared LSP and API code-action renderer. The native baseline
+  emitted `TL4048` but offered neither suppression. The linked candidate
+  passed the line and file edits, disabled policy, and a multiline literal
+  that requires a next-line directive to preserve its value. The changes
+  use actual comment tokens for the directive budget and keep the same
+  protected diagnostic categories as check. All 32 retained Core
+  code-action controls passed.
+  `native-diagnostic-suppression-editor-baseline.json` SHA
+  `cf6ffa4d26ad4ba89312493888432bb531ee04a365a18f6328be1e450e11c887`.
+  `checked-suppression-shared-code-actions-core.log` SHA
+  `b7384b7bbbaaf8721fc17c54adf7da873df26c8573cb189fe4522dfdccead396`.

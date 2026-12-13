@@ -90,6 +90,7 @@ impl AdoptedInputs {
                 AssistKind::SourceFixAll,
             ],
             &diagnostics,
+            &workspace.config().diagnostics,
         );
         actions.extend(tua_core::analysis::luau_spike::adopted_pool_wrap_actions(
             pool_wraps, path, source, selection,

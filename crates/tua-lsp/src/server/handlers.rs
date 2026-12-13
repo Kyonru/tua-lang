@@ -2026,6 +2026,13 @@ impl LspServer {
             start: range.start,
             end: range.end,
         };
+        let default_diagnostics = tua_core::DiagnosticsConfig::default();
+        let diagnostics_config = self
+            .analysis
+            .luau_workspace_for_path(&document.path)
+            .map_or(&default_diagnostics, |workspace| {
+                &workspace.config().diagnostics
+            });
         let mut actions = adopted_editor_code_actions(
             actions,
             &document.path,
@@ -2033,6 +2040,7 @@ impl LspServer {
             selection,
             &kinds,
             &diagnostics,
+            diagnostics_config,
         );
         if kinds.is_empty() || kinds.contains(&tua_core::AssistKind::QuickFix) {
             actions.extend(tua_core::analysis::luau_spike::adopted_pool_wrap_actions(

@@ -136,6 +136,23 @@ pub(crate) fn active_inline_ignore_count(
         .len()
 }
 
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) fn active_inline_ignore_comment_count<'a>(
+    path: &Path,
+    source: &str,
+    config: &DiagnosticsConfig,
+    comments: impl Iterator<Item = (usize, &'a str)>,
+) -> usize {
+    let scopes = config
+        .inline_ignore_scopes
+        .iter()
+        .map(String::as_str)
+        .collect();
+    parse_inline_ignores_in_comments(path, source, config, &scopes, comments)
+        .0
+        .len()
+}
+
 fn parse_inline_ignores(
     path: &Path,
     source: &str,

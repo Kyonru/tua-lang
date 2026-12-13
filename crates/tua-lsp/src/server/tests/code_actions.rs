@@ -1,8 +1,9 @@
 use super::*;
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_adds_exact_code_suppressions() {
-    let uri = "file:///tmp/code-action-suppress-diagnostic.tua";
+    let uri = "file:///tmp/code-action-suppress-diagnostic.luau";
     let source = "local value = flag and false or true\n";
     let mut server = TestServer::new();
 
@@ -47,18 +48,21 @@ fn code_action_adds_exact_code_suppressions() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_does_not_offer_suppressions_when_inline_ignores_are_disabled() {
     let temp = TempProject::new("code-action-suppression-disabled");
     let source = "local value = flag and false or true\n";
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 inline_ignores = false
 "#,
     );
+    temp.write("src/main.tua", source);
 
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -87,6 +91,38 @@ inline_ignores = false
     assert!(actions.iter().all(|action| action["title"]
         .as_str()
         .is_none_or(|title| !title.starts_with("Suppress TL"))));
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn code_action_suppression_preserves_a_multiline_literal() {
+    let uri = "file:///tmp/code-action-suppress-multiline.luau";
+    let source = "local value = flag and false or [=[\n  -- text to keep\n]=]\n";
+    let mut server = TestServer::new();
+    server.send(did_open(uri, source));
+    let diagnostic = last_published_diagnostics(server.output(), uri)
+        .into_iter()
+        .find(|diagnostic| diagnostic["code"] == "TL4048")
+        .expect("misleading and-or diagnostic should be published");
+    server.send(code_action_request(2, uri, 0, 0, 2, 3, vec![diagnostic]));
+    let actions = response_with_id(server.output(), 2)["result"]
+        .as_array()
+        .expect("code actions should be an array");
+    let edit = &actions
+        .iter()
+        .find(|action| action["title"] == "Suppress TL4048 for this line")
+        .expect("line suppression should be present")["edit"]["changes"][uri][0];
+    assert_eq!(
+        edit["range"],
+        json!({"start":{"line":0,"character":0},"end":{"line":0,"character":0}})
+    );
+    let directive = edit["newText"].as_str().unwrap();
+    assert_eq!(directive, "-- tua-ignore-next-line TL4048\n");
+    server.send(did_change(uri, &format!("{directive}{source}"), 2));
+    let current = last_published_diagnostics(server.output(), uri);
+    assert!(current
+        .iter()
+        .all(|diagnostic| diagnostic["code"] != "TL4048"));
 }
 
 #[test]

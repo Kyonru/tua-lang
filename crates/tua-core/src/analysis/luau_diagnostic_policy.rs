@@ -121,7 +121,6 @@ pub(super) fn apply_project_policy(
     diagnostics: Vec<crate::Diagnostic>,
 ) -> Vec<crate::Diagnostic> {
     use super::luau_spike::LuauStatus;
-    use crate::{DiagnosticCategory, DiagnosticSeverity};
     use std::collections::BTreeMap;
     if analysis.analysis.status != LuauStatus::Checked {
         return diagnostics;
@@ -133,16 +132,7 @@ pub(super) fn apply_project_policy(
         if diagnostic.code == Some(Code::LINT_VECTOR_LENGTH) && !config.rules {
             continue;
         }
-        let protected = diagnostic.severity == DiagnosticSeverity::Error
-            && diagnostic.code.is_some_and(|code| {
-                matches!(
-                    code.category(),
-                    DiagnosticCategory::Syntax
-                        | DiagnosticCategory::LoweringEmission
-                        | DiagnosticCategory::ProjectConfig
-                ) || code == Code::LINT_MISSING_REQUIRE
-            });
-        if protected {
+        if protected_from_inline_ignores(&diagnostic) {
             hard.push(diagnostic);
         } else {
             soft.entry(diagnostic.file.clone())
@@ -179,4 +169,17 @@ pub(super) fn apply_project_policy(
         ));
     }
     hard
+}
+
+pub(super) fn protected_from_inline_ignores(diagnostic: &crate::Diagnostic) -> bool {
+    use crate::{DiagnosticCategory, DiagnosticSeverity};
+    diagnostic.severity == DiagnosticSeverity::Error
+        && diagnostic.code.is_some_and(|code| {
+            matches!(
+                code.category(),
+                DiagnosticCategory::Syntax
+                    | DiagnosticCategory::LoweringEmission
+                    | DiagnosticCategory::ProjectConfig
+            ) || code == Code::LINT_MISSING_REQUIRE
+        })
 }
