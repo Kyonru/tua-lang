@@ -235,9 +235,19 @@ pub fn adopted_editor_code_actions(
     let mut unused_imports = Vec::new();
     let wants = |kind| requested_kinds.is_empty() || requested_kinds.contains(&kind);
     if wants(AssistKind::QuickFix) {
-        for diagnostic in effective_diagnostics.iter().filter(|diagnostic| {
-            diagnostic.file == path && diagnostic.code == Some(DiagnosticCode::DOMAIN_LOVE_CALLBACK)
-        }) {
+        for diagnostic in effective_diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.file == path)
+        {
+            let action = match diagnostic.code {
+                Some(DiagnosticCode::DOMAIN_LOVE_CALLBACK) => {
+                    crate::code_action::rename_love_callback_action
+                }
+                Some(DiagnosticCode::LINT_DOT_METHOD_CALL) => {
+                    crate::code_action::use_colon_method_call_action
+                }
+                _ => continue,
+            };
             let reason = SourceSpan {
                 start: SourcePosition {
                     line: diagnostic.line,
@@ -249,9 +259,7 @@ pub fn adopted_editor_code_actions(
                 },
             };
             if overlaps(reason, selection) {
-                result.extend(crate::code_action::rename_love_callback_action(
-                    path, source, diagnostic,
-                ));
+                result.extend(action(path, source, diagnostic));
             }
         }
     }

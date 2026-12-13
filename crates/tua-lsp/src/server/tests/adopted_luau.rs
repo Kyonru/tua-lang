@@ -1850,6 +1850,67 @@ return shadow()
 }
 
 #[test]
+fn adopted_luau_suggests_colon_for_missing_love_method_receiver() {
+    let project = TempProject::new("adopted-love-method-receiver");
+    project.write("tua.toml", &CONFIG.replace("luajit", "love11-luajit"));
+    let source = r#"local pictures = require("./pictures")
+local sprite = pictures.sprite
+sprite.setFilter("nearest", "linear")
+sprite.setFilter(sprite, "nearest", "linear")
+local localObject = { setFilter = function(_filter: string) end }
+localObject.setFilter("nearest")
+"#;
+    project.write(
+        "src/pictures.luau",
+        "return { sprite = love.graphics.newImage(love.image.newImageData(8, 8)) }\n",
+    );
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(pull(2, &uri));
+    server.send_without_drain(code_action_request_with_only(
+        3,
+        &uri,
+        &["quickfix"],
+        vec![],
+    ));
+
+    let report = response_with_id(server.output(), 2);
+    let diagnostics = report["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{report}"));
+    let dot = diagnostics
+        .iter()
+        .find(|item| item["code"] == "TL4018")
+        .unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(dot["severity"], 2);
+    assert_eq!(dot["range"]["start"]["line"], 2);
+    assert_eq!(range_text(source, &dot["range"]), "setFilter");
+    assert_eq!(diagnostics.len(), 2, "{report}");
+    let reply = response_with_id(server.output(), 3);
+    let actions = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    let fix = actions
+        .iter()
+        .find(|item| item["title"] == "Use colon method call")
+        .unwrap_or_else(|| panic!("{reply}"));
+    let edit = &fix["edit"]["changes"][uri.as_str()][0];
+    assert_eq!(range_text(source, &edit["range"]), ".");
+    assert_eq!(edit["newText"], ":");
+
+    let corrected = source.replacen("sprite.setFilter", "sprite:setFilter", 1);
+    server.send_without_drain(did_change(&uri, &corrected, 2));
+    server.send_without_drain(pull(4, &uri));
+    assert_eq!(
+        response_with_id(server.output(), 4)["result"]["items"],
+        json!([])
+    );
+}
+
+#[test]
 fn adopted_luau_lazy_reference_lenses_use_actual_function_value_origins() {
     let project = TempProject::new("adopted-native-reference-lenses");
     let dependency = r#"--!strict

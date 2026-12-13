@@ -944,8 +944,9 @@ been routed to the upstream engine; there is no legacy fallback.
   heterogeneous composite/decorator/reactive/wait builders and runner;
   typed sibling enter gives precise unannotated tick/exit actor/dt/reason,
   named imported sibling, overlay invalidation, precise ECS Brain system.
-  Mixed actor, bad status, setRoot and arity negatives; truly dynamic
-  documented leaves remain unknown rather than weakening known contracts.
+  Mixed actor, bad status, setRoot and arity negatives. The documented
+  dynamic leaves retain the existing permissive contract. Checked
+  direct and imported trees preserve the exact actor contract.
   Isolated reproducible 10 control groups with 14 formatted fixtures:
   m2/game-catalogs/behavior-tree/repro/report.json SHA
   8d4f8a53cff53da6ac99ae25c6cbabe94c5a908cfe83df85e691942ecd585ce9.
@@ -1906,7 +1907,7 @@ not just runtime output, declaration presence or completion item counts.
 | GP.BT.01 | P1, `behavior_tree.tua`, `behavior_tree_ecs.tua` | The [Behavior Tree checkpoint](#m5-statemachine-and-behaviortree-qualification) follows the imported actor through heterogeneous composites, decorators, waits and the runner. Both stock interpreters pass actor and runner assertions. |
 | GP.BT.02 | P1, same | The native checkpoint rejects mixed actor contracts and wrong status values. The same valid composites include context-free waits. |
 | GP.BT.03 | P1, same | The imported named sibling contextualizes actor, delta and exit reason in unannotated callbacks. The shared native tests cover the ECS Brain composition and provider overlays. The [ECS alias replay](#ecs-schema-aliases-and-ordered-callbacks) covers authored alias references. |
-| GP.BT.04 | P1, same | Dynamic empty-new/setRoot, extracted constructors and unknown callbacks as documented |
+| GP.BT.04 | P1, same | The native `2d72e79b` replay checks the documented empty tree, later `setRoot`, extracted constructor and fully dynamic callback alongside typed direct trees. `m2/game-catalogs/behavior-tree/repro/dynamic.log` records the exact status and typed root control. |
 | GP.BT.05 | P1, same | Both the retained tree graph and installed VS Code render the authored preview and navigation, and refresh after an unsaved edit. See GP.EDIT.06 and the private replay. |
 | GP.INPUT.01 | P2, `input.tua` | The [Input replay](#input-and-audio-replay) verifies configuration-derived control and pair names and rejects an unknown pair field through the CLI. |
 | GP.INPUT.02 | P2, `input.tua` | The replay shows one numeric scalar return and a two-number pair return in editor signatures. Both stock interpreters and LÖVE execute the fixture. |
@@ -2035,7 +2036,7 @@ correctness checks rather than matching diagnostic counts.
 | GP.DIAG.10 | The [Input replay](#input-and-audio-replay) matches the frozen compiler's `TL5008` for source, control name and range errors, and verifies source completion. |
 | GP.DIAG.11 | State/event/transition validation |
 | GP.DIAG.12 | The [Audio replay](#input-and-audio-replay) retains `TL5009` for configuration relationships. The Workbench verifies the current asset inventory, authored metadata and invalidation. |
-| GP.DIAG.13 | The [LÖVE callback replay](#love-callback-contract) matches the frozen `TL5006` spelling, severity, arity, type and authored ranges, including the exact typo fix. The preview also restores `TL4076` callback order, default and toggle. Repeat on final HEAD. |
+| GP.DIAG.13 | The [LÖVE callback replay](#love-callback-contract) restores `TL5006` and its typo edit. The [method replay](#love-method-receiver-guidance) restores `TL4018` and the exact colon edit for imported LÖVE objects. The preview also restores `TL4076` callback order. Repeat on final HEAD. |
 | GP.DIAG.14 | Qualified in preview. Native per-module LuaJIT shape and hot-loop guidance preserves checked types, severity, suppression and emitted Lua. CLI, retained LSP, API and MCP passed. Repeat on final HEAD. |
 | GP.DIAG.15 | Qualified in preview. Checked `@nodiscard`/deprecation warnings, editor presentation and source edits work with ordinary Lua, typed code and LuaCATS signatures. Repeat on final HEAD. |
 | GP.DIAG.16 | Unsupported target/runtime failures immune to nocheck/severity overrides |
@@ -4811,3 +4812,31 @@ qualification, and M8 requires a replay using its final HEAD.
   `a8a3baa29e3dcc60c3826947d89b1d625fb7b0368343d0e0755bee0a107d555c`.
   The Rust release link started from `531f40b5` plus the working
   callback repair. Repeat with a clean HEAD for final qualification.
+
+### Broad local verification before the final preview
+
+- `make -k verify ci-check` exited successfully with the offline native
+  link. The initial Rust pass at clean `0a0da30d` passed 3,350 tests and
+  reported three optional tests ignored. Clippy, the clean examples and
+  all eight Arena checkpoints, the extension suite, the docs and model
+  contract, and benchmark smokes passed. Later targets ran while the
+  ECS, Input, Audio and LÖVE fixes advanced. This is a mixed-revision
+  record and the final artifact still needs a fixed-revision replay.
+  Under `ecs-schema-alias-parity`, `broad-local.log` SHA
+  `8dfe7669bfb80589b612e7403d2ffb67ea33e059d57a731366744d0f4a232bb9`.
+
+### LÖVE method receiver guidance
+
+- The frozen CLI warns `TL4018` on a dot call with a missing native
+  receiver. The earlier preview emitted only a general type error.
+  The new retained diagnostic recognizes a resolved generated LÖVE
+  method, supplies the original warning ID and preserves Luau's actual
+  argument error. A valid explicit receiver and an ordinary table with
+  a same-named method pass without warnings.
+- All 53 adopted LSP tests passed. The new mixed-suffix test follows the
+  inferred Image through an import, verifies the exact method range and
+  changes only the dot to a colon. The unsaved correction clears both
+  findings. Under `love-method-diagnostic-parity`, `checked-native.json`
+  SHA `7b8dca81a560d90b62f448011a4ae6b2976e8874fb2eef4e46895ee08d8df69a`
+  and `lsp-qualification.log` SHA
+  `55159e506deffe183d4ae5e877b2c8a11f484031ae404c55db593b444f5433d8`.

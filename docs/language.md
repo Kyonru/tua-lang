@@ -401,9 +401,10 @@ covers file assets only.
 ### LOVE Methods And Callbacks
 
 Prefer `:` for LOVE object methods. These methods usually need `self`, and Lua
-passes `self` only for colon calls. When Tua knows the receiver is a LOVE object,
-dot-style calls such as `player.setFilter("nearest")` produce warning `TL4018`
-with a suggested colon call. Editor completions for LOVE methods also prefer
+passes `self` automatically for colon calls. When a call to a known LOVE method
+omits the receiver, `TL4018` suggests a colon call such as
+`player:setFilter("nearest")`. Luau also checks the actual argument types.
+Editor completions for LOVE methods prefer
 colon-call snippets; accepting a method completion after `player.setF` can
 replace the dot with `:`.
 

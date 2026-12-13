@@ -34,6 +34,7 @@ pub(super) fn lint_code(name: &str) -> Code {
         "TuaVectorLength" => Code::LINT_VECTOR_LENGTH,
         "TuaJitTableShape" => Code::LINT_JIT_TABLE_SHAPE_DRIFT,
         "TuaJitHotLoop" => Code::LINT_JIT_HOT_LOOP_DYNAMIC_KEY,
+        "TuaLoveDotMethod" => Code::LINT_DOT_METHOD_CALL,
         "TuaLoveCallbackOrder" => Code::LINT_LOVE_CALLBACK_ORDER,
         "TuaDocumentDeprecated" => Code::LINT_DEPRECATED_API,
         "TuaDocumentMustUse" => Code::LINT_MUST_USE_RESULT,

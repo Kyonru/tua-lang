@@ -242,7 +242,9 @@ fn diagnostic_quick_fix_actions(
                 }
             }
             Some(DiagnosticCode::LINT_DOT_METHOD_CALL) => {
-                if let Some(action) = use_colon_method_call_action(parsed, diagnostic) {
+                if let Some(action) =
+                    use_colon_method_call_action(&parsed.path, &parsed.source, diagnostic)
+                {
                     actions.push(action);
                 }
             }
@@ -941,9 +943,13 @@ fn remove_self_assignment_action(parsed: &ParsedSource, diagnostic: &Diagnostic)
     None
 }
 
-fn use_colon_method_call_action(parsed: &ParsedSource, diagnostic: &Diagnostic) -> Option<Assist> {
+pub(crate) fn use_colon_method_call_action(
+    path: &Path,
+    source: &str,
+    diagnostic: &Diagnostic,
+) -> Option<Assist> {
     let method_start = diagnostic_position(diagnostic);
-    let line = line_at(&parsed.source, method_start.line)?;
+    let line = line_at(source, method_start.line)?;
     let method_start_byte = crate::source_text::byte_for_column(line, method_start.column);
     let dot_byte = method_start_byte.checked_sub(1)?;
 
@@ -955,9 +961,9 @@ fn use_colon_method_call_action(parsed: &ParsedSource, diagnostic: &Diagnostic) 
         title: "Use colon method call".to_owned(),
         kind: AssistKind::QuickFix,
         edit: edit_for(
-            parsed.path.clone(),
+            path.to_path_buf(),
             TextEdit {
-                path: parsed.path.clone(),
+                path: path.to_path_buf(),
                 span: SourceSpan {
                     start: SourcePosition {
                         line: method_start.line,

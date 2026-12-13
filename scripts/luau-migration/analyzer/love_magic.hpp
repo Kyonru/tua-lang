@@ -477,6 +477,48 @@ inline void checkCallbackDeclarations(const SourceModule& source, Module& module
     source.root->visit(&visitor);
 }
 
+inline void checkDotMethodCalls(Module& module, FrontendCancellationToken& cancellation)
+{
+    for (const auto& [expression, _] : module.astTypePacks)
+    {
+        if (cancellation.requested())
+            return;
+        const auto call = expression->as<AstExprCall>();
+        const auto field = call && !call->self ? call->func->as<AstExprIndexName>() : nullptr;
+        if (!field || field->op != '.')
+            continue;
+        const auto receiver = module.astTypes.find(field->expr);
+        const auto object = receiver ? get<ExternType>(follow(*receiver)) : nullptr;
+        if (!object || object->definitionModuleName != "@host")
+            continue;
+        const auto original = module.astOriginalCallTypes.find(field);
+        if (!original)
+            continue;
+        const auto hostMethod = [](TypeId type) {
+            const auto fn = get<FunctionType>(follow(type));
+            return fn && fn->hasSelf && fn->definition && fn->definition->definitionModuleName == "@host";
+        };
+        const auto overloads = get<IntersectionType>(follow(*original));
+        if (overloads ? !std::all_of(overloads->parts.begin(), overloads->parts.end(), hostMethod) : !hostMethod(*original))
+            continue;
+        if (call->args.size)
+        {
+            const auto first = module.astTypes.find(call->args.data[0]);
+            // An explicit self is valid in a dot call. Warn only when the
+            // first argument is definitely a non-object value; upstream
+            // remains responsible for every ordinary arity and type error.
+            if (!first)
+                continue;
+            const auto type = follow(*first);
+            if (!get<PrimitiveType>(type) && !get<SingletonType>(type) && !get<TableType>(type))
+                continue;
+        }
+        module.errors.emplace_back(field->indexLocation, module.name,
+            tua_domain_diagnostics::error("TuaLoveDotMethod",
+                "LOVE method `" + std::string(field->index.value) + "` should be called with `:` so self is passed"));
+    }
+}
+
 // This pin's TypeChecker2 does not invoke typeCheck on intersection members.
 // Apply only the attached overload's relational rule after the upstream
 // module check, precisely like the ECS metadata restoration. Each newly
