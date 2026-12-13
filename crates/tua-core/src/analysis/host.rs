@@ -1090,7 +1090,7 @@ impl AnalysisHost {
                 .filter(|query| query.operation == Some(Definition))
             {
                 let Some(details) =
-                    self.stock_lua_generic_query(path, query.position, Definition, None)
+                    self.stock_lua_annotation_query(path, query.position, Definition, None)
                 else {
                     continue;
                 };
@@ -2348,17 +2348,25 @@ impl AnalysisHost {
             )
     }
 
-    /// Cursor queries on explicit LuaCATS generic declarations and their uses.
+    /// Cursor queries on source-backed LuaCATS type names and generic binders.
     #[cfg(feature = "luau-migration-spike")]
-    pub fn stock_lua_generic_query(
+    pub fn stock_lua_annotation_query(
         &self,
         path: &Path,
         position: SourcePosition,
         operation: super::luau_spike::LuauEditorOperation,
         options: Option<&super::luau_spike::LuauEditorOptions>,
     ) -> Option<super::luau_spike::LuauQueryDetails> {
+        if !super::stock_lua_navigation::is_annotation_line(self.vfs.source(path)?, position.line) {
+            return None;
+        }
         let (_, parsed) = self.stock_lua_document(path)?;
-        super::stock_lua_navigation::generic_query(parsed?.as_ref(), position, operation, options)
+        super::stock_lua_navigation::annotation_query(
+            parsed?.as_ref(),
+            position,
+            operation,
+            options,
+        )
     }
 
     pub fn document_highlights(

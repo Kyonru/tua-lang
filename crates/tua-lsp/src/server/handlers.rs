@@ -430,7 +430,8 @@ impl LspServer {
             return result;
         }
         #[cfg(feature = "luau-migration-spike")]
-        if let Some(result) = self.stock_lua_generic_response(&id, &message, request, cancelled) {
+        if let Some(result) = self.stock_lua_annotation_response(&id, &message, request, cancelled)
+        {
             return result;
         }
         let adopted_uri = request_uri.filter(|uri| {
@@ -1313,7 +1314,7 @@ impl LspServer {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    fn stock_lua_generic_response(
+    fn stock_lua_annotation_response(
         &self,
         id: &Value,
         message: &Value,
@@ -1355,7 +1356,7 @@ impl LspServer {
             }),
             _ => None,
         };
-        let details = self.analysis.stock_lua_generic_query(
+        let details = self.analysis.stock_lua_annotation_query(
             &document.path,
             position,
             operation,

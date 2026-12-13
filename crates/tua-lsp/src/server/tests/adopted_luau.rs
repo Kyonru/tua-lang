@@ -988,6 +988,69 @@ return quantity, name, record.label
 }
 
 #[test]
+fn adopted_lua_alias_body_keeps_authored_types_and_definition_ranges() {
+    let project = TempProject::new("adopted-luacats-alias-body");
+    project.write("tua.toml", CONFIG);
+    let provider = r#"--!strict
+---@alias Point { x: number, y: number }
+---@param position Point
+---@return number
+local function read(position)
+  return position.x
+end
+
+return { read = read }
+"#;
+    let consumer = r#"local Points = require("./points")
+local distance = Points.read({ x = 1, y = 2 })
+return distance
+"#;
+    project.write("src/points.lua", provider);
+    project.write("src/main.luau", consumer);
+    let provider_uri = project.uri_for("src/points.lua");
+    let consumer_uri = project.uri_for("src/main.luau");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&provider_uri, provider));
+    server.send(did_open(&consumer_uri, consumer));
+    server.send(hover_request(2, &provider_uri, provider, "x\nend"));
+    server.send(definition_request(
+        3,
+        &provider_uri,
+        provider,
+        "position Point",
+        11,
+    ));
+    server.send(hover_request(4, &consumer_uri, consumer, "distance ="));
+    assert_hover_contains(server.output(), 2, "number");
+    let field = &response_with_id(server.output(), 2)["result"];
+    assert_eq!(range_text(provider, &field["range"]), "x");
+    assert_definition_text(server.output(), 3, &provider_uri, provider, "Point");
+    let declaration = &response_with_id(server.output(), 3)["result"];
+    assert_eq!(declaration["range"]["start"]["line"], 1);
+    assert_hover_contains(server.output(), 4, "distance: number");
+
+    let mut type_definition =
+        definition_request(5, &provider_uri, provider, "return position.x", 9);
+    type_definition["method"] = json!("textDocument/typeDefinition");
+    server.send(type_definition);
+    assert_definition_text(server.output(), 5, &provider_uri, provider, "Point");
+
+    let broken = provider.replace("position.x", "position.missing");
+    server.send(did_change(&provider_uri, &broken, 2));
+    server.send(text_document_diagnostic_request(6, &provider_uri));
+    let diagnostics = document_diagnostic_items(server.output(), 6);
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic["code"] == "TL1100"
+                && diagnostic["message"].as_str().unwrap().contains("missing")
+                && range_text(&broken, &diagnostic["range"]) == "position.missing"
+        }),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
 fn adopted_luau_signal_signature_hides_generated_receiver_preserving_checked_payload() {
     let project = TempProject::new("adopted-signal-signature");
     project.write("tua.toml", CONFIG);

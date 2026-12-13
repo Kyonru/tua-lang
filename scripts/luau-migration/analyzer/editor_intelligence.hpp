@@ -434,6 +434,18 @@ inline Json navigation(Frontend& frontend, const Module& module, const SourceMod
     {
         if (auto ty = findTypeAtPosition(module, source, position))
         {
+            auto selected = findExprOrLocalAtPosition(source, position);
+            const AstLocal* local = selected.getLocal();
+            if (!local)
+                if (auto expr = selected.getExpr())
+                    if (auto binding = expr->as<AstExprLocal>())
+                        local = binding->local;
+            if (local && local->annotation)
+                if (auto reference = local->annotation->as<AstTypeReference>())
+                    if (const auto annotated = module.astResolvedTypes.find(reference);
+                        annotated && follow(*annotated) == follow(*ty) &&
+                        typeAliasTarget(frontend, module, entry, *reference, reference->location.begin, locations))
+                        return std::move(locations).finish(operation);
             std::set<TypeId> seen;
             typeTargets(*ty, locations, seen);
         }

@@ -1287,11 +1287,8 @@ mod tests {
     }
 
     #[test]
-    fn api_and_mcp_report_authored_luacats_generic_origins() {
-        let project = TempProject::new();
-        project.write("tua.toml", "source = \"src\"\n");
-        let path = "src/main.lua";
-        let source = "\
+    fn api_and_mcp_report_authored_luacats_type_origins() {
+        let generic = "\
 ---@generic Item
 ---@param value Item
 ---@return Item
@@ -1301,43 +1298,58 @@ end
 
 return identity
 ";
-        project.write(path, source);
-        let mut session = ApiSession::load(&project.root).unwrap();
-        let params = json!({"path": path, "position": {"line": 1, "character": 17}});
-        let hover = session.dispatch_api("hover", &params).unwrap();
-        assert_eq!(
-            hover["definitions"][0]["range"],
-            json!({"start":{"line":0,"character":12},"end":{"line":0,"character":16}}),
-            "{hover}"
-        );
-        assert!(hover["definitions"][0]["path"]
-            .as_str()
-            .unwrap()
-            .ends_with(path));
+        let alias = "\
+---@alias Point { x: number, y: number }
+---@param pos Point
+---@return number
+local function read(pos)
+  return pos.x
+end
 
-        session
-            .dispatch_api(
-                "setOverlay",
-                &json!({"path":path,"source":format!("\n{source}")}),
-            )
-            .unwrap();
-        session.handle_mcp(json!({"jsonrpc":"2.0","id":1,"method":"initialize"}));
-        let reply = session
-            .handle_mcp(json!({
-                "jsonrpc":"2.0","id":2,"method":"tools/call","params":{
-                    "name":"tua_hover",
-                    "arguments":{"path":path,"position":{"line":2,"character":17}}
-                }
-            }))
-            .response
-            .unwrap();
-        assert_eq!(reply["result"]["isError"], false, "{reply}");
-        assert_eq!(
-            reply["result"]["structuredContent"]["definitions"][0]["range"],
-            json!({"start":{"line":1,"character":12},"end":{"line":1,"character":16}}),
-            "{reply}"
-        );
-        assert_eq!(fs::read_to_string(project.root.join(path)).unwrap(), source);
+return { read = read }
+";
+        for (source, cursor, start, end) in [(generic, 17, 12, 16), (alias, 16, 10, 15)] {
+            let project = TempProject::new();
+            project.write("tua.toml", "source = \"src\"\n");
+            let path = "src/main.lua";
+            project.write(path, source);
+            let mut session = ApiSession::load(&project.root).unwrap();
+            let params = json!({"path": path, "position": {"line": 1, "character": cursor}});
+            let hover = session.dispatch_api("hover", &params).unwrap();
+            assert_eq!(
+                hover["definitions"][0]["range"],
+                json!({"start":{"line":0,"character":start},"end":{"line":0,"character":end}}),
+                "{hover}"
+            );
+            assert!(hover["definitions"][0]["path"]
+                .as_str()
+                .unwrap()
+                .ends_with(path));
+
+            session
+                .dispatch_api(
+                    "setOverlay",
+                    &json!({"path":path,"source":format!("\n{source}")}),
+                )
+                .unwrap();
+            session.handle_mcp(json!({"jsonrpc":"2.0","id":1,"method":"initialize"}));
+            let reply = session
+                .handle_mcp(json!({
+                    "jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+                        "name":"tua_hover",
+                        "arguments":{"path":path,"position":{"line":2,"character":cursor}}
+                    }
+                }))
+                .response
+                .unwrap();
+            assert_eq!(reply["result"]["isError"], false, "{reply}");
+            assert_eq!(
+                reply["result"]["structuredContent"]["definitions"][0]["range"],
+                json!({"start":{"line":1,"character":start},"end":{"line":1,"character":end}}),
+                "{reply}"
+            );
+            assert_eq!(fs::read_to_string(project.root.join(path)).unwrap(), source);
+        }
     }
 
     #[test]

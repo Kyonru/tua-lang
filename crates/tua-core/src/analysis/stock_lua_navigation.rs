@@ -9,24 +9,69 @@ use crate::source_text::{
 };
 use crate::{LuaDocAnnotationKind, ParsedSource, SourcePosition, SourceSpan};
 
+pub(super) fn is_annotation_line(source: &str, line: usize) -> bool {
+    line_at(source, line)
+        .and_then(|line| line.trim_start().strip_prefix("---"))
+        .is_some_and(|comment| comment.trim_start().starts_with('@'))
+}
+
+pub(super) fn annotation_query(
+    parsed: &ParsedSource,
+    position: SourcePosition,
+    operation: LuauEditorOperation,
+    options: Option<&LuauEditorOptions>,
+) -> Option<LuauQueryDetails> {
+    if let Some(details) = generic_query(parsed, position, operation, options) {
+        return Some(details);
+    }
+    if operation != LuauEditorOperation::Definition {
+        return None;
+    }
+    let chain = dotted_chain_at_position(&parsed.source, position)?;
+    let [identifier] = chain.parts.as_slice() else {
+        return None;
+    };
+    let mut declarations = parsed.lua_doc_annotations.iter().filter_map(|annotation| {
+        let (name, span) = match &annotation.kind {
+            LuaDocAnnotationKind::Alias(alias) => (&alias.name, alias.name_span),
+            LuaDocAnnotationKind::Class(class) => (&class.name, class.name_span),
+            _ => return None,
+        };
+        (name == &identifier.text)
+            .then(|| authored_annotation_span(&parsed.source, span))
+            .flatten()
+    });
+    let declaration = declarations.next()?;
+    if declarations.next().is_some() {
+        return None;
+    }
+    let is_use = parsed
+        .lua_doc_annotations
+        .iter()
+        .filter(|annotation| {
+            (annotation.span.start.line..=annotation.span.end.line).contains(&position.line)
+        })
+        .flat_map(super::lua_doc_annotation_type_spans)
+        .flat_map(|span| type_identifiers(&parsed.source, span))
+        .any(|candidate| candidate.span == identifier.span);
+    if !is_use && identifier.span != declaration {
+        return None;
+    }
+    Some(LuauQueryDetails::Definition {
+        locations: vec![authored_location(parsed, declaration)?],
+        omitted_targets: Vec::new(),
+    })
+}
+
 /// LuaCATS binders live in authored comments, even when their types inform an
 /// upstream function contract. Their navigation does not need a type check.
-pub(super) fn generic_query(
+fn generic_query(
     parsed: &ParsedSource,
     position: SourcePosition,
     operation: LuauEditorOperation,
     options: Option<&LuauEditorOptions>,
 ) -> Option<LuauQueryDetails> {
     use LuauEditorOperation::{Definition, DocumentHighlights, PrepareRename, References, Rename};
-    let line = line_at(&parsed.source, position.line)?;
-    if !line
-        .trim_start()
-        .strip_prefix("---")?
-        .trim_start()
-        .starts_with('@')
-    {
-        return None;
-    }
     let chain = dotted_chain_at_position(&parsed.source, position)?;
     let identifier = &chain.parts[chain.cursor_index];
     let annotation_position = SourcePosition {
@@ -65,16 +110,7 @@ pub(super) fn generic_query(
     {
         return None;
     }
-    let location = |span: SourceSpan| {
-        Some(LuauEditorLocation {
-            module: parsed.path.clone(),
-            span: LuauSpan {
-                start: LuauBytePosition::from_source_position(&parsed.source, span.start)?,
-                end: LuauBytePosition::from_source_position(&parsed.source, span.end)?,
-            },
-            module_entry: false,
-        })
-    };
+    let location = |span| authored_location(parsed, span);
     if operation == Definition {
         return Some(LuauQueryDetails::Definition {
             locations: vec![location(declaration_span)?],
@@ -151,6 +187,17 @@ pub(super) fn generic_query(
             }
         }
         _ => return None,
+    })
+}
+
+fn authored_location(parsed: &ParsedSource, span: SourceSpan) -> Option<LuauEditorLocation> {
+    Some(LuauEditorLocation {
+        module: parsed.path.clone(),
+        span: LuauSpan {
+            start: LuauBytePosition::from_source_position(&parsed.source, span.start)?,
+            end: LuauBytePosition::from_source_position(&parsed.source, span.end)?,
+        },
+        module_entry: false,
     })
 }
 

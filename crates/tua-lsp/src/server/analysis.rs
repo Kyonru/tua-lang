@@ -1795,7 +1795,7 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    pub(super) fn stock_lua_generic_query(
+    pub(super) fn stock_lua_annotation_query(
         &self,
         path: &Path,
         position: SourcePosition,
@@ -1803,7 +1803,7 @@ impl AnalysisHost {
         options: Option<&tua_core::analysis::luau_spike::LuauEditorOptions>,
     ) -> Option<tua_core::analysis::luau_spike::LuauQueryDetails> {
         self.core
-            .stock_lua_generic_query(path, position, operation, options)
+            .stock_lua_annotation_query(path, position, operation, options)
     }
 
     pub(super) fn document_highlights(

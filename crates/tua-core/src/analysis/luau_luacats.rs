@@ -2176,8 +2176,8 @@ pub struct LuauGeneratedDataInsertion {
 
 pub type GeneratedDataAnnotations = BTreeMap<PathBuf, Arc<Vec<LuauGeneratedDataInsertion>>>;
 
-/// Qualify a module for checking its original body with the complete
-/// parameter and return contracts of ordinary authored local functions.
+/// Qualify a module for checking its original body with complete LuaCATS
+/// contracts on ordinary local functions and their top-level type aliases.
 fn authored_function_insertions(
     extractor: &Extractor<'_>,
 ) -> Option<Vec<LuauGeneratedDataInsertion>> {
@@ -2188,7 +2188,8 @@ fn authored_function_insertions(
         || annotations.iter().any(|tag| {
             !matches!(
                 tag.kind,
-                LuaDocAnnotationKind::Generic(_)
+                LuaDocAnnotationKind::Alias(_)
+                    | LuaDocAnnotationKind::Generic(_)
                     | LuaDocAnnotationKind::Param(_)
                     | LuaDocAnnotationKind::Return(_)
             )
@@ -2196,13 +2197,18 @@ fn authored_function_insertions(
     {
         return None;
     }
-    let mut represented = 0;
-    let mut insertions = Vec::new();
+    let alias_count = extractor.aliases.len();
+    let mut represented = alias_count;
+    let mut insertions = authored_alias_insertions(extractor)?;
     for statement in parsed.ast.nodes().stmts() {
         let Stmt::LocalFunction(function) = statement else {
             continue;
         };
-        let tags = extractor.leading(function);
+        let tags = extractor
+            .leading(function)
+            .into_iter()
+            .filter(|tag| !matches!(tag.kind, LuaDocAnnotationKind::Alias(_)))
+            .collect::<Vec<_>>();
         if tags.is_empty() {
             continue;
         }
@@ -2285,7 +2291,54 @@ fn authored_function_insertions(
         });
         represented += tags.len();
     }
-    (represented == annotations.len()).then_some(insertions)
+    (represented > alias_count && represented == annotations.len()).then_some(insertions)
+}
+
+fn authored_alias_insertions(extractor: &Extractor<'_>) -> Option<Vec<LuauGeneratedDataInsertion>> {
+    if extractor.aliases.is_empty() {
+        return Some(Vec::new());
+    }
+    let block = extractor.parsed.ast.nodes();
+    let statements = block
+        .stmts()
+        .filter_map(|statement| extractor.coordinates.node(statement))
+        .chain(
+            block
+                .last_stmt()
+                .and_then(|last| extractor.coordinates.node(last)),
+        )
+        .collect::<Vec<_>>();
+    let mut insertions = Vec::with_capacity(extractor.aliases.len() * 2);
+    for alias in &extractor.aliases {
+        let name = &alias.name_source;
+        let statement = statements.partition_point(|statement| statement.end <= name.start);
+        if statements
+            .get(statement)
+            .is_some_and(|statement| statement.start < name.start)
+        {
+            // LuaCATS aliases belong to the module, even when their comment
+            // is nested. Moving a native alias into that block changes scope.
+            return None;
+        }
+        // Retain the authored name as the actual native declaration token.
+        // End the annotation comment before it and keep the original type
+        // spelling and prose in a comment after the generated Luau type.
+        insertions.push(LuauGeneratedDataInsertion {
+            at: name.start,
+            text: "\nexport type ".to_owned(),
+        });
+        let mut writer = Writer::default();
+        writer.text(" = ");
+        writer
+            .type_contract(&alias.ty, None, LuaCatsOriginKind::Type, &alias.name, false)
+            .ok()?;
+        writer.text(" --");
+        insertions.push(LuauGeneratedDataInsertion {
+            at: name.end,
+            text: writer.source,
+        });
+    }
+    Some(insertions)
 }
 
 fn generated_data_annotation(

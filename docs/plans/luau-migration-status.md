@@ -6352,3 +6352,41 @@ qualification, and M8 requires a replay using its final HEAD.
   changed neither the type environment nor the require edge counts.
   `stock-lua-check-structure-and-annotations-linked.log` SHA
   `b79d439275146a16cc1890f25781480f007a5df57b58aa6380b7c92c782a06b2`.
+- LuaCATS contracts with top-level aliases can now check the original Lua
+  body. A native alias declaration keeps its name on the original authored
+  bytes, and checked type-definition navigation uses that exact name even
+  when the type expression was inserted for analysis. The low-level
+  comparison found the previously omitted definition target and then
+  resolved `Point` at its original range with zero warm module checks.
+  The linked controls passed the numeric Lua body hover, imported type,
+  incorrect field access and source comment definition. Ten LuaCATS
+  controls also passed for the Feel and Hump fixtures, generics,
+  overloads, projection provenance and unsupported dynamic exports.
+  The linked API and MCP replay resolved both alias and generic names
+  before and after a source overlay without changing the disk file.
+  `stock-luacats-authored-alias-native-baseline.json` SHA
+  `0438c8c2a7e6828a91d7da9ac3d549bdcc49f27ffa8495a811a990e34e105eca`.
+  `stock-luacats-authored-alias-native-candidate.json` SHA
+  `174c74fa851fedd26b49f8bd71194eae228ce0fd6428c6aa9c8b8bb8198301b7`.
+  `stock-luacats-alias-body-and-editor-retry-linked.log` SHA
+  `be642d569aa3e695c1884818a44d0557e8e93a89cc076295a9b68e8f2a6d950f`.
+  `stock-luacats-checked-alias-interface-controls.log` SHA
+  `eb982dddcd6392bed5cb61391e6c20c4b933bf519fac56887799dd3aeb455d39`.
+  The documentation build passed
+  (`stock-luacats-annotation-and-origins-docs.log` SHA
+  `056ba8fb54aaf2b3e2bde92d96be65b65f36cd2e68e9ccab0e74cace3536c04e`).
+- The raw Lua editor comparison exposed two remaining stock boundaries:
+  documented Lua scripts with no returned module can receive an interface
+  diagnostic, and an original LuaJIT body with no static type contract can
+  be denied ordinary navigation in an adopted workspace. Qualify both
+  before removing the marker-free editor's legacy type and cache routes.
+  The replay also confirms that adopted ordinary Lua already receives
+  imported definition and signature information that is missing in the
+  marker-free editor.
+  `stock-editor-cursor-portfolio-baseline.json` SHA
+  `5951787b8e6bebc6752238785f3fa7566149aa6f91d84819af55bc33661d964a`.
+- The older serial full LSP replay was stopped in historical scheduler
+  cases after logging 232 passes and 262 failures. It predates the
+  adopted stock recovery, LuaJIT structure, native generic navigation and
+  later test ports. It is partial evidence only. The last complete replay
+  remains the baseline listed in the latest checkpoint.
