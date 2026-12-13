@@ -7232,3 +7232,12 @@ qualification, and M8 requires a replay using its final HEAD.
   linked runtime-global candidate. Its local executable and results are
   `m8-runtime-global-routing-lsp-tests` and
   `m8-runtime-global-routing-inventory.log`. The inventory is still open.
+- Two asset completion fixtures now exercise adopted projects. The stdio
+  replay passed metadata hover, documentation resolve, full and shortened
+  replacement ranges, the empty literal, trigger completion, and exclusion
+  of the generated output root. The filename-only test now places the cursor
+  in the shortened string on its own assignment.
+  `native-adopted-asset-completion/report.json` SHA
+  `f11aa6b653ae2902a18fbdee8d2a29f37b90dcea65513fe3a3fdee44049004ec`.
+  `native-adopted-asset-completion/metadata/report.json` SHA
+  `064b67b38d87e8eebfaec8a35d194a6ad9238ce6a6ccc6f877f7a195e2c0257a`.

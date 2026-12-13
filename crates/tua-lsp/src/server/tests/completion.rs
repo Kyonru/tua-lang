@@ -73,7 +73,7 @@ local player = image "assets/player.png"
 local next = image "assets/p"
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
     temp.write("src/assets/player.png", "placeholder");
     temp.write("src/assets/jump.wav", "placeholder");
@@ -96,7 +96,7 @@ local next = image "assets/p"
     assert_hover_contains(server.output(), 2, "status: valid");
     assert_completion_labels(server.output(), 3, ["assets/player.png"]);
 
-    let completion = response_with_id(server.output(), 3)["result"][0].clone();
+    let completion = completion_with_label(server.output(), 3, "assets/player.png");
     assert_eq!(
         completion["textEdit"],
         json!({
@@ -123,7 +123,10 @@ local next = image "assets/p"
 fn asset_completion_replaces_existing_path_and_omits_generated_roots() {
     let temp = TempProject::new("asset-partial-path");
     let source = "local texture = image \"assets/tiles/stone_floor.png\"\nlocal short = image \"stone_f\"\nlocal empty = image \"\"\n";
-    temp.write("tua.toml", "source = \"src\"\nout = \"build\"\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\nout = 'build'\n",
+    );
     temp.write("src/main.tua", source);
     temp.write("src/assets/tiles/stone_floor.png", "placeholder");
     temp.write("build/assets/tiles/generated.png", "placeholder");
@@ -132,7 +135,8 @@ fn asset_completion_replaces_existing_path_and_omits_generated_roots() {
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
     server.send(completion_request(2, &uri, source, "assets/tiles/sto"));
-    server.send(completion_request(3, &uri, source, "stone_f"));
+    let filename_prefix = "local short = image \"stone_f";
+    server.send(completion_request(3, &uri, source, filename_prefix));
     server.send(completion_request(
         4,
         &uri,
@@ -140,19 +144,27 @@ fn asset_completion_replaces_existing_path_and_omits_generated_roots() {
         "local empty = image \"",
     ));
     server.send(trigger_character_completion_request(
-        5, &uri, source, "stone_f", "f",
+        5,
+        &uri,
+        source,
+        filename_prefix,
+        "f",
     ));
 
     for id in [2, 3, 4, 5] {
         assert_completion_labels(server.output(), id, ["assets/tiles/stone_floor.png"]);
     }
-    let item = &response_with_id(server.output(), 2)["result"][0];
+    let item = completion_with_label(server.output(), 2, "assets/tiles/stone_floor.png");
     assert_eq!(item["textEdit"]["newText"], "assets/tiles/stone_floor.png");
     let first_line = source.lines().next().unwrap();
     let start = first_line.find("assets/tiles/").unwrap();
     let end = start + "assets/tiles/stone_floor.png".len();
     assert_eq!(item["textEdit"]["range"]["start"]["character"], start);
     assert_eq!(item["textEdit"]["range"]["end"]["character"], end);
+    let item = completion_with_label(server.output(), 3, "assets/tiles/stone_floor.png");
+    let filename = &item["textEdit"];
+    assert_eq!(range_text(source, &filename["range"]), "stone_f");
+    assert_eq!(filename["newText"], "assets/tiles/stone_floor.png");
 }
 
 #[test]
