@@ -1377,6 +1377,63 @@ return { read = read }
     }
 
     #[test]
+    fn api_and_mcp_find_stock_luajit_references_from_current_source() {
+        let project = TempProject::new();
+        project.write("tua.toml", "source = 'src'\ntarget = 'luajit'\n");
+        let path = "src/main.lua";
+        let source = "local value = 1ULL\n\
+                      do\n  local value = 2ULL\n  print(\"🧪\", value)\nend\n\
+                      return value\n";
+        project.write(path, source);
+        let mut session = ApiSession::load(&project.root).unwrap();
+        let disk = session
+            .dispatch_api(
+                "references",
+                &json!({"path":path,"position":{"line":3,"character":14}}),
+            )
+            .unwrap();
+        let references = disk["references"].as_array().expect("stock references");
+        assert_eq!(references.len(), 2, "{disk}");
+        assert!(references
+            .iter()
+            .all(|reference| reference["kind"] == "Local"));
+        assert_eq!(
+            references[0]["range"]["start"],
+            json!({"line":2,"character":8})
+        );
+        assert_eq!(
+            references[1]["range"]["start"],
+            json!({"line":3,"character":13})
+        );
+        assert_eq!(disk["omittedTargets"], 0);
+
+        session
+            .dispatch_api(
+                "setOverlay",
+                &json!({"path":path,"source":format!("\n{source}")}),
+            )
+            .unwrap();
+        session.handle_mcp(json!({"jsonrpc":"2.0","id":1,"method":"initialize"}));
+        let reply = session
+            .handle_mcp(json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+                "name":"tua_references",
+                "arguments":{"path":path,"position":{"line":4,"character":14},"includeDeclaration":false}
+            }}))
+            .response
+            .unwrap();
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        let overlay = &reply["result"]["structuredContent"];
+        let references = overlay["references"].as_array().unwrap();
+        assert_eq!(references.len(), 1, "{overlay}");
+        assert_eq!(
+            references[0]["range"]["start"],
+            json!({"line":4,"character":13})
+        );
+        assert_eq!(overlay["omittedTargets"], 0);
+        assert_eq!(fs::read_to_string(project.root.join(path)).unwrap(), source);
+    }
+
+    #[test]
     fn refresh_preserves_monotonic_analysis_revisions() {
         let project = TempProject::new();
         project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");

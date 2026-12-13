@@ -1323,6 +1323,90 @@ fn stock_luajit_lexical_definitions_follow_the_current_authored_scopes() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
+fn stock_luajit_local_editor_queries_respect_shadowing_and_capture() {
+    let source = "local value = 1ULL\n\
+                  do\n  local value = 2ULL\n  print(\"🧪\", value)\nend\n\
+                  return value\n";
+    let use_site = "print(\"🧪\", value)";
+    let offset = "print(\"🧪\", va".len();
+    for marker in ["", "language = \"luau\"\n"] {
+        let project = TempProject::new("stock-luajit-lexical-queries");
+        project.write(
+            "tua.toml",
+            &format!("{marker}source = \"src\"\ntarget = \"luajit\"\n"),
+        );
+        project.write("src/main.lua", source);
+        let uri = project.uri_for("src/main.lua");
+        let mut server = TestServer::new();
+        server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), false));
+        server.send_without_drain(did_open(&uri, source));
+        server.send_without_drain(references_request(2, &uri, source, use_site, offset, true));
+        server.send_without_drain(references_request(3, &uri, source, use_site, offset, false));
+        server.send_without_drain(document_highlight_request(
+            4, &uri, source, use_site, offset,
+        ));
+        server.send_without_drain(prepare_rename_request(5, &uri, source, use_site, offset));
+        server.send_without_drain(rename_request(6, &uri, source, use_site, offset, "nested"));
+        server.send_without_drain(rename_request(7, &uri, source, use_site, offset, "print"));
+
+        let result = |id| &response_with_id(server.output(), id)["result"];
+        let references = result(2).as_array().expect("local references");
+        assert_eq!(
+            json!(references),
+            json!([
+                {"uri":uri,"range":{"start":{"line":2,"character":8},"end":{"line":2,"character":13}}},
+                {"uri":uri,"range":{"start":{"line":3,"character":14},"end":{"line":3,"character":19}}}
+            ])
+        );
+        assert_eq!(result(3), &json!([references[1]]));
+        let highlights = result(4).as_array().expect("local highlights");
+        assert_eq!(highlights.len(), 2);
+        for (highlight, reference) in highlights.iter().zip(references) {
+            assert_eq!(highlight["range"], reference["range"]);
+        }
+        assert_eq!(result(5)["placeholder"], "value");
+        assert_eq!(result(5)["range"], references[1]["range"]);
+        let edits = result(6)["changes"][&uri]
+            .as_array()
+            .expect("lexical edits");
+        assert_eq!(edits.len(), 2);
+        for (edit, reference) in edits.iter().zip(references) {
+            assert_eq!(edit["newText"], "nested");
+            assert_eq!(edit["range"], reference["range"]);
+        }
+        assert!(result(7).is_null());
+        assert_eq!(
+            response_with_id(server.output(), 7)["error"]["code"],
+            -32803
+        );
+
+        let edited = source
+            .replace("value = 2ULL", "nested = 2ULL")
+            .replace("🧪\", value", "🧪\", nested");
+        server.send_without_drain(did_change(&uri, &edited, 2));
+        server.send_without_drain(references_request(
+            8,
+            &uri,
+            &edited,
+            "print(\"🧪\", nested)",
+            offset,
+            true,
+        ));
+        let refreshed = response_with_id(server.output(), 8)["result"]
+            .as_array()
+            .expect("current local references");
+        assert_eq!(
+            json!(refreshed),
+            json!([
+                {"uri":uri,"range":{"start":{"line":2,"character":8},"end":{"line":2,"character":14}}},
+                {"uri":uri,"range":{"start":{"line":3,"character":14},"end":{"line":3,"character":20}}}
+            ])
+        );
+    }
+}
+
+#[test]
 fn annotation_type_navigation_and_partial_tag_hover_follow_unsaved_edits() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml

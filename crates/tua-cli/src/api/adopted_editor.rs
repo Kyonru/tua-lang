@@ -300,6 +300,23 @@ impl AdoptedInputs {
                 include_declaration,
             );
         }
+        let options = LuauEditorOptions {
+            include_declaration: Some(include_declaration),
+            ..Default::default()
+        };
+        if let Some(details) = host
+            .stock_luajit_lexical_query(
+                workspace,
+                path,
+                position,
+                LuauEditorOperation::References,
+                Some(&options),
+                None,
+            )
+            .map_err(|error| ApiError::internal(error.to_string()))?
+        {
+            return reference_details(host, workspace, host.revision(), &details);
+        }
         let analysis = self.analyze(
             host,
             workspace,
@@ -309,10 +326,7 @@ impl AdoptedInputs {
                 position,
                 complete: false,
                 operation: Some(LuauEditorOperation::References),
-                options: Some(LuauEditorOptions {
-                    include_declaration: Some(include_declaration),
-                    ..Default::default()
-                }),
+                options: Some(options),
             }],
             true,
         )?;
@@ -352,48 +366,59 @@ impl AdoptedInputs {
             return Ok(json!({"analysisRevision": analysis.analysis.revision(),
                 "references": references.into_iter().map(super::super::reference_json).collect::<Vec<_>>()}));
         }
-        let Some(LuauQueryDetails::References {
-            locations,
-            omitted_targets,
-            category,
-        }) = analysis
+        let details = analysis
             .analysis
             .queries
             .first()
             .and_then(|query| query.details.as_ref())
-        else {
-            return Err(ApiError::internal("missing native reference result"));
-        };
-        let mut references = Vec::new();
-        let mut omissions = omitted_targets.len();
-        for location in locations {
-            if !location.module.starts_with(workspace.root()) {
-                omissions += 1; // no source paths outside capability scope
-                continue;
-            }
-            let Some(source) = host.source_text(&location.module) else {
-                omissions += 1;
-                continue;
-            };
-            let Some(span) = location.span.to_source_span(source) else {
-                omissions += 1;
-                continue;
-            };
-            let Some(category) = category else {
-                omissions += 1;
-                continue;
-            };
-            references.push(super::super::reference_json(tua_core::Reference {
-                path: location.module.clone(),
-                span,
-                kind: category.to_core_kind(),
-            }));
-        }
-        Ok(
-            json!({"analysisRevision": analysis.analysis.revision(), "references": references,
-            "omittedTargets": omissions}),
-        )
+            .ok_or_else(|| ApiError::internal("missing native reference result"))?;
+        reference_details(host, workspace, analysis.analysis.revision(), details)
     }
+}
+
+fn reference_details(
+    host: &AnalysisHost,
+    workspace: &ProjectWorkspace,
+    revision: u64,
+    details: &LuauQueryDetails,
+) -> Result<Value, ApiError> {
+    let LuauQueryDetails::References {
+        locations,
+        omitted_targets,
+        category,
+    } = details
+    else {
+        return Err(ApiError::internal("missing native reference result"));
+    };
+    let mut references = Vec::new();
+    let mut omissions = omitted_targets.len();
+    for location in locations {
+        if !location.module.starts_with(workspace.root()) {
+            omissions += 1; // no source paths outside capability scope
+            continue;
+        }
+        let Some(source) = host.source_text(&location.module) else {
+            omissions += 1;
+            continue;
+        };
+        let Some(span) = location.span.to_source_span(source) else {
+            omissions += 1;
+            continue;
+        };
+        let Some(category) = category else {
+            omissions += 1;
+            continue;
+        };
+        references.push(super::super::reference_json(tua_core::Reference {
+            path: location.module.clone(),
+            span,
+            kind: category.to_core_kind(),
+        }));
+    }
+    Ok(
+        json!({"analysisRevision": revision, "references": references,
+        "omittedTargets": omissions}),
+    )
 }
 
 fn symbol_json(

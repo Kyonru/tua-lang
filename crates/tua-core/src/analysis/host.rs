@@ -2371,13 +2371,15 @@ impl AnalysisHost {
 
     /// Authored lexical names in stock LuaJIT syntax outside Luau's grammar.
     #[cfg(feature = "luau-migration-spike")]
-    pub fn stock_luajit_lexical_definition(
+    pub fn stock_luajit_lexical_query(
         &self,
         workspace: &crate::ProjectWorkspace,
         path: &Path,
         position: SourcePosition,
+        operation: super::luau_spike::LuauEditorOperation,
+        options: Option<&super::luau_spike::LuauEditorOptions>,
         cancellation: Option<&super::luau_spike::LuauCancellation>,
-    ) -> Result<Option<Definition>, super::luau_spike::LuauError> {
+    ) -> Result<Option<super::luau_spike::LuauQueryDetails>, super::luau_spike::LuauError> {
         use super::luau_spike::LuauError;
         if self.vfs.kind(path) != Some(crate::VfsSourceKind::Lua)
             || workspace.is_ignored(path)
@@ -2401,13 +2403,12 @@ impl AnalysisHost {
         let Some((_, Some(parsed))) = self.stock_lua_document(path) else {
             return Ok(None);
         };
-        let scope = crate::scope::stock_lua_scope_map(&parsed);
+        let details =
+            super::stock_lua_navigation::lexical_query(&parsed, position, operation, options);
         if cancellation.is_some_and(super::luau_spike::LuauCancellation::is_cancelled) {
             return Err(LuauError::Cancelled);
         }
-        Ok(crate::definition::scope_lexical_definition(
-            &parsed, &scope, position,
-        ))
+        Ok(details)
     }
 
     pub fn document_highlights(

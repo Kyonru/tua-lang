@@ -1807,18 +1807,26 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    pub(super) fn stock_luajit_lexical_definition(
+    pub(super) fn stock_luajit_lexical_query(
         &self,
         path: &Path,
         position: SourcePosition,
+        operation: tua_core::analysis::luau_spike::LuauEditorOperation,
+        options: Option<&tua_core::analysis::luau_spike::LuauEditorOptions>,
         cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
-    ) -> Option<Result<Option<tua_core::Definition>, tua_core::analysis::luau_spike::LuauError>>
-    {
+    ) -> Option<
+        Result<
+            Option<tua_core::analysis::luau_spike::LuauQueryDetails>,
+            tua_core::analysis::luau_spike::LuauError,
+        >,
+    > {
         let workspace = self.stock_lua_workspace(path)?;
-        Some(self.core.stock_luajit_lexical_definition(
+        Some(self.core.stock_luajit_lexical_query(
             workspace,
             path,
             position,
+            operation,
+            options,
             Some(cancellation),
         ))
     }

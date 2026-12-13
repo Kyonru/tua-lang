@@ -342,14 +342,16 @@ impl LspServer {
 
     pub(super) fn request_uses_luau(&self, method: &str, uri: Option<&str>) -> bool {
         #[cfg(feature = "luau-migration-spike")]
-        if matches!(
-            method,
-            "textDocument/documentLink" | "textDocument/definition"
-        ) && uri.is_some_and(|uri| {
-            self.analysis
-                .stock_lua_workspace(&path_from_uri(uri))
-                .is_some()
-        }) {
+        if (method == "textDocument/documentLink"
+            || RequestKind::from_method(method)
+                .and_then(stock_lua_navigation_operation)
+                .is_some())
+            && uri.is_some_and(|uri| {
+                self.analysis
+                    .stock_lua_workspace(&path_from_uri(uri))
+                    .is_some()
+            })
+        {
             return true;
         }
         cfg!(feature = "luau-migration-spike")
@@ -431,15 +433,10 @@ impl LspServer {
             return result;
         }
         #[cfg(feature = "luau-migration-spike")]
-        if let Some(result) = self.stock_lua_annotation_response(&id, &message, request, cancelled)
+        if let Some(result) =
+            self.stock_lua_navigation_response(&id, &message, request, cancelled, tokens)
         {
             return result;
-        }
-        #[cfg(feature = "luau-migration-spike")]
-        if request == RequestKind::Definition {
-            if let Some(result) = self.stock_luajit_definition_response(&id, &message, tokens) {
-                return result;
-            }
         }
         let adopted_uri = request_uri.filter(|uri| {
             let path = path_from_uri(uri);
@@ -1321,22 +1318,16 @@ impl LspServer {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    fn stock_lua_annotation_response(
+    fn stock_lua_navigation_response(
         &self,
         id: &Value,
         message: &Value,
         request: RequestKind,
         cancelled: &AtomicBool,
+        tokens: &super::scheduler::RequestCancellation,
     ) -> Option<Value> {
-        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauEditorOptions};
-        let operation = match request {
-            RequestKind::Definition => LuauEditorOperation::Definition,
-            RequestKind::References => LuauEditorOperation::References,
-            RequestKind::DocumentHighlight => LuauEditorOperation::DocumentHighlights,
-            RequestKind::PrepareRename => LuauEditorOperation::PrepareRename,
-            RequestKind::Rename => LuauEditorOperation::Rename,
-            _ => return None,
-        };
+        use tua_core::analysis::luau_spike::LuauEditorOptions;
+        let operation = stock_lua_navigation_operation(request)?;
         let document = self.document_request(message)?;
         let position = document.position()?;
         if cancelled.load(Ordering::Acquire) {
@@ -1368,39 +1359,24 @@ impl LspServer {
             position,
             operation,
             options.as_ref(),
-        )?;
+        );
+        let details = match details {
+            Some(details) => details,
+            None => match self.analysis.stock_luajit_lexical_query(
+                &document.path,
+                position,
+                operation,
+                options.as_ref(),
+                tokens.luau.as_ref()?,
+            )? {
+                Ok(details) => details?,
+                Err(error) => return Some(adopted_error(id.clone(), error)),
+            },
+        };
         Some(if cancelled.load(Ordering::Acquire) {
             error_response(id.clone(), -32800, "request cancelled".into())
         } else {
             self.adopted_details_response(id.clone(), &details, document.source)
-        })
-    }
-
-    #[cfg(feature = "luau-migration-spike")]
-    fn stock_luajit_definition_response(
-        &self,
-        id: &Value,
-        message: &Value,
-        tokens: &super::scheduler::RequestCancellation,
-    ) -> Option<Value> {
-        let document = self.document_request(message)?;
-        let position = document.position()?;
-        let cancellation = tokens.luau.as_ref()?;
-        let result = self.analysis.stock_luajit_lexical_definition(
-            &document.path,
-            position,
-            cancellation,
-        )?;
-        Some(match result {
-            Ok(Some(definition)) => response(
-                id.clone(),
-                json!({
-                    "uri": super::uri::uri_from_path(&definition.path),
-                    "range": lsp_range_for_source(document.source, definition.span),
-                }),
-            ),
-            Ok(None) => return None,
-            Err(error) => adopted_error(id.clone(), error),
         })
     }
 
@@ -6726,6 +6702,21 @@ fn watched_file_changes(message: &Value) -> Vec<WatchedFileChange> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn stock_lua_navigation_operation(
+    request: RequestKind,
+) -> Option<tua_core::analysis::luau_spike::LuauEditorOperation> {
+    use tua_core::analysis::luau_spike::LuauEditorOperation;
+    Some(match request {
+        RequestKind::Definition => LuauEditorOperation::Definition,
+        RequestKind::References => LuauEditorOperation::References,
+        RequestKind::DocumentHighlight => LuauEditorOperation::DocumentHighlights,
+        RequestKind::PrepareRename => LuauEditorOperation::PrepareRename,
+        RequestKind::Rename => LuauEditorOperation::Rename,
+        _ => return None,
+    })
 }
 
 fn file_renames_from_request(message: &Value) -> Vec<FileRename> {

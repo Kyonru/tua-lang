@@ -6456,3 +6456,49 @@ qualification, and M8 requires a replay using its final HEAD.
   The original 347 failed fixture names and their current locations
   remain traceable in `m8-existing-editor-fixture-inventory.json` SHA
   `65300c4dd4673c71c42cba979ce909067dbfebe63ee4212ff9af350e776de340`.
+- The linked historical rich Dialogue preview fixture passed on its
+  existing marker-free entry point. A separate stdio replay verified the
+  original expression portrait, the unsaved character edit, the unsaved
+  dialogue edit, and literal mock text and pause markup in both marker-free
+  and adopted projects.
+  `dialogue-rich-preview-linked.log` SHA
+  `cfadd59bbbcabf725240d2c4cf5427fb2cfed08baf670659574b9a6faf488945`.
+  `marker-free-and-adopted-dialogue-rich-preview.json` SHA
+  `702f486af21790cb80b5ac6e925246604fb6cbb5d17f9280579ce47f4ab17ed3`.
+- The compiler with documented stock Lua script support and authored
+  LuaJIT definition navigation passed formatting, checking, building,
+  and applicable stock Lua 5.1 and LuaJIT target syntax for all 52
+  canonical projects. `stock-lua-authoring-tua` SHA
+  `3ec43fb6dceb3cc6d83ee609b79c2751f3e854d4cb77f592a1703948f2718037`.
+  `stock-lua-authoring-canonical/report.json` SHA
+  `c9ae58a2d18021cd7d08d83c0fd2bbc9ef0ab588fed4e6bec86c0473f971dbee`.
+- A direct replay of four historical completion fixtures in adopted
+  projects found the checked ECS `Velocity` fields in `if`, `elseif` and
+  `while` guards, no fields in the negative branch, and an optional
+  payload on hover. It also verified the two-hop Signal declaration and
+  emitter-inferred callback against unsaved partial member access, and
+  all four expected members of an unannotated stock Lua factory. The
+  upstream factory completion also exposes `new` and `__index`, both
+  reachable through the authored metatable. These fixtures have been
+  ported and are awaiting the linked replay.
+  `domain-cursor-historical-adopted-portfolio.json` SHA
+  `b45d8549b4b90bfd6e0f0917a9f182b519ad5938e65570e85e82f188e99940d8`.
+- The historical signature replay returned checked arguments for an
+  annotated Luau function, a Signal declared by a listener, and both
+  LuaCATS overloads through a stock Lua module. Its remaining editor
+  differences are missing authored parameter descriptions, unlabeled
+  Signal payload parameters, and a shorter overload selected while
+  entering the second argument. These fixtures still need resolution.
+  `historical-checked-signature-portfolio.json` SHA
+  `ab27eaa52d38b90dbf969148ccc9a2b868c68ed08c596494f36abf54a051ce36`.
+- Authored LuaJIT lexical references now share the original stock AST
+  with highlights, prepare rename and checked local edits in both
+  workspace modes. The linked fixtures verified exact UTF-16 locations
+  after an astral character, nested shadowing, exclusion of the
+  declaration on request, rejection of global capture, and refresh on
+  an unsaved edit. The API and MCP use the same source-owned references
+  and kept the file on disk untouched. An earlier LSP assertion used
+  byte offsets on the UTF-16 result and was replaced with exact protocol
+  ranges.
+  `checked-suppression-and-domain-completion-linked.log` SHA
+  `639ccbce4d178abe4c58f5585f5309290fb550d3c687a1cb8d60036e20147e43`.

@@ -9,6 +9,99 @@ use crate::source_text::{
 };
 use crate::{LuaDocAnnotationKind, ParsedSource, SourcePosition, SourceSpan};
 
+pub(super) fn lexical_query(
+    parsed: &ParsedSource,
+    position: SourcePosition,
+    operation: LuauEditorOperation,
+    options: Option<&LuauEditorOptions>,
+) -> Option<LuauQueryDetails> {
+    use crate::definition::source_backed_span;
+    use crate::ScopeDeclarationKind::{Function, Local, Parameter};
+    use LuauEditorOperation::{Definition, DocumentHighlights, PrepareRename, References, Rename};
+
+    let scope = crate::scope::stock_lua_scope_map(parsed);
+    let parser_position = parsed.raw.parser_position_for_source(position)?;
+    let symbol = scope.symbol_at_position(parser_position)?;
+    let declaration = scope.declaration(symbol)?;
+    let category = match declaration.kind {
+        Local => LuauReferenceCategory::Local,
+        Parameter => LuauReferenceCategory::Parameter,
+        Function => LuauReferenceCategory::Function,
+        _ => return None,
+    };
+    let location = |span| authored_location(parsed, source_backed_span(parsed, span)?);
+    if operation == Definition {
+        return Some(LuauQueryDetails::Definition {
+            locations: vec![location(declaration.name_span)?],
+            omitted_targets: Vec::new(),
+        });
+    }
+
+    let include_declaration = operation != References || options?.include_declaration?;
+    let locations = scope
+        .references_to_symbol(symbol, include_declaration)
+        .into_iter()
+        .map(|reference| location(reference.span))
+        .collect::<Option<Vec<_>>>()?;
+    Some(match operation {
+        PrepareRename => {
+            let cursor = LuauBytePosition::from_source_position(&parsed.source, position)?;
+            let target = locations
+                .into_iter()
+                .find(|location| location.span.start <= cursor && cursor <= location.span.end)?;
+            LuauQueryDetails::PrepareRename {
+                target: Some(target),
+                placeholder: Some(declaration.name.clone()),
+                omission: None,
+            }
+        }
+        References => LuauQueryDetails::References {
+            locations,
+            omitted_targets: Vec::new(),
+            category: Some(category),
+        },
+        DocumentHighlights => LuauQueryDetails::DocumentHighlights {
+            highlights: locations
+                .into_iter()
+                .map(|location| LuauDocumentHighlight {
+                    span: location.span,
+                    kind: LuauHighlightKind::Text,
+                })
+                .collect(),
+            omission: None,
+        },
+        Rename => {
+            let new_name = options?.new_name.as_deref()?;
+            let omission = if !crate::is_valid_rename_identifier(new_name) {
+                Some("Expected a valid replacement local name".to_owned())
+            } else if new_name != declaration.name
+                && crate::rename::rename_name_conflicts(&parsed.source, new_name, false)
+            {
+                Some("The replacement name is already used in this Lua file".to_owned())
+            } else {
+                None
+            };
+            let edits = if omission.is_some() {
+                Vec::new()
+            } else {
+                locations
+                    .into_iter()
+                    .map(|location| LuauEditorTextEdit {
+                        location,
+                        new_text: new_name.to_owned(),
+                    })
+                    .collect()
+            };
+            LuauQueryDetails::Rename {
+                edits,
+                old_name: Some(declaration.name.clone()),
+                omission,
+            }
+        }
+        _ => return None,
+    })
+}
+
 pub(super) fn is_annotation_line(source: &str, line: usize) -> bool {
     line_at(source, line)
         .and_then(|line| line.trim_start().strip_prefix("---"))
