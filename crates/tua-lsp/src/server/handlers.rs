@@ -1233,7 +1233,11 @@ impl LspServer {
                         )
                     } else {
                         let hover = query.ty.as_ref().or_else(|| query.binding.as_ref().map(|binding| &binding.ty)).map(|ty| {
-                            let documentation = query.documentation().map_or_else(String::new, |text| format!("\n\n{text}"));
+                            let documentation = [query.documentation(), query.authored_hover_documentation.as_deref()]
+                                .into_iter()
+                                .flatten()
+                                .map(|text| format!("\n\n{text}"))
+                                .collect::<String>();
                             if let Some((label, span)) = query.authored_hover_label(document.source) {
                                 json!({"contents":{"kind":"markdown","value":format!("```luau\n{label}: {ty}\n```{documentation}")},
                                     "range": lsp_range_for_source(document.source, span)})

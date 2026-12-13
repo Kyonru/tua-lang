@@ -771,6 +771,20 @@ pub(super) fn validate_and_remap(
                 return Err(transport("invalid checked documentation for editor query"));
             }
         }
+        if let Some(documentation) = &query.authored_hover_documentation {
+            if expected.complete
+                || expected.operation.is_some()
+                || query.hover_selection.is_none()
+                || query.ty.is_none()
+                || documentation.is_empty()
+                || documentation.len() > 4096
+                || documentation
+                    .bytes()
+                    .any(|byte| byte.is_ascii_control() && !matches!(byte, b'\t' | b'\n'))
+            {
+                return Err(transport("invalid authored hover documentation"));
+            }
+        }
         if query.builtin_documentation.is_some()
             && (expected.complete
                 || !matches!(

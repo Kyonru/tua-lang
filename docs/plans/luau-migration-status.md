@@ -5995,3 +5995,15 @@ qualification, and M8 requires a replay using its final HEAD.
   declarations, and an empty workspace. All four Module Explorer controls
   also passed in the same replay. `retained-multiroot-symbol-replay.log`
   SHA `002eba5cd3c18c94e399dde0dae3511936194b3e5479b5a9a5a24fb144b22a8b`.
+- The retained source annotation index now supplies authored hover prose
+  from the exact checked function or property identity. The linked hover
+  and checked guidance controls passed, including a function alias, a
+  same-name local shadow, and an unsaved documentation edit. The native
+  replay verified warm queries with zero checked modules and the absence
+  of prose in the definition-only API operation. Prose has its own bounded
+  wire field and does not enable the separate guidance diagnostics traversal.
+  `linked-authored-hover-abi.json` SHA
+  `b746ec613873f076dd2edb5572dec3fbebd0485825ca44b6e40e1d7ba55965e4`.
+  `retained-authored-hover-rename-lsp.log` SHA
+  `6bc259ed5fe339beb5a0186edaa32d54796b28028415f25457c0ec549651a692`.
+  The stock file-move fixture in that same replay remains open.

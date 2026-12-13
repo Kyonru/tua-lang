@@ -318,6 +318,12 @@ pub struct LuauQueryResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub documentation: Option<String>,
     #[serde(
+        rename = "authoredHoverDocumentation",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub authored_hover_documentation: Option<String>,
+    #[serde(
         rename = "builtinDocumentation",
         default,
         skip_serializing_if = "Option::is_none"

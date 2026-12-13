@@ -272,32 +272,43 @@ actors[1] = 'a'
 }
 
 #[test]
-fn hover_renders_docs_and_declaration_context_as_markdown() {
-    let uri = "file:///tmp/documented-hover.tua";
+fn hover_renders_checked_types_and_current_authored_markdown() {
+    let uri = "file:///tmp/documented-hover.luau";
     let source = r#"type Player = { hp: number }
 
 --- Applies damage.
----@param target Player affected player
----@return Player updated player
-local function damage(target)
+--- Returns the updated player.
+local function damage(target: Player): Player
   return target
 end
 
-damage({ hp = 10 })
-"#;
-    let output = run_messages(vec![
-        did_open(uri, source),
-        hover_request(2, uri, source, "damage({"),
-    ]);
-    let contents = hover_contents(&output, 2);
+local apply = damage
+apply({ hp = 10 })
 
-    assert!(contents.starts_with("```tua\nfunction damage(target: Player): Player\n```"));
-    assert!(contents.contains("Applies damage.\naffected player\nupdated player"));
-    assert!(contents.contains("- kind: function"));
-    assert!(contents.contains(&format!(
-        "- declared: {}:",
-        tua_core::path_from_file_uri(uri).display()
-    )));
+do
+  local function damage(target: Player): Player
+    return target
+  end
+
+  damage({ hp = 3 })
+end
+"#;
+    let mut server = TestServer::new();
+    server.send(did_open(uri, source));
+    server.send(hover_request(2, uri, source, "apply({"));
+    server.send(hover_request(3, uri, source, "damage({ hp = 3"));
+
+    let contents = hover_contents(server.output(), 2);
+    assert!(contents.starts_with("```luau\napply: (Player) -> Player\n```"));
+    assert!(contents.contains("Applies damage.\nReturns the updated player."));
+    assert!(!hover_contents(server.output(), 3).contains("Applies damage."));
+
+    let changed = source.replace("Applies damage.", "Resolves damage.");
+    server.send(did_change(uri, &changed, 2));
+    server.send(hover_request(4, uri, &changed, "apply({"));
+    let contents = hover_contents(server.output(), 4);
+    assert!(contents.contains("Resolves damage.\nReturns the updated player."));
+    assert!(!contents.contains("Applies damage."));
 }
 #[test]
 fn hover_unknown_symbol_returns_null_result() {

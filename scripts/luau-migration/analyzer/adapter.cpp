@@ -1415,7 +1415,7 @@ struct Session
         vectorLengths.clear();
         jitGuidance.clear();
         loveCallbackOrder.clear();
-        documentAnnotations.documents.clear();
+        documentAnnotations.clear();
         documentGuidance.clear();
         runtimeTypeFindings.clear();
         typeUsage.clear();
@@ -2176,11 +2176,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                     it = cache->erase(it);
                 else
                     ++it;
-    for (auto it = session.documentAnnotations.documents.begin(); it != session.documentAnnotations.documents.end();)
-        if (!session.resolver.sources.count(it->first))
-            it = session.documentAnnotations.documents.erase(it);
-        else
-            ++it;
+    session.documentAnnotations.retain(session.resolver.sources);
     for (auto it = session.typeUsage.begin(); it != session.typeUsage.end();)
         if (!session.resolver.sources.count(it->first))
             it = session.typeUsage.erase(it);
@@ -2251,6 +2247,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 const auto role = roles.value(source.name, "authored");
                 if (role == "authored" || role == "luacats-interface")
                     session.documentAnnotations.update(source, text->second);
+                else
+                    session.documentAnnotations.erase(source.name);
             }
             if (!session.hostEnvironment.is_null() && roles.value(source.name, "authored") == "authored")
             {
@@ -2544,7 +2542,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     const bool jitTableShape = production && jitPolicy != session.diagnosticPolicy.end() && jitPolicy->value("tableShapeDrift", false);
     const bool jitHotLoop = production && jitPolicy != session.diagnosticPolicy.end() && jitPolicy->value("hotLoopHints", false);
     const bool loveOrder = production && nativeLove && session.diagnosticPolicy.value("loveCallbackOrder", false);
-    const bool documentGuidance = production && !session.documentAnnotations.documents.empty() &&
+    const bool documentGuidance = production && session.documentAnnotations.hasGuidance() &&
         session.diagnosticPolicy.value("documentGuidance", false);
     const bool unusedTypeAliases = production && session.diagnosticPolicy.value("unusedTypeAliases", false);
     if (production || nativeEcs || nativeStore || session.loveClearNative || nativeGame)
@@ -3109,6 +3107,19 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             {
                 if (const auto* tags = session.documentAnnotations.forExpression(*module, expr); tags && tags->deprecated)
                     result["documentation"] = tua_doc::deprecationDocumentation(*tags->deprecated);
+                if (!query.contains("operation"))
+                {
+                    const auto* prose = session.documentAnnotations.forExpression(*module, expr, true);
+                    if (!prose)
+                    {
+                        if (!expr)
+                            prose = session.documentAnnotations.at(entry, hoverSelection->begin);
+                        else if (const auto local = expr->as<AstExprLocal>())
+                            prose = session.documentAnnotations.at(entry, local->local->location.begin);
+                    }
+                    if (prose && !prose->prose.empty() && result.contains("hoverSelection"))
+                        result["authoredHoverDocumentation"] = prose->prose;
+                }
                 if (const auto type = module->astTypes.find(expr))
                 {
                     if (const auto documentation = tua_save::editorDocumentation(*type))

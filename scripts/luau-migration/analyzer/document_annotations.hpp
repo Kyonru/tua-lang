@@ -10,6 +10,7 @@
 
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,6 +23,9 @@ struct Annotations
 {
     bool mustUse = false;
     std::optional<std::string> deprecated;
+    std::string prose;
+
+    bool hasGuidance() const { return mustUse || deprecated.has_value(); }
 };
 
 inline std::string deprecationDocumentation(const std::string& guidance)
@@ -47,11 +51,12 @@ using Lines = std::map<unsigned, Annotations>;
 // from Luau's checked type when the annotation is consumed.
 inline Lines capture(const SourceModule& source, const std::string& text)
 {
-    if (text.find("@nodiscard") == std::string::npos && text.find("@deprecated") == std::string::npos)
+    if (text.find("---") == std::string::npos)
         return {};
     const tua_editor::IndexedEditorSource view(text, nullptr);
     Lines result;
     Annotations block;
+    bool proseOverflow = false;
     unsigned next = 0;
     const auto& lines = view.analysis.starts;
     const auto blankLines = [&](unsigned first, unsigned end) {
@@ -59,7 +64,7 @@ inline Lines capture(const SourceModule& source, const std::string& text)
             .find_first_not_of(" \t\r\n") == std::string_view::npos;
     };
     const auto flush = [&] {
-        if (block.mustUse || block.deprecated)
+        if (block.hasGuidance() || !block.prose.empty())
         {
             auto declaration = next;
             while (declaration + 1 < lines.size() && blankLines(declaration, declaration + 1))
@@ -68,6 +73,7 @@ inline Lines capture(const SourceModule& source, const std::string& text)
                 result.emplace(declaration, std::move(block));
         }
         block = {};
+        proseOverflow = false;
     };
     for (const auto& comment : source.commentLocations)
     {
@@ -78,12 +84,15 @@ inline Lines capture(const SourceModule& source, const std::string& text)
         const unsigned line = comment.location.begin.line;
         auto spelling = view.spelling(comment.location);
         auto indent = view.spelling(Location(Position(line, 0), comment.location.begin));
-        if (indent.find_first_not_of(" \t") != std::string_view::npos || spelling.substr(0, 3) != "---")
+        if (indent.find_first_not_of(" \t") != std::string_view::npos ||
+            spelling.substr(0, 3) != "---" || spelling.substr(0, 4) == "----")
             continue;
         if (line < next || !blankLines(next, line))
             flush();
         next = line + 1;
         spelling.remove_prefix(3);
+        if (!spelling.empty() && spelling.back() == '\r')
+            spelling.remove_suffix(1);
         const auto tag = spelling.find_first_not_of(" \t");
         if (tag == std::string_view::npos)
             continue;
@@ -102,6 +111,23 @@ inline Lines capture(const SourceModule& source, const std::string& text)
                 guidance = {};
             block.deprecated = std::string(guidance);
         }
+        else if (spelling.front() != '@' && spelling.front() != '|' && !proseOverflow)
+        {
+            if (spelling.size() + block.prose.size() + 1 > 4096 ||
+                std::any_of(spelling.begin(), spelling.end(), [](unsigned char character) {
+                    return character < 32 && character != '\t';
+                }))
+            {
+                block.prose.clear();
+                proseOverflow = true;
+            }
+            else
+            {
+                if (!block.prose.empty())
+                    block.prose += '\n';
+                block.prose += spelling;
+            }
+        }
     }
     flush();
     return result;
@@ -113,10 +139,41 @@ public:
     void update(const SourceModule& source, const std::string& text)
     {
         auto annotations = capture(source, text);
+        if (std::any_of(annotations.begin(), annotations.end(), [](const auto& line) { return line.second.hasGuidance(); }))
+            guided.insert(source.name);
+        else
+            guided.erase(source.name);
         if (annotations.empty())
             documents.erase(source.name);
         else
             documents.insert_or_assign(source.name, std::move(annotations));
+    }
+
+    template<typename Sources>
+    void retain(const Sources& sources)
+    {
+        for (auto it = documents.begin(); it != documents.end();)
+            if (!sources.count(it->first))
+            {
+                guided.erase(it->first);
+                it = documents.erase(it);
+            }
+            else
+                ++it;
+    }
+
+    bool hasGuidance() const { return !guided.empty(); }
+
+    void erase(const ModuleName& owner)
+    {
+        documents.erase(owner);
+        guided.erase(owner);
+    }
+
+    void clear()
+    {
+        documents.clear();
+        guided.clear();
     }
 
     const Annotations* at(const ModuleName& owner, Position start) const
@@ -151,20 +208,26 @@ public:
         return nullptr;
     }
 
-    const Annotations* forExpression(const Module& module, const AstExpr* expression) const
+    const Annotations* forExpression(const Module& module, const AstExpr* expression, bool prose = false) const
     {
-        if (documents.empty())
+        if (!expression || documents.empty())
             return nullptr;
+        const auto matches = [prose](const Annotations* annotations) {
+            return annotations && (prose ? !annotations->prose.empty() : annotations->hasGuidance());
+        };
         if (const auto* type = module.astTypes.find(expression))
-            if (const auto* annotations = forType(*type))
+            if (const auto* annotations = forType(*type); matches(annotations))
                 return annotations;
         if (const auto* field = expression->as<AstExprIndexName>())
             if (const auto* receiver = module.astTypes.find(field->expr))
-                return forProperty(*receiver, field->index.value);
+                if (const auto* annotations = forProperty(*receiver, field->index.value); matches(annotations))
+                    return annotations;
         return nullptr;
     }
 
+private:
     std::map<ModuleName, Lines> documents;
+    std::set<ModuleName> guided;
 };
 
 enum class Rule
