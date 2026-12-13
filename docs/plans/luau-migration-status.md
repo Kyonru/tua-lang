@@ -6244,3 +6244,23 @@ qualification, and M8 requires a replay using its final HEAD.
   The documentation build passed
   (`standard-generic-navigation-docs.log` SHA
   `01a754e26b9d2ca697a8f04afadb9897fc7011c46fe3de0d82b27520c2ff85bd`).
+- Checked Luau aliases now navigate to the declaration name in the authored
+  scope, including imported aliases and aliases applied to a scalar
+  generic. A generic argument keeps its own binder and an applied alias
+  retains separate references and rename edits even inside an exported
+  function. The direct warm replay checked zero modules. The same native
+  build passed lexical rename scope safety and Signal and Store controls.
+  `source-alias-name-navigation-final-control.json` SHA
+  `decd2e4d2863dc5c5c7469429f21687fa1a45594c703ece4f05c3e0e73b08f95`.
+  `source-alias-name-generic-application-probe.json` SHA
+  `1f98ae8449f2e952da66589d95e43b2d88216fccaad89d2e2363800eb855e61e`.
+  `source-alias-name-navigation-final-reference-controls.json` SHA
+  `12e22f18d122df259789e454584f4270614c6ef8662af1c7ad720b0503bcf1f6`.
+- The linked LSP replay passed all 64 selected cases, including twelve
+  standalone navigation fixtures for shadowed locals and callbacks,
+  aliases, fields, requires, highlights and rename. Property references
+  include the authored record field, and highlights identify reads and
+  writes at the exact existing selections. The static and shared adapter
+  used the pinned dependency with no new upstream patch.
+  `source-alias-name-navigation-final-linked.log` SHA
+  `d72d86da290dc71a9c9550a8b6c112315c8f5027c3db10e7f899913f7f995d1a`.

@@ -3223,6 +3223,13 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 std::optional<std::string> category;
                 if (details)
                     category = "type-parameter";
+                if (!details)
+                {
+                    details = tua_editor::typeReferenceDetails(frontend, *module, *source, entry, position,
+                        operation, projection, cancellation, request, query);
+                    if (details)
+                        category = "type-alias";
+                }
                 if (!details && operation == "references" && !signalQueries.count(query.at("id").get<std::string>()))
                 {
                     details = tua_editor::exportedFunctionReferences(frontend, *module, *source, entry, position,
@@ -3232,17 +3239,10 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 }
                 if (!details && !tua_editor::lexicalTarget(*source, position, response))
                 {
-                    details = tua_editor::typeReferenceDetails(frontend, *module, *source, entry, position,
-                        operation, projection, cancellation, request, query);
+                    details = tua_editor::propertyReferenceDetails(*module, *source, entry, position,
+                        operation, projection, cancellation, request, query, frontend);
                     if (details)
-                        category = "type-alias";
-                    if (!details)
-                    {
-                        details = tua_editor::propertyReferenceDetails(*module, *source, entry, position,
-                            operation, projection, cancellation, request, query, frontend);
-                        if (details)
-                            category = "table-field";
-                    }
+                        category = "table-field";
                 }
                 if (!details)
                 {

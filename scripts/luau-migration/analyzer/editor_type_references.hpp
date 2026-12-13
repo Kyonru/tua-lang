@@ -36,10 +36,11 @@ inline std::optional<TypeAliasIdentity> resolvedAlias(Frontend& frontend, const 
     {
         // Scope alias-location maps intentionally omit generic parameters.
         // A resolved generic identity shadows an outer same-name alias.
-        if (auto type = module.astResolvedTypes.find(&reference); type && get<GenericType>(follow(*type)))
+        if (checkedGenericUse(module, reference))
             return std::nullopt;
-        if (auto location = aliasLocation(*scope, reference.name.value))
-            return TypeAliasIdentity{entry, reference.name.value, *location, reference.nameLocation};
+        if (aliasNameLocation(*scope, reference.name.value))
+            if (auto location = aliasLocation(*scope, reference.name.value))
+                return TypeAliasIdentity{entry, reference.name.value, *location, reference.nameLocation};
     }
     return std::nullopt;
 }
@@ -365,8 +366,7 @@ struct AliasOccurrences : AstVisitor
                 // An actual generic parameter belongs to another upstream
                 // identity. An otherwise unresolved same-name type use
                 // could denote this alias; do not silently omit it.
-                const auto type = module.astResolvedTypes.find(reference);
-                if (!type || !get<GenericType>(follow(*type)))
+                if (!checkedGenericUse(module, *reference))
                     unqualified = true;
             }
         }

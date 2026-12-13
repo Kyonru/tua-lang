@@ -1,4 +1,13 @@
 use super::*;
+
+fn standalone_navigation_uri(name: &str) -> String {
+    let suffix = if cfg!(feature = "luau-migration-spike") {
+        "luau"
+    } else {
+        "tua"
+    };
+    format!("file:///tmp/{name}.{suffix}")
+}
 use std::fmt::Write as _;
 
 #[test]
@@ -55,7 +64,7 @@ fn store_state_field_definition_tracks_unsaved_initializer_edit() {
 
 #[test]
 fn outer_local_definition_survives_nested_shadow_and_unsaved_edit() {
-    let uri = "file:///tmp/shadowed-outer-local-definition.tua";
+    let uri = &standalone_navigation_uri("shadowed-outer-local-definition");
     let source = r#"local value = { outer = 1 }
 local function use_inner()
   local value = { inner = "ok" }
@@ -115,7 +124,7 @@ local outside = value.outer
 
 #[test]
 fn anonymous_callback_parameter_definition_and_rename_use_scope_binding() {
-    let uri = "file:///tmp/anonymous-callback-navigation.tua";
+    let uri = &standalone_navigation_uri("anonymous-callback-navigation");
     let source = r#"type Box<T> = { value: T }
 local function box<T>(value: T): Box<T> return { value = value } end
 local function map(value: number, callback: (n: number) -> number): number return callback(value) end
@@ -169,7 +178,7 @@ fn inner_only_local_does_not_navigate_or_rename_from_outer_scope() {
 
 #[test]
 fn nested_anonymous_callback_parameters_rename_independently() {
-    let uri = "file:///tmp/nested-anonymous-callbacks.tua";
+    let uri = &standalone_navigation_uri("nested-anonymous-callbacks");
     let source = r#"local outer = function(n)
   local inner = function(n)
     return n + 2
@@ -469,9 +478,9 @@ EnemyEvents:emit("<|emitter|>duck.hit", vec2(1, 2))
 
 #[test]
 fn definition_returns_known_alias_function_local_and_table_field_locations() {
-    let uri = "file:///tmp/definition.tua";
+    let uri = &standalone_navigation_uri("definition");
     let source = r#"type Vec2 = { x: number, y: number }
-type Player = { pos: Vec2, hp: number, alive?: boolean }
+type Player = { pos: Vec2, hp: number, alive: boolean? }
 
 local player: Player = {
   pos = { x = 0, y = 0 },
@@ -502,11 +511,7 @@ player.hp = player.hp - 1
 
 #[test]
 fn generic_function_parameter_type_navigates_to_its_binder() {
-    let uri = if cfg!(feature = "luau-migration-spike") {
-        "file:///tmp/generic-binder-definition.luau"
-    } else {
-        "file:///tmp/generic-binder-definition.tua"
-    };
+    let uri = &standalone_navigation_uri("generic-binder-definition");
     let source = r#"local function identity<T>(value: T): T
   return value
 end
@@ -518,18 +523,14 @@ local _text: string = identity("text")
     ]);
 
     let definition = response_with_id(&output, 2)["result"].clone();
-    assert_eq!(definition["uri"], uri);
+    assert_eq!(definition["uri"], uri.as_str());
     assert_eq!(range_text(source, &definition["range"]), "T");
     assert_eq!(definition["range"]["start"]["line"], 0);
 }
 
 #[test]
 fn generic_function_type_parameter_navigation_respects_shadowing_and_rename() {
-    let uri = if cfg!(feature = "luau-migration-spike") {
-        "file:///tmp/generic-binder-shadowing.luau"
-    } else {
-        "file:///tmp/generic-binder-shadowing.tua"
-    };
+    let uri = &standalone_navigation_uri("generic-binder-shadowing");
     let source = r#"local function outer<T>(value: T): T
   local function inner<T>(inner_value: T): T
     return inner_value
@@ -2104,7 +2105,7 @@ fn will_rename_files_only_edits_the_affected_workspace_root() {
 }
 #[test]
 fn document_highlight_returns_symbol_usages() {
-    let uri = "file:///tmp/document-highlight.tua";
+    let uri = &standalone_navigation_uri("document-highlight");
     let source = r#"type Player = { hp: number }
 
 local player: Player = { hp = 10 }
@@ -2122,7 +2123,26 @@ player.hp = player.hp - 1
         document_highlight_request(2, uri, source, "damage(player", "damage(".len()),
     ]);
 
-    assert_document_highlight_texts(&output, 2, source, ["player", "player", "player", "player"]);
+    if cfg!(feature = "luau-migration-spike") {
+        let highlights = response_with_id(&output, 2)["result"].as_array().unwrap();
+        let ranges = highlights
+            .iter()
+            .map(|highlight| range_text(source, &highlight["range"]))
+            .collect::<Vec<_>>();
+        let kinds = highlights
+            .iter()
+            .map(|highlight| highlight["kind"].as_u64().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(ranges, ["player", "player", "player", "player"]);
+        assert_eq!(kinds, [3, 2, 2, 2]);
+    } else {
+        assert_document_highlight_texts(
+            &output,
+            2,
+            source,
+            ["player", "player", "player", "player"],
+        );
+    }
 }
 #[test]
 fn document_highlight_unknown_document_returns_empty_array() {
@@ -2134,7 +2154,7 @@ fn document_highlight_unknown_document_returns_empty_array() {
 }
 #[test]
 fn definition_unknown_symbol_returns_null_result() {
-    let uri = "file:///tmp/unknown-definition.tua";
+    let uri = &standalone_navigation_uri("unknown-definition");
     let source = "local result = missing\n";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -2148,9 +2168,9 @@ fn definition_unknown_symbol_returns_null_result() {
 }
 #[test]
 fn references_returns_alias_function_local_and_table_field_locations() {
-    let uri = "file:///tmp/references.tua";
+    let uri = &standalone_navigation_uri("references");
     let source = r#"type Vec2 = { x: number, y: number }
-type Player = { pos: Vec2, hp: number, alive?: boolean }
+type Player = { pos: Vec2, hp: number, alive: boolean? }
 
 local player: Player = {
   pos = { x = 0, y = 0 },
@@ -2180,11 +2200,19 @@ local unresolved = missing
     assert_reference_texts(&output, 2, source, ["Player", "Player", "Player", "Player"]);
     assert_reference_texts(&output, 3, source, ["damage", "damage"]);
     assert_reference_texts(&output, 4, source, ["player", "player", "player", "player"]);
-    assert_reference_texts(&output, 5, source, ["hp", "hp", "hp", "hp"]);
+    if cfg!(feature = "luau-migration-spike") {
+        assert_reference_texts(&output, 5, source, ["hp", "hp", "hp", "hp", "hp"]);
+        let locations = response_with_id(&output, 5)["result"].as_array().unwrap();
+        assert!(locations.iter().any(|location| {
+            location["range"]["start"] == lsp_position_with_offset(source, "hp: number", 0)
+        }));
+    } else {
+        assert_reference_texts(&output, 5, source, ["hp", "hp", "hp", "hp"]);
+    }
 }
 #[test]
 fn references_returns_require_alias_usages() {
-    let uri = "file:///tmp/require-alias-references.tua";
+    let uri = &standalone_navigation_uri("require-alias-references");
     let source = r#"local Player = require("player")
 Player.load()
 Player.draw()
@@ -2403,7 +2431,7 @@ fn references_unknown_document_returns_empty_array() {
 }
 #[test]
 fn prepare_rename_returns_alias_and_table_field_ranges_and_placeholders() {
-    let uri = "file:///tmp/prepare-rename.tua";
+    let uri = &standalone_navigation_uri("prepare-rename");
     let source = r#"type Player = { hp: number }
 local player: Player = { hp = 10 }
 player.hp = player.hp - 1
@@ -2423,9 +2451,9 @@ player.hp = player.hp - 1
 }
 #[test]
 fn rename_returns_workspace_edits_for_alias_function_local_and_parameter() {
-    let uri = "file:///tmp/rename.tua";
+    let uri = &standalone_navigation_uri("rename");
     let source = r#"type Vec2 = { x: number, y: number }
-type Player = { pos: Vec2, hp: number, alive?: boolean }
+type Player = { pos: Vec2, hp: number, alive: boolean? }
 
 local player: Player = {
   pos = { x = 0, y = 0 },

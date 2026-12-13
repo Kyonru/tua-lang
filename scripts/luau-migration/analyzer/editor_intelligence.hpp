@@ -189,6 +189,19 @@ inline std::optional<Location> aliasLocation(const Scope& scope, const Name& nam
     return std::nullopt;
 }
 
+inline std::optional<Location> aliasNameLocation(const Scope& scope, const Name& name)
+{
+    for (auto current = &scope; current; current = current->parent.get())
+        if (current->privateTypeBindings.count(name) || current->exportedTypeBindings.count(name))
+        {
+            const auto location = current->typeAliasNameLocations.find(name);
+            if (location != current->typeAliasNameLocations.end())
+                return location->second;
+            return std::nullopt;
+        }
+    return std::nullopt;
+}
+
 inline bool typeAliasTarget(Frontend& frontend, const Module& module, const ModuleName& entry,
     const AstTypeReference& type, Position position, LocationCollector& result)
 {
@@ -201,14 +214,14 @@ inline bool typeAliasTarget(Frontend& frontend, const Module& module, const Modu
         auto imported = owner ? frontend.moduleResolver.getModule(*owner) : nullptr;
         if (!imported)
             return false;
-        auto it = imported->exportedTypeBindings.find(type.name.value);
-        if (it != imported->exportedTypeBindings.end() && it->second.definitionLocation)
-        {
-            result.add(owner, *it->second.definitionLocation);
-            return true;
-        }
+        if (imported->exportedTypeBindings.count(type.name.value))
+            if (auto location = aliasNameLocation(*imported->getModuleScope(), type.name.value))
+            {
+                result.add(owner, *location);
+                return true;
+            }
     }
-    else if (auto location = aliasLocation(*scope, type.name.value))
+    else if (auto location = aliasNameLocation(*scope, type.name.value))
     {
         result.add(entry, *location);
         return true;

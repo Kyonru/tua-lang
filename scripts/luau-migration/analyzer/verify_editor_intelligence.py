@@ -170,7 +170,10 @@ local incomplete = choose("y",
             "span": {"start": [0, 0], "end": [0, 0]},
         }], module
         alias = replies["alias"]["details"]["locations"]
-        assert alias[0]["module"] == "dep.luau" and alias[0]["span"]["start"] == [1, 0], alias
+        assert len(alias) == 1 and alias[0]["module"] == "dep.luau", alias
+        alias_start, alias_end = alias[0]["span"]["start"], alias[0]["span"]["end"]
+        assert alias_start[0] == alias_end[0] == 1, alias
+        assert dependency.encode().splitlines()[1][alias_start[1]:alias_end[1]] == b"Actor", alias
         prop = replies["property"]["details"]["locations"][0]
         assert prop["module"] == "dep.luau", prop
         start, end = prop["span"]["start"], prop["span"]["end"]

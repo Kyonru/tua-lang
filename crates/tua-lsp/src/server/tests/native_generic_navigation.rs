@@ -1,6 +1,41 @@
 use super::*;
 
 #[test]
+fn a_type_alias_applied_to_a_generic_keeps_its_own_identity() {
+    let uri = "file:///tmp/applied-generic-alias.luau";
+    let source = r#"type Identity<Value> = Value
+
+local function keep<T>(value: Identity<T>): T
+  return value
+end
+
+return keep
+"#;
+    let output = run_messages(vec![
+        did_open(uri, source),
+        definition_request(2, uri, source, "Identity<T>", 1),
+        references_request(3, uri, source, "Identity<T>", 1, true),
+        rename_request(4, uri, source, "Identity<T>", 1, "Preserved"),
+        definition_request(5, uri, source, "Identity<T>", "Identity<".len()),
+    ]);
+    assert_definition_text(&output, 2, uri, source, "Identity");
+    assert_reference_texts(&output, 3, source, ["Identity", "Identity"]);
+    assert_rename_edit_texts(
+        &output,
+        4,
+        uri,
+        source,
+        ["Identity", "Identity"],
+        "Preserved",
+    );
+    assert_definition_text(&output, 5, uri, source, "T");
+    assert_eq!(
+        response_with_id(&output, 5)["result"]["range"]["start"]["line"],
+        2
+    );
+}
+
+#[test]
 fn checked_generic_bindings_drive_navigation_and_rename_in_both_suffixes() {
     let source = r#"type Item = number
 
