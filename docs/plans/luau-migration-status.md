@@ -5898,3 +5898,13 @@ qualification, and M8 requires a replay using its final HEAD.
   `f1337dc91b06bc201c7a81d2774b21ec511cd924fbdeb66f3dba59a713dd30e5`.
   The linked replay also passed the standard signature trigger, retrigger
   and nested-call overload controls in `stock-signature-documentation-lsp.log`.
+- Linked formatting no longer enters the legacy typed parser. Standard
+  Luau uses the validated layout path, ordinary Lua and LuaJIT retain the
+  stock parser, and Dialogue keeps its authored formatter. All 17 editor
+  formatting tests, 116 Core formatter controls, and 11 actual CLI
+  formatter workflows passed, including the conversion diagnostic for
+  formerly typed `.lua` sources. The historical formatter controls still
+  run in Core unit tests. `test-only-legacy-formatting-core.log` SHA
+  `dccdf9a85c42c7e648c2f94173f529a7d86bcbd34d0edc82487111192fc804a0` and
+  `native-format-cli-replay.log` SHA
+  `49144f7029aef171d805c69b10a120fd9d9c0b1113a03d1e96ea1bd383b6d665`.

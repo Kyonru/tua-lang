@@ -7,7 +7,7 @@ fn formatting_returns_full_document_edit() {
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
@@ -31,7 +31,7 @@ fn formatting_returns_empty_edits_when_unchanged() {
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
@@ -49,7 +49,7 @@ fn formatting_returns_null_for_parse_errors() {
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, "local value = \n"));
@@ -131,7 +131,7 @@ end
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
@@ -159,7 +159,7 @@ fn range_formatting_returns_null_for_parse_errors() {
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
@@ -184,7 +184,7 @@ end
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
@@ -213,7 +213,7 @@ fn on_type_formatting_ignores_unstable_triggers_and_parse_errors() {
     let invalid_uri = temp.uri_for("src/invalid.tua");
     let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
@@ -239,7 +239,7 @@ fn formatting_differences_do_not_publish_lint_diagnostics() {
     let temp = TempProject::new("formatting-is-not-linting");
     let source = "return 1   \n";
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -260,7 +260,7 @@ fn formatting_uses_shared_readable_statement_and_table_defaults() {
     let source = "local a=1; local b=2\nreturn { a = a,\n b = b }\n";
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
     server.send(formatting_request(2, &uri));
@@ -280,7 +280,7 @@ fn formatting_preserves_scope_after_split_compact_guard() {
     let source = "local function allowed(a: boolean, b: boolean): boolean\n  if not a\n    or not b then return false end\n  return true\nend\nlocal after = 1\n";
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
     server.send(formatting_request(2, &uri));
@@ -300,7 +300,7 @@ fn range_formatting_uses_utf16_columns_after_non_bmp_string() {
     let source = "local label = \"😀\"; local amount=1\nlocal after=2\n";
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
     let start = lsp_position_of(source, "local amount");
@@ -323,7 +323,7 @@ fn on_type_formatting_preserves_statements_when_line_counts_match() {
     let source = "local first=1; local second=2\n\n";
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
     server.send(on_type_formatting_request(
@@ -338,7 +338,7 @@ fn on_type_formatting_preserves_statements_when_line_counts_match() {
 #[test]
 fn formatting_keeps_comments_between_table_keys_and_values() {
     let temp = TempProject::new("formatting-key-comments");
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     for key in ["key", "[\"key\"]"] {
         let source = format!("local t={{ {key} -- key note\n= \"value\" }}\n");
         let uri = temp.uri_for("src/main.tua");
@@ -377,7 +377,8 @@ fn formatting_lua_documents_preserves_luajit_literals_and_labels() {
 }
 
 #[test]
-fn formatting_honors_project_language_for_a_lua_extension() {
+#[cfg(feature = "luau-migration-spike")]
+fn formatting_requires_converting_formerly_typed_lua() {
     let temp = TempProject::new("formatting-typed-lua");
     temp.write("tua.toml", "source = \"src\"\nextension = \"lua\"\n");
     let uri = temp.uri_for("src/main.lua");
@@ -385,7 +386,20 @@ fn formatting_honors_project_language_for_a_lua_extension() {
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, "local value: number=1\n"));
     server.send(formatting_request(2, &uri));
-    let edits = response_with_id(server.output(), 2)["result"]
+    assert_eq!(response_with_id(server.output(), 2)["result"], Value::Null);
+    assert!(last_published_diagnostics(server.output(), &uri)
+        .iter()
+        .any(|item| item["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("requires explicit Luau adoption"))));
+
+    let config = temp.uri_for("tua.toml");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    server.send(watched_files_changed([(&config, 2)]));
+    let converted = temp.uri_for("src/main.tua");
+    server.send(did_open(&converted, "local value: number=1\n"));
+    server.send(formatting_request(3, &converted));
+    let edits = response_with_id(server.output(), 3)["result"]
         .as_array()
         .expect("configured typed source should format");
     assert_eq!(edits[0]["newText"], "local value: number = 1\n");

@@ -7,9 +7,11 @@ pub use adopted_luau::{format_luau_source, format_luau_source_on_type, format_lu
 
 use std::path::Path;
 
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
+use crate::parse_tua_source;
 use crate::{
-    parse_lua_source, parse_tua_source, Diagnostic, ParsedLanguage, ParsedSource, SourcePosition,
-    SourceSpan, TextEdit,
+    parse_lua_source, Diagnostic, ParsedLanguage, ParsedSource, SourcePosition, SourceSpan,
+    TextEdit,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -86,6 +88,7 @@ impl Default for FormatOptions {
     }
 }
 
+#[cfg(test)]
 pub fn format_tua_source(
     path: impl AsRef<Path>,
     source: impl Into<String>,
@@ -115,6 +118,7 @@ pub fn format_source(
     stylua::format(&parsed, options, None)
 }
 
+#[cfg(test)]
 pub fn format_tua_source_range(
     path: impl AsRef<Path>,
     source: impl Into<String>,
@@ -154,6 +158,7 @@ pub fn format_source_range(
     ))
 }
 
+#[cfg(test)]
 pub fn format_tua_source_on_type(
     path: impl AsRef<Path>,
     source: impl Into<String>,
@@ -207,8 +212,7 @@ pub fn format_source_on_type(
     ))
 }
 
-/// Format an already parsed source; retain its source if output validation fails.
-/// Use `format_tua_source` when formatting diagnostics are needed.
+#[cfg(test)]
 pub fn format_parsed_source(parsed: &ParsedSource, options: &FormatOptions) -> String {
     stylua::format(parsed, options, None).unwrap_or_else(|_| parsed.source.clone())
 }
@@ -220,7 +224,10 @@ fn parse_source(
 ) -> Result<ParsedSource, Vec<Diagnostic>> {
     match language {
         ParsedLanguage::Lua => parse_lua_source(path, source),
+        #[cfg(any(test, not(feature = "luau-migration-spike")))]
         ParsedLanguage::Tua => parse_tua_source(path, source),
+        #[cfg(all(not(test), feature = "luau-migration-spike"))]
+        ParsedLanguage::Tua => Err(vec![crate::project_model::luau_adoption_required(path)]),
     }
 }
 
