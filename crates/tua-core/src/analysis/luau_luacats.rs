@@ -27,6 +27,12 @@ const GENERATED_PREFIX: &str = "__TuaLuaCats";
 const MAX_FACTS: usize = 16_384;
 const MAX_DEPTH: usize = 64;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReturnInference {
+    StaticInterface,
+    AuthoredBody,
+}
+
 /// Byte ranges in the original, immutable UTF-8 source (including any BOM)
 /// and the generated analysis text. Neither range is an LSP position.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -753,7 +759,13 @@ impl<'a> Extractor<'a> {
                 self.table_fields(id, table, depth + 1)?;
                 Ok(Value::Record(id))
             }
-            Expression::Function(function) => self.function(function.body(), docs, None, false),
+            Expression::Function(function) => self.function(
+                function.body(),
+                docs,
+                None,
+                false,
+                ReturnInference::StaticInterface,
+            ),
             _ => {
                 if let Some(ty) = self.literal_type(expression)? {
                     Ok(Value::Types(vec![ty]))
@@ -908,6 +920,7 @@ impl<'a> Extractor<'a> {
         docs: &[&LuaDocAnnotation],
         owner: Option<usize>,
         colon: bool,
+        return_inference: ReturnInference,
     ) -> Result<Value, LuaCatsIssue> {
         let source = self.range(body)?;
         let guidance = FunctionGuidance::from_annotations(docs);
@@ -1160,7 +1173,10 @@ impl<'a> Extractor<'a> {
                 "LuaCATS parameter annotation does not bind to authored declaration",
             ));
         }
-        if returns.is_empty() && has_value_return(body.block()) {
+        if return_inference == ReturnInference::StaticInterface
+            && returns.is_empty()
+            && has_value_return(body.block())
+        {
             // A direct returned literal/parameter pack is a source-visible
             // contract, not general body inference. Anything involving
             // local computations/control flow belongs to the upstream
@@ -1283,7 +1299,13 @@ impl<'a> Extractor<'a> {
                 }
             }
             Stmt::LocalFunction(function) => {
-                let value = self.function(function.body(), &docs, None, false)?;
+                let value = self.function(
+                    function.body(),
+                    &docs,
+                    None,
+                    false,
+                    ReturnInference::StaticInterface,
+                )?;
                 self.locals.insert(token_text(function.name()), value);
             }
             Stmt::FunctionDeclaration(function) => {
@@ -1302,7 +1324,13 @@ impl<'a> Extractor<'a> {
                         Some(Value::Record(id)) => Some(id),
                         _ => None,
                     });
-                let value = self.function(function.body(), &docs, owner, colon)?;
+                let value = self.function(
+                    function.body(),
+                    &docs,
+                    owner,
+                    colon,
+                    ReturnInference::StaticInterface,
+                )?;
                 let origin = self.range(*name_tokens.last().expect("function name"))?;
                 self.store(
                     &names,
@@ -2083,16 +2111,28 @@ pub(super) fn prepare_luacats_source(
     lua_version: LuaVersion,
 ) -> Result<PreparedLuaCatsSource, LuaCatsIssue> {
     let parsed = parse_luacats_source(&input, true)?;
-    if input.library.is_none() && !parsed.raw.has_return() {
+    let authored_body = || {
         let mut extractor = Extractor::new(&parsed, input.source);
         extractor.collect_declarations()?;
-        if let Some(insertions) = authored_function_insertions(&extractor) {
+        Ok(authored_function_insertions(
+            &extractor,
+            ReturnInference::AuthoredBody,
+        ))
+    };
+    if input.library.is_none() && !parsed.raw.has_return() {
+        if let Some(insertions) = authored_body()? {
             return Ok(PreparedLuaCatsSource::AuthoredBody(insertions));
         }
     }
-    project_parsed_interface(input, parsed, lua_version)
-        .map(Arc::new)
-        .map(PreparedLuaCatsSource::Interface)
+    match project_parsed_interface(&input, &parsed, lua_version) {
+        Ok(projection) => Ok(PreparedLuaCatsSource::Interface(Arc::new(projection))),
+        Err(issue @ LuaCatsIssue::Unsupported { .. }) if input.library.is_none() => {
+            authored_body()?
+                .map(PreparedLuaCatsSource::AuthoredBody)
+                .ok_or(issue)
+        }
+        Err(issue) => Err(issue),
+    }
 }
 
 fn project_interface(
@@ -2101,7 +2141,7 @@ fn project_interface(
     lua_version: LuaVersion,
 ) -> Result<LuaCatsProjection, LuaCatsIssue> {
     let parsed = parse_luacats_source(&input, require_annotations)?;
-    project_parsed_interface(input, parsed, lua_version)
+    project_parsed_interface(&input, &parsed, lua_version)
 }
 
 fn parse_luacats_source(
@@ -2154,8 +2194,8 @@ fn parse_luacats_source(
 }
 
 fn project_parsed_interface(
-    input: LuaCatsInput<'_>,
-    parsed: ParsedSource,
+    input: &LuaCatsInput<'_>,
+    parsed: &ParsedSource,
     lua_version: LuaVersion,
 ) -> Result<LuaCatsProjection, LuaCatsIssue> {
     let mapping = input
@@ -2189,11 +2229,12 @@ fn project_parsed_interface(
             reason: "source is not the resolved analysis or runtime module".into(),
         });
     }
-    let mut extractor = Extractor::new(&parsed, input.source);
+    let mut extractor = Extractor::new(parsed, input.source);
     extractor.lua_version = lua_version;
     let returned = extractor.extract()?;
     let body_insertions = if input.library.is_none() {
-        authored_function_insertions(&extractor).unwrap_or_default()
+        authored_function_insertions(&extractor, ReturnInference::StaticInterface)
+            .unwrap_or_default()
     } else {
         Vec::new()
     };
@@ -2218,8 +2259,8 @@ fn project_parsed_interface(
         mapping,
         analysis_source: writer.source,
         origins: writer.origins,
-        annotations: parsed.lua_doc_annotations,
-        annotation_diagnostics: parsed.lua_doc_diagnostics,
+        annotations: parsed.lua_doc_annotations.clone(),
+        annotation_diagnostics: parsed.lua_doc_diagnostics.clone(),
         body_insertions: Arc::new(body_insertions),
     })
 }
@@ -2232,10 +2273,11 @@ pub struct LuauGeneratedDataInsertion {
 
 pub type GeneratedDataAnnotations = BTreeMap<PathBuf, Arc<Vec<LuauGeneratedDataInsertion>>>;
 
-/// Qualify a module for checking its original body with complete LuaCATS
-/// contracts on ordinary local functions and their top-level type aliases.
+/// Place authored LuaCATS annotations on the original function declarations.
+/// Upstream can infer missing parts when the original body is the authority.
 fn authored_function_insertions(
     extractor: &Extractor<'_>,
+    return_inference: ReturnInference,
 ) -> Option<Vec<LuauGeneratedDataInsertion>> {
     let parsed = extractor.parsed;
     let annotations = &parsed.lua_doc_annotations;
@@ -2257,31 +2299,48 @@ fn authored_function_insertions(
     let mut represented = alias_count;
     let mut insertions = authored_alias_insertions(extractor)?;
     for statement in parsed.ast.nodes().stmts() {
-        let Stmt::LocalFunction(function) = statement else {
-            continue;
+        let (body, name, tags) = match statement {
+            Stmt::LocalFunction(function) => (
+                function.body(),
+                function.name(),
+                extractor.leading(function),
+            ),
+            Stmt::FunctionDeclaration(function)
+                if return_inference == ReturnInference::AuthoredBody
+                    && function.name().method_name().is_none() =>
+            {
+                (
+                    function.body(),
+                    function.name().names().iter().last()?,
+                    extractor.leading(function),
+                )
+            }
+            _ => continue,
         };
-        let tags = extractor
-            .leading(function)
+        let tags = tags
             .into_iter()
             .filter(|tag| !matches!(tag.kind, LuaDocAnnotationKind::Alias(_)))
             .collect::<Vec<_>>();
         if tags.is_empty() {
             continue;
         }
-        if !tags
-            .iter()
-            .any(|tag| matches!(tag.kind, LuaDocAnnotationKind::Return(_)))
+        if return_inference == ReturnInference::StaticInterface
+            && !tags
+                .iter()
+                .any(|tag| matches!(tag.kind, LuaDocAnnotationKind::Return(_)))
         {
             return None;
         }
-        let body = function.body();
-        let Value::Function(contracts) = extractor.function(body, &tags, None, false).ok()? else {
+        let Value::Function(contracts) = extractor
+            .function(body, &tags, None, false, return_inference)
+            .ok()?
+        else {
             return None;
         };
         let [contract] = contracts.as_slice() else {
             return None;
         };
-        if contract.returns.is_empty() || contract.params.len() != body.parameters().len() {
+        if contract.params.len() != body.parameters().len() {
             return None;
         }
         if !contract.generics.is_empty() {
@@ -2291,11 +2350,14 @@ fn authored_function_insertions(
                 .map(|(name, _)| name.as_str())
                 .collect::<Vec<_>>();
             insertions.push(LuauGeneratedDataInsertion {
-                at: extractor.coordinates.node(function.name())?.end,
+                at: extractor.coordinates.node(name)?.end,
                 text: format!("<{}>", names.join(", ")),
             });
         }
         for (node, parameter) in body.parameters().iter().zip(&contract.params) {
+            if parameter.dynamic && return_inference == ReturnInference::AuthoredBody {
+                continue;
+            }
             let Parameter::Name(name) = node else {
                 return None;
             };
@@ -2321,6 +2383,10 @@ fn authored_function_insertions(
                 text: writer.source,
             });
         }
+        represented += tags.len();
+        if contract.returns.is_empty() {
+            continue;
+        }
         let mut writer = Writer::default();
         writer.text(": ");
         let pack = contract.returns.len() > 1;
@@ -2345,7 +2411,6 @@ fn authored_function_insertions(
                 .end,
             text: writer.source,
         });
-        represented += tags.len();
     }
     (represented > alias_count && represented == annotations.len()).then_some(insertions)
 }

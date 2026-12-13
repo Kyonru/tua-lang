@@ -6653,3 +6653,24 @@ qualification, and M8 requires a replay using its final HEAD.
   placement, ray and distance parameter documentation.
   `scene3d-native-editor-parity-probe.json` SHA
   `58dd50212e5ff4917057cfb3a0889e023d456a87c9c6a2fa3e9adbed39fe6483`.
+- The marker-free and adopted ordinary-Lua comparison exposed a false
+  interface rejection for a named table function with a documented
+  parameter and an inferred record result. The authored-body projection
+  now applies the documented parameter and leaves the result to the
+  retained upstream checker when the static interface cannot qualify it.
+  The linked fixture passed diagnostics, precise field hover, parameter
+  documentation, exact definition and an unsaved change from numeric to
+  string payload. The complete stdio comparison also passed field
+  completion, inlay hints, module links and checked renaming of the
+  lexical local while preserving its exported table key.
+  The stock LuaJIT and Lua 5.1 runtime replay verified byte-identical
+  authored Lua, successful execution and type rejection for both a wrong
+  argument and an incompatible inferred result.
+  `stock-luacats-partial-return-native-feasibility.json` SHA
+  `f339bcff233a85df30a99a030356cd7c5d627ea9a3de905c5a895def4766527a`.
+  `stock-luacats-partial-return-linked.log` SHA
+  `faa13844b3322191c1882aa7cad66ccc39d1f163455bd826e034a105aa05f601`.
+  `stock-luacats-partial-export-runtime.log` SHA
+  `9dde6ab3c1f782ee14f6944f15b0eeee030c911143756dfda9266c2c590aadca`.
+  `ordinary-stock-editor-partial-luacats-parity.json` SHA
+  `d93ad9160037e2ac3d39455a8a0ddf2844093a17327d1a24e29c78c568e0cc17`.

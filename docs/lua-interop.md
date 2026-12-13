@@ -271,6 +271,13 @@ module can export their ordinary Lua results to a plain Lua caller.
 Tua can infer simple Lua module exports, but LuaDoc annotations provide stable
 types and documentation at the boundary.
 
+For an ordinary Lua function with a documented parameter and no declared
+return type, Luau can infer the return type from the function body. If
+`---@param name string` documents a factory that returns
+`{ name = name, hp = 10 }`, callers receive a record with a string `name`
+and numeric `hp`. Signature help shows the authored parameter description
+alongside the checked function type.
+
 Inference follows the module's statically visible returned value rather than
 requiring a separate declaration file. It understands primitive values, nested
 tables, named and anonymous function returns, multiple returns, staged table

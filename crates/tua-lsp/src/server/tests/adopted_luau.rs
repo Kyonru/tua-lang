@@ -1051,6 +1051,65 @@ return distance
 }
 
 #[test]
+fn adopted_luacats_partial_contract_uses_native_body_inference() {
+    let project = TempProject::new("adopted-luacats-partial-contract");
+    project.write("tua.toml", CONFIG);
+    let library = r#"local Players = {}
+
+---@param name string source name
+function Players.create(name)
+  return { name = name, hp = 10 }
+end
+
+return Players
+"#;
+    let main = r#"local Players = require("players")
+local player = Players.create("Ada")
+return player.hp
+"#;
+    project.write("src/players.lua", library);
+    project.write("src/main.lua", main);
+    let uri = project.uri_for("src/main.lua");
+    let provider = project.uri_for("src/players.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&provider, library));
+    server.send(did_open(&uri, main));
+    server.send(pull(2, &uri));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+    server.send(hover_after(3, &uri, main, "return player.h"));
+    assert_native_hover(server.output(), 3, "hp: number");
+    server.send(signature_help_request(4, &uri, main, "Players.create("));
+    let signature = &response_with_id(server.output(), 4)["result"]["signatures"][0];
+    assert_eq!(
+        signature["label"],
+        "(name: string) -> { hp: number, name: string }"
+    );
+    assert_eq!(
+        signature["parameters"][0]["documentation"]["value"],
+        "source name"
+    );
+    server.send(definition_request(5, &uri, main, "Players.create", 9));
+    assert_definition_text(server.output(), 5, &provider, library, "create");
+
+    let edited = library.replace("hp = 10", "hp = \"ready\"");
+    server.send(did_change(&provider, &edited, 2));
+    server.send(hover_after(6, &uri, main, "return player.h"));
+    assert_native_hover(server.output(), 6, "hp: string");
+
+    let invalid = main.replace("create(\"Ada\")", "create(10)");
+    server.send(did_change(&uri, &invalid, 2));
+    server.send(pull(7, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 7);
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic["code"] == "TL1100" && range_text(&invalid, &diagnostic["range"]) == "10"
+        }),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
 fn adopted_luajit_module_exports_cdata_only_for_the_luajit_target() {
     let project = TempProject::new("adopted-luajit-cdata-exports");
     project.write("tua.toml", CONFIG);
