@@ -1464,6 +1464,38 @@ return { read = read }
     }
 
     #[test]
+    fn api_reports_stock_runtime_syntax_without_requiring_an_export() {
+        let project = TempProject::new();
+        project.write("tua.toml", "source = 'src'\ntarget = 'luajit'\n");
+        let path = "src/main.lua";
+        project.write(path, "local serial = 1ULL\nprint(serial)\n");
+        let mut session = ApiSession::load(&project.root).unwrap();
+        let current = session
+            .dispatch_api("diagnostics", &json!({"path":path}))
+            .unwrap();
+        assert_eq!(current["diagnostics"], json!([]));
+
+        session
+            .dispatch_api(
+                "setOverlay",
+                &json!({
+                    "path":path,"source":"local serial = 1ULL\nprint(\n"
+                }),
+            )
+            .unwrap();
+        let current = session
+            .dispatch_api("diagnostics", &json!({"path":path}))
+            .unwrap();
+        let items = current["diagnostics"].as_array().unwrap();
+        assert!(
+            items
+                .iter()
+                .any(|diagnostic| diagnostic["code"] == "TL0001"),
+            "{current}"
+        );
+    }
+
+    #[test]
     fn refresh_preserves_monotonic_analysis_revisions() {
         let project = TempProject::new();
         project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");

@@ -745,7 +745,11 @@ impl ProjectSession {
                 });
             if scan.status == LuauRequireScanStatus::SyntaxRejected || runtime_interface_import {
                 plan.generated_data.remove(path);
-                match self.source_catalog.project_static(snapshot, path) {
+                match self.source_catalog.project_static(
+                    snapshot,
+                    path,
+                    workspace.target().lua_version,
+                ) {
                     Ok(Some(source)) => {
                         plan.overrides.push(source);
                         if let Some(projection) = self.source_catalog.projection(path) {
@@ -1308,7 +1312,30 @@ impl ProjectSession {
             } else {
                 Vec::new()
             };
-            return Err(LuauError::PairedLuaRuntime(diagnostics));
+            return Err(LuauError::LuaRuntime {
+                diagnostics,
+                paired_declaration: true,
+            });
+        }
+        if request.allow_incomplete
+            && request.queries.is_empty()
+            && resolved
+                .rejected_lua
+                .get(request.entry)
+                .is_some_and(|errors| {
+                    !errors.is_empty()
+                        && errors.iter().all(|error| {
+                            error.code == Some(crate::DiagnosticCode::TYPE_UNPARSED_MODULE)
+                        })
+                })
+        {
+            // A static module interface is required at a checked import.
+            // The stock parser already accepted this runtime source, and
+            // its own document diagnostics do not require an export contract.
+            return Err(LuauError::LuaRuntime {
+                diagnostics: Vec::new(),
+                paired_declaration: false,
+            });
         }
         let recover_stock_lua = request.allow_incomplete && !request.queries.is_empty();
         let strict_lua_syntax = (!recover_stock_lua).then_some(&resolved.recoverable_lua_syntax);

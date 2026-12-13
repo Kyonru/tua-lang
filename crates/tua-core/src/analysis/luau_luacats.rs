@@ -17,6 +17,7 @@ use full_moon::tokenizer::TokenType;
 use full_moon::visitors::Visitor;
 
 use crate::ast_utils::{plain_field_chain_from_expression, plain_field_chain_from_var, token_text};
+use crate::project_model::LuaVersion;
 use crate::{
     Diagnostic, LuaDocAnnotation, LuaDocAnnotationKind, LuaDocParseOptions, ParsedSource,
     ProjectTypeLibrary, ResolvedLuauModule, SourceSpan, TuaType,
@@ -360,6 +361,7 @@ struct Extractor<'a> {
     records: Vec<Record>,
     locals: BTreeMap<String, Value>,
     explicit_types: BTreeSet<String>,
+    lua_version: LuaVersion,
     facts: usize,
 }
 
@@ -425,6 +427,7 @@ impl<'a> Extractor<'a> {
             records: Vec::new(),
             locals: BTreeMap::new(),
             explicit_types: BTreeSet::new(),
+            lua_version: LuaVersion::Lua51,
             facts: 0,
         }
     }
@@ -768,13 +771,20 @@ impl<'a> Extractor<'a> {
         let name = match expression {
             Expression::Number(number) => {
                 let spelling = token_text(number).to_ascii_lowercase();
-                // LuaJIT long-long/imaginary literals are cdata, not an
-                // ordinary Lua number. Do not fabricate a number contract
-                // when Luau cannot represent the actual dynamic host type.
                 if spelling.ends_with("ll") || spelling.ends_with('i') {
-                    return Ok(None);
+                    if self.lua_version != LuaVersion::LuaJit {
+                        return Ok(None);
+                    }
+                    if self.explicit_types.contains("TuaLuaJitCdata") {
+                        return Err(self.unsupported(
+                            Some(self.range(expression)?),
+                            "authored LuaCATS declaration shadows the LuaJIT cdata type",
+                        ));
+                    }
+                    "TuaLuaJitCdata"
+                } else {
+                    "number"
                 }
-                "number"
             }
             Expression::String(_) => "string",
             Expression::Symbol(symbol) => match token_text(symbol).as_str() {
@@ -2044,7 +2054,7 @@ fn reachable_records(extractor: &Extractor<'_>, returned: &Value) -> BTreeSet<us
 pub fn project_luacats_interface(
     input: LuaCatsInput<'_>,
 ) -> Result<LuaCatsProjection, LuaCatsIssue> {
-    project_interface(input, true)
+    project_interface(input, true, LuaVersion::Lua51)
 }
 
 /// Source-visible interface for LuaJIT syntax which the upstream parser
@@ -2053,7 +2063,14 @@ pub fn project_luacats_interface(
 pub fn project_static_lua_interface(
     input: LuaCatsInput<'_>,
 ) -> Result<LuaCatsProjection, LuaCatsIssue> {
-    project_interface(input, false)
+    project_interface(input, false, LuaVersion::Lua51)
+}
+
+pub(super) fn project_static_lua_interface_for_target(
+    input: LuaCatsInput<'_>,
+    lua_version: LuaVersion,
+) -> Result<LuaCatsProjection, LuaCatsIssue> {
+    project_interface(input, false, lua_version)
 }
 
 pub(super) enum PreparedLuaCatsSource {
@@ -2063,6 +2080,7 @@ pub(super) enum PreparedLuaCatsSource {
 
 pub(super) fn prepare_luacats_source(
     input: LuaCatsInput<'_>,
+    lua_version: LuaVersion,
 ) -> Result<PreparedLuaCatsSource, LuaCatsIssue> {
     let parsed = parse_luacats_source(&input, true)?;
     if input.library.is_none() && !parsed.raw.has_return() {
@@ -2072,7 +2090,7 @@ pub(super) fn prepare_luacats_source(
             return Ok(PreparedLuaCatsSource::AuthoredBody(insertions));
         }
     }
-    project_parsed_interface(input, parsed)
+    project_parsed_interface(input, parsed, lua_version)
         .map(Arc::new)
         .map(PreparedLuaCatsSource::Interface)
 }
@@ -2080,9 +2098,10 @@ pub(super) fn prepare_luacats_source(
 fn project_interface(
     input: LuaCatsInput<'_>,
     require_annotations: bool,
+    lua_version: LuaVersion,
 ) -> Result<LuaCatsProjection, LuaCatsIssue> {
     let parsed = parse_luacats_source(&input, require_annotations)?;
-    project_parsed_interface(input, parsed)
+    project_parsed_interface(input, parsed, lua_version)
 }
 
 fn parse_luacats_source(
@@ -2137,6 +2156,7 @@ fn parse_luacats_source(
 fn project_parsed_interface(
     input: LuaCatsInput<'_>,
     parsed: ParsedSource,
+    lua_version: LuaVersion,
 ) -> Result<LuaCatsProjection, LuaCatsIssue> {
     let mapping = input
         .library
@@ -2170,6 +2190,7 @@ fn project_parsed_interface(
         });
     }
     let mut extractor = Extractor::new(&parsed, input.source);
+    extractor.lua_version = lua_version;
     let returned = extractor.extract()?;
     let body_insertions = if input.library.is_none() {
         authored_function_insertions(&extractor).unwrap_or_default()
@@ -3038,6 +3059,33 @@ return { score = 1, sample = sample }
         ));
         assert!(matches!(
             project_static("local M = {}\ngoto done\nM.value = 1\n::done::\nreturn M\n"),
+            Err(LuaCatsIssue::Unsupported { .. })
+        ));
+    }
+
+    #[test]
+    fn luacats_static_luajit_cdata_contract_keeps_literal_origin() {
+        let module = module("src/legacy.lua", Some("src/legacy.lua"), "legacy");
+        let project = |source| {
+            project_static_lua_interface_for_target(
+                LuaCatsInput {
+                    module: &module,
+                    declaration_path: &module.analysis_path,
+                    source,
+                    library: None,
+                },
+                LuaVersion::LuaJit,
+            )
+        };
+        let source = "local token = 1ULL\nreturn { token = token }\n";
+        let projection = project(source).unwrap();
+        assert!(projection.analysis_source.contains("token: TuaLuaJitCdata"));
+        assert!(projection.origins.iter().any(|origin| {
+            &source[origin.source.clone()] == "1ULL"
+                && projection.analysis_source[origin.projected.clone()].contains("TuaLuaJitCdata")
+        }));
+        assert!(matches!(
+            project("---@alias TuaLuaJitCdata number\nreturn 1ULL\n"),
             Err(LuaCatsIssue::Unsupported { .. })
         ));
     }

@@ -71,7 +71,10 @@ unsafe extern "C" {
 pub enum LuauError {
     InvalidInput(String),
     DomainRejected(Vec<crate::Diagnostic>),
-    PairedLuaRuntime(Vec<crate::Diagnostic>),
+    LuaRuntime {
+        diagnostics: Vec<crate::Diagnostic>,
+        paired_declaration: bool,
+    },
     Transport(String),
     Cancelled,
     Stale {
@@ -92,9 +95,13 @@ impl fmt::Display for LuauError {
                 "domain source rejected ({} diagnostics)",
                 diagnostics.len()
             ),
-            Self::PairedLuaRuntime(_) => {
-                f.write_str("type analysis for this Lua runtime is owned by its paired declaration")
-            }
+            Self::LuaRuntime {
+                paired_declaration, ..
+            } => f.write_str(if *paired_declaration {
+                "type analysis for this Lua runtime is owned by its paired declaration"
+            } else {
+                "this Lua runtime has no qualified module interface"
+            }),
             Self::Transport(message) => write!(f, "Luau native boundary: {message}"),
             Self::Cancelled => f.write_str("Luau request cancelled"),
             Self::Stale {

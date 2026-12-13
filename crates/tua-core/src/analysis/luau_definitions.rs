@@ -10,6 +10,8 @@ use std::fmt::Write;
 
 use crate::lua::{LuaItem, LuaItemKind, LuaSignature};
 
+const LUAJIT_CDATA_DEFINITION: &str = "declare class TuaLuaJitCdata\nend\n\n";
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GeneratedLoveDefinitions {
     pub source: String,
@@ -513,9 +515,9 @@ pub fn generate_love_definitions() -> Result<GeneratedLoveDefinitions, String> {
     // explicit declarations/rules.
     let mut source = String::from(
         "-- Generated from the pinned Tua LOVE 11.5 API catalogs.\n\n\
-         declare class TuaLightUserdata\nend\n\
-         declare class TuaLuaJitCdata\nend\n\n",
+         declare class TuaLightUserdata\nend\n",
     );
+    source.push_str(LUAJIT_CDATA_DEFINITION);
     for (name, values) in &enums {
         let members = values
             .iter()
@@ -1852,6 +1854,8 @@ pub fn generate_project_definitions(config: &crate::ProjectConfig) -> Result<Str
         let mut source = generate_love_definitions()?.source;
         generate_asset_helper_definitions(&mut source)?;
         source
+    } else if target.lua_version == crate::project_model::LuaVersion::LuaJit {
+        LUAJIT_CDATA_DEFINITION.to_owned()
     } else {
         String::new()
     };

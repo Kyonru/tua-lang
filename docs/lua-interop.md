@@ -47,7 +47,9 @@ in both typed suffixes. Generated files pass a final Lua 5.1 syntax check
 before Tua returns an emission artifact. Plain `.lua` modules can use
 LuaJIT syntax such as `goto`, labels and number suffixes. When Luau
 cannot parse that syntax, a statically known export or a LuaCATS
-contract supplies the module's types. See the [migration guide](luau-migration.md)
+contract supplies the module's types. With a LuaJIT target, a statically
+known long-long or imaginary literal keeps its cdata type in the checked
+module interface. See the [migration guide](luau-migration.md)
 for adopting existing typed projects and target restrictions.
 
 Lua files that use `---@param` and `---@return` to fully describe top-level
@@ -59,9 +61,11 @@ Importers see checked contracts for exported functions. The build copies
 the original Lua file unchanged.
 
 Lua-only projects also validate authored Lua syntax in `tua check` and
-`tua build`. In an adopted project, an incomplete member expression such
-as `State.` can still use an intact `require` to complete checked fields.
-The syntax diagnostic stays visible while editing.
+`tua build`. A LuaJIT script with no static export can receive syntax
+diagnostics in the editor. Importing it from checked Luau still requires a
+qualified module interface. In an adopted project, an incomplete member
+expression such as `State.` can still use an intact `require` to complete
+checked fields. The syntax diagnostic stays visible while editing.
 
 ## Use Typed Lua Standard Libraries
 

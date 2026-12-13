@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::module_path_index::ModulePathIndex;
+use crate::project_model::LuaVersion;
 use crate::vfs::{ModulePathSeparator, VfsSourceVersion};
 use crate::{
     ProjectSourceKind, ProjectTypeLibrary, ProjectWorkspace, ResolvedLuauModule, VfsSnapshot,
@@ -14,7 +15,7 @@ use crate::{
 use super::luau_dialogue_source::{self, DialogueProjection};
 use super::luau_luacats::{
     luacats_declared_module_key, prepare_luacats_source, project_generated_data,
-    project_static_lua_interface, GeneratedDataAnnotations, LuaCatsDeclarationMapping,
+    project_static_lua_interface_for_target, GeneratedDataAnnotations, LuaCatsDeclarationMapping,
     LuaCatsInput, LuaCatsIssue, LuaCatsProjection, LuauGeneratedDataInsertion,
     PreparedLuaCatsSource,
 };
@@ -48,6 +49,7 @@ type CachedGeneratedData = (VfsSourceVersion, Arc<Vec<LuauGeneratedDataInsertion
 
 #[derive(Debug, Default)]
 pub(super) struct SourceCatalog {
+    lua_version: Option<LuaVersion>,
     mappings: BTreeMap<PathBuf, CachedMapping>,
     interfaces: BTreeMap<PathBuf, CachedInterface>,
     dialogues: BTreeMap<PathBuf, CachedDialogueProjection>,
@@ -160,6 +162,7 @@ impl SourceCatalog {
         &mut self,
         snapshot: &VfsSnapshot,
         path: &Path,
+        lua_version: LuaVersion,
     ) -> Result<Option<LuauAnalysisSourceOverride>, LuauError> {
         let Some(cached) = self.interfaces.get_mut(path) else {
             return Ok(None);
@@ -170,12 +173,15 @@ impl SourceCatalog {
         let Some(source) = snapshot.source(path) else {
             return Ok(None);
         };
-        let projection = project_static_lua_interface(LuaCatsInput {
-            module: &cached.module,
-            declaration_path: path,
-            source,
-            library: cached.library.as_ref(),
-        })
+        let projection = project_static_lua_interface_for_target(
+            LuaCatsInput {
+                module: &cached.module,
+                declaration_path: path,
+                source,
+                library: cached.library.as_ref(),
+            },
+            lua_version,
+        )
         .map_err(|issue| match issue {
             LuaCatsIssue::Parse(diagnostics) => LuauError::DomainRejected(diagnostics),
             LuaCatsIssue::Unsupported {
@@ -219,6 +225,11 @@ impl SourceCatalog {
         workspace: &ProjectWorkspace,
         modules: &ModulePathIndex,
     ) -> Result<SourcePlan, LuauError> {
+        let lua_version = workspace.target().lua_version;
+        if self.lua_version.replace(lua_version) != Some(lua_version) {
+            self.interfaces.clear();
+            self.rejected_lua.clear();
+        }
         let mut files = Vec::new();
         for file in snapshot.files() {
             let path = file.path();
@@ -450,12 +461,15 @@ impl SourceCatalog {
                     || cached.module != module
                     || cached.library.as_ref() != library
             }) {
-                let (projection, authored_body) = match prepare_luacats_source(LuaCatsInput {
-                    module: &module,
-                    declaration_path: path,
-                    source: file.source(),
-                    library,
-                }) {
+                let (projection, authored_body) = match prepare_luacats_source(
+                    LuaCatsInput {
+                        module: &module,
+                        declaration_path: path,
+                        source: file.source(),
+                        library,
+                    },
+                    lua_version,
+                ) {
                     Ok(PreparedLuaCatsSource::Interface(projection)) => {
                         let authored_body = Arc::clone(&projection.body_insertions);
                         (Some(projection), authored_body)

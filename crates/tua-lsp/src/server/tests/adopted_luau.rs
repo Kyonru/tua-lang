@@ -1051,6 +1051,89 @@ return distance
 }
 
 #[test]
+fn adopted_luajit_module_exports_cdata_only_for_the_luajit_target() {
+    let project = TempProject::new("adopted-luajit-cdata-exports");
+    project.write("tua.toml", CONFIG);
+    let runtime = "local token = 1ULL\nreturn { token = token }\n";
+    project.write("src/runtime.lua", runtime);
+    let main = "--!strict\nlocal Runtime = require('./runtime')\nlocal token = Runtime.token\nlocal numberToken: number = token\nreturn numberToken\n";
+    project.write("src/main.tua", main);
+    let config_uri = project.uri_for("tua.toml");
+    let main_uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&main_uri, main));
+    server.send(hover_after(2, &main_uri, main, "local tok"));
+    assert_native_hover(server.output(), 2, "token: TuaLuaJitCdata");
+    server.send(pull(3, &main_uri));
+    let diagnostics = document_diagnostic_items(server.output(), 3);
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic["code"] == "TL1100"
+                && diagnostic["message"].as_str().is_some_and(|message| {
+                    message.contains("TuaLuaJitCdata") && message.contains("number")
+                })
+        }),
+        "{diagnostics:?}"
+    );
+
+    project.write("tua.toml", &CONFIG.replace("luajit", "lua51"));
+    server.send(watched_files_changed([(&config_uri, 2)]));
+    server.send(pull(4, &main_uri));
+    let diagnostics = document_diagnostic_items(server.output(), 4);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic["code"] == "TL1013"),
+        "{diagnostics:?}"
+    );
+
+    project.write("tua.toml", CONFIG);
+    server.send(watched_files_changed([(&config_uri, 2)]));
+    server.send(hover_after(5, &main_uri, main, "local tok"));
+    assert_native_hover(server.output(), 5, "token: TuaLuaJitCdata");
+}
+
+#[test]
+fn stock_luajit_runtime_diagnostics_require_contracts_at_typed_imports() {
+    let project = TempProject::new("adopted-stock-luajit-diagnostics");
+    project.write("tua.toml", CONFIG);
+    let runtime = "local serial = 1ULL\nprint(serial)\n";
+    project.write("src/runtime.lua", runtime);
+    let main = "local runtime = require('./runtime')\nreturn runtime\n";
+    project.write("src/main.tua", main);
+    let runtime_uri = project.uri_for("src/runtime.lua");
+    let main_uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&runtime_uri, runtime));
+    server.send(pull(2, &runtime_uri));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+
+    server.send(did_change(&runtime_uri, "local serial = 1ULL\nprint(\n", 2));
+    server.send(pull(3, &runtime_uri));
+    let diagnostics = document_diagnostic_items(server.output(), 3);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic["code"] == "TL0001"),
+        "{diagnostics:?}"
+    );
+
+    server.send(did_change(&runtime_uri, runtime, 3));
+    server.send(did_open(&main_uri, main));
+    server.send(pull(4, &main_uri));
+    let diagnostics = document_diagnostic_items(server.output(), 4);
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic["code"] == "TL1013"
+                && range_text(main, &diagnostic["range"]) == "'./runtime'"
+        }),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
 fn adopted_lua_script_checks_local_luacats_without_a_module_export() {
     let project = TempProject::new("adopted-luacats-script-body");
     project.write("tua.toml", CONFIG);

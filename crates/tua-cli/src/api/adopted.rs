@@ -277,23 +277,27 @@ impl AdoptedInputs {
                 }
                 continue;
             }
-            let result = host.luau_project_analysis(
-                workspace,
-                path,
-                &[],
-                self.definitions
-                    .as_ref()
-                    .map_err(|message| ApiError::internal(message.clone()))?,
-                self.effective
-                    .as_ref()
-                    .ok_or_else(|| ApiError::internal("missing captured Luau configuration"))?,
-                None,
-            );
+            let definitions = self
+                .definitions
+                .as_ref()
+                .map_err(|message| ApiError::internal(message.clone()))?;
+            let config = self
+                .effective
+                .as_ref()
+                .ok_or_else(|| ApiError::internal("missing captured Luau configuration"))?;
+            let result = if role == ProjectSourceKind::Lua {
+                host.luau_editor_analysis(workspace, path, &[], definitions, config, None)
+            } else {
+                host.luau_project_analysis(workspace, path, &[], definitions, config, None)
+            };
             let current = match result {
                 Ok(analysis) => host.luau_project_diagnostics(&analysis, workspace),
                 Err(
                     tua_core::analysis::luau_spike::LuauError::DomainRejected(errors)
-                    | tua_core::analysis::luau_spike::LuauError::PairedLuaRuntime(errors),
+                    | tua_core::analysis::luau_spike::LuauError::LuaRuntime {
+                        diagnostics: errors,
+                        ..
+                    },
                 ) => errors,
                 Err(error) => return Err(ApiError::internal(error.to_string())),
             };

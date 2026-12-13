@@ -6575,3 +6575,22 @@ qualification, and M8 requires a replay using its final HEAD.
   replay.
   `historical-adopted-call-hierarchy-and-module-navigation.json` SHA
   `ce3ea197919bbae0c4976df16a3444f98a7ae658084d5ce7920ca4d5d169bf99`.
+- A valid stock LuaJIT script no longer needs an export contract to get
+  editor or API document diagnostics. The checked typed import still
+  reports the missing contract, and a malformed Lua source still reports
+  its syntax error. Statically known long-long and imaginary literal
+  exports now retain the exact target-owned `TuaLuaJitCdata` type and
+  original range. A LuaCATS declaration cannot replace that host type.
+  The watched-manifest replay switched from LuaJIT to Lua 5.1 and back
+  against the same open consumer. The stock LuaJIT executable ran the
+  emitted modules, and the original runtime module stayed byte-identical.
+  Checking rejected an assignment to `number` and a Lua 5.1 import of the
+  LuaJIT provider. The compiler used for this replay passed formatting,
+  check, build and stock syntax for all 52 canonical projects. Source
+  checking inside an incompatible LuaJIT body still needs qualification.
+  `stock-luajit-cdata-emitted-runtime.log` SHA
+  `83572537b4fe8fb230c944982834ab34d5f133a58a4aa718b819d70484e4d00f`.
+  `stock-luajit-cdata-target-watch-wire.json` SHA
+  `51215167c1b6cb0759d259521e880c9f5d4be91ac14a16e7c92c1d6a4d5c7375`.
+  `stock-luajit-cdata-canonical/report.json` SHA
+  `06ed8ff7db439e2b320fe3786e5c7f44a2a5cbc9410ba6db296ec15bb3035c05`.
