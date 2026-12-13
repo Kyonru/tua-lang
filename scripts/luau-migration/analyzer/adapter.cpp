@@ -3477,7 +3477,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 auto details = tua_editor::codeActionDetails(*module, *source, entry, projection, cancellation,
                     request, response, session.config.getConfig(entry, {}).typeErrors, session.documentAnnotations,
                     guidance == session.documentGuidance.end() ? nullptr : &guidance->second,
-                    usage == session.typeUsage.end() ? nullptr : &usage->second.usedImports);
+                    usage == session.typeUsage.end() ? nullptr : &usage->second.usedImports,
+                    nativeLove && roles.value(entry, "authored") == "authored");
                 if (!details.contains("omission"))
                     for (const auto& fact : vectorLengthFacts)
                     {

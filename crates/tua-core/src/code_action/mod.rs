@@ -621,37 +621,44 @@ fn remove_unused_imports_action(parsed: &ParsedSource) -> Option<Assist> {
 
 fn create_missing_love_callbacks_action(parsed: &ParsedSource) -> Option<Assist> {
     let declarations = love_callback::missing_core_declarations(parsed);
+    let edit = love_callback_declaration_edit(&parsed.path, &parsed.source, &declarations, None)?;
+    Some(Assist {
+        title: "Create missing LOVE callbacks".to_owned(),
+        kind: AssistKind::SourceCreateLoveCallbacks,
+        edit: edit_for(parsed.path.clone(), edit),
+    })
+}
 
+pub(crate) fn love_callback_declaration_edit(
+    path: &Path,
+    source: &str,
+    declarations: &[String],
+    before: Option<SourcePosition>,
+) -> Option<TextEdit> {
     if declarations.is_empty() {
         return None;
     }
 
     let mut new_text = String::new();
-    if !parsed.source.is_empty() {
-        if !parsed.source.ends_with('\n') {
+    if before.is_none() && !source.is_empty() {
+        if !source.ends_with('\n') {
             new_text.push('\n');
         }
         new_text.push('\n');
     }
     new_text.push_str(&declarations.join("\n\n"));
     new_text.push('\n');
-
-    let position = document_end_position(&parsed.source);
-
-    Some(Assist {
-        title: "Create missing LOVE callbacks".to_owned(),
-        kind: AssistKind::SourceCreateLoveCallbacks,
-        edit: edit_for(
-            parsed.path.clone(),
-            TextEdit {
-                path: parsed.path.clone(),
-                span: SourceSpan {
-                    start: position,
-                    end: position,
-                },
-                new_text,
-            },
-        ),
+    if before.is_some() {
+        new_text.push('\n');
+    }
+    let position = before.unwrap_or_else(|| document_end_position(source));
+    Some(TextEdit {
+        path: path.to_path_buf(),
+        span: SourceSpan {
+            start: position,
+            end: position,
+        },
+        new_text,
     })
 }
 

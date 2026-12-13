@@ -13,8 +13,8 @@ use super::require_completion_details::validate_require_completion_context;
 mod call_hierarchy_details;
 #[path = "code_action_details.rs"]
 mod code_action_details;
-use code_action_details::validate_code_actions;
 pub use code_action_details::*;
+use code_action_details::{validate_code_actions, validate_missing_love_callbacks};
 #[path = "type_import_details.rs"]
 mod type_import_details;
 pub use type_import_details::*;
@@ -403,6 +403,8 @@ pub enum LuauQueryDetails {
         missing_types: Vec<LuauMissingType>,
         #[serde(rename = "poolWraps", default)]
         pool_wraps: Vec<LuauPoolWrap>,
+        #[serde(rename = "missingLoveCallbacks", default)]
+        missing_love_callbacks: Vec<LuauMissingLoveCallback>,
     },
     TypeImports {
         contracts: Vec<LuauTypeImportCandidate>,
@@ -1155,10 +1157,16 @@ pub(super) fn validate_and_remap(
                 omission,
                 missing_types,
                 pool_wraps,
+                missing_love_callbacks,
             }) => {
                 validate_code_actions(actions, omission.as_deref(), source)?;
                 validate_missing_types(missing_types, omission.as_deref(), source)?;
                 pool_editor_details::validate_pool_wraps(pool_wraps, omission.as_deref(), source)?;
+                validate_missing_love_callbacks(
+                    missing_love_callbacks,
+                    omission.as_deref(),
+                    source,
+                )?;
             }
             Some(LuauQueryDetails::TypeImports { contracts }) => {
                 validate_type_import_contracts(

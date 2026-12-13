@@ -1959,8 +1959,8 @@ impl LspServer {
         tokens: &super::scheduler::RequestCancellation,
     ) -> Value {
         use tua_core::analysis::luau_spike::{
-            adopted_editor_code_actions, LuauEditorOperation, LuauQuery, LuauQueryDetails,
-            LuauStatus,
+            adopted_editor_code_actions, adopted_love_callback_action, LuauEditorOperation,
+            LuauQuery, LuauQueryDetails, LuauStatus,
         };
         let id = message.get("id").cloned().unwrap_or(Value::Null);
         let Some(document) = self.document_request(message) else {
@@ -2046,6 +2046,7 @@ impl LspServer {
             actions,
             omission,
             pool_wraps,
+            missing_love_callbacks,
             ..
         }) = analysis
             .analysis
@@ -2079,6 +2080,12 @@ impl LspServer {
             &diagnostics,
             diagnostics_config,
         );
+        actions.extend(adopted_love_callback_action(
+            missing_love_callbacks,
+            &document.path,
+            document.source,
+            &kinds,
+        ));
         if kinds.is_empty() || kinds.contains(&tua_core::AssistKind::QuickFix) {
             actions.extend(tua_core::analysis::luau_spike::adopted_pool_wrap_actions(
                 pool_wraps,

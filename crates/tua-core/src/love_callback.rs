@@ -6,7 +6,7 @@ use full_moon::tokenizer::TokenReference;
 use crate::lua::{self, LuaItem};
 use crate::ParsedSource;
 
-const CORE_CALLBACKS: &[&str] = &["load", "update", "draw"];
+pub(crate) const CORE_CALLBACKS: &[&str] = &["load", "update", "draw"];
 
 pub(crate) fn item(label: &str) -> Option<LuaItem> {
     lua::love_callback_item(label)

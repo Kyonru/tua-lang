@@ -500,7 +500,7 @@ Quick fixes and source actions include:
 - organizing, sorting, and removing compiler-resolved unused static imports
   while preserving dynamic and shadowed calls;
 - changing known LOVE object calls from `.` to `:`;
-- generating missing core LOVE callbacks;
+- generating missing core LOVE callbacks in their runtime order;
 - for legacy projects, generating missing protocol methods from related requirement locations. Each
   generated body throws with a `TODO` message so the stub cannot silently act
   like an implemented method; inherited methods already satisfying a

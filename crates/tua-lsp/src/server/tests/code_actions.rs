@@ -701,47 +701,105 @@ local Custom = require("custom")
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_renames_misspelled_love_callback() {
-    let uri = "file:///tmp/code-action-love-callback-typo.tua";
+    let project = TempProject::new("code-action-love-callback-typo");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    let uri = project.uri_for("src/main.luau");
     let source = "function love.udpate(dt: number)\nend\n";
+    project.write("src/main.luau", source);
     let mut server = TestServer::new();
 
-    server.send(did_open(uri, source));
-    let diagnostics = last_published_diagnostics(server.output(), uri);
-    server.send(code_action_request(2, uri, 0, 14, 0, 20, diagnostics));
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+    server.send(code_action_request(2, &uri, 0, 14, 0, 20, Vec::new()));
 
-    let action = code_action_result(server.output(), 2, 0);
-
-    assert_eq!(action["title"], "Rename to `love.update`");
+    let actions = response_with_id(server.output(), 2)["result"]
+        .as_array()
+        .unwrap();
+    let action = actions
+        .iter()
+        .find(|action| action["title"] == "Rename to `love.update`")
+        .unwrap();
     assert_eq!(action["kind"], "quickfix");
-    assert_eq!(action["edit"]["changes"][uri][0]["newText"], "update");
+    assert_eq!(action["edit"]["changes"][&uri][0]["newText"], "update");
     assert_eq!(
-        range_text(source, &action["edit"]["changes"][uri][0]["range"]),
+        range_text(source, &action["edit"]["changes"][&uri][0]["range"]),
         "udpate"
     );
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_creates_missing_love_callbacks() {
-    let uri = "file:///tmp/code-action-love-callbacks.tua";
-    let source = "function love.update(dt: number)\nend\n";
-    let output = run_messages(vec![
-        did_open(uri, source),
+    let project = TempProject::new("code-action-love-callbacks");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    let source = "--- Advances the game.\nfunction love.update(dt)\nend\n";
+    let uri = project.uri_for("src/main.tua");
+    project.write("src/main.tua", source);
+    let request = |id| {
         code_action_request_with_only(
-            2,
-            uri,
+            id,
+            &uri,
             &["source.tua.createMissingLoveCallbacks"],
             Vec::new(),
-        ),
-    ]);
-    let action = code_action_result(&output, 2, 0);
+        )
+    };
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+    server.send(request(2));
+    let action = code_action_result(server.output(), 2, 0);
 
     assert_eq!(action["title"], "Create missing LOVE callbacks");
     assert_eq!(action["kind"], "source.tua.createMissingLoveCallbacks");
+    let locations = action["edit"]["changes"][&uri].as_array().unwrap();
+    assert_eq!(locations.len(), 2);
+    let load = locations[0]["newText"].as_str().unwrap();
+    let draw = locations[1]["newText"].as_str().unwrap();
+    assert_eq!(load, "function love.load(arg, unfilteredArg)\nend\n\n");
+    assert_eq!(draw, "\nfunction love.draw()\nend\n");
     assert_eq!(
-        action["edit"]["changes"][uri][0]["newText"],
-        "\nfunction love.load(arg, unfilteredArg)\nend\n\nfunction love.draw()\nend\n"
+        locations[0]["range"]["start"],
+        lsp_position_of(source, "---")
     );
+    assert_eq!(
+        locations[1]["range"]["start"],
+        lsp_position_after(source, source)
+    );
+    let complete = format!("{load}{source}{draw}");
+    server.send(did_change(&uri, &complete, 2));
+    server.send(request(3));
+    assert_eq!(response_with_id(server.output(), 3)["result"], json!([]));
+
+    let bracket = "love['draw'] = function()\nend\n";
+    server.send(did_change(&uri, bracket, 3));
+    server.send(request(4));
+    let action = code_action_result(server.output(), 4, 0);
+    assert_eq!(
+        action["edit"]["changes"][&uri][0]["newText"],
+        "function love.load(arg, unfilteredArg)\nend\n\nfunction love.update(dt)\nend\n\n"
+    );
+
+    for (version, unsupported) in [
+        "local love = {}\nfunction love.update(dt)\nend\n",
+        "local key = ...\nlove[key] = function()\nend\n",
+        "function love.update(dt)\nend\nreturn true\n",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = version as u64 + 5;
+        server.send(did_change(&uri, unsupported, version as u64 + 4));
+        server.send(request(id));
+        assert_eq!(response_with_id(server.output(), id)["result"], json!([]));
+    }
 }
 
 #[test]

@@ -58,10 +58,12 @@ legacy deletion is authorized by a partial spike.
   latest complete quiet CLI workflow replay passed all 199 cases and the
   complete linked Core replay passed 2,356 tests with one ignored. The
   latest full editor inventory passed 367 of 624 fixtures. Five subsequent
-  workspace checks and the stock side-effect import replay passed. Continue
-  from the evidence at the end of this ledger. Marker-free stock Lua
-  cutover, remaining fixture parity and exact final host, package and
-  latency qualification are pending.
+  workspace checks and the stock side-effect import replay passed. The
+  ordinary marker-free `.lua` route now uses the retained editor frontend
+  and its 59-fixture Lua interop replay passed. Continue from the evidence
+  at the end of this ledger. Nonstandard file associations, remaining
+  editor fixtures, legacy retirement and exact final host, package and
+  latency qualification are pending. Intel editor qualification stays local.
 
 ## Baseline and resume point
 
@@ -7017,3 +7019,27 @@ qualification, and M8 requires a replay using its final HEAD.
   `cfa61eb04e0b413088b4303a605e4632ace58e73c1d77c2f64a685dc45d7bfe5`.
   `stock-luacats-qualified-type-runtime.log` SHA
   `0cc8cafcb2ada02102eec3b46b8ede8f7f44ae0c900f0de1efc4bd8663ed6c8a`.
+- A typed `.tua` entry consumes the checked return of a LuaCATS function
+  whose annotation imports another Lua module. The CLI rejects a string
+  annotation on its numeric field and the valid output runs on Lua 5.1
+  and LuaJIT. Both authored Lua modules keep their original bytes.
+  `stock-qualified-type-cross-module-check.log` SHA
+  `090c3c5c5a6b76fb47ab88c2f933fb8891c454d46fc9ef7392e25681e00cbc17`.
+- The retained Luau editor now offers the existing source action for
+  missing core LÖVE callbacks, using authored AST assignments and the
+  shared LÖVE signatures. The first replay ran on stock LÖVE and exposed
+  an order warning when it appended `love.load`. The qualified revision
+  inserts declarations in runtime order, preserves adjacent comments,
+  recognizes literal bracket assignments and leaves authored shadowed or
+  computed callback targets alone. Five linked editor checks and the CLI
+  callback-order policy test passed. Read-only API and MCP showed identical
+  edits without changing files. After applying the preview locally, the
+  project formatted, checked and emitted one Lua file. Stock LÖVE ran the
+  authored update loop and exited successfully. The check and build emitted
+  no callback-order warning.
+  `native-ordered-love-callback-source-actions-linked.log` SHA
+  `d0b0653a72f2912f375daea71de13786dae7603daa0f6324b91b17e52e4a1f60`.
+  `native-ordered-love-callback-order-linked.log` SHA
+  `6a325912066d80cd67fee136dd8d36bf9733c853137506bfa643224e4548a717`.
+  `native-ordered-love-callback-source-actions-runtime.log` SHA
+  `8c92ebb3eaf414d80d83bd7470c823ad1e437317b849db6013c6359825c33f85`.

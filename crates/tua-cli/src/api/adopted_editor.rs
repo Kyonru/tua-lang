@@ -3,7 +3,8 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 use tua_core::analysis::luau_spike::{
-    adopted_editor_code_actions, LuauEditorOperation, LuauQuery, LuauQueryDetails, LuauStatus,
+    adopted_editor_code_actions, adopted_love_callback_action, LuauEditorOperation, LuauQuery,
+    LuauQueryDetails, LuauStatus,
 };
 use tua_core::{AnalysisHost, AssistKind, ProjectWorkspace, SourcePosition, SourceSpan};
 
@@ -65,6 +66,7 @@ impl AdoptedInputs {
             actions,
             omission,
             pool_wraps,
+            missing_love_callbacks,
             ..
         }) = analysis
             .analysis
@@ -94,6 +96,12 @@ impl AdoptedInputs {
         );
         actions.extend(tua_core::analysis::luau_spike::adopted_pool_wrap_actions(
             pool_wraps, path, source, selection,
+        ));
+        actions.extend(adopted_love_callback_action(
+            missing_love_callbacks,
+            path,
+            source,
+            &[],
         ));
         actions.extend(host.luau_i18n_quick_fixes(&analysis, workspace, selection));
         if role.is_typed() {

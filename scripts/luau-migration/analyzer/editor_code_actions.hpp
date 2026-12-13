@@ -9,12 +9,58 @@
 #include "editor_type_imports.hpp"
 #include "document_annotations.hpp"
 #include "editor_semantic.hpp"
+#include "love_callback_order.hpp"
 #include <Luau/LinterConfig.h>
 #include <Luau/Error.h>
 
 namespace tua_editor
 {
 constexpr size_t maxCodeActions = 512;
+
+inline Json loveCallbackInsertions(const SourceModule& source, const IndexedEditorSource& view,
+    FrontendCancellationToken& cancellation)
+{
+    Json result = Json::array();
+    const auto missing = tua_love::missingCoreCallbacks(*source.root, cancellation);
+    if (missing.empty())
+        return result;
+    const auto lineText = [&](unsigned line) {
+        const auto start = view.authored.starts[line];
+        const auto end = line + 1 < view.authored.starts.size() ? view.authored.starts[line + 1] : view.authored.text.size();
+        return std::string_view(view.authored.text).substr(start, end - start);
+    };
+    const auto blank = [](std::string_view text) { return text.find_first_not_of(" \t\r\n") == std::string_view::npos; };
+    std::map<unsigned, unsigned> commentStarts;
+    for (const auto& comment : source.commentLocations)
+        if (const auto owned = view.exact(comment.location); owned &&
+            blank(lineText(owned->begin.line).substr(0, owned->begin.column)) &&
+            blank(lineText(owned->end.line).substr(owned->end.column)))
+            commentStarts.emplace(owned->end.line, owned->begin.line);
+
+    for (const auto& callback : missing)
+    {
+        Json insertion{{"name", callback.name}};
+        if (const auto before = callback.before)
+        {
+            const auto token = view.exact(Location(*before, Position(before->line, before->column + 1)));
+            if (!token || !blank(lineText(token->begin.line).substr(0, token->begin.column)))
+                continue;
+            auto line = token->begin.line;
+            while (line > 0)
+            {
+                if (auto comment = commentStarts.find(line - 1); comment != commentStarts.end())
+                    line = comment->second;
+                else if (blank(lineText(line - 1)))
+                    --line;
+                else
+                    break;
+            }
+            insertion["before"] = Json::array({line, 0});
+        }
+        result.push_back(std::move(insertion));
+    }
+    return result;
+}
 
 inline bool pureUnusedInitializer(AstExpr* value, size_t depth = 0)
 {
@@ -394,7 +440,8 @@ struct CodeActionCollector
 inline Json codeActionDetails(const Module& module, const SourceModule& source, const ModuleName& entry,
     const tua_domain_spike::ProjectionMapping& projection, const std::shared_ptr<FrontendCancellationToken>& cancellation,
     const Json& request, const Json& facts, bool typeErrorsEnabled,
-    const tua_doc::Index& annotations, const Json* documentWarnings, const std::set<Position>* usedImports)
+    const tua_doc::Index& annotations, const Json* documentWarnings, const std::set<Position>* usedImports,
+    bool includeLoveCallbacks)
 {
     if (!source.parseErrors.empty())
         return {{"kind", "code-actions"}, {"actions", Json::array()}, {"omission", "Code edits require a complete authored syntax tree"}};
@@ -418,6 +465,9 @@ inline Json codeActionDetails(const Module& module, const SourceModule& source, 
         for (const auto& error : module.errors)
             collector.typeError(error);
     Json missing = typeErrorsEnabled ? missingTypeImports(module, source, view, facts, cancellation) : Json::array();
-    return {{"kind", "code-actions"}, {"actions", std::move(collector.actions)}, {"missingTypes", std::move(missing)}};
+    Json details{{"kind", "code-actions"}, {"actions", std::move(collector.actions)}, {"missingTypes", std::move(missing)}};
+    if (includeLoveCallbacks)
+        details["missingLoveCallbacks"] = loveCallbackInsertions(source, view, *cancellation);
+    return details;
 }
 } // namespace tua_editor

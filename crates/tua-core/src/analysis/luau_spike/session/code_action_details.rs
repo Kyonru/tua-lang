@@ -2,7 +2,9 @@
 //! diagnostics/AST qualify the edits; the same effective project diagnostic
 //! policy filters ignored or disabled rules before the editor exposes them.
 
-use super::super::{transport, AuthoredLines, LuauDiagnosticOrigin, LuauError, LuauSpan};
+use super::super::{
+    transport, AuthoredLines, LuauBytePosition, LuauDiagnosticOrigin, LuauError, LuauSpan,
+};
 use crate::{
     AssistEdit, AssistKind, CodeAction, Diagnostic, DiagnosticCode, SourcePosition, SourceSpan,
     TextEdit,
@@ -176,6 +178,94 @@ pub(super) fn validate_code_actions(
         }
     }
     Ok(())
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauMissingLoveCallback {
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    before: Option<LuauBytePosition>,
+}
+
+pub(super) fn validate_missing_love_callbacks(
+    callbacks: &[LuauMissingLoveCallback],
+    omission: Option<&str>,
+    source: &str,
+) -> Result<(), LuauError> {
+    if callbacks.is_empty() {
+        return Ok(());
+    }
+    let order = crate::love_callback::CORE_CALLBACKS;
+    let lines = AuthoredLines::new(source);
+    if omission.is_some()
+        || callbacks.len() > order.len()
+        || !order
+            .iter()
+            .copied()
+            .filter(|name| {
+                callbacks
+                    .iter()
+                    .any(|callback| callback.name.as_str() == *name)
+            })
+            .eq(callbacks.iter().map(|callback| callback.name.as_str()))
+        || callbacks.iter().any(|callback| {
+            callback.before.is_some_and(|before| {
+                before.1 != 0
+                    || !lines.contains(LuauSpan {
+                        start: before,
+                        end: before,
+                    })
+            })
+        })
+    {
+        return Err(transport("Invalid native LÖVE callback names"));
+    }
+    Ok(())
+}
+
+pub fn adopted_love_callback_action(
+    missing: &[LuauMissingLoveCallback],
+    path: &Path,
+    source: &str,
+    requested_kinds: &[AssistKind],
+) -> Option<CodeAction> {
+    if !requested_kinds.is_empty()
+        && !requested_kinds.contains(&AssistKind::SourceCreateLoveCallbacks)
+    {
+        return None;
+    }
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    for callback in missing {
+        let declaration = crate::love_callback::declaration_suffix(&callback.name, "")?;
+        groups
+            .entry(callback.before)
+            .or_default()
+            .push(format!("function love.{declaration}"));
+    }
+    let lines = AuthoredLines::new(source);
+    let mut edits = Vec::with_capacity(groups.len());
+    for (at, declarations) in groups {
+        let before = if let Some(at) = at {
+            Some(lines.span(LuauSpan { start: at, end: at })?.start)
+        } else {
+            None
+        };
+        edits.push(crate::code_action::love_callback_declaration_edit(
+            path,
+            source,
+            &declarations,
+            before,
+        )?);
+    }
+    edits.sort_by_key(|edit| (edit.span.start.line, edit.span.start.column));
+    (!edits.is_empty()).then(|| {
+        action(
+            "Create missing LOVE callbacks".into(),
+            AssistKind::SourceCreateLoveCallbacks,
+            path,
+            edits,
+        )
+    })
 }
 
 fn overlaps(left: SourceSpan, right: SourceSpan) -> bool {

@@ -197,6 +197,7 @@ pub(super) fn retain_adopted_capabilities(result: &mut Value) {
         "quickfix",
         "source.organizeImports",
         "source.removeUnusedImports",
+        "source.tua.createMissingLoveCallbacks",
         "source.fixAll"
     ]);
     result["capabilities"]["completionProvider"]["resolveProvider"] = json!(true);
