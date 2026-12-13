@@ -1639,90 +1639,95 @@ return {
     assert!(resolved.get("additionalTextEdits").is_none());
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_fields_from_required_modules() {
     let temp = TempProject::new("required-module-completion");
-    let source = r#"
-local audio: any = require("audio")
-local value = audio.play
+    let source = r#"local audio = require("audio")
+return audio.play("effect.ogg")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
-    temp.write(
-        "src/audio.lua",
-        r#"---@deprecated use newPlay
+    let provider = r#"---@deprecated use newPlay
 ---@param source string audio source
 ---@return boolean success flag
 local function play(source)
-  return true
+    return true
 end
 
 return {
-  play = play,
-  volume = 1,
+    play = play,
+    volume = 1,
 }
-"#,
-    );
+"#;
+    temp.write("src/audio.lua", provider);
 
     let uri = temp.uri_for("src/main.tua");
+    let provider_uri = temp.uri_for("src/audio.lua");
     let mut server = TestServer::new();
 
+    server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
     server.send(completion_request(2, &uri, source, "audio."));
 
-    assert_completion_labels(server.output(), 2, ["play", "volume"]);
-
-    let play = response_with_id(server.output(), 2)["result"]
-        .as_array()
-        .expect("completion result should be an array")
-        .iter()
-        .find(|completion| completion["label"] == "play")
-        .expect("play completion should exist")
-        .clone();
-
-    assert!(play.get("detail").is_none());
+    let mut labels = completion_labels(server.output(), 2);
+    labels.sort_unstable();
+    assert_eq!(labels, ["play", "volume"]);
+    let play = completion_with_label(server.output(), 2, "play");
+    assert_eq!(play["detail"], "(string) -> boolean");
     assert!(play.get("documentation").is_none());
     assert_eq!(play["tags"], json!([1]));
 
     server.send(completion_resolve_request(3, play));
-
-    let response = response_with_id(server.output(), 3);
-
-    assert_eq!(
-        response["result"]["detail"],
-        "field: (source: string) -> boolean"
-    );
-    assert!(response["result"]["documentation"]["value"]
+    let resolved = &response_with_id(server.output(), 3)["result"];
+    assert_eq!(resolved["detail"], "(string) -> boolean");
+    assert_eq!(resolved["kind"], 3);
+    assert_eq!(resolved["tags"], json!([1]));
+    let documentation = resolved["documentation"]["value"]
         .as_str()
-        .expect("documentation should be a string")
-        .contains("audio source\nsuccess flag"));
-    assert_eq!(response["result"]["data"]["symbolKind"], "function");
-    assert_eq!(response["result"]["tags"], json!([1]));
-    assert_eq!(
-        response["result"]["data"]["typeLabel"],
-        "field: (source: string) -> boolean"
-    );
-    assert_eq!(
-        response["result"]["data"]["modulePath"],
-        tua_core::normalize_path(temp.path.join("src/audio.lua"))
-            .to_string_lossy()
-            .to_string()
-    );
+        .expect("documentation should be a string");
+    for text in ["use newPlay", "audio source", "success flag"] {
+        assert!(documentation.contains(text), "{documentation}");
+    }
+    server.send(definition_request(4, &uri, source, "audio.play", 6));
+    assert_definition_text(server.output(), 4, &provider_uri, provider, "play");
+
+    server.send(did_open(&provider_uri, provider));
+    let edited_provider = provider.replace("audio source", "sound asset path");
+    server.send(did_change(&provider_uri, &edited_provider, 2));
+    server.send(completion_request(5, &uri, source, "audio."));
+    let play = completion_with_label(server.output(), 5, "play");
+    server.send(completion_resolve_request(6, play));
+    let documentation = response_with_id(server.output(), 6)["result"]["documentation"]["value"]
+        .as_str()
+        .unwrap();
+    assert!(documentation.contains("sound asset path"));
+    assert!(!documentation.contains("audio source"));
+
+    let local_source = "local audio = { play = function() return true end }\nreturn audio.play()\n";
+    server.send(did_change(&uri, local_source, 2));
+    server.send(completion_request(7, &uri, local_source, "audio."));
+    let play = completion_with_label(server.output(), 7, "play");
+    assert!(play.get("tags").is_none());
+    server.send(completion_resolve_request(8, play));
+    let resolved = &response_with_id(server.output(), 8)["result"];
+    assert!(resolved.get("documentation").is_none());
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn triggered_required_module_completion_uses_open_export_snapshot() {
     let temp = TempProject::new("open-required-module-completion");
     let main = "local audio = require(\"audio\")\nlocal value = audio.\n";
     let disk_audio = "return { play = function() end }\n";
     let open_audio = "return { play = function() end, pause = function() end }\n";
     let main_uri = temp.uri_for("src/main.tua");
-    let audio_uri = temp.uri_for("src/audio.tua");
+    let audio_uri = temp.uri_for("src/audio.luau");
     let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main);
-    temp.write("src/audio.tua", disk_audio);
+    temp.write("src/audio.luau", disk_audio);
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&audio_uri, open_audio));
     server.send(did_open(&main_uri, main));
@@ -1730,7 +1735,9 @@ fn triggered_required_module_completion_uses_open_export_snapshot() {
         2, &main_uri, main, "audio.", ".",
     ));
 
-    assert_completion_labels(server.output(), 2, ["pause", "play"]);
+    let mut labels = completion_labels(server.output(), 2);
+    labels.sort_unstable();
+    assert_eq!(labels, ["pause", "play"]);
 }
 
 #[test]
@@ -1779,9 +1786,11 @@ return {
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_and_definition_use_imported_function_return_alias_fields() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
 local Functions = require("functions")
@@ -1792,11 +1801,11 @@ local direct = Functions.makePlayer("direct import")
 local hp = player.h
 local directHp = direct.h
 local usage = player.hp
--- file: src/functions.tua
+-- file: src/functions.luau
 type Player = {
   name: string,
   hp: number,
-  alive?: boolean,
+  alive: boolean?,
 }
 
 local function makePlayer(name: string): Player
@@ -1816,10 +1825,10 @@ return {
         .write_to_temp("imported-return-alias-fields")
         .expect("fixture should write");
     let main = fixture.source("src/main.tua");
-    let functions = fixture.source("src/functions.tua");
+    let functions = fixture.source("src/functions.luau");
 
     let main_uri = path_uri(&temp.join("src/main.tua"));
-    let functions_uri = path_uri(&temp.join("src/functions.tua"));
+    let functions_uri = path_uri(&temp.join("src/functions.luau"));
     let output = run_messages(vec![
         initialize_with_root(1, path_uri(temp.path())),
         did_open(&main_uri, main),
@@ -1828,15 +1837,20 @@ return {
         definition_request(4, &main_uri, main, "player.hp", "player.".len()),
     ]);
 
-    completion_with_label(&output, 2, "hp");
-    completion_with_label(&output, 2, "name");
-    completion_with_label(&output, 3, "hp");
+    assert_eq!(completion_with_label(&output, 2, "hp")["detail"], "number");
+    assert_eq!(
+        completion_with_label(&output, 2, "name")["detail"],
+        "string"
+    );
+    assert_eq!(completion_with_label(&output, 3, "hp")["detail"], "number");
     assert_definition_text(&output, 4, &functions_uri, functions, "hp");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_recovers_imported_function_return_alias_fields_while_typing() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
 local Functions = require("functions")
@@ -1844,7 +1858,7 @@ local Functions = require("functions")
 local makePlayer = Functions.makePlayer
 local player = makePlayer("static import")
 local hp = player.
--- file: src/functions.tua
+-- file: src/functions.luau
 type Player = {
   name: string,
   hp: number,
@@ -1874,8 +1888,11 @@ return {
         completion_request(2, &main_uri, main, "player."),
     ]);
 
-    completion_with_label(&output, 2, "hp");
-    completion_with_label(&output, 2, "name");
+    assert_eq!(completion_with_label(&output, 2, "hp")["detail"], "number");
+    assert_eq!(
+        completion_with_label(&output, 2, "name")["detail"],
+        "string"
+    );
 }
 
 #[test]
@@ -2052,11 +2069,14 @@ agent.
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn imported_module_completion_keeps_numeric_fields_inside_callback() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
--- file: src/world.tua
+target = "love11-luajit"
+-- file: src/world.luau
 local WIDTH = 2400
 local HEIGHT = 1600
 local M = { width = WIDTH, height = HEIGHT, stars = {}, meteors = {}, spawnTimer = 0 }
@@ -2085,15 +2105,16 @@ print(world.width)
     let main_uri = path_uri(&temp.join("src/main.tua"));
     let mut server = TestServer::new();
     server.send(initialize_with_root(1, path_uri(temp.path())));
-    let world = fixture.source("src/world.tua");
-    let world_uri = path_uri(&temp.join("src/world.tua"));
+    let world = fixture.source("src/world.luau");
+    let world_uri = path_uri(&temp.join("src/world.luau"));
     server.send(did_open(&world_uri, world));
     server.send(did_open(&main_uri, main));
     server.send(did_change(&main_uri, &edited, 2));
     server.send(completion_request(2, &main_uri, &edited, "world."));
-    assert_completion_labels(
-        server.output(),
-        2,
+    let mut labels = completion_labels(server.output(), 2);
+    labels.sort_unstable();
+    assert_eq!(
+        labels,
         [
             "height",
             "meteors",
@@ -2104,16 +2125,24 @@ print(world.width)
             "width",
         ],
     );
+    for field in ["height", "spawnTimer", "width"] {
+        assert_eq!(
+            completion_with_label(server.output(), 2, field)["detail"],
+            "number"
+        );
+    }
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_recovers_unsaved_event_callback_member_inside_call() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/events.tua
 return { combat = signal() }
--- file: src/emitter.tua
+-- file: src/emitter.luau
 local Events = require("events")
 Events.combat:emit("hit", { amount = 12 })
 -- file: src/main.tua
@@ -2127,13 +2156,16 @@ end)
     let main = fixture.source("src/main.tua");
     let edited = main.replace("payload.amount", "payload.");
     let uri = path_uri(&temp.join("src/main.tua"));
-    let output = run_messages(vec![
-        initialize_with_root(1, path_uri(temp.path())),
-        did_open(&uri, main),
-        did_change(&uri, &edited, 2),
-        completion_request(2, &uri, &edited, "payload."),
-    ]);
-    assert_completion_labels(&output, 2, ["amount"]);
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, path_uri(temp.path())));
+    server.send(did_open(&uri, main));
+    server.send(did_change(&uri, &edited, 2));
+    server.send(completion_request(2, &uri, &edited, "payload."));
+    assert_completion_labels(server.output(), 2, ["amount"]);
+    assert_eq!(
+        completion_with_label(server.output(), 2, "amount")["detail"],
+        "number"
+    );
 }
 
 #[test]

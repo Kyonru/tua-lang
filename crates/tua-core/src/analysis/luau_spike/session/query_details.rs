@@ -2,7 +2,7 @@
 //! Navigation targets are validated against the same authored snapshot as
 //! ordinary semantic facts; generated declarations need real provenance.
 
-use super::completion_details::validate_completion_metadata;
+use super::completion_details::{attach_completion_documentation, validate_completion_metadata};
 use super::document_details::{
     validate_document_symbols, validate_folding_ranges, validate_inlay_hints,
     validate_selection_ranges, LuauDocumentSymbol, LuauFoldingRange, LuauInlayHint,
@@ -790,6 +790,7 @@ pub(super) fn validate_and_remap(
             expected.position,
             source,
         )?;
+        attach_completion_documentation(&mut query.completion_metadata, input)?;
         validate_require_completion_context(
             query.require_context.as_ref(),
             expected.complete,

@@ -67,6 +67,44 @@ impl LuauAnalysisSourceOverride {
             .documentation
             .clone()
     }
+
+    /// Completion asks for checked property declaration tokens. Match their
+    /// exact anchors in one pass, without scanning the interface per item.
+    pub(super) fn exact_generated_documentation(
+        &self,
+        snapshot: &VfsSnapshot,
+        spans: impl Iterator<Item = LuauSpan>,
+    ) -> Option<BTreeMap<LuauSpan, Option<&str>>> {
+        let mapper = ProjectionMapper::new(self, snapshot)?;
+        let mut requested = BTreeMap::new();
+        for span in spans {
+            let range = mapper.generated.range(span)?;
+            requested.insert((range.start, range.end), (span, None));
+        }
+        for candidate in self.origins.iter() {
+            let Some((_, origin)) =
+                requested.get_mut(&(candidate.generated.start, candidate.generated.end))
+            else {
+                continue;
+            };
+            *origin = match *origin {
+                None => Some(Ok(candidate)),
+                Some(Ok(previous)) if previous == candidate => Some(Ok(previous)),
+                _ => Some(Err(())),
+            };
+        }
+        Some(
+            requested
+                .into_values()
+                .map(|(span, origin)| {
+                    let documentation = origin
+                        .and_then(Result::ok)
+                        .and_then(|origin| origin.documentation.as_deref());
+                    (span, documentation)
+                })
+                .collect(),
+        )
+    }
 }
 
 /// A generated diagnostic without a unique authored source origin. Report

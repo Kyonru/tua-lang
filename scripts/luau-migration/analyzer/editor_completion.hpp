@@ -322,7 +322,7 @@ struct CompletionDocumentation
         return results.emplace(key, std::move(comment)).first->second;
     }
 
-    std::optional<std::string> forEntry(TypeId receiver, const std::string& name, const AutocompleteEntry& entry)
+    std::optional<std::string> forEntry(TypeId receiver, const std::string& name, const AutocompleteEntry& entry, Json& facts)
     {
         if (entry.prop)
         {
@@ -334,6 +334,14 @@ struct CompletionDocumentation
                 if (!origins.unresolved && origins.locations.size() == 1)
                 {
                     const auto& origin = origins.locations.front();
+                    const auto roles = request.find("sourceRoles");
+                    if (roles != request.end() && roles->value(origin.module, "authored") == "luacats-interface")
+                    {
+                        LocationCollector target{projection, request.at("sources")};
+                        target.add(origin.module, origin.declaration);
+                        if (target.locations.size() == 1)
+                            facts["documentationOrigin"] = std::move(target.locations.front());
+                    }
                     if (auto documentation = at(origin.module, origin.declaration))
                         return documentation;
                 }
@@ -402,7 +410,7 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
             tua_pool::property(callbackTable, name.c_str()).has_value();
         if (auto facts = completionMetadata(name, item, result, view, cursor, stateCallbackKey))
         {
-            if (auto docs = documentation.forEntry(receiver, name, item))
+            if (auto docs = documentation.forEntry(receiver, name, item, *facts))
                 (*facts)["documentation"] = std::move(*docs);
             const auto* tags = item.type ? annotations.forType(*item.type) : nullptr;
             if (!tags && item.prop && receiver)

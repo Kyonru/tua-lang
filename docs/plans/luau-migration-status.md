@@ -6939,3 +6939,19 @@ qualification, and M8 requires a replay using its final HEAD.
   `a155cbaf3b197c4a1787bfb4b9fdf987ea4adbd67bd52a62df8e4ba83f4bb879`.
   `optional-runtime-import-canonical/report.json` SHA
   `c090eb50002a6b5eb9a51902d1b965deedb736f63ade24109eb2630eb589233c`.
+- Retained completion tests now exercise cross-suffix factory exports,
+  incomplete member edits, annotation-free imported Signal callbacks,
+  numeric LÖVE callback members and current unsaved module exports. A
+  checked LuaCATS property carries its unique projected declaration token
+  through the native boundary. Core reads documentation from the captured
+  authored provenance in one pass per interface. Completion resolve
+  preserves the exact callable type, deprecation guidance, parameter and
+  return descriptions. The tests follow edits in the provider and keep
+  unrelated same-name fields free of its documentation. All eight linked
+  controls passed, including the thousand-field completion and existing
+  upstream metadata tests. Documentation, model contract, schema and
+  version generation checks passed.
+  `stock-export-completion-provenance-final-linked.log` SHA
+  `3e536ac6fa65a60144d83b6d47cb4b70659f46cd9c54227bd6abb0baa65e965e`.
+  `m8-continued-docs-and-generated-checks.log` SHA
+  `193df99db91126b6d86c835710567a4b6a7b1fc139d6e1fb802ea02d1bfd8486`.

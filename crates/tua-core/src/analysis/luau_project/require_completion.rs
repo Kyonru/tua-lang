@@ -222,6 +222,7 @@ fn completion(context: &LuauRequireCompletionContext, literal: &str) -> LuauComp
         replacement: Some(context.replace),
         documentation_symbol: None,
         documentation: None,
+        documentation_origin: None,
     }
 }
 

@@ -1,6 +1,9 @@
 //! Owned upstream completion entry metadata. No item kind, expected-type
 //! preference, insertion edit or documentation identity is inferred in LSP.
-use super::{transport, AuthoredLines, LuauBytePosition, LuauError, LuauSpan};
+use super::{
+    transport, AuthoredLines, LuauAnalysisSourceRole, LuauBytePosition, LuauEditorLocation,
+    LuauError, LuauProjectInput, LuauSpan,
+};
 use crate::SourcePosition;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -58,6 +61,8 @@ pub struct LuauCompletionFact {
     pub documentation_symbol: Option<String>,
     #[serde(default)]
     pub documentation: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub(crate) documentation_origin: Option<LuauEditorLocation>,
 }
 
 impl LuauCompletionFact {
@@ -88,6 +93,61 @@ impl LuauCompletionFact {
         let item = crate::lua::hover_item(&parts)?;
         (!item.documentation.is_empty()).then(|| item.documentation.to_owned())
     }
+}
+
+pub(super) fn attach_completion_documentation(
+    metadata: &mut BTreeMap<String, LuauCompletionFact>,
+    input: &LuauProjectInput<'_>,
+) -> Result<(), LuauError> {
+    let mut by_module = BTreeMap::<_, Vec<_>>::new();
+    for item in metadata.values_mut() {
+        if let Some(origin) = item.documentation_origin.take() {
+            if origin.module_entry || origin.span.start >= origin.span.end {
+                return Err(transport("invalid completion documentation location"));
+            }
+            by_module
+                .entry(origin.module)
+                .or_default()
+                .push((origin.span, &mut item.documentation));
+        }
+    }
+    if by_module.is_empty() {
+        return Ok(());
+    }
+    let interfaces: BTreeMap<_, _> = input
+        .source_overrides
+        .iter()
+        .filter(|projection| projection.role == LuauAnalysisSourceRole::LuaCatsInterface)
+        .map(|projection| (&projection.module, projection))
+        .collect();
+    for (module, entries) in by_module {
+        let projection = interfaces
+            .get(&module)
+            .ok_or_else(|| transport("completion documentation names an unknown LuaCATS module"))?;
+        let documentation = projection
+            .exact_generated_documentation(input.snapshot, entries.iter().map(|(span, _)| *span))
+            .ok_or_else(|| transport("invalid projected completion documentation coordinates"))?;
+        for (span, existing) in entries {
+            let Some(description) = documentation.get(&span).copied().flatten().filter(|text| {
+                !text.is_empty()
+                    && text.len() <= 4096
+                    && !text
+                        .bytes()
+                        .any(|byte| byte.is_ascii_control() && !matches!(byte, b'\t' | b'\n'))
+            }) else {
+                continue;
+            };
+            if let Some(existing) = existing {
+                if existing.len() + 2 + description.len() <= 65536 {
+                    existing.push_str("\n\n");
+                    existing.push_str(description);
+                }
+            } else {
+                *existing = Some(description.to_owned());
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn validate_completion_metadata(
@@ -182,6 +242,7 @@ mod tests {
             }),
             documentation_symbol: None,
             documentation: None,
+            documentation_origin: None,
         };
         let completions =
             BTreeMap::from([("attack-miss".into(), Some("(number) -> number".into()))]);
