@@ -6179,3 +6179,10 @@ qualification, and M8 requires a replay using its final HEAD.
   including authored tags after line and block trivia in a LuaJIT module.
   `stock-luacats-real-comment-qualification-core.log` SHA
   `97406d96c428ae8e56061f33454b4fe952ce045d29cb5acab96195ff74e0649f`.
+- Regenerated the VS Code manifest after the standalone Luau language
+  contribution changed its formatting. The workspace and extension
+  versions remain at 0.13.0. Version, configuration and model contract
+  drift checks, the 21 release-tool tests, the feature index and strict
+  JSON checks all passed.
+  `stock-editor-manifest-drift-qualification.log` SHA
+  `12033a6e8215a9bcf9385e9478417324cc8828ec7ea56a96313f2094a894fbe1`.

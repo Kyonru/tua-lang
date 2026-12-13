@@ -2375,7 +2375,9 @@
       },
       {
         "id": "tua-luau",
-        "aliases": ["Tua (Standalone Luau)"],
+        "aliases": [
+          "Tua (Standalone Luau)"
+        ],
         "configuration": "./language-configuration.json"
       },
       {
