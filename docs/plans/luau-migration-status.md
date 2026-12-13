@@ -5862,3 +5862,15 @@ qualification, and M8 requires a replay using its final HEAD.
   mixed stock Lua and typed asset attribution, and configured output
   exclusions. These are the checked fixtures in
   `domain-editor-transports-lsp.log`.
+- The CLI's test fixtures use the same native dependency path with
+  `--no-default-features`. Both former feature-selected Unix tests are
+  included. The quiet replay passed 121 CLI unit tests and all 198
+  workflows. The two real shader host tests are qualified separately.
+  Earlier overlapping builds caused mock validator timeouts, so the
+  recorded replay ran the compiled tests serially. The workflow replay
+  used the linked CLI SHA
+  `6a1dbbca8b733b88f1faebd695037ebc0749156b797da3e2e15e1b213f9b0792`.
+  `cli-defaultless-unit-quiet.log` SHA
+  `0196e7ab306c7e940b05579e945119b670a11fcf25ed75d7a4944619bba7463e` and
+  `cli-defaultless-workflow-quiet.log` SHA
+  `30b084b57171dcbc3f4915129ba9beb62a460ac3dc45e06bae6b83d01a88d1c5`.

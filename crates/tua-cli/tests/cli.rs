@@ -20,19 +20,11 @@ fn tua() -> Command {
 }
 
 fn diagnostic_project_config(config: &str) -> String {
-    if cfg!(feature = "luau-migration-spike") {
-        format!("language = \"luau\"\n{config}")
-    } else {
-        config.to_owned()
-    }
+    format!("language = \"luau\"\n{config}")
 }
 
 fn type_mismatch_code() -> &'static str {
-    if cfg!(feature = "luau-migration-spike") {
-        "TL1100"
-    } else {
-        "TL1003"
-    }
+    "TL1100"
 }
 
 struct TempDir {
@@ -579,11 +571,7 @@ end
         .expect("failed to run tua check");
     assert!(!check.status.success());
     let diagnostics = String::from_utf8(check.stderr).unwrap();
-    let expected = if cfg!(feature = "luau-migration-spike") {
-        r#"main.tua:1:40 error TL1100: Type '"bounce"' could not be converted"#
-    } else {
-        r#"found "bounce""#
-    };
+    let expected = r#"main.tua:1:40 error TL1100: Type '"bounce"' could not be converted"#;
     assert!(diagnostics.contains(expected), "{diagnostics}");
 }
 
@@ -888,16 +876,13 @@ end
         .output()
         .expect("failed to run tua check");
     let stderr = String::from_utf8_lossy(&check.stderr);
-    if cfg!(feature = "luau-migration-spike") {
-        assert!(
-            stderr.contains(r#"main.tua:1:34 error TL1100: Type '"orbit"' could not be converted"#)
-                && stderr.contains("main.tua:2:11 error TL1100: Type 'string' could not be converted into 'number'"),
-            "{stderr}"
-        );
-    } else {
-        assert!(stderr.contains("found \"orbit\""), "{stderr}");
-        assert!(stderr.contains("main.tua:2:"), "{stderr}");
-    }
+    assert!(
+        stderr.contains(r#"main.tua:1:34 error TL1100: Type '"orbit"' could not be converted"#)
+            && stderr.contains(
+                "main.tua:2:11 error TL1100: Type 'string' could not be converted into 'number'"
+            ),
+        "{stderr}"
+    );
 }
 
 fn stored_zip_names(bytes: &[u8]) -> Vec<String> {
@@ -1273,7 +1258,6 @@ fn custom_package_targets_list_and_publish_atomically() {
     verify_custom_package_pipeline(false);
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn adopted_custom_package_targets_list_and_publish_atomically() {
     verify_custom_package_pipeline(true);
@@ -1483,7 +1467,6 @@ fn check_prints_config_diagnostics() {
     assert!(!stderr.contains("panicked"));
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn unmarked_check_and_lint_support_plain_lua_and_dialogue() {
     let temp = TempDir::new("check-unmarked-lua-and-dialogue");
@@ -1527,7 +1510,6 @@ fn unmarked_check_and_lint_support_plain_lua_and_dialogue() {
     assert!(!root.join("build").exists());
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn check_and_lint_require_adoption_for_typed_sources() {
     let temp = TempDir::new("check-typed-adoption");
@@ -1568,7 +1550,7 @@ fn check_and_lint_require_adoption_for_typed_sources() {
     assert!(!root.join("build").exists());
 }
 
-#[cfg(all(unix, feature = "luau-migration-spike"))]
+#[cfg(unix)]
 #[test]
 fn check_admits_asset_outputs_before_publication() {
     let temp = TempDir::new("check-admits-generated-project-sources");
@@ -1662,7 +1644,6 @@ fi
     assert_eq!(fs::read_to_string(&runs).unwrap(), "run\nrun\n");
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn check_validates_catalogs_without_typed_sources() {
     let temp = TempDir::new("check-localization-without-typed-sources");
@@ -1820,14 +1801,12 @@ fn generic_array_invariance_blocks_a_runtime_type_corruption() {
     let Some(lua) = working_lua_runtime() else {
         return;
     };
-    let native = cfg!(feature = "luau-migration-spike");
-    let (source, invalid_write, valid_write) = if native {
-        (
-            r#"type Animal = { name: string }
+    let (source, invalid_write, valid_write) = (
+        r#"type Animal = { name: string }
 type Cat = { name: string, meow: () -> string }
 
 local function overwrite<T>(items: {T}, value: T)
-    items[1] = value
+items[1] = value
 end
 
 local cats: {Cat} = { { name = "Momo", meow = function() return "meow" end } }
@@ -1836,33 +1815,9 @@ overwrite(cats, animal)
 local cat: Cat = cats[1]
 assert(cat.meow() == "meow")
 "#,
-            "local animal: Animal = { name = \"animal\" }\noverwrite(cats, animal)",
-            "overwrite(cats, { name = \"Momo\", meow = function() return \"meow\" end })",
-        )
-    } else {
-        (
-            r#"
-open class Animal {
-  init() {}
-}
-final class Cat extends Animal {
-  meow(): string { return "meow" }
-}
-
-local function overwrite<T>(items: T[], value: T): nil
-  items[1] = value
-end
-
-local cats: Cat[] = { Cat.new() }
-local animal: Animal = Animal.new()
-overwrite(cats, animal)
-local cat: Cat = cats[1]
-assert(cat:meow() == "meow")
-"#,
-            "local animal: Animal = Animal.new()\noverwrite(cats, animal)",
-            "local other_cat: Cat = Cat.new()\noverwrite(cats, other_cat)",
-        )
-    };
+        "local animal: Animal = { name = \"animal\" }\noverwrite(cats, animal)",
+        "overwrite(cats, { name = \"Momo\", meow = function() return \"meow\" end })",
+    );
     let temp = TempDir::new("generic-array-invariance");
     let config = diagnostic_project_config(DEFAULT_CONFIG_TEXT);
     fs::write(temp.path().join(CONFIG_FILE), &config).expect("write config");
@@ -1879,36 +1834,23 @@ assert(cat:meow() == "meow")
         "unsafe generic write was accepted"
     );
     let diagnostics = String::from_utf8(checked.stderr).unwrap();
-    if native {
-        assert!(
-            diagnostics.contains("error TL1100")
-                && diagnostics.contains(
-                    "No valid instantiation could be inferred for generic type parameter T"
-                ),
-            "{diagnostics}"
-        );
-    } else {
-        assert!(diagnostics.contains("TL1015"), "{diagnostics}");
-    }
+    assert!(
+        diagnostics.contains("error TL1100")
+            && diagnostics
+                .contains("No valid instantiation could be inferred for generic type parameter T"),
+        "{diagnostics}"
+    );
 
     // Explicit diagnostic emission preserves the runtime operation so both
     // the unsafe Lua write and the subsequent repair can be exercised.
-    let emitted_path = if native {
-        let output = tua()
-            .args(["build", "--emit-on-error"])
-            .current_dir(temp.path())
-            .output()
-            .unwrap();
-        assert!(!output.status.success(), "{output:?}");
-        assert!(String::from_utf8_lossy(&output.stderr).contains("error TL1100"));
-        temp.path().join("build/main.lua")
-    } else {
-        let emitted = tua_core::emit::emit_tua_source("src/main.tua", source)
-            .expect("unchecked emission should preserve the ordinary Lua operation");
-        let path = temp.path().join("unsafe.lua");
-        fs::write(&path, emitted).expect("write emitted Lua");
-        path
-    };
+    let output = tua()
+        .args(["build", "--emit-on-error"])
+        .current_dir(temp.path())
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("error TL1100"));
+    let emitted_path = temp.path().join("build/main.lua");
     let runtime = Command::new(&lua)
         .arg(&emitted_path)
         .output()
@@ -2070,94 +2012,64 @@ fn protocol_polymorphic_dispatch_preserves_runtime_receiver_identity() {
 #[test]
 fn imported_generic_protocol_bounds_keep_project_conformance_diagnostics() {
     let temp = TempDir::new("imported-generic-protocol-bound");
-    let native = cfg!(feature = "luau-migration-spike");
     fs::write(
         temp.path().join(CONFIG_FILE),
         diagnostic_project_config(DEFAULT_CONFIG_TEXT),
     )
     .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
-    let fixtures = if native {
-        [
-            (
-                "src/contracts.luau",
-                r#"export type Updatable = { kind: "actor", update: (number) -> () }
+    let fixtures = [
+        (
+            "src/contracts.luau",
+            r#"export type Updatable = { kind: "actor", update: (number) -> () }
 return {}
 "#,
-            ),
-            (
-                "src/relay.tua",
-                r#"local Contracts = require("./contracts")
+        ),
+        (
+            "src/relay.tua",
+            r#"local Contracts = require("./contracts")
 export type Updatable = Contracts.Updatable
 return {}
 "#,
-            ),
-            (
-                "src/api.tua",
-                r#"local Relay = require("./relay")
+        ),
+        (
+            "src/api.tua",
+            r#"local Relay = require("./relay")
 local function tick<T>(value: T & Relay.Updatable): T
-    value.update(1)
-    return value
+value.update(1)
+return value
 end
 return { tick = tick }
 "#,
-            ),
-            (
-                "src/actors.luau",
-                r#"export type Actor = { kind: "actor", update: (number) -> (), value: number }
+        ),
+        (
+            "src/actors.luau",
+            r#"export type Actor = { kind: "actor", update: (number) -> (), value: number }
 local function new(): Actor
-    return { kind = "actor", update = function(_delta) end, value = 7 }
+return { kind = "actor", update = function(_delta) end, value = 7 }
 end
 return { new = new }
 "#,
-            ),
-            (
-                "src/lookalike.tua",
-                r#"local function new()
-    return { update = function(_delta: number) end }
+        ),
+        (
+            "src/lookalike.tua",
+            r#"local function new()
+return { update = function(_delta: number) end }
 end
 return { new = new }
 "#,
-            ),
-            (
-                "src/main.tua",
-                r#"local api = require("./api")
+        ),
+        (
+            "src/main.tua",
+            r#"local api = require("./api")
 local actors = require("./actors")
 local updated = api.tick(actors.new())
 local value: number = updated.value
 local lookalike = require("./lookalike")
 return value, api.tick(lookalike.new())
 "#,
-            ),
-        ]
-    } else {
-        [
-        (
-            "src/contracts.d.tua",
-            "export protocol Updatable {\n  update(dt: number): nil\n}\n",
         ),
-        (
-            "src/relay.tua",
-            "export type { Updatable } from \"./contracts\"\n",
-        ),
-        (
-            "src/api.tua",
-            "import type { Updatable } from \"./relay\"\nlocal function tick<T: Updatable>(value: T): T\n  value:update(1)\n  return value\nend\nreturn { tick = tick }\n",
-        ),
-        (
-            "src/actors.tua",
-            "import type { Updatable } from \"./contracts\"\nfinal class Actor implements Updatable {\n  update(dt: number): nil { return nil }\n}\nreturn { Actor = Actor }\n",
-        ),
-        (
-            "src/lookalike.tua",
-            "final class Lookalike {\n  update(dt: number): nil { return nil }\n}\nreturn { Lookalike = Lookalike }\n",
-        ),
-        (
-            "src/main.tua",
-            "local api = require(\"api\")\nlocal actors = require(\"actors\")\nlocal lookalikes = require(\"lookalike\")\nlocal actor = actors.Actor.new()\nlocal _valid = api.tick(actor)\nlocal _invalid = api.tick(lookalikes.Lookalike.new())\n",
-        ),
-        ]
-    };
+    ];
     for (path, source) in fixtures {
         fs::write(temp.path().join(path), source).expect("write project fixture");
     }
@@ -2169,23 +2081,12 @@ return value, api.tick(lookalike.new())
         .expect("run project check");
     assert!(!check.status.success(), "the nonconforming class must fail");
     let stderr = String::from_utf8_lossy(&check.stderr);
-    if native {
-        assert!(
-            stderr.contains("main.tua:6:24 error TL1100")
-                && stderr.contains("could not be converted into 'Updatable'"),
-            "{stderr}"
-        );
-        assert_eq!(stderr.matches("error TL").count(), 1, "{stderr}");
-        return;
-    }
     assert!(
-        stderr.contains("requires explicit conformance") && stderr.contains("Lookalike"),
-        "project checking should retain the real nonconformance error:\n{stderr}"
+        stderr.contains("main.tua:6:24 error TL1100")
+            && stderr.contains("could not be converted into 'Updatable'"),
+        "{stderr}"
     );
-    assert!(
-        !stderr.contains("inferred `Actor` does not conform"),
-        "the project-aware pass should remove the earlier file-only false error:\n{stderr}"
-    );
+    assert_eq!(stderr.matches("error TL").count(), 1, "{stderr}");
 }
 
 #[test]
@@ -2628,11 +2529,8 @@ fn check_exits_nonzero_for_parse_errors() {
 
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
-    let expected = if cfg!(feature = "luau-migration-spike") {
-        "main.tua:2:1 error TL0001: Expected identifier when parsing expression, got <eof>"
-    } else {
-        "main.tua:1:10 error TL0001"
-    };
+    let expected =
+        "main.tua:2:1 error TL0001: Expected identifier when parsing expression, got <eof>";
     assert!(stderr.contains(expected), "{stderr}");
     assert!(!stderr.contains("panicked"));
 }
@@ -2665,11 +2563,7 @@ local hp: number = "full"
 
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
-    let expected = if cfg!(feature = "luau-migration-spike") {
-        "Type 'string' could not be converted into 'number'"
-    } else {
-        "type mismatch at hp: expected number, found string"
-    };
+    let expected = "Type 'string' could not be converted into 'number'";
     assert!(
         stderr.contains(&format!(
             "main.tua:2:20 error {}: {expected}",
@@ -2723,11 +2617,8 @@ return { make = make }
     // also receives `Things` as `self`.
     assert!(!stderr.contains("main.tua:3:1"), "{stderr}");
     assert!(!stderr.contains("main.tua:4:1"), "{stderr}");
-    let expected = if cfg!(feature = "luau-migration-spike") {
-        "TL1100: Argument count mismatch. Function expects 1 argument, but none are specified"
-    } else {
-        "TL1004: argument count mismatch: expected 1, found 0"
-    };
+    let expected =
+        "TL1100: Argument count mismatch. Function expects 1 argument, but none are specified";
     assert!(
         stderr.contains(&format!("main.tua:5:1 error {expected}")),
         "{stderr}"
@@ -2770,11 +2661,7 @@ return { set = set }
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
     assert!(!stderr.contains("main.tua:3:"), "{stderr}");
-    let expected = if cfg!(feature = "luau-migration-spike") {
-        r#"Type '"bounce"' could not be converted into '"linear" | "quadout"'"#
-    } else {
-        r#"expected "linear" | "quadout", found "bounce""#
-    };
+    let expected = r#"Type '"bounce"' could not be converted into '"linear" | "quadout"'"#;
     assert!(
         stderr.contains(&format!(
             "main.tua:4:12 error {}: {expected}",
@@ -2824,7 +2711,7 @@ return { new = new, shake = shake }
     for line in [3, 4, 5] {
         assert!(!stderr.contains(&format!("main.tua:{line}:")), "{stderr}");
     }
-    let expected = if cfg!(feature = "luau-migration-spike") {
+    let expected = {
         assert!(
             stderr.contains(
                 "main.tua:7:17 error TL1100: Type 'string' could not be converted into 'number?'"
@@ -2832,9 +2719,6 @@ return { new = new, shake = shake }
             "{stderr}"
         );
         "TL1100: Argument count mismatch. Function expects 1 to 2 arguments, but none are specified"
-    } else {
-        assert!(stderr.contains("main.tua:7:"), "{stderr}");
-        "TL1004: argument count mismatch: expected 1, found 0"
     };
     assert!(
         stderr.contains(&format!("main.tua:6:1 error {expected}")),
@@ -2876,21 +2760,18 @@ return { double = double }
 
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
-    if cfg!(feature = "luau-migration-spike") {
-        for position in ["3:22", "4:29"] {
-            let expected = format!(
-                "main.tua:{position} error TL1100: Type 'string' could not be converted into 'number'"
-            );
-            assert!(stderr.contains(&expected), "{stderr}");
-        }
-        assert!(
-            stderr.contains("main.tua:4:12 error TL1100: Function only returns 1 value, but 2 are required here"),
-            "{stderr}"
+    for position in ["3:22", "4:29"] {
+        let expected = format!(
+            "main.tua:{position} error TL1100: Type 'string' could not be converted into 'number'"
         );
-    } else {
-        assert_eq!(stderr.matches("main.tua:3:").count(), 1, "{stderr}");
-        assert_eq!(stderr.matches("main.tua:4:").count(), 1, "{stderr}");
+        assert!(stderr.contains(&expected), "{stderr}");
     }
+    assert!(
+        stderr.contains(
+            "main.tua:4:12 error TL1100: Function only returns 1 value, but 2 are required here"
+        ),
+        "{stderr}"
+    );
     assert!(!stderr.contains("main.tua:5:"), "{stderr}");
 }
 
@@ -2921,15 +2802,10 @@ fn check_enables_standard_lints_by_default() {
     let stdout = String::from_utf8(output.stdout).expect("stdout should be valid UTF-8");
 
     assert!(stdout.contains("main.tua:1:14 warning TL4043"), "{stdout}");
-    let expected = if cfg!(feature = "luau-migration-spike") {
-        "Variable 'first' already defined on column 7"
-    } else {
-        "variable `first` already defined on column 7"
-    };
+    let expected = "Variable 'first' already defined on column 7";
     assert!(stdout.contains(expected), "{stdout}");
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn check_counts_type_alias_uses_in_function_return_packs() {
     let temp = TempDir::new("check-type-alias-return-packs");
@@ -2974,7 +2850,6 @@ return { hp = item.hp, ok = ok, score = factory().score }
     );
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn check_keeps_duplicate_parameter_policy_and_module_overrides() {
     let temp = TempDir::new("check-duplicate-lint-policy");
@@ -3046,7 +2921,6 @@ return repeated, duplicate(1, 2), object:method("value")
     assert!(!check().contains("TL4043"));
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn check_reports_used_preferred_game_module_shadows() {
     let temp = TempDir::new("check-game-module-shadows");
@@ -3115,7 +2989,6 @@ return ECS.score + Tween.score + I18n.score + sample({ score = 1 })
     assert!(!check().contains("TL4035"));
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn check_reports_qualified_upstream_lints_without_overrides() {
     let temp = TempDir::new("check-standard-native-lints");
@@ -3185,7 +3058,6 @@ return extent, retained, previous, repeated(), misleading, negated, huge, scratc
     assert!(!check().contains("warning TL"));
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn check_reports_suspicious_for_ranges_at_the_bounds() {
     let temp = TempDir::new("check-native-for-range-lint");
@@ -3230,7 +3102,6 @@ end
     assert_eq!(diagnostics.matches("warning TL4042").count(), 3);
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn check_validates_stock_string_literals_at_authored_ranges() {
     let temp = TempDir::new("check-stock-string-lints");
@@ -3302,7 +3173,6 @@ end
     assert_eq!(diagnostics.matches("warning TL4044").count(), 4);
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn check_validates_runtime_type_names_on_stock_values() {
     let temp = TempDir::new("check-runtime-type-names");
@@ -3364,7 +3234,6 @@ return inspect
     assert!(!check().contains("TL4041"));
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn check_preserves_stock_and_unscoped_global_write_guidance() {
     let temp = TempDir::new("check-stock-global-writes");
@@ -3458,7 +3327,6 @@ return Project
     );
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn build_qualifies_defining_stock_writes_and_checks_actual_reads() {
     let temp = TempDir::new("qualify-stock-write-targets");
@@ -3524,7 +3392,6 @@ return 1
     }
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn build_requires_stock_lua_interfaces_only_for_typed_dependencies() {
     let temp = TempDir::new("stock-lua-interface-scope");
@@ -4033,29 +3900,22 @@ version = "1"
         ),
     )
     .expect("failed to write config");
-    let (main, declaration) = if cfg!(feature = "luau-migration-spike") {
-        (
-            r#"type Room = index<typeof(require("./generated/world/types")), "Room">
+    let (main, declaration) = (
+        r#"type Room = index<typeof(require("./generated/world/types")), "Room">
 local room: Room = { name = "start" }
 return room
 "#,
-            r#"export type Room = { name: string }
+        r#"export type Room = { name: string }
 
 type TypeExports = { Room: Room }
 
 local function interface(): TypeExports
-    error("analysis-only type interface")
+error("analysis-only type interface")
 end
 
 return interface()
 "#,
-        )
-    } else {
-        (
-            "import type { Room } from \"./generated/world/types\"\nlocal _room: Room = { name = \"start\" }\n",
-            "export type Room = { name: string }\n",
-        )
-    };
+    );
     fs::write(temp.path().join("src/main.tua"), main).expect("failed to write main");
     fs::write(
         temp.path().join("tools/import.sh"),
@@ -7037,7 +6897,6 @@ return hp
     assert!(!emitted.contains(": number"));
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn build_emit_on_error_records_outputs_for_a_clean_retry() {
     for had_previous_build in [false, true] {
@@ -7306,7 +7165,6 @@ self_assignments = true
     assert!(stderr.contains("self-assignment of `hp`"));
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn native_lint_preserves_optional_self_assignment_policy() {
     let temp = TempDir::new("native-self-assignment-policy");
@@ -7484,11 +7342,7 @@ fn lint_reports_unused_functions_with_their_own_code() {
 
     assert_eq!(stderr.matches("warning TL4055").count(), 2, "{stderr}");
     for (position, name) in [("1:10", "unusedGlobal"), ("3:16", "unusedLocal")] {
-        let message = if cfg!(feature = "luau-migration-spike") {
-            format!("Function '{name}' is never used")
-        } else {
-            format!("function `{name}` is never used")
-        };
+        let message = format!("Function '{name}' is never used");
         assert!(
             stderr.contains(&format!("main.tua:{position} warning TL4055: {message}")),
             "{stderr}"
@@ -7523,11 +7377,7 @@ fn lint_reports_dynamic_require_bindings_as_unused_imports() {
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
     assert_eq!(stderr.matches("warning TL4054").count(), 1, "{stderr}");
-    let message = if cfg!(feature = "luau-migration-spike") {
-        "Import 'Dynamic' is never used; prefix with '_' to silence"
-    } else {
-        "import `Dynamic` is never used; prefix with `_` to silence"
-    };
+    let message = "Import 'Dynamic' is never used; prefix with '_' to silence";
     assert!(
         stderr.contains(&format!("main.tua:2:7 warning TL4054: {message}")),
         "{stderr}"
@@ -7538,7 +7388,6 @@ fn lint_reports_dynamic_require_bindings_as_unused_imports() {
     );
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn native_lint_preserves_unused_functions_and_dynamic_imports() {
     let temp = TempDir::new("native-unused-functions-and-imports");
@@ -8498,7 +8347,7 @@ fn check_validates_referenced_shaders_via_love_and_respects_off() {
     assert!(!String::from_utf8_lossy(&output.stdout).contains("skipped"));
 }
 
-#[cfg(all(unix, feature = "luau-migration-spike"))]
+#[cfg(unix)]
 #[test]
 fn adopted_check_validates_stock_lua_shaders_and_merges_shared_files() {
     use std::os::unix::fs::PermissionsExt;
@@ -9766,7 +9615,6 @@ fn fmt_explicit_paths_use_project_settings_and_leave_unselected_files_untouched(
     );
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn fmt_standalone_luau_uses_its_explicit_suffix_and_respects_project_boundaries() {
     let temp = TempDir::new("fmt-standalone-luau");
@@ -10183,14 +10031,11 @@ dofile("oracle.lua")
             !result.status.success(),
             "accepted invalid contract: {result:?}"
         );
-        if cfg!(feature = "luau-migration-spike") {
-            let diagnostics = String::from_utf8(result.stderr).unwrap();
-            assert!(diagnostics.contains(native_error), "{diagnostics}");
-        }
+        let diagnostics = String::from_utf8(result.stderr).unwrap();
+        assert!(diagnostics.contains(native_error), "{diagnostics}");
     }
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn check_validates_unannotated_dialogue_node_members() {
     let temp = TempDir::new("check-dialogue-node-members");
@@ -10278,11 +10123,7 @@ local player = Dialogue.new({ entry = "done", nodes = { done = { kind = "end" } 
 player:start()
 assert(player:snapshot().state == "completed")
 "#;
-    let source = if cfg!(feature = "luau-migration-spike") {
-        source.replace("number[]", "{ number }")
-    } else {
-        source.to_owned()
-    };
+    let source = source.replace("number[]", "{ number }");
     let main = temp.path().join("src/main.tua");
     fs::write(&main, &source).unwrap();
     let result = tua()

@@ -1,5 +1,3 @@
-#![cfg(feature = "luau-migration-spike")]
-
 mod support;
 
 use std::fs;

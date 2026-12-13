@@ -234,7 +234,6 @@ local entity = world:create()
     }
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn partly_dynamic_ecs_schema_preserves_known_fields_through_imports_and_queries() {
     let temp = TempDir::new("partly-dynamic-ecs-schema");

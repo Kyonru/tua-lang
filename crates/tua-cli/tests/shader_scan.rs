@@ -50,7 +50,6 @@ fn lua_runtime() -> Option<&'static str> {
         })
 }
 
-#[cfg(feature = "luau-migration-spike")]
 #[test]
 fn adopted_shader_uniforms_accept_stock_numeric_strings_and_transforms() {
     let temp = TempProject::new();
