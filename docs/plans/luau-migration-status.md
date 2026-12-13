@@ -78,6 +78,9 @@ legacy deletion is authorized by a partial spike.
   private qualification repository and the reviewed source snapshot on the
   separate public Windows test branch. No migration-branch push, tags or
   release publication.
+  Intel macOS qualification stays local at the user's direction. The
+  Rosetta CLI and stock LÖVE replays passed and two installed VS Code
+  checks timed out. Native Intel editor qualification remains open.
   Final audit found one earlier local migration commit (`8a1b94ff`) with
   an extra `o` in both Git email fields. It is unsigned; preserve the
   history rather than silently rewriting it. Later commits use the exact
