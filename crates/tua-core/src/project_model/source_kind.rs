@@ -55,7 +55,7 @@ pub fn classify_source_path(
     configured_extension: &str,
 ) -> ProjectSourceKind {
     let extension = path.extension().and_then(|value| value.to_str());
-    if language == ProjectLanguage::Luau && path.file_name().is_some_and(|name| name == ".luaurc") {
+    if path.file_name().is_some_and(|name| name == ".luaurc") {
         return ProjectSourceKind::Configuration;
     }
     if extension == Some("tdialogue") {

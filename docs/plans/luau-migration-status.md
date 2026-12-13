@@ -5253,3 +5253,16 @@ qualification, and M8 requires a replay using its final HEAD.
   `f0afa006e33ea8e20322ceb11aec019efa6c0c323c81c1becf706dfc0cf52850`.
   The tested debug executable, built from this change before commit, has
   SHA `64c6cab1152dbdfd63d169f05b9cf6c1b63b99846d0c8da1b56faba55cad7732`.
+
+### Output planning for unmarked plain Lua and Dialogue
+
+- The retained output planner can now handle an unmarked workspace with
+  plain Lua and Dialogue sources. It applies the shared migration fence to
+  typed inputs before reserving their paths. `.luaurc` is configuration
+  in either workspace, and the plan excludes it from output. All 20
+  project-model controls passed, including both typed suffixes, the
+  in-place Lua ownership fence and portable collisions.
+- Under `admitted-output-planning`, `core.log` SHA
+  `3867012b172e4ff8fcc6ba29d67f426195acfd54965a4660bb6c34f179c6ac19`.
+  This qualifies the planner for the shared CLI path. The existing
+  compiler and editor dispatch still need retirement.

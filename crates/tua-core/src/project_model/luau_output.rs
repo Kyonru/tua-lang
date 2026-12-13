@@ -1,10 +1,10 @@
-//! Source-backed output ownership plan for an explicitly selected Luau
-//! project. It makes collisions visible before lowering or filesystem writes.
+//! Source-backed output ownership for Lua, Luau and Dialogue projects.
+//! The plan identifies collisions before lowering or filesystem writes.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use super::{ProjectLanguage, ProjectSourceKind, ProjectWorkspace};
+use super::{ProjectSourceKind, ProjectWorkspace};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PlannedLuauOutput {
@@ -33,13 +33,13 @@ impl ProjectWorkspace {
         source_paths: impl IntoIterator<Item = PathBuf>,
         reservations: impl IntoIterator<Item = PlannedLuauOutput>,
     ) -> Result<LuauOutputPlan, String> {
-        if self.config().language != ProjectLanguage::Luau {
-            return Err("Luau output planning requires an explicitly adopted project".to_owned());
-        }
         let mut outputs = Vec::new();
         for source in source_paths.into_iter().map(crate::normalize_path) {
             if self.is_type_library_path(&source) || self.is_ignored(&source) {
                 continue;
+            }
+            if let Some(diagnostic) = self.luau_adoption_diagnostic(&source) {
+                return Err(format!("{}: {}", source.display(), diagnostic.message));
             }
             let role = self.source_classification(&source);
             if matches!(
@@ -165,7 +165,49 @@ impl ProjectWorkspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{LoadedConfig, ProjectConfig};
+    use crate::{LoadedConfig, ProjectConfig, ProjectLanguage};
+
+    #[test]
+    fn output_planning_admits_unmarked_lua_and_dialogue_with_typed_adoption_fence() {
+        let workspace = ProjectWorkspace::from_loaded(
+            "game",
+            LoadedConfig {
+                path: "game/tua.toml".into(),
+                config: ProjectConfig::default(),
+                found: true,
+            },
+        );
+        let source = workspace.primary_source_root();
+        let output = workspace.primary_output_root();
+        let plan = workspace
+            .plan_luau_outputs(
+                [
+                    source.join("main.lua"),
+                    source.join("greeting.tdialogue"),
+                    source.join(".luaurc"),
+                ],
+                [],
+            )
+            .unwrap();
+        assert!(plan.conflicts.is_empty());
+        for name in ["main.lua", "greeting.lua"] {
+            let expected = output.join(name);
+            assert!(plan.outputs.iter().any(|file| file.output == expected));
+        }
+        assert!(plan
+            .outputs
+            .iter()
+            .all(|file| !file.output.ends_with(".luaurc")));
+
+        for suffix in ["tua", "luau"] {
+            let typed = source.join(format!("module.{suffix}"));
+            let error = workspace
+                .plan_luau_outputs([typed.clone()], [])
+                .unwrap_err();
+            assert!(error.contains(&typed.display().to_string()), "{error}");
+            assert!(error.contains("requires explicit Luau adoption"), "{error}");
+        }
+    }
 
     #[test]
     fn luau_output_plan_covers_typed_suffixes_plain_lua_maps_and_portable_case_collisions() {
