@@ -2,6 +2,7 @@
 
 #include "authored_expression.hpp"
 #include "ecs_magic.hpp"
+#include <Luau/AstQuery.h>
 #include <Luau/TypeChecker2.h>
 
 namespace tua_stock_require
@@ -11,16 +12,41 @@ using namespace Luau;
 // The stock loader accepts computed paths. A path with no static identity
 // has an unknown value, and ordinary Luau refinements still apply to it.
 // A literal call keeps the upstream magic and the exact resolver graph.
-struct DynamicPath final : MagicFunction
+struct Require final : MagicFunction
 {
+    const Frontend& frontend;
     std::shared_ptr<MagicFunction> upstream;
 
-    explicit DynamicPath(std::shared_ptr<MagicFunction> upstream): upstream(std::move(upstream)) {}
+    Require(const Frontend& frontend, std::shared_ptr<MagicFunction> upstream)
+        : frontend(frontend), upstream(std::move(upstream)) {}
 
     static bool dynamic(const AstExprCall& call)
     {
         return !call.self && call.args.size == 1 &&
             !tua_source::ungroup(call.args.data[0])->is<AstExprConstantString>();
+    }
+
+    bool discardedStockResult(const MagicFunctionCallContext& context) const
+    {
+        const auto& call = *context.callSite;
+        auto& solver = *context.solver;
+        if (call.self || call.args.size != 1 || !call.args.data[0]->is<AstExprConstantString>() || !solver.requireCycles.empty())
+            return false;
+        const auto target = solver.moduleResolver->resolveModuleInfo(solver.module->name, call);
+        if (!target || target->name.size() < 4 || target->name.compare(target->name.size() - 4, 4, ".lua") != 0)
+            return false;
+        const auto loaded = solver.moduleResolver->getModule(target->name);
+        if (!loaded || loaded->type != SourceCode::Type::Module || !loaded->returnType || !isEmpty(loaded->returnType))
+            return false;
+        const auto source = frontend.getSourceModule(solver.module->name);
+        if (!source)
+            return false;
+        // The stock loader may execute a file without a return value. A
+        // statement discards the loader result, regardless of package.loaded.
+        for (const auto node : findAstAncestryOfPosition(*source, call.location.begin, true))
+            if (const auto statement = node->as<AstStatExpr>(); statement && statement->expr == &call)
+                return true;
+        return false;
     }
 
     std::optional<WithPredicate<TypePackId>> handleOldSolver(
@@ -31,7 +57,7 @@ struct DynamicPath final : MagicFunction
 
     bool infer(const MagicFunctionCallContext& context) override
     {
-        if (!dynamic(*context.callSite))
+        if (!dynamic(*context.callSite) && !discardedStockResult(context))
             return upstream->infer(context);
         tua_ecs_spike::bindResult(context, context.solver->builtinTypes->unknownType);
         return true;
@@ -57,12 +83,12 @@ struct DynamicPath final : MagicFunction
     }
 };
 
-inline void registerHook(GlobalTypes& globals)
+inline void registerHook(Frontend& frontend)
 {
-    const auto binding = follow(getGlobalBinding(globals, "require"));
+    const auto binding = follow(getGlobalBinding(frontend.globals, "require"));
     const auto function = get<FunctionType>(binding);
     if (!function || !function->magic)
         throw std::runtime_error("Expected upstream stock require magic");
-    attachMagicFunction(binding, std::make_shared<DynamicPath>(function->magic));
+    attachMagicFunction(binding, std::make_shared<Require>(frontend, function->magic));
 }
 }

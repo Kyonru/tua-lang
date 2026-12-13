@@ -2051,7 +2051,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             tua_readonly::registerIteratorHooks(frontend.globals);
             tua_readonly::registerReaderHooks(frontend.globals);
             if (stockRuntime)
-                tua_stock_require::registerHook(frontend.globals);
+                tua_stock_require::registerHook(frontend);
             session.loveClearNative = nativeLove && tua_love::registerHooks(frontend.globals, frontend.builtinTypes);
             if (nativeLove && production)
                 tua_assets::registerHooks(frontend.globals);

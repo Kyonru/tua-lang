@@ -6863,3 +6863,19 @@ qualification, and M8 requires a replay using its final HEAD.
   All five linked controls passed on the adopted path.
   `retained-workspace-and-output-first-linked.log` SHA
   `1948b43ef87abd4383e1b276a6791d908b65a9d133a613bb5d0fd3a59ce41b42`.
+- A bare literal require can execute a checked stock Lua script for its
+  side effects when the script has no returned value. The native hook uses
+  the exact resolver edge, actual checked return pack and source statement
+  identity. The earlier native frontend raised three errors in a transitive
+  replay. The candidate accepts that replay and still diagnoses the call
+  when its result is consumed without a contract. The missing-module and
+  typed-export controls passed. Six linked fixtures passed, and the native
+  warm replay checked zero modules. The emitted mixed-suffix game ran on
+  LuaJIT and Lua 5.1. Both plain Lua files stayed byte-identical and the
+  startup side effect ran exactly once under each interpreter.
+  `discarded-stock-require-native-probe.log` SHA
+  `b47ab6b3b47a93830d32b1f9bfba8f7f2fea49172d5d838a846db85541b489b9`.
+  `discarded-stock-require-first-linked.log` SHA
+  `1a3945434b9e32ae1d1bba908aad481ed52ed9b29e735807ff1c94759affb92f`.
+  `discarded-stock-require-emitted-runtime.log` SHA
+  `7ec8ed25fbef2021233cf9f6c2f566cf0d618eac8b86bafd5d96f5ed07a9ae09`.

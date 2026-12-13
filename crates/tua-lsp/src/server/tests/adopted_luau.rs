@@ -931,6 +931,47 @@ return { loaded = loaded, replaceLoader = replaceLoader }
 }
 
 #[test]
+fn adopted_stock_require_runs_side_effect_modules_with_discarded_results() {
+    let project = TempProject::new("adopted-side-effect-require");
+    project.write("tua.toml", CONFIG);
+    project.write("src/startup.lua", "print('starting')\n");
+    project.write("src/state.luau", "return { ready = true }\n");
+    let source = "require('startup')\nlocal ready = require('state').ready\nreturn ready\n";
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, source));
+    server.send(pull(2, &uri));
+    server.send(hover_request(3, &uri, source, "ready ="));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+    assert_hover_contains(server.output(), 3, "ready: boolean");
+
+    let consumed = format!("local startup = {source}");
+    server.send(did_change(&uri, &consumed, 2));
+    server.send(pull(4, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 4);
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic["code"] == "TL1100"
+                && range_text(&consumed, &diagnostic["range"]) == "require('startup')"
+                && diagnostic["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("Module does not return"))
+        }),
+        "{diagnostics:?}"
+    );
+
+    let missing = source.replace("'startup'", "'missing'");
+    server.send(did_change(&uri, &missing, 3));
+    server.send(pull(5, &uri));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 5)),
+        ["TL4002"]
+    );
+}
+
+#[test]
 fn adopted_stock_lua_recovers_imported_members_without_hiding_syntax_diagnostics() {
     let project = TempProject::new("adopted-stock-lua-member-recovery");
     project.write("tua.toml", CONFIG);

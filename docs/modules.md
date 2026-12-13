@@ -20,6 +20,8 @@ those two roles distinct.
 
 Runtime and declaration files can use either `.tua` or `.luau`. Plain
 `.lua` modules interoperate and are copied without changing their code.
+A bare `require("setup")` can run a plain `.lua` script for its side effects.
+Bind the result of a require when the provider exports a checked value.
 Tua does not install packages for you. See [Lua Interop](lua-interop.md) for
 describing existing Lua APIs with LuaCATS and explicit interfaces.
 
