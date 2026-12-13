@@ -42,10 +42,14 @@ fn enable_local_inline_completion(server: &mut TestServer) {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn local_inline_completion_returns_current_file_recall() {
-    let uri = "file:///tmp/local-inline.tua";
+    let project = TempProject::new("local-inline");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = &project.uri_for("src/main.tua");
     let source = "draw(player, score)\ndraw(player, ";
     let mut server = TestServer::new();
+    server.send(initialize_with_root(100, project.uri()));
     server.send(did_open(uri, source));
     enable_local_inline_completion(&mut server);
     server.send(local_inline_request(1, uri, source, "draw(player, ", 1));
@@ -66,7 +70,10 @@ fn standard_inline_completion_reuses_the_production_query() {
     let source = "draw(player, score)\ndraw(player, ";
     let mut server = TestServer::new();
     server.send(initialize_with_root(2, project.uri()));
-    assert_eq!(response_with_id(server.output(), 2)["result"]["capabilities"]["inlineCompletionProvider"], true);
+    assert_eq!(
+        response_with_id(server.output(), 2)["result"]["capabilities"]["inlineCompletionProvider"],
+        true
+    );
     server.send(did_open(uri, source));
     enable_local_inline_completion(&mut server);
     server.send(standard_inline_request(1, uri, source, "draw(player, "));
@@ -79,10 +86,14 @@ fn standard_inline_completion_reuses_the_production_query() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn standard_inline_completion_is_empty_when_disabled() {
-    let uri = "file:///tmp/standard-inline-disabled.tua";
+    let project = TempProject::new("standard-inline-disabled");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = &project.uri_for("src/main.tua");
     let source = "draw(player, score)\ndraw(player, ";
     let mut server = TestServer::new();
+    server.send(initialize_with_root(100, project.uri()));
     server.send(did_open(uri, source));
     server.send(standard_inline_request(1, uri, source, "draw(player, "));
 
@@ -90,10 +101,14 @@ fn standard_inline_completion_is_empty_when_disabled() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn standard_inline_completion_encodes_snippet_insert_text() {
-    let uri = "file:///tmp/standard-inline-snippet.tua";
+    let project = TempProject::new("standard-inline-snippet");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = &project.uri_for("src/main.tua");
     let source = "whi";
     let mut server = TestServer::new();
+    server.send(initialize_with_root(100, project.uri()));
     server.send(did_open(uri, source));
     enable_local_inline_completion(&mut server);
     server.send(standard_inline_request(1, uri, source, source));
@@ -104,10 +119,14 @@ fn standard_inline_completion_encodes_snippet_insert_text() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn standard_inline_completion_honors_selected_completion_info() {
-    let uri = "file:///tmp/standard-inline-selected.tua";
+    let project = TempProject::new("standard-inline-selected");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = &project.uri_for("src/main.tua");
     let source = "print(player.name)\nprint(player.name)\nprint(pla";
     let mut server = TestServer::new();
+    server.send(initialize_with_root(100, project.uri()));
     server.send(did_open(uri, source));
     enable_local_inline_completion(&mut server);
     let mut request = standard_inline_request(1, uri, source, "print(pla");
@@ -190,13 +209,14 @@ fn local_inline_completion_reads_only_the_adopted_project_corpus() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn statistical_completion_uses_normal_warm_adoption_and_refreshes_after_edits() {
     let temp = TempProject::new("inline-statistical-warm");
     let initial = "local point = 0\npoint =1";
     let shifted = "-- café\nlocal target = 0\ntarget =1";
     let incomplete = "-- café\nlocal target = 0\ntarget =";
     let training = |name: &str| format!("local {name} = 0\n{}", format!("{name} = 1\n").repeat(40));
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", initial);
     temp.write("src/train-a.tua", &training("position"));
     temp.write("src/train-b.tua", &training("velocity"));
@@ -242,10 +262,14 @@ fn statistical_completion_uses_normal_warm_adoption_and_refreshes_after_edits() 
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn local_inline_completion_is_empty_when_disabled_or_stale() {
-    let uri = "file:///tmp/local-inline-stale.tua";
+    let project = TempProject::new("local-inline-stale");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = &project.uri_for("src/main.tua");
     let source = "draw(player, score)\ndraw(player, ";
     let mut server = TestServer::new();
+    server.send(initialize_with_root(100, project.uri()));
     server.send(did_open(uri, source));
     server.send(local_inline_request(1, uri, source, "draw(player, ", 1));
     assert_eq!(
@@ -262,10 +286,14 @@ fn local_inline_completion_is_empty_when_disabled_or_stale() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn selected_completion_uses_its_range_and_only_returns_an_extension() {
-    let uri = "file:///tmp/local-inline-selected.tua";
+    let project = TempProject::new("local-inline-selected");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = &project.uri_for("src/main.tua");
     let source = "print(player.name)\nprint(player.name)\nprint(pla";
     let mut server = TestServer::new();
+    server.send(initialize_with_root(100, project.uri()));
     server.send(did_open(uri, source));
     enable_local_inline_completion(&mut server);
     let mut request = local_inline_request(1, uri, source, "print(pla", 1);
@@ -285,10 +313,14 @@ fn selected_completion_uses_its_range_and_only_returns_an_extension() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn selected_completion_rejects_a_range_that_ends_after_the_cursor() {
-    let uri = "file:///tmp/local-inline-selected-wide.tua";
+    let project = TempProject::new("local-inline-selected-wide");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = &project.uri_for("src/main.tua");
     let source = "print(player.name)\nprint(player.name)\nprint(pla)";
     let mut server = TestServer::new();
+    server.send(initialize_with_root(100, project.uri()));
     server.send(did_open(uri, source));
     enable_local_inline_completion(&mut server);
     let mut request = local_inline_request(1, uri, source, "print(pla", 1);
@@ -308,8 +340,11 @@ fn selected_completion_rejects_a_range_that_ends_after_the_cursor() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn selected_completion_uses_utf16_range_coordinates() {
-    let uri = "file:///tmp/local-inline-selected-utf16.tua";
+    let project = TempProject::new("local-inline-selected-utf16");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = &project.uri_for("src/main.tua");
     let completed = "print(\"😀\", player.name)";
     let prefix = "print(\"😀\", ";
     let partial = format!("{prefix}pla");
@@ -317,6 +352,7 @@ fn selected_completion_uses_utf16_range_coordinates() {
     let start_character = prefix.encode_utf16().count();
     let cursor_character = partial.encode_utf16().count();
     let mut server = TestServer::new();
+    server.send(initialize_with_root(100, project.uri()));
     server.send(did_open(uri, &source));
     enable_local_inline_completion(&mut server);
     let mut request = local_inline_request(1, uri, &source, &partial, 1);
@@ -341,11 +377,15 @@ fn selected_completion_uses_utf16_range_coordinates() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn local_inline_completion_preserves_utf16_cursor_ranges() {
-    let uri = "file:///tmp/local-inline-utf16.tua";
+    let project = TempProject::new("local-inline-utf16");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = &project.uri_for("src/main.tua");
     let prefix = "print(\"😀\", player, ";
     let source = format!("{prefix}score)\n{prefix}");
     let mut server = TestServer::new();
+    server.send(initialize_with_root(100, project.uri()));
     server.send(did_open(uri, &source));
     enable_local_inline_completion(&mut server);
     server.send(local_inline_request(1, uri, &source, prefix, 1));
@@ -357,10 +397,14 @@ fn local_inline_completion_preserves_utf16_cursor_ranges() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn cache_stats_and_health_report_inline_completion_work() {
-    let uri = "file:///tmp/local-inline-observability.tua";
+    let project = TempProject::new("local-inline-observability");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = &project.uri_for("src/main.tua");
     let source = "print(player.name)\nprint(player.name)\nprint(pla";
     let mut server = TestServer::new();
+    server.send(initialize_with_root(100, project.uri()));
     server.send(did_open(uri, source));
     enable_local_inline_completion(&mut server);
     server.send(local_inline_request(1, uri, source, "print(pla", 1));

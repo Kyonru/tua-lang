@@ -53,6 +53,12 @@ legacy deletion is authorized by a partial spike.
   LÖVE callback diagnostics and passes all 52 canonical projects after
   updating Starfall's startup callback. Repeat the parity and native
   host matrix on the final retirement artifact.
+- M8 now keeps legacy lowering in historical Core tests, with shipping
+  check, build, watch, dev, test and packaging on the pinned path. The
+  latest quiet CLI run passed 198 workflows and 121 unit tests. The
+  native editor inventory is open at 225 passing and 371 failing tests.
+  Use the recorded Editor and CLI replays following the retirement notes
+  to resume. Exact final host, package and latency qualification is pending.
 
 ## Baseline and resume point
 
@@ -5874,3 +5880,11 @@ qualification, and M8 requires a replay using its final HEAD.
   `0196e7ab306c7e940b05579e945119b670a11fcf25ed75d7a4944619bba7463e` and
   `cli-defaultless-workflow-quiet.log` SHA
   `30b084b57171dcbc3f4915129ba9beb62a460ac3dc45e06bae6b83d01a88d1c5`.
+- All 14 inline completion protocol tests now use adopted projects and
+  passed. This includes selected-completion ranges with UTF-16 positions,
+  disabled and stale requests, current-file recall, snippets, project and
+  statistical corpus refresh, and revision-sensitive health counters.
+  `stock-signature-documentation-lsp.log` SHA
+  `20422099c225709b2f799391f071a1c02fe8fb14e1a5b6428ce126c0a015cdc2`.
+  The broad inventory from the same replay is open at 225 passing and
+  371 failing tests.
