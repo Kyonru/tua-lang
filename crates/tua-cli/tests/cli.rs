@@ -10183,7 +10183,7 @@ fn check_validates_unannotated_dialogue_node_members() {
                     assert!(!output.status.success(), "{output:?}");
                     let diagnostics = String::from_utf8(output.stderr).unwrap();
                     assert!(
-                        diagnostics.contains(&format!("main.luau:1:")),
+                        diagnostics.contains("main.luau:1:"),
                         "{diagnostics}"
                     );
                     assert!(diagnostics.contains(error), "{diagnostics}");

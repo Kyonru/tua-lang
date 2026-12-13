@@ -132,9 +132,9 @@ end
         server.send(message);
     }
     let output = server.output();
-    let disk = &response_with_id(&output, 2)["result"]["inventory"];
-    let pending = &response_with_id(&output, 3)["result"]["inventory"];
-    let edited = &response_with_id(&output, 4)["result"]["inventory"];
+    let disk = &response_with_id(output, 2)["result"]["inventory"];
+    let pending = &response_with_id(output, 3)["result"]["inventory"];
+    let edited = &response_with_id(output, 4)["result"]["inventory"];
     assert_eq!(disk["assets"][0]["path"], "assets/unused.png");
     assert_eq!(disk["assets"][0]["usageCount"], 0);
     assert_eq!(disk["assets"][1]["path"], "assets/used.png");

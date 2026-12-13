@@ -52,7 +52,7 @@ pub(super) fn prepare(
         match crate::source::read_source_file(path) {
             Ok(source) => {
                 admitted.insert(path.clone());
-                host.set_file_with_kind(&path, source, AnalysisSourceKind::Lua);
+                host.set_file_with_kind(path, source, AnalysisSourceKind::Lua);
             }
             Err(diagnostic) => diagnostics.push(diagnostic),
         }

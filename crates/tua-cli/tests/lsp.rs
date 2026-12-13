@@ -12,7 +12,7 @@ use support::{tua, wait_for_child_output, TempDir};
 #[test]
 fn lsp_initializes_and_publishes_open_and_change_diagnostics() {
     let project = TempDir::new("native-lsp-process");
-    let uri = tua_core::file_uri_from_path(&project.path().join("main.luau"));
+    let uri = tua_core::file_uri_from_path(project.path().join("main.luau"));
     let mut server = tua()
         .arg("lsp")
         .current_dir(project.path())
