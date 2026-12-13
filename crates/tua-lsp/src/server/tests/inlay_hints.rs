@@ -1,29 +1,31 @@
 use super::*;
 
 #[test]
-fn inlay_hints_ignore_generated_class_nodes_and_keep_source_positions() {
-    let uri = "file:///tmp/class-inlay-hints.tua";
-    let source = r#"open class Entity {
-  x: number
-  y: number
-}
-
-local particle = Entity.new()
-
-return {
-  particle = particle,
-}
+#[cfg(feature = "luau-migration-spike")]
+fn inlay_hints_hide_signal_selectors_and_keep_authored_positions() {
+    let project = TempProject::new("signal-inlay-source-positions");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let source = r#"local events = signal()
+events:emit("score", 7)
+events:on("score", function(points)
+  local score = points
+  print(score)
+end)
 "#;
+    project.write("src/main.tua", source);
+    let uri = &project.uri_for("src/main.tua");
     let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
         did_open(uri, source),
-        inlay_hint_request(2, uri, 0, 0, 20, 0),
+        inlay_hint_request(2, uri, 0, 0, 6, 0),
     ]);
     let hints = response_with_id(&output, 2)["result"]
         .as_array()
         .expect("inlay hints should be an array");
 
-    assert_eq!(inlay_hint_labels(hints), vec![": Entity"]);
-    assert_eq!(hints[0]["position"], json!({ "line": 5, "character": 14 }));
+    assert_eq!(inlay_hint_labels(hints), vec![": number", ": number"]);
+    assert_eq!(hints[0]["position"], json!({ "line": 2, "character": 34 }));
+    assert_eq!(hints[1]["position"], json!({ "line": 3, "character": 13 }));
 }
 
 #[test]

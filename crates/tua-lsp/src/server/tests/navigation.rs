@@ -38,13 +38,14 @@ fn implements_protocol_definition_reaches_local_and_imported_declarations() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn store_state_field_definition_tracks_unsaved_initializer_edit() {
     let temp = TempProject::new("store-state-field-definition");
     let source = "local game = store({ score = 0 })\nlocal state = game:get()\nreturn { score = state.score }\n";
     let edited = source
         .replace("score = 0", "health = 0")
         .replace("state.score", "state.health");
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let initial_output = run_messages(vec![
@@ -328,14 +329,23 @@ entity:damage(1)
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn signal_graph_returns_typed_calls_and_source_locations() {
-    let uri = "file:///tmp/signal-graph.tua";
+    let project = TempProject::new("signal-graph-typed-calls");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = project.uri_for("src/main.tua");
+    let uri = uri.as_str();
     let source = r#"local events = signal()
 events:declare("player.hit", function(player: string, damage: number) end)
 events:on("player.hit", function(player: string, damage: number) end)
 events:emit("player.hit", "Ada", 12)
 "#;
-    let output = run_messages(vec![did_open(uri, source), signal_graph_request(2)]);
+    project.write("src/main.tua", source);
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
+        did_open(uri, source),
+        signal_graph_request(2),
+    ]);
     let response = response_with_id(&output, 2);
     let event = &response["result"]["events"][0];
 
@@ -360,20 +370,29 @@ events:emit("player.hit", "Ada", 12)
     assert_eq!(event["calls"][2]["callRange"]["start"]["line"], 3);
     assert_eq!(event["calls"][2]["insertionPosition"]["line"], 3);
     assert_eq!(event["calls"][2]["insertionPosition"]["character"], 0);
-    assert_eq!(event["calls"][2]["inferredPayload"][0]["name"], "value1");
+    assert_eq!(event["calls"][2]["inferredPayload"][0]["name"], "arg1");
     assert_eq!(event["calls"][2]["inferredPayload"][0]["type"], "string");
-    assert_eq!(event["calls"][2]["inferredPayload"][1]["name"], "value2");
+    assert_eq!(event["calls"][2]["inferredPayload"][1]["name"], "arg2");
     assert_eq!(event["calls"][2]["inferredPayload"][1]["type"], "number");
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn signal_graph_reports_conflicting_payload_schemas() {
-    let uri = "file:///tmp/signal-graph-conflict.tua";
+    let project = TempProject::new("signal-graph-conflict");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = project.uri_for("src/main.tua");
+    let uri = uri.as_str();
     let source = r#"local events = signal()
 events:declare("player.hit", function(player: string) end)
 events:on("player.hit", function(player: number) end)
 "#;
-    let output = run_messages(vec![did_open(uri, source), signal_graph_request(2)]);
+    project.write("src/main.tua", source);
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
+        did_open(uri, source),
+        signal_graph_request(2),
+    ]);
     let response = response_with_id(&output, 2);
     let event = &response["result"]["events"][0];
 
@@ -387,8 +406,12 @@ events:on("player.hit", function(player: number) end)
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn signal_event_definition_references_and_rename_share_bus_identity() {
-    let uri = "file:///tmp/signal-navigation.tua";
+    let project = TempProject::new("signal-bus-navigation");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = project.uri_for("src/main.tua");
+    let uri = uri.as_str();
     let source = r#"local events = signal()
 local ui = signal()
 events:declare("player.hit", function(player: string, damage: number) end)
@@ -397,7 +420,9 @@ ui:declare("player.hit", function(message: string) end)
 "#;
     let emit = "events:emit(\"player.hit";
     let event_offset = "events:emit(\"".len();
+    project.write("src/main.tua", source);
     let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
         did_open(uri, source),
         definition_request(2, uri, source, emit, event_offset),
         references_request(3, uri, source, emit, event_offset, true),
@@ -435,11 +460,13 @@ ui:declare("player.hit", function(message: string) end)
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn imported_signal_bus_navigates_between_listener_and_emitter_with_project_hover() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
--- file: src/events.tua
+-- file: src/events.luau
 return { enemies = signal() }
 -- file: src/main.tua
 local Events = require("events")

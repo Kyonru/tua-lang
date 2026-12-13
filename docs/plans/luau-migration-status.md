@@ -6703,3 +6703,16 @@ qualification, and M8 requires a replay using its final HEAD.
   `347d8dd0fd748a3c097bbf53513cc5a137034dac3c0a1e8eb66f20b9e433606f`.
   `m8-domain-cursor-and-scene3d-final-linked.log` SHA
   `a6f0419afa12596a962a5d78cadfe8e3565ae4e38f3cf0a620952575b8392071`.
+- Ported the historical Signal Graph, conflict, bus-scoped rename,
+  cross-module event navigation and Store initializer navigation fixtures.
+  The linked replay kept exact source ranges and insertion anchors,
+  checked payload types, separate same-name buses, and unsaved state-field
+  navigation. The historical generated-node inlay control now exercises
+  real Signal projections and keeps the callback and local hints on
+  their exact authored positions. Raw literal arguments use the native
+  graph's `arg1` and `arg2` placeholder labels. Authored declaration
+  and listener names remain intact.
+  `adopted-historical-domain-navigation.json` SHA
+  `9c78d7665223d5a23c4685ae728346b3d0d7642c441a9685dcfabffe43ac0c4b`.
+  `projected-signal-inlays-exact-authored-positions.json` SHA
+  `00388675e782adc55176d739f70b1ceafa3e1b5153814e4c35a89559ce09bbea`.
