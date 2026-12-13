@@ -10,6 +10,10 @@ uniform names and values, and provide uniform completion, hover, and navigation
 in the editor. See [shader uniform editing](lsp.md#shader-uniform-editing) and
 [shader compilation diagnostics](lsp.md#shader-compilation-diagnostics).
 
+`tua check` validates literal `love.graphics.newShader` calls in ordinary
+`.lua` files as well as typed sources. It checks shader files and inline
+sources from LuaJIT bodies, including modules with a paired declaration.
+
 ## Split shader source across files
 
 LÖVE does not expand GLSL `#include` directives itself. The opt-in

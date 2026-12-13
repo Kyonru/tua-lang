@@ -84,6 +84,30 @@ fn issue_error(path: &Path, issue: LuaCatsIssue) -> LuauError {
     ))
 }
 
+fn unsupported_lua_interface(
+    path: &Path,
+    text: &str,
+    source: Option<std::ops::Range<usize>>,
+    reason: &str,
+) -> crate::Diagnostic {
+    let diagnostic = crate::Diagnostic::error(
+        path,
+        1,
+        1,
+        format!("LuaCATS interface is not qualified: {reason}"),
+    )
+    .with_code(crate::DiagnosticCode::TYPE_UNPARSED_MODULE);
+    if let Some(source) = source.filter(|range| range.start <= range.end && range.end <= text.len())
+    {
+        let coordinates = crate::source_text::SourcePositionIndex::new(text);
+        let start = coordinates.position(source.start);
+        let end = coordinates.position(source.end);
+        diagnostic.with_range(start.line, start.column, end.line, end.column)
+    } else {
+        diagnostic
+    }
+}
+
 fn canonical_key(key: &str, separator: ModulePathSeparator) -> String {
     match separator {
         ModulePathSeparator::Dot => key.replace('/', "."),
@@ -151,6 +175,15 @@ impl SourceCatalog {
         })
         .map_err(|issue| match issue {
             LuaCatsIssue::Parse(diagnostics) => LuauError::DomainRejected(diagnostics),
+            LuaCatsIssue::Unsupported {
+                source: range,
+                reason,
+                ..
+            } if cached.library.is_none() => {
+                LuauError::DomainRejected(vec![unsupported_lua_interface(
+                    path, source, range, &reason,
+                )])
+            }
             issue => issue_error(path, issue),
         })?;
         let projection = Arc::new(projection);
@@ -418,6 +451,17 @@ impl SourceCatalog {
                     Ok(projection) => Some(Arc::new(projection)),
                     Err(LuaCatsIssue::NoContract) => None,
                     Err(LuaCatsIssue::Parse(errors)) if library.is_none() => {
+                        self.remember_rejected_lua(path, version, errors.clone());
+                        rejected_lua.insert(path.to_path_buf(), errors);
+                        continue;
+                    }
+                    Err(LuaCatsIssue::Unsupported { source, reason, .. }) if library.is_none() => {
+                        let errors = vec![unsupported_lua_interface(
+                            path,
+                            file.source(),
+                            source,
+                            &reason,
+                        )];
                         self.remember_rejected_lua(path, version, errors.clone());
                         rejected_lua.insert(path.to_path_buf(), errors);
                         continue;

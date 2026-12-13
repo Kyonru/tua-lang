@@ -425,6 +425,26 @@ impl AnalysisHost {
         self.bump_revision();
     }
 
+    /// Prepare compiler requests for authored stock Lua shader loaders.
+    /// This accepts LuaJIT bodies and paired LuaCATS modules directly.
+    pub fn stock_lua_shader_validation_requests(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+    ) -> Result<Vec<crate::shader_validation::ShaderValidationRequest>, String> {
+        let Some(index) = self.asset_index.as_ref() else {
+            return Ok(Vec::new());
+        };
+        let snapshot = self.vfs.snapshot();
+        crate::shader_validation::stock_lua_shader_requests(
+            workspace,
+            index,
+            snapshot
+                .files()
+                .filter(|file| file.kind() == crate::VfsSourceKind::Lua)
+                .map(|file| (file.path(), file.source())),
+        )
+    }
+
     pub fn set_ignored_paths(&mut self, patterns: impl IntoIterator<Item = String>) {
         let patterns = patterns.into_iter().collect::<Vec<_>>();
 

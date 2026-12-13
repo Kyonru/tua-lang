@@ -2788,6 +2788,64 @@ return 1
     }
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn build_requires_stock_lua_interfaces_only_for_typed_dependencies() {
+    let temp = TempDir::new("stock-lua-interface-scope");
+    let root = temp.path();
+    let src = root.join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        "language = 'luau'\nsource = 'src'\nout = 'build'\ntarget = 'love11-luajit'\n",
+    )
+    .unwrap();
+    let host = src.join("runtime.lua");
+    let runtime =
+        "local value = 0x10ULL\nlocal function get()\n    return value\nend\nreturn get()\n";
+    fs::write(&host, runtime).unwrap();
+    let main = src.join("main.tua");
+    fs::write(&main, "return 7\n").unwrap();
+    let check = || tua().arg("check").current_dir(root).output().unwrap();
+    let build = || {
+        tua()
+            .args(["build", "--emit-on-error", "--no-cache"])
+            .current_dir(root)
+            .output()
+            .unwrap()
+    };
+    let output = check();
+    assert!(output.status.success(), "{output:?}");
+    let output = build();
+    assert!(output.status.success(), "{output:?}");
+    let artifact = root.join("build/main.lua");
+    let before = fs::read_to_string(&artifact).unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("build/runtime.lua")).unwrap(),
+        runtime
+    );
+
+    fs::write(
+        &main,
+        "local runtime = require('./runtime')\nreturn runtime\n",
+    )
+    .unwrap();
+    for output in [check(), build()] {
+        assert!(!output.status.success(), "{output:?}");
+        let diagnostic = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            diagnostic.contains("runtime.lua:")
+                && diagnostic.contains("LuaCATS interface is not qualified"),
+            "{diagnostic}"
+        );
+        assert!(
+            diagnostic.contains("main.tua:1:25 error TL1013: cannot check module `./runtime`"),
+            "{diagnostic}"
+        );
+    }
+    assert_eq!(fs::read_to_string(&artifact).unwrap(), before);
+}
+
 #[test]
 fn check_applies_default_inline_ignores() {
     let temp = TempDir::new("check-inline-ignores");
@@ -7210,6 +7268,82 @@ fn check_validates_referenced_shaders_via_love_and_respects_off() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(!String::from_utf8_lossy(&output.stdout).contains("skipped"));
+}
+
+#[cfg(all(unix, feature = "luau-migration-spike"))]
+#[test]
+fn adopted_check_validates_stock_lua_shaders_and_merges_shared_files() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = TempDir::new("stock-lua-shader-validation");
+    let root = temp.path();
+    let src = root.join("src");
+    fs::create_dir_all(&src).unwrap();
+    let config = "language = 'luau'\nsource = 'src'\nmain = 'main.lua'\ntarget = 'love11-luajit'\n";
+    fs::write(root.join(CONFIG_FILE), config).unwrap();
+    let plain = src.join("main.lua");
+    let source = r#"local counter = 0x10ULL
+local file = love.graphics.newShader("effect.glsl")
+local inline = love.graphics.newShader([[
+vec4 effect() {
+    broken
+}
+]])
+return { counter = counter, file = file, inline = inline }
+"#;
+    fs::write(&plain, source).unwrap();
+    fs::write(src.join("effect.glsl"), "vec4 effect() { broken }\n").unwrap();
+    fs::write(
+        src.join("overlay.luau"),
+        "return love.graphics.newShader(\"effect.glsl\")\n",
+    )
+    .unwrap();
+    let fake = root.join("fake-love");
+    fs::write(
+        &fake,
+        r#"#!/bin/sh
+printf 'READY 11.5.0\n'
+while read -r command id target size; do
+    dd bs=1 count="$size" >/dev/null 2>&1
+    printf '%s\n' "$id" >> "$TUA_TEST_SHADER_REQUESTS"
+    printf 'RESULT %s invalid ERROR: 0:2: syntax error\n' "$id"
+done
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
+    let requests = root.join("requests.log");
+    let check = || {
+        tua()
+            .arg("check")
+            .current_dir(root)
+            .env("TUA_LOVE", &fake)
+            .env("TUA_TEST_SHADER_REQUESTS", &requests)
+            .output()
+            .unwrap()
+    };
+    let output = check();
+    assert!(!output.status.success(), "{output:?}");
+    let diagnostics = String::from_utf8(output.stderr).unwrap();
+    for expected in [
+        "main.lua:2:38 error TL2016",
+        "main.lua:5:1 error TL2016",
+        "effect.glsl:2:1 error TL2016",
+        "overlay.luau:1:",
+    ] {
+        assert!(diagnostics.contains(expected), "{expected}\n{diagnostics}");
+    }
+    assert_eq!(fs::read_to_string(&requests).unwrap().lines().count(), 2);
+    fs::remove_file(&requests).unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        format!("{config}\n[shaders]\nvalidate = 'off'\n"),
+    )
+    .unwrap();
+    let output = check();
+    assert!(output.status.success(), "{output:?}");
+    assert!(!requests.exists());
+    assert_eq!(fs::read_to_string(&plain).unwrap(), source);
 }
 
 #[test]

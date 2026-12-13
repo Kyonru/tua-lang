@@ -311,40 +311,17 @@ impl AnalysisSnapshot {
         &self,
         config_for_path: impl Fn(&Path) -> crate::config::ShadersConfig,
     ) -> Result<Vec<crate::shader_validation::ShaderValidationRequest>, String> {
-        use crate::shader_validation::{check_request_limits, ShaderValidationRequest};
         let mut requests = Vec::new();
         for (path, file) in &self.files {
             if self.is_generated_path(path) {
                 continue;
             }
-            let config = config_for_path(path);
-            if config.validate == crate::config::ShaderValidationMode::Off {
-                continue;
-            }
-            let targets: BTreeSet<_> = config.targets.iter().copied().collect();
-            for shader in file.inline_shaders() {
-                if shader.source.missing_entry_point() {
-                    continue;
-                }
-                for target in &targets {
-                    requests.push(ShaderValidationRequest {
-                        source_origin: Some(shader.origin),
-                        source_map: None,
-                        mode: config.validate,
-                        target: *target,
-                        source: shader.source.source.to_string(),
-                        asset: ProjectAsset {
-                            path: path.clone(),
-                            relative_path: "<inline shader>".into(),
-                            category: crate::AssetCategory::Shader,
-                            extension: "glsl".into(),
-                            dimensions: None,
-                            references: Vec::new(),
-                        },
-                    });
-                    check_request_limits(&requests)?;
-                }
-            }
+            crate::shader_validation::append_inline_shader_requests(
+                path,
+                file.inline_shaders(),
+                &config_for_path(path),
+                &mut requests,
+            )?;
         }
         Ok(requests)
     }

@@ -1208,26 +1208,41 @@ impl ProjectSession {
                     .filter(|require| require.importer == request.entry)
                 {
                     let target = &require.module.analysis_path;
-                    let syntax = resolved.rejected_lua.get(target).and_then(|errors| {
-                        errors
-                            .iter()
-                            .find(|cause| cause.code == Some(crate::DiagnosticCode::SYNTAX_PARSE))
+                    let cause = resolved.rejected_lua.get(target).and_then(|errors| {
+                        errors.iter().find(|cause| {
+                            matches!(
+                                cause.code,
+                                Some(
+                                    crate::DiagnosticCode::SYNTAX_PARSE
+                                        | crate::DiagnosticCode::TYPE_UNPARSED_MODULE
+                                )
+                            )
+                        })
                     });
-                    let Some((source, cause)) = request.snapshot.source(request.entry).zip(syntax)
+                    let Some((source, cause)) = request.snapshot.source(request.entry).zip(cause)
                     else {
                         continue;
                     };
                     let Some(span) = require.span.to_source_span(source) else {
                         continue;
                     };
+                    let (severity, problem) =
+                        if cause.code == Some(crate::DiagnosticCode::SYNTAX_PARSE) {
+                            (crate::DiagnosticSeverity::Warning, "does not parse")
+                        } else {
+                            (
+                                crate::DiagnosticSeverity::Error,
+                                "has no qualified Lua interface",
+                            )
+                        };
                     errors.push(
                         crate::Diagnostic::new(
                             request.entry,
                             span.start.line,
                             span.start.column,
-                            crate::DiagnosticSeverity::Warning,
+                            severity,
                             format!(
-                                "cannot check module `{}` because {}:{}:{} does not parse: {}",
+                                "cannot check module `{}` because {}:{}:{} {problem}: {}",
                                 require.literal,
                                 target.to_string_lossy().replace('\\', "/"),
                                 cause.line,

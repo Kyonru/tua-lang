@@ -251,6 +251,26 @@ pub(crate) fn run_luau_check(
     let mut analyses = Vec::new();
     let mut shader_requests: BTreeMap<_, tua_core::shader_validation::ShaderValidationRequest> =
         BTreeMap::new();
+    let mut add_shader_request = |request: tua_core::shader_validation::ShaderValidationRequest| {
+        let key = (
+            request.asset.path.clone(),
+            request.source_origin.map(|pos| (pos.line, pos.column)),
+            request.target,
+        );
+        if let Some(existing) = shader_requests.get_mut(&key) {
+            existing.asset.references.extend(request.asset.references);
+        } else {
+            shader_requests.insert(key, request);
+        }
+    };
+    if !lint {
+        for request in host
+            .stock_lua_shader_validation_requests(&workspace)
+            .map_err(CliError::usage)?
+        {
+            add_shader_request(request);
+        }
+    }
     for (entry, source) in &entries {
         let analysis = match host.luau_project_analysis(
             &workspace,
@@ -279,16 +299,7 @@ pub(crate) fn run_luau_check(
                 )
                 .map_err(CliError::usage)?
             {
-                let key = (
-                    request.asset.path.clone(),
-                    request.source_origin.map(|pos| (pos.line, pos.column)),
-                    request.target,
-                );
-                if let Some(existing) = shader_requests.get_mut(&key) {
-                    existing.asset.references.extend(request.asset.references);
-                } else {
-                    shader_requests.insert(key, request);
-                }
+                add_shader_request(request);
             }
         }
         if workspace.source_classification(entry) == ProjectSourceKind::Dialogue

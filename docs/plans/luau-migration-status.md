@@ -5305,3 +5305,35 @@ qualification, and M8 requires a replay using its final HEAD.
   Restore plain Lua shader checking before removing the old checker route.
   Under `plain-check-controls`, `plain-shader.json` SHA
   `cd8e01552e48e4b2227595123d8058447568015a621a13c0ab13b7a7247e6486`.
+
+### Plain Lua shaders and dependency-scoped interfaces
+
+- The retained CLI checks file and inline shaders found by the stock Lua
+  parser and lexical asset collector. That includes LuaJIT bodies and
+  Lua modules with a paired declaration. It merges a shared `.lua` and
+  Luau shader into one compiler request with both source references, and
+  honors `validate = "off"`.
+- The mixed-source fixture exposed an unrelated LuaJIT interface rejection
+  before validation. Ordinary Lua with an unqualified interface remains a
+  byte-preserved runtime source. A typed dependency gets a hard `TL1013`
+  at its authored require and the cause's original Lua range. Unsupported
+  type-library declarations retain their strict validation. `--emit-on-error`
+  preserved the previous build when the typed require could not be checked.
+  API, LSP and MCP matched the exact import range. An overlay with a precise
+  ordinary Lua export recovered `number` hover through the same native
+  session. All 22 LuaCATS controls passed.
+- Stock LÖVE matched the frozen CLI on real valid and invalid shaders.
+  Paired raw Lua retained both diagnostics, and a local `love` returned no
+  stock shader diagnostic. The first restricted launch could not respond,
+  and a concurrent retry timed out at startup. The isolated local app
+  replay completed both controls. Under `plain-check-controls`, `stock.json`
+  SHA `24159ee321d666c0db435f3b44e5cce59c912c30654cae8ca98cc61bb6034c07`
+  records executable SHA
+  `816910c4848e6fe7c9646d609e798b43f3061dada4bff86d8b15893e24e09662`.
+  `scope.json` SHA `33b8ad58a2d6e34bbf2040031f77f199ccb7afbf92c5abf558d5170d73d2ad84`
+  records executable SHA
+  `6610948053232ae3a65a0474d3241d509cdc6951ff442d59e9b1fc3a0055e24b`.
+- All 52 canonical projects passed formatting, checking, building and
+  stock syntax verification with that dependency diagnostic. Under
+  `plain-check-controls`, `canonical-final/report.json` SHA
+  `b883fc245a75612d82672c34d31842bf02fc0cd22f753513c8b2d830d5b0a508`.

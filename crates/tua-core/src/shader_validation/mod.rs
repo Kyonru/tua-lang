@@ -7,7 +7,9 @@
 //! reading answers, and turning them into diagnostics. Callers own the process.
 
 mod glslang;
+mod stock_lua;
 pub use glslang::{parse_glslang_output, shader_compile_units, ShaderCompileUnit};
+pub(crate) use stock_lua::stock_lua_shader_requests;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -446,6 +448,46 @@ pub fn shader_validation_requests(
         }
     }
     Ok(requests)
+}
+
+pub(crate) fn append_inline_shader_requests(
+    path: &Path,
+    shaders: &[crate::asset::InlineShader],
+    config: &crate::config::ShadersConfig,
+    requests: &mut Vec<ShaderValidationRequest>,
+) -> Result<(), String> {
+    if config.validate == crate::config::ShaderValidationMode::Off {
+        return Ok(());
+    }
+    let targets = config
+        .targets
+        .iter()
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>();
+    for shader in shaders {
+        if shader.source.missing_entry_point() {
+            continue;
+        }
+        for target in &targets {
+            requests.push(ShaderValidationRequest {
+                source_origin: Some(shader.origin),
+                source_map: None,
+                mode: config.validate,
+                target: *target,
+                source: shader.source.source.to_string(),
+                asset: crate::ProjectAsset {
+                    path: path.to_path_buf(),
+                    relative_path: "<inline shader>".into(),
+                    category: crate::AssetCategory::Shader,
+                    extension: "glsl".into(),
+                    dimensions: None,
+                    references: Vec::new(),
+                },
+            });
+            check_request_limits(requests)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn validation_diagnostics(
