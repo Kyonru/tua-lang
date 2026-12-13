@@ -2737,6 +2737,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         }
         if (get<ExplicitFunctionAnnotationRecommended>(error))
             item["code"] = "ExplicitFunctionAnnotationRecommended";
+        if (get<UnknownRequire>(error))
+            item["code"] = "UnknownRequire";
         if (auto domain = session.dialogueErrors.find(error.moduleName); domain != session.dialogueErrors.end() &&
             std::find(domain->second.begin(), domain->second.end(), error) != domain->second.end())
         {
@@ -3072,7 +3074,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             const bool hoverQuery = !query.value("complete", false) &&
                 (!query.contains("operation") || query.value("operation", "") == "definition");
             if (expr)
-                if (auto type = module->astTypes.find(expr); type && (!hoverQuery || !get<ErrorType>(follow(*type))))
+                if (auto type = module->astTypes.find(expr); type && (!hoverQuery || !tua_editor::isRecoveredHover(*module, expr, *type)))
                 {
                     result["type"] = editorTypeLabel(*type);
                     if (auto member = expr->as<AstExprIndexName>(); member && member->indexLocation.containsClosed(position))

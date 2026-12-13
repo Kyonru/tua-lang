@@ -139,6 +139,21 @@ impl LuauProjectAnalysis {
     ) -> Vec<crate::Diagnostic> {
         use crate::{Diagnostic, DiagnosticCode, DiagnosticSeverity};
         let mut result = self.dialogue_diagnostics.as_ref().clone();
+        let mut unresolved_literals = BTreeMap::<&Path, Vec<LuauSpan>>::new();
+        for issue in &self.analysis.unresolved_requires {
+            if snapshot
+                .source(&issue.importer)
+                .is_some_and(|source| issue.span.to_source_span(source).is_some())
+            {
+                unresolved_literals
+                    .entry(&issue.importer)
+                    .or_default()
+                    .push(issue.span);
+            }
+        }
+        for literals in unresolved_literals.values_mut() {
+            literals.sort_unstable();
+        }
         for diagnostic in &self.analysis.diagnostics {
             if self
                 .disconnected_output_modules
@@ -154,6 +169,22 @@ impl LuauProjectAnalysis {
                 && snapshot
                     .file(&diagnostic.module)
                     .is_some_and(|file| file.kind() == crate::VfsSourceKind::Lua)
+            {
+                continue;
+            }
+            // The project resolver owns authored literal failures. Luau
+            // also reports a generic error at the enclosing call.
+            if diagnostic.origin == LuauDiagnosticOrigin::Type
+                && diagnostic.code.as_deref() == Some("UnknownRequire")
+                && unresolved_literals
+                    .get(diagnostic.module.as_path())
+                    .is_some_and(|literals| {
+                        let first =
+                            literals.partition_point(|span| span.start < diagnostic.span.start);
+                        literals
+                            .get(first)
+                            .is_some_and(|span| span.end <= diagnostic.span.end)
+                    })
             {
                 continue;
             }

@@ -54,6 +54,30 @@ constexpr size_t maxSignatures = 64;
 constexpr size_t maxParameters = 128;
 constexpr size_t maxLabelBytes = 8192;
 
+inline bool isRecoveredHover(const Module& module, AstExpr* expression, TypeId type)
+{
+    for (;;)
+    {
+        const auto checked = follow(type);
+        if (get<ErrorType>(checked))
+            return true;
+        if (!get<AnyType>(checked))
+            return false;
+        // A failed receiver can recover to `any` at its member use. Keep
+        // authored dynamic receivers visible and follow only the checked AST.
+        if (const auto member = expression->as<AstExprIndexName>())
+            expression = member->expr;
+        else if (const auto subscript = expression->as<AstExprIndexExpr>())
+            expression = subscript->expr;
+        else
+            return false;
+        const auto receiverType = module.astTypes.find(expression);
+        if (!receiverType)
+            return false;
+        type = *receiverType;
+    }
+}
+
 inline Json span(const Location& location)
 {
     return {{"start", {location.begin.line, location.begin.column}}, {"end", {location.end.line, location.end.column}}};

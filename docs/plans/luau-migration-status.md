@@ -6786,3 +6786,15 @@ qualification, and M8 requires a replay using its final HEAD.
   existing diagnostic scheduling lane.
   `closed-adopted-watch-diagnostics-worker-linked.log` SHA
   `b33c7349ca75fd04b269ac8c25ec6425157d9c22a3277a2c0b9372fb93588415`.
+- The watched mixed-suffix module fixtures now check one source-range
+  `TL4002` when the provider is missing, and recover typed completion,
+  hover and exact navigation when it appears. Deletion clears those facts.
+  The shared diagnostic boundary removes the redundant native
+  `UnknownRequire` covered by the same authored literal. Hover discards
+  a member result recovered from a checked error receiver and preserves
+  explicitly dynamic members. The open file deletion fixture preserves the
+  overlay's checked hover and diagnostic. Seven focused linked fixtures
+  passed. The broader comparison also reproduced the pre-existing
+  parameter-label padding assertion in the document-structure fixture.
+  `watched-require-final-linked.log` SHA
+  `9ab6e843ac47271c43823c0315db694d3a828bae1b0a8d93d80cb795e7029dc9`.

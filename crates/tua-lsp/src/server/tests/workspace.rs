@@ -874,24 +874,31 @@ fn watched_closed_file_rejects_results_for_an_older_disk_revision() {
     assert!(last_published_diagnostics(&output, &uri).is_empty());
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn watched_file_delete_preserves_open_document_and_diagnostics() {
-    let uri = "file:///tmp/deleted-watched.tua";
-    let source = "local hp: number = \"full\"\n";
-    let output = run_messages(vec![
-        did_open(uri, source),
-        watched_files_changed([(uri, 3)]),
-        hover_request(2, uri, source, "hp"),
-    ]);
-    let publications = diagnostics_publications(&output, uri);
+    let temp = TempProject::new("watched-open-file-delete");
+    let path = "src/stats.tua";
+    let uri = temp.uri_for(path);
+    let overlay = "local hp: number = \"full\"\nreturn hp\n";
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write(path, "return 100\n");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, overlay));
+    let before = last_published_diagnostics(server.output(), &uri);
+    assert_eq!(diagnostic_codes(&before), ["TL1100"]);
 
-    assert_eq!(publications.len(), 2);
-    assert!(!publications[1]["params"]["diagnostics"]
-        .as_array()
-        .expect("open overlay diagnostics should remain available")
-        .is_empty());
-    assert!(!response_with_id(&output, 2)["result"].is_null());
+    temp.remove(path);
+    server.send(watched_files_changed([(&uri, 3)]));
+    server.send(text_document_diagnostic_request(2, &uri));
+    server.send(hover_request(3, &uri, overlay, "hp"));
+
+    let after = &response_with_id(server.output(), 2)["result"]["items"];
+    assert_eq!(after.as_array().unwrap(), &before);
+    assert_hover_contains(server.output(), 3, "hp: number");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn watched_required_module_create_updates_intelligence_and_diagnostics() {
     let temp = TempProject::new("watched-module-create");
     let main = r#"local Player = require("player")
@@ -900,7 +907,7 @@ local made = Player.makePlayer("Ada")
 local hp = Player.defaultHp
 return { made = made, hp = hp }
 "#;
-    let player = r#"type Player = { name: string, hp: number }
+    let player = r#"export type Player = { name: string, hp: number }
 
 local function makePlayer(name: string): Player
   return { name = name, hp = 10 }
@@ -914,7 +921,8 @@ return {
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 missing_requires = true
@@ -923,17 +931,17 @@ missing_requires = true
     temp.write("src/main.tua", main);
 
     let main_uri = temp.uri_for("src/main.tua");
-    let player_uri = temp.uri_for("src/player.tua");
+    let player_uri = temp.uri_for("src/player.luau");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&main_uri, main));
     assert_eq!(
-        last_published_diagnostics(server.output(), &main_uri)[0]["code"],
-        "TL4002"
+        diagnostic_codes(&last_published_diagnostics(server.output(), &main_uri)),
+        ["TL4002"]
     );
 
-    temp.write("src/player.tua", player);
+    temp.write("src/player.luau", player);
     server.send(watched_files_changed([(&player_uri, 1)]));
     assert_eq!(
         last_published_diagnostics(server.output(), &main_uri).len(),
@@ -950,12 +958,10 @@ missing_requires = true
         "Player.".len(),
     ));
 
-    assert_completion_labels(server.output(), 2, ["defaultHp", "makePlayer"]);
-    assert_hover_contains(
-        server.output(),
-        3,
-        "function Player.makePlayer(name: string): Player",
-    );
+    let mut labels = completion_labels(server.output(), 2);
+    labels.sort_unstable();
+    assert_eq!(labels, ["defaultHp", "makePlayer"]);
+    assert_hover_contains(server.output(), 3, "makePlayer: (string) -> Player");
     assert_definition_text(server.output(), 4, &player_uri, player, "makePlayer");
 }
 #[test]
@@ -1145,12 +1151,17 @@ return {
     .contains(&"makeEnemy"));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn watched_required_module_delete_clears_exports_and_reports_missing_require() {
     let temp = TempProject::new("watched-module-delete");
     let main = r#"local Player = require("player")
 
 local made = Player.makePlayer("Ada")
-return made
+local function authoredDynamic(value: any)
+  return value.authoredMember
+end
+
+return { made = made, authoredDynamic = authoredDynamic }
 "#;
     let player = r#"local function makePlayer(name)
   return { name = name }
@@ -1163,17 +1174,18 @@ return {
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 missing_requires = true
 "#,
     );
     temp.write("src/main.tua", main);
-    temp.write("src/player.tua", player);
+    temp.write("src/player.luau", player);
 
     let main_uri = temp.uri_for("src/main.tua");
-    let player_uri = temp.uri_for("src/player.tua");
+    let player_uri = temp.uri_for("src/player.luau");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
@@ -1183,7 +1195,7 @@ missing_requires = true
         0
     );
 
-    temp.remove("src/player.tua");
+    temp.remove("src/player.luau");
     server.send(watched_files_changed([(&player_uri, 3)]));
     let diagnostics = last_published_diagnostics(server.output(), &main_uri);
     assert_eq!(diagnostics.len(), 1);
@@ -1198,10 +1210,12 @@ missing_requires = true
         "Player.makePlayer",
         "Player.".len(),
     ));
+    server.send(hover_request(5, &main_uri, main, "authoredMember"));
 
     assert_completion_labels(server.output(), 2, []);
     assert!(response_with_id(server.output(), 3)["result"].is_null());
     assert!(response_with_id(server.output(), 4)["result"].is_null());
+    assert_hover_contains(server.output(), 5, "authoredMember: any");
 }
 #[test]
 fn watched_config_change_republishes_open_diagnostics_with_new_settings() {
