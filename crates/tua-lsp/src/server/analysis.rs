@@ -958,16 +958,12 @@ impl AnalysisHost {
         }
         let mut result = Vec::new();
         if let Some(model) = self.project_model.as_ref() {
-            for workspace in model
-                .workspaces()
-                .iter()
-                .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
-            {
+            for workspace in model.workspaces() {
                 let symbols =
                     self.core
                         .luau_workspace_symbols(workspace, query, Some(cancellation))?;
                 result.extend(symbols.into_iter().filter(|symbol| {
-                    self.luau_workspace_for_path(&symbol.path)
+                    workspace_owner_for_path(model, &symbol.path)
                         .is_some_and(|owner| owner.root() == workspace.root())
                 }));
                 if result.len() > 8192 {
@@ -3613,6 +3609,7 @@ impl AnalysisSnapshot {
         self.core.inlay_hints_in_range(path, range)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn workspace_symbols(&self, query: &str) -> Vec<WorkspaceSymbol> {
         let model = self.project_model.as_ref();
 

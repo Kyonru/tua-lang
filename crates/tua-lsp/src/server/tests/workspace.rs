@@ -53,21 +53,24 @@ fn initialized_registers_watched_files_when_client_supports_dynamic_registration
 fn workspace_symbol_returns_project_modules_aliases_and_functions() {
     let temp = TempProject::new("workspace-symbols");
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write(
         "src/player.tua",
-        r#"type Player = { hp: number }
+        r#"export type Player = { hp: number }
 
 local function makePlayer(): Player
   return { hp = 10 }
 end
+
+return { new = makePlayer }
 "#,
     );
     temp.write(
         "src/systems/combat.tua",
-        r#"type CombatEvent = { amount: number }
+        r#"local players = require("player")
+type CombatEvent = { amount: number }
 
-local function damage(player: Player, amount: number): Player
+local function damage(player: players.Player, amount: number): players.Player
   return player
 end
 "#,
@@ -85,29 +88,34 @@ end
         .as_array()
         .expect("workspace symbols should be an array");
 
-    assert_eq!(
-        workspace_symbol_names(player_symbols),
-        vec!["player", "Player", "makePlayer"]
-    );
-    assert_eq!(player_symbols[0]["kind"], 2);
-    assert_eq!(player_symbols[1]["kind"], 23);
-    assert_eq!(player_symbols[2]["kind"], 12);
-    assert_eq!(player_symbols[1]["containerName"], "player");
-    assert_eq!(player_symbols[2]["containerName"], "player");
-    assert_eq!(
-        player_symbols[1]["location"]["uri"],
-        temp.uri_for("src/player.tua")
-    );
-
-    assert_eq!(
-        workspace_symbol_names(combat_symbols),
-        vec!["systems.combat", "CombatEvent", "damage"]
-    );
-    assert_eq!(combat_symbols[0]["kind"], 2);
-    assert_eq!(combat_symbols[1]["kind"], 23);
-    assert_eq!(combat_symbols[2]["kind"], 12);
-    assert_eq!(combat_symbols[1]["containerName"], "systems.combat");
-    assert_eq!(combat_symbols[2]["containerName"], "systems.combat");
+    for (symbols, module, path, alias, function) in [
+        (
+            player_symbols,
+            "player",
+            "src/player.tua",
+            "Player",
+            "makePlayer",
+        ),
+        (
+            combat_symbols,
+            "systems.combat",
+            "src/systems/combat.tua",
+            "CombatEvent",
+            "damage",
+        ),
+    ] {
+        assert_eq!(symbols[0]["name"], module);
+        assert_eq!(symbols[0]["kind"], 2);
+        for (name, kind) in [(alias, 23), (function, 12)] {
+            let symbol = symbols
+                .iter()
+                .find(|symbol| symbol["name"] == name)
+                .unwrap_or_else(|| panic!("missing {name} in {symbols:?}"));
+            assert_eq!(symbol["kind"], kind);
+            assert_eq!(symbol["containerName"], module);
+            assert_eq!(symbol["location"]["uri"], temp.uri_for(path));
+        }
+    }
 }
 
 #[test]
@@ -251,7 +259,7 @@ fn workspace_symbol_searches_all_workspace_folders() {
     let game = TempProject::new("workspace-folder-game");
     let tools = TempProject::new("workspace-folder-tools");
 
-    game.write("tua.toml", "source = \"src\"\n");
+    game.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     game.write(
         "src/player.tua",
         r#"type Player = { hp: number }
@@ -263,12 +271,14 @@ end
     );
     tools.write("tua.toml", "source = \"src\"\n");
     tools.write(
-        "src/enemy.tua",
-        r#"type Enemy = { hp: number }
+        "src/enemy.lua",
+        r#"local flags = 1ULL
 
-local function makeEnemy(): Enemy
-  return { hp = 5 }
-end
+---@class Enemy
+---@field hp number
+local Enemy = { hp = 5 }
+
+return Enemy
 "#,
     );
 
@@ -288,7 +298,7 @@ end
     assert!(workspace_symbol_names(enemy_symbols).contains(&"Enemy"));
     assert_eq!(
         enemy_symbols[0]["location"]["uri"],
-        tools.uri_for("src/enemy.tua")
+        tools.uri_for("src/enemy.lua")
     );
 }
 #[test]
@@ -296,28 +306,32 @@ fn workspace_folder_changes_update_workspace_symbol_roots() {
     let game = TempProject::new("workspace-folder-change-game");
     let tools = TempProject::new("workspace-folder-change-tools");
 
-    game.write("tua.toml", "source = \"src\"\n");
+    game.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     game.write("src/player.tua", "type Player = { hp: number }\n");
-    tools.write("tua.toml", "source = \"src\"\n");
+    tools.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     tools.write("src/enemy.tua", "type Enemy = { hp: number }\n");
 
-    let output = run_messages(vec![
+    let mut server = TestServer::new();
+    for message in [
         initialize_with_workspace_folders(1, [game.uri()]),
         workspace_symbol_request(2, "Enemy"),
         workspace_folders_changed([tools.uri()], []),
         workspace_symbol_request(3, "Enemy"),
         workspace_folders_changed([], [tools.uri()]),
         workspace_symbol_request(4, "Enemy"),
-    ]);
+    ] {
+        server.send(message);
+    }
+    let output = server.output();
 
-    assert_eq!(response_with_id(&output, 2)["result"], json!([]));
+    assert_eq!(response_with_id(output, 2)["result"], json!([]));
     assert!(workspace_symbol_names(
-        response_with_id(&output, 3)["result"]
+        response_with_id(output, 3)["result"]
             .as_array()
             .expect("added folder symbols should be an array")
     )
     .contains(&"Enemy"));
-    assert_eq!(response_with_id(&output, 4)["result"], json!([]));
+    assert_eq!(response_with_id(output, 4)["result"], json!([]));
 }
 
 #[test]

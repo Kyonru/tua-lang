@@ -28,13 +28,15 @@ use super::protocol::{
     lsp_resolved_reference_code_lens, lsp_selection_range_from_core,
     lsp_semantic_token_data_from_core, lsp_semantic_token_delta, lsp_semantic_tokens,
     lsp_semantic_tokens_from_core, lsp_signal_graph_from_core, lsp_signature_help_from_core,
-    lsp_text_edit, lsp_type_explanation_from_core, lsp_workspace_edit,
-    lsp_workspace_symbol_from_core, publish_diagnostics, response, source_position_for_source,
-    source_position_from_lsp, source_range_for_source, workspace_diagnostic_refresh_request,
-    SourceRange,
+    lsp_text_edit, lsp_type_explanation_from_core, lsp_workspace_edit, publish_diagnostics,
+    response, source_position_for_source, source_position_from_lsp, source_range_for_source,
+    workspace_diagnostic_refresh_request, SourceRange,
 };
 #[cfg(not(feature = "luau-migration-spike"))]
-use super::protocol::{lsp_asset_inventory_from_core, lsp_module_dependency_graph_from_core};
+use super::protocol::{
+    lsp_asset_inventory_from_core, lsp_module_dependency_graph_from_core,
+    lsp_workspace_symbol_from_core,
+};
 use super::request_registry::{NotificationKind, RequestKind};
 use super::uri::{
     path_from_uri, uri_from_path, workspace_folders_from_change, workspace_folders_from_initialize,
@@ -340,12 +342,12 @@ impl LspServer {
     }
 
     pub(super) fn request_uses_luau(&self, method: &str, uri: Option<&str>) -> bool {
-        cfg!(feature = "luau-migration-spike") && method == "tua/moduleGraph"
+        cfg!(feature = "luau-migration-spike")
+            && matches!(method, "tua/moduleGraph" | "workspace/symbol")
             || uri.is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
             || (matches!(
                 method,
-                "workspace/symbol"
-                    | "tua/signalGraph"
+                "tua/signalGraph"
                     | "tua/audioGraph"
                     | "tua/objectPoolGraph"
                     | "tua/ecsGraph"
@@ -501,10 +503,8 @@ impl LspServer {
                 "This server was built without upstream Luau support".into(),
             );
         }
+        #[cfg(not(feature = "luau-migration-spike"))]
         if request == RequestKind::WorkspaceSymbol && self.analysis.has_luau_projects() {
-            #[cfg(feature = "luau-migration-spike")]
-            return self.adopted_workspace_symbol_response(&message, tokens);
-            #[cfg(not(feature = "luau-migration-spike"))]
             return error_response(
                 id,
                 -32603,
@@ -524,6 +524,7 @@ impl LspServer {
                     | RequestKind::BuiltinDocument
                     | RequestKind::AssetInventory
                     | RequestKind::ModuleGraph
+                    | RequestKind::WorkspaceSymbol
                     | RequestKind::ResetCompletionStats
             )
             && (request_uri.is_none() || !self.analysis.has_legacy_projects())
@@ -718,6 +719,11 @@ impl LspServer {
             RequestKind::SemanticTokensRange => {
                 response(id, self.semantic_tokens_range_response(&message))
             }
+            #[cfg(feature = "luau-migration-spike")]
+            RequestKind::WorkspaceSymbol => {
+                self.retained_workspace_symbol_response(&message, tokens)
+            }
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::WorkspaceSymbol => response(id, self.workspace_symbol_response(&message)),
             RequestKind::WillRenameFiles => response(id, self.will_rename_files_response(&message)),
         }
@@ -6135,7 +6141,7 @@ impl LspServer {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    fn adopted_workspace_symbol_response(
+    fn retained_workspace_symbol_response(
         &self,
         message: &Value,
         tokens: &super::scheduler::RequestCancellation,
@@ -6169,17 +6175,10 @@ impl LspServer {
                 symbol, source,
             ));
         }
-        // Separate unadopted roots retain their legacy index. The shared
-        // legacy snapshot filters adopted files out, so this is never a
-        // second general-purpose analysis of adopted modules.
-        if self.analysis.has_legacy_projects() {
-            if let Some(legacy) = self.workspace_symbol_response(message).as_array() {
-                items.extend(legacy.iter().cloned());
-            }
-        }
         response(id, json!(items))
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn workspace_symbol_response(&self, message: &Value) -> Value {
         let Some(params) = message.get("params") else {
             return json!([]);

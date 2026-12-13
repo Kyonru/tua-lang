@@ -5987,3 +5987,11 @@ qualification, and M8 requires a replay using its final HEAD.
   SHA `b111d32bfa6f7c89da80ff0db1e545bd6c599624f642fd375b8539097a7e7f73`.
   Two separate workspace-symbol fixtures from that replay are still being
   qualified.
+- Workspace Symbol now reads the cached native AST and source-backed
+  Dialogue/LuaCATS declaration origins for all workspace folders. It no
+  longer merges a legacy snapshot for marker-free roots. Five linked
+  symbol controls passed, covering fuzzy module/member lookup, mixed
+  adopted and LuaJIT folders, folder addition and removal, unsaved
+  declarations, and an empty workspace. All four Module Explorer controls
+  also passed in the same replay. `retained-multiroot-symbol-replay.log`
+  SHA `002eba5cd3c18c94e399dde0dae3511936194b3e5479b5a9a5a24fb144b22a8b`.

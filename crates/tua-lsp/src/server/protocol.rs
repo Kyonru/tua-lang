@@ -1541,6 +1541,7 @@ fn lsp_document_end_position(source: &str) -> (usize, usize) {
     (line, character)
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_workspace_symbol_from_core(
     symbol: WorkspaceSymbol,
     sources: &AnalysisSnapshot,
