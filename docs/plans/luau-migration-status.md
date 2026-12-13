@@ -6691,3 +6691,15 @@ qualification, and M8 requires a replay using its final HEAD.
   `47ea71c665841bb621af805feaa4075974dff71a15d2672794e5009dcc595e87`.
   `signal-incomplete-emitter-linked.log` SHA
   `65d65abe07ee8823009cc9aa164bdbe0ee30fd4f26a14c9f357ddc736f1bc3d1`.
+- The adopted Scene3D fixture now passes the world hover, placement
+  guidance, collision and camera method completion, guarded hit fields,
+  and exact raycast and sweep parameter slots. The retained host module
+  and callable identities carry the bundled documentation through
+  aliases, while a same-named authored method receives its own checked
+  signature with no bundled guidance. Parameter descriptions come from
+  the existing runtime contract. The native warm cursor checked zero
+  modules and the linked portfolio passed all ten focused fixtures.
+  `scene3d-native-module-and-method-doc-identities.json` SHA
+  `347d8dd0fd748a3c097bbf53513cc5a137034dac3c0a1e8eb66f20b9e433606f`.
+  `m8-domain-cursor-and-scene3d-final-linked.log` SHA
+  `a6f0419afa12596a962a5d78cadfe8e3565ae4e38f3cf0a620952575b8392071`.

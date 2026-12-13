@@ -3167,6 +3167,12 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 {
                     if (const auto documentation = tua_save::editorDocumentation(*type))
                         result["builtinDocumentation"] = documentation;
+                    else if (const auto documentation = tua_game::editorDocumentation(*type))
+                    {
+                        result["builtinDocumentation"] = documentation;
+                        if (std::string_view(documentation) == "scene3d-module")
+                            result["type"] = "Scene3D";
+                    }
                     if (const auto target = tua_love::hoverDocumentationTarget(*type))
                         result["loveDocumentationTarget"] = *target;
                     if (tua_editor::hasCheckedDomainSignature(*type))

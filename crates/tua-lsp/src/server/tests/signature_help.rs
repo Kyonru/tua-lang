@@ -578,8 +578,14 @@ return { makePlayer = makePlayer }
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn scene3d_placement_exposes_world_methods_and_guarded_hit_fields() {
-    let uri = "file:///tmp/scene3d-placement.tua";
+    let project = TempProject::new("scene3d-placement-signature");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n[scene3d]\nenabled = true\n",
+    );
+    let uri = &project.uri_for("src/main.tua");
     let source = "local world = Scene3D.world()
 local camera = Scene3D.camera({ projection = 'orthographic', span = 8 })
 camera:setProjectionOffset(0, 8)
@@ -594,7 +600,9 @@ body:support(0)
 local hit = world:raycast(camera:screenRay(0, 0), 20)
 if hit then print(hit.normal.y) end
 ";
+    project.write("src/main.tua", source);
     let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
         did_open(uri, source),
         completion_request(9, uri, source, "camera:"),
         completion_request(10, uri, source, "targets:"),
@@ -609,6 +617,7 @@ if hit then print(hit.normal.y) end
         signature_help_request(4, uri, source, "world:raycast(camera:screenRay(0, 0), "),
     ]);
     assert_hover_contains(&output, 5, "full dimensions");
+    assert_hover_contains(&output, 5, "Scene3D: Scene3D");
     let placement = &response_with_id(&output, 6)["result"]["signatures"][0]["parameters"][0];
     assert!(
         placement["documentation"]["value"]
@@ -672,4 +681,34 @@ if hit then print(hit.normal.y) end
         params[1]["label"].as_str().unwrap().ends_with("number"),
         "{help}"
     );
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn authored_scene3d_shadow_cannot_reuse_the_bundled_documentation() {
+    let project = TempProject::new("scene3d-shadow-signature");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n[scene3d]\nenabled = true\n",
+    );
+    let source = r#"local world = {}
+
+function world:addBox(spec: { x: number })
+  return spec.x
+end
+
+local Scene3D = { world = function() return world end }
+Scene3D.world():addBox({ x = 5 })
+"#;
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
+        did_open(&uri, source),
+        signature_help_request(2, &uri, source, "Scene3D.world():addBox("),
+    ]);
+    let reply = response_with_id(&output, 2);
+    let parameter = &reply["result"]["signatures"][0]["parameters"][0];
+    assert_eq!(parameter["label"], "spec: { x: number }", "{reply}");
+    assert!(parameter["documentation"].is_null(), "{reply}");
 }

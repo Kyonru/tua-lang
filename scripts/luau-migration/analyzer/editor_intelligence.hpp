@@ -23,6 +23,7 @@
 #include "../domains/signal_index.hpp"
 #include "ecs_magic.hpp"
 #include "editor_generic_bindings.hpp"
+#include "game_magic.hpp"
 #include "input_magic.hpp"
 #include "i18n_magic.hpp"
 #include "audio_magic.hpp"
@@ -707,6 +708,8 @@ inline Json signature(TypeId ty, bool omitFirst, bool generatedReceiver, size_t 
     }
     Json result{{"label", render(display, options)}, {"parameters", std::move(parameters)}};
     if (const auto documentation = tua_save::editorDocumentation(ty))
+        result["builtinDocumentation"] = documentation;
+    else if (const auto documentation = tua_game::editorDocumentation(ty))
         result["builtinDocumentation"] = documentation;
     if (const auto description = tua_love::signatureDocumentation(ty))
         result["loveDocumentation"] = {{"target", description->first}, {"variant", description->second}};

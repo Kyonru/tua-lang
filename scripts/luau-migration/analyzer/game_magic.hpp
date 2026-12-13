@@ -110,9 +110,67 @@ inline TypeId requiredCallableMember(TypeId type, const char* name)
     return member;
 }
 
+inline const std::string sceneModuleDocumentation = "tua/scene3d-module";
+inline const std::string sceneWorldDocumentation = "tua/scene3d-world";
+inline const std::string sceneAddBoxDocumentation = "tua/scene3d-add-box";
+inline const std::string sceneRaycastDocumentation = "tua/scene3d-raycast";
+
+inline void attachSceneDocumentation(TypeId type, const std::string& tag)
+{
+    type = follow(type);
+    if (const auto overloads = get<IntersectionType>(type))
+        for (auto part : overloads->parts)
+            attachSceneDocumentation(part, tag);
+    else if (get<FunctionType>(type))
+        attachTag(type, tag);
+}
+
+inline const char* sceneFunctionDocumentation(TypeId type)
+{
+    type = follow(type);
+    const auto function = get<FunctionType>(type);
+    if (!function || function->tags.empty())
+        return nullptr;
+    if (hasTag(type, sceneWorldDocumentation))
+        return "scene3d-world";
+    if (hasTag(type, sceneAddBoxDocumentation))
+        return "scene3d-add-box";
+    return hasTag(type, sceneRaycastDocumentation) ? "scene3d-raycast" : nullptr;
+}
+
+inline const char* editorDocumentation(TypeId type)
+{
+    type = follow(type);
+    if (get<TableType>(type) && hasTag(type, sceneModuleDocumentation))
+        return "scene3d-module";
+    const auto overloads = get<IntersectionType>(type);
+    if (!overloads)
+        return sceneFunctionDocumentation(type);
+    const char* result = nullptr;
+    for (auto part : overloads->parts)
+    {
+        const auto candidate = sceneFunctionDocumentation(part);
+        if (!candidate || (result && std::string_view(result) != candidate))
+            return nullptr;
+        result = candidate;
+    }
+    return result;
+}
+
 inline void registerHooks(GlobalTypes& globals)
 {
     using tua_ecs_spike::lookupHostBinding;
+    if (const auto scene = lookupHostBinding(globals, "Scene3D"))
+    {
+        const auto world = globals.globalScope->lookupType("SceneWorld");
+        if (!world)
+            throw std::runtime_error("Missing trusted Scene3D world contract");
+        const auto factory = requiredCallableMember(*scene, "world");
+        attachTag(follow(*scene), sceneModuleDocumentation);
+        attachSceneDocumentation(factory, sceneWorldDocumentation);
+        attachSceneDocumentation(requiredCallableMember(world->type, "addBox"), sceneAddBoxDocumentation);
+        attachSceneDocumentation(requiredCallableMember(world->type, "raycast"), sceneRaycastDocumentation);
+    }
     if (const auto tween = lookupHostBinding(globals, "Tween"))
     {
         attachTween(requiredCallableMember(*tween, "to"));

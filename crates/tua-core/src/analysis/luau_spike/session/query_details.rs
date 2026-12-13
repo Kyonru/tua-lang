@@ -241,7 +241,10 @@ impl LuauSignature {
                     .filter(|documentation| !documentation.is_empty());
                 catalog.map(str::to_owned).or_else(|| {
                     let (name, _) = parameter.label.split_once(": ")?;
-                    authored.remove(name).flatten()
+                    self.builtin_documentation
+                        .and_then(|documentation| documentation.parameter(name))
+                        .map(str::to_owned)
+                        .or_else(|| authored.remove(name).flatten())
                 })
             })
     }
@@ -252,6 +255,10 @@ impl LuauSignature {
 pub enum LuauBuiltinDocumentation {
     SaveContract,
     SaveDefaults,
+    Scene3dModule,
+    Scene3dWorld,
+    Scene3dAddBox,
+    Scene3dRaycast,
 }
 
 impl LuauBuiltinDocumentation {
@@ -259,7 +266,21 @@ impl LuauBuiltinDocumentation {
         match self {
             Self::SaveContract => crate::save::builder_documentation("contract"),
             Self::SaveDefaults => crate::save::contract_method_documentation("defaults"),
+            Self::Scene3dModule | Self::Scene3dWorld => {
+                Some(crate::builtin_module::SCENE3D.documentation)
+            }
+            Self::Scene3dAddBox | Self::Scene3dRaycast => None,
         }
+    }
+
+    fn parameter(self, name: &str) -> Option<&'static str> {
+        let declared_type = match (self, name) {
+            (Self::Scene3dAddBox, "spec") => "SceneSolidPlacement",
+            (Self::Scene3dRaycast, "ray") => "SceneRay",
+            (Self::Scene3dRaycast, "maxDistance") => "SceneRayDistance",
+            _ => return None,
+        };
+        crate::builtin_module::scene3d_type_documentation(declared_type)
     }
 }
 

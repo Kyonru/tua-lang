@@ -88,6 +88,31 @@ pub(crate) const SCENE3D: BuiltinModule = BuiltinModule {
         "Create a world with `Scene3D.world()`. Place a box with `world:addBox({ center = ..., size = ... })`. Y points up, and size gives the full dimensions in world units. Pick a surface with `world:raycast(camera:screenRay(x, y), maxDistance)`. Enable `[scene3d]` in tua.toml to bundle the helper when used.",
 };
 
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) fn scene3d_type_documentation(name: &str) -> Option<&'static str> {
+    use crate::LuaDocAnnotationKind;
+    use std::collections::BTreeMap;
+
+    static DOCUMENTATION: OnceLock<BTreeMap<String, String>> = OnceLock::new();
+    DOCUMENTATION
+        .get_or_init(|| {
+            crate::parse_lua_doc_annotations("tuascene3d.lua", SCENE3D.source)
+                .annotations
+                .into_iter()
+                .filter_map(|annotation| {
+                    let name = match annotation.kind {
+                        LuaDocAnnotationKind::Class(class) => class.name,
+                        LuaDocAnnotationKind::Alias(alias) => alias.name,
+                        _ => return None,
+                    };
+                    Some((name, annotation.documentation?))
+                })
+                .collect()
+        })
+        .get(name)
+        .map(String::as_str)
+}
+
 pub(crate) const SHADER_SCAN: BuiltinModule = BuiltinModule {
     name: "ShaderScan",
     runtime: "tuashaderscan",
