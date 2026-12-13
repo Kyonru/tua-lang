@@ -5266,3 +5266,17 @@ qualification, and M8 requires a replay using its final HEAD.
   `3867012b172e4ff8fcc6ba29d67f426195acfd54965a4660bb6c34f179c6ac19`.
   This qualifies the planner for the shared CLI path. The existing
   compiler and editor dispatch still need retirement.
+
+### Optional self-assignment lint
+
+- The native AST supplies exact lexical slots for `TL4003`. The retained
+  rule checks name and dotted-field assignments, including grouped right
+  operands. Computed keys retain their original behavior. The CLI verifies
+  the default, `lint --strict` and explicit `self_assignments = true`
+  with standard rules disabled.
+- The frozen and native reports match at the authored assignment. API
+  and LSP observe the warning through an edit and restore, and MCP matches
+  its range. Under `self-assignment-parity`, `report.json` SHA
+  `99fb20ddbf5277d7323237b582980157c5a3b7b6483fb83900d4b5d43c103020`.
+  The tested debug executable, built from this change before commit, has
+  SHA `276ffc8efcf1bd626fdda2bf1ed972ac87abb67075cc8bf6a32dade45bb063f7`.

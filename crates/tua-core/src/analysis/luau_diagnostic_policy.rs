@@ -34,6 +34,7 @@ pub(super) fn lint_code(name: &str) -> Code {
         "TuaTypeUnused" => Code::LINT_UNUSED_TYPE,
         "BuiltinGlobalWrite" => Code::LINT_BUILTIN_GLOBAL_WRITE,
         "TuaUnscopedGlobalWrite" => Code::LINT_UNSCOPED_GLOBAL_WRITE,
+        "TuaSelfAssignment" => Code::LINT_SELF_ASSIGNMENT,
         "PlaceholderRead" => Code::LINT_PLACEHOLDER_READ,
         "UnreachableCode" => Code::LINT_UNREACHABLE_CODE,
         "TuaLuaTypeName" | "TuaLoveTypeName" => Code::LINT_UNKNOWN_RUNTIME_TYPE,
@@ -72,6 +73,7 @@ pub(super) fn project_policy(config: &DiagnosticsConfig) -> LuauDiagnosticPolicy
         document_guidance: config.rules,
         unused_type_aliases: config.rules,
         unscoped_global_writes: config.rules,
+        self_assignments: config.self_assignments,
         enabled: if config.rules {
             STANDARD_UPSTREAM_LINTS
         } else if config.duplicate_parameters {

@@ -850,6 +850,7 @@ pub struct LuauDiagnosticPolicy {
     pub document_guidance: bool,
     pub unused_type_aliases: bool,
     pub unscoped_global_writes: bool,
+    pub self_assignments: bool,
     #[serde(skip)]
     pub duplicate_parameters_only: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -875,6 +876,7 @@ impl Default for LuauDiagnosticPolicy {
             document_guidance: false,
             unused_type_aliases: false,
             unscoped_global_writes: false,
+            self_assignments: false,
             duplicate_parameters_only: false,
             jit_hints: None,
         }

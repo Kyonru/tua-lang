@@ -6133,6 +6133,47 @@ self_assignments = true
     assert!(stderr.contains("self-assignment of `hp`"));
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn native_lint_preserves_optional_self_assignment_policy() {
+    let temp = TempDir::new("native-self-assignment-policy");
+    let root = temp.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    let manifest = root.join(CONFIG_FILE);
+    let config = "language = 'luau'\nsource = 'src'\n";
+    fs::write(&manifest, config).unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        r#"local flags = { count = 1 }
+local hp = 10
+hp = (hp)
+flags.count = flags.count
+flags["count"] = flags["count"]
+return hp + flags.count
+"#,
+    )
+    .unwrap();
+    let run = |args: &[&str]| tua().args(args).current_dir(root).output().unwrap();
+    assert!(run(&["lint"]).status.success());
+
+    let output = run(&["lint", "--strict"]);
+    assert!(!output.status.success(), "{output:?}");
+    let diagnostics = String::from_utf8(output.stderr).unwrap();
+    assert!(diagnostics.contains("main.tua:3:1 warning TL4003: self-assignment of `hp`"));
+    assert!(diagnostics.contains("main.tua:4:1 warning TL4003: self-assignment of `flags.count`"));
+    assert_eq!(diagnostics.matches("warning TL4003").count(), 2);
+
+    fs::write(
+        &manifest,
+        format!("{config}\n[diagnostics]\nrules = false\nself_assignments = true\n"),
+    )
+    .unwrap();
+    let output = run(&["check"]);
+    assert!(output.status.success(), "{output:?}");
+    let diagnostics = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(diagnostics.matches("warning TL4003").count(), 2);
+}
+
 #[test]
 fn check_reports_configured_warnings_without_failing() {
     let temp = TempDir::new("check-warning-policy");

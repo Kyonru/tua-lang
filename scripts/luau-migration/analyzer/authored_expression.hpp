@@ -31,4 +31,28 @@ inline std::optional<std::string> fieldPath(const AstExpr* expression, unsigned 
             return std::move(*receiver) + "." + field->index.value;
     return std::nullopt;
 }
+
+// Compare plain lexical slots without evaluating getters, calls or keys.
+inline bool sameNamedSlot(const AstExpr* left, const AstExpr* right)
+{
+    while (const auto field = left->as<AstExprIndexName>())
+    {
+        const auto other = right->as<AstExprIndexName>();
+        if (!other || other->index != field->index)
+            return false;
+        left = field->expr;
+        right = other->expr;
+    }
+    if (const auto local = left->as<AstExprLocal>())
+    {
+        const auto other = right->as<AstExprLocal>();
+        return other && other->local == local->local;
+    }
+    if (const auto global = left->as<AstExprGlobal>())
+    {
+        const auto other = right->as<AstExprGlobal>();
+        return other && other->name == global->name;
+    }
+    return false;
+}
 } // namespace tua_source
