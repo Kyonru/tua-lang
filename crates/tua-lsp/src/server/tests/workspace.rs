@@ -1198,16 +1198,15 @@ missing_requires = true
     assert_hover_contains(server.output(), 5, "authoredMember: any");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn watched_config_change_republishes_open_diagnostics_with_new_settings() {
     let temp = TempProject::new("watched-config-change");
-    let main = r#"local Missing = require("missing")
-return Missing
+    let main = r#"local addon = require("runtime_plugin")
+return addon
 "#;
+    let optional = "language = 'luau'\nsource = 'src'\n\n[diagnostics]\nmissing_requires = false\n";
 
-    temp.write(
-        "tua.toml",
-        "source = \"src\"\n\n[diagnostics]\nmissing_requires = false\n",
-    );
+    temp.write("tua.toml", optional);
     temp.write("src/main.tua", main);
 
     let config_uri = temp.uri_for("tua.toml");
@@ -1217,21 +1216,50 @@ return Missing
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&main_uri, main));
     let initial_diagnostics = last_published_diagnostics(server.output(), &main_uri);
-    assert_eq!(initial_diagnostics.len(), 0, "{initial_diagnostics:#?}");
+    assert!(initial_diagnostics.is_empty(), "{initial_diagnostics:#?}");
+    server.send(hover_request(2, &main_uri, main, "addon ="));
+    assert_hover_contains(server.output(), 2, "addon: unknown");
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
-
-[diagnostics]
-missing_requires = true
-"#,
+        &optional.replace("missing_requires = false", "missing_requires = true"),
     );
     server.send(watched_files_changed([(&config_uri, 2)]));
 
     let diagnostics = last_published_diagnostics(server.output(), &main_uri);
-    assert_eq!(diagnostics.len(), 1);
-    assert_eq!(diagnostics[0]["code"], "TL4002");
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL4002"]);
+
+    temp.write("tua.toml", optional);
+    server.send(watched_files_changed([(&config_uri, 2)]));
+    assert!(last_published_diagnostics(server.output(), &main_uri).is_empty());
+
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "missingRequires": true }
+    })));
+    assert_eq!(
+        diagnostic_codes(&last_published_diagnostics(server.output(), &main_uri)),
+        ["TL4002"]
+    );
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "missingRequires": false }
+    })));
+    assert!(last_published_diagnostics(server.output(), &main_uri).is_empty());
+
+    let outside = main.replace("runtime_plugin", "../../outside");
+    server.send(did_change(&main_uri, &outside, 2));
+    let diagnostics = last_published_diagnostics(server.output(), &main_uri);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL4002"]);
+    assert!(diagnostics[0]["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("escapes the configured require roots")));
+
+    server.send(did_change(&main_uri, main, 3));
+    let provider_uri = temp.uri_for("src/runtime_plugin.luau");
+    temp.write("src/runtime_plugin.luau", "return { score = 100 }\n");
+    server.send(watched_files_changed([(&provider_uri, 1)]));
+    server.send(hover_request(3, &main_uri, main, "addon ="));
+    assert!(last_published_diagnostics(server.output(), &main_uri).is_empty());
+    assert_hover_contains(server.output(), 3, "addon: { score: number }");
 }
 #[test]
 fn did_change_configuration_republishes_diagnostic_overrides() {

@@ -3807,6 +3807,11 @@ fn project_model_for_roots(
         require_path_separator: settings.module_path_separator(),
         ..ProjectModelOptions::default()
     })
+    .map(|model| {
+        model.with_diagnostic_preferences(|diagnostics| {
+            settings.diagnostics_config(diagnostics.clone())
+        })
+    })
 }
 
 fn project_contains_path(model: Option<&ProjectModel>, path: &Path) -> bool {

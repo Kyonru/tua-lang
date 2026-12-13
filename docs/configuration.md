@@ -524,7 +524,10 @@ the rule map and target-specific exclusions.
 `missing_requires`
 : Reports literal `require("module")` and static `import(...)` bindings that Tua
   cannot resolve from the current project layout. This high-confidence runtime
-  failure is enabled by default; dynamic module names remain permissive.
+  failure is enabled by default. In an adopted project, set this to `false`
+  for unresolved named modules supplied by the stock Lua runtime. The checker
+  treats their values as `unknown`. Relative and aliased paths, type-only
+  imports, and invalid or conflicting paths still receive diagnostics.
 
 `self_assignments`
 : Reports assignments such as `player.hp = player.hp`.

@@ -6914,3 +6914,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `e5d82a6f713dd8b768045ad3d781223c8fdf77201b44a2451e7188418d3bf172`.
   `stock-luajit-literal-hover-canonical/report.json` SHA
   `b53a1e6e1b7a32b6bfff144952a846bc63b8a012a1412352787113dceba3e037`.
+- The frozen CLI accepted a named runtime-provided module when
+  `missing_requires = false`. The earlier native check and build failed
+  the same case. The restored policy uses a shared analysis-only
+  interface with a checked `unknown` value. Default missing-module
+  diagnostics, workspace confinement, unavailable host modules, aliases
+  and type-only requires stay enforced. The native warm replay checked
+  zero modules. Six linked fixtures passed, including toggles from both
+  the manifest and editor settings, and re-resolution when a typed
+  provider appears. API and MCP report `unknown`, and a consumer overlay
+  assigning that value to `number` reports its actual type error. The
+  formatted build retained the authored require and ran with a stock
+  runtime-supplied module under LuaJIT and Lua 5.1. Its Lua output consists
+  of the authored entry alone. All 52 canonical projects passed.
+  `optional-runtime-import-contract.log` SHA
+  `25a358fd0dd7e2f557eadf6bbdeb14d007eaaf3991d3cf05939c5592b64d7171`.
+  `optional-runtime-import-final-linked.log` SHA
+  `7abbcc1a219eedb5949d2e75a49c814aaad4ba1c1502bd5f0ab1213b1277e285`.
+  `optional-runtime-import-negatives.log` SHA
+  `fccc67a10228581d2063764b5a3a54ddd0b06f92356329dbf30781646bce899b`.
+  `optional-runtime-import-api-mcp.log` SHA
+  `5afa5cf25aba97e2239d0bd869e05429181f33d175b0e16cbabb1d9eb0a0fe91`.
+  `optional-runtime-import-emitted-runtime.log` SHA
+  `a155cbaf3b197c4a1787bfb4b9fdf987ea4adbd67bd52a62df8e4ba83f4bb879`.
+  `optional-runtime-import-canonical/report.json` SHA
+  `c090eb50002a6b5eb9a51902d1b965deedb736f63ade24109eb2630eb589233c`.

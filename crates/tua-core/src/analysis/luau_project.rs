@@ -559,6 +559,7 @@ struct CachedRequires {
     extension: String,
     projection: Option<LuauAnalysisSourceOverride>,
     requires: Vec<LuauResolvedRequire>,
+    external_runtime_requires: Vec<String>,
     issues: Vec<LuauRequireIssue>,
     diagnostics: Vec<LuauDiagnostic>,
     projection_diagnostics: Vec<LuauProjectionDiagnostic>,
@@ -1019,6 +1020,13 @@ impl ProjectSession {
                 .filter(|module| module.explicit_qualified)
                 .map(|module| (module.canonical_runtime_key, module))
                 .collect::<BTreeMap<_, _>>();
+            let external_runtime_interface =
+                (!request.workspace.config().diagnostics.missing_requires).then(|| {
+                    LuauHostModuleSource {
+                        module: PathBuf::from("@tua-host-modules/optional-runtime-require.luau"),
+                        analysis_source: Arc::from("local value: unknown = nil\nreturn value\n"),
+                    }
+                });
             if self
                 .resolution
                 .as_ref()
@@ -1137,6 +1145,7 @@ impl ProjectSession {
                         extension: extension.clone(),
                         projection: projection.cloned(),
                         requires: Vec::new(),
+                        external_runtime_requires: Vec::new(),
                         issues: Vec::new(),
                         diagnostics: scan.diagnostics,
                         projection_diagnostics: scan.projection_diagnostics,
@@ -1218,6 +1227,16 @@ impl ProjectSession {
                             {
                                 Err(LuauRequireIssueKind::UnavailableHostModule)
                             }
+                            Err(LuauModuleResolutionError::Missing)
+                                if external_runtime_interface.is_some()
+                                    && !site.type_only
+                                    && !site.literal.starts_with(['.', '@']) =>
+                            {
+                                // A stock runtime loader may supply this name.
+                                // Only the checker sees the unknown contract.
+                                cached.external_runtime_requires.push(site.literal);
+                                continue;
+                            }
                             Ok(_) | Err(LuauModuleResolutionError::Missing) => {
                                 Err(LuauRequireIssueKind::Missing)
                             }
@@ -1262,6 +1281,15 @@ impl ProjectSession {
                         target: require.module.analysis_path.clone(),
                     });
                 }
+                if let Some(interface) = &external_runtime_interface {
+                    edges.extend(cached.external_runtime_requires.iter().map(|literal| {
+                        LuauModuleEdge {
+                            importer: importer.clone(),
+                            literal: literal.clone(),
+                            target: interface.module.clone(),
+                        }
+                    }));
+                }
                 requires.extend(cached.requires.iter().cloned());
                 issues.extend(cached.issues.iter().cloned());
                 scan_diagnostics.extend(cached.diagnostics.iter().cloned());
@@ -1290,6 +1318,7 @@ impl ProjectSession {
                         module: module.analysis_path.clone(),
                         analysis_source: Arc::from(module.analysis_source.as_str()),
                     }))
+                    .chain(external_runtime_interface)
                     .collect(),
                 luacats_interfaces: Arc::new(plan.projections),
                 generated_data: Arc::new(plan.generated_data),

@@ -159,6 +159,17 @@ impl ProjectModel {
         &self.workspaces
     }
 
+    /// Apply diagnostic preferences after resolving the project layout.
+    pub fn with_diagnostic_preferences(
+        mut self,
+        apply: impl Fn(&crate::DiagnosticsConfig) -> crate::DiagnosticsConfig,
+    ) -> Self {
+        for workspace in &mut self.workspaces {
+            workspace.config.diagnostics = apply(&workspace.config.diagnostics);
+        }
+        self
+    }
+
     pub fn primary_workspace(&self) -> Option<&ProjectWorkspace> {
         self.workspaces.first()
     }
