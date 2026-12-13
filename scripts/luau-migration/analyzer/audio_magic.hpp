@@ -390,17 +390,18 @@ struct ConfigCheck
     size_t remaining = 4096;
     bool exhausted = false;
     std::string domain;
+    std::string_view diagnosticCode;
     bool strictFields;
     TypeId opaqueRecord;
 
     explicit ConfigCheck(const MagicFunctionTypeCheckContext& context, std::string domain = "Audio",
-                         bool strictFields = false, TypeId opaqueRecord = nullptr)
+                         std::string_view diagnosticCode = "TL5009", bool strictFields = false, TypeId opaqueRecord = nullptr)
         : context(context), module(*context.typechecker->module), domain(std::move(domain)),
-          strictFields(strictFields), opaqueRecord(opaqueRecord) {}
+          diagnosticCode(diagnosticCode), strictFields(strictFields), opaqueRecord(opaqueRecord) {}
 
     void report(std::string message, Location location)
     {
-        context.typechecker->reportError(GenericError{std::move(message)}, location);
+        context.typechecker->reportError(tua_domain_diagnostics::error(diagnosticCode, message), location);
     }
 
     TypeId actual(AstExpr* source, TypeId type)

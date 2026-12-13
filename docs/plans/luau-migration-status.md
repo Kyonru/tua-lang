@@ -41,8 +41,11 @@ legacy deletion is authorized by a partial spike.
   replay.
 - The generated LuaCATS schema repair and stock/installed proof are
   linked below. The existing Features checkout also passes with its
-  two preserved stock Lua runtime overrides. Complete the remaining
-  parity and exact host gates before the M7 default switch and M8 retirement.
+  two preserved stock Lua runtime overrides. The latest native and CLI
+  checks restore Input, Audio and Sprite configuration diagnostic IDs.
+  The mixed-suffix Input, recursive Sprite and stock Audio replays are
+  also recorded below. Complete the remaining parity and exact host
+  gates before the M7 default switch and M8 retirement.
 
 ## Baseline and resume point
 
@@ -1877,20 +1880,20 @@ not just runtime output, declaration presence or completion item counts.
 | GP.SIG.04 | P0, `signals.tua` | Both stock interpreters and the retained editor distinguish the same event on two aliased, nested and re-exported buses crossing both suffixes. Repeat on final artifacts. |
 | GP.SIG.05 | P0, `signals.tua` | [Signal preview parity](#signal-pattern-and-event-qualification) verifies pattern registration, emission, removal and clear on both stock interpreters, named and typed signatures in installed VS Code, and source-linked event completion/hover/definition/references/rename through the shared analysis. Repeat on final HEAD. |
 | GP.SIG.06 | P0, `signals.tua` | Native, protocol and installed graph replay preserve the original emitter source link and update the imported unannotated listener and displayed payload on an unsaved producer edit. See [Signal preview parity](#signal-pattern-and-event-qualification). Repeat on final HEAD. |
-| GP.STORE.01 | P1, `store.tua` | Initial table determines entire state shape |
-| GP.STORE.02 | P1, `store.tua` | Contextual get/set/update/subscribe and unannotated state callbacks |
-| GP.STORE.03 | P1, `store.tua` | Key-specific watch current/previous/state types, valid key completion and field navigation |
-| GP.STORE.04 | P1, `store.tua` | Specialized state through nested exports |
-| GP.STORE.05 | P1, `store.tua` | Revisions, unsubscribe, Runtime Inspector and causal-trace presentation |
+| GP.STORE.01 | P1, `store.tua` | The native derived-types proof and installed Store checkpoint track the initial table shape through an unsaved provider type change. See M1-EXT-05 and the `33108f47` checkpoint. |
+| GP.STORE.02 | P1, `store.tua` | The retained generic contract contextualizes `get`, `set`, `update` and `subscribe`. The `33108f47` checkpoint verifies unannotated callback bodies and the changed field type in installed VS Code. |
+| GP.STORE.03 | P1, `store.tua` | The `33108f47` checkpoint verifies key-specific current, previous and state parameters, contextual signatures, valid key completion and exact field navigation. The later Store transport replay covers the same combined type and definition. |
+| GP.STORE.04 | P1, `store.tua` | The installed replay verifies an imported nested Store and a provider overlay. GP.COMBO.05 exercises its checked state through a watcher and Signal listener on both stock interpreters. |
+| GP.STORE.05 | P1, `store.tua` | Exact stock LÖVE verifies first revision, unsubscribe, a sampled causal tree and source mapping. Standalone and fused artifacts pass in the `0f9a5ee4` checkpoint. Repeat on final artifacts. |
 | GP.STATE.01 | P1, `state_machine.tua` | The [State Machine typing replay](#state-machine-annotation-free-authoring) shows exact state and event unions through imports and lifecycle callbacks. |
 | GP.STATE.02 | P1, `state_machine.tua` | The same replay follows the configuration-derived method through a mixed-suffix import and fires its multi-source transition under both stock interpreters. |
 | GP.STATE.03 | P1, `state_machine.tua` | M5 native validation covers route and callback names. An unannotated lifecycle callback retains the four event literals and rejects a numeric assumption in the [State Machine typing replay](#state-machine-annotation-free-authoring). |
 | GP.STATE.04 | P1, `state_machine.tua` | Source-linked completion, signature, hover and definition pass through an actual mixed-suffix import. The real installed editor inserts the restored callback snippet and infers the configured event. Repeat on final artifacts. |
-| GP.STATE.05 | P1, `state_machine.tua` | Dynamic config fallback and static preview |
+| GP.STATE.05 | P1, `state_machine.tua` | The [dynamic State Machine replay](#dynamic-state-machine-and-recursive-sprite) verifies computed options and source-static aliases on both stock interpreters. Installed VS Code shows the configured static preview. |
 | GP.SPRITE.01 | P1, `sprites.tua` | The [Sprite replay](#sprite-runtime-and-preview) verifies authored order and exact animation keys, including completion and navigation. |
 | GP.SPRITE.02 | P1, `sprites.tua` | The replay checks animation names on typed players, with an invalid ECS-driven `play` control, and exercises switching and independent playback in stock LÖVE. |
 | GP.SPRITE.03 | P1, `sprites.tua` | Both stock runtimes and the native editor checks verify typed marker names and callback parameters. The graphical fixture fires the marker at the authored frame. |
-| GP.SPRITE.04 | P1, `sprites.tua` | Named child sheets preserve their own animation keys and navigation through the native interface. Stock drawing and the child player assertions pass. Repeat with deeper nested clips on final artifacts. |
+| GP.SPRITE.04 | P1, `sprites.tua` | The [recursive Sprite replay](#dynamic-state-machine-and-recursive-sprite) verifies a grandchild's independent animation union, authored definitions, an unsaved schema edit and restored diagnostics. Stock LÖVE draws and advances both child levels. |
 | GP.SPRITE.05 | P1, `sprites.tua` | Native diagnostics and preview transport checks cover authored geometry, atlas and timing. The [Sprite replay](#sprite-runtime-and-preview) verifies origins, metadata, durations and marker behavior on stock runtimes. |
 | GP.SPRITE.06 | P1, `sprites.tua` | Source-linked preview and unsaved metadata refresh passed through shared transports. Installed VS Code scrubbed the same native frame metadata and refreshed authored FPS. |
 | GP.SPRITE.07 | P1, `sprites.tua` | The emitted runtime kept one frame and interval representation per sheet and independent player state on both stock interpreters. Creating another player allocated no new quads. |
@@ -1904,14 +1907,14 @@ not just runtime output, declaration presence or completion item counts.
 | GP.BT.03 | P1, same | Contextual callback/status types, imported trees, ECS schema alias references |
 | GP.BT.04 | P1, same | Dynamic empty-new/setRoot, extracted constructors and unknown callbacks as documented |
 | GP.BT.05 | P1, same | Authored tree preview and source-linked node selection |
-| GP.INPUT.01 | P2, `input.tua` | Config-derived valid control/directional-pair names |
-| GP.INPUT.02 | P2, `input.tua` | Scalar vs two-number `get` returns |
-| GP.INPUT.03 | P2, `input.tua` | Keyboard/gamepad source completion/validation/device types |
-| GP.INPUT.04 | P2, `input.tua` | Cross-module specialization and dynamic config fallback |
-| GP.AUDIO.01 | P1, `audio.tua`, `audio_design.tua` | Exact bus/cue/scene/layer/effect/event names |
-| GP.AUDIO.02 | P1, same | Name-specific completion/relationships/voice and bus handles/event payloads |
-| GP.AUDIO.03 | P1, same | Asset metadata/analysis catalog typing/authored settings/Workbench links and isolated audition |
-| GP.AUDIO.04 | P1, same | Config/playback/voice/fade, procedural AudioDesign option/result types |
+| GP.INPUT.01 | P2, `input.tua` | The [Input replay](#input-and-audio-replay) verifies configuration-derived control and pair names and rejects an unknown pair field through the CLI. |
+| GP.INPUT.02 | P2, `input.tua` | The replay shows one numeric scalar return and a two-number pair return in editor signatures. Both stock interpreters and LÖVE execute the fixture. |
+| GP.INPUT.03 | P2, `input.tua` | The replay verifies keyboard and gamepad completion, the exact device union and source diagnostics with the original `TL5008`. |
+| GP.INPUT.04 | P2, `input.tua` | A mixed-suffix imported configuration and unsaved pair-to-scalar change update the second result from number to nil and back. The earlier [Input checkpoint](#m5-input-and-m4-native-semantic-editor-checkpoints) verifies the typed dynamic configuration. |
+| GP.AUDIO.01 | P1, `audio.tua`, `audio_design.tua` | The [Audio replay](#input-and-audio-replay) joins the checked native name and payload catalog with stock bus, cue, effect, scene, layer and event execution. |
+| GP.AUDIO.02 | P1, same | The native hooks preserve name-specific completion, contextual event payloads and voice and bus handle types. The stock replay exercises routing, listeners, and invalid relationship diagnostics. |
+| GP.AUDIO.03 | P1, same | The Workbench transport and installed editor preserve authored metadata, settings and source links. The `4fec9221` checkpoint runs the isolated cue and scene auditions through stock LÖVE. |
+| GP.AUDIO.04 | P1, same | Both stock interpreters pass the runtime tests. The [stock LÖVE replay](#input-and-audio-replay) checks real Sources, procedural option/result types, voice stealing, stale handles, fades and snapshots. |
 | GP.GLSL.01 | P0, `assets.tua`, `shaders.tua`, `shader_preload.tua` | The retained file and inline models preserve exact names, vector/matrix/array shapes and original spans. All 32 stock payload controls and typed dynamic inputs passed the [shader checkpoint](#stock-shader-operand-parity). |
 | GP.GLSL.02 | P0, same | Verified checking, completion, hover and definition through the shared transports and installed macOS preview. The stock emitted game uses a numeric string, a Transform and an optional uniform send in the same frame. Repeat on final artifacts. |
 | GP.GLSL.03 | P0, same | The captured include/entry overlays preserve original paths/ranges, independently restore disk state and recheck only affected modules. Repeat the inventory and installed-host gate on final artifacts. |
@@ -4693,3 +4696,60 @@ qualification, and M8 requires a replay using its final HEAD.
   origins, and an unsaved child schema edit. Installed VS Code in
   `preview-ecs-alias-installed/installed.log` verified source-linked
   preview controls, scrubbing and authored FPS. Repeat on final artifacts.
+
+### Dynamic State Machine and recursive Sprite
+
+- The configured State Machine fixture preserved typed explicit options
+  and source-static aliases. It built and produced the same `idle` to
+  `running` and `closed` to `open` transitions on PUC Lua 5.1 and stock
+  LÖVE-linked LuaJIT. Under `state-machine-dynamic-parity`, `stock-lua.log`
+  SHA `be075254cc7f678f14a92bcf93ae047ab39f1bcfcf5f473d184dee8969d4787f`.
+- The mixed-suffix Sprite fixture follows a parent, hat and emblem
+  across two child levels. The checked editor preserves the exact
+  grandchild animation union, child and grandchild source navigation,
+  and refreshed diagnostics when an unsaved provider renames `still`
+  to `dim`. Restoration clears the diagnostics. Stock LÖVE draws the
+  hierarchy and prints `SPRITE_RECURSIVE_CLIPS_OK`. Under
+  `sprite-recursive-clips`, `editor.json` SHA
+  `a9135c36dfcb789be916e0b2a6aef14b75efeb32ff220d5e88c879dd77dc1d7e`,
+  `check-build.log` SHA
+  `4760600a87075088034d72f767277592ce955081e56f271f623bbd7aa26862ea`,
+  and `stock-love.log` SHA
+  `7fc72aa09b168b6d47e171b963c161518b9be447a040bc4d26c5a5e97c7d2eea`.
+
+### Input and Audio replay
+
+- The canonical Input fixture uses a named controls module with a
+  `.luau` suffix and a `.tua` consumer. Actual LSP signatures distinguish
+  scalar `number` from the pair `(number, number)`. The device hover
+  shows `joy`, `kbm` and `none`, and completion offers keyboard and
+  gamepad source names. An unsaved provider edit changes the second
+  pair result from number to nil and restores it. Both stock
+  interpreters validate the emitted control logic, and implicit and
+  explicit imports share one byte-identical `baton.lua`. Stock LÖVE
+  passes the real polling path. Under `input-parity-current`,
+  `editor.json` SHA `8b630fb84215a4fc1310b0768842a0911dd61ce0c37cc137099eb64235024d81`,
+  `check-runtime.log` SHA `09df3368aaf59d7d58a35d3271af2a1338fbf168f81225f3ef3f210150a5a1d0`,
+  and `stock-love.log` SHA `2158481e9be41988debf390b7f756d62b3d2feb3545d70eccccd4377d2519ce5`.
+- The stock Audio replay uses native LÖVE Sources with the null audio
+  driver. It exercises priority, stealing and rejection, stale handles,
+  fades, snapshots, subscriptions, events, and scene playback. The
+  original runtime suite with its simulated audio host passes on both
+  stock interpreters against the emitted helpers. The current Workbench
+  transport verifies source links, UTF-16 locations, and unsaved refresh
+  and restoration. Under `audio-parity-current`, `stock-love.log` SHA
+  `9c54cb5b3a43576edbf3fe417946a49ec5199ecec90f3a979cdfd38740729489`
+  and `workbench/report.json` SHA
+  `03caec15f9b3da782139a2f19eb09f92740c111139d68b7c5907879490406671`.
+- The frozen compiler reports `TL5008` at the three invalid Input
+  sources and bounds, and `TL5009` for an invalid Audio voice limit.
+  Earlier adopted checks used `TL1100`. The rebuilt native frontend and
+  CLI preserve those public codes. Audio also retains the authored
+  locations of an unknown bus parent and both cycle findings. The
+  shared Sprite checker uses `TL5004` on an unknown frame field. The
+  three CLI domain regression tests passed, including the previous
+  ECS and Save controls. Under `input-audio-diagnostic-parity`,
+  `comparison.json` SHA `6cde582bc03a64acf6e3d1260bce43c1621d43b18948a48a8802530f5c6a6931`,
+  `native.json` SHA `1d6fe63f901b990e390b19a6270fcdd5f5742cdb95daffe877c3dbbc9624bdf1`,
+  `cli-qualification.log` SHA `a3c34962df9f71d804c9f9f2e12bad193a0fcf0db3f9b0f8987c14861e56396f`,
+  and `sprite-control.log` SHA `30ea5d47207a2b3c332785237a86cdde10c8d0bfd9c02f68b99949295f7277c3`.

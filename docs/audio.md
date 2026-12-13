@@ -87,6 +87,8 @@ Tua derives exact cue, bus, scene, and layer names from a static declaration.
 Misspelled names are type errors and editor completion only proposes configured
 names. A local runtime binding named `audioSystem` takes precedence over the
 built-in, following the same replacement rule as other Tua helpers.
+Static configuration errors such as unknown parent buses, bus cycles, and
+invalid voice limits report `TL5009` at the offending option.
 
 ## Voices, Limits, And Fades
 

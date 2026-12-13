@@ -542,7 +542,7 @@ struct Constructor final : tua_ecs_spike::NewSolverMagic, MagicFunctionExpectedA
         const auto spec = Spec::read(context.callSite->args.data[0], module.root);
         if (!spec.qualified())
             return false;
-        tua_audio::ConfigCheck checker(context, "Sprite", true, host.sheet);
+        tua_audio::ConfigCheck checker(context, "Sprite", "TL5004", true, host.sheet);
         checker.check(host.config, args.front(), spec.config, spec.config->location);
         for (const auto& entry : spec.children)
         {

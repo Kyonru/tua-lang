@@ -367,7 +367,7 @@ struct Constructor final : tua_ecs_spike::NewSolverMagic
             return follow(fallback);
         };
         auto report = [&](std::string message, Location location) {
-            context.typechecker->reportError(GenericError{std::move(message)}, location);
+            context.typechecker->reportError(tua_domain_diagnostics::error("TL5008", message), location);
         };
         auto dynamic = [](TypeId type) {
             return get<AnyType>(follow(type)) || get<ErrorType>(follow(type));

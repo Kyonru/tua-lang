@@ -155,7 +155,8 @@ release edges can occur between snapshots.
 ## Source Strings
 
 Sources use Baton's `kind:value` format. Tua validates literal sources and
-completes values from the configured LOVE 11.x API catalog.
+completes values from the configured LOVE 11.x API catalog. Invalid sources,
+unknown control names in pairs, and invalid deadzones report `TL5008`.
 
 | Source | Meaning | Example |
 | --- | --- | --- |

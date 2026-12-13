@@ -80,3 +80,53 @@ return Profile, count
     assert!(!diagnostics.contains("TL5011"), "{diagnostics}");
     assert!(diagnostics.contains("TL1100"), "{diagnostics}");
 }
+
+#[test]
+fn input_and_audio_configuration_findings_keep_their_domain_codes() {
+    let project = TempDir::new("luau-input-audio-diagnostics");
+    let root = project.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("tua.toml"),
+        PROJECT.replace("lua51", "love11-luajit"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.luau"),
+        r#"local controls = input({
+  controls = { accept = { "key:no-such-key" } },
+  pairs = { move = { "accept", "unknown", "accept", "accept" } },
+  deadzone = 1.5,
+})
+local audio = audioSystem({
+  maxVoices = 0,
+  buses = {
+    master = { volume = 1 },
+    music = { parent = "missing" },
+    first = { parent = "second" },
+    second = { parent = "first" },
+  },
+})
+return controls, audio
+"#,
+    )
+    .unwrap();
+
+    let output = tua().arg("check").current_dir(root).output().unwrap();
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{diagnostics}");
+    assert_eq!(diagnostics.matches("TL5008").count(), 3, "{diagnostics}");
+    assert_eq!(diagnostics.matches("TL5009").count(), 4, "{diagnostics}");
+    assert!(
+        diagnostics.contains("TL5008: Invalid Baton source"),
+        "{diagnostics}"
+    );
+    assert!(
+        diagnostics.contains("TL5009: Audio configuration references unknown parent bus"),
+        "{diagnostics}"
+    );
+    assert!(
+        diagnostics.contains("TL5009: Audio bus hierarchy contains a cycle"),
+        "{diagnostics}"
+    );
+}
