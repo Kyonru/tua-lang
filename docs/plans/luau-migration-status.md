@@ -5387,3 +5387,33 @@ qualification, and M8 requires a replay using its final HEAD.
   directly before removing any remaining checker routing. Baseline
   `catalog-only-controls.json` SHA
   `f08f606e12953eef37afa529b00af30089619a3c2c1acd22edd6488687a6f455`.
+
+### Configured catalogs without a typed entry
+
+- `tua check` now gets catalog diagnostics directly from the retained
+  source cache when there are no typed or Dialogue entries. It reports
+  missing `TL5010` once, respects configured severity and recovers when
+  the catalog is restored. Lint and authored files stay untouched.
+  The frozen and both retained builds already matched on the independent
+  missing-file admission check `TL3002`. No build change was necessary.
+- Under `retire-cli-check`, all 28 checker controls passed in
+  `catalog-and-check.log` SHA
+  `712732250284c10453a26ff34bffab3d0637ebe3a10011ecbbb1d2cc98208f2f`.
+  The tested executable SHA is
+  `20431dc48928ea497f426047b15ed361d926aa4ef53f31616939838d069ed683`.
+  Localization runtime and inference passed on stock Lua 5.1 and LuaJIT
+  in `localization-cli/report.json` SHA
+  `a4efae6b387535c0a025d34be0978f70ba25e031caba63ab0b2b1232c79548c6`.
+  The LSP/API/MCP overlays, navigation and Explorer passed in
+  `localization-transport/report.json` SHA
+  `b65ad6bf49298888f3f56e212a932a08f0bfd2634d75ef887f35c533ae9c078b`.
+- The adopted importer control checked the generated declaration, excluded
+  its Lua output, and rejected an invalid field at the consumer. It also
+  exposed a `TL4075` false positive on the declaration's function return
+  type. The same alias as a parameter or local annotation is correctly
+  recognized, and an actually unused alias is warned in both suffixes.
+  Repair the native type-pack visit before adopting the importer fixture.
+  `generated-type-check-controls.json` SHA
+  `3d51e3ebaab15bd07747a7db5bbcd2465677952fef16c05743345876e7ce640a`
+  and `alias-usage-controls.json` SHA
+  `6873771349ef8dad24f8efc5357fd320fb5ab0cb07075c76b2c64e0b4ef80bfd`.

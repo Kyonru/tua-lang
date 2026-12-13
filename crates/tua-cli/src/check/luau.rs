@@ -271,6 +271,21 @@ pub(super) fn run_luau_check(
             sorted_diagnostics(diagnostics),
         ));
     }
+    // Checked entries normally contribute the catalog diagnostics. A
+    // plain Lua project still owns its configured catalogs.
+    if !lint && entries.is_empty() && workspace.config().i18n.enabled {
+        if let Some(catalog) = host
+            .luau_localization_catalog(workspace)
+            .map_err(|error| CliError::usage(error.to_string()))?
+        {
+            diagnostics.extend(
+                workspace
+                    .config()
+                    .diagnostics
+                    .apply_severity_policy(catalog.diagnostics()),
+            );
+        }
+    }
     // The Core session is retained across entries: upstream checks each
     // dependency closure only as it becomes needed. This is not a separate
     // per-file engine process or another project-wide solver pass.

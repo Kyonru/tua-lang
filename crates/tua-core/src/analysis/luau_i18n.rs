@@ -830,17 +830,12 @@ impl LuauI18nCatalogCache {
 
 impl super::AnalysisHost {
     /// Source-only Localization Explorer uses the same per-project cache as
-    /// native call contracts, not a general semantic snapshot.
+    /// native call contracts. Catalogs can also belong to a plain Lua project.
     pub fn luau_localization_catalog(
         &self,
         workspace: &crate::ProjectWorkspace,
     ) -> Result<Option<Arc<LuauI18nCatalog>>, super::luau_spike::LuauError> {
         use super::luau_spike::LuauError;
-        if workspace.config().language != crate::ProjectLanguage::Luau {
-            return Err(LuauError::InvalidInput(
-                "Not an adopted localization project".into(),
-            ));
-        }
         let snapshot = self.vfs.snapshot();
         self.luau_projects
             .lock()

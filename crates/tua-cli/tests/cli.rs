@@ -1413,6 +1413,61 @@ fn unmarked_check_and_lint_support_plain_lua_and_dialogue() {
     assert!(!root.join("build").exists());
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn check_validates_catalogs_without_typed_sources() {
+    let temp = TempDir::new("check-localization-without-typed-sources");
+    let root = temp.path();
+    let src = root.join("src");
+    let locales = src.join("locales");
+    fs::create_dir_all(&locales).unwrap();
+    fs::write(src.join("main.lua"), "return {}\n").unwrap();
+    let manifest = root.join(CONFIG_FILE);
+    let config = r#"source = "src"
+main = "main.lua"
+
+[i18n]
+enabled = true
+default_locale = "en"
+fallback_locale = "en"
+
+[[i18n.catalogs]]
+locale = "en"
+path = "locales/en.lua"
+"#;
+    let run = |command: &str| tua().arg(command).current_dir(root).output().unwrap();
+    let catalog = locales.join("en.lua");
+    let valid = "return { en = { greeting = \"Hello\" } }\n";
+    for marker in ["", "language = 'luau'\n"] {
+        fs::write(&manifest, format!("{marker}{config}")).unwrap();
+        let output = run("check");
+        assert!(!output.status.success(), "{output:?}");
+        let diagnostics = String::from_utf8(output.stderr).unwrap();
+        let missing = "src/locales/en.lua:1:1 error TL5010";
+        assert!(diagnostics.contains(missing), "{diagnostics}");
+        assert_eq!(diagnostics.matches("TL5010").count(), 1, "{diagnostics}");
+        assert!(run("lint").status.success());
+
+        fs::write(
+            &manifest,
+            format!("{marker}{config}\n[diagnostics.severity]\nTL5010 = 'warning'\n"),
+        )
+        .unwrap();
+        let output = run("check");
+        assert!(output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("warning TL5010"));
+        fs::write(&manifest, format!("{marker}{config}")).unwrap();
+
+        fs::write(&catalog, valid).unwrap();
+        let output = run("check");
+        assert!(output.status.success(), "{output:?}");
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("TL5010"));
+        assert_eq!(fs::read_to_string(&catalog).unwrap(), valid);
+        fs::remove_file(&catalog).unwrap();
+    }
+    assert!(!root.join("build").exists());
+}
+
 #[test]
 fn check_exits_successfully_for_clean_project() {
     let temp = TempDir::new("check-clean");
