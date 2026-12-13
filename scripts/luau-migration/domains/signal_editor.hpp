@@ -423,7 +423,8 @@ public:
                 if (operation.method == "emit")
                 {
                     fact.names = argumentNames(*call, payloadArgument);
-                    fact.inferred = actualEmit(module, *call, payloadArgument, builtins, fact.names, busNames);
+                    if (!operation.incompleteArguments)
+                        fact.inferred = actualEmit(module, *call, payloadArgument, builtins, fact.names, busNames);
                 }
                 else if (callback)
                 {

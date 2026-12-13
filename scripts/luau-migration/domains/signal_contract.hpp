@@ -737,7 +737,7 @@ public:
                 }
                 if (operation.method == "emit")
                 {
-                    if (group.explicitSchema)
+                    if (group.explicitSchema || operation.incompleteArguments)
                         group.consumers.insert(module);
                     else
                     {
@@ -787,7 +787,7 @@ public:
                 step();
                 while (!listeners.empty() && !listeners.back()->call.encloses(operation->call))
                     listeners.pop_back();
-                if (operation->method == "emit" && !operation->knownPayload)
+                if (operation->method == "emit" && !operation->incompleteArguments && !operation->knownPayload)
                     for (const Operation* listener : listeners)
                     {
                         step();

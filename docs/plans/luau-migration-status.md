@@ -6674,3 +6674,20 @@ qualification, and M8 requires a replay using its final HEAD.
   `9dde6ab3c1f782ee14f6944f15b0eeee030c911143756dfda9266c2c590aadca`.
   `ordinary-stock-editor-partial-luacats-parity.json` SHA
   `d93ad9160037e2ac3d39455a8a0ddf2844093a17327d1a24e29c78c568e0cc17`.
+  The compiler with these changes also passed all 52 canonical projects
+  and their applicable stock target syntax.
+  `partial-luacats-canonical/report.json` SHA
+  `e6ccfb740575ab126e2f208e73977b59b4ee69a84f9a9c5304df17b74f63acdd`.
+- Recovered Signal emit arguments remain checked against the existing
+  event contract during editing. Only a complete emitter can establish
+  an inferred payload. The replay checked unfinished and auto-closed
+  calls with literal payloads, computed payloads and captured callback
+  context. The completed arity conflict retained its previous behavior.
+  With no complete producer or explicit schema, the ordinary dynamic
+  signature applies. Both linked Signal fixtures passed, including the
+  current names from the unsaved cross-module listener. The native
+  cursor replay again checked zero modules when warm.
+  `signal-incomplete-emitter-probe.json` SHA
+  `47ea71c665841bb621af805feaa4075974dff71a15d2672794e5009dcc595e87`.
+  `signal-incomplete-emitter-linked.log` SHA
+  `65d65abe07ee8823009cc9aa164bdbe0ee30fd4f26a14c9f357ddc736f1bc3d1`.

@@ -111,6 +111,7 @@ struct Operation
     bool annotatedCallback = false;
     bool tailPack = false;
     bool parenthesized = true;
+    bool incompleteArguments = false;
     std::optional<Position> unannotatedVarargAt;
     size_t fixedCallbackParameters = 0;
     std::vector<std::string> callbackNames;
@@ -170,6 +171,10 @@ public:
         auto parsed = Parser::parse(source.data(), source.size(), names, allocator);
         if (!parsed.root || (!parsed.errors.empty() && !allowIncomplete))
             throw std::runtime_error("Signal index requires validated complete source");
+        recovering = !parsed.errors.empty();
+        for (const auto& error : parsed.errors)
+            if (error.getMessage() == "Expected expression after ',' but got ')' instead")
+                missingArgumentClosers.insert(error.getLocation().end);
         block(parsed.root, true);
         // A synthetic type-only import still goes through upstream require
         // checking. It is only legal when the authored producer already
@@ -213,6 +218,8 @@ private:
     std::map<const AstExpr*, Value> expressionCache;
     bool factoryEnabled = true;
     bool requireEnabled = true;
+    bool recovering = false;
+    std::set<Position> missingArgumentClosers;
     unsigned nestedDepth = 0;
 
     std::string annotation(AstType* type)
@@ -473,6 +480,17 @@ private:
             member->indexLocation, statement, moduleScope};
         operation.parenthesized = parenthesized;
         operation.argumentCount = call->args.size;
+        // A recovered emit remains a checked use of the event. Its
+        // incomplete argument pack cannot establish the event contract.
+        if (method == "emit" && parenthesized && recovering)
+        {
+            const size_t end = offset(source, call->argLocation.end);
+            operation.incompleteArguments = end == 0 || source[end - 1] != ')' ||
+                missingArgumentClosers.count(call->argLocation.end) ||
+                std::any_of(call->args.begin(), call->args.end(), [](const AstExpr* argument) {
+                    return argument->is<AstExprError>();
+                });
+        }
         if (call->args.size > 1)
         {
             auto tail = call->args.data[call->args.size - 1];
@@ -1117,7 +1135,8 @@ private:
         std::map<std::pair<std::string, std::string>, const Operation*> required;
         for (const auto* site : sites)
         {
-            if (site->method == "emit" || !signature(*site, std::vector<std::string>(arity, "unknown")))
+            if ((site->method == "emit" && !site->incompleteArguments) ||
+                !signature(*site, std::vector<std::string>(arity, "unknown")))
                 continue;
             for (const auto* producer : producers)
             {
@@ -1186,7 +1205,8 @@ private:
         }
         for (const auto* site : sites)
         {
-            if (site->method == "emit" || !signature(*site, std::vector<std::string>(arity, "unknown")))
+            if ((site->method == "emit" && !site->incompleteArguments) ||
+                !signature(*site, std::vector<std::string>(arity, "unknown")))
                 continue;
             std::string declarations;
             std::map<std::string, std::string> imports;
@@ -1234,7 +1254,7 @@ private:
         if (!busNames.count(identity.first))
             return; // unresolved runtime alias was not a static bus constructor
         std::vector<const Operation*> explicitSites, producers;
-        bool dynamicExplicit = false;
+        bool dynamicExplicit = false, hasEmitter = false;
         for (const auto* site : sites)
         {
             if (site->explicitPayload)
@@ -1245,9 +1265,13 @@ private:
                 dynamicExplicit = true;
             }
             if (site->method == "emit")
-                producers.push_back(site);
+            {
+                hasEmitter = true;
+                if (!site->incompleteArguments)
+                    producers.push_back(site);
+            }
         }
-        if (!producers.empty())
+        if (hasEmitter)
         {
             // Names are presentation facts from the same callbacks that
             // establish the payload. Conflicting names leave the slot's

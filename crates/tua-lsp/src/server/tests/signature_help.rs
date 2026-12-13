@@ -237,17 +237,23 @@ end)
     ] {
         server.send(message);
     }
+    let incomplete = format!("{main}\n-- Next emission\nevents:emit(\"score\", )\n");
+    server.send(did_change(&main_uri, &incomplete, 2));
+    server.send(signature_help_request(
+        5,
+        &main_uri,
+        &incomplete,
+        "-- Next emission\nevents:emit(\"score\", ",
+    ));
     let output = server.output();
     for (id, label) in [
         (2, "(\"score\", total: number, final: boolean) -> ()"),
         (3, "(\"score\", number, final: boolean) -> ()"),
         (4, "(\"score\", points: number, final: boolean) -> ()"),
+        (5, "(\"score\", points: number, final: boolean) -> ()"),
     ] {
         assert_signature_label(output, id, label);
-        assert_eq!(
-            response_with_id(output, id)["result"]["activeParameter"],
-            1
-        );
+        assert_eq!(response_with_id(output, id)["result"]["activeParameter"], 1);
     }
 }
 
