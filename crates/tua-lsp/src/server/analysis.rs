@@ -184,17 +184,6 @@ struct OpenDocument {
 }
 
 impl AnalysisHost {
-    #[cfg(feature = "luau-migration-spike")]
-    pub(super) fn luau_migration_probe(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-        cancelled: &AtomicBool,
-    ) -> Result<serde_json::Value, String> {
-        self.core
-            .luau_migration_probe(path, Some(position), Some(cancelled))
-    }
-
     fn read_source_input(&mut self, path: &Path) -> std::io::Result<String> {
         if let Some(workspace) = self.luau_workspace_for_path(path) {
             let root = if path.starts_with(workspace.root()) {

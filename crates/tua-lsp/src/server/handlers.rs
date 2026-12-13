@@ -374,15 +374,6 @@ impl LspServer {
             return error_response(id, -32601, format!("method not found: {method}"));
         };
 
-        #[cfg(feature = "luau-migration-spike")]
-        if tua_core::analysis::luau_spike::enabled()
-            && !matches!(
-                request,
-                RequestKind::Initialize | RequestKind::Shutdown | RequestKind::LuauMigrationProbe
-            )
-        {
-            return error_response(id, -32601, "Research mode exposes only the upstream migration probe, not legacy semantic requests".into());
-        }
         let request_uri = message
             .get("params")
             .and_then(|params| request_document_uri(params, method));
@@ -585,16 +576,6 @@ impl LspServer {
                         "This server was built without upstream Luau support".into(),
                     );
                 }
-                #[cfg(feature = "luau-migration-spike")]
-                if tua_core::analysis::luau_spike::enabled() {
-                    // No legacy warm/diagnostic/corpus work in the explicitly
-                    // selected research project. The only semantic request
-                    // consumes the upstream native snapshot.
-                    return response(
-                        id,
-                        json!({"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": {"openClose": true, "change": 2}}}),
-                    );
-                }
                 self.reset_workspace_warm_queue();
                 self.reset_pattern_corpus_queue();
                 self.client_watched_files_dynamic_registration =
@@ -626,25 +607,6 @@ impl LspServer {
                 self.shutdown_requested = true;
 
                 response(id, Value::Null)
-            }
-            #[cfg(feature = "luau-migration-spike")]
-            RequestKind::LuauMigrationProbe => {
-                if !tua_core::analysis::luau_spike::enabled() {
-                    return error_response(id, -32601, "Luau migration spike not enabled".into());
-                }
-                let Some(request) = self.document_request(&message) else {
-                    return error_response(id, -32602, "Missing spike document".into());
-                };
-                let Some(position) = request.position() else {
-                    return error_response(id, -32602, "Missing spike position".into());
-                };
-                match self
-                    .analysis
-                    .luau_migration_probe(&request.path, position, cancelled)
-                {
-                    Ok(result) => response(id, result),
-                    Err(error) => error_response(id, -32603, error),
-                }
             }
             RequestKind::Hover => {
                 response(id, self.hover_response(&message).unwrap_or(Value::Null))
@@ -2644,18 +2606,6 @@ impl LspServer {
 
     fn handle_notification(&mut self, message: &Value, method: &str) -> Option<Vec<Value>> {
         let kind = NotificationKind::from_method(method)?;
-        #[cfg(feature = "luau-migration-spike")]
-        if tua_core::analysis::luau_spike::enabled()
-            && !matches!(
-                kind,
-                NotificationKind::DidOpen
-                    | NotificationKind::DidChange
-                    | NotificationKind::DidClose
-                    | NotificationKind::Exit
-            )
-        {
-            return None;
-        }
         match kind {
             NotificationKind::Initialized => self.initialized_notifications(),
             NotificationKind::Exit => {
@@ -2912,11 +2862,6 @@ impl LspServer {
         let project_inputs_changed =
             self.analysis
                 .open_document(uri.clone(), text, &self.workspace_folders, &self.settings);
-        #[cfg(feature = "luau-migration-spike")]
-        if tua_core::analysis::luau_spike::enabled() {
-            self.bump_document_generation(&uri, version);
-            return None;
-        }
         let path = path_from_uri(&uri);
         if self.analysis.is_luau_path(&path) || self.analysis.is_standalone_luau_config(&path) {
             self.bump_document_generation(&uri, version);
@@ -2965,11 +2910,6 @@ impl LspServer {
 
         self.analysis
             .update_document(uri.clone(), text, &self.workspace_folders, &self.settings);
-        #[cfg(feature = "luau-migration-spike")]
-        if tua_core::analysis::luau_spike::enabled() {
-            self.bump_document_generation(&uri, version);
-            return None;
-        }
         let path = path_from_uri(&uri);
         if self.analysis.is_luau_path(&path) || self.analysis.is_standalone_luau_config(&path) {
             self.bump_document_generation(&uri, version);
@@ -3062,12 +3002,6 @@ impl LspServer {
 
         let path = path_from_uri(&uri);
         self.analysis.close_document(&uri);
-        #[cfg(feature = "luau-migration-spike")]
-        if tua_core::analysis::luau_spike::enabled() {
-            self.document_generations.remove(&uri);
-            self.document_versions.remove(&uri);
-            return None;
-        }
         let adopted = self.analysis.is_luau_path(&path);
         self.queue_pattern_corpus_path(path, Instant::now());
         self.pending_slow_diagnostics.remove(&uri);

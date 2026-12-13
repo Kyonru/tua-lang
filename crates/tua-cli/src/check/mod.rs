@@ -80,14 +80,7 @@ pub(crate) fn run_project_diagnostics(
     love: Option<&Path>,
 ) -> Result<String, CliError> {
     let cwd = cwd.as_ref();
-    #[cfg(feature = "luau-migration-spike")]
-    let research = tua_core::analysis::luau_spike::enabled();
-    #[cfg(not(feature = "luau-migration-spike"))]
-    let research = false;
-    // The semantic research operation consumes existing authored/generated
-    // sources only. Ordinary check still runs explicitly configured asset
-    // pipelines; never run one as an implicit side effect of a Luau probe.
-    let pipeline_outcome = if mode == ProjectDiagnosticMode::Check && !research {
+    let pipeline_outcome = if mode == ProjectDiagnosticMode::Check {
         run_asset_pipelines(cwd, &loaded.config)
     } else {
         Default::default()
@@ -129,28 +122,6 @@ pub(crate) fn run_project_diagnostics(
         };
 
         host.set_file_with_kind(&source_file.path, source, kind);
-    }
-
-    // Explicit development-only M1 vertical slice. No normal check or build
-    // changes behavior, and this does not certify project-wide target validity.
-    #[cfg(feature = "luau-migration-spike")]
-    if mode == ProjectDiagnosticMode::Check && research {
-        if !diagnostics.is_empty() {
-            return Err(CliError::from_diagnostics(
-                "Luau spike input discovery failed",
-                diagnostics,
-            ));
-        }
-        let result = host
-            .luau_migration_probe(&workspace.configured_main_source_path(), None, None)
-            .map_err(CliError::usage)?;
-        let serialized = result.to_string();
-        if result["status"] == "checked"
-            && result["diagnostics"].as_array().is_some_and(Vec::is_empty)
-        {
-            return Ok(serialized);
-        }
-        return Err(CliError::usage(serialized));
     }
 
     if mode == ProjectDiagnosticMode::Check {
@@ -263,14 +234,6 @@ fn analysis_source_kind_for_path(
     source_kind: SourceKind,
     workspace: &ProjectWorkspace,
 ) -> Option<AnalysisSourceKind> {
-    #[cfg(feature = "luau-migration-spike")]
-    if path
-        .extension()
-        .and_then(|value| value.to_str())
-        .is_some_and(tua_core::analysis::luau_spike::typed_extension_for_spike)
-    {
-        return Some(AnalysisSourceKind::Tua);
-    }
     match source_kind {
         SourceKind::Tua => Some(AnalysisSourceKind::Tua),
         SourceKind::Dialogue => Some(AnalysisSourceKind::Dialogue),

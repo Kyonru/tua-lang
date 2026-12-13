@@ -1,8 +1,7 @@
-//! Versioned native semantic inputs and owned results for opted-in projects.
+//! Versioned native semantic inputs and owned results for Luau projects.
 //!
-//! Keep the explicit M1 probe's whole-snapshot ABI separate. Production callers
-//! supply the common project's source classification and resolved require edges;
-//! this boundary never parses or analyzes a project with Tua's legacy engine.
+//! Callers supply the shared project's source classification and resolved
+//! require edges. The retained frontend checks those exact source revisions.
 
 use super::{Cancellation, NativeSession, OwnedResponse};
 use crate::analysis::luau_shader::{

@@ -3,8 +3,6 @@ pub(super) enum RequestKind {
     Initialize,
     Shutdown,
     Hover,
-    #[cfg(feature = "luau-migration-spike")]
-    LuauMigrationProbe,
     Completion,
     CompletionResolve,
     SignatureHelp,
@@ -62,8 +60,6 @@ impl RequestKind {
             "initialize" => Self::Initialize,
             "shutdown" => Self::Shutdown,
             "textDocument/hover" => Self::Hover,
-            #[cfg(feature = "luau-migration-spike")]
-            "tua/luauMigrationProbe" => Self::LuauMigrationProbe,
             "textDocument/completion" => Self::Completion,
             "completionItem/resolve" => Self::CompletionResolve,
             "textDocument/signatureHelp" => Self::SignatureHelp,

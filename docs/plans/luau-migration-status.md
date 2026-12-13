@@ -393,7 +393,7 @@ milestones or switch branches.
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
 | M6 | M2–M5 | qualified in preview | All 52 canonical projects, tutorial checks, relevant stock game replays and offline model contract. The independent conversion and rollback path passed on the staged preview. Repeat after retirement. |
 | M7 | M3–M6 | qualified transition baseline | Fresh `tua init` marks Luau, with explicit legacy adoption and converter rollback. The synchronized 0.13.0 candidate and migration notes are prepared locally. Replay the complete native matrix on the retirement HEAD. |
-| M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
+| M8 | M7 | in progress | Remove the M1 experiment from installed commands, qualify the migration-required fence, then retire the old parser, solver, queries and lowering by ownership. Replay the complete matrix on final HEAD. |
 
 ## M0 baseline evidence and qualification
 
@@ -4990,3 +4990,35 @@ qualification, and M8 requires a replay using its final HEAD.
   `4a606aed1ab6d1c9902c1bb12f9de658650d3015be70de5ff296cbd59ca564de`
   and both stock outputs SHA
   `9c590531fa52ca990130bbef7918435af9192aabdbbd2517172acf0690436378`.
+
+### M8 retirement boundary
+
+- The first slice removes the environment-selected M1 V1 CLI/LSP mode
+  and the extra Rust native session. The retained V2 session still owns
+  native facts. Its 13 tests cover byte coordinates, overlays, invalid
+  inputs, cancellation and stale revisions, recovery and domain origins.
+  All 53 adopted LSP tests passed, including the retained production
+  Unicode/overlay behavior previously exercised by the feasibility probe.
+  Under `retire-research-probe`, `session-tests.log` SHA
+  `70b1645d6f29b15cc4afe359e3dafec86b74b35b42f01e19e0f3a214915da5b4`
+  and `adopted-lsp-direct.log` SHA
+  `12a76554da9733ceeaa8d2070d0ecc9c06e12292bdb55a77f453728cbb22b829`.
+- The linked 0.13.0 CLI passed `init`, `fmt`, `fmt --check`, `check` and
+  `build` on a mixed-suffix fixture with the obsolete environment flags
+  set. Stdio LSP returned number hover at the exact imported field and
+  rejected the retired research method with JSON-RPC `-32601`.
+  `retire-research-probe/cli-report.json` SHA
+  `f228ffda5ada7fe10e2e6ee952166051b2c08d3f3c12ee894fa5e77e79d776ad`.
+- The original V1 replay remains reproducible with the pinned clean
+  preview executable `36f1ae5b`. The historical CLI/LSP VFS, overlay and
+  hostile type-function boundary controls passed again with that artifact.
+  Under `m7/github-qualification/retire-research-probe`, `pinned-v1.json`
+  SHA `adaa1788604e6c1569f765600964f6da25707b69eddec138e4e5ed0bc472c2de`.
+- The main retirement still needs the shared migration-required fence
+  before removing the old compiler and editor paths. Classify typed inputs
+  from the resolved `ProjectWorkspace` and existing input inventory, with
+  a distinct explicit loose-file route. Preserve ordinary Lua and Dialogue
+  structural facts, output ownership and unsaved-revision behavior. Apply
+  the fence before asset generation, emission or old type analysis, including
+  watch, editor, API and MCP. The independent converter and 0.12.0
+  rollback path are already qualified above.

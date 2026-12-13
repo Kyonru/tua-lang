@@ -527,15 +527,6 @@ impl ProjectWorkspace {
     pub fn source_kind_for_path(&self, path: impl AsRef<Path>) -> Option<VfsSourceKind> {
         let path = path.as_ref();
 
-        #[cfg(feature = "luau-migration-spike")]
-        if path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(crate::analysis::luau_spike::typed_extension_for_spike)
-        {
-            return Some(VfsSourceKind::Tua);
-        }
-
         if let Some(kind) = self.source_classification(path).vfs_kind() {
             return Some(kind);
         }

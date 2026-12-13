@@ -1,10 +1,12 @@
 # M1: shared upstream analyzer feasibility
 
-This is **not a shipping language mode**. It proves an in-memory ownership
-boundary with actual CLI `check` and a research-only LSP request through the
-same `AnalysisHost` VFS revision. The default build, ordinary check/build,
-editor diagnostics and legacy semantics remain unchanged. The experiment
-cannot build or run projects. It does not yet qualify every host or P0 domain.
+The M1 experiment proved an in-memory ownership boundary with CLI `check`
+and a research-only LSP request through the same `AnalysisHost` VFS
+revision. The shipping CLI and LSP use the retained V2 integration. To
+reproduce the historical V1 CLI, LSP and their Rust tests, use the preserved
+preview revision `36f1ae5b5ce7b810ff3345c48a6aae4bf5c6e6d7` in a separate
+checkout or use its archived CLI. The direct native V1 harness remains
+available for matched research controls.
 
 ## Dependencies and offline reproduction
 
@@ -53,23 +55,24 @@ python3 scripts/luau-migration/analyzer/verify.py \
   --library "$D/adapter-build/libtua_luau_spike.dylib" \
   --worker "$D/adapter-build/tua-luau-worker" --output "$D/contract.json"
 
-TUA_LUAU_SPIKE_NATIVE="$D/build/luau" \
+# Historical CLI/LSP probe. Run these commands in the pinned preview checkout.
+N="$D/preview-native"
+python3 scripts/luau-migration/analyzer/build_native.py --deps "$D" --native-out "$N"
+TUA_LUAU_SPIKE_NATIVE="$N/static" \
   cargo build --release --locked --offline -p tua-cli --features luau-migration-spike
-TUA_LUAU_SPIKE_NATIVE="$D/build/luau" \
+TUA_LUAU_SPIKE_NATIVE="$N/static" \
   cargo test --locked --offline -p tua-core --features luau-migration-spike luau_migration_probe
 python3 scripts/luau-migration/analyzer/verify_core.py \
   --binary target/release/tua --output "$D/shared-contract.json"
 ```
 
-On Linux the shared library suffix is `.so`; this has not yet been executed
-on Linux. Windows needs a qualified MSVC/CMake static-link integration before
-production. `TUA_LUAU_SPIKE_NATIVE` is honored only for the optional Cargo
-feature. With that feature built, `TUA_LUAU_MIGRATION_SPIKE=1` explicitly
-selects this check and `tua/luauMigrationProbe` research operation. Other CLI
-build/run commands are rejected in spike mode. The research method is not
-advertised to the normal editor and is not a second LSP process. There is no
-implicit reinterpretation in default binaries. The default engine must stay
-until production gates pass.
+The shared library suffix on Linux is `.so`. In the pinned preview, the
+Cargo feature links the library supplied by `TUA_LUAU_SPIKE_NATIVE` and
+`TUA_LUAU_MIGRATION_SPIKE=1` selects the historical CLI check and
+`tua/luauMigrationProbe` method. That mode exposes text synchronization
+and the probe. Installed use follows the retained V2 contract below. See
+the [execution ledger](../../../docs/plans/luau-migration-status.md) for
+native platform qualification.
 
 ## Contract and results
 

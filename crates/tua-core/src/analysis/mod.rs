@@ -204,8 +204,6 @@ type CachedLuauVfsSnapshot = Arc<Mutex<Option<(u64, Arc<VfsSnapshot>)>>>;
 #[derive(Clone, Debug, Default)]
 pub struct AnalysisHost {
     #[cfg(feature = "luau-migration-spike")]
-    luau_spike_session: Arc<Mutex<luau_spike::NativeSession>>,
-    #[cfg(feature = "luau-migration-spike")]
     luau_projects: Arc<Mutex<BTreeMap<PathBuf, luau_project::ProjectSession>>>,
     #[cfg(feature = "luau-migration-spike")]
     luau_vfs_snapshot: CachedLuauVfsSnapshot,

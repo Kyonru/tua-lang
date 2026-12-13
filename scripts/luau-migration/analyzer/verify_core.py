@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Use the M1 development-only Tua binary through real CLI and LSP transports."""
+"""Replay M1 CLI/LSP with the pinned preview binary described in README.md."""
 
 import argparse
 import json

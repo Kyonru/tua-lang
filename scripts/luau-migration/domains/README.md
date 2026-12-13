@@ -246,7 +246,8 @@ python3 scripts/luau-migration/domains/verify_native.py \
   --out internal/luau-migration-evidence/m1/native-domains-new-run
 ```
 
-Supply `--binary /absolute/path/to/tua-session-spike` to include the same
+Supply `--binary /absolute/path/to/tua-session-spike` from the
+[pinned preview checkout](../analyzer/README.md) to include the same
 fixtures through the experimental Tua core CLI `check` and stdio LSP
 `tua/luauMigrationProbe` paths. The script opens the files using LSP
 `didOpen`, compares actual native diagnostics and import identities with
