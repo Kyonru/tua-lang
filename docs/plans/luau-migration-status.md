@@ -392,7 +392,7 @@ milestones or switch branches.
 | M4 | M1, M2 | in progress (shared native queries and installed preview verified) | Complete editor acceptance evidence and repeat on the final artifact |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
 | M6 | M2–M5 | qualified in preview | All 52 canonical projects, tutorial checks, relevant stock game replays and offline model contract. The independent conversion and rollback path passed on the staged preview. Repeat after retirement. |
-| M7 | M3–M6 | in progress (public native Windows preview passed) | Close the remaining game-domain and cross-platform gates, then qualify the default and migration marker |
+| M7 | M3–M6 | default qualified locally after preview | Fresh `tua init` marks Luau, with explicit legacy adoption and converter rollback. Stage the breaking-change version and replay the complete native matrix on the retirement HEAD. |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
 ## M0 baseline evidence and qualification
@@ -1956,7 +1956,7 @@ not just runtime output, declaration presence or completion item counts.
 | GP.LIB.04 | Rot procedural structures/map/path/FOV callbacks/generic choice/shuffle and deterministic seeded/named streams; `roguelike.tua` |
 | GP.LIB.05 | Scene3D world/character/collider/camera/mesh/pose/material/particle/motion/query propagation, signed/nullable/multi-results and annotation types incl ScenePoint, SceneCapsuleContact, SceneMeshAsset, SceneMeshPose, SceneMeshVertex; real game replays |
 | GP.LIB.06 | Object pools factory/payload/contextual ownership callbacks (GP.POOL.*) |
-| GP.LIB.07 | BoundedQueue generic payload, nullable pops/drain callbacks, false valid not nil |
+| GP.LIB.07 | The [default marker replay](#default-marker-and-independent-rollback) verifies imported BoundedQueue nullable pops, annotation-free callback payloads and overlay refresh. The CLI rejects nil and wrong payloads. Both stock VMs preserve `false` as the first queued value. |
 | GP.LIB.08 | Shove viewport config/conversions and multiple results |
 | GP.LIB.09 | PGM/authored-level raster/access/generated modules |
 | GP.LIB.10 | Log typed scope/level/config/methods (`logging.tua`) |
@@ -1991,7 +1991,7 @@ not just runtime output, declaration presence or completion item counts.
 | GP.LOVE.01 | Generate definitions from authoritative catalog; inheritance, constructors, self, overloads, packs, docs, parameter names, enums |
 | GP.LOVE.02 | [LÖVE callback replay](#love-callback-contract) verifies contextual lifecycle and keyboard types, exact `TL5006` ranges, the quick fix and a stock keyboard dispatch. Prior typed `love.conf` and `love.load` tests cover both argument lists, missing indices and real stock standalone and fused arguments. |
 | GP.LOVE.03 | The [native object replay](#readonly-and-native-love-object-qualification) verifies Image and ImageData through an inferred two-result factory, alias and nested mixed-suffix re-export. Both compiler revisions yield the same dimensions in stock LÖVE. Actual installed hover and method diagnostics preserve the distinct objects. |
-| GP.LOVE.04 | Native/helper asset path completion/checks/format, metadata hover/nav/refs/previews |
+| GP.LOVE.04 | The installed `831003f4` replay verifies native asset completion, dimensions, exact source navigation, overlay diagnostics and recovery. See the [standard asset checkpoint](#m5-standard-asset-metadata-and-explicit-signal-schema-checkpoint) for shared metadata and the CLI/runtime proof. |
 | GP.LOVE.05 | Actual LuaJIT/LÖVE target globals/signatures/availability/platform caveats, no Roblox assumptions |
 | GP.LOVE.06 | Dynamic Lua interop and optional helpers |
 
@@ -4945,3 +4945,48 @@ qualification, and M8 requires a replay using its final HEAD.
   `c69cf35fa0269fb97ed1acd635bf081079047afbb46e67bf3d64244404801099`
   and `representative-isolated/comparison.json` SHA
   `0496f02efee024d0835ecf5a0afcace09a0c34d090ef1e51114976336b8ee86b`.
+
+### Default marker and independent rollback
+
+- The qualified preview used native artifact evidence on all four
+  development platforms as recorded in HOST.01–04. The final clean
+  preview repeated Apple silicon and Linux x64 Docker with the latest
+  domain repairs. Exact final Windows and Intel validation remains part
+  of the post-retirement matrix.
+- Fresh projects now receive `language = "luau"` from the shared
+  initializer. Existing manifests and unmarked typed inputs in the root
+  or default source tree retain their selection during the transition.
+  The check and formatter still require an explicit selector for a loose
+  `.tua` and accept a loose `.luau`. An owning project prevents the loose
+  selector from silently taking over. The final retirement gate still
+  requires refusing an unadopted typed project with migration guidance.
+- Seven Core initializer tests, seven CLI initializer and workflow
+  tests, and all three loose/mixed-source CLI tests passed. The fresh
+  mixed-suffix project ran `tua fmt`, `tua fmt --check`, `tua check`,
+  `tua build` and a repeat `tua init`. An isolated graphical VS Code
+  profile ran the packaged extension's **Initialize Tua Project**
+  command against that same updated CLI. The pinned separate converter
+  recreated the legacy, adopted and rollback traces on Lua 5.1 and the
+  stock LÖVE LuaJIT host. The docs, schema, model contract and existing
+  five-image editor gallery checks passed. Four old, unused Cargo
+  incremental caches were cleared when test linking exhausted free disk.
+  Under `m7/github-qualification/default-marker`, `config-tests.log` SHA
+  `f7436bd52fe4cc4f9830e4cc65b8fe2575abfc7df87dc3d1a837fddf862bdd59`,
+  `cli-init.log` SHA `1bdae37675c08d86754064a1cf08aa0a1aa164cc976f4b1512813b04189d35d5`,
+  `cli-luau.log` SHA `763f697fb8ea1f235f3843f735d46bccf58d939a198ccaab01b280bb5c5985ef`,
+  `converter/report.json` SHA
+  `1ee39d8d2f6ebaad90695f36d67d641767c1d094db28ab3161ec7c0a2a74f398`,
+  and `editor-report.json` SHA
+  `af24317b9b69cb0786114654b33669c89fc19eee413197625271ec42377f00cd`.
+- GP.LIB.07: in a `.tua` consumer of a `.luau` provider, the exact
+  preview API checks `boolean?` from `pop` and `boolean` inside `drain`.
+  Changing the imported array to numeric values in an overlay produces
+  `number?` and `number` and restoration recovers both original types.
+  The CLI rejects nil and string pushes with two `TL1100` diagnostics.
+  Both stock interpreters drain the second value and print `1 false 0`.
+  The graphical VS Code replay above verifies the same unsaved callback
+  type transition with the actual extension and leaves disk bytes intact.
+  Under `ordinary-library-parity/queue`, `checked-parity.json` SHA
+  `4a606aed1ab6d1c9902c1bb12f9de658650d3015be70de5ff296cbd59ca564de`
+  and both stock outputs SHA
+  `9c590531fa52ca990130bbef7918435af9192aabdbbd2517172acf0690436378`.

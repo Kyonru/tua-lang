@@ -24,7 +24,7 @@ are included in generated output only when referenced.
 ## Start in four steps
 
 1. Install the extension and open your game folder in VS Code.
-2. Run **Tua: Initialize Tua Project** from the Command Palette, or open an existing folder with a `tua.toml`.
+2. Run **Tua: Initialize Tua Project** from the Command Palette. A fresh project uses standard Luau. You can also open an existing folder with a `tua.toml`.
 3. Edit `src/main.tua`. Completion, diagnostics, navigation, and hover work immediately.
 4. With LÖVE 11.x installed, run **Tua: Run LOVE Project**.
 

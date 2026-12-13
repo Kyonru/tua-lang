@@ -228,7 +228,7 @@ fn init_creates_default_project_files() {
     assert!(stdout.contains("created .gitignore"));
     assert_eq!(
         fs::read_to_string(temp.path().join(CONFIG_FILE)).expect("failed to read config"),
-        DEFAULT_CONFIG_TEXT
+        format!("language = \"luau\"\n{DEFAULT_CONFIG_TEXT}")
     );
     assert!(DEFAULT_CONFIG_TEXT.contains("package_pipelines = []"));
     assert!(temp.path().join("src").is_dir());

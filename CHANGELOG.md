@@ -6,11 +6,11 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
-- Add the opt-in standard Luau project path for both typed source suffixes,
+- Use standard Luau for both typed source suffixes in new and adopted projects,
   using a retained upstream checker and stock Lua/LÖVE-compatible emitted
   source. Preserve precise source-aware game-domain inference and runtime
-  dependency inclusion. The default switch remains gated by migration
-  qualification.
+  dependency inclusion. `tua init` writes `language = "luau"` for a fresh
+  project and preserves existing project language selections.
 - Add a read-only legacy conversion report, reviewable standard Luau patches,
   canonical module paths, exact source-backed lowering and shared editor
   analysis. See the migration plan for adoption and compatibility details.

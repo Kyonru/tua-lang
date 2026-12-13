@@ -791,7 +791,7 @@ fn init_creates_default_config_and_src_directory() {
     assert!(!result.gitignore_updated);
     assert_eq!(
         fs::read_to_string(temp.path().join(CONFIG_FILE)).expect("failed to read config"),
-        DEFAULT_CONFIG_TEXT
+        format!("language = \"luau\"\n{DEFAULT_CONFIG_TEXT}")
     );
     assert!(temp.path().join("src").is_dir());
     assert_eq!(
@@ -802,6 +802,25 @@ fn init_creates_default_config_and_src_directory() {
         fs::read_to_string(temp.path().join(".gitignore")).expect("failed to read gitignore"),
         "# Tua generated files\n/build/\n/dist/\n/.tua/\n"
     );
+}
+
+#[test]
+fn init_keeps_an_unmarked_source_tree_on_its_existing_language() {
+    let temp = TempDir::new("init-existing-nested-source");
+    let nested = temp.path().join("src/nested");
+    fs::create_dir_all(&nested).unwrap();
+    let existing = nested.join("existing.tua");
+    let source = "return 1\n";
+    fs::write(&existing, source).unwrap();
+
+    let result = init_project(temp.path()).unwrap();
+
+    assert!(result.config_created);
+    assert_eq!(
+        fs::read_to_string(result.config_path).unwrap(),
+        DEFAULT_CONFIG_TEXT
+    );
+    assert_eq!(fs::read_to_string(existing).unwrap(), source);
 }
 
 #[test]

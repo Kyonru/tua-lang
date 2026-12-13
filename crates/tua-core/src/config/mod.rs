@@ -786,7 +786,18 @@ pub fn init_project(dir: impl AsRef<Path>) -> Result<InitResult, ConfigError> {
             }
         })?;
     }
-    let config_created = write_file_without_overwrite(&config_path, DEFAULT_CONFIG_TEXT)?;
+    let existing_config = config_path.try_exists().map_err(|source| ConfigError::Io {
+        path: config_path.clone(),
+        source,
+    })?;
+    let language =
+        if existing_config || has_existing_typed_sources(dir, &source_dir, &defaults.extension)? {
+            ""
+        } else {
+            "language = \"luau\"\n"
+        };
+    let config = format!("{language}{DEFAULT_CONFIG_TEXT}");
+    let config_created = write_file_without_overwrite(&config_path, &config)?;
     let source_created = !source_dir.exists();
 
     fs::create_dir_all(&source_dir).map_err(|source| ConfigError::Io {
@@ -807,6 +818,43 @@ pub fn init_project(dir: impl AsRef<Path>) -> Result<InitResult, ConfigError> {
         gitignore_created,
         gitignore_updated,
     })
+}
+
+// Check loose root inputs and the entire default source directory. A new
+// manifest must not opt an existing unmarked source tree into Luau.
+fn has_existing_typed_sources(
+    root: &Path,
+    source_dir: &Path,
+    extension: &str,
+) -> Result<bool, ConfigError> {
+    let io_error = |path: &Path, source| ConfigError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let mut directories = vec![root.to_path_buf()];
+    while let Some(directory) = directories.pop() {
+        for entry in fs::read_dir(&directory).map_err(|source| io_error(&directory, source))? {
+            let entry = entry.map_err(|source| io_error(&directory, source))?;
+            let path = entry.path();
+            let kind = entry
+                .file_type()
+                .map_err(|source| io_error(&path, source))?;
+            if kind.is_dir() {
+                if directory != root || path == source_dir {
+                    directories.push(path);
+                }
+            } else if crate::project_model::classify_source_path(
+                &path,
+                ProjectLanguage::Luau,
+                extension,
+            )
+            .is_typed()
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 fn ensure_recommended_gitignore(path: &Path) -> Result<(bool, bool), ConfigError> {

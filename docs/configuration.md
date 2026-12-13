@@ -34,6 +34,10 @@ diagnostics that include a suggestion.
 
 ## Default Config
 
+Fresh projects created by `tua init` set `language = "luau"` in addition to
+these defaults. For an existing project, see the
+[migration guide](luau-migration.md) before selecting Luau.
+
 ```toml
 source = "src"
 out = "build"

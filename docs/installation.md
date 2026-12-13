@@ -87,13 +87,14 @@ tua check
 tua build
 ```
 
+The fresh project uses standard Luau with `language = "luau"` in `tua.toml`.
 Run `love build` if LOVE is installed. The extension and CLI use the same
-project format; see [Quickstart](quickstart.md) for a first program and
+project format. See [Quickstart](quickstart.md) for a first program and
 [CLI](cli.md) for the command reference.
 
 ## Build The CLI From Source
 
-Building the explicit Luau preview from source requires Rust, Cargo, Python
+Building Tua with Luau support from source requires Rust, Cargo, Python
 3.12+, CMake, Ninja, and a matching C++17 toolchain. Prepare the pinned
 analyzer archives once as a separate development dependency step:
 
@@ -114,10 +115,10 @@ matching VSIX requires no network fetch, C++ toolchain, shared Luau
 library, or extra analyzer installation.
 
 Use `target/release/tua` for the CLI or select it as the VS Code server.
-Set `language = "luau"` in an adopted project's configuration. During
-the migration an ordinary Cargo build without the native feature supports
-legacy projects only and must refuse adopted projects. See the
-[migration guide](luau-migration.md).
+An ordinary Cargo build without the native feature supports legacy
+projects during the transition. Use the native build above for fresh
+projects and follow the [migration guide](luau-migration.md) to adopt
+Luau in an existing project.
 
 Repository contributors should use the setup and verification workflows in
 [CONTRIBUTING.md](https://github.com/Kyonru/tua-lang/blob/main/CONTRIBUTING.md).

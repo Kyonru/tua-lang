@@ -6,12 +6,11 @@ Typed Lua source-to-source tooling for LuaJIT and LOVE projects.
 [GitHub Releases](https://github.com/Kyonru/tua-lang/releases) ·
 [VS Code Extension](editors/vscode/README.md)
 
-Tua uses standard Luau syntax and upstream type analysis in adopted projects,
-then emits readable Lua 5.1-compatible source. Both `.tua` and `.luau`
-work with ordinary Lua, LuaJIT and stock LÖVE. Game-domain inference and
-asset/editor tooling remain Tua-owned; no Luau VM or Roblox is required.
-The migration branch retains the legacy path until its replacement passes
-the [qualification gates](docs/plans/luau-migration-status.md).
+Tua uses standard Luau syntax and upstream type analysis in new and adopted
+projects, then emits readable Lua 5.1-compatible source. Both `.tua` and
+`.luau` work with ordinary Lua, LuaJIT and stock LÖVE. Game-domain inference
+and asset/editor tooling remain Tua-owned. Existing projects can follow the
+[migration guide](docs/luau-migration.md) when they are ready to adopt Luau.
 
 ```lua
 type Player = { x: number, speed: number }

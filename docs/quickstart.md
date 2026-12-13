@@ -13,8 +13,7 @@ require Rust, Cargo, or a separate Tua installation.
 1. Install the [Tua VS Code extension](installation.md#recommended-vs-code-extension).
 2. Open a project folder in VS Code.
 3. Open the command palette and run **Tua: Initialize Tua Project**.
-4. With the Luau-enabled migration build, set `language = "luau"` in
-   `tua.toml` and open `src/main.tua`.
+4. Open `src/main.tua`.
 
 Initialization creates the minimum project structure without overwriting files
 that already exist:
@@ -26,7 +25,8 @@ src/
 src/main.tua
 ```
 
-`tua.toml` maps typed `.tua` and `.luau` sources under `src/` to
+For a fresh project, `tua.toml` selects `language = "luau"` and maps typed
+`.tua` and `.luau` sources under `src/` to
 ordinary `.lua` under `build/`. Its `main = "main.tua"`
 setting also emits `src/main.tua` as `build/main.lua`, which is the entrypoint
 LOVE expects. Initialization creates or extends `.gitignore` with Tua's

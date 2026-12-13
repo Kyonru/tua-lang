@@ -1,11 +1,9 @@
 # Migrate a Tua project to Luau
 
-!!! note "Preview qualification"
-    This branch provides explicit Luau adoption. The old language is not
-    silently reinterpreted, and the release/default/removal gates in the
-    [execution ledger](plans/luau-migration-status.md) remain mandatory.
-    Use matching Luau-enabled CLI and editor builds; this is not a
-    published release announcement.
+New projects created by `tua init` use standard Luau. For existing projects,
+adopt Luau explicitly with the steps below. Use matching Luau-enabled CLI
+and editor builds. The remaining qualification gates are tracked in the
+[execution ledger](plans/luau-migration-status.md).
 
 Tua adopts standard Luau syntax and upstream type analysis, with generated
 LÖVE and Tua helper contracts and trusted game-domain rules. The emitted
@@ -22,7 +20,7 @@ libraries, or another language server to run your game.
    overrides or old helper files, preserve those too; use a fresh output
    directory for the candidate until you explicitly review replacements.
    Tua will not delete or overwrite unowned custom runtimes.
-3. Use the matching preview build from [Installation](installation.md).
+3. Use the matching Luau-enabled build from [Installation](installation.md).
    In the **candidate** `tua.toml`, set:
 
     ```toml

@@ -6,6 +6,35 @@ use std::{fs, io::Write, process::Stdio};
 use support::{tua, TempDir};
 
 #[test]
+fn fresh_project_checks_and_builds_mixed_luau_sources() {
+    let temp = TempDir::new("initialized-luau");
+    let root = temp.path();
+    let run = |arguments: &[&str]| {
+        let output = tua().args(arguments).current_dir(root).output().unwrap();
+        assert!(output.status.success(), "{arguments:?}: {output:?}");
+    };
+
+    run(&["init"]);
+    let config = fs::read(root.join("tua.toml")).unwrap();
+    assert!(config.starts_with(b"language = \"luau\"\n"));
+    fs::write(root.join("src/points.luau"), "return 2\n").unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        "local points = require(\"./points\")\nreturn if points > 0 then points else 0\n",
+    )
+    .unwrap();
+
+    run(&["fmt"]);
+    run(&["fmt", "--check"]);
+    run(&["check"]);
+    run(&["build"]);
+    run(&["init"]);
+    assert_eq!(fs::read(root.join("tua.toml")).unwrap(), config);
+    assert!(root.join("build/main.lua").is_file());
+    assert!(root.join("build/points.lua").is_file());
+}
+
+#[test]
 fn explicit_loose_luau_formatting_preserves_project_ownership() {
     let project = TempDir::new("explicit-loose-luau");
     let root = project.path();

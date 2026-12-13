@@ -39,6 +39,9 @@ tua init
 Creates `tua.toml`, `src/`, and `src/main.tua` if they do not already exist. It
 also creates or extends `.gitignore` with the generated `build/`, `dist/`, and
 `.tua/` directories without removing existing entries.
+Fresh projects get `language = "luau"`. If a configuration or an unmarked
+typed source tree already exists, initialization preserves its language
+selection. See [the migration guide](luau-migration.md) to adopt Luau explicitly.
 Initialization rejects symlinked destinations, including `src` and `.gitignore`,
 before creating project files.
 
