@@ -5230,3 +5230,26 @@ qualification, and M8 requires a replay using its final HEAD.
   A defining write to `warn` and new fields in `table` or `string` is
   treated as an unavailable stock read. Qualify write targets before
   using those cases to close the checker retirement gate.
+
+### Stock target qualification of defining writes
+
+- Preflight now treats an assignment's new global or field as a defining
+  write. It still validates the receiver, computed key and right-hand
+  expressions. Compound assignments still validate the existing value.
+  Neither frozen control reports an unsupported target operation. The
+  original warnings match. Strict Luau reports two ordinary sealed-table
+  type errors in the control that extends `table` and `string`.
+- A portable fixture formatted, checked and built successfully. It defines
+  `warn`, adds two table fields and defines a string library function.
+  Lua 5.1 and LuaJIT both produced `1`, `3`, `42` and `owned`. Four hard
+  read controls rejected emission and preserved the prior file, even with
+  `--emit-on-error`. The stock global lint, native source-recovery controls
+  and all 52 canonical projects also passed.
+- Under `runtime-write-targets`, `report.json` SHA
+  `4519403e512e073d9f427fac01e02268a27978f247f0f37f75402ca039c41525`,
+  `native-recovery.json` SHA
+  `76238bbcaa61694d679358b6934d7f321ebab98eb1c2585027c7c92029119f59`,
+  and `canonical/report.json` SHA
+  `f0afa006e33ea8e20322ceb11aec019efa6c0c323c81c1becf706dfc0cf52850`.
+  The tested debug executable, built from this change before commit, has
+  SHA `64c6cab1152dbdfd63d169f05b9cf6c1b63b99846d0c8da1b56faba55cad7732`.

@@ -664,13 +664,33 @@ struct Preflight : AstVisitor
     bool visit(AstStatCompoundAssign* node) override
     {
         markGlobalWrite(node->var);
+        // A compound assignment reads its old value before writing.
         return true;
+    }
+
+    void visitWriteTarget(AstExpr* target)
+    {
+        // Defining a new name or field is legal in stock Lua. A member
+        // assignment still evaluates its receiver and any computed key.
+        if (const auto member = target->as<AstExprIndexName>())
+            member->expr->visit(this);
+        else if (const auto indexed = target->as<AstExprIndexExpr>())
+        {
+            indexed->expr->visit(this);
+            indexed->index->visit(this);
+        }
+        else if (!target->is<AstExprGlobal>())
+            target->visit(this);
     }
 
     bool visit(AstStatFunction* node) override
     {
         markGlobalWrite(node->name);
-        return true;
+        if (environment.is_null())
+            return true;
+        visitWriteTarget(node->name);
+        node->func->visit(this);
+        return false;
     }
 
     bool visit(AstStatAssign* node) override
@@ -685,11 +705,11 @@ struct Preflight : AstVisitor
             value->visit(this);
             identities.push_back(library(value));
         }
+        for (auto variable : node->vars)
+            visitWriteTarget(variable);
         for (size_t i = 0; i < node->vars.size; ++i)
         {
-            auto variable = node->vars.data[i];
-            variable->visit(this);
-            if (const auto local = variable->as<AstExprLocal>())
+            if (const auto local = node->vars.data[i]->as<AstExprLocal>())
             {
                 libraryAliases.erase(local->local);
                 if (i < identities.size() && !identities[i].empty())

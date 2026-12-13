@@ -2722,6 +2722,72 @@ return Project
     );
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn build_qualifies_defining_stock_writes_and_checks_actual_reads() {
+    let temp = TempDir::new("qualify-stock-write-targets");
+    let root = temp.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        "language = 'luau'\ntarget = 'love11-luajit'\nsource = 'src'\nout = 'build'\n",
+    )
+    .unwrap();
+    let main = root.join("src/main.tua");
+    fs::write(
+        &main,
+        r#"--!nocheck
+warn = function(_value)
+    return 3
+end
+table.tuaAdded = true
+function string.tuaAdded(_value)
+    return "owned"
+end
+local key = "tuaComputed"
+local library = table
+library[key] = 42
+return 1
+"#,
+    )
+    .unwrap();
+    let build = || {
+        tua()
+            .args(["build", "--no-cache", "--emit-on-error"])
+            .current_dir(root)
+            .output()
+            .unwrap()
+    };
+    let output = build();
+    assert!(output.status.success(), "{output:?}");
+    let artifact = root.join("build/main.lua");
+    let emitted = fs::read_to_string(&artifact).unwrap();
+    for source in [
+        "warn = function",
+        "table.tuaAdded = true",
+        "library[key] = 42",
+    ] {
+        assert!(emitted.contains(source), "{emitted}");
+    }
+
+    for (source, unavailable) in [
+        ("warn('missing')", "global: warn"),
+        ("table.clone = nil\ntable.other += 1", "member: table.other"),
+        ("table.missing.child = true", "member: table.missing"),
+        ("table[buffer.create(4)] = true", "global: buffer"),
+    ] {
+        fs::write(&main, format!("--!nocheck\n{source}\n")).unwrap();
+        let output = build();
+        assert!(!output.status.success(), "{output:?}");
+        let diagnostics = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            diagnostics.contains(&format!("error TL2010: Unavailable runtime {unavailable}")),
+            "{diagnostics}"
+        );
+        assert_eq!(fs::read_to_string(&artifact).unwrap(), emitted);
+    }
+}
+
 #[test]
 fn check_applies_default_inline_ignores() {
     let temp = TempDir::new("check-inline-ignores");
