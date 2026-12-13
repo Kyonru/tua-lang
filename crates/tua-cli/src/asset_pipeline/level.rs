@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
-use tua_core::ProjectLanguage;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -68,7 +67,6 @@ fn bake(
     source: &[u8],
     root: &Path,
     inputs: &[PathBuf],
-    language: ProjectLanguage,
 ) -> Result<(String, String, String), String> {
     let mut level: Level = serde_json::from_slice(source).map_err(|e| e.to_string())?;
     if level.version != 1 {
@@ -132,24 +130,15 @@ fn bake(
         }
         groups.entry(&marker.prefab).or_default().push(marker);
     }
-    let mut module = String::from(match language {
-        ProjectLanguage::Legacy => "type Placement = { id: string, x: number, z: number, headingDegrees?: number, points?: { x: number, z: number }[]",
-        ProjectLanguage::Luau => "type Placement = { id: string, x: number, z: number, headingDegrees: number?, points: { { x: number, z: number } }?",
-    });
+    let mut module = String::from(
+        "type Placement = { id: string, x: number, z: number, headingDegrees: number?, points: { { x: number, z: number } }?",
+    );
     if has_numbers {
-        module.push_str(match language {
-            ProjectLanguage::Legacy => ", numbers?: { [string]: number }",
-            ProjectLanguage::Luau => ", numbers: { [string]: number }?",
-        });
+        module.push_str(", numbers: { [string]: number }?");
     }
-    module.push_str(match language {
-        ProjectLanguage::Legacy => {
-            " }\ntype Placements = Placement[]\nlocal groups: { [string]: Placements } = {\n"
-        }
-        ProjectLanguage::Luau => {
-            " }\ntype Placements = { Placement }\nlocal groups: { [string]: Placements? } = {\n"
-        }
-    });
+    module.push_str(
+        " }\ntype Placements = { Placement }\nlocal groups: { [string]: Placements? } = {\n",
+    );
     report.push_str(&legend);
     writeln!(report, "Placements: {}", level.markers.len()).unwrap();
     for (kind, markers) in groups {
@@ -181,10 +170,7 @@ fn bake(
         }
         module.push_str("  },\n");
     }
-    module.push_str(match language {
-        ProjectLanguage::Legacy => "}\nlocal heights: number[] = {\n",
-        ProjectLanguage::Luau => "}\nlocal heights: { number } = {\n",
-    });
+    module.push_str("}\nlocal heights: { number } = {\n");
     for row in level.corner_heights.unwrap_or_default() {
         for value in row {
             write!(module, "{value}, ").unwrap();
@@ -205,15 +191,9 @@ fn bake(
     .unwrap();
     if !level.paths.is_empty() {
         module.push_str("type Segment = { x: number, z: number, dx: number, dz: number, start: number, stop: number }\n");
-        module.push_str(match language {
-            ProjectLanguage::Legacy => "type Segments = Segment[]\n",
-            ProjectLanguage::Luau => "type Segments = { Segment }\n",
-        });
+        module.push_str("type Segments = { Segment }\n");
         module.push_str(include_str!("level_path.tua"));
-        module.push_str(match language {
-            ProjectLanguage::Legacy => "local paths = {\n",
-            ProjectLanguage::Luau => "local paths: { [string]: typeof(makePath({}))? } = {\n",
-        });
+        module.push_str("local paths: { [string]: typeof(makePath({}))? } = {\n");
         for (name, points) in &level.paths {
             writeln!(module, "  [\"{name}\"] = makePath({{").unwrap();
             let mut start = 0.0;
@@ -256,7 +236,6 @@ pub(super) fn execute(
     pipeline: &AssetPipelineConfig,
     inputs: &[PathBuf],
     output: &Path,
-    language: ProjectLanguage,
 ) -> Result<ImportManifest, Vec<Diagnostic>> {
     let manifests: Vec<_> = inputs
         .iter()
@@ -277,8 +256,7 @@ pub(super) fn execute(
         )]
     };
     let source = fs::read(input).map_err(|e| fail(e.to_string()))?;
-    let (module, legend, report) =
-        bake(&source, input.parent().unwrap(), inputs, language).map_err(fail)?;
+    let (module, legend, report) = bake(&source, input.parent().unwrap(), inputs).map_err(fail)?;
     fs::write(output.join("level-info.txt"), report).map_err(|e| fail(e.to_string()))?;
     let mut outputs = vec!["level.tua".into(), "level-info.txt".into()];
     if !legend.is_empty() {
@@ -297,7 +275,6 @@ pub(super) fn execute(
 mod tests {
     use super::bake;
     use serde_json::json;
-    use tua_core::ProjectLanguage;
 
     #[test]
     fn rejects_ambiguous_coordinates_and_identities() {
@@ -328,7 +305,6 @@ mod tests {
                 &serde_json::to_vec(&source).unwrap(),
                 std::path::Path::new("."),
                 &[],
-                ProjectLanguage::Legacy,
             )
             .unwrap_err();
             assert!(err.contains(message), "{err}");

@@ -150,7 +150,6 @@ fn execute_audio_analysis(
     pipeline: &AssetPipelineConfig,
     inputs: &[PathBuf],
     output: &Path,
-    config: &ProjectConfig,
 ) -> Result<ImportManifest, Vec<Diagnostic>> {
     let envelope_hz = option_number(pipeline, "envelope_hz", 20.0).clamp(1.0, 200.0);
     let tempo_min = option_number(pipeline, "tempo_min", 60.0).clamp(20.0, 400.0);
@@ -233,22 +232,8 @@ fn execute_audio_analysis(
         ));
     }
     analyses.sort_by(|left, right| left.path.cmp(&right.path));
-    let data_lua = audio_catalog_lua(&analyses, config.language);
-    let module = if config.language == ProjectLanguage::Luau {
-        // Standard relative source imports use the shared canonical module
-        // resolver/emitter; no assumption about source-root depth.
-        "./catalog_data".to_owned()
-    } else {
-        pipeline
-            .output
-            .components()
-            .skip(1)
-            .map(|part| part.as_os_str().to_string_lossy())
-            .chain(std::iter::once(std::borrow::Cow::Borrowed("catalog_data")))
-            .collect::<Vec<_>>()
-            .join(".")
-    };
-    let facade = audio_catalog_facade(&module, config.language);
+    let data_lua = audio_catalog_lua(&analyses);
+    let facade = audio_catalog_facade();
     let index = serde_json::to_vec_pretty(&analyses)
         .map_err(|error| vec![pipeline_error(cwd, pipeline, error.to_string())])?;
     for (name, bytes) in [
@@ -711,21 +696,20 @@ const AUDIO_ANALYSIS_FIELDS: &[(&str, AudioCatalogField)] = &[
 ];
 
 impl AudioCatalogField {
-    fn syntax(self, language: ProjectLanguage, luacats: bool) -> &'static str {
+    fn syntax(self, luacats: bool) -> &'static str {
         match self {
             Self::String => "string",
             Self::Number => "number",
             Self::OptionalNumber => "number | nil",
-            Self::NumberArray if language == ProjectLanguage::Luau && !luacats => "{ number }",
+            Self::NumberArray if !luacats => "{ number }",
             Self::NumberArray => "number[]",
             Self::TempoArray if luacats => "TuaGeneratedAudioTempoCandidate[]",
-            Self::TempoArray if language == ProjectLanguage::Luau => "{ AudioTempoCandidate }",
-            Self::TempoArray => "AudioTempoCandidate[]",
+            Self::TempoArray => "{ AudioTempoCandidate }",
         }
     }
 }
 
-fn audio_catalog_facade(module: &str, language: ProjectLanguage) -> String {
+fn audio_catalog_facade() -> String {
     use std::fmt::Write as _;
     let mut source = String::new();
     for (name, fields) in [
@@ -734,21 +718,11 @@ fn audio_catalog_facade(module: &str, language: ProjectLanguage) -> String {
     ] {
         writeln!(source, "export type {name} = {{").unwrap();
         for (field, ty) in fields {
-            writeln!(source, "  {field}: {},", ty.syntax(language, false)).unwrap();
+            writeln!(source, "  {field}: {},", ty.syntax(false)).unwrap();
         }
         source.push_str("}\n\n");
     }
-    let value = if language == ProjectLanguage::Luau {
-        "AudioAnalysis?"
-    } else {
-        "AudioAnalysis"
-    };
-    writeln!(
-        source,
-        "local catalog: {{ [string]: {value} }} = require({})",
-        lua_string(module)
-    )
-    .unwrap();
+    source.push_str("local catalog: { [string]: AudioAnalysis? } = require(\"./catalog_data\")\n");
     source.push_str("return catalog\n");
     source
 }
@@ -762,12 +736,7 @@ fn audio_catalog_luacats() -> String {
     ] {
         writeln!(source, "---@class {name}").unwrap();
         for (field, ty) in fields {
-            writeln!(
-                source,
-                "---@field {field} {}",
-                ty.syntax(ProjectLanguage::Luau, true)
-            )
-            .unwrap();
+            writeln!(source, "---@field {field} {}", ty.syntax(true)).unwrap();
         }
         source.push('\n');
     }
@@ -775,11 +744,9 @@ fn audio_catalog_luacats() -> String {
     source
 }
 
-fn audio_catalog_lua(analyses: &[AudioAnalysis], language: ProjectLanguage) -> String {
+fn audio_catalog_lua(analyses: &[AudioAnalysis]) -> String {
     let mut output = String::from("--!tua generated\n");
-    if language == ProjectLanguage::Luau {
-        output.push_str(&audio_catalog_luacats());
-    }
+    output.push_str(&audio_catalog_luacats());
     output.push_str("return {\n");
     for analysis in analyses {
         output.push_str(&format!("  [{}] = {{ path = {}, duration = {:.9}, channels = {}, sampleRate = {}, envelopeHz = {:.6}, rms = {:.9}, peak = {:.9}, bpm = {}, confidence = {:.9}, tempoAmbiguity = {:.9}, boundaryInfluence = {:.9}, beatOffset = {:.9},\n",
@@ -1178,10 +1145,8 @@ fn pipeline_cache_key(
         if builtin == "audio-analysis" {
             hash.add(b"\0analyzer-version\0");
             hash.add(AUDIO_ANALYZER_VERSION.as_bytes());
-            if config.language == ProjectLanguage::Luau {
-                hash.add(b"\0luau-facade\0");
-                hash.add(AUDIO_LUAU_FACADE_VERSION.as_bytes());
-            }
+            hash.add(b"\0luau-facade\0");
+            hash.add(AUDIO_LUAU_FACADE_VERSION.as_bytes());
         }
     }
     for (name, value) in &pipeline.options {
@@ -1291,9 +1256,9 @@ fn execute_importer(
         .filter(|name| *name != "scene3d-model")
     {
         let result = match builtin {
-            "level" => level::execute(cwd, pipeline, inputs, &files_dir, config.language),
+            "level" => level::execute(cwd, pipeline, inputs, &files_dir),
             "pgm" => pgm::execute(cwd, pipeline, inputs, &files_dir),
-            "audio-analysis" => execute_audio_analysis(cwd, pipeline, inputs, &files_dir, config),
+            "audio-analysis" => execute_audio_analysis(cwd, pipeline, inputs, &files_dir),
             _ => Err(vec![pipeline_error(
                 cwd,
                 pipeline,
@@ -2227,26 +2192,15 @@ mod tests {
 
     #[test]
     fn adopted_audio_facade_and_data_interface_use_the_same_producer_schema() {
-        let legacy = audio_catalog_facade("generated.audio.catalog_data", ProjectLanguage::Legacy);
-        let adopted = audio_catalog_facade("./catalog_data", ProjectLanguage::Luau);
-        assert!(legacy.contains("tempoCandidates: AudioTempoCandidate[]"));
-        assert!(legacy.contains("beatGrid: number[]"));
-        assert!(legacy.contains("[string]: AudioAnalysis }"));
-        assert!(adopted.contains("tempoCandidates: { AudioTempoCandidate }"));
-        assert!(adopted.contains("beatGrid: { number }"));
-        assert!(adopted.contains("[string]: AudioAnalysis? }"));
-        assert!(adopted.contains("require(\"./catalog_data\")"));
-        let legacy_data = audio_catalog_lua(&[], ProjectLanguage::Legacy);
-        let adopted_data = audio_catalog_lua(&[], ProjectLanguage::Luau);
-        assert_eq!(legacy_data, "--!tua generated\nreturn {\n}\n");
-        assert!(
-            adopted_data.starts_with("--!tua generated\n---@class TuaGeneratedAudioTempoCandidate")
-        );
-        assert!(adopted_data.contains("---@type table<string, TuaGeneratedAudioAnalysis | nil>"));
-        assert_eq!(
-            adopted_data.split_once("return {").unwrap().1,
-            legacy_data.split_once("return {").unwrap().1
-        );
+        let facade = audio_catalog_facade();
+        assert!(facade.contains("tempoCandidates: { AudioTempoCandidate }"));
+        assert!(facade.contains("beatGrid: { number }"));
+        assert!(facade.contains("[string]: AudioAnalysis? }"));
+        assert!(facade.contains("require(\"./catalog_data\")"));
+        let data = audio_catalog_lua(&[]);
+        assert!(data.starts_with("--!tua generated\n---@class TuaGeneratedAudioTempoCandidate"));
+        assert!(data.contains("---@type table<string, TuaGeneratedAudioAnalysis | nil>"));
+        assert_eq!(data.split_once("return {").unwrap().1, "\n}\n");
         // The producer schema must track the actual serialized analysis/index
         // field names, not a second hand-maintained language representation.
         let analysis = AudioAnalysis {
@@ -2334,8 +2288,8 @@ mod tests {
         fs::create_dir_all(&files).unwrap();
         let typed = files.join("catalog.tua");
         let lua = files.join("catalog_data.lua");
-        let source = audio_catalog_facade("./catalog_data", ProjectLanguage::Luau);
-        let data = audio_catalog_lua(&[], ProjectLanguage::Luau);
+        let source = audio_catalog_facade();
+        let data = audio_catalog_lua(&[]);
         fs::write(&typed, source).unwrap();
         fs::write(&lua, &data).unwrap();
         let manifest = ImportManifest {

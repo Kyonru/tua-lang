@@ -5782,3 +5782,16 @@ qualification, and M8 requires a replay using its final HEAD.
   its static import edit. The mixed case refuses an opaque paired runtime
   and a move across adopted project ownership. Evidence is in
   `native-file-rename-after-adoption.log`.
+- Level and cached audio importers now have one typed producer format.
+  Both generate standard Luau, and the audio data table remains stock Lua
+  with its shared producer-generated LuaCATS contract. The audio and level
+  integration controls passed, including cache reuse, regeneration,
+  generated nullable members, and last-known-good outputs after a bad edit.
+  The replay passed 198 workflows, 16 cache tests, four output-scope tests,
+  the generated-data control and the executable LSP test. Six mock shader
+  tests hit process timeouts in the parallel unit run. All nine mock
+  validator tests passed in isolation with the same unit-test executable.
+  `standard-producer-workflow-retry.log` SHA
+  `31fa389753d5c0f54c45339b80ab7d07a0c00f80be747d7d805846611df8c31f` and
+  `standard-producer-shader-mock-isolated.log` SHA
+  `e583131723d16471b8cd54fc66795d33ee85d2f3173d17af4877f8a7ab4d29f8`.
