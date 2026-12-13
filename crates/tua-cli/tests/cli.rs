@@ -2765,6 +2765,75 @@ return repeated, duplicate(1, 2), object:method("value")
 
 #[cfg(feature = "luau-migration-spike")]
 #[test]
+fn check_reports_used_preferred_game_module_shadows() {
+    let temp = TempDir::new("check-game-module-shadows");
+    let root = temp.path();
+    let src = root.join("src");
+    fs::create_dir_all(&src).unwrap();
+    let manifest = root.join(CONFIG_FILE);
+    let config = "language = 'luau'\nsource = 'src'\ntarget = 'luajit'\n";
+    fs::write(&manifest, config).unwrap();
+    fs::write(src.join("mock.lua"), "return { score = 1 }\n").unwrap();
+    let main = src.join("main.luau");
+    let source = r#"local ECS = { score = 1 }
+local Tween = { score = 2 }
+local I18n = { score = 3 }
+local Save = { score = 4 }
+Save = { score = 5 }
+do
+    local Camera = require("./mock")
+    print(Camera.score)
+end
+local function sample(Camera)
+    return Camera.score
+end
+return ECS.score + Tween.score + I18n.score + sample({ score = 1 })
+"#;
+    fs::write(&main, source).unwrap();
+    let check = || {
+        let output = tua().arg("check").current_dir(root).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let diagnostics = check();
+    for (position, module) in [("1:7", "ECS"), ("2:7", "Tween"), ("10:23", "Camera")] {
+        let expected =
+            format!("main.luau:{position} warning TL4035: local `{module}` hides Tua's built-in");
+        assert!(diagnostics.contains(&expected), "{diagnostics}");
+    }
+    assert_eq!(
+        diagnostics.matches("warning TL4035").count(),
+        3,
+        "{diagnostics}"
+    );
+
+    fs::write(&manifest, format!("{config}\n[ecs]\nenabled = false\n")).unwrap();
+    let diagnostics = check();
+    assert!(!diagnostics.contains("built-in `ECS`"), "{diagnostics}");
+    assert_eq!(
+        diagnostics.matches("warning TL4035").count(),
+        2,
+        "{diagnostics}"
+    );
+
+    fs::write(
+        &manifest,
+        format!("{config}\n[diagnostics.severity]\nTL4035 = 'allow'\n"),
+    )
+    .unwrap();
+    assert!(!check().contains("TL4035"));
+
+    fs::write(&manifest, config).unwrap();
+    let rc = root.join(".luaurc");
+    fs::write(&rc, r#"{"lint":{"LocalShadow":false}}"#).unwrap();
+    assert!(!check().contains("TL4035"));
+    fs::remove_file(rc).unwrap();
+    fs::write(&main, format!("--!nolint LocalShadow\n{source}")).unwrap();
+    assert!(!check().contains("TL4035"));
+}
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
 fn check_reports_qualified_upstream_lints_without_overrides() {
     let temp = TempDir::new("check-standard-native-lints");
     let root = temp.path();

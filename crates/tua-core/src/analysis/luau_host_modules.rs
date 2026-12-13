@@ -1369,6 +1369,7 @@ return { mask, hex, running, feature, abi, length, left, right, concatenated, de
         let settings = LuauSettings {
             host_environment: Some(LuauHostEnvironment {
                 globals: capabilities.globals.keys().cloned().collect(),
+                preferred_game_modules: BTreeSet::new(),
                 members: capabilities
                     .members
                     .iter()

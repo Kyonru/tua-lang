@@ -166,6 +166,26 @@ pub(crate) const MODULES: &[BuiltinModule] = &[
 
 pub(crate) const TWEEN_INSTANCE_TYPE: &str = "tween.Tween";
 
+pub(crate) fn preferred_names(
+    ecs: bool,
+    i18n: bool,
+    save: bool,
+) -> impl Iterator<Item = &'static str> {
+    MODULES
+        .iter()
+        .filter(|module| module.name != TWEEN.name)
+        .map(|module| module.name)
+        .chain(
+            [
+                ecs.then_some(crate::ecs::PREFERRED_MODULE_NAME),
+                i18n.then_some(crate::i18n::MODULE_NAME),
+                save.then_some(crate::save::MODULE_NAME),
+            ]
+            .into_iter()
+            .flatten(),
+        )
+}
+
 struct ModuleContract {
     value: Type,
     aliases: Vec<(String, Type)>,

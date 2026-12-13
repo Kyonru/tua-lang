@@ -1377,6 +1377,13 @@ impl ProjectSession {
             settings.host_environment = Some(LuauHostEnvironment {
                 globals: capabilities.globals.keys().cloned().collect(),
                 members,
+                preferred_game_modules: crate::builtin_module::preferred_names(
+                    request.workspace.config().ecs.enabled,
+                    request.workspace.config().i18n.enabled,
+                    true,
+                )
+                .map(str::to_owned)
+                .collect(),
                 unavailable_globals: [
                     "buffer",
                     "vector",

@@ -850,6 +850,7 @@ pub struct LuauDiagnosticPolicy {
     pub document_guidance: bool,
     pub unused_type_aliases: bool,
     pub unscoped_global_writes: bool,
+    pub preferred_module_shadows: bool,
     pub self_assignments: bool,
     #[serde(skip)]
     pub duplicate_parameters_only: bool,
@@ -876,6 +877,7 @@ impl Default for LuauDiagnosticPolicy {
             document_guidance: false,
             unused_type_aliases: false,
             unscoped_global_writes: false,
+            preferred_module_shadows: false,
             self_assignments: false,
             duplicate_parameters_only: false,
             jit_hints: None,
@@ -884,6 +886,7 @@ impl Default for LuauDiagnosticPolicy {
 }
 
 impl LuauDiagnosticPolicy {
+    const LOCAL_SHADOW: u64 = 1 << 4;
     pub(crate) const DUPLICATE_LOCAL: u64 = 1 << 17;
 
     pub fn apply(&mut self, patch: &LuauDiagnosticPolicyPatch) {
@@ -892,6 +895,11 @@ impl LuauDiagnosticPolicy {
         self.lint_errors = patch.lint_errors.unwrap_or(self.lint_errors);
         self.type_errors = patch.type_errors.unwrap_or(self.type_errors);
         self.globals.extend(patch.globals.iter().cloned());
+        if patch.enabled_clear & Self::LOCAL_SHADOW != 0 {
+            self.preferred_module_shadows = false;
+        } else if patch.enabled_set & Self::LOCAL_SHADOW != 0 {
+            self.preferred_module_shadows = true;
+        }
         if patch.enabled_set & Self::DUPLICATE_LOCAL != 0 {
             self.duplicate_parameters_only = false;
         }
@@ -946,6 +954,7 @@ pub struct LuauBustedEnvironment {
 pub struct LuauHostEnvironment {
     pub globals: BTreeSet<String>,
     pub members: BTreeMap<String, BTreeSet<String>>,
+    pub preferred_game_modules: BTreeSet<String>,
     pub unavailable_globals: BTreeSet<String>,
     pub augmentations: BTreeMap<String, String>,
     pub fresh_table_alias: Option<String>,

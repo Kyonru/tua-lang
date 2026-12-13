@@ -5576,3 +5576,23 @@ qualification, and M8 requires a replay using its final HEAD.
   disabled helpers. Under `retire-cli-check`,
   `preferred-module-shadow-controls.json` SHA
   `492c8764bf41ea2e029a00c088bf8f76c447961c775507552bbc4c99e74041b8`.
+
+### Preferred game module shadow diagnostics
+
+- The native authored-source pass records reads of exact local bindings
+  whose names match the shared preferred-module catalog. It preserves the
+  frozen `TL4035` message and range for ECS, Tween, Save and parameters.
+  Explicit imports, assignment-only bindings and unavailable configured
+  modules keep their exemptions. Configured severity, inherited
+  `.luaurc` and upstream source lint suppression apply.
+- Under `preferred-game-module-shadows`, 31 checker controls passed in
+  `check.log` SHA `c81014caca22755c4beed5fcc7ddf0b51358bd07ac40533e62260701ddd36eba`.
+  Direct ABI controls passed in `native-controls.json` SHA
+  `2316217ab82f5ba76196a227142c57403f1f75882bc175a8aa2149f1e821706e`.
+  The tested executable SHA is
+  `c9d8d74a051add0f1546690f7dc55add6776dc1666ed4e82823d858f99aa8a1c`.
+  CLI, LSP, API and MCP agreed on the range. The LSP and API removed and
+  restored the warning through an unsaved edit in `transports.json` SHA
+  `ae5f85bd579e58c73d7c744a5cccd029e33837e21a7c5cf66688b1c734d9cd6e`.
+  The 52 canonical projects passed in `canonical/report.json` SHA
+  `29212d64eb1271fe7070e9f6acd7d7706172844da710aafc3ad8b2fcf0b83f47`.

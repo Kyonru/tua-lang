@@ -27,7 +27,7 @@ pub(super) fn lint_code(name: &str) -> Code {
         "UnknownGlobal" => Code::LINT_UNDEFINED_VARIABLE,
         "DeprecatedGlobal" | "DeprecatedApi" => Code::LINT_DEPRECATED_API,
         "GlobalUsedAsLocal" => Code::LINT_GLOBAL_USED_AS_LOCAL,
-        "LocalShadow" => Code::LINT_LOCAL_SHADOW,
+        "LocalShadow" | "TuaPreferredModuleShadow" => Code::LINT_LOCAL_SHADOW,
         "SameLineStatement" => Code::LINT_SAME_LINE_STATEMENT,
         "MultiLineStatement" => Code::LINT_MULTI_LINE_STATEMENT,
         "LocalUnused" => Code::LINT_UNUSED_LOCAL,
@@ -75,6 +75,7 @@ pub(super) fn project_policy(config: &DiagnosticsConfig) -> LuauDiagnosticPolicy
         document_guidance: config.rules,
         unused_type_aliases: config.rules,
         unscoped_global_writes: config.rules,
+        preferred_module_shadows: config.rules,
         self_assignments: config.self_assignments,
         enabled: if config.rules {
             STANDARD_UPSTREAM_LINTS

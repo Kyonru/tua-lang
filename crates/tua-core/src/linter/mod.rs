@@ -2463,12 +2463,8 @@ impl<'a> SymbolAnalyzer<'a> {
 }
 
 fn preferred_game_module_name(name: &str, available: GameModuleAvailability) -> bool {
-    (available.ecs && name == ecs::PREFERRED_MODULE_NAME)
-        || (available.i18n && name == crate::i18n::MODULE_NAME)
-        || (available.save && name == crate::save::MODULE_NAME)
-        || crate::builtin_module::MODULES
-            .iter()
-            .any(|module| module.name == name && module.name != "tween")
+    crate::builtin_module::preferred_names(available.ecs, available.i18n, available.save)
+        .any(|preferred| preferred == name)
 }
 
 struct JitAnalyzer<'a> {

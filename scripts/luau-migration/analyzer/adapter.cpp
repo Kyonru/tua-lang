@@ -424,6 +424,13 @@ struct DirectGlobalWrite
     bool moduleScope;
 };
 
+struct PreferredModuleShadow
+{
+    std::string name;
+    Location location;
+    bool explicitImport;
+};
+
 struct Preflight : AstVisitor
 {
     const std::string& module;
@@ -440,6 +447,9 @@ struct Preflight : AstVisitor
     LibraryAliases libraryAliases;
     std::set<std::string> globalWrites;
     std::vector<DirectGlobalWrite> directGlobalWrites;
+    std::set<std::string> preferredModules;
+    std::map<const AstLocal*, bool> preferredBindings;
+    std::vector<PreferredModuleShadow> preferredShadows;
     std::vector<std::pair<Location, std::string>> selfAssignments;
     size_t functionDepth = 0;
     std::vector<tua_stock_string::Call> stockStringCalls;
@@ -458,6 +468,7 @@ struct Preflight : AstVisitor
         {
             unavailable = environment.at("unavailableGlobals").get<std::set<std::string>>();
             members = environment.at("members").get<std::map<std::string, std::set<std::string>>>();
+            preferredModules = environment.value("preferredGameModules", std::set<std::string>{});
         }
     }
 
@@ -495,6 +506,25 @@ struct Preflight : AstVisitor
         if (environment.is_null() ? (name == "buffer" || name == "vector" || name == "bit32" || name == "typeof")
             : unavailable.count(std::string(name)) != 0)
             diagnostics.push_back(runtimeCapabilityDiagnostic(module, node->location, "Unavailable runtime global: " + std::string(name)));
+        return true;
+    }
+
+    void recordPreferredBinding(const AstLocal* local, AstExpr* initial = nullptr)
+    {
+        if (local->shadow || !local->name.value || !preferredModules.count(local->name.value))
+            return;
+        const auto call = initial ? unwrapGroup(initial)->as<AstExprCall>() : nullptr;
+        const auto global = call && !call->self ? unwrapGroup(call->func)->as<AstExprGlobal>() : nullptr;
+        preferredBindings.emplace(local, global && global->name == "require");
+    }
+
+    bool visit(AstExprLocal* node) override
+    {
+        if (const auto binding = preferredBindings.find(node->local); binding != preferredBindings.end())
+        {
+            preferredShadows.push_back({node->local->name.value, node->local->location, binding->second});
+            preferredBindings.erase(binding);
+        }
         return true;
     }
 
@@ -589,8 +619,11 @@ struct Preflight : AstVisitor
             return true;
         const auto before = libraryAliases;
         for (auto local : node->args)
+        {
+            recordPreferredBinding(local);
             if (local->annotation)
                 local->annotation->visit(this);
+        }
         if (node->self && node->self->annotation)
             node->self->annotation->visit(this);
         if (node->returnAnnotation)
@@ -621,10 +654,33 @@ struct Preflight : AstVisitor
         for (size_t i = 0; i < node->vars.size && i < node->values.size; ++i)
             if (auto roots = library(node->values.data[i]); !roots.empty())
                 libraryAliases.emplace(node->vars.data[i], std::move(roots));
-        for (auto local : node->vars)
+        for (size_t i = 0; i < node->vars.size; ++i)
+        {
+            const auto local = node->vars.data[i];
+            recordPreferredBinding(local, i < node->values.size ? node->values.data[i] : nullptr);
             if (local->annotation)
                 local->annotation->visit(this);
+        }
         return false;
+    }
+
+    bool visit(AstStatLocalFunction* node) override
+    {
+        recordPreferredBinding(node->name);
+        return true;
+    }
+
+    bool visit(AstStatFor* node) override
+    {
+        recordPreferredBinding(node->var);
+        return true;
+    }
+
+    bool visit(AstStatForIn* node) override
+    {
+        for (auto local : node->vars)
+            recordPreferredBinding(local);
+        return true;
     }
 
     void markGlobalWrite(AstExpr* target)
@@ -681,7 +737,7 @@ struct Preflight : AstVisitor
             indexed->expr->visit(this);
             indexed->index->visit(this);
         }
-        else if (!target->is<AstExprGlobal>())
+        else if (!target->is<AstExprGlobal>() && !target->is<AstExprLocal>())
             target->visit(this);
     }
 
@@ -832,6 +888,7 @@ struct ValidatedSource
     Json inlineIgnoreComments = Json::array();
     std::set<std::string> globalWrites;
     std::shared_ptr<const std::vector<DirectGlobalWrite>> directGlobalWrites;
+    std::shared_ptr<const std::vector<PreferredModuleShadow>> preferredShadows;
     std::shared_ptr<const std::vector<std::pair<Location, std::string>>> selfAssignments;
     std::shared_ptr<const std::vector<tua_stock_string::Call>> stockStringCalls;
     bool runtimeTypeCalls = false;
@@ -872,6 +929,8 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     validated.globalWrites = std::move(visitor.globalWrites);
     if (!visitor.directGlobalWrites.empty())
         validated.directGlobalWrites = std::make_shared<const std::vector<DirectGlobalWrite>>(std::move(visitor.directGlobalWrites));
+    if (!visitor.preferredShadows.empty())
+        validated.preferredShadows = std::make_shared<const std::vector<PreferredModuleShadow>>(std::move(visitor.preferredShadows));
     if (!visitor.selfAssignments.empty())
         validated.selfAssignments = std::make_shared<const std::vector<std::pair<Location, std::string>>>(std::move(visitor.selfAssignments));
     if (!visitor.stockStringCalls.empty())
@@ -1363,11 +1422,11 @@ const Json& authoredDiagnosticPolicy(const Session& session, const ModuleName& n
     return policy == session.moduleDiagnosticPolicies.end() ? session.diagnosticPolicy : *policy;
 }
 
-const char* stockLintSeverity(const Session& session, const SourceModule& source, LintWarning::Code code)
+const char* stockLintSeverity(const Session& session, const SourceModule& source, LintWarning::Code code, bool forceEnabled = false)
 {
     const auto mask = uint64_t(1) << code;
     const auto& policy = authoredDiagnosticPolicy(session, source.name);
-    if (!(policy.value("enabled", uint64_t(0)) & mask) || (LintWarning::parseMask(source.hotcomments) & mask))
+    if ((!forceEnabled && !(policy.value("enabled", uint64_t(0)) & mask)) || (LintWarning::parseMask(source.hotcomments) & mask))
         return nullptr;
     const auto& config = session.config.getConfig(source.name, {});
     return config.lintErrors || config.fatalLint.isEnabled(code) ? "error" : "warning";
@@ -3380,6 +3439,20 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 item["severity"] = "warning";
                 response.at("diagnostics").push_back(std::move(item));
             }
+    if (production && roles.value(entry, "authored") == "authored" &&
+        authoredDiagnosticPolicy(session, entry).value("preferredModuleShadows", false))
+        if (const auto validated = session.validated.find("authored:" + entry);
+            validated != session.validated.end() && validated->second.preferredShadows)
+            if (const auto severity = stockLintSeverity(session, *source, LintWarning::Code_LocalShadow, true))
+                for (const auto& shadow : *validated->second.preferredShadows)
+                    if (!shadow.explicitImport || validated->second.globalWrites.count("require"))
+                    {
+                        auto item = diagnostic(entry, "lint", shadow.location, "local `" + shadow.name + "` hides Tua's built-in `" +
+                            shadow.name + "` module; use a different name or an explicit import when replacing it");
+                        item["code"] = "TuaPreferredModuleShadow";
+                        item["severity"] = severity;
+                        response.at("diagnostics").push_back(std::move(item));
+                    }
     // These ownership facts are already in exact authored coordinates.
     for (const auto& insight : poolInsights)
     {
