@@ -3,7 +3,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
-#[cfg(any(test, feature = "luau-migration-spike"))]
 use tua_core::emit::luau::{LuauDebuggerMappingPoint, LuauEmission};
 use tua_core::{Diagnostic, LuaLineProvenance};
 
@@ -52,7 +51,6 @@ pub(crate) fn write_source_map(
 /// The Luau renderer supplies exact source-backed byte segments. Preserve the
 /// existing traceback JSON contract and serialize standard v3 column points
 /// from the same artifact (including explicitly unmapped runtime preludes).
-#[cfg(any(test, feature = "luau-migration-spike"))]
 pub(crate) fn write_luau_source_map(
     project_root: &Path,
     cwd: &Path,
@@ -263,7 +261,6 @@ fn debugger_source_map_json(
     debugger_source_map_with_mappings(cwd, source_path, output_path, debugger_mappings(mappings))
 }
 
-#[cfg(any(test, feature = "luau-migration-spike"))]
 fn luau_debugger_source_map_json(
     cwd: &Path,
     source_path: &Path,
@@ -359,7 +356,6 @@ fn debugger_mappings(mappings: &[LineMapping]) -> String {
 // V3 mapping points are emitted in generated order by the core renderer.
 // The generated column delta resets each line; source line/column delta state
 // is retained across lines and unmapped segments, as required by V3.
-#[cfg(any(test, feature = "luau-migration-spike"))]
 fn debugger_point_mappings(points: &[LuauDebuggerMappingPoint]) -> String {
     let mut output = String::new();
     let mut line = 1;

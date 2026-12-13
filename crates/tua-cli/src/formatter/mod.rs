@@ -166,15 +166,7 @@ fn format_workspace_source(
     let standalone =
         !workspace.config_found() && tua_core::config::is_explicit_loose_luau(path, select_luau);
     if adopted || standalone {
-        #[cfg(feature = "luau-migration-spike")]
         return tua_core::formatter::format_luau_source(path, source, options);
-        #[cfg(not(feature = "luau-migration-spike"))]
-        return Err(vec![Diagnostic::error(
-            path,
-            1,
-            1,
-            "This build does not include the native Luau formatter",
-        )]);
     }
     if let Some(diagnostic) = workspace.luau_adoption_diagnostic(path) {
         return Err(vec![diagnostic]);

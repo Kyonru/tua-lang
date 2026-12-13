@@ -60,7 +60,7 @@ pub(crate) fn run_dev(
                     let mut child = game.lock().expect("game monitor poisoned");
                     child.kill().map_err(|error| io_error(&out_dir, error))?;
                     let _ = child.wait();
-                    prepare_project_output(&output_guard, &workspace, &out_dir)
+                    prepare_output(&output_guard, &out_dir)
                         .map_err(|error| io_error(&out_dir, error))?;
                     *child = launch(love.as_deref(), &out_dir)?;
                 } else {
@@ -68,8 +68,7 @@ pub(crate) fn run_dev(
                 }
             }
             previous_output = Some(out_dir.clone());
-            prepare_project_output(&output_guard, &workspace, &out_dir)
-                .map_err(|error| io_error(&out_dir, error))?;
+            prepare_output(&output_guard, &out_dir).map_err(|error| io_error(&out_dir, error))?;
             generation += 1;
             write_signal(
                 &output_guard,
@@ -95,20 +94,18 @@ pub(crate) fn run_dev(
     )
 }
 
-fn prepare_project_output(
-    guard: &OutputGuard,
-    workspace: &ProjectWorkspace,
-    out_dir: &Path,
-) -> io::Result<()> {
-    if !cfg!(feature = "luau-migration-spike")
-        && workspace.config().language != tua_core::ProjectLanguage::Luau
-    {
-        return prepare_output(guard, out_dir);
-    }
+/// Install the reload hook without shifting authored source-map lines.
+fn prepare_output(guard: &OutputGuard, out_dir: &Path) -> io::Result<()> {
     let main = out_dir.join("main.lua");
     let runtime = out_dir.join(RUNTIME_FILE);
     check_output_path(guard, &main)?;
     check_output_path(guard, &runtime)?;
+    if !main.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{} must exist for LOVE to start the game", main.display()),
+        ));
+    }
     let previous = crate::build::ownership::load(out_dir)?;
     if !crate::build::ownership::is_owned_unchanged(out_dir, &main, &previous)? {
         return Err(io::Error::other(
@@ -138,34 +135,6 @@ fn prepare_project_output(
     crate::atomic_fs::write(&runtime, tuahotreload_runtime_source())?;
     crate::atomic_fs::write(&main, code)?;
     crate::build::ownership::record_written_outputs(out_dir, &[main.as_path(), runtime.as_path()])
-}
-
-/// Make the build output hot reloadable: the runtime beside it and the
-/// install hook at the end of main.lua, where it does not shift source-map
-/// lines.
-fn prepare_output(guard: &OutputGuard, out_dir: &Path) -> io::Result<()> {
-    let runtime = out_dir.join(RUNTIME_FILE);
-    check_output_path(guard, &runtime)?;
-    if fs::read_to_string(&runtime).ok().as_deref() != Some(tuahotreload_runtime_source()) {
-        fs::write(&runtime, tuahotreload_runtime_source())?;
-    }
-
-    let main = out_dir.join("main.lua");
-    check_output_path(guard, &main)?;
-    let source = fs::read_to_string(&main).map_err(|error| {
-        io::Error::new(
-            error.kind(),
-            format!(
-                "{} must exist for LOVE to start the game: {error}",
-                main.display()
-            ),
-        )
-    })?;
-    if !source.lines().any(|line| line.trim() == HOOK) {
-        let separator = if source.ends_with('\n') { "" } else { "\n" };
-        fs::write(&main, format!("{source}{separator}{HOOK}\n"))?;
-    }
-    Ok(())
 }
 
 /// Written last, so the game reloads only finished output. Unix can replace
@@ -288,7 +257,9 @@ mod tests {
     fn output_gets_the_runtime_and_one_install_hook() {
         let out = temp_dir("prepare");
         let guard = OutputGuard::for_root(&out);
-        fs::write(out.join("main.lua"), "print('hi')").unwrap();
+        let main = out.join("main.lua");
+        fs::write(&main, "print('hi')").unwrap();
+        crate::build::ownership::record_written_outputs(&out, &[&main]).unwrap();
 
         prepare_output(&guard, &out).unwrap();
         prepare_output(&guard, &out).unwrap();
@@ -318,7 +289,11 @@ mod tests {
     fn shader_only_rebuild_signals_unchanged_loading_modules() {
         let root = temp_dir("shader-dependencies");
         fs::create_dir_all(root.join("src/game")).unwrap();
-        fs::write(root.join("tua.toml"), "source = \"src\"\n").unwrap();
+        fs::write(
+            root.join("tua.toml"),
+            "language = \"luau\"\nsource = \"src\"\n",
+        )
+        .unwrap();
         fs::write(
             root.join("src/main.tua"),
             "local water = require(\"game.water\")\nreturn water\n",
@@ -326,7 +301,7 @@ mod tests {
         .unwrap();
         fs::write(
             root.join("src/game/water.tua"),
-            "local water = shader \"water.glsl\"\nreturn { shader = water }\n",
+            "local water = shader(\"water.glsl\")\nreturn { shader = water }\n",
         )
         .unwrap();
         let shader = root.join("src/water.glsl");

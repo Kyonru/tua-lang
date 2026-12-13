@@ -6,15 +6,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::asset_pipeline::{asset_pipeline_input_files, asset_pipeline_watch_roots};
-use crate::build::{
-    has_errors, output_path_for_asset, output_paths_for_tua_source, BuildOutcome, WatchBuildSession,
-};
+use crate::build::{has_errors, BuildOutcome, WatchBuildSession};
 use crate::diagnostics::sorted_diagnostics;
 use crate::error::CliError;
-use crate::source::{
-    discover_build_files, discover_lua_files, io_diagnostic, paths_same_location, SourceKind,
-};
-use crate::source_map::{debugger_source_map_path_for, source_map_path_for};
+use crate::source::{discover_lua_files, io_diagnostic, paths_same_location};
 use backend::{ReceiveError, WatchBackend, WatchBatch};
 use tua_core::{
     format_diagnostics_for_cli, load_config_from_dir, Diagnostic, LoadedConfig, ProjectWorkspace,
@@ -62,12 +57,6 @@ struct ChangeSet {
     deleted: Vec<PathBuf>,
 }
 
-#[derive(Debug, Default)]
-struct RemovalOutcome {
-    removed: usize,
-    diagnostics: Vec<Diagnostic>,
-}
-
 #[derive(Clone, Debug)]
 struct WatchLayout {
     project_root: PathBuf,
@@ -76,7 +65,6 @@ struct WatchLayout {
     source_dir: PathBuf,
     out_dir: PathBuf,
     in_place: bool,
-    extension: String,
     type_library_roots: Vec<PathBuf>,
     pipeline_watch_roots: Vec<PathBuf>,
 }
@@ -114,7 +102,6 @@ impl WatchLayout {
             project_config: loaded.config.clone(),
             config_path: cwd.join(CONFIG_FILE),
             in_place: paths_same_location(&source_dir, &out_dir),
-            extension: workspace.config().extension.clone(),
             type_library_roots: workspace
                 .type_libraries()
                 .iter()
@@ -136,10 +123,7 @@ impl WatchLayout {
         self.type_library_roots
             .iter()
             .chain(&self.pipeline_watch_roots)
-            .chain(
-                (cfg!(feature = "luau-migration-spike") && self.out_dir.is_dir() && !self.in_place)
-                    .then_some(&self.out_dir),
-            )
+            .chain((self.out_dir.is_dir() && !self.in_place).then_some(&self.out_dir))
             .cloned()
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -353,15 +337,7 @@ fn run_watch_with_options<W: Write, E: Write>(
             continue;
         }
 
-        let removed = if layout.in_place || cfg!(feature = "luau-migration-spike") {
-            RemovalOutcome::default()
-        } else {
-            remove_deleted_outputs(cwd, &loaded, &changes.deleted)
-        };
-        let mut outcome = build_session.rebuild(changes.changed, changes.deleted);
-        outcome.diagnostics.extend(removed.diagnostics);
-        outcome.removed += removed.removed;
-
+        let outcome = build_session.rebuild(changes.changed, changes.deleted);
         write_outcome(stdout, stderr, "rebuild", "rebuilt", &outcome)?;
         after_build(&outcome, &loaded)?;
 
@@ -407,8 +383,7 @@ fn snapshot_watch_tree(
     let pipeline_inputs = asset_pipeline_input_files(&layout.project_root, &layout.project_config)?
         .into_iter()
         .collect::<BTreeSet<_>>();
-    let retained = cfg!(feature = "luau-migration-spike");
-    let source_files = if retained && layout.source_dir.is_dir() {
+    let source_files = if layout.source_dir.is_dir() {
         let workspace = ProjectWorkspace::from_loaded(
             &layout.project_root,
             LoadedConfig {
@@ -436,12 +411,7 @@ fn snapshot_watch_tree(
         );
         files
     } else {
-        match fs::metadata(&layout.source_dir) {
-            Ok(metadata) if metadata.is_dir() => discover_build_files(
-                &layout.source_dir,
-                &layout.extension,
-                (!layout.in_place).then_some(layout.out_dir.as_path()),
-            )?,
+        match fs::symlink_metadata(&layout.source_dir) {
             Ok(_) => {
                 return Err(io_diagnostic(
                     &layout.source_dir,
@@ -449,7 +419,7 @@ fn snapshot_watch_tree(
                         io::ErrorKind::NotADirectory,
                         "source root is not a directory",
                     ),
-                ));
+                ))
             }
             Err(source) if source.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(source) => return Err(io_diagnostic(&layout.source_dir, source)),
@@ -460,10 +430,6 @@ fn snapshot_watch_tree(
         if layout.is_type_library_path(&source_file.path) {
             continue;
         }
-        if !retained && layout.in_place && source_file.kind == SourceKind::Asset {
-            continue;
-        }
-
         let path = source_file.path;
         insert_fingerprint(&mut files, path, previous, batch)?;
     }
@@ -493,23 +459,21 @@ fn snapshot_watch_tree(
         insert_fingerprint(&mut files, layout.config_path.clone(), previous, batch)?;
     }
 
-    if retained {
-        // Every ancestor config between the workspace and source root
-        // participates in nearest .luaurc semantics.
-        let mut directory = Some(layout.source_dir.as_path());
-        while let Some(root) = directory {
-            if !root.starts_with(&layout.project_root) {
-                break;
-            }
-            let config = root.join(".luaurc");
-            if config.is_file() && !files.contains_key(&config) {
-                insert_fingerprint(&mut files, config, previous, batch)?;
-            }
-            if root == layout.project_root {
-                break;
-            }
-            directory = root.parent();
+    // Every ancestor config between the workspace and source root
+    // participates in nearest .luaurc semantics.
+    let mut directory = Some(layout.source_dir.as_path());
+    while let Some(root) = directory {
+        if !root.starts_with(&layout.project_root) {
+            break;
         }
+        let config = root.join(".luaurc");
+        if config.is_file() && !files.contains_key(&config) {
+            insert_fingerprint(&mut files, config, previous, batch)?;
+        }
+        if root == layout.project_root {
+            break;
+        }
+        directory = root.parent();
     }
 
     for path in &pipeline_inputs {
@@ -590,61 +554,6 @@ fn hash_file(path: &Path) -> io::Result<u64> {
             hash = hash.wrapping_mul(FNV_PRIME);
         }
     }
-}
-
-fn remove_deleted_outputs(
-    cwd: &Path,
-    loaded: &LoadedConfig,
-    deleted: &[PathBuf],
-) -> RemovalOutcome {
-    let workspace = ProjectWorkspace::from_loaded(cwd, loaded.clone());
-    let mut outcome = RemovalOutcome::default();
-    let output_guard = match crate::build::OutputGuard::new(&workspace) {
-        Ok(guard) => guard,
-        Err(diagnostic) => {
-            outcome.diagnostics.push(diagnostic);
-            return outcome;
-        }
-    };
-
-    for source_path in deleted {
-        let source_kind = SourceKind::for_path(source_path, &workspace.config().extension);
-        let output_paths = match source_kind {
-            SourceKind::Tua | SourceKind::Dialogue => {
-                output_paths_for_tua_source(&workspace, source_path)
-            }
-            SourceKind::Asset => vec![output_path_for_asset(&workspace, source_path)],
-        };
-        let output_paths = output_paths
-            .into_iter()
-            .flat_map(|output_path| {
-                let mut paths = vec![output_path.clone()];
-
-                if source_kind.is_compiled() {
-                    paths.push(source_map_path_for(&output_path));
-                    paths.push(debugger_source_map_path_for(&output_path));
-                }
-
-                paths
-            })
-            .collect::<Vec<_>>();
-
-        for output_path in output_paths {
-            if let Err(diagnostic) = output_guard.check(&output_path) {
-                outcome.diagnostics.push(diagnostic);
-                continue;
-            }
-            match fs::remove_file(&output_path) {
-                Ok(()) => outcome.removed += 1,
-                Err(source) if source.kind() == io::ErrorKind::NotFound => {}
-                Err(source) => outcome
-                    .diagnostics
-                    .push(io_diagnostic(&output_path, source)),
-            }
-        }
-    }
-
-    outcome
 }
 
 fn write_outcome<W: Write, E: Write>(
@@ -745,40 +654,16 @@ fn display_path(cwd: &Path, path: &Path) -> String {
         .replace('\\', "/")
 }
 
-fn watch_glob(extension: &str, include_assets: bool) -> String {
-    if include_assets {
-        "**/*".to_owned()
-    } else if extension == "lua" {
-        "**/*.lua".to_owned()
-    } else {
-        format!("**/*.{extension}")
-    }
-}
-
 fn write_watch_target<W: Write>(
     cwd: &Path,
     layout: &WatchLayout,
     stdout: &mut W,
 ) -> Result<(), CliError> {
-    if cfg!(feature = "luau-migration-spike") {
-        return write_stdout(
-            stdout,
-            &format!(
-                "watching {} (typed .tua/.luau sources, Lua and assets)",
-                display_path(cwd, &layout.source_dir.join("**/*"))
-            ),
-        );
-    }
     write_stdout(
         stdout,
         &format!(
-            "watching {}",
-            display_path(
-                cwd,
-                &layout
-                    .source_dir
-                    .join(watch_glob(&layout.extension, !layout.in_place)),
-            )
+            "watching {} (typed .tua/.luau sources, Lua and assets)",
+            display_path(cwd, &layout.source_dir.join("**/*"))
         ),
     )
 }

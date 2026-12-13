@@ -60,7 +60,7 @@ pub(super) fn prepare(
     let mut entries = Vec::new();
     for unit in units {
         match unit {
-            SourceUnit::Tua {
+            SourceUnit::Compiled {
                 source_path,
                 source,
                 ..

@@ -11,7 +11,8 @@ keywords.workspace = true
 categories.workspace = true
 
 [features]
-luau-migration-spike = ["tua-core/luau-migration-spike", "tua-lsp/luau-migration-spike"]
+default = ["luau-migration-spike"]
+luau-migration-spike = []
 
 [dependencies]
 png = "0.17.16"
@@ -19,8 +20,8 @@ notify = "8.2.0"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
 sha2 = "0.10"
-tua-core = { path = "../tua-core" }
-tua-lsp = { path = "../tua-lsp" }
+tua-core = { path = "../tua-core", features = ["luau-migration-spike"] }
+tua-lsp = { path = "../tua-lsp", features = ["luau-migration-spike"] }
 symphonia = { version = "0.5.5", features = ["all"] }
 
 [lib]

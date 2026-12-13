@@ -17,28 +17,6 @@ pub(crate) struct SourceFile {
     pub(crate) kind: SourceKind,
 }
 
-pub(crate) fn discover_build_files(
-    source_dir: &Path,
-    extension: &str,
-    excluded_dir: Option<&Path>,
-) -> Result<Vec<SourceFile>, Diagnostic> {
-    discover_build_files_with_exclusions(
-        source_dir,
-        extension,
-        &excluded_dir.into_iter().collect::<Vec<_>>(),
-    )
-}
-
-pub(crate) fn discover_build_files_with_exclusions(
-    source_dir: &Path,
-    extension: &str,
-    excluded_dirs: &[&Path],
-) -> Result<Vec<SourceFile>, Diagnostic> {
-    discover_classified_files(source_dir, excluded_dirs, |path| {
-        SourceKind::for_path(path, extension)
-    })
-}
-
 fn discover_classified_files(
     source_dir: &Path,
     excluded_dirs: &[&Path],
@@ -71,7 +49,6 @@ pub(crate) fn discover_project_files(
     discover_project_inputs(workspace, include_tests, excluded, false)
 }
 
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn discover_project_files_before_generation(
     workspace: &ProjectWorkspace,
     include_tests: bool,
@@ -90,23 +67,14 @@ fn discover_project_inputs(
     let mut excluded = excluded.to_vec();
     let metadata = workspace.root().join(".tua");
     let distribution = workspace.root().join("dist");
-    let retained = cfg!(feature = "luau-migration-spike")
-        || workspace.config().language == tua_core::ProjectLanguage::Luau;
-    if retained {
-        excluded.extend([metadata.as_path(), distribution.as_path()]);
-    }
+    excluded.extend([metadata.as_path(), distribution.as_path()]);
     if !include_tests {
         if let Some(root) = &test_root {
             excluded.push(root);
         }
     }
-    let classify = |path: &Path| {
-        if retained {
-            SourceKind::from_project_kind(workspace.source_classification(path))
-        } else {
-            SourceKind::for_path(path, &workspace.config().extension)
-        }
-    };
+    let classify =
+        |path: &Path| SourceKind::from_project_kind(workspace.source_classification(path));
     let primary = workspace.primary_source_root();
     let mut files = if allow_missing_primary
         && fs::symlink_metadata(primary).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
@@ -125,33 +93,30 @@ fn discover_project_inputs(
     files.retain(|file| {
         !workspace.is_type_library_path(&file.path)
             && (include_tests || workspace.is_production_path(&file.path))
-            && (!retained || !workspace.is_ignored(&file.path))
+            && !workspace.is_ignored(&file.path)
     });
-    if retained {
-        files.retain(|file| {
-            file.path != workspace.primary_output_root().join(".tuahotreload")
-                && file.path != workspace.primary_output_root().join(".tuahotreload.tmp")
-        });
-        // In-place generated files are not authored inputs. Admit edited
-        // artifacts as files so collision planning cannot overwrite them.
-        use tua_core::project_model::output_ownership::{ProjectOutputOwnership, MANIFEST};
-        let ownership = ProjectOutputOwnership::load(workspace).map_err(|error| {
-            io_diagnostic(&workspace.primary_output_root().join(MANIFEST), error)
-        })?;
-        let manifest = ownership.manifest_path();
-        let mut admitted = Vec::with_capacity(files.len());
-        for file in files {
-            if file.path == manifest
-                || ownership
-                    .is_owned_unchanged(&file.path)
-                    .map_err(|error| io_diagnostic(&file.path, error))?
-            {
-                continue;
-            }
-            admitted.push(file);
+    files.retain(|file| {
+        file.path != workspace.primary_output_root().join(".tuahotreload")
+            && file.path != workspace.primary_output_root().join(".tuahotreload.tmp")
+    });
+    // In-place generated files are not authored inputs. Admit edited
+    // artifacts as files so collision planning cannot overwrite them.
+    use tua_core::project_model::output_ownership::{ProjectOutputOwnership, MANIFEST};
+    let ownership = ProjectOutputOwnership::load(workspace)
+        .map_err(|error| io_diagnostic(&workspace.primary_output_root().join(MANIFEST), error))?;
+    let manifest = ownership.manifest_path();
+    let mut admitted = Vec::with_capacity(files.len());
+    for file in files {
+        if file.path == manifest
+            || ownership
+                .is_owned_unchanged(&file.path)
+                .map_err(|error| io_diagnostic(&file.path, error))?
+        {
+            continue;
         }
-        files = admitted;
+        admitted.push(file);
     }
+    files = admitted;
     files.sort_by(|a, b| a.path.cmp(&b.path));
     files.dedup_by(|a, b| a.path == b.path);
     Ok(files)
@@ -283,17 +248,6 @@ fn is_vcs_metadata_dir(path: &Path) -> bool {
 }
 
 impl SourceKind {
-    pub(crate) fn is_compiled(self) -> bool {
-        matches!(self, Self::Tua | Self::Dialogue)
-    }
-    pub(crate) fn for_path(path: &Path, extension: &str) -> Self {
-        Self::from_project_kind(tua_core::classify_source_path(
-            path,
-            tua_core::ProjectLanguage::Legacy,
-            extension,
-        ))
-    }
-
     fn from_project_kind(kind: tua_core::ProjectSourceKind) -> Self {
         match kind {
             tua_core::ProjectSourceKind::Typed | tua_core::ProjectSourceKind::Declaration => {

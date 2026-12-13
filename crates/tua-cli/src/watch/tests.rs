@@ -117,36 +117,55 @@ fn change_set_extracts_config_from_uniform_batch() {
 
 #[test]
 fn deleted_compiled_sources_remove_lua_and_source_map_outputs() {
-    for extension in ["tua", "tdialogue"] {
-        let root = temp_dir("remove-source-outputs");
-        let source = root.join(format!("src/main.{extension}"));
-        let output = root.join("build/main.lua");
-        let source_map = root.join("build/main.lua.map.json");
-        let debugger_source_map = root.join("build/main.lua.map");
-
-        fs::create_dir_all(source.parent().expect("source should have a parent"))
-            .expect("source directory should be created");
-        fs::create_dir_all(output.parent().expect("output should have a parent"))
-            .expect("output directory should be created");
-        fs::write(&output, "return 1\n").expect("output should be written");
-        fs::write(&source_map, "{}\n").expect("source map should be written");
-        fs::write(&debugger_source_map, "{}\n").expect("debugger source map should be written");
-
-        let loaded = LoadedConfig {
-            path: root.join(CONFIG_FILE),
-            config: tua_core::ProjectConfig::default(),
-            found: true,
-        };
-        let outcome = remove_deleted_outputs(&root, &loaded, &[source]);
-
-        assert_eq!(outcome.removed, 3);
-        assert!(outcome.diagnostics.is_empty());
-        assert!(!output.exists());
-        assert!(!source_map.exists());
-        assert!(!debugger_source_map.exists());
-
-        fs::remove_dir_all(root).expect("temp directory should be removed");
+    let root = temp_dir("remove-source-outputs");
+    let source_root = root.join("src");
+    let output_root = root.join("build");
+    fs::create_dir(&source_root).unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        "language = \"luau\"\nsource = \"src\"\nout = \"build\"\n",
+    )
+    .unwrap();
+    let inputs = [
+        ("main.tua", "main.lua", "return 1\n"),
+        ("module.luau", "module.lua", "return 2\n"),
+        (
+            "intro.tdialogue",
+            "intro.lua",
+            "@dialogue 1\n[start]\n// @id intro.hello\n: Hello (end)\n",
+        ),
+    ];
+    for (source, _, body) in inputs {
+        fs::write(source_root.join(source), body).unwrap();
     }
+
+    let loaded = load_config_from_dir(&root).unwrap();
+    let (mut session, initial) = WatchBuildSession::start(&root, loaded).unwrap();
+    assert!(
+        !has_errors(&initial.diagnostics),
+        "{:?}",
+        initial.diagnostics
+    );
+    for (source, output, _) in inputs {
+        let source = source_root.join(source);
+        let paths = [
+            output_root.join(output),
+            output_root.join(format!("{output}.map.json")),
+            output_root.join(format!("{output}.map")),
+        ];
+        assert!(paths.iter().all(|path| path.is_file()), "{paths:?}");
+        fs::remove_file(&source).unwrap();
+        let outcome = session.rebuild(Vec::new(), vec![source]);
+        assert!(
+            !has_errors(&outcome.diagnostics),
+            "{:?}",
+            outcome.diagnostics
+        );
+        assert!(outcome.removed >= paths.len(), "{outcome:?}");
+        assert!(paths.iter().all(|path| !path.exists()), "{paths:?}");
+    }
+
+    fs::remove_dir_all(root).unwrap();
 }
 
 fn temp_file(name: &str, contents: &[u8]) -> PathBuf {

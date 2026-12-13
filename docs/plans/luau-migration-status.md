@@ -5706,5 +5706,15 @@ qualification, and M8 requires a replay using its final HEAD.
   passed all 52 canonical projects with stock Lua 5.1 and LuaJIT.
   `native-build-cutover/cli-retained-canonical/report.json` SHA
   `ef148af82761ec9bd95428203b6b324e3b489d6a2b9143ffde72ede0cd651c1e`.
-- Featureless CLI, legacy LSP and core retirement still follow this
-  cutover. Repeat the full release and timing matrix on the final artifact.
+- The next ownership slice removes the CLI’s featureless build, test,
+  watch, diagnostic and formatter routes. Default Cargo builds of `tua-cli`
+  link the pinned native frontend. All 197 workflow, 16 cache and four
+  output-scope tests passed after the retirement. The rerun passed 121
+  CLI unit tests, with two host-dependent validator checks skipped. It
+  includes Dialogue recovery and deletion, Scene3D import reconciliation,
+  compiler-owned hot reload and removal of `.tua`, `.luau` and Dialogue
+  artifacts with both source maps. Evidence is under `native-build-cutover`
+  in `retired-cli-replay.log` and `retired-cli-verified-replay.log`.
+- CLI source-map unit fixtures still contain direct legacy emitter controls.
+  The LSP and core retirement, current-revision stock Lua shader replay,
+  and full release and timing matrix remain open.

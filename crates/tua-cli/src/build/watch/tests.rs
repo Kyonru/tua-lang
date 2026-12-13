@@ -10,8 +10,16 @@ fn dialogue_watch_keeps_last_valid_data_and_rechecks_duplicate_ids() {
     let root =
         std::env::temp_dir().join(format!("tua-dialogue-watch-{}-{nonce}", std::process::id()));
     fs::create_dir_all(root.join("src")).unwrap();
-    fs::write(root.join("tua.toml"), "source = \"src\"\nout = \"build\"\n").unwrap();
-    fs::write(root.join("src/main.tua"), "local Dialogue = require(\"tuadialogue\")\nlocal player = Dialogue.new(require(\"intro\"))\nplayer:start()\n").unwrap();
+    fs::write(
+        root.join("tua.toml"),
+        "language = \"luau\"\nsource = \"src\"\nout = \"build\"\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        "local player = Dialogue.new(require(\"intro\"))\nplayer:start()\n",
+    )
+    .unwrap();
     let source = root.join("src/intro.tdialogue");
     let text = "@dialogue 1\n[start]\n// @id intro.hello\n: Hello (end)\n";
     fs::write(&source, text).unwrap();
@@ -47,7 +55,7 @@ fn dialogue_watch_keeps_last_valid_data_and_rechecks_duplicate_ids() {
     fs::remove_file(&second).unwrap();
     let removed = session.rebuild(vec![], vec![second.clone()]);
     assert!(!has_errors(&removed.diagnostics));
-    assert!(session.host.snapshot().source(&second).is_none());
+    assert!(session.host.source_text(&second).is_none());
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -62,7 +70,11 @@ fn dialogue_watch_rechecks_shared_character_types_and_deletion() {
         std::process::id()
     ));
     fs::create_dir_all(root.join("src")).unwrap();
-    fs::write(root.join("tua.toml"), "source = \"src\"\nout = \"build\"\n").unwrap();
+    fs::write(
+        root.join("tua.toml"),
+        "language = \"luau\"\nsource = \"src\"\nout = \"build\"\n",
+    )
+    .unwrap();
     fs::write(
         root.join("src/main.tua"),
         "local document = require('intro')\nassert(document.entry == 'start')\n",
@@ -87,7 +99,10 @@ fn dialogue_watch_rechecks_shared_character_types_and_deletion() {
         invalid
             .diagnostics
             .iter()
-            .any(|d| d.message.contains("required string `name`")),
+            .any(|d| d.code == Some(DiagnosticCode::TYPE_UPSTREAM_LUAU)
+                && d.line == 5
+                && d.message.contains("accessing `name`")
+                && d.message.contains("`number` is not a subtype of `string`")),
         "{:?}",
         invalid.diagnostics
     );
@@ -105,7 +120,9 @@ fn dialogue_watch_rechecks_shared_character_types_and_deletion() {
         removed
             .diagnostics
             .iter()
-            .any(|d| d.message.contains("cannot resolve character module")),
+            .any(|d| d.code == Some(DiagnosticCode::LINT_MISSING_REQUIRE)
+                && d.line == 2
+                && d.message.contains("Cannot resolve module \"characters\"")),
         "{:?}",
         removed.diagnostics
     );
@@ -130,7 +147,7 @@ fn dialogue_watch_preserves_catalogs_on_placeholder_errors_and_recovers() {
         std::process::id()
     ));
     fs::create_dir_all(root.join("src")).unwrap();
-    fs::write(root.join("tua.toml"), "source = 'src'\nout = 'build'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'en.lua'\n").unwrap();
+    fs::write(root.join("tua.toml"), "language = 'luau'\nsource = 'src'\nout = 'build'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'en.lua'\n").unwrap();
     let scene = root.join("src/scene.tdialogue");
     let source = "@dialogue 1\n[start]\n// @id hello\n: Hi %{name} (end)\n";
     fs::write(&scene, source).unwrap();

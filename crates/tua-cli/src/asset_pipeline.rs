@@ -833,12 +833,6 @@ fn lua_string(value: &str) -> String {
     )
 }
 
-#[cfg(not(feature = "luau-migration-spike"))]
-pub(crate) fn run_asset_pipelines(cwd: &Path, config: &ProjectConfig) -> AssetPipelineOutcome {
-    run_pipelines(cwd, config, None)
-}
-
-#[cfg(feature = "luau-migration-spike")]
 pub(crate) fn run_admitted_asset_pipelines(workspace: &ProjectWorkspace) -> AssetPipelineOutcome {
     let adoption = (workspace.config().language != ProjectLanguage::Luau).then_some(workspace);
     run_pipelines(workspace.root(), workspace.config(), adoption)
@@ -972,18 +966,6 @@ fn run_one_pipeline(
         outcome
             .diagnostics
             .push(pipeline_error(cwd, pipeline, message));
-        return;
-    }
-
-    if config.language == ProjectLanguage::Luau
-        && pipeline.builtin.is_some()
-        && !cfg!(feature = "luau-migration-spike")
-    {
-        outcome.diagnostics.push(pipeline_error(
-            cwd,
-            pipeline,
-            "adopted built-in asset generation requires the upstream Luau formatter",
-        ));
         return;
     }
 
@@ -1558,25 +1540,16 @@ fn format_adopted_builtin_outputs(
         let path = files.join(&relative);
         reject_symlink_path(files, &path)
             .map_err(|reason| vec![pipeline_error(cwd, pipeline, reason)])?;
-        #[cfg(feature = "luau-migration-spike")]
-        {
-            let source = tua_core::input_limits::read_source(&path)
-                .map_err(|error| vec![io_diagnostic(&path, error)])?;
-            let formatted = tua_core::formatter::format_luau_source(
-                cwd.join(&pipeline.output).join(&relative),
-                &source,
-                &config.format.options(),
-            )?;
-            if formatted != source {
-                fs::write(&path, formatted).map_err(|error| vec![io_diagnostic(&path, error)])?;
-            }
+        let source = tua_core::input_limits::read_source(&path)
+            .map_err(|error| vec![io_diagnostic(&path, error)])?;
+        let formatted = tua_core::formatter::format_luau_source(
+            cwd.join(&pipeline.output).join(&relative),
+            &source,
+            &config.format.options(),
+        )?;
+        if formatted != source {
+            fs::write(&path, formatted).map_err(|error| vec![io_diagnostic(&path, error)])?;
         }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        return Err(vec![pipeline_error(
-            cwd,
-            pipeline,
-            "adopted built-in asset generation requires the upstream Luau formatter",
-        )]);
     }
     Ok(())
 }
@@ -2354,7 +2327,6 @@ mod tests {
         fs::remove_dir_all(project).unwrap();
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn adopted_builtin_staging_formats_typed_outputs_without_touching_plain_lua() {
         let project = temp_dir("generated-format");

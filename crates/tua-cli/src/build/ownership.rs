@@ -12,28 +12,6 @@ pub(crate) use tua_core::project_model::output_ownership::{
     is_owned_unchanged, load, Manifest, MANIFEST,
 };
 
-/// Remove only unchanged output whose ownership was recorded by a build.
-pub(super) fn remove_owned(root: &Path, path: &Path) -> io::Result<()> {
-    let Some(name) = path
-        .strip_prefix(root)
-        .ok()
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-    else {
-        return Ok(());
-    };
-    let manifest = load(root)?;
-    let Some(Some(expected)) = manifest.get(&name) else {
-        return Ok(());
-    };
-    let path = owned_path(root, &name)?;
-    match fingerprint(&path) {
-        Ok(actual) if actual == *expected => fs::remove_file(path),
-        Ok(_) => Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error),
-    }
-}
-
 pub(super) fn reconcile(
     root: &Path,
     outputs: &BTreeSet<PathBuf>,
@@ -109,7 +87,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn special_cleanup_requires_unchanged_recorded_ownership() {
+    fn stale_cleanup_requires_unchanged_recorded_ownership() {
         let root = std::env::temp_dir().join(format!(
             "tua-owned-removal-{}-{}",
             std::process::id(),
@@ -132,9 +110,8 @@ mod tests {
         )
         .unwrap();
         fs::write(&edited, "user edit").unwrap();
-        for path in [&owned, &edited, &user] {
-            remove_owned(&root, path).unwrap();
-        }
+        let removed = reconcile(&root, &BTreeSet::new(), &BTreeSet::new()).unwrap();
+        assert_eq!(removed, 1);
         assert!(!owned.exists());
         assert_eq!(fs::read_to_string(&edited).unwrap(), "user edit");
         assert_eq!(fs::read_to_string(&user).unwrap(), "user");
