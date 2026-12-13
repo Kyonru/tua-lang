@@ -342,9 +342,16 @@ queries:
   declared parameter names and generic/variadic packs. An inferred call
   shape is not appended as a fake overload. Selection uses the checked
   overload identity when available or the pinned Luau-LSP prefix-pack
-  upstream subtype operation in a bounded scratch arena. Colon/metamethod
-  receivers and the exact trusted Signal-index selector receiver are
-  hidden **only** in a scratch display copy. No checked type is mutated.
+  upstream subtype operation in a bounded scratch arena. When the parser
+  recovers a missing argument after a comma, compatible alternatives with
+  that parameter slot take precedence. Optional `authoredParameterTags`
+  carries up to 64 real `---@param` comment lines from the checked function
+  declaration, with at most 4096 bytes including line breaks. Core matches
+  descriptions to checked parameter names. Colon/metamethod receivers and
+  the exact trusted Signal-index selector receiver are hidden in a scratch
+  display copy. Checked Signal emit signatures can use names agreed on by
+  the event's establishing inline callbacks, including unannotated
+  listeners. Disagreement leaves the checked payload type visible by itself.
 
 The adapter bounds detail operations to 512 locations/omissions, 256
 visited type nodes, 64 signatures, 128 parameters, and 8192 bytes per

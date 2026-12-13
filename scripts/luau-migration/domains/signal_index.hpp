@@ -113,6 +113,7 @@ struct Operation
     bool parenthesized = true;
     std::optional<Position> unannotatedVarargAt;
     size_t fixedCallbackParameters = 0;
+    std::vector<std::string> callbackNames;
     std::vector<std::pair<Position, size_t>> unannotatedCallbackParameters;
     size_t argumentCount = 0;
     std::optional<std::vector<std::string>> explicitPayload;
@@ -512,6 +513,8 @@ private:
                 size_t index = 0;
                 for (auto arg : callback->args)
                 {
+                    if (establishing)
+                        operation.callbackNames.emplace_back(arg->name.value);
                     if (!arg->annotation)
                         operation.unannotatedCallbackParameters.emplace_back(arg->location.end, index);
                     ++index;
@@ -659,6 +662,8 @@ public:
     };
     std::set<EventIdentity> capturedEvents, capturedExplicitEvents;
     std::map<std::string, std::pair<std::string, std::string>> busDefinitions;
+    std::map<EventIdentity, std::vector<std::string>> editorPayloadNames;
+    std::map<std::string, EventIdentity> editorEmitters;
     std::map<std::string, std::vector<PackBinding>> packBindings;
     struct ParameterBinding
     {
@@ -675,6 +680,8 @@ public:
         capturedEvents.clear();
         capturedExplicitEvents.clear();
         busDefinitions.clear();
+        editorPayloadNames.clear();
+        editorEmitters.clear();
         packBindings.clear();
         parameterBindings.clear();
     }
@@ -999,6 +1006,12 @@ private:
         if (!operation.parenthesized)
             insert(operation.module, operation.call.end, ")");
         mapping.editorMethods[operation.module].emplace(function, operation.methodName);
+        if (operation.method == "emit")
+        {
+            EventIdentity event{operation.bus, operation.event};
+            if (cache.editorPayloadNames.count(event))
+                cache.editorEmitters.emplace(function, std::move(event));
+        }
     }
 
     struct Signature
@@ -1233,6 +1246,31 @@ private:
             }
             if (site->method == "emit")
                 producers.push_back(site);
+        }
+        if (!producers.empty())
+        {
+            // Names are presentation facts from the same callbacks that
+            // establish the payload. Conflicting names leave the slot's
+            // checked type visible on its own.
+            std::optional<std::vector<std::string>> names;
+            for (const auto* site : explicitSites.empty() ? sites : explicitSites)
+            {
+                if (!site->inlineCallback || site->method == "off")
+                    continue;
+                if (!names)
+                    names = site->callbackNames;
+                else
+                {
+                    names->resize(std::min(names->size(), site->callbackNames.size()));
+                    for (size_t i = 0; i < names->size(); ++i)
+                        if ((*names)[i] != site->callbackNames[i])
+                            (*names)[i].clear();
+                }
+            }
+            if (names && std::any_of(names->begin(), names->end(), [](const auto& name) {
+                return !name.empty() && name != "_";
+            }))
+                cache.editorPayloadNames.emplace(identity, std::move(*names));
         }
         if (dynamicExplicit)
         {

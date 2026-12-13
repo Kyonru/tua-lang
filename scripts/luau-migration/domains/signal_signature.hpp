@@ -66,8 +66,20 @@ inline std::optional<Json> capturedSignature(const SignalContracts& contracts, c
     add(event, event);
     if (operation->method == "emit")
     {
+        const auto names = index.editorPayloadNames.find({operation->bus, operation->event});
         for (size_t i = 0; i < payload.size(); ++i)
-            add(labels[i].at("name") == "..." ? "...: " + labels[i].at("type").get<std::string>() : payload[i], payload[i]);
+        {
+            if (labels[i].at("name") == "...")
+                add("...: " + labels[i].at("type").get<std::string>(), payload[i]);
+            else if (names != index.editorPayloadNames.end() && i < names->second.size() &&
+                !names->second[i].empty() && names->second[i] != "_")
+            {
+                const auto label = names->second[i] + ": " + payload[i];
+                add(label, label);
+            }
+            else
+                add(payload[i], payload[i]);
+        }
     }
     else if (operation->method == "on" || operation->method == "once" ||
         (operation->method == "declare" && operation->argumentCount == 2))

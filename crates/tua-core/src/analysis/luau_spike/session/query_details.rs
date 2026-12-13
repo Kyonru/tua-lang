@@ -53,6 +53,7 @@ use std::path::PathBuf;
 const MAX_LOCATIONS: usize = 512;
 const MAX_SIGNATURES: usize = 64;
 const MAX_PARAMETERS: usize = 128;
+const MAX_PARAMETER_TAG_BYTES: usize = 4096;
 const MAX_LABEL_BYTES: usize = 8192;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -176,6 +177,8 @@ pub struct LuauSignature {
     pub builtin_documentation: Option<LuauBuiltinDocumentation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     love_documentation: Option<LuauLoveSignatureDocumentation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    authored_parameter_tags: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -213,14 +216,34 @@ impl LuauSignature {
             .filter(|documentation| !documentation.is_empty())
     }
 
-    pub fn parameter_documentation(&self) -> impl Iterator<Item = Option<&'static str>> {
+    pub fn parameter_documentation(&self) -> impl Iterator<Item = Option<String>> + '_ {
         let signature = self.love_signature();
-        (0..self.parameters.len()).map(move |index| {
-            signature
-                .and_then(|signature| signature.parameters.get(index))
-                .map(|parameter| parameter.documentation)
-                .filter(|documentation| !documentation.is_empty())
-        })
+        let mut authored: BTreeMap<String, Option<String>> = BTreeMap::new();
+        if !self.authored_parameter_tags.is_empty() {
+            let comments = self.authored_parameter_tags.join("\n");
+            let parsed = crate::parse_lua_doc_annotations("signature.lua", comments);
+            for annotation in parsed.annotations {
+                if let crate::LuaDocAnnotationKind::Param(parameter) = annotation.kind {
+                    authored
+                        .entry(parameter.name)
+                        .and_modify(|documentation| *documentation = None)
+                        .or_insert(annotation.documentation);
+                }
+            }
+        }
+        self.parameters
+            .iter()
+            .enumerate()
+            .map(move |(index, parameter)| {
+                let catalog = signature
+                    .and_then(|signature| signature.parameters.get(index))
+                    .map(|parameter| parameter.documentation)
+                    .filter(|documentation| !documentation.is_empty());
+                catalog.map(str::to_owned).or_else(|| {
+                    let (name, _) = parameter.label.split_once(": ")?;
+                    authored.remove(name).flatten()
+                })
+            })
     }
 }
 
@@ -451,6 +474,17 @@ fn validate_signatures(
     for signature in signatures {
         if !valid_text(&signature.label)
             || signature.parameters.len() > MAX_PARAMETERS
+            || signature.authored_parameter_tags.len() > MAX_SIGNATURES
+            || signature
+                .authored_parameter_tags
+                .iter()
+                .map(|tag| tag.len() + 1)
+                .sum::<usize>()
+                > MAX_PARAMETER_TAG_BYTES
+            || signature
+                .authored_parameter_tags
+                .iter()
+                .any(|tag| !tag.starts_with("---@param") || tag.contains(['\r', '\n']))
             || signature
                 .parameters
                 .iter()
@@ -1136,6 +1170,7 @@ mod tests {
             active_parameter: Some(0),
             builtin_documentation: None,
             love_documentation: None,
+            authored_parameter_tags: Vec::new(),
         };
         assert!(validate_signatures(std::slice::from_ref(&signature), Some(0), Some(0)).is_ok());
         assert!(validate_signatures(std::slice::from_ref(&signature), Some(1), Some(0)).is_err());

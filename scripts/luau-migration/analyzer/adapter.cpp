@@ -3368,12 +3368,12 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 result["details"] = sprite ? std::move(*sprite) : tua_editor::details(frontend, *module, *source, entry,
                     position, operation, projection, cancellation, request);
             }
-            else if (operation == "signature" && mode == "signals-index")
+            else if (operation == "signature")
             {
-                auto captured = tua_domain_spike::signal_editor::capturedSignature(session.signalContracts, session.signalIndex,
-                    session.projection, *module, *source, position);
-                result["details"] = captured ? std::move(*captured) : tua_editor::details(frontend, *module, *source, entry,
-                    position, operation, projection, cancellation, request);
+                auto captured = mode == "signals-index" ? tua_domain_spike::signal_editor::capturedSignature(
+                    session.signalContracts, session.signalIndex, session.projection, *module, *source, position) : std::nullopt;
+                result["details"] = captured ? std::move(*captured) : tua_editor::signatureHelp(frontend, *module,
+                    *source, entry, position, projection, cancellation, session.documentAnnotations, session.signalIndex);
             }
             else if (operation == "signal-graph")
                 result["details"] = {{"kind", "signal-graph"}};

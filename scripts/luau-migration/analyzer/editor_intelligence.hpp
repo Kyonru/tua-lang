@@ -20,6 +20,7 @@
 #include <Luau/Unifier.h>
 
 #include "../domains/projection.hpp"
+#include "../domains/signal_index.hpp"
 #include "ecs_magic.hpp"
 #include "editor_generic_bindings.hpp"
 #include "input_magic.hpp"
@@ -34,6 +35,12 @@
 #include <set>
 #include <string>
 #include <vector>
+
+namespace tua_doc
+{
+class Index;
+inline const std::vector<std::string>* parameterTagsForType(const Index&, Luau::TypeId);
+}
 
 namespace tua_editor
 {
@@ -631,15 +638,17 @@ inline std::string render(TypePackId type, ToStringOptions& options)
     return text;
 }
 
-inline Json signature(TypeId ty, bool omitFirst, bool generatedReceiver, size_t activeParameter, const ScopePtr& scope)
+inline Json signature(TypeId ty, bool omitFirst, bool generatedReceiver, size_t activeParameter, const ScopePtr& scope,
+    const tua_doc::Index& documentationIndex, const std::vector<std::string>* signalPayloadNames)
 {
     auto fn = get<FunctionType>(follow(ty));
     ToStringOptions options;
-    options.functionTypeArguments = !generatedReceiver;
+    options.functionTypeArguments = !generatedReceiver || signalPayloadNames;
     options.hideTableKind = true;
     options.scope = scope;
     Json parameters = Json::array();
     std::vector<TypeId> visibleArguments;
+    std::vector<std::optional<FunctionArgument>> signalArgumentNames;
     auto iterator = begin(fn->argTypes);
     size_t index = 0;
     for (; iterator != end(fn->argTypes); iterator++, index++)
@@ -648,7 +657,21 @@ inline Json signature(TypeId ty, bool omitFirst, bool generatedReceiver, size_t 
             continue;
         visibleArguments.push_back(*iterator);
         std::string label;
-        if (!generatedReceiver && index < fn->argNames.size() && fn->argNames[index] && fn->argNames[index]->name != "_")
+        if (signalPayloadNames)
+        {
+            std::optional<FunctionArgument> argument;
+            if (index >= 2 && index - 2 < signalPayloadNames->size())
+            {
+                const auto& name = (*signalPayloadNames)[index - 2];
+                if (!name.empty() && name != "_")
+                {
+                    label = name + ": ";
+                    argument = FunctionArgument{name, {}};
+                }
+            }
+            signalArgumentNames.push_back(std::move(argument));
+        }
+        else if (!generatedReceiver && index < fn->argNames.size() && fn->argNames[index] && fn->argNames[index]->name != "_")
             label = fn->argNames[index]->name + ": ";
         label += render(*iterator, options);
         if (label.size() > maxLabelBytes || parameters.size() >= maxParameters)
@@ -675,7 +698,9 @@ inline Json signature(TypeId ty, bool omitFirst, bool generatedReceiver, size_t 
     {
         FunctionType view = *fn;
         view.argTypes = displayArena.addTypePack(std::move(visibleArguments), iterator.tail());
-        if (!view.argNames.empty())
+        if (signalPayloadNames)
+            view.argNames = std::move(signalArgumentNames);
+        else if (!view.argNames.empty())
             view.argNames.erase(view.argNames.begin());
         view.hasSelf = false;
         display = displayArena.addType(std::move(view));
@@ -685,6 +710,8 @@ inline Json signature(TypeId ty, bool omitFirst, bool generatedReceiver, size_t 
         result["builtinDocumentation"] = documentation;
     if (const auto description = tua_love::signatureDocumentation(ty))
         result["loveDocumentation"] = {{"target", description->first}, {"variant", description->second}};
+    if (const auto* authored = tua_doc::parameterTagsForType(documentationIndex, ty))
+        result["authoredParameterTags"] = *authored;
     if (!result["parameters"].empty())
         result["activeParameter"] = std::min(activeParameter, result["parameters"].size() - 1);
     return result;
@@ -821,7 +848,8 @@ inline std::optional<Location> explicitAnyReceiver(const Module& module, const A
 
 inline Json signatureHelp(Frontend& frontend, const Module& module, const SourceModule& source, const ModuleName& entry,
     Position position, const tua_domain_spike::ProjectionMapping& projection,
-    const std::shared_ptr<FrontendCancellationToken>& cancellation)
+    const std::shared_ptr<FrontendCancellationToken>& cancellation, const tua_doc::Index& documentationIndex,
+    const tua_domain_spike::SignalIndexCache& signalIndex)
 {
     Json result{{"kind", "signature"}, {"signatures", Json::array()}};
     auto chain = findAstAncestryOfPosition(source, position, true);
@@ -867,6 +895,7 @@ inline Json signatureHelp(Frontend& frontend, const Module& module, const Source
     // source map and the reserved generated selector symbol; an authored
     // function spelling cannot activate it. Show the authored argument list.
     bool generatedReceiver = false;
+    const std::vector<std::string>* signalPayloadNames = nullptr;
     if (projection.applied && projection.sourceAwareSignalIndex)
     {
         auto mapped = projection.modules.find(entry);
@@ -882,6 +911,9 @@ inline Json signatureHelp(Frontend& frontend, const Module& module, const Source
                 name = global->name.value;
             generatedReceiver = name.rfind(tua_domain_spike::prefix + "IndexedUse", 0) == 0 &&
                 !exactProjectedSpan(mapped->second, call->func->location);
+            if (generatedReceiver)
+                if (const auto emitter = signalIndex.editorEmitters.find(name); emitter != signalIndex.editorEmitters.end())
+                    signalPayloadNames = &signalIndex.editorPayloadNames.at(emitter->second);
         }
     }
     const bool omitFirst = call->self || isMetamethod || generatedReceiver;
@@ -938,7 +970,8 @@ inline Json signatureHelp(Frontend& frontend, const Module& module, const Source
     {
         if (cancellation->requested())
             return {{"kind", "signature"}, {"signatures", Json::array()}};
-        result["signatures"].push_back(signature(function, omitFirst, generatedReceiver, activeParameter, scope));
+        result["signatures"].push_back(signature(function, omitFirst, generatedReceiver, activeParameter, scope,
+            documentationIndex, signalPayloadNames));
     }
     if (activeSignature)
     {
@@ -954,8 +987,6 @@ inline Json details(Frontend& frontend, const Module& module, const SourceModule
     Position position, const std::string& operation, const tua_domain_spike::ProjectionMapping& projection,
     const std::shared_ptr<FrontendCancellationToken>& cancellation, const Json& request)
 {
-    if (operation == "signature")
-        return signatureHelp(frontend, module, source, entry, position, projection, cancellation);
     if (operation == "definition" || operation == "type-definition")
         return navigation(frontend, module, source, entry, position, operation, projection, request);
     throw std::runtime_error("Unknown upstream editor operation");

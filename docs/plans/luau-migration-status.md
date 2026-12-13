@@ -6639,3 +6639,17 @@ qualification, and M8 requires a replay using its final HEAD.
   signature before changing the provider. The separate parsed-structure
   recovery fixture still needs an exact `damage` token on its malformed
   function declaration.
+- The final signature and imported-hint replay passed all nine focused
+  LSP fixtures, including the exact imported `Player.Player` type,
+  authored parameter documentation across edits, stock LuaCATS and LÖVE
+  overloads, and all three Signal name revisions. The native signature
+  metadata validator passed its fabricated-index controls.
+  `m8-authored-signature-and-imported-hints-exact.log` SHA
+  `986b627cf0538490cfbad5330a3ff4379914bfd7effd69044f4ee4418f52839a`.
+- A replay of the historical Scene3D placement fixture preserved the
+  camera, collider, instance and character completions, the exact
+  optional hit fields, the sweep radius and the raycast distance slot.
+  It still lacks the world factory hover guidance and authored
+  placement, ray and distance parameter documentation.
+  `scene3d-native-editor-parity-probe.json` SHA
+  `58dd50212e5ff4917057cfb3a0889e023d456a87c9c6a2fa3e9adbed39fe6483`.

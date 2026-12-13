@@ -1,8 +1,9 @@
 use super::*;
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn signature_help_returns_known_function_signature() {
-    let uri = "file:///tmp/signature-help.tua";
+    let uri = "file:///tmp/signature-help.luau";
     let source = r#"type Player = { hp: number }
 
 local player: Player = { hp = 10 }
@@ -10,21 +11,20 @@ local player: Player = { hp = 10 }
 ---@param target Player player receiving damage
 ---@param amount number damage amount
 ---@return Player updated player
-local function damage(target, amount)
+local function damage(target: Player, amount: number): Player
   return target
 end
 
 damage(player, 
 "#;
-    let output = run_messages(vec![
-        did_open(uri, source),
-        signature_help_request(2, uri, source, "damage(player, "),
-    ]);
-    let response = response_with_id(&output, 2);
+    let mut server = TestServer::new();
+    server.send(did_open(uri, source));
+    server.send(signature_help_request(2, uri, source, "damage(player, "));
+    let response = response_with_id(server.output(), 2);
 
     assert_eq!(
-        response["result"]["signatures"][0]["label"],
-        "function damage(target: Player, amount: number): Player"
+        response["result"]["signatures"][0]["label"], "(target: Player, amount: number) -> Player",
+        "{response}"
     );
     assert_eq!(response["result"]["activeSignature"], 0);
     assert_eq!(response["result"]["activeParameter"], 1);
@@ -44,6 +44,18 @@ damage(player,
         response["result"]["signatures"][0]["parameters"][1]["documentation"]["value"],
         "damage amount"
     );
+
+    let inert = source
+        .replace("---@param target", "local example = [=[\n---@param target")
+        .replace("local function damage", "]=]\nlocal function damage");
+    server.send(did_change(uri, &inert, 2));
+    server.send(signature_help_request(3, uri, &inert, "damage(player, "));
+    let parameters = response_with_id(server.output(), 3)["result"]["signatures"][0]["parameters"]
+        .as_array()
+        .unwrap();
+    assert!(parameters
+        .iter()
+        .all(|parameter| parameter["documentation"].is_null()));
 }
 
 #[test]
@@ -148,8 +160,11 @@ end
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn signature_help_returns_signal_event_payload_signature() {
-    let uri = "file:///tmp/signal-signature-help.tua";
+    let project = TempProject::new("signal-signature-help");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = project.uri_for("src/main.tua");
     let source = r#"type Player = {
   name: string,
   hp: number,
@@ -162,23 +177,80 @@ end)
 
 events:emit("player.hit",
 "#;
+    project.write("src/main.tua", source);
     let output = run_messages(vec![
-        did_open(uri, source),
-        signature_help_request(2, uri, source, "events:emit(\"player.hit\","),
+        initialize_with_pull_diagnostics(1, project.uri(), false),
+        did_open(&uri, source),
+        signature_help_request(2, &uri, source, "events:emit(\"player.hit\","),
     ]);
     let response = response_with_id(&output, 2);
 
     assert_eq!(
         response["result"]["signatures"][0]["label"],
-        "function events:emit(\"player.hit\", player: Player, damage: number): nil"
+        "(\"player.hit\", player: { hp: number, name: string }, damage: number) -> ()",
+        "{response}"
     );
     assert_eq!(response["result"]["activeSignature"], 0);
     assert_eq!(response["result"]["activeParameter"], 1);
     assert_eq!(
         response["result"]["signatures"][0]["parameters"][1]["label"],
-        "player: Player"
+        "player: { hp: number, name: string }"
+    );
+    assert_eq!(
+        response["result"]["signatures"][0]["parameters"][2]["label"],
+        "damage: number"
     );
 }
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn signal_emit_signature_tracks_names_from_unannotated_cross_module_listeners() {
+    let project = TempProject::new("signal-signature-listener-names");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/events.luau", "return signal()\n");
+    let main = r#"local events = require("./events")
+events:emit("score", 7, true)
+"#;
+    let listeners = r#"local events = require("./events")
+events:on("score", function(total, final)
+  local score: number = total
+  local done: boolean = final
+end)
+"#;
+    project.write("src/main.tua", main);
+    project.write("src/listeners.luau", listeners);
+    let main_uri = project.uri_for("src/main.tua");
+    let listener_uri = project.uri_for("src/listeners.luau");
+    let conflict = format!("{listeners}events:once(\"score\", function(other, final) end)\n");
+    let renamed = listeners.replace("total", "points");
+    let signature = |id| signature_help_request(id, &main_uri, main, "events:emit(\"score\", ");
+    let mut server = TestServer::new();
+    for message in [
+        initialize_with_pull_diagnostics(1, project.uri(), false),
+        did_open(&main_uri, main),
+        did_open(&listener_uri, listeners),
+        signature(2),
+        did_change(&listener_uri, &conflict, 2),
+        signature(3),
+        did_change(&listener_uri, &renamed, 3),
+        signature(4),
+    ] {
+        server.send(message);
+    }
+    let output = server.output();
+    for (id, label) in [
+        (2, "(\"score\", total: number, final: boolean) -> ()"),
+        (3, "(\"score\", number, final: boolean) -> ()"),
+        (4, "(\"score\", points: number, final: boolean) -> ()"),
+    ] {
+        assert_signature_label(output, id, label);
+        assert_eq!(
+            response_with_id(output, id)["result"]["activeParameter"],
+            1
+        );
+    }
+}
+
 #[test]
 #[cfg(feature = "luau-migration-spike")]
 fn signature_help_accepts_trigger_context() {
@@ -297,10 +369,10 @@ Loader.load("assets/jump.wav",
     ));
     let response = response_with_id(server.output(), 2);
 
-    assert_eq!(
-        response["result"]["signatures"].as_array().unwrap().len(),
-        2
-    );
+    let signatures = response["result"]["signatures"]
+        .as_array()
+        .unwrap_or_else(|| panic!("expected checked LuaCATS signatures: {response}"));
+    assert_eq!(signatures.len(), 2);
     assert_eq!(
         response["result"]["signatures"][0]["label"],
         "(path: string) -> Image"
@@ -357,10 +429,10 @@ fn signature_help_returns_love_overloads_and_parameter_docs() {
     ));
     let response = response_with_id(server.output(), 2);
 
-    assert_eq!(
-        response["result"]["signatures"].as_array().unwrap().len(),
-        6
-    );
+    let signatures = response["result"]["signatures"]
+        .as_array()
+        .unwrap_or_else(|| panic!("expected checked LÖVE signatures: {response}"));
+    assert_eq!(signatures.len(), 6);
     assert_eq!(
         response["result"]["signatures"][0]["label"],
         "(text: string, x: number?, y: number?, r: number?, sx: number?, sy: number?, ox: number?, oy: number?, kx: number?, ky: number?) -> ()"
@@ -455,22 +527,23 @@ return {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn imported_signature_keeps_aliases_and_docs_after_unsaved_dependency_edits() {
     let temp = TempProject::new("signature-import-edits");
     let source = "local Player = require('player')\nlocal player = Player.makePlayer(\n";
-    let provider = r#"type Player = { name: string }
+    let provider = r#"export type Player = { name: string }
 ---@param name string player name
 ---@return Player created player
-local function makePlayer(name)
+local function makePlayer(name: string): Player
   return { name = name }
 end
 return { makePlayer = makePlayer }
 "#;
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
-    temp.write("src/player.tua", provider);
+    temp.write("src/player.luau", provider);
     let uri = temp.uri_for("src/main.tua");
-    let provider_uri = temp.uri_for("src/player.tua");
+    let provider_uri = temp.uri_for("src/player.luau");
     let edited = provider.replace("player name", "display name");
     // Dispatch each request before the next edit: the stream scheduler may
     // prioritize later didChange notifications over queued signature requests.
@@ -489,11 +562,7 @@ return { makePlayer = makePlayer }
     .flat_map(|message| server.handle_message(message).unwrap_or_default())
     .collect();
     for (id, documentation) in [(2, "player name"), (3, "display name"), (4, "player name")] {
-        assert_signature_label(
-            &output,
-            id,
-            "function Player.makePlayer(name: string): Player",
-        );
+        assert_signature_label(&output, id, "(name: string) -> Player.Player");
         let response = response_with_id(&output, id);
         assert_eq!(
             response["result"]["signatures"][0]["parameters"][0]["documentation"]["value"],

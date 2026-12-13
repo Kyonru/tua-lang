@@ -24,6 +24,7 @@ struct Annotations
     bool mustUse = false;
     std::optional<std::string> deprecated;
     std::string prose;
+    std::vector<std::string> parameterTags;
 
     bool hasGuidance() const { return mustUse || deprecated.has_value(); }
 };
@@ -57,6 +58,7 @@ inline Lines capture(const SourceModule& source, const std::string& text)
     Lines result;
     Annotations block;
     bool proseOverflow = false;
+    size_t parameterBytes = 0;
     unsigned next = 0;
     const auto& lines = view.analysis.starts;
     const auto blankLines = [&](unsigned first, unsigned end) {
@@ -64,7 +66,7 @@ inline Lines capture(const SourceModule& source, const std::string& text)
             .find_first_not_of(" \t\r\n") == std::string_view::npos;
     };
     const auto flush = [&] {
-        if (block.hasGuidance() || !block.prose.empty())
+        if (block.hasGuidance() || !block.prose.empty() || !block.parameterTags.empty())
         {
             auto declaration = next;
             while (declaration + 1 < lines.size() && blankLines(declaration, declaration + 1))
@@ -74,6 +76,7 @@ inline Lines capture(const SourceModule& source, const std::string& text)
         }
         block = {};
         proseOverflow = false;
+        parameterBytes = 0;
     };
     for (const auto& comment : source.commentLocations)
     {
@@ -110,6 +113,17 @@ inline Lines capture(const SourceModule& source, const std::string& text)
             }))
                 guidance = {};
             block.deprecated = std::string(guidance);
+        }
+        else if (key == "@param" && parameterBytes <= 4096)
+        {
+            parameterBytes += spelling.size() + 4;
+            if (parameterBytes <= 4096 && block.parameterTags.size() < 64)
+                block.parameterTags.push_back("---" + std::string(spelling));
+            else
+            {
+                block.parameterTags.clear();
+                parameterBytes = 4097;
+            }
         }
         else if (spelling.front() != '@' && spelling.front() != '|' && !proseOverflow)
         {
@@ -229,6 +243,12 @@ private:
     std::map<ModuleName, Lines> documents;
     std::set<ModuleName> guided;
 };
+
+inline const std::vector<std::string>* parameterTagsForType(const Index& index, TypeId type)
+{
+    const auto* annotations = index.forType(type);
+    return annotations && !annotations->parameterTags.empty() ? &annotations->parameterTags : nullptr;
+}
 
 enum class Rule
 {
