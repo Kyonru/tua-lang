@@ -1041,9 +1041,11 @@ test(false)
     assert_definition_text(&output, 2, uri, source, "test");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn definition_returns_cross_file_module_and_export_locations() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
 local Player = require("<|module|>player")
@@ -1085,15 +1087,20 @@ return {
         definition_request_at(4, &main_uri, fixture.position("lua_export")),
     ]);
 
-    assert_definition_text(&output, 2, &player_uri, player, "makePlayer");
+    assert_eq!(
+        response_with_id(&output, 2)["result"],
+        module_entry_location(&player_uri)
+    );
     assert_definition_text(&output, 3, &player_uri, player, "makePlayer");
     assert_definition_text(&output, 4, &legacy_uri, legacy, "clamp");
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn editor_regression_definition_keeps_disk_backed_required_module_after_close() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
 local Player = require("<|module|>player")
@@ -1124,8 +1131,19 @@ return {
         definition_request_at(3, &main_uri, fixture.position("export")),
     ]);
 
-    assert_definition_text(&output, 2, &player_uri, player, "makePlayer");
+    assert_eq!(
+        response_with_id(&output, 2)["result"],
+        module_entry_location(&player_uri)
+    );
     assert_definition_text(&output, 3, &player_uri, player, "makePlayer");
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn module_entry_location(uri: &str) -> Value {
+    json!({"uri":uri,"range":{
+        "start":{"line":0,"character":0},
+        "end":{"line":0,"character":0}
+    }})
 }
 
 #[test]
@@ -1853,6 +1871,7 @@ end
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn call_hierarchy_returns_same_file_and_cross_file_callers() {
     let temp = TempProject::new("call-hierarchy-modules");
     let player = r#"type Player = { name: string }
@@ -1876,7 +1895,7 @@ local function spawn()
 end
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/player.tua", player);
     temp.write("src/main.tua", main);
 
@@ -1991,6 +2010,7 @@ fn call_hierarchy_unknown_symbol_returns_empty_array() {
     assert_eq!(response_with_id(&output, 2)["result"], json!([]));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn document_link_returns_resolved_require_targets() {
     let temp = TempProject::new("document-links");
     let main = r#"local Player = require("player")
@@ -1998,7 +2018,7 @@ local Legacy = require("legacy")
 local Missing = require("missing")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main);
     temp.write("src/player.tua", "return {}\n");
     temp.write("src/legacy.lua", "return {}\n");
@@ -2007,6 +2027,7 @@ local Missing = require("missing")
     let player_uri = temp.uri_for("src/player.tua");
     let legacy_uri = temp.uri_for("src/legacy.lua");
     let output = run_messages(vec![
+        initialize_with_root(1, temp.uri()),
         did_open(&main_uri, main),
         document_link_request(2, &main_uri),
     ]);

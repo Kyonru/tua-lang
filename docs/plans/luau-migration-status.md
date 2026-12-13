@@ -6565,3 +6565,13 @@ qualification, and M8 requires a replay using its final HEAD.
   LÖVE catalog signatures, navigation and stock runtime diagnostics.
   `trailing-overload-module-navigation-and-stock-diagnostics-linked.log`
   SHA `dea3c0d5e8a033eada29478aeab2b16fdcfeec5b781b97746635f9629a90a933`.
+- Ported the historical mixed-module, closed-provider, call hierarchy and
+  document-link fixtures. The require literal jumps to the actual module
+  entry, member navigation selects the exported name, and closing a
+  module buffer preserves navigation through its disk-backed source. The
+  checked call hierarchy kept exact same-file and cross-file call sites.
+  The document links still resolve the typed and stock Lua providers and
+  omit the missing module. All four linked fixtures passed in the same
+  replay.
+  `historical-adopted-call-hierarchy-and-module-navigation.json` SHA
+  `ce3ea197919bbae0c4976df16a3444f98a7ae658084d5ce7920ca4d5d169bf99`.
