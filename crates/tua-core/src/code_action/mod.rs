@@ -274,7 +274,9 @@ fn diagnostic_quick_fix_actions(
                 }
             }
             Some(DiagnosticCode::DOMAIN_LOVE_CALLBACK) => {
-                if let Some(action) = rename_love_callback_action(parsed, diagnostic) {
+                if let Some(action) =
+                    rename_love_callback_action(&parsed.path, &parsed.source, diagnostic)
+                {
                     actions.push(action);
                 }
             }
@@ -548,7 +550,11 @@ fn create_missing_love_callbacks_action(parsed: &ParsedSource) -> Option<Assist>
     })
 }
 
-fn rename_love_callback_action(parsed: &ParsedSource, diagnostic: &Diagnostic) -> Option<Assist> {
+pub(crate) fn rename_love_callback_action(
+    path: &Path,
+    source: &str,
+    diagnostic: &Diagnostic,
+) -> Option<Assist> {
     let span = SourceSpan {
         start: SourcePosition {
             line: diagnostic.line,
@@ -559,7 +565,7 @@ fn rename_love_callback_action(parsed: &ParsedSource, diagnostic: &Diagnostic) -
             column: diagnostic.end_column,
         },
     };
-    let current = source_text_for_span(&parsed.source, span)?;
+    let current = source_text_for_span(source, span)?;
     let replacement = love_callback::closest_name(current)?;
 
     if replacement == current {
@@ -570,9 +576,9 @@ fn rename_love_callback_action(parsed: &ParsedSource, diagnostic: &Diagnostic) -
         title: format!("Rename to `love.{replacement}`"),
         kind: AssistKind::QuickFix,
         edit: edit_for(
-            parsed.path.clone(),
+            path.to_path_buf(),
             TextEdit {
-                path: parsed.path.clone(),
+                path: path.to_path_buf(),
                 span,
                 new_text: replacement.to_owned(),
             },

@@ -148,6 +148,7 @@ impl LuauProjectAnalysis {
             {
                 continue;
             }
+            let mut message = std::borrow::Cow::Borrowed(diagnostic.message.as_str());
             let code = match diagnostic.origin {
                 LuauDiagnosticOrigin::Syntax | LuauDiagnosticOrigin::Compiler => {
                     DiagnosticCode::SYNTAX_PARSE
@@ -169,6 +170,34 @@ impl LuauProjectAnalysis {
                             && code.category() == crate::DiagnosticCategory::LoweringEmission
                     })
                     .unwrap_or(DiagnosticCode::ASSET_SHADER_UNIFORM),
+                LuauDiagnosticOrigin::Domain
+                    if diagnostic.code.as_deref() == Some("TuaLoveUnknownCallback") =>
+                {
+                    let Some(replacement) = crate::love_callback::closest_name(&diagnostic.message)
+                        .filter(|replacement| *replacement != diagnostic.message)
+                    else {
+                        continue;
+                    };
+                    message = format!(
+                        "unknown LOVE callback `love.{}`; did you mean `love.{replacement}`?",
+                        diagnostic.message
+                    )
+                    .into();
+                    DiagnosticCode::DOMAIN_LOVE_CALLBACK
+                }
+                LuauDiagnosticOrigin::Domain
+                    if diagnostic.code.as_deref() == Some("TuaLoveIncompatibleCallback") =>
+                {
+                    let Some(callback) = crate::love_callback::item(&diagnostic.message) else {
+                        continue;
+                    };
+                    message = format!(
+                        "LOVE callback `love.{}` has an incompatible parameter type; expected `{}`",
+                        diagnostic.message, callback.detail
+                    )
+                    .into();
+                    DiagnosticCode::DOMAIN_LOVE_CALLBACK
+                }
                 LuauDiagnosticOrigin::Domain => diagnostic
                     .code
                     .as_deref()
@@ -194,7 +223,7 @@ impl LuauProjectAnalysis {
                         span.start.line,
                         span.start.column,
                         severity,
-                        &diagnostic.message,
+                        message.as_ref(),
                     )
                     .with_range(
                         span.start.line,
@@ -213,11 +242,7 @@ impl LuauProjectAnalysis {
                         config_path,
                         1,
                         1,
-                        format!(
-                            "Luau {}: {}",
-                            diagnostic.module.display(),
-                            diagnostic.message
-                        ),
+                        format!("Luau {}: {}", diagnostic.module.display(), message),
                     )
                     .with_code(code),
                 );

@@ -35,6 +35,7 @@ pub(crate) fn closest_name(name: &str) -> Option<&'static str> {
     let name_len = name.chars().count();
     let (candidate, distance) = items()
         .into_iter()
+        .filter(|item| name_len.abs_diff(item.label.chars().count()) <= 2)
         .map(|item| (item.label, edit_distance(name, item.label)))
         .min_by_key(|(candidate, distance)| (*distance, *candidate))?;
     let longest = name_len.max(candidate.chars().count());

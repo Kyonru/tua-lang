@@ -44,8 +44,10 @@ legacy deletion is authorized by a partial spike.
   two preserved stock Lua runtime overrides. The latest native and CLI
   checks restore Input, Audio and Sprite configuration diagnostic IDs.
   The mixed-suffix Input, recursive Sprite and stock Audio replays are
-  also recorded below. Complete the remaining parity and exact host
-  gates before the M7 default switch and M8 retirement.
+  also recorded below. The latest linked preview matches the frozen
+  LÖVE callback diagnostics and passes all 52 canonical projects after
+  updating Starfall's startup callback. Complete the remaining parity
+  and exact host gates before the M7 default switch and M8 retirement.
 
 ## Baseline and resume point
 
@@ -1743,11 +1745,10 @@ been routed to the upstream engine; there is no legacy fallback.
 
 ## Acceptance traceability
 
-All rows below are **pending** for the migration. Baselines and exact test
-names are inventoried in M0 and will be linked per row as the implementation
-slices land. A row's ID is stable; it is not a claim that the new language
-already supports it. Each subsequent ledger update must record command,
-actual result, evidence hash/path and candidate revision for any changed row.
+These rows track the baseline requirements, qualified preview evidence and
+remaining checks. The evidence sections record results, candidate revisions,
+and report paths and hashes. A row with only a requirement still needs its
+evidence linked. Final artifacts need their own results after retirement.
 
 | ID | Milestone/prerequisites | Public contract / expected result |
 | --- | --- | --- |
@@ -1902,11 +1903,11 @@ not just runtime output, declaration presence or completion item counts.
 | GP.SAVE.03 | P1, `save_contracts.tua` | The replay verifies historical input and current output contracts for named and inline callbacks, overlay refresh, and the documented unschematized old payload at runtime. |
 | GP.SAVE.04 | P1, `save_contracts.tua` | The inferred Store selector sees the imported Save schema during checking and installed IDE queries. Unsaved schema changes update exact completion and reject the previous field. The stock flush and reopen scenario passes. See GP.COMBO.04 and the checkpoint below for evidence. |
 | GP.SAVE.05 | P1, `save_contracts.tua` | Imported records, composed descriptors and returned contracts retain their precise types. An unsaved historical schema edit reaches both the named and unannotated inline migrations. |
-| GP.BT.01 | P1, `behavior_tree.tua`, `behavior_tree_ecs.tua` | Actor context from typed actions/conditions through combinators/decorators/new/tree/runner.context |
-| GP.BT.02 | P1, same | Reject incompatible actor contracts, allow context-free waits |
-| GP.BT.03 | P1, same | Contextual callback/status types, imported trees, ECS schema alias references |
+| GP.BT.01 | P1, `behavior_tree.tua`, `behavior_tree_ecs.tua` | The [Behavior Tree checkpoint](#m5-statemachine-and-behaviortree-qualification) follows the imported actor through heterogeneous composites, decorators, waits and the runner. Both stock interpreters pass actor and runner assertions. |
+| GP.BT.02 | P1, same | The native checkpoint rejects mixed actor contracts and wrong status values. The same valid composites include context-free waits. |
+| GP.BT.03 | P1, same | The imported named sibling contextualizes actor, delta and exit reason in unannotated callbacks. The shared native tests cover the ECS Brain composition and provider overlays. The [ECS alias replay](#ecs-schema-aliases-and-ordered-callbacks) covers authored alias references. |
 | GP.BT.04 | P1, same | Dynamic empty-new/setRoot, extracted constructors and unknown callbacks as documented |
-| GP.BT.05 | P1, same | Authored tree preview and source-linked node selection |
+| GP.BT.05 | P1, same | Both the retained tree graph and installed VS Code render the authored preview and navigation, and refresh after an unsaved edit. See GP.EDIT.06 and the private replay. |
 | GP.INPUT.01 | P2, `input.tua` | The [Input replay](#input-and-audio-replay) verifies configuration-derived control and pair names and rejects an unknown pair field through the CLI. |
 | GP.INPUT.02 | P2, `input.tua` | The replay shows one numeric scalar return and a two-number pair return in editor signatures. Both stock interpreters and LÖVE execute the fixture. |
 | GP.INPUT.03 | P2, `input.tua` | The replay verifies keyboard and gamepad completion, the exact device union and source diagnostics with the original `TL5008`. |
@@ -1920,24 +1921,24 @@ not just runtime output, declaration presence or completion item counts.
 | GP.GLSL.03 | P0, same | The captured include/entry overlays preserve original paths/ranges, independently restore disk state and recheck only affected modules. Repeat the inventory and installed-host gate on final artifacts. |
 | GP.GLSL.04 | P0, same | Native LÖVE and glslang checks matched the frozen compiler across all 11 original shader files for desktop and GLES, including original GLSL and loader lines. Compiler-off preserves the static missing-entry-point error. |
 | GP.GLSL.05 | P0, same | The [ShaderScan checkpoint](#m5-shaderscan-contextual-assignment-and-love-configuration-regression) verifies checked nullable results and callbacks, asset paths, preload/cancellation, and last-working shader recovery and replacement on stock LÖVE. GLSL validation remains independent and qualified in the shader replay. Repeat on final artifacts. |
-| GP.I18N.01 | P1, `localization.tua` | Catalog-derived keys/locale names completion |
-| GP.I18N.02 | P1, same | Named placeholder/plural argument completion/checking |
-| GP.I18N.03 | P1, same | Precise guaranteed string/dialogue returns, broader dynamic returns |
-| GP.I18N.04 | P1, same | Missing key/locale/placeholder/plural errors, missing translation fixes |
-| GP.I18N.05 | P1, same | Navigation/refs/rename in catalog/literal/dialogue, conflict checks |
-| GP.I18N.06 | P1, same | Explorer and runtime fallback |
-| GP.DLG.01 | P1, `dialogue.tua`, dialogue projects | Separate `.tdialogue` grammar/generated typed modules/provenance |
-| GP.DLG.02 | P1, same | Schema context/local state/bindings/readonly and field completion/navigation |
-| GP.DLG.03 | P1, same | Typed actions/payloads/outcomes/events/characters/expressions |
-| GP.DLG.04 | P1, same | Flow labels/nav/completion/rename/reachability/conditions |
-| GP.DLG.05 | P1, same | Text IDs/placeholders/voice cues/character-locale relationships/authored text |
-| GP.DLG.06 | P1, same | Checkpoint/history/context refresh without replaying events after successful edits |
-| GP.DLG.07 | P1, same | Static preview vs live inspection, prose-preserving formatter |
-| GP.DLG.08 | P1, same | No project module execution during analysis |
-| GP.POOL.01 | P2, `object_pool.tua` | Factory payload inference to acquire/release/reset/cleanup callbacks/imported pools |
+| GP.I18N.01 | P1, `localization.tua` | `m5/i18n-editor-02/report.json` verifies catalog-derived key and locale completion through the shared editor, including LSP, API and MCP. |
+| GP.I18N.02 | P1, same | The same replay verifies named argument completion. The `233f3392` CLI fixture and GP.COMBO.07 exercise validation and actual plural selection. |
+| GP.I18N.03 | P1, same | The `233f3392` native and CLI records check literal, array and dynamic lookups, imported wrappers and returned values. The canonical dialogue/locale scenario passes both stock interpreters. |
+| GP.I18N.04 | P1, same | `m5/i18n-cli-01/report.json` covers native and catalog diagnostics. The editor report records the missing-translation quick fix. GP.COMBO.07 verifies the authored placeholder mismatch. |
+| GP.I18N.05 | P1, same | The editor report records definitions, six references and rename in the catalog and typed source. The `editor-all-release-06` replay checks authored Dialogue text-ID navigation and rename. |
+| GP.I18N.06 | P1, same | The Explorer transport replays unsaved and restored translations, installed VS Code renders the French sample, and GP.COMBO.07 checks the locale fallback at runtime. |
+| GP.DLG.01 | P1, `dialogue.tua`, dialogue projects | The `814c54bb` CLI report verifies the independent parser, checked generated interfaces, authored UTF-8 and CRLF spans and actual stock emitted modules. |
+| GP.DLG.02 | P1, same | `m6/dialogue-readonly-proof/editor-all-release-06/report.json` verifies context, readonly and exact originating fields through actual typed editor queries. GP.COMBO.06 checks persisted locals and typed context. |
+| GP.DLG.03 | P1, same | The `814c54bb` checker and `editor-all-release-06` prove contextual actions, event payloads, characters and expressions. The advanced stock Lua scenarios exercise real actions and outcomes. |
+| GP.DLG.04 | P1, same | The `editor-all-release-06` report covers label completion, exact references and renames. The production Dialogue diagnostics and canonical conditions projects verify reachability and guards. |
+| GP.DLG.05 | P1, same | The editor report covers authored text IDs and placeholders, typed character context and source-linked voice assets. GP.COMBO.07 checks locale fallback, text and arguments on both interpreters. |
+| GP.DLG.06 | P1, same | GP.COMBO.06 verifies checked checkpoint recovery, fresh facts and retained locals. GP.COMBO.07 and the advanced stock replays verify locale refresh and no duplicate events. |
+| GP.DLG.07 | P1, same | The installed `fd159a7e` replay covers unsaved prose, preview navigation, recovery and visibility. The separate authored Dialogue format gate and runtime scenarios preserve prose and live state. |
+| GP.DLG.08 | P1, same | The `814c54bb` source-role proof uses checked interface data only and rejects malformed authored DSL explicitly. The module and transport confinement controls preserve the no-execution boundary. |
+| GP.POOL.01 | P2, `object_pool.tua` | The `bdd5a81d` production checkpoint verifies actual factory return TypeIds, unannotated reset and disposal, invalid payloads and an imported provider edit. |
 | GP.POOL.02 | P2, same | Option schema source links and constructor wrapper fixes |
 | GP.POOL.03 | P2, same | Actual CLI and graph prove the conservative unreleased-acquisition hint and known ECS cleanup. The candidate matches the frozen feature example and retains the hint for wrong world, component, pool, entity, object, or missing destruction. |
-| GP.POOL.04 | P2, same | Explorer, duplicate/foreign release, cleanup, active/available ownership |
+| GP.POOL.04 | P2, same | The installed Pool Explorer replay verifies authored actions and overlay refresh. The [Starfall checkpoint](#starfall-pool-ownership-parity-2026-12-11) exercises cleanup and distinct ownership; the stock runtime suite covers release and counts. |
 | GP.READ.01 | P1, `readonly.tua` | The [Readonly host replay](#readonly-and-native-love-object-qualification) verifies the nested element type through an imported view and `ipairs`, including an actual installed hover. |
 | GP.READ.02 | P1, same | The established ten-case runtime and type controls cover table mutators. The installed editor rejects both a nested write and a mutable parameter escape on an unsaved mixed-suffix consumer. |
 | GP.READ.03 | P1, same | The stock replays read the owned alias's update through the same borrowed view on both supported interpreters. Earlier generic-wrapper and owned-identity controls remain linked in the Readonly checkpoint. |
@@ -1986,7 +1987,7 @@ not just runtime output, declaration presence or completion item counts.
 | ID | Acceptance |
 | --- | --- |
 | GP.LOVE.01 | Generate definitions from authoritative catalog; inheritance, constructors, self, overloads, packs, docs, parameter names, enums |
-| GP.LOVE.02 | Contextual lifecycle and input contracts, typed `love.conf`, and typed `love.load` argument indexing verified. Both argument lists and missing-argument diagnostics passed. Stock standalone and fused runs observed the supplied argument. |
+| GP.LOVE.02 | [LÖVE callback replay](#love-callback-contract) verifies contextual lifecycle and keyboard types, exact `TL5006` ranges, the quick fix and a stock keyboard dispatch. Prior typed `love.conf` and `love.load` tests cover both argument lists, missing indices and real stock standalone and fused arguments. |
 | GP.LOVE.03 | The [native object replay](#readonly-and-native-love-object-qualification) verifies Image and ImageData through an inferred two-result factory, alias and nested mixed-suffix re-export. Both compiler revisions yield the same dimensions in stock LÖVE. Actual installed hover and method diagnostics preserve the distinct objects. |
 | GP.LOVE.04 | Native/helper asset path completion/checks/format, metadata hover/nav/refs/previews |
 | GP.LOVE.05 | Actual LuaJIT/LÖVE target globals/signatures/availability/platform caveats, no Roblox assumptions |
@@ -2034,7 +2035,7 @@ correctness checks rather than matching diagnostic counts.
 | GP.DIAG.10 | The [Input replay](#input-and-audio-replay) matches the frozen compiler's `TL5008` for source, control name and range errors, and verifies source completion. |
 | GP.DIAG.11 | State/event/transition validation |
 | GP.DIAG.12 | The [Audio replay](#input-and-audio-replay) retains `TL5009` for configuration relationships. The Workbench verifies the current asset inventory, authored metadata and invalidation. |
-| GP.DIAG.13 | Stock target API and callback contracts. The preview restores `TL4076` default behavior, toggle and authored ranges from the retained Luau AST. Repeat on final HEAD. |
+| GP.DIAG.13 | The [LÖVE callback replay](#love-callback-contract) matches the frozen `TL5006` spelling, severity, arity, type and authored ranges, including the exact typo fix. The preview also restores `TL4076` callback order, default and toggle. Repeat on final HEAD. |
 | GP.DIAG.14 | Qualified in preview. Native per-module LuaJIT shape and hot-loop guidance preserves checked types, severity, suppression and emitted Lua. CLI, retained LSP, API and MCP passed. Repeat on final HEAD. |
 | GP.DIAG.15 | Qualified in preview. Checked `@nodiscard`/deprecation warnings, editor presentation and source edits work with ordinary Lua, typed code and LuaCATS signatures. Repeat on final HEAD. |
 | GP.DIAG.16 | Unsupported target/runtime failures immune to nocheck/severity overrides |
@@ -4773,3 +4774,40 @@ qualification, and M8 requires a replay using its final HEAD.
   `adopted.log` SHA `a661c48b6d53bf8191b36173c7a8f198d0ad547af3c359d00eb0f68eaaab590e`,
   `checked-native.json` SHA `5924cec317cff5d49347e12b24b967df21ec76724b38b3ec64474d040b44a5ea`,
   and `cli-qualification.log` SHA `8e5a37d42c3f899279dd2eb2d72395ed1d13052b19d2c7ee69023ae163fdcd2e`.
+
+### LÖVE callback contract
+
+- The older preview accepted a misspelled `love.udpate`, a required
+  parameter on `love.draw` and a numeric key parameter on
+  `love.keypressed`. The repaired CLI matches the frozen `TL5006`
+  messages, severity and positions in all three cases. The native hook
+  checks the marked catalog callback and uses upstream subtyping on
+  explicit annotations. It visits newly checked LÖVE modules only.
+  Local shadowing, omitted trailing arguments and a nilable unused
+  argument pass. Warm requests preserve the findings with no new check.
+- The generated LÖVE 11.5 keyboard callback uses the key, scancode and
+  repeat flag in the order used by the pinned stock SDL event source.
+  The shipped game sources can use that exact contextual type. The
+  actual stock event queue delivered all three values to unannotated
+  keyboard parameters, and the fixture ran update and drew a canvas.
+  The editor offered an exact `udpate` → `update` edit, cleared
+  diagnostics and the action after unsaved correction, and left disk
+  bytes unchanged. The focused Rust LSP replay also passed.
+- The first full corpus replay exposed Starfall's overly narrow
+  `love.load` argument annotation. Removing it preserves the inferred
+  optional indexed string and leaves the emitted behavior unchanged.
+  The real Starfall checkout formatted and checked. A clean copy with
+  an isolated save identity completed its stock scripted round. The
+  corrected corpus replay passed all 52 projects and 971 emitted Lua
+  files using their stock target interpreters.
+- Under `love-callback-diagnostic-parity`, `adopted-qualified.log` SHA
+  `57b0b853b3887d535080627f3a6e7e6a4ff7e00e2e10d2398203ba74c4c346be`,
+  `checked-native.json` SHA `89c2a4fd91b30b66e7f5aa619c2d68a8b953467d7c8ae448d89b6512ff1d71b7`,
+  `editor.json` SHA `26293da19b005246300a9f32a55f82c1e239e372ad348f2838e93cb35c1c0cc6`,
+  `lsp-direct-corrected.log` SHA `a9dfd5dd0912fad0d66236086e406450ed9a4c83ab626b483942126a3fe2fe6e`,
+  `playback.log` SHA `be704b7f7cc497499107585f562a16c5069154590dfd69c9044045971f8fc855`,
+  `starfall-native.log` SHA `0bc6be83921721ac217a70ba45d744f28f0aa6b526af0680c9618ac1e0d61f50`,
+  and `canonical-corrected/report.json` SHA
+  `a8a3baa29e3dcc60c3826947d89b1d625fb7b0368343d0e0755bee0a107d555c`.
+  The Rust release link started from `531f40b5` plus the working
+  callback repair. Repeat with a clean HEAD for final qualification.

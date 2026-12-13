@@ -3,7 +3,10 @@
 //! policy filters ignored or disabled rules before the editor exposes them.
 
 use super::super::{transport, AuthoredLines, LuauDiagnosticOrigin, LuauError, LuauSpan};
-use crate::{AssistEdit, AssistKind, CodeAction, Diagnostic, SourceSpan, TextEdit};
+use crate::{
+    AssistEdit, AssistKind, CodeAction, Diagnostic, DiagnosticCode, SourcePosition, SourceSpan,
+    TextEdit,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -231,6 +234,27 @@ pub fn adopted_editor_code_actions(
     let mut fix_all = Vec::new();
     let mut unused_imports = Vec::new();
     let wants = |kind| requested_kinds.is_empty() || requested_kinds.contains(&kind);
+    if wants(AssistKind::QuickFix) {
+        for diagnostic in effective_diagnostics.iter().filter(|diagnostic| {
+            diagnostic.file == path && diagnostic.code == Some(DiagnosticCode::DOMAIN_LOVE_CALLBACK)
+        }) {
+            let reason = SourceSpan {
+                start: SourcePosition {
+                    line: diagnostic.line,
+                    column: diagnostic.column,
+                },
+                end: SourcePosition {
+                    line: diagnostic.end_line,
+                    column: diagnostic.end_column,
+                },
+            };
+            if overlaps(reason, selection) {
+                result.extend(crate::code_action::rename_love_callback_action(
+                    path, source, diagnostic,
+                ));
+            }
+        }
+    }
     for candidate in actions {
         let Some(reason) = lines.span(candidate.diagnostic.span) else {
             continue;

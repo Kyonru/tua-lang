@@ -44,7 +44,7 @@ local scene = stateMachine({
   },
 })
 
-function love.load(args: { string })
+function love.load(args)
   game.best = save.load()
   world.reset()
   player.reset(world.width / 2, world.height / 2)

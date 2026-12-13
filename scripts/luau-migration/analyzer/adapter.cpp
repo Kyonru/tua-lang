@@ -2450,6 +2450,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 metrics["restoredNativeExpectations"][name] = tua_ecs_spike::restoreExpectedTypes(*checkedSource, *checkedModule);
             if (nativeStore)
                 tua_store::restoreExpectedTypes(*checkedSource, *checkedModule);
+            if (production && nativeLove && roles.value(name, "authored") == "authored")
+                tua_love::checkCallbackDeclarations(*checkedSource, *checkedModule, frontend.globals, frontend.builtinTypes, *cancellation);
             if (session.loveClearNative)
                 metrics["checkedLoveClearCalls"][name] = tua_love::checkOverloadedCalls(*checkedSource, *checkedModule, frontend.builtinTypes);
             if (nativeGame)
@@ -2519,7 +2521,11 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                     ? tua_domain_spike::signal_editor::publicDiagnostic(error, frontend, projection, session.signalEditor)
                     : toString(error));
         if (domainFinding)
+        {
             item["code"] = domainFinding->code;
+            if (domainFinding->code == "TuaLoveUnknownCallback")
+                item["severity"] = "warning";
+        }
         if (get<ExplicitFunctionAnnotationRecommended>(error))
             item["code"] = "ExplicitFunctionAnnotationRecommended";
         if (auto domain = session.dialogueErrors.find(error.moduleName); domain != session.dialogueErrors.end() &&

@@ -257,6 +257,24 @@ impl Generator {
                             "unfilteredArg: { [number]: string? }".into(),
                         ];
                     }
+                    if path == ["love"] && item.label == "keypressed" {
+                        // The 11.5 host always supplies a scancode followed by
+                        // the repeat flag. The catalog also records the older
+                        // callback ABI where the repeat flag was second.
+                        if functions.len() != 2
+                            || functions[0].0
+                                != [
+                                    "key: KeyConstant",
+                                    "scancode: Scancode",
+                                    "isrepeat: boolean",
+                                ]
+                            || functions[1].0 != ["key: KeyConstant", "isrepeat: boolean"]
+                            || functions.iter().any(|(_, returns)| returns != "()")
+                        {
+                            return Err("Unexpected pinned love.keypressed catalog shape".into());
+                        }
+                        functions.truncate(1);
+                    }
                     let types = functions
                         .into_iter()
                         .map(|(params, returns)| {

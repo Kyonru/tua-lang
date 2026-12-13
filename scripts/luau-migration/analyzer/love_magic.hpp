@@ -6,10 +6,14 @@
 // and finite flag suffix using actual upstream checked operand types.
 #include "ecs_magic.hpp"
 
+#include <Luau/AstQuery.h>
+#include <Luau/Lexer.h>
 #include <Luau/Normalize.h>
 #include <Luau/MagicFunctionContextualAssignment.h>
 #include <Luau/StructuralTypeEquality.h>
+#include <Luau/Subtyping.h>
 #include <Luau/ToString.h>
+#include <Luau/TypeFunctionRuntime.h>
 #include <Luau/UnifierSharedState.h>
 
 namespace tua_love
@@ -360,6 +364,117 @@ inline bool containsClearHook(TypeId type, unsigned depth = 0)
             if (containsClearHook(part, depth + 1))
                 return true;
     return false;
+}
+
+// The declaration context supplies types to unannotated parameters but
+// does not validate how LÖVE invokes a registered function. Walk only
+// newly checked LÖVE modules that mention the host, using the same
+// marked catalog declarations and upstream subtyping for explicit types.
+inline void checkCallbackDeclarations(const SourceModule& source, Module& module, GlobalTypes& globals,
+    NotNull<BuiltinTypes> builtins, FrontendCancellationToken& cancellation)
+{
+    const auto host = tua_ecs_spike::lookupHostBinding(globals, "love");
+    if (!host || !source.names->get("love").value)
+        return;
+
+    struct Visitor : AstVisitor
+    {
+        Module& module;
+        TypeId host;
+        NotNull<BuiltinTypes> builtins;
+        FrontendCancellationToken& cancellation;
+        TypeArena arena;
+        InternalErrorReporter ice;
+        UnifierSharedState shared{&ice};
+        Normalizer normalizer{&arena, builtins, NotNull{&shared}, SolverMode::New};
+        TypeCheckLimits limits;
+        TypeFunctionRuntime runtime{NotNull{&ice}, NotNull{&limits}};
+        Subtyping subtyping{builtins, NotNull{&arena}, NotNull{&normalizer}, NotNull{&runtime}, NotNull{&ice}};
+
+        Visitor(Module& module, TypeId host, NotNull<BuiltinTypes> builtins, FrontendCancellationToken& cancellation)
+            : module(module), host(host), builtins(builtins), cancellation(cancellation)
+        {
+        }
+
+        bool visit(AstNode*) override { return !cancellation.requested(); }
+        bool visit(AstType*) override { return false; }
+
+        void report(const Location& location, std::string_view code, const std::string& message)
+        {
+            module.errors.emplace_back(location, module.name, tua_domain_diagnostics::error(code, message));
+        }
+
+        void check(AstStatFunction& declaration)
+        {
+            auto field = declaration.name->as<AstExprIndexName>();
+            const auto receiver = field && field->op == '.' ? field->expr->as<AstExprGlobal>() : nullptr;
+            if (!receiver || receiver->name != "love")
+                return;
+            const auto scope = findScopeAtPosition(module, field->location.begin);
+            if (!scope)
+                return;
+            const auto binding = scope->lookup(Symbol(receiver->name));
+            if (!binding || follow(*binding) != follow(host))
+                return;
+
+            auto value = member(host, field->index.value);
+            if (!value)
+            {
+                report(field->indexLocation, "TuaLoveUnknownCallback", field->index.value);
+                return;
+            }
+            const auto optional = get<UnionType>(follow(*value));
+            if (!optional)
+                return;
+            for (const auto option : optional->options)
+            {
+                const auto callback = get<FunctionType>(follow(option));
+                if (callback && callback->magic && dynamic_cast<const CallbackAssignment*>(callback->magic.get()))
+                {
+                    validate(declaration, *field, *callback, NotNull{scope.get()});
+                    return;
+                }
+            }
+        }
+
+        void validate(const AstStatFunction& declaration, const AstExprIndexName& field, const FunctionType& callback,
+            NotNull<Scope> scope)
+        {
+            const auto [parameters, tail] = flatten(callback.argTypes);
+            if (tail)
+                return;
+            size_t required = declaration.func->args.size;
+            bool incompatible = false;
+            for (size_t i = 0; i < declaration.func->args.size; ++i)
+            {
+                const auto annotation = declaration.func->args.data[i]->annotation;
+                const auto actual = annotation ? module.astResolvedTypes.find(annotation) : nullptr;
+                if (i < parameters.size())
+                {
+                    if (actual && !subtyping.isSubtype(parameters[i], *actual, scope).isSubtype)
+                        incompatible = true;
+                }
+                else if (actual && subtyping.isSubtype(builtins->nilType, *actual, scope).isSubtype)
+                    --required;
+            }
+            const std::string name = std::string("LOVE callback `love.") + field.index.value + "`";
+            if (required > parameters.size())
+                report(field.indexLocation, "TL5006", name + " receives at most " + std::to_string(parameters.size()) +
+                    (parameters.size() == 1 ? " parameter" : " parameters") + ", but this declaration requires " + std::to_string(required));
+            else if (incompatible)
+                report(field.indexLocation, "TuaLoveIncompatibleCallback", field.index.value);
+        }
+
+        bool visit(AstStatFunction* declaration) override
+        {
+            if (cancellation.requested())
+                return false;
+            check(*declaration);
+            return true;
+        }
+    };
+    Visitor visitor{module, *host, builtins, cancellation};
+    source.root->visit(&visitor);
 }
 
 // This pin's TypeChecker2 does not invoke typeCheck on intersection members.

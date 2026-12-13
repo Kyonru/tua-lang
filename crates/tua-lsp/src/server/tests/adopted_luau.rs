@@ -1769,6 +1769,87 @@ print(_clash)
 }
 
 #[test]
+fn adopted_luau_checks_and_repairs_love_callback_declarations() {
+    let project = TempProject::new("adopted-love-callbacks");
+    project.write("tua.toml", &CONFIG.replace("luajit", "love11-luajit"));
+    let source = r#"function love.udpate(_dt: number)
+end
+
+function love.draw(_extra: string)
+end
+
+function love.keypressed(key: number)
+  print(key)
+end
+
+local function shadow()
+  local love = {}
+  function love.udpate(key: number)
+    return key
+  end
+  return love.udpate(1)
+end
+return shadow()
+"#;
+    let fixed = source
+        .replacen("love.udpate", "love.update", 1)
+        .replace("_extra: string", "_extra: string?")
+        .replacen("key: number", "key: string", 1);
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(pull(2, &uri));
+    server.send_without_drain(code_action_request_with_only(
+        3,
+        &uri,
+        &["quickfix"],
+        vec![],
+    ));
+    let report = response_with_id(server.output(), 2);
+    let diagnostics = report["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{report}"));
+    assert_eq!(diagnostics.len(), 3, "{report}");
+    for (diagnostic, (name, severity)) in
+        diagnostics
+            .iter()
+            .zip([("udpate", 2), ("draw", 1), ("keypressed", 1)])
+    {
+        assert_eq!(diagnostic["code"], "TL5006", "{diagnostic}");
+        assert_eq!(diagnostic["severity"], severity, "{diagnostic}");
+        assert_eq!(range_text(source, &diagnostic["range"]), name);
+    }
+    assert!(diagnostics[2]["message"]
+        .as_str()
+        .unwrap()
+        .contains("scancode: Scancode"));
+    let reply = response_with_id(server.output(), 3);
+    let actions = reply["result"].as_array().unwrap();
+    let correction = actions
+        .iter()
+        .find(|action| action["title"] == "Rename to `love.update`")
+        .unwrap_or_else(|| panic!("{reply}"));
+    let edit = &correction["edit"]["changes"][uri.as_str()][0];
+    assert_eq!(range_text(source, &edit["range"]), "udpate");
+    assert_eq!(edit["newText"], "update");
+    server.send_without_drain(did_change(&uri, &fixed, 2));
+    server.send_without_drain(pull(4, &uri));
+    server.send_without_drain(code_action_request_with_only(
+        5,
+        &uri,
+        &["quickfix"],
+        vec![],
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 4)["result"]["items"],
+        json!([])
+    );
+    assert_eq!(response_with_id(server.output(), 5)["result"], json!([]));
+}
+
+#[test]
 fn adopted_luau_lazy_reference_lenses_use_actual_function_value_origins() {
     let project = TempProject::new("adopted-native-reference-lenses");
     let dependency = r#"--!strict
