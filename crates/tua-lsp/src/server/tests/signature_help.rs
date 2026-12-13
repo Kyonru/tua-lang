@@ -260,21 +260,42 @@ wrap(load("asset.png")
     assert_eq!(response["result"]["activeParameter"], 0);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn signature_help_returns_lua_doc_overloads() {
-    let uri = "file:///tmp/signature-help-overload.tua";
-    let source = r#"---@overload fun(path: string): Image
+    let project = TempProject::new("stock-luacats-signature-overload");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    project.write(
+        "src/loader.lua",
+        r#"---@overload fun(path: string): Image
 ---@overload fun(path: string, mode: "stream"): Source
 local function load(path, mode)
-  return nil
+  if mode == "stream" then
+    return love.audio.newSource(path, "stream")
+  end
+  return love.graphics.newImage(path)
 end
 
-load("assets/jump.wav",
+return { load = load }
+"#,
+    );
+    let source = r#"local Loader = require("./loader")
+Loader.load("assets/jump.wav",
 "#;
-    let output = run_messages(vec![
-        did_open(uri, source),
-        signature_help_request(2, uri, source, "load(\"assets/jump.wav\","),
-    ]);
-    let response = response_with_id(&output, 2);
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, source));
+    server.send(signature_help_request(
+        2,
+        &uri,
+        source,
+        "load(\"assets/jump.wav\",",
+    ));
+    let response = response_with_id(server.output(), 2);
 
     assert_eq!(
         response["result"]["signatures"].as_array().unwrap().len(),
@@ -282,14 +303,38 @@ load("assets/jump.wav",
     );
     assert_eq!(
         response["result"]["signatures"][0]["label"],
-        "function load(path: string): Image"
+        "(path: string) -> Image"
     );
     assert_eq!(
         response["result"]["signatures"][1]["label"],
-        "function load(path: string, mode: \"stream\"): Source"
+        "(path: string, mode: \"stream\") -> Source"
     );
     assert_eq!(response["result"]["activeSignature"], 1);
     assert_eq!(response["result"]["activeParameter"], 1);
+
+    let auto_closed = source.replace(",\n", ",)\n");
+    server.send(did_change(&uri, &auto_closed, 2));
+    server.send(signature_help_request(
+        3,
+        &uri,
+        &auto_closed,
+        "load(\"assets/jump.wav\",",
+    ));
+    let result = &response_with_id(server.output(), 3)["result"];
+    assert_eq!(result["activeSignature"], 1);
+    assert_eq!(result["activeParameter"], 1);
+
+    let edited = source.replace("load(\"assets/jump.wav\",", "load(\"assets/jump.wav\")");
+    server.send(did_change(&uri, &edited, 3));
+    server.send(signature_help_request(
+        4,
+        &uri,
+        &edited,
+        "load(\"assets/jump",
+    ));
+    let result = &response_with_id(server.output(), 4)["result"];
+    assert_eq!(result["activeSignature"], 0);
+    assert_eq!(result["activeParameter"], 0);
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]

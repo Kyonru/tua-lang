@@ -690,12 +690,27 @@ inline Json signature(TypeId ty, bool omitFirst, bool generatedReceiver, size_t 
     return result;
 }
 
+inline bool hasSignatureArgument(TypeId type, size_t index)
+{
+    const auto* function = get<FunctionType>(follow(type));
+    auto argument = begin(function->argTypes);
+    for (size_t slot = 0; argument != end(function->argTypes); ++argument, ++slot)
+        if (slot == index)
+            return true;
+    if (const auto tail = argument.tail())
+    {
+        const auto* variadic = get<VariadicTypePack>(*tail);
+        return !variadic || !variadic->hidden;
+    }
+    return false;
+}
+
 // Pinned Luau-LSP uses an upstream prefix-pack subtype check to highlight an
 // overload during incomplete calls. No authored type function reaches this
 // operation (the adapter's all-source preflight forbids them). Use a scratch
 // arena and bounded native limits; never mutate the checked module.
 inline std::optional<size_t> matchIncompleteOverload(Frontend& frontend, const Module& module, const AstExprCall& call,
-    const std::vector<TypeId>& functions, bool isMetamethod, const ScopePtr& scope,
+    const std::vector<TypeId>& functions, bool isMetamethod, std::optional<size_t> expectedArgument, const ScopePtr& scope,
     const std::shared_ptr<FrontendCancellationToken>& cancellation)
 {
     if (!scope || functions.empty() || cancellation->requested())
@@ -736,20 +751,26 @@ inline std::optional<size_t> matchIncompleteOverload(Frontend& frontend, const M
     }
     if (prefix.size() > maxParameters)
         return std::nullopt;
-    if (prefix.empty())
+    if (prefix.empty() && !expectedArgument)
         for (size_t index = 0; index < functions.size(); ++index)
             if (isEmpty(get<FunctionType>(functions[index])->argTypes))
                 return index;
     TypePackId arguments = arena.addTypePack(prefix, frontend.builtinTypes->anyTypePack);
+    std::optional<size_t> firstMatch;
     for (size_t index = 0; index < functions.size(); ++index)
     {
         if (cancellation->requested() || TimeTrace::getClock() > *limits.finishTime)
             return std::nullopt;
         auto fn = get<FunctionType>(functions[index]);
         if (subtyping.isSubtype(fn->argTypes, arguments, NotNull{scope.get()}, {}).isSubtype)
-            return index;
+        {
+            if (!expectedArgument || hasSignatureArgument(functions[index], *expectedArgument))
+                return index;
+            if (!firstMatch)
+                firstMatch = index;
+        }
     }
-    return std::nullopt;
+    return firstMatch;
 }
 
 // Trusted builders can refine the return pack of an individual call. Display
@@ -873,8 +894,24 @@ inline Json signatureHelp(Frontend& frontend, const Module& module, const Source
         ++activeParameter;
     }
 
+    // The solver may resolve the shorter overload using the completed
+    // arguments. A recovered argument after a comma belongs to a visible
+    // slot in the signature being presented.
+    const bool recoveredArgument = activeParameter < call->args.size && call->args.data[activeParameter]->is<AstExprError>();
+    // With an editor-inserted closing parenthesis, the pinned parser
+    // reports the same missing slot on the closer without an error node.
+    const bool trailingComma = activeParameter == call->args.size && activeParameter > 0 &&
+        std::any_of(source.parseErrors.begin(), source.parseErrors.end(), [&](const ParseError& error) {
+            const auto location = error.getLocation();
+            return location.begin == position && location.end == call->argLocation.end &&
+                error.getMessage() == "Expected expression after ',' but got ')' instead";
+        });
+    const bool completingArgument = activeParameter > 0 && (recoveredArgument || trailingComma);
     if (generatedReceiver && activeParameter > 0)
         --activeParameter;
+    const auto expectedArgument = completingArgument
+        ? std::optional<size_t>{activeParameter + size_t(omitFirst)}
+        : std::nullopt;
 
     if (auto resolved = module.astOverloadResolvedTypes.find(call); !activeSignature && resolved)
     {
@@ -890,8 +927,12 @@ inline Json signatureHelp(Frontend& frontend, const Module& module, const Source
     }
     if (!activeSignature && functions.size() == 1)
         activeSignature = 0;
-    if (!activeSignature)
-        activeSignature = matchIncompleteOverload(frontend, module, *call, functions, isMetamethod, scope, cancellation);
+    if (!activeSignature || (functions.size() > 1 && expectedArgument && !hasSignatureArgument(functions[*activeSignature], *expectedArgument)))
+    {
+        auto matched = matchIncompleteOverload(frontend, module, *call, functions, isMetamethod, expectedArgument, scope, cancellation);
+        if (!activeSignature || (matched && expectedArgument && hasSignatureArgument(functions[*matched], *expectedArgument)))
+            activeSignature = matched;
+    }
 
     for (TypeId function : functions)
     {

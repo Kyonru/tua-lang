@@ -6546,3 +6546,22 @@ qualification, and M8 requires a replay using its final HEAD.
   globals also still have different diagnostic presentations.
   `stock-lua-editor-dialect-diagnostic-parity.json` SHA
   `a8975cdd468976011fe705bc824e2e8fdae61043e0641c85769d103097f3adb2`.
+- Signature help now prefers a compatible overload with the recovered
+  argument slot after a comma. This covers an unfinished call and the
+  pinned parser's missing-argument diagnostic at an editor-inserted
+  closing parenthesis. The existing prefix type check and earlier
+  selection still apply when no overload has the new slot. Native probes
+  passed the two cursor forms, completed overloads, the excess-argument
+  case, and zero warm rechecks. The linked historical LuaCATS fixture
+  keeps both source-library overloads and follows the second argument.
+  No upstream patch or dependency revision changed.
+  `trailing-comma-overload-native-build.log` SHA
+  `5b51022e53c500fbf509e0b726f7b6e65d86e7921e40c77ad770cd2ae107892d`.
+  `trailing-comma-overload-native-probe.json` SHA
+  `588138a91a83197354d652cc814697fb7f6cfcb546a5e6a58a8d219c69730c73`.
+  `trailing-comma-overload-native-intelligence.json` SHA
+  `9fa953909f23ea0a4a35b2c229f071b85341d9bcf8186f1620f1fa6f0c32d924`.
+  The linked run passed one CLI and 13 LSP fixtures, including Signal,
+  LÖVE catalog signatures, navigation and stock runtime diagnostics.
+  `trailing-overload-module-navigation-and-stock-diagnostics-linked.log`
+  SHA `dea3c0d5e8a033eada29478aeab2b16fdcfeec5b781b97746635f9629a90a933`.
