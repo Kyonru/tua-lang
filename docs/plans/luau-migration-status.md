@@ -6811,3 +6811,20 @@ qualification, and M8 requires a replay using its final HEAD.
   `91dd8282cf6031415a6c21d6b865393dd0a81ebdb58386cfc42c450412b2f94f`.
   `colon-completion-domain-controls.log` SHA
   `257ebb10342409c830ca445d86f058a6d40ecac3c2128d4aa1145bfe9a228cae`.
+- Replayed a local routing trial for ordinary Lua workspaces without a
+  language marker. The linked baseline and candidate each passed 17 of
+  18 focused tests. Both failed the existing unconverted `.tua` fixture
+  for LuaCATS namespace navigation. On stdio, the native trial retained
+  LuaCATS method names and types, exact module navigation, completion,
+  unsaved type propagation and lexical renames. The compatibility replay
+  identified an error response for hover in valid LuaJIT-only syntax,
+  an upstream `UnknownRequire` for a dynamic path, missing output-root
+  module admission, and extra errors for imports performed for side
+  effects. The stock runtime replay runs that last pattern under both
+  LuaJIT and Lua 5.1. The trial routing was reverted pending parity.
+  `marker-free-stock-editor-routing-trial-linked.log` SHA
+  `b18f7519e5ec65f96736fe34d067519ee0b32f9bbacaec0706539d491b73d3ef`.
+  `marker-free-stock-editor-routing-trial-stdio.log` SHA
+  `70fca06d9e93fcbfac8ca66459733b05536c0bf1df3eba05e283a88b718651e0`.
+  `marker-free-stock-editor-routing-trial-compatibility.log` SHA
+  `975779a5b97c11b761bab5a1aecd419d21023981e45807e3276d7eb569e58c58`.
