@@ -437,9 +437,9 @@ impl AnalysisHost {
         };
         let snapshot = self.vfs.snapshot();
         let mut cache = self
-            .stock_lua_shaders
+            .stock_lua_loaders
             .lock()
-            .map_err(|_| "stock Lua shader cache lock poisoned")?;
+            .map_err(|_| "stock Lua loader cache lock poisoned")?;
         crate::shader_validation::stock_lua_shader_requests(
             workspace, index, &mut cache, &snapshot, owns,
         )
@@ -455,9 +455,9 @@ impl AnalysisHost {
         };
         let snapshot = self.vfs.snapshot();
         let mut cache = self
-            .stock_lua_shaders
+            .stock_lua_loaders
             .lock()
-            .map_err(|_| "stock Lua shader cache lock poisoned")?;
+            .map_err(|_| "stock Lua loader cache lock poisoned")?;
         crate::shader_validation::collect_stock_lua_shader_references(
             workspace,
             index,

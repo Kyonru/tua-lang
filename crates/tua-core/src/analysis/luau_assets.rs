@@ -3,7 +3,7 @@
 //! validation, metadata and suggestions. No legacy semantic pass or direct
 //! request-time filesystem lookup.
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -398,58 +398,96 @@ impl AnalysisHost {
         let Some(index) = &self.asset_index else {
             return crate::AssetInventory::default();
         };
-        let mut references = analysis
+        let references = analysis
             .map(|analysis| self.adopted_asset_references(analysis, workspace))
             .unwrap_or_default();
-        let excluded = workspace.analysis_output_roots();
-        let mut assets = index
-            .files()
-            .filter_map(|(path, relative, extension, dimensions)| {
-                if !path.starts_with(workspace.root())
-                    || excluded.iter().any(|root| path.starts_with(root))
-                {
-                    return None;
-                }
-                let category = asset::asset_category_for_extension(extension)?;
-                let mut references = references.remove(path).unwrap_or_default();
-                references.sort_by_key(|reference| {
-                    (
-                        reference.path.clone(),
-                        reference.span.start.line,
-                        reference.span.start.column,
-                        reference.loader_kind,
-                    )
-                });
-                references.dedup();
-                Some(crate::ProjectAsset {
-                    path: path.to_path_buf(),
-                    relative_path: relative.to_owned(),
-                    category,
-                    extension: extension.to_owned(),
-                    dimensions,
-                    references,
-                })
-            })
-            .collect::<Vec<_>>();
-        assets.sort_by(|left, right| {
-            left.category
-                .cmp(&right.category)
-                .then_with(|| left.relative_path.cmp(&right.relative_path))
-                .then_with(|| left.path.cmp(&right.path))
-        });
-        let diagnostics = if complete {
-            assets.iter().filter(|asset| asset.references.is_empty()).map(|asset| {
-                Diagnostic::new(&asset.path, 1, 1, DiagnosticSeverity::Hint, format!(
-                    "asset `{}` has no static Tua or Lua references; dynamically loaded assets may still be used",
-                    asset.relative_path
-                )).with_code(DiagnosticCode::ASSET_UNUSED)
-            }).collect()
-        } else {
-            Vec::new()
+        workspace_asset_inventory(index, workspace, references, complete, |_| true)
+    }
+
+    /// Collect literal loader references in a marker-free stock Lua workspace.
+    pub fn stock_lua_asset_inventory(
+        &self,
+        workspace: &ProjectWorkspace,
+        owns: impl Fn(&Path) -> bool,
+    ) -> Result<(crate::AssetInventory, bool), String> {
+        let Some(index) = &self.asset_index else {
+            return Ok((crate::AssetInventory::default(), true));
         };
-        crate::AssetInventory {
-            assets,
-            diagnostics,
-        }
+        let files = self.vfs.snapshot();
+        let mut cache = self
+            .stock_lua_loaders
+            .lock()
+            .map_err(|_| "stock Lua loader cache lock poisoned")?;
+        let (references, complete) = crate::shader_validation::collect_stock_lua_asset_references(
+            workspace, index, &mut cache, &files, &owns,
+        );
+        drop(cache);
+        let complete = complete
+            && !files.files().any(|file| {
+                file.kind() == crate::VfsSourceKind::Tua
+                    && owns(file.path())
+                    && !workspace.is_ignored(file.path())
+                    && !workspace.is_type_library_path(file.path())
+                    && workspace.luau_adoption_diagnostic(file.path()).is_some()
+            });
+        let inventory = workspace_asset_inventory(index, workspace, references, complete, owns);
+        Ok((inventory, complete))
+    }
+}
+
+fn workspace_asset_inventory(
+    index: &asset::AssetIndex,
+    workspace: &ProjectWorkspace,
+    mut references: BTreeMap<PathBuf, Vec<crate::AssetReference>>,
+    complete: bool,
+    owns: impl Fn(&Path) -> bool,
+) -> crate::AssetInventory {
+    let excluded = workspace.analysis_output_roots();
+    let mut assets = index
+        .files()
+        .filter_map(|(path, relative, extension, dimensions)| {
+            if !path.starts_with(workspace.root())
+                || !owns(path)
+                || excluded.iter().any(|root| path.starts_with(root))
+            {
+                return None;
+            }
+            let category = asset::asset_category_for_extension(extension)?;
+            let mut references = references.remove(path).unwrap_or_default();
+            references.sort_by_key(|reference| {
+                (
+                    reference.path.clone(),
+                    reference.span.start.line,
+                    reference.span.start.column,
+                    reference.loader_kind,
+                )
+            });
+            references.dedup();
+            Some(crate::ProjectAsset {
+                path: path.to_path_buf(),
+                relative_path: relative.to_owned(),
+                category,
+                extension: extension.to_owned(),
+                dimensions,
+                references,
+            })
+        })
+        .collect::<Vec<_>>();
+    assets.sort_by(|left, right| {
+        left.category
+            .cmp(&right.category)
+            .then_with(|| left.relative_path.cmp(&right.relative_path))
+            .then_with(|| left.path.cmp(&right.path))
+    });
+    let diagnostics = assets
+        .iter()
+        .filter(|asset| complete && asset.references.is_empty())
+        .map(|asset| {
+            super::asset_queries::unused_asset_diagnostic(&asset.path, &asset.relative_path)
+        })
+        .collect();
+    crate::AssetInventory {
+        assets,
+        diagnostics,
     }
 }

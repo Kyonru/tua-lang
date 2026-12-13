@@ -4,24 +4,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
+#[cfg(not(feature = "luau-migration-spike"))]
+use tua_core::AssetInventory;
 use tua_core::{
-    AnalysisCacheStats, AssetInventory, AssistKind, InlineCompletionBudget,
-    InlineCompletionOptions, InspectorItem, ModelCompletionRejectionReason,
-    ModelCompletionValidationRequest, PreparedInlineCompletion, ProjectModel, RenameEdit,
-    SourcePosition, SourceSpan, DEFAULT_MODEL_CONTEXT_BYTES, MAX_MODEL_CONTEXT_BYTES,
+    AnalysisCacheStats, AssistKind, InlineCompletionBudget, InlineCompletionOptions, InspectorItem,
+    ModelCompletionRejectionReason, ModelCompletionValidationRequest, PreparedInlineCompletion,
+    ProjectModel, RenameEdit, SourcePosition, SourceSpan, DEFAULT_MODEL_CONTEXT_BYTES,
+    MAX_MODEL_CONTEXT_BYTES,
 };
 
 use super::configuration::WorkspaceSettings;
+#[cfg(not(feature = "luau-migration-spike"))]
+use super::protocol::lsp_asset_inventory_from_core;
 use super::protocol::{
     call_hierarchy_identity_from_lsp, code_lens_resolve_data, completion_for_client,
     completion_resolve_data, core_diagnostic_from_lsp_with_snapshot, error_response,
-    lsp_asset_inventory_from_core, lsp_call_hierarchy_incoming_call, lsp_call_hierarchy_item,
-    lsp_call_hierarchy_outgoing_call, lsp_code_action_from_core, lsp_code_lens_from_core,
-    lsp_completion_from_core, lsp_diagnostic_from_core, lsp_document_highlight_from_core,
-    lsp_document_link_from_core, lsp_document_symbol_from_core, lsp_ecs_graph_from_core,
-    lsp_folding_range_from_core, lsp_full_document_text_edit, lsp_hover_from_core,
-    lsp_inlay_hint_from_core, lsp_inline_completion_from_core, lsp_inspector_items_from_core,
-    lsp_location_from_core, lsp_module_dependency_graph_from_core, lsp_object_pool_graph_from_core,
+    lsp_call_hierarchy_incoming_call, lsp_call_hierarchy_item, lsp_call_hierarchy_outgoing_call,
+    lsp_code_action_from_core, lsp_code_lens_from_core, lsp_completion_from_core,
+    lsp_diagnostic_from_core, lsp_document_highlight_from_core, lsp_document_link_from_core,
+    lsp_document_symbol_from_core, lsp_ecs_graph_from_core, lsp_folding_range_from_core,
+    lsp_full_document_text_edit, lsp_hover_from_core, lsp_inlay_hint_from_core,
+    lsp_inline_completion_from_core, lsp_inspector_items_from_core, lsp_location_from_core,
+    lsp_module_dependency_graph_from_core, lsp_object_pool_graph_from_core,
     lsp_position_for_source, lsp_prepare_rename_from_core, lsp_range_for_source,
     lsp_reference_location, lsp_resolved_completion_item, lsp_resolved_reference_code_lens,
     lsp_selection_range_from_core, lsp_semantic_token_data_from_core, lsp_semantic_token_delta,
@@ -424,10 +428,8 @@ impl LspServer {
                 return self.adopted_request_response(&message, request, cancelled, tokens);
             }
         }
+        #[cfg(not(feature = "luau-migration-spike"))]
         if request == RequestKind::AssetInventory && self.analysis.has_luau_projects() {
-            #[cfg(feature = "luau-migration-spike")]
-            return self.adopted_asset_inventory_response(&message, tokens);
-            #[cfg(not(feature = "luau-migration-spike"))]
             return error_response(
                 id,
                 -32603,
@@ -513,6 +515,7 @@ impl LspServer {
                     | RequestKind::Health
                     | RequestKind::CompletionResolve
                     | RequestKind::BuiltinDocument
+                    | RequestKind::AssetInventory
                     | RequestKind::ResetCompletionStats
             )
             && (request_uri.is_none() || !self.analysis.has_legacy_projects())
@@ -637,6 +640,9 @@ impl LspServer {
             RequestKind::Inspect => response(id, self.inspector_response(&message)),
             RequestKind::DialoguePreview => response(id, self.dialogue_preview_response(&message)),
             RequestKind::ExplainType => response(id, self.type_explanation_response(&message)),
+            #[cfg(feature = "luau-migration-spike")]
+            RequestKind::AssetInventory => self.retained_asset_inventory_response(&message, tokens),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::AssetInventory => response(id, self.asset_inventory_response(&message)),
             RequestKind::LocalizationCatalog => self.localization_catalog_response(id, &message),
             RequestKind::ModuleGraph => response(id, self.module_dependency_graph_response()),
@@ -4517,37 +4523,17 @@ impl LspServer {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    fn adopted_asset_inventory_response(
+    fn retained_asset_inventory_response(
         &self,
         message: &Value,
         tokens: &super::scheduler::RequestCancellation,
     ) -> Value {
         let id = message.get("id").cloned().unwrap_or(Value::Null);
-        let Some(cancellation) = tokens.luau.as_ref() else {
-            return error_response(
-                id,
-                -32603,
-                "Could not allocate native asset query cancellation".into(),
-            );
-        };
-        let (mut inventory, complete) = match self.analysis.adopted_asset_inventory(cancellation) {
-            Ok(result) => result,
-            Err(error) => return adopted_error(id, error),
-        };
-        if self.analysis.has_legacy_projects() {
-            let snapshot = self
-                .analysis
-                .snapshot(&self.workspace_folders, &self.settings);
-            let mut legacy = snapshot.asset_inventory();
-            legacy
-                .assets
-                .retain(|asset| !self.analysis.is_luau_path(&asset.path));
-            legacy
-                .diagnostics
-                .retain(|diagnostic| !self.analysis.is_luau_path(&diagnostic.file));
-            inventory.assets.extend(legacy.assets);
-            inventory.diagnostics.extend(legacy.diagnostics);
-        }
+        let (mut inventory, complete) =
+            match self.analysis.retained_asset_inventory(tokens.luau.as_ref()) {
+                Ok(result) => result,
+                Err(error) => return adopted_error(id, error),
+            };
         if message
             .pointer("/params/diagnosticsOnly")
             .and_then(Value::as_bool)
@@ -4555,16 +4541,21 @@ impl LspServer {
         {
             inventory.assets.clear();
         }
-        response(
-            id,
-            json!({
-                "analysisRevision": self.analysis.revision(),
-                "coverage": if complete {"static-typed"} else {"checked-typed-partial"},
-                "inventory": super::protocol::lsp_asset_inventory_from_sources(inventory, |path| self.analysis.luau_source_text(path)),
-            }),
-        )
+        let mut result = json!({
+            "analysisRevision": self.analysis.revision(),
+            "inventory": super::protocol::lsp_asset_inventory_from_sources(inventory, |path| self.analysis.luau_source_text(path)),
+        });
+        if self.analysis.has_luau_projects() {
+            result["coverage"] = json!(if complete {
+                "static-typed"
+            } else {
+                "checked-typed-partial"
+            });
+        }
+        response(id, result)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn asset_inventory_response(&self, message: &Value) -> Value {
         let snapshot = self
             .analysis

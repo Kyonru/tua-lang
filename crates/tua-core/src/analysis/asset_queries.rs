@@ -154,7 +154,7 @@ impl AnalysisSnapshot {
     }
 }
 
-fn unused_asset_diagnostic(path: &Path, relative_path: &str) -> Diagnostic {
+pub(super) fn unused_asset_diagnostic(path: &Path, relative_path: &str) -> Diagnostic {
     Diagnostic::new(
         path.to_path_buf(),
         1,

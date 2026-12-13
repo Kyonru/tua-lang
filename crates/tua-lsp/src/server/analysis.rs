@@ -1229,30 +1229,52 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    pub(super) fn adopted_asset_inventory(
+    pub(super) fn retained_asset_inventory(
         &self,
-        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
-    ) -> Result<(tua_core::AssetInventory, bool), tua_core::analysis::luau_spike::LuauError> {
-        let mut result = tua_core::AssetInventory::default();
+        cancellation: Option<&tua_core::analysis::luau_spike::LuauCancellation>,
+    ) -> Result<(AssetInventory, bool), tua_core::analysis::luau_spike::LuauError> {
+        use tua_core::analysis::luau_spike::LuauError;
+
+        let mut result = AssetInventory::default();
         let mut complete = true;
-        for inputs in self.luau_inputs.values() {
-            let analysis = self.qualify_asset_workspace(inputs, cancellation)?;
-            let covered = analysis.as_ref().map_or_else(
-                || self.core.adopted_empty_asset_coverage(&inputs.workspace),
-                |analysis| analysis.analysis.asset_project_coverage_complete,
-            );
-            complete &= covered;
-            let mut inventory =
-                self.core
-                    .adopted_asset_inventory(analysis.as_ref(), &inputs.workspace, covered);
+        let Some(model) = &self.project_model else {
+            return Ok((result, complete));
+        };
+        for workspace in model.workspaces() {
+            if cancellation.is_some_and(|token| token.is_cancelled()) {
+                return Err(LuauError::Cancelled);
+            }
             let owns = |path: &Path| {
-                self.luau_workspace_for_path(path)
-                    .is_some_and(|owner| owner.root() == inputs.workspace.root())
+                workspace_owner_for_path(model, path)
+                    .is_some_and(|owner| owner.root() == workspace.root())
             };
-            inventory.assets.retain(|asset| owns(&asset.path));
-            inventory
-                .diagnostics
-                .retain(|diagnostic| owns(&diagnostic.file));
+            let (mut inventory, covered) =
+                if workspace.config().language == tua_core::ProjectLanguage::Luau {
+                    let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
+                        LuauError::Transport("Missing adopted asset workspace inputs".into())
+                    })?;
+                    let cancellation = cancellation.ok_or_else(|| {
+                        LuauError::Transport("Missing native asset query cancellation".into())
+                    })?;
+                    let analysis = self.qualify_asset_workspace(inputs, cancellation)?;
+                    let covered = analysis.as_ref().map_or_else(
+                        || self.core.adopted_empty_asset_coverage(workspace),
+                        |analysis| analysis.analysis.asset_project_coverage_complete,
+                    );
+                    let mut inventory =
+                        self.core
+                            .adopted_asset_inventory(analysis.as_ref(), workspace, covered);
+                    inventory.assets.retain(|asset| owns(&asset.path));
+                    inventory
+                        .diagnostics
+                        .retain(|diagnostic| owns(&diagnostic.file));
+                    (inventory, covered)
+                } else {
+                    self.core
+                        .stock_lua_asset_inventory(workspace, owns)
+                        .map_err(LuauError::Transport)?
+                };
+            complete &= covered;
             result.assets.append(&mut inventory.assets);
             result.diagnostics.append(&mut inventory.diagnostics);
         }
@@ -3050,10 +3072,12 @@ impl AnalysisSnapshot {
             .collect()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn asset_inventory(&self) -> AssetInventory {
         self.core.asset_inventory()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn asset_inventory_diagnostics(&self) -> Vec<Diagnostic> {
         self.core.asset_inventory_diagnostics()
     }

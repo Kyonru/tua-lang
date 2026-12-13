@@ -208,7 +208,7 @@ pub struct AnalysisHost {
     #[cfg(feature = "luau-migration-spike")]
     luau_vfs_snapshot: CachedLuauVfsSnapshot,
     shader_overlays: BTreeMap<PathBuf, String>,
-    stock_lua_shaders: Arc<Mutex<crate::shader_validation::StockLuaShaderCache>>,
+    stock_lua_loaders: Arc<Mutex<crate::shader_validation::StockLuaLoaderCache>>,
     input_sizes: BTreeMap<PathBuf, usize>,
     input_errors: BTreeMap<PathBuf, Diagnostic>,
     config: ProjectConfig,

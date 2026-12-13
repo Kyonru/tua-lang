@@ -1,4 +1,4 @@
-//! Collect shader facts from stock Lua without a type environment.
+//! Collect authored asset loaders and inline shaders from stock Lua.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -13,18 +13,21 @@ use crate::{
 
 use super::{append_inline_shader_requests, check_request_limits, ShaderValidationRequest};
 
+type LoaderReferences = BTreeMap<PathBuf, Vec<AssetReference>>;
+
 #[derive(Debug, Default)]
-pub(crate) struct StockLuaShaderCache {
-    facts: BTreeMap<PathBuf, (VfsSourceVersion, Arc<ShaderFacts>)>,
+pub(crate) struct StockLuaLoaderCache {
+    facts: BTreeMap<PathBuf, (VfsSourceVersion, Arc<LoaderFacts>)>,
 }
 
 #[derive(Debug, Default)]
-struct ShaderFacts {
+struct LoaderFacts {
     loaders: Vec<AssetLoaderCall>,
     inline: Vec<InlineShader>,
+    qualified: bool,
 }
 
-impl StockLuaShaderCache {
+impl StockLuaLoaderCache {
     pub(crate) fn retain(&mut self, files: &crate::VfsSnapshot) {
         self.facts.retain(|path, _| {
             files
@@ -33,13 +36,13 @@ impl StockLuaShaderCache {
         });
     }
 
-    fn facts(&mut self, file: &VfsFile) -> Arc<ShaderFacts> {
+    fn facts(&mut self, file: &VfsFile) -> Arc<LoaderFacts> {
         if let Some((version, facts)) = self.facts.get(file.path()) {
             if *version == file.version() {
                 return Arc::clone(facts);
             }
         }
-        let facts = Arc::new(collect_shader_facts(file.path(), file.source()));
+        let facts = Arc::new(collect_loader_facts(file.path(), file.source()));
         self.facts.insert(
             file.path().to_path_buf(),
             (file.version(), Arc::clone(&facts)),
@@ -48,23 +51,18 @@ impl StockLuaShaderCache {
     }
 }
 
-fn collect_shader_facts(path: &Path, source: &str) -> ShaderFacts {
-    if !(source.contains("newShader") || source.contains("shader")) {
-        return ShaderFacts::default();
-    }
+fn collect_loader_facts(path: &Path, source: &str) -> LoaderFacts {
     let Ok(parsed) = crate::parse_lua_source(path, source) else {
-        return ShaderFacts::default();
+        return LoaderFacts::default();
     };
 
     struct Collect<'a> {
         scope: &'a crate::scope::ScopeMap,
-        facts: ShaderFacts,
+        facts: LoaderFacts,
     }
     impl Visitor for Collect<'_> {
         fn visit_function_call(&mut self, call: &FunctionCall) {
-            if let Some(loader) = asset::asset_loader_call(call)
-                .filter(|loader| loader.kind == AssetLoaderKind::Shader)
-            {
+            if let Some(loader) = asset::asset_loader_call(call) {
                 if asset::loader_binding_is_builtin(self.scope, call) {
                     self.facts.loaders.push(loader);
                 }
@@ -79,7 +77,10 @@ fn collect_shader_facts(path: &Path, source: &str) -> ShaderFacts {
     let scope = crate::scope::scope_map_parsed_source(&parsed);
     let mut collect = Collect {
         scope: &scope,
-        facts: ShaderFacts::default(),
+        facts: LoaderFacts {
+            qualified: true,
+            ..LoaderFacts::default()
+        },
     };
     collect.visit_ast(&parsed.ast);
     collect.facts
@@ -88,7 +89,7 @@ fn collect_shader_facts(path: &Path, source: &str) -> ShaderFacts {
 pub(crate) fn stock_lua_shader_requests(
     workspace: &ProjectWorkspace,
     index: &AssetIndex,
-    cache: &mut StockLuaShaderCache,
+    cache: &mut StockLuaLoaderCache,
     files: &crate::VfsSnapshot,
     owns: impl Fn(&Path) -> bool,
 ) -> Result<Vec<ShaderValidationRequest>, String> {
@@ -145,24 +146,106 @@ pub(crate) fn stock_lua_shader_requests(
 pub(crate) fn collect_stock_lua_shader_references(
     workspace: &ProjectWorkspace,
     index: &AssetIndex,
-    cache: &mut StockLuaShaderCache,
+    cache: &mut StockLuaLoaderCache,
     files: &crate::VfsSnapshot,
     owns: impl Fn(&Path) -> bool,
-    mut inline: impl FnMut(&Path, &[InlineShader]) -> Result<(), String>,
-) -> Result<BTreeMap<PathBuf, Vec<AssetReference>>, String> {
+    inline: impl FnMut(&Path, &[InlineShader]) -> Result<(), String>,
+) -> Result<LoaderReferences, String> {
+    let (references, _) = collect_stock_lua_references(
+        workspace,
+        index,
+        cache,
+        files,
+        owns,
+        LoaderSelection::Shaders,
+        inline,
+    )?;
+    Ok(references)
+}
+
+enum LoaderSelection {
+    Shaders,
+    #[cfg(feature = "luau-migration-spike")]
+    Assets,
+}
+
+impl LoaderSelection {
+    fn may_match(&self, source: &str) -> bool {
+        match self {
+            Self::Shaders => source.contains("newShader") || source.contains("shader"),
+            #[cfg(feature = "luau-migration-spike")]
+            Self::Assets => {
+                source.contains("love")
+                    || asset::IMPLICIT_ASSET_LOADERS
+                        .iter()
+                        .any(|kind| source.contains(kind.name()))
+            }
+        }
+    }
+
+    fn includes(&self, kind: AssetLoaderKind) -> bool {
+        match self {
+            Self::Shaders => kind == AssetLoaderKind::Shader,
+            #[cfg(feature = "luau-migration-spike")]
+            Self::Assets => true,
+        }
+    }
+}
+
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) fn collect_stock_lua_asset_references(
+    workspace: &ProjectWorkspace,
+    index: &AssetIndex,
+    cache: &mut StockLuaLoaderCache,
+    files: &crate::VfsSnapshot,
+    owns: impl Fn(&Path) -> bool,
+) -> (LoaderReferences, bool) {
+    match collect_stock_lua_references(
+        workspace,
+        index,
+        cache,
+        files,
+        owns,
+        LoaderSelection::Assets,
+        |_, _| Ok::<_, std::convert::Infallible>(()),
+    ) {
+        Ok(inventory) => inventory,
+        Err(never) => match never {},
+    }
+}
+
+fn collect_stock_lua_references<E>(
+    workspace: &ProjectWorkspace,
+    index: &AssetIndex,
+    cache: &mut StockLuaLoaderCache,
+    files: &crate::VfsSnapshot,
+    owns: impl Fn(&Path) -> bool,
+    selection: LoaderSelection,
+    mut inline: impl FnMut(&Path, &[InlineShader]) -> Result<(), E>,
+) -> Result<(LoaderReferences, bool), E> {
     cache.retain(files);
     let roots = workspace.asset_roots();
-    let mut references = BTreeMap::<PathBuf, Vec<AssetReference>>::new();
+    let mut references = LoaderReferences::new();
+    let mut complete = true;
     for file in files
         .files()
         .filter(|file| file.kind() == crate::VfsSourceKind::Lua)
     {
         let path = file.path();
-        if !owns(path) || workspace.is_ignored(path) || workspace.is_type_library_path(path) {
+        if !owns(path)
+            || workspace.is_ignored(path)
+            || workspace.is_type_library_path(path)
+            || !selection.may_match(file.source())
+        {
             continue;
         }
         let facts = cache.facts(file);
-        for loader in &facts.loaders {
+        complete &= facts.qualified;
+        for loader in facts
+            .loaders
+            .iter()
+            .filter(|loader| selection.includes(loader.kind))
+        {
             let metadata = asset::validate_asset_with_index(
                 loader.kind,
                 &loader.path,
@@ -180,12 +263,12 @@ pub(crate) fn collect_stock_lua_shader_references(
                     .push(AssetReference {
                         path: path.to_path_buf(),
                         span: metadata.span,
-                        loader_kind: AssetLoaderKind::Shader,
+                        loader_kind: loader.kind,
                     });
             }
         }
         inline(path, &facts.inline)?;
     }
 
-    Ok(references)
+    Ok((references, complete))
 }

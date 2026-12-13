@@ -5951,3 +5951,15 @@ qualification, and M8 requires a replay using its final HEAD.
   `f4072031366c9cb283a81df1bf60ac98e20e0cf966abb3da31c31a8fd49c3fce`.
   `recovered-editor-ranges-lsp.log` SHA
   `9e2e51e9acc82a30c19f9d41e3e816f82937a856029d139918ff2a7d7be71ccb`.
+- The linked Asset Inventory reads adopted projects through the retained
+  Luau frontend, and marker-free Lua projects through versioned stock
+  loader facts from the same VFS and asset index as ShaderScan. The request
+  no longer takes a legacy semantic snapshot in either case. All three
+  linked inventory controls passed, covering mixed typed and Lua references,
+  configured outputs, and marker-free LuaJIT literal syntax, UTF-16
+  locations, local `love` shadows and unsaved edits. An unfinished loader
+  withholds unused-asset hints until coverage is restored. All nine shader
+  controls passed on the same binary. `retained-stock-asset-inventory-replay.log`
+  SHA `07a839a5c2d407492bffa1586cc51e1b3adf27b32ed3fb5a52285ac8066c69da`
+  and `retained-stock-asset-shader-replay.log` SHA
+  `6cc35d75fd2eaa9217b2259689f3a210d46af98ae7bc9202f0326422b29ff3ed`.

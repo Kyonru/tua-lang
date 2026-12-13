@@ -9,8 +9,10 @@
 mod glslang;
 mod stock_lua;
 pub use glslang::{parse_glslang_output, shader_compile_units, ShaderCompileUnit};
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) use stock_lua::collect_stock_lua_asset_references;
 pub(crate) use stock_lua::{
-    collect_stock_lua_shader_references, stock_lua_shader_requests, StockLuaShaderCache,
+    collect_stock_lua_shader_references, stock_lua_shader_requests, StockLuaLoaderCache,
 };
 
 use std::collections::BTreeMap;

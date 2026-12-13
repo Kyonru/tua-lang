@@ -372,6 +372,7 @@ fn lsp_signal_graph_parameters(
         .unwrap_or(Value::Null)
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_asset_inventory_from_core(
     inventory: AssetInventory,
     snapshot: &AnalysisSnapshot,
