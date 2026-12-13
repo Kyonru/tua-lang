@@ -200,6 +200,7 @@ impl SourceCatalog {
                     .map(|origin| LuauProjectionOrigin {
                         authored: origin.source.clone(),
                         generated: origin.projected.clone(),
+                        documentation: origin.documentation.as_deref().map(Arc::from),
                     })
                     .collect(),
             ),
@@ -499,6 +500,10 @@ impl SourceCatalog {
                                     .map(|origin| LuauProjectionOrigin {
                                         authored: origin.source.clone(),
                                         generated: origin.projected.clone(),
+                                        documentation: origin
+                                            .documentation
+                                            .as_deref()
+                                            .map(Arc::from),
                                     })
                                     .collect(),
                             ),

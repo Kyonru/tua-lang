@@ -20,6 +20,7 @@ const MAX_PROJECTION_ORIGINS: usize = 131_072;
 pub struct LuauProjectionOrigin {
     pub authored: Range<usize>,
     pub generated: Range<usize>,
+    pub documentation: Option<Arc<str>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -54,6 +55,17 @@ impl LuauAnalysisSourceOverride {
     /// never interpolate offsets through changed syntax.
     pub fn map_generated_span(&self, snapshot: &VfsSnapshot, span: LuauSpan) -> Option<LuauSpan> {
         ProjectionMapper::new(self, snapshot)?.map(span)
+    }
+
+    pub(super) fn generated_documentation(
+        &self,
+        snapshot: &VfsSnapshot,
+        span: LuauSpan,
+    ) -> Option<Arc<str>> {
+        ProjectionMapper::new(self, snapshot)?
+            .origin(span)?
+            .documentation
+            .clone()
     }
 }
 
@@ -239,6 +251,10 @@ impl<'a> ProjectionMapper<'a> {
     }
 
     fn map(&self, span: LuauSpan) -> Option<LuauSpan> {
+        self.authored.span(&self.origin(span)?.authored)
+    }
+
+    fn origin(&self, span: LuauSpan) -> Option<&'a LuauProjectionOrigin> {
         let range = self.generated.range(span)?;
         let mut containing = self.projection.origins.iter().filter(|origin| {
             origin.generated.start <= range.start && range.end <= origin.generated.end
@@ -256,10 +272,7 @@ impl<'a> ProjectionMapper<'a> {
                 ambiguous = true;
             }
         }
-        if ambiguous {
-            return None;
-        }
-        self.authored.span(&best.authored)
+        (!ambiguous).then_some(best)
     }
 }
 

@@ -3143,6 +3143,25 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                     }
                     if (prose && !prose->prose.empty() && result.contains("hoverSelection"))
                         result["authoredHoverDocumentation"] = prose->prose;
+                    if (const auto* field = expr ? expr->as<AstExprIndexName>() : nullptr;
+                        field && result.contains("hoverSelection"))
+                    {
+                        if (const auto* receiver = module->astTypes.find(field->expr))
+                        {
+                            const auto origins = tua_editor::propertyOrigins(*receiver, field->index.value);
+                            if (!origins.unresolved && origins.locations.size() == 1)
+                            {
+                                const auto& origin = origins.locations.front();
+                                if (origin.module != entry && roles.value(origin.module, "authored") != "host-interface")
+                                {
+                                    tua_editor::LocationCollector target{projection, request.at("sources")};
+                                    target.add(origin.module, origin.declaration);
+                                    if (target.locations.size() == 1)
+                                        result["authoredMemberHover"] = std::move(target.locations.front());
+                                }
+                            }
+                        }
+                    }
                 }
                 if (const auto type = module->astTypes.find(expr))
                 {

@@ -696,6 +696,14 @@ pub(super) fn editor_query_range(
     Ok(Some(LuauSpan { start, end }))
 }
 
+fn valid_hover_documentation(documentation: &str) -> bool {
+    !documentation.is_empty()
+        && documentation.len() <= 4096
+        && !documentation
+            .bytes()
+            .any(|byte| byte.is_ascii_control() && !matches!(byte, b'\t' | b'\n'))
+}
+
 pub(super) fn validate_and_remap(
     result: &mut [LuauQueryResult],
     status: LuauStatus,
@@ -788,13 +796,36 @@ pub(super) fn validate_and_remap(
                 || expected.operation.is_some()
                 || query.hover_selection.is_none()
                 || query.ty.is_none()
-                || documentation.is_empty()
-                || documentation.len() > 4096
-                || documentation
-                    .bytes()
-                    .any(|byte| byte.is_ascii_control() && !matches!(byte, b'\t' | b'\n'))
+                || !valid_hover_documentation(documentation)
             {
                 return Err(transport("invalid authored hover documentation"));
+            }
+        }
+        if let Some(declaration) = query.authored_member_hover.take() {
+            if expected.complete
+                || expected.operation.is_some()
+                || query.hover_selection.is_none()
+                || query.ty.is_none()
+                || declaration.module_entry
+                || declaration.module == input.entry
+            {
+                return Err(transport("invalid authored member hover"));
+            }
+            let projection = input
+                .source_overrides
+                .iter()
+                .find(|projection| projection.module == declaration.module);
+            let documentation = projection.and_then(|projection| {
+                projection.generated_documentation(input.snapshot, declaration.span)
+            });
+            let mut locations = vec![declaration];
+            remap_locations(&mut locations, &mut Vec::new(), input, stamp)?;
+            query.authored_member_hover = locations.pop();
+            if query.authored_member_hover.is_some() && query.authored_hover_documentation.is_none()
+            {
+                query.authored_hover_documentation = documentation
+                    .filter(|text| valid_hover_documentation(text))
+                    .map(|text| text.to_string());
             }
         }
         if query.builtin_documentation.is_some()
@@ -1125,6 +1156,7 @@ mod tests {
             origins: Arc::new(vec![LuauProjectionOrigin {
                 authored: origin_start..origin_start + "original".len(),
                 generated: generated_start..generated_start + "projected".len(),
+                documentation: None,
             }]),
         };
         let paths = [entry.clone(), dependency.clone()];

@@ -229,6 +229,11 @@ For an indexed assignment, hover reports the collection, index, and assigned
 value independently; the assignment operator itself is not presented as a
 comparison expression.
 
+Hover on an imported member can show the declaration's module and authored
+documentation. For LuaCATS exports, hover includes the function's prose and
+inline parameter and return descriptions. The same query sees unsaved changes
+to the Lua module that supplies the interface.
+
 Nested fields and callback parameters inside built-in helper configurations such
 as `spriteSheet({...})`, `stateMachine({...})`, and `objectPool({...})` use their
 expected schema instead of collapsing to the enclosing call's result type.

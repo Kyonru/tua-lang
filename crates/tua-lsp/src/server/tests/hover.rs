@@ -671,6 +671,11 @@ fn hover_renders_module_export_docs_and_module_path() {
     let temp = TempProject::new("documented-module-hover");
     let source = r#"local Audio = require("audio")
 local ok = Audio.play("theme")
+
+do
+  local Audio = { play = function(source: string) return #source end }
+  local length = Audio.play("theme")
+end
 "#;
     let audio = r#"--- Plays a source.
 ---@param source string audio source
@@ -684,23 +689,36 @@ return {
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
     temp.write("src/audio.lua", audio);
 
     let uri = temp.uri_for("src/main.tua");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&uri, source),
-        hover_request(2, &uri, source, "play("),
-    ]);
-    let contents = hover_contents(&output, 2);
+    let provider_uri = temp.uri_for("src/audio.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, source));
+    server.send(hover_request(2, &uri, source, "play(\"theme\")\n\n"));
+    server.send(hover_request(3, &uri, source, "play(\"theme\")\nend"));
 
-    assert!(contents.contains("```tua\nfunction Audio.play(source: string): boolean\n```"));
+    let contents = hover_contents(server.output(), 2);
+    assert!(contents.contains("```luau\nplay: (string) -> boolean\n```"));
     assert!(contents.contains("Plays a source.\naudio source\nsuccess flag"));
-    assert!(contents.contains("- kind: function"));
-    assert!(contents.contains("- module:"));
-    assert!(contents.contains("audio.lua"));
+    assert!(contents.contains("Module ` src/audio.lua `"));
+
+    let shadow = hover_contents(server.output(), 3);
+    assert!(shadow.contains("play: (string) -> number"));
+    assert!(!shadow.contains("Plays a source."));
+    assert!(!shadow.contains("audio.lua"));
+
+    server.send(did_open(&provider_uri, audio));
+    let edited = audio.replace("Plays a source.", "Queues a source.");
+    server.send(did_change(&provider_uri, &edited, 2));
+    server.send(hover_request(4, &uri, source, "play(\"theme\")\n\n"));
+    let contents = hover_contents(server.output(), 4);
+    assert!(contents.contains("play: (string) -> boolean"));
+    assert!(contents.contains("Queues a source.\naudio source\nsuccess flag"));
+    assert!(!contents.contains("Plays a source."));
 }
 #[test]
 fn hover_on_local_derived_from_two_hop_module_field_uses_project_type() {

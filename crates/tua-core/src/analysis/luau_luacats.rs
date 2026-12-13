@@ -925,7 +925,21 @@ impl<'a> Extractor<'a> {
         let mut overloads = Vec::new();
         // Function body position begins at its parameter list, on the same
         // line as the declaration in ordinary documented source.
-        let documentation = self.prose_documentation(body);
+        let mut prose = self.prose_documentation(body).unwrap_or_default();
+        for text in docs.iter().filter_map(|tag| {
+            matches!(
+                tag.kind,
+                LuaDocAnnotationKind::Param(_) | LuaDocAnnotationKind::Return(_)
+            )
+            .then_some(tag.documentation.as_deref())
+            .flatten()
+        }) {
+            if !prose.is_empty() {
+                prose.push('\n');
+            }
+            prose.push_str(text);
+        }
+        let documentation = (!prose.is_empty()).then_some(prose);
         for annotation in docs {
             match &annotation.kind {
                 LuaDocAnnotationKind::Generic(generic) => {

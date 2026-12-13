@@ -42,6 +42,7 @@ fn append_line(
     origins.push(LuauProjectionOrigin {
         authored,
         generated: start..text.len() - 1,
+        documentation: None,
     });
     Ok(())
 }
@@ -168,6 +169,7 @@ pub(crate) fn project_dialogue_source(
     origins.push(LuauProjectionOrigin {
         authored: 0..source.len(),
         generated: 0..analysis.len(),
+        documentation: None,
     });
     Ok(DialogueProjection {
         document,

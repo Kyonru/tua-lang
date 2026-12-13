@@ -337,6 +337,12 @@ pub struct LuauQueryResult {
     )]
     pub authored_alias_hover: Option<LuauEditorLocation>,
     #[serde(
+        rename = "authoredMemberHover",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub authored_member_hover: Option<LuauEditorLocation>,
+    #[serde(
         rename = "builtinDocumentation",
         default,
         skip_serializing_if = "Option::is_none"
@@ -3370,10 +3376,12 @@ mod tests {
                 LuauProjectionOrigin {
                     authored: authored_start..authored_type_start + authored_type.len(),
                     generated: generated_start..generated_type_start + generated_type.len(),
+                    documentation: None,
                 },
                 LuauProjectionOrigin {
                     authored: authored_type_start..authored_type_start + authored_type.len(),
                     generated: generated_type_start..generated_type_start + generated_type.len(),
+                    documentation: None,
                 },
             ]),
         }

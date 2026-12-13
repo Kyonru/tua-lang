@@ -6064,3 +6064,25 @@ qualification, and M8 requires a replay using its final HEAD.
   `190ed42875f46249c8b5c74ae67906db03bd54d7d5d0a0c8cce27ca3e05d088f`.
   The integrated native and cross-module reference probes passed, along
   with 21 release tooling tests. Final installed platform runs remain open.
+- The complete linked LSP replay at `a2133b80` finished with 250 passing
+  and 347 failing tests. All 47 adopted-project controls, nine document
+  feature controls and nine shader controls passed there. Remaining
+  failures include historical unmarked typed snippets and legacy class,
+  lint, and background-cache expectations. The replay also identifies
+  cases that still need equivalent evidence for current Dialogue authoring
+  and stock Lua editor behavior. Later focused recovery and hover runs are
+  separate. `retained-project-queries-lsp-full.log` SHA
+  `20b2a0d65b7112aee745bb84079f893251e73b3887dca489174e2623d1dac596`.
+- Hover on a checked imported member can now display its authored module
+  and LuaCATS prose, including parameter and return descriptions. The
+  adapter qualifies one actual property declaration. Core maps that span
+  through the current LuaCATS projection and revision before exposing the
+  documentation. The probe verified exact declaration identity, a
+  same-name local shadow, the absence of hover provenance in definition-only
+  queries and zero module checks on the warm query.
+  `authored-module-hover-abi.json` SHA
+  `45a79d5aad61344793db4da3ebf7825e793fdf9922b20cfb400abe57505cdfaf`.
+  Both linked authored hover controls and all nine recovery controls passed,
+  including the unsaved LuaCATS prose edit.
+  `authored-module-hover-lsp.log` SHA
+  `5ce34bb8233ce501495eec1fd98518b5602751cde6b1c5894bb57c5b1190e30d`.

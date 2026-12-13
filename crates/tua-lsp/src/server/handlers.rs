@@ -2248,13 +2248,31 @@ impl LspServer {
         .flatten()
         .map(|text| format!("\n\n{text}"))
         .collect::<String>();
-        let ticks = label
-            .split(|character| character != '`')
-            .map(str::len)
-            .max()
+        let backtick_count = |text: &str| {
+            text.split(|character| character != '`')
+                .map(str::len)
+                .max()
+                .unwrap_or_default()
+        };
+        let module = query
+            .authored_member_hover
+            .as_ref()
+            .and_then(|location| {
+                let path = &location.module;
+                self.analysis
+                    .luau_workspace_for_path(path)
+                    .and_then(|workspace| path.strip_prefix(workspace.root()).ok())
+                    .and_then(Path::to_str)
+                    .or_else(|| path.file_name()?.to_str())
+            })
+            .filter(|path| !path.chars().any(char::is_control))
+            .map(|path| {
+                let fence = "`".repeat(backtick_count(path) + 1);
+                format!("\n\nModule {fence} {path} {fence}")
+            })
             .unwrap_or_default();
-        let fence = "`".repeat(3.max(ticks + 1));
-        let mut hover = json!({"contents": {"kind": "markdown", "value": format!("{fence}luau\n{label}\n{fence}{documentation}")}});
+        let fence = "`".repeat(3.max(backtick_count(&label) + 1));
+        let mut hover = json!({"contents": {"kind": "markdown", "value": format!("{fence}luau\n{label}\n{fence}{documentation}{module}")}});
         if let Some((_, span)) = selection {
             hover["range"] = lsp_range_for_source(source, span);
         }
