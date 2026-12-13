@@ -105,8 +105,9 @@ end
     assert_semantic_token(&tokens, "update", 5, false);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn semantic_tokens_range_filters_to_requested_span() {
-    let uri = "file:///tmp/semantic-token-range.tua";
+    let uri = "file:///tmp/semantic-token-range.luau";
     let source = r#"type Player = {
   hp: number,
 }
@@ -142,8 +143,9 @@ local MAX_HP = 10
     assert!(!tokens.iter().any(|token| token.text == "MAX_HP"));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn semantic_tokens_delta_returns_edits_matching_next_full_result() {
-    let uri = "file:///tmp/semantic-token-delta.tua";
+    let uri = "file:///tmp/semantic-token-delta.luau";
     let before = r#"type Player = { hp: number }
 
 local player: Player = { hp = 10 }
@@ -176,8 +178,9 @@ player.hp = player.hp - damage
     assert_eq!(patched_data, semantic_token_data(next_full));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn semantic_tokens_delta_falls_back_to_full_for_unknown_result_id() {
-    let uri = "file:///tmp/semantic-token-delta-fallback.tua";
+    let uri = "file:///tmp/semantic-token-delta-fallback.luau";
     let source = r#"type Player = { hp: number }
 
 local player: Player = { hp = 10 }
@@ -225,8 +228,9 @@ fn semantic_tokens_unknown_document_returns_empty_data() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn property_chain_modifiers_are_encoded_in_full_and_range_results() {
-    let uri = "file:///tmp/property-chain-colors.tua";
+    let uri = "file:///tmp/property-chain-colors.luau";
     let source = "local x = target.width.a.a.c.b\n";
     let output = run_messages(vec![
         did_open(uri, source),

@@ -27,8 +27,9 @@ return {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn inlay_hint_returns_local_type_and_parameter_hints() {
-    let uri = "file:///tmp/inlay-hints.tua";
+    let uri = "file:///tmp/inlay-hints.luau";
     let source = r#"type Player = { hp: number }
 
 local function makePlayer(): Player
@@ -66,8 +67,9 @@ damage(player, 10)
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn inlay_hints_survive_an_incomplete_edit_without_waiting_for_a_snapshot() {
-    let uri = "file:///tmp/inlay-hints-incomplete-edit.tua";
+    let uri = "file:///tmp/inlay-hints-incomplete-edit.luau";
     let before = r#"type Player = { hp: number }
 
 local function makePlayer(): Player
@@ -93,7 +95,8 @@ local player = makePlayer()
 }
 
 #[test]
-fn incomplete_edit_keeps_project_enriched_inlay_hints_from_the_warm_snapshot() {
+#[cfg(feature = "luau-migration-spike")]
+fn incomplete_edit_keeps_inlay_hints_from_checked_imports() {
     let temp = TempProject::new("project-inlay-hints-incomplete-edit");
     let before = r#"local Player = require("player")
 
@@ -101,7 +104,7 @@ local player = Player.new("Ada")
 "#;
     let after = format!("{before}\nplayer");
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", before);
     temp.write(
         "src/player.tua",
@@ -139,6 +142,7 @@ return M
     assert!(inlay_hint_labels(after_hints).contains(&": { name: string }"));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn inlay_hint_returns_required_module_parameter_hints() {
     let temp = TempProject::new("required-module-inlay-hints");
     let source = r#"local Player = require("entities.player")
@@ -148,7 +152,7 @@ local player = Player.new("Ada")
 local label = Legacy.label(player.name)
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
     temp.write(
         "src/entities/player.tua",
@@ -213,6 +217,7 @@ return M
     }));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn inlay_hint_returns_required_module_alias_and_lua_export_parameter_hints() {
     let temp = TempProject::new("required-module-alias-inlay-hints");
     let source = r#"local Functions = require("functions")
@@ -223,7 +228,7 @@ local player = makePlayer("require graph")
 local description = Legacy.describe("hp", player.hp)
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
     temp.write(
         "src/functions.tua",
@@ -287,8 +292,9 @@ return {
     }));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn inlay_hint_filters_to_requested_range() {
-    let uri = "file:///tmp/ranged-inlay-hints.tua";
+    let uri = "file:///tmp/ranged-inlay-hints.luau";
     let source = r#"type Player = { hp: number }
 
 local function makePlayer(): Player

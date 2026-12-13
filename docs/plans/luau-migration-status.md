@@ -6594,3 +6594,48 @@ qualification, and M8 requires a replay using its final HEAD.
   `51215167c1b6cb0759d259521e880c9f5d4be91ac14a16e7c92c1d6a4d5c7375`.
   `stock-luajit-cdata-canonical/report.json` SHA
   `06ed8ff7db439e2b320fe3786e5c7f44a2a5cbc9410ba6db296ec15bb3035c05`.
+- The linked cdata and runtime-diagnostics rerun passed the two relevant
+  Core fixtures and both LSP fixtures. The first target-switch fixture
+  used an unsaved `tua.toml` overlay. It now replays the editor's saved
+  manifest watcher event, which is the existing manifest authority.
+  Signature help uses the retained function-definition identity to attach
+  LuaCATS parameter descriptions, with the pinned lexer's comment ranges
+  excluding strings and block comments. The native overlay replay kept
+  the imported function identity and refreshed its parameter description
+  with zero warm checks. A preliminary dispatch missed the Signal-mode
+  fallback. The shared dispatch correction passed the native ordinary,
+  Signal and Store intelligence, cancellation and warm controls.
+  `signature-parameter-docs-native-probe.json` SHA
+  `9e05f9522faa86896f40448a45191d4b460db28f95c9c2d6ee8251c1e43661a8`.
+  `signature-parameter-docs-shared-intelligence.json` SHA
+  `53d01160e49f06665a7cfb373283258c7c710533b943a01ad3ee8e0b6dc0c7b3`.
+- Native Signal emit signatures now take agreed parameter names from the
+  retained event callback facts while preserving the checked payload type
+  pack. The native replay covers an explicitly typed captured record
+  payload, a cross-module annotation-free listener, a conflicting name in
+  one slot, and unsaved callback parameter renaming. It returned zero warm
+  rechecks. A separate probe found that an incomplete additional emitter
+  still obscures an otherwise qualified inferred payload. The current
+  fixture covers an inferred complete call and an incomplete call backed
+  by an explicit listener schema.
+  `signal-authored-emit-names-probe.json` SHA
+  `50f3f2c8a1394bba4f746294e60aa196e8abffb5db8c34803be9f54934a55c71`.
+- Restored the LSP empty result shapes for absent document symbols,
+  highlights, references, inlay hints and semantic tokens before selecting
+  a semantic route. The focused 14-fixture replay passed the missing
+  document controls, ranged and delta semantic tokens, property-chain
+  modifiers and inlay hints during incomplete edits. Native parameter
+  hints now send protocol padding separately from the label. The wider
+  replay also passed both imported-module parameter fixtures and retained
+  useful hints above an incomplete line after a module-backed edit.
+  `historical-native-token-and-inlay-probes.json` SHA
+  `6ff2e4a60aa376cb89962e44071604b916b4d9af9a9c92979e5d203ea019ba07`.
+  `m8-native-presentation-and-unknown-document-linked.log` SHA
+  `3498ab774532d3be0dee368cac529201f44d8f8430bf61d964f2882d99ae93ef`.
+  `m8-signature-luacats-and-presentation-final-linked.log` SHA
+  `52a9a46cbe59f8c741817835545878e8e0f69c8d29fe148264b1a57877a1b4cb`.
+  The wider run's one failed assertion came from batching the Signal name
+  requests alongside newer overlays. The test now waits for each
+  signature before changing the provider. The separate parsed-structure
+  recovery fixture still needs an exact `damage` token on its malformed
+  function declaration.

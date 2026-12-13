@@ -401,10 +401,17 @@ impl LspServer {
         let request_uri = message
             .get("params")
             .and_then(|params| request_document_uri(params, method));
-        if request == RequestKind::DocumentSymbol
-            && request_uri.is_some_and(|uri| !self.analysis.contains_document(uri))
-        {
-            return response(id, json!([]));
+        if request_uri.is_some_and(|uri| !self.analysis.contains_document(uri)) {
+            match request {
+                RequestKind::DocumentSymbol
+                | RequestKind::DocumentHighlight
+                | RequestKind::References
+                | RequestKind::InlayHint => return response(id, json!([])),
+                RequestKind::SemanticTokensFull
+                | RequestKind::SemanticTokensDelta
+                | RequestKind::SemanticTokensRange => return response(id, json!({"data": []})),
+                _ => {}
+            }
         }
         if let Some(uri) =
             request_uri.filter(|uri| request == RequestKind::Diagnostic && is_config_uri(uri))
@@ -2603,13 +2610,21 @@ impl LspServer {
                     }) else {
                         return error_response(id, -32603, "Invalid native inlay position".into());
                     };
-                    result.push(
-                        json!({"position":{"line":line,"character":prefix.encode_utf16().count()},
-                        "label":hint.label,"kind":match hint.kind {
-                            LuauInlayKind::Type => 1,
-                            LuauInlayKind::Parameter => 2,
-                        }}),
-                    );
+                    let is_parameter = hint.kind == LuauInlayKind::Parameter;
+                    let label = if is_parameter {
+                        hint.label.trim_end_matches(' ')
+                    } else {
+                        &hint.label
+                    };
+                    let mut item = json!({
+                        "position":{"line":line,"character":prefix.encode_utf16().count()},
+                        "label":label,
+                        "kind":if is_parameter { 2 } else { 1 },
+                    });
+                    if is_parameter {
+                        item["paddingRight"] = json!(true);
+                    }
+                    result.push(item);
                 }
                 response(id, Value::Array(result))
             }
