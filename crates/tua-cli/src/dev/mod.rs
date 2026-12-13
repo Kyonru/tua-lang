@@ -135,7 +135,7 @@ fn prepare_project_output(
     }
     crate::atomic_fs::write(&runtime, tuahotreload_runtime_source())?;
     crate::atomic_fs::write(&main, code)?;
-    crate::build::ownership::record_dev_outputs(out_dir, &[main.as_path(), runtime.as_path()])
+    crate::build::ownership::record_written_outputs(out_dir, &[main.as_path(), runtime.as_path()])
 }
 
 /// Make the build output hot reloadable: the runtime beside it and the

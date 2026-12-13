@@ -6249,6 +6249,66 @@ return hp
     assert!(!emitted.contains(": number"));
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn build_emit_on_error_records_outputs_for_a_clean_retry() {
+    for had_previous_build in [false, true] {
+        let temp = TempDir::new("retry-partial-luau-emission");
+        let root = temp.path();
+        let src = root.join("src");
+        let build = root.join("build");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(
+            root.join(CONFIG_FILE),
+            "language = 'luau'\nsource = 'src'\nout = 'build'\ntarget = 'luajit'\nemit_maps = true\n",
+        )
+        .unwrap();
+        let run = |args: &[&str]| tua().args(args).current_dir(root).output().unwrap();
+        let stale_artifact = build.join("old.lua");
+        if had_previous_build {
+            let old = src.join("old.luau");
+            fs::write(&old, "return 3\n").unwrap();
+            let output = run(&["build"]);
+            assert!(output.status.success(), "{output:?}");
+            fs::remove_file(old).unwrap();
+        }
+
+        let main = src.join("main.tua");
+        let source = "local hp: number = \"full\"\nreturn { hp = hp, position = vec2(2, 3) }\n";
+        fs::write(&main, source).unwrap();
+        let output = run(&["build", "--emit-on-error"]);
+        assert!(!output.status.success(), "{output:?}");
+        let diagnostics = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            diagnostics.contains("main.tua:1:20 error TL1100"),
+            "{diagnostics}"
+        );
+        assert_eq!(stale_artifact.exists(), had_previous_build);
+        let manifest = build.join(".tua-build-manifest.json");
+        let ownership: Value = serde_json::from_slice(&fs::read(manifest).unwrap()).unwrap();
+        for name in ["main.lua", "main.lua.map", "brinevector.lua"] {
+            assert!(ownership[name].is_u64(), "{ownership}");
+        }
+
+        fs::write(&main, source.replace("\"full\"", "42")).unwrap();
+        for command in ["check", "build"] {
+            let output = run(&[command]);
+            assert!(output.status.success(), "{output:?}");
+        }
+        assert!(!stale_artifact.exists());
+        let artifact = build.join("main.lua");
+        assert!(fs::read_to_string(&artifact).unwrap().contains("42"));
+
+        let authored = "return 'user edit'\n";
+        fs::write(&artifact, authored).unwrap();
+        let output = run(&["build", "--emit-on-error"]);
+        assert!(!output.status.success(), "{output:?}");
+        let diagnostics = String::from_utf8(output.stderr).unwrap();
+        assert!(diagnostics.contains("error TL2003"), "{diagnostics}");
+        assert_eq!(fs::read_to_string(&artifact).unwrap(), authored);
+    }
+}
+
 #[test]
 fn build_rejects_luau_syntax_at_the_tua_parse_boundary() {
     let temp = TempDir::new("build-rejects-unlowered-luau");

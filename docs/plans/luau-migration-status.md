@@ -5499,3 +5499,26 @@ qualification, and M8 requires a replay using its final HEAD.
   with `--emit-on-error`, the generated file lacks a fingerprint and the
   next clean build treats it as a conflicting authored output. Qualify
   partial output ownership and preserve the fence for manual edits.
+
+### Build recovery after explicit partial emission
+
+- An adopted `--emit-on-error` build records the outputs it actually
+  publishes, including bundled helpers and maps, without removing stale
+  files. A subsequent clean build can replace those files and reconcile
+  stale outputs. The build reuses its captured authored Lua output
+  inventory for preflight and analysis. An edited output now reports the
+  same `TL2003` collision as `check` before any writes.
+- Under `retry-partial-emission`, all three partial-emission controls
+  passed in `partial-retry.log` SHA
+  `a6c37af1f981340284baaf407813afa314d81c7bf43a1b2b654911179d200fc7`.
+  Three ownership tests passed in `ownership.log` SHA
+  `791dc828f8c4f1dd09ebd1695dfbc5b4b8516501d2ff8f285738d8451eb17334`.
+  The exact executable used for runtime and canonical replays has SHA
+  `d9448ef81bf698c56e8ab258170f55212866a73da65b8abeb76fc853a82355dc`.
+  The generic array oracle now recovers in the same workspace and
+  executes on both stock interpreters in `report.json` SHA
+  `8cce4994f46bb7d7af9551ed282aa73696e7a3c11c21d768105140b6f0633349`.
+  In-place retry preserved existing Lua and user edits in `in-place.json`
+  SHA `192b95f5e5f9cffa53584c7ddeb012e8b68a8a077d6438ded03421f7fd97e3c0`.
+  All 52 canonical projects passed in `canonical/report.json` SHA
+  `e00e958de319f10794d58469db848a8195480ad3ad2170877a46c8227d091369`.

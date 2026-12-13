@@ -341,8 +341,22 @@ fn build_project_files(
             ..BuildOutcome::default()
         };
     }
-    if adopted {
-        let paths = source_files.iter().map(|source| source.path.clone());
+    #[cfg(feature = "luau-migration-spike")]
+    let authored_output_modules = if adopted {
+        let modules = match crate::source::authored_output_lua_paths(&workspace) {
+            Ok(modules) => modules,
+            Err(diagnostic) => {
+                diagnostics.push(diagnostic);
+                return BuildOutcome {
+                    diagnostics,
+                    ..BuildOutcome::default()
+                };
+            }
+        };
+        let paths = source_files
+            .iter()
+            .map(|source| source.path.clone())
+            .chain(modules.iter().cloned());
         preflight_luau_outputs(&workspace, &output_guard, paths, [], &mut diagnostics);
         if has_errors(&diagnostics) {
             return BuildOutcome {
@@ -350,7 +364,10 @@ fn build_project_files(
                 ..BuildOutcome::default()
             };
         }
-    }
+        modules
+    } else {
+        Vec::new()
+    };
     let mut units = Vec::new();
     let tua_output_owners = tua_output_owners_for_paths(
         &workspace,
@@ -448,6 +465,7 @@ fn build_project_files(
         Some(luau::prepare(
             &workspace,
             &units,
+            &authored_output_modules,
             &mut diagnostics,
             native_host,
         ))
@@ -884,7 +902,7 @@ fn build_project_files(
         &mut required_bundled_runtimes,
         workspace.config().scene3d.enabled,
     );
-    let mut existing_runtimes = write_required_bundled_runtimes(
+    let mut runtime_writes = write_required_bundled_runtimes(
         &output_guard,
         &workspace,
         &out_dir,
@@ -894,7 +912,7 @@ fn build_project_files(
         &mut diagnostics,
     );
 
-    existing_runtimes.extend(preserved_authored_outputs);
+    runtime_writes.preserved.extend(preserved_authored_outputs);
 
     if required_bundled_runtimes.contains("tuai18n") && workspace.config().i18n.enabled {
         let path = out_dir.join("tuai18n_config.lua");
@@ -911,19 +929,33 @@ fn build_project_files(
         }
     }
 
-    for runtime in BUNDLED_RUNTIMES {
-        if required_bundled_runtimes.contains(runtime.module) {
-            package_exclusions.remove(&out_dir.join(runtime.file_name));
-            owned_outputs.insert(out_dir.join(runtime.file_name));
+    if adopted && emit_on_error && emitted != 0 && has_errors(&diagnostics) {
+        // An explicitly requested partial build still owns its writes.
+        // Record only those files and leave stale outputs for a clean build.
+        owned_outputs.extend(runtime_writes.published);
+        let written = owned_outputs
+            .difference(&runtime_writes.preserved)
+            .map(PathBuf::as_path)
+            .collect::<Vec<_>>();
+        if let Err(error) = ownership::record_written_outputs(&out_dir, &written) {
+            diagnostics.push(io_diagnostic(&out_dir.join(ownership::MANIFEST), error));
         }
     }
-    // Never reconcile a tree containing sources, or an in-place build.
+    for runtime in BUNDLED_RUNTIMES {
+        if required_bundled_runtimes.contains(runtime.module) {
+            let path = out_dir.join(runtime.file_name);
+            package_exclusions.remove(&path);
+            owned_outputs.insert(path);
+        }
+    }
     let overlaps_source = workspace
         .source_roots()
         .iter()
         .any(|source| out_dir.starts_with(source) || source.starts_with(&out_dir));
     if (adopted || !overlaps_source) && !has_errors(&diagnostics) {
-        if let Err(error) = ownership::reconcile(&out_dir, &owned_outputs, &existing_runtimes) {
+        if let Err(error) =
+            ownership::reconcile(&out_dir, &owned_outputs, &runtime_writes.preserved)
+        {
             diagnostics.push(error);
         }
     }
@@ -943,6 +975,7 @@ fn build_project_files(
     }
 }
 
+#[cfg(feature = "luau-migration-spike")]
 fn preflight_luau_outputs(
     workspace: &ProjectWorkspace,
     guard: &OutputGuard,
@@ -1228,6 +1261,18 @@ fn retain_scene_extensions(required: &mut BTreeSet<&'static str>, enabled: bool)
     }
 }
 
+#[derive(Default)]
+struct BundledRuntimeWrites {
+    preserved: BTreeSet<PathBuf>,
+    published: BTreeSet<PathBuf>,
+}
+
+enum BundledRuntimeWrite {
+    Preserved,
+    Published,
+    Skipped,
+}
+
 fn write_required_bundled_runtimes(
     guard: &OutputGuard,
     workspace: &ProjectWorkspace,
@@ -1236,38 +1281,44 @@ fn write_required_bundled_runtimes(
     provided_outputs: Option<&BTreeSet<PathBuf>>,
     emitted: &mut usize,
     diagnostics: &mut Vec<Diagnostic>,
-) -> BTreeSet<PathBuf> {
-    let mut preserved = BTreeSet::new();
+) -> BundledRuntimeWrites {
+    let mut writes = BundledRuntimeWrites::default();
     if required.is_empty() {
-        return preserved;
+        return writes;
     }
     let previous = match ownership::load(out_dir) {
         Ok(previous) => previous,
         Err(error) => {
             diagnostics.push(io_diagnostic(&out_dir.join(ownership::MANIFEST), error));
-            return preserved;
+            return writes;
         }
     };
-    for runtime in BUNDLED_RUNTIMES {
-        if required.contains(runtime.module)
-            && write_bundled_runtime(
-                guard,
-                workspace,
-                runtime,
-                out_dir,
-                &previous,
-                provided_outputs,
-                emitted,
-                diagnostics,
-            )
-        {
-            preserved.insert(out_dir.join(runtime.file_name));
+    for runtime in BUNDLED_RUNTIMES
+        .iter()
+        .filter(|item| required.contains(item.module))
+    {
+        match write_bundled_runtime(
+            guard,
+            workspace,
+            runtime,
+            out_dir,
+            &previous,
+            provided_outputs,
+            diagnostics,
+        ) {
+            BundledRuntimeWrite::Preserved => {
+                writes.preserved.insert(out_dir.join(runtime.file_name));
+            }
+            BundledRuntimeWrite::Published => {
+                *emitted += 1;
+                writes.published.insert(out_dir.join(runtime.file_name));
+            }
+            BundledRuntimeWrite::Skipped => {}
         }
     }
-    preserved
+    writes
 }
 
-#[allow(clippy::too_many_arguments)] // Runtime ownership, output guard and diagnostic sink.
 fn write_bundled_runtime(
     guard: &OutputGuard,
     workspace: &ProjectWorkspace,
@@ -1275,9 +1326,9 @@ fn write_bundled_runtime(
     out_dir: &Path,
     previous: &ownership::Manifest,
     provided_outputs: Option<&BTreeSet<PathBuf>>,
-    emitted: &mut usize,
     diagnostics: &mut Vec<Diagnostic>,
-) -> bool {
+) -> BundledRuntimeWrite {
+    use BundledRuntimeWrite::{Preserved, Published, Skipped};
     let output_path = out_dir.join(runtime.file_name);
 
     if let Some(provided) = provided_outputs {
@@ -1286,7 +1337,7 @@ fn write_bundled_runtime(
         // disk is not an authored override when tests use a new output root.
         // Ownership of an authored passthrough is handled by its source unit.
         if provided.contains(&output_path) {
-            return false;
+            return Skipped;
         }
     } else {
         let project_provides_runtime = workspace.source_roots().iter().any(|root| {
@@ -1300,7 +1351,11 @@ fn write_bundled_runtime(
                     .is_file()
         });
         if project_provides_runtime {
-            return output_path.exists();
+            return if output_path.exists() {
+                Preserved
+            } else {
+                Skipped
+            };
         }
     }
 
@@ -1311,14 +1366,14 @@ fn write_bundled_runtime(
             1,
             "the project references the bundled Scene3D runtime; set enabled = true under [scene3d] in tua.toml",
         ).with_code(DiagnosticCode::CONFIG_PARSE));
-        return false;
+        return Skipped;
     }
 
     if output_path.exists() {
         match ownership::is_owned_unchanged(out_dir, &output_path, previous) {
             Ok(true) => {
                 if fs::read_to_string(&output_path).ok().as_deref() == Some((runtime.source)()) {
-                    return false;
+                    return Skipped;
                 }
             }
             Ok(false) => {
@@ -1333,20 +1388,22 @@ fn write_bundled_runtime(
                         .with_code(DiagnosticCode::EMIT_OUTPUT_COLLISION),
                     );
                 }
-                return true;
+                return Preserved;
             }
             Err(error) => {
                 diagnostics.push(io_diagnostic(&output_path, error));
-                return true;
+                return Preserved;
             }
         }
     }
 
     match write_output(guard, &output_path, (runtime.source)().to_owned()) {
-        Ok(()) => *emitted += 1,
-        Err(diagnostic) => diagnostics.push(diagnostic),
+        Ok(()) => Published,
+        Err(diagnostic) => {
+            diagnostics.push(diagnostic);
+            Skipped
+        }
     }
-    false
 }
 
 fn copy_output(

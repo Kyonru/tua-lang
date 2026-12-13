@@ -1,4 +1,4 @@
-//! Persist only outputs owned by successful, non-overlapping builds.
+//! Persist compiler-owned outputs and reconcile stale files after success.
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
@@ -80,10 +80,9 @@ pub(super) fn reconcile(
     };
     run().map_err(|error| io_diagnostic(&root.join(MANIFEST), error))
 }
-/// Device runtime instrumentation is a trusted compiler-owned output edit.
-/// Keep the manifest's exact digest synchronized only after the caller
-/// verified the prior generated identity and wrote validated bytes.
-pub(crate) fn record_dev_outputs(root: &Path, paths: &[&Path]) -> io::Result<()> {
+/// Update fingerprints after the caller publishes compiler-owned files.
+/// Preserve the rest of the manifest, including outputs from earlier builds.
+pub(crate) fn record_written_outputs(root: &Path, paths: &[&Path]) -> io::Result<()> {
     let mut manifest = load(root)?;
     for path in paths {
         let name = path
