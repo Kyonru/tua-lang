@@ -31,9 +31,7 @@ struct Job {
     legacy: Option<AnalysisSnapshot>,
     overlays: BTreeMap<PathBuf, String>,
     #[cfg(feature = "luau-migration-spike")]
-    adopted: Option<super::analysis::AdoptedShaderBatch>,
-    #[cfg(feature = "luau-migration-spike")]
-    adopted_pending: Option<(
+    adopted: Option<(
         super::analysis::AnalysisHost,
         super::configuration::WorkspaceSettings,
         tua_core::analysis::luau_spike::LuauCancellation,
@@ -68,23 +66,18 @@ impl ShaderWorker {
             let mut previous_validator = String::new();
             let mut previous_outcomes = Vec::new();
             while let Ok(job) = receiver.recv() {
-                #[cfg(feature = "luau-migration-spike")]
-                let mut adopted = job.adopted;
                 let result = (|| {
                     if let Some(error) = &job.error {
                         return Err(error.clone());
                     }
                     #[cfg(feature = "luau-migration-spike")]
-                    if let Some((host, settings, cancellation)) = &job.adopted_pending {
-                        host.qualify_idle_shader_assets(cancellation)?;
-                        if cancellation.is_cancelled() {
-                            return Err("shader asset qualification cancelled".to_owned());
-                        }
-                        adopted = Some(host.adopted_shader_batch(settings)?.ok_or_else(|| {
-                            "Current shader loader facts are unavailable after qualification"
-                                .to_owned()
-                        })?);
-                    }
+                    let adopted = job
+                        .adopted
+                        .as_ref()
+                        .map(|(host, settings, cancellation)| {
+                            host.complete_shader_batch(settings, cancellation)
+                        })
+                        .transpose()?;
                     #[allow(unused_mut)]
                     let mut requests = match &job.legacy {
                         Some(snapshot) => snapshot.shader_requests(&job.overlays)?,
@@ -197,30 +190,16 @@ impl ShaderWorker {
         #[cfg(not(feature = "luau-migration-spike"))]
         let error = None;
         #[cfg(feature = "luau-migration-spike")]
-        let mut adopted_pending = None;
-        #[cfg(feature = "luau-migration-spike")]
         let mut native_cancel = None;
         #[cfg(feature = "luau-migration-spike")]
         let adopted = if server.analysis.has_luau_projects() {
-            match server.analysis.adopted_shader_batch(&server.settings) {
-                Ok(Some(batch)) => Some(batch),
-                Ok(None) => {
-                    // Disconnected loader candidates may never be visited by
-                    // an open document diagnostic. Qualify only their dirty
-                    // closure on the idle worker using the SAME retained
-                    // native session, not a second project type engine.
-                    match tua_core::analysis::luau_spike::LuauCancellation::new() {
-                        Ok(token) => {
-                            native_cancel = Some(token.clone());
-                            adopted_pending =
-                                Some((server.analysis.clone(), server.settings.clone(), token));
-                        }
-                        Err(error_value) => error = Some(error_value.to_string()),
-                    }
-                    None
+            match tua_core::analysis::luau_spike::LuauCancellation::new() {
+                Ok(token) => {
+                    native_cancel = Some(token.clone());
+                    Some((server.analysis.clone(), server.settings.clone(), token))
                 }
-                Err(note) => {
-                    error = Some(note);
+                Err(error_value) => {
+                    error = Some(error_value.to_string());
                     None
                 }
             }
@@ -255,8 +234,6 @@ impl ShaderWorker {
             overlays,
             #[cfg(feature = "luau-migration-spike")]
             adopted,
-            #[cfg(feature = "luau-migration-spike")]
-            adopted_pending,
             error,
         };
         if self

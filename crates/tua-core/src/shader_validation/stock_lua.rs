@@ -1,48 +1,123 @@
-//! Find literal shader loads in ordinary Lua, including LuaJIT syntax and
-//! runtime bodies with a separate Luau declaration. This needs lexical
-//! binding information from the stock Lua tree and no type environment.
+//! Collect shader facts from stock Lua without a type environment.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use crate::asset::{self, AssetIndex, AssetLoaderKind};
-use crate::{AssetCategory, AssetInventory, AssetReference, ProjectAsset, ProjectWorkspace};
+use full_moon::{ast::FunctionCall, visitors::Visitor};
 
-use super::{
-    append_inline_shader_requests, check_request_limits, shader_validation_requests,
-    ShaderValidationRequest,
+use crate::asset::{self, AssetIndex, AssetLoaderCall, AssetLoaderKind, InlineShader};
+use crate::{
+    AssetCategory, AssetReference, ProjectAsset, ProjectWorkspace, VfsFile, VfsSourceVersion,
 };
+
+use super::{append_inline_shader_requests, check_request_limits, ShaderValidationRequest};
+
+#[derive(Debug, Default)]
+pub(crate) struct StockLuaShaderCache {
+    facts: BTreeMap<PathBuf, (VfsSourceVersion, Arc<ShaderFacts>)>,
+}
+
+#[derive(Debug, Default)]
+struct ShaderFacts {
+    loaders: Vec<AssetLoaderCall>,
+    inline: Vec<InlineShader>,
+}
+
+impl StockLuaShaderCache {
+    pub(crate) fn retain(&mut self, files: &crate::VfsSnapshot) {
+        self.facts.retain(|path, _| {
+            files
+                .file(path)
+                .is_some_and(|file| file.kind() == crate::VfsSourceKind::Lua)
+        });
+    }
+
+    fn facts(&mut self, file: &VfsFile) -> Arc<ShaderFacts> {
+        if let Some((version, facts)) = self.facts.get(file.path()) {
+            if *version == file.version() {
+                return Arc::clone(facts);
+            }
+        }
+        let facts = Arc::new(collect_shader_facts(file.path(), file.source()));
+        self.facts.insert(
+            file.path().to_path_buf(),
+            (file.version(), Arc::clone(&facts)),
+        );
+        facts
+    }
+}
+
+fn collect_shader_facts(path: &Path, source: &str) -> ShaderFacts {
+    if !(source.contains("newShader") || source.contains("shader")) {
+        return ShaderFacts::default();
+    }
+    let Ok(parsed) = crate::parse_lua_source(path, source) else {
+        return ShaderFacts::default();
+    };
+
+    struct Collect<'a> {
+        scope: &'a crate::scope::ScopeMap,
+        facts: ShaderFacts,
+    }
+    impl Visitor for Collect<'_> {
+        fn visit_function_call(&mut self, call: &FunctionCall) {
+            if let Some(loader) = asset::asset_loader_call(call)
+                .filter(|loader| loader.kind == AssetLoaderKind::Shader)
+            {
+                if asset::loader_binding_is_builtin(self.scope, call) {
+                    self.facts.loaders.push(loader);
+                }
+            } else if let Some(inline) = asset::inline_shader_call(call) {
+                if asset::loader_binding_is_builtin(self.scope, call) {
+                    self.facts.inline.push(inline);
+                }
+            }
+        }
+    }
+
+    let scope = crate::scope::scope_map_parsed_source(&parsed);
+    let mut collect = Collect {
+        scope: &scope,
+        facts: ShaderFacts::default(),
+    };
+    collect.visit_ast(&parsed.ast);
+    collect.facts
+}
 
 pub(crate) fn stock_lua_shader_requests<'a>(
     workspace: &ProjectWorkspace,
     index: &AssetIndex,
-    files: impl IntoIterator<Item = (&'a Path, &'a str)>,
+    cache: &mut StockLuaShaderCache,
+    files: impl IntoIterator<Item = &'a VfsFile>,
+    owns: impl Fn(&Path) -> bool,
 ) -> Result<Vec<ShaderValidationRequest>, String> {
     let config = &workspace.config().shaders;
     if config.validate == crate::config::ShaderValidationMode::Off {
         return Ok(Vec::new());
     }
+    let targets = config.targets.iter().copied().collect::<BTreeSet<_>>();
     let roots = workspace.asset_roots();
     let mut references = BTreeMap::<PathBuf, Vec<AssetReference>>::new();
     let mut requests = Vec::new();
-    for (path, source) in files {
-        if workspace.is_ignored(path)
-            || workspace.is_type_library_path(path)
-            || !(source.contains("newShader") || source.contains("shader"))
-        {
+    for file in files {
+        let path = file.path();
+        if !owns(path) || workspace.is_ignored(path) || workspace.is_type_library_path(path) {
             continue;
         }
-        let Ok(parsed) = crate::parse_lua_source(path, source) else {
-            continue;
-        };
-        let scope = crate::scope::scope_map_parsed_source(&parsed);
-        for metadata in
-            asset::collect_asset_metadata_with_scope(&parsed, &roots, Some(index), &scope)
-        {
-            if metadata.kind != AssetLoaderKind::Shader {
-                continue;
-            }
-            if let Some(asset_path) = asset::resolved_asset_path(&metadata, &roots, Some(index)) {
+        let facts = cache.facts(file);
+        for loader in &facts.loaders {
+            let metadata = asset::validate_asset_with_index(
+                loader.kind,
+                &loader.path,
+                loader.path_span,
+                &roots,
+                Some(index),
+            );
+            if let Some(asset_path) = index
+                .resolved_indexed_path(&metadata)
+                .filter(|path| owns(path))
+            {
                 references
                     .entry(asset_path)
                     .or_default()
@@ -53,30 +128,40 @@ pub(crate) fn stock_lua_shader_requests<'a>(
                     });
             }
         }
-        let inline = asset::inline_shaders(&parsed, &scope);
-        append_inline_shader_requests(path, &inline, config, &mut requests)?;
+        append_inline_shader_requests(path, &facts.inline, config, &mut requests)?;
     }
-    let assets = index
-        .files()
-        .filter_map(|(path, relative_path, extension, dimensions)| {
-            references.remove(path).map(|references| ProjectAsset {
-                path: path.to_path_buf(),
-                relative_path: relative_path.to_owned(),
-                category: AssetCategory::Shader,
-                extension: extension.to_owned(),
-                dimensions,
-                references,
-            })
-        })
-        .collect();
-    let inventory = AssetInventory {
-        assets,
-        diagnostics: Vec::new(),
-    };
-    requests.extend(shader_validation_requests(&inventory, config, |path| {
-        crate::input_limits::read_source(path)
-            .map_err(|error| format!("{}: {error}", path.display()))
-    })?);
-    check_request_limits(&requests)?;
+
+    // Use the exact indexed shader and include bytes. The editor can overlay
+    // either independently, and an idle job must not read a newer disk file.
+    for (path, relative_path, extension, dimensions) in index.files() {
+        let Some(references) = references.remove(path) else {
+            continue;
+        };
+        let Some(shader) = index
+            .shader(path)
+            .filter(|shader| !shader.missing_entry_point())
+        else {
+            continue;
+        };
+        let project_asset = ProjectAsset {
+            path: path.to_path_buf(),
+            relative_path: relative_path.to_owned(),
+            extension: extension.to_owned(),
+            category: AssetCategory::Shader,
+            dimensions,
+            references,
+        };
+        for target in &targets {
+            requests.push(ShaderValidationRequest {
+                source_origin: None,
+                source_map: shader.source_map.as_deref().cloned(),
+                mode: config.validate,
+                asset: project_asset.clone(),
+                target: *target,
+                source: shader.source.to_string(),
+            });
+            check_request_limits(&requests)?;
+        }
+    }
     Ok(requests)
 }

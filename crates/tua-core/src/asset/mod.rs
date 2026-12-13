@@ -520,6 +520,10 @@ impl AssetIndex {
             .as_ref()
     }
 
+    pub(crate) fn captured_shader_source(&self, path: &Path) -> Option<&str> {
+        self.shader_inputs.get(path).map(AsRef::as_ref)
+    }
+
     /// Rebuild only the affected shader/include closure, with every current
     /// unsaved overlay visible together. Clearing an overlay restores the
     /// captured disk bytes and performs no implicit disk scan/read.
@@ -1184,6 +1188,7 @@ pub(crate) fn builtin_loader_at_position(
         .unwrap_or_else(|| !scope.has_non_builtin_binding_at(root, position))
 }
 
+#[derive(Debug)]
 pub(crate) struct AssetLoaderCall {
     pub(crate) kind: AssetLoaderKind,
     pub(crate) path: String,

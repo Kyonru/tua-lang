@@ -430,19 +430,34 @@ impl AnalysisHost {
     pub fn stock_lua_shader_validation_requests(
         &self,
         workspace: &crate::ProjectWorkspace,
+        owns: impl Fn(&Path) -> bool,
     ) -> Result<Vec<crate::shader_validation::ShaderValidationRequest>, String> {
         let Some(index) = self.asset_index.as_ref() else {
             return Ok(Vec::new());
         };
         let snapshot = self.vfs.snapshot();
+        let mut cache = self
+            .stock_lua_shaders
+            .lock()
+            .map_err(|_| "stock Lua shader cache lock poisoned")?;
+        cache.retain(&snapshot);
         crate::shader_validation::stock_lua_shader_requests(
             workspace,
             index,
+            &mut cache,
             snapshot
                 .files()
-                .filter(|file| file.kind() == crate::VfsSourceKind::Lua)
-                .map(|file| (file.path(), file.source())),
+                .filter(|file| file.kind() == crate::VfsSourceKind::Lua),
+            owns,
         )
+    }
+
+    /// Source captured with the currently admitted shader or include overlay.
+    pub fn shader_validation_source(&self, path: &Path) -> Option<&str> {
+        self.shader_overlays
+            .get(path)
+            .map(String::as_str)
+            .or_else(|| self.asset_index.as_ref()?.captured_shader_source(path))
     }
 
     /// Resolve the bounded set of runtime modules whose packaging depends on

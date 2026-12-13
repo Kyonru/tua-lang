@@ -9,7 +9,7 @@
 mod glslang;
 mod stock_lua;
 pub use glslang::{parse_glslang_output, shader_compile_units, ShaderCompileUnit};
-pub(crate) use stock_lua::stock_lua_shader_requests;
+pub(crate) use stock_lua::{stock_lua_shader_requests, StockLuaShaderCache};
 
 use std::collections::BTreeMap;
 use std::path::Path;

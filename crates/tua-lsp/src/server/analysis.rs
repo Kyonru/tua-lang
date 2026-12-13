@@ -91,6 +91,30 @@ pub(super) struct AdoptedShaderBatch {
 
 #[cfg(feature = "luau-migration-spike")]
 impl AdoptedShaderBatch {
+    fn add_request(
+        &mut self,
+        request: tua_core::shader_validation::ShaderValidationRequest,
+    ) -> Result<(), String> {
+        if let Some(existing) = self.requests.iter_mut().find(|existing| {
+            existing.asset.path == request.asset.path
+                && existing.target == request.target
+                && existing.mode == request.mode
+                && existing.source == request.source
+                && existing.source_origin == request.source_origin
+                && existing.source_map == request.source_map
+        }) {
+            for reference in request.asset.references {
+                if !existing.asset.references.contains(&reference) {
+                    existing.asset.references.push(reference);
+                }
+            }
+        } else {
+            self.requests.push(request);
+            tua_core::shader_validation::check_request_limits(&self.requests)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn owns(&self, path: &Path) -> bool {
         self.configs.iter().any(|(root, _)| path.starts_with(root))
     }
@@ -1220,7 +1244,6 @@ impl AnalysisHost {
         &self,
         settings: &WorkspaceSettings,
     ) -> Result<Option<AdoptedShaderBatch>, String> {
-        use tua_core::shader_validation::{check_request_limits, ShaderValidationRequest};
         let snapshots = self
             .luau_shader_snapshots
             .lock()
@@ -1274,28 +1297,72 @@ impl AnalysisHost {
                     loaders,
                     &config.shaders,
                 )? {
-                    let equal = |old: &ShaderValidationRequest| {
-                        old.asset.path == request.asset.path
-                            && old.target == request.target
-                            && old.mode == request.mode
-                            && old.source == request.source
-                            && old.source_origin == request.source_origin
-                            && old.source_map == request.source_map
-                    };
-                    if let Some(old) = batch.requests.iter_mut().find(|old| equal(old)) {
-                        for reference in request.asset.references {
-                            if !old.asset.references.contains(&reference) {
-                                old.asset.references.push(reference);
-                            }
-                        }
-                    } else {
-                        batch.requests.push(request);
-                        check_request_limits(&batch.requests)?;
-                    }
+                    batch.add_request(request)?;
                 }
             }
         }
         Ok(Some(batch))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn complete_shader_batch(
+        &self,
+        settings: &WorkspaceSettings,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<AdoptedShaderBatch, String> {
+        let mut batch = match self.adopted_shader_batch(settings)? {
+            Some(batch) => batch,
+            None => {
+                self.qualify_idle_shader_assets(cancellation)?;
+                self.adopted_shader_batch(settings)?.ok_or_else(|| {
+                    "Current shader loader facts are unavailable after qualification".to_owned()
+                })?
+            }
+        };
+        for inputs in self.luau_inputs.values() {
+            if cancellation.is_cancelled() {
+                return Err("shader asset qualification cancelled".to_owned());
+            }
+            let workspace = &inputs.workspace;
+            let owns = |path: &Path| {
+                self.luau_workspace_for_path(path)
+                    .is_some_and(|owner| owner.root() == workspace.root())
+            };
+            for request in self
+                .core
+                .stock_lua_shader_validation_requests(workspace, owns)?
+            {
+                let paths = std::iter::once(&request.asset.path).chain(
+                    request
+                        .source_map
+                        .iter()
+                        .flatten()
+                        .map(|location| &location.path),
+                );
+                for path in paths {
+                    if !batch.sources.contains_key(path) {
+                        if let Some(source) = self
+                            .core
+                            .source_text(path)
+                            .or_else(|| self.core.shader_validation_source(path))
+                        {
+                            batch.sources.insert(path.clone(), Arc::from(source));
+                        }
+                    }
+                }
+                for reference in &request.asset.references {
+                    if !batch.sources.contains_key(&reference.path) {
+                        if let Some(source) = self.core.source_text(&reference.path) {
+                            batch
+                                .sources
+                                .insert(reference.path.clone(), Arc::from(source));
+                        }
+                    }
+                }
+                batch.add_request(request)?;
+            }
+        }
+        Ok(batch)
     }
 
     #[cfg(feature = "luau-migration-spike")]

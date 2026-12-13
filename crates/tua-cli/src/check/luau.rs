@@ -324,7 +324,7 @@ pub(super) fn run_luau_check(
     };
     if !lint {
         for request in host
-            .stock_lua_shader_validation_requests(workspace)
+            .stock_lua_shader_validation_requests(workspace, |_| true)
             .map_err(CliError::usage)?
         {
             add_shader_request(request);

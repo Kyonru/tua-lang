@@ -475,12 +475,15 @@ fn adopted_shader_worker_reuses_checked_import_loader_and_overlay_model() {
     let source = "local effect = require(\"./producer\")\nprint(effect)\n";
     temp.write("main.tua", source);
     temp.write("producer.luau", "return shader(\"effect.glsl\")\n");
+    let stock = "return love.graphics.newShader(\"effect.glsl\")\n";
+    temp.write("loader.lua", stock);
     temp.write("effect.glsl", "vec4 effect() {}");
     let mut initialize = initialize_with_root(1, temp.uri());
     initialize["params"]["initializationOptions"] = json!({"workspaceTrusted": true});
     let calls = Arc::new(AtomicUsize::new(0));
     let shader_uri = temp.uri_for("effect.glsl");
     let producer_uri = temp.uri_for("producer.luau");
+    let stock_uri = temp.uri_for("loader.lua");
     let output = run_shader_chunks(
         vec![
             (
@@ -488,6 +491,7 @@ fn adopted_shader_worker_reuses_checked_import_loader_and_overlay_model() {
                 vec![
                     initialize,
                     did_open(&temp.uri_for("main.tua"), source),
+                    did_open(&stock_uri, stock),
                     did_open(&shader_uri, "vec4 effect() { broken }"),
                 ],
             ),
@@ -534,6 +538,10 @@ fn adopted_shader_worker_reuses_checked_import_loader_and_overlay_model() {
     assert!(
         producer.iter().any(has_error),
         "actual checked import loader span missing: {output:#?}"
+    );
+    assert!(
+        publications(&stock_uri).iter().any(has_error),
+        "authored stock Lua loader span missing: {output:#?}"
     );
     assert!(
         shader.last().unwrap()["params"]["diagnostics"]
