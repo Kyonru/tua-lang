@@ -146,6 +146,7 @@ struct DocumentSymbolsVisitor : DocumentTraversal
 {
     Json symbols = Json::array();
     Json* children = &symbols;
+    std::optional<Location> parentRange;
     size_t depth = 0;
     const AstStatBlock* root;
 
@@ -167,52 +168,66 @@ struct DocumentSymbolsVisitor : DocumentTraversal
         const auto whole = editorSpanLocation(*enclosing);
         if (select.begin < whole.begin || whole.end < select.end)
             return std::nullopt;
+        // A recovered value may extend past its author's declaration.
+        // Publish the other qualified symbols without inventing an extent.
+        if (parentRange && (whole.begin < parentRange->begin || parentRange->end < whole.end))
+            return std::nullopt;
         element();
         return Json{{"name", name}, {"kind", kind}, {"range", *enclosing}, {"selectionRange", *selected}, {"children", Json::array()}};
     }
 
-    void functionChildren(AstExprFunction* function, Json& item)
+    template<typename Visit>
+    void withChildren(Json& item, Visit visit)
     {
-        if (!function || !step())
+        if (!step())
             return;
         if (++depth > 48)
             throw std::runtime_error("Editor document symbol nesting exceeds bound");
         auto previous = children;
+        auto previousRange = parentRange;
         children = &item["children"];
-        for (auto argument : function->args)
-            if (auto parameter = symbol(argument->name.value, "parameter", argument->location, argument->location))
-                children->push_back(std::move(*parameter));
-        if (function->body)
-            function->body->visit(this);
+        if (auto range = item.find("range"); range != item.end())
+            parentRange = editorSpanLocation(*range);
+        visit();
         children = previous;
+        parentRange = previousRange;
         --depth;
+    }
+
+    void functionChildren(AstExprFunction* function, Json& item)
+    {
+        if (!function)
+            return;
+        withChildren(item, [&] {
+            for (auto argument : function->args)
+                if (auto parameter = symbol(argument->name.value, "parameter", argument->location, argument->location))
+                    children->push_back(std::move(*parameter));
+            if (function->body)
+                function->body->visit(this);
+        });
     }
 
     void tableChildren(AstExprTable* table, Json& item)
     {
-        if (!table || !step())
+        if (!table)
             return;
-        if (++depth > 48)
-            throw std::runtime_error("Editor document symbol nesting exceeds bound");
-        auto previous = children;
-        children = &item["children"];
-        for (const auto& field : table->items)
-            if (auto key = field.key ? field.key->as<AstExprConstantString>() : nullptr)
-            {
-                Location range(key->location.begin, field.value ? field.value->location.end : key->location.end);
-                auto function = field.value ? field.value->as<AstExprFunction>() : nullptr;
-                auto nested = field.value ? field.value->as<AstExprTable>() : nullptr;
-                if (auto child = symbol(std::string(key->value.data, key->value.size), function ? "function" : "field", range, key->location))
+        withChildren(item, [&] {
+            for (const auto& field : table->items)
+                if (auto key = field.key ? field.key->as<AstExprConstantString>() : nullptr)
                 {
-                    if (function)
-                        functionChildren(function, *child);
-                    else if (nested)
-                        tableChildren(nested, *child);
-                    children->push_back(std::move(*child));
+                    Location range(key->location.begin, field.value ? field.value->location.end : key->location.end);
+                    auto function = field.value ? field.value->as<AstExprFunction>() : nullptr;
+                    auto nested = field.value ? field.value->as<AstExprTable>() : nullptr;
+                    if (auto child = symbol(std::string(key->value.data, key->value.size), function ? "function" : "field", range, key->location))
+                    {
+                        if (function)
+                            functionChildren(function, *child);
+                        else if (nested)
+                            tableChildren(nested, *child);
+                        children->push_back(std::move(*child));
+                    }
                 }
-            }
-        children = previous;
-        --depth;
+        });
     }
 
     bool visit(AstStatLocal* node) override
@@ -307,12 +322,14 @@ struct DocumentSymbolsVisitor : DocumentTraversal
         if (auto item = symbol(node->name.value, "type-alias", node->location, node->nameLocation))
         {
             if (auto table = node->type->as<AstTypeTable>())
-                for (const auto& property : table->props)
-                {
-                    Location range(property.location.begin, property.type ? property.type->location.end : property.location.end);
-                    if (auto field = symbol(property.name.value, "field", range, property.location))
-                        (*item)["children"].push_back(std::move(*field));
-                }
+                withChildren(*item, [&] {
+                    for (const auto& property : table->props)
+                    {
+                        Location range(property.location.begin, property.type ? property.type->location.end : property.location.end);
+                        if (auto field = symbol(property.name.value, "field", range, property.location))
+                            children->push_back(std::move(*field));
+                    }
+                });
             children->push_back(std::move(*item));
         }
         return false;

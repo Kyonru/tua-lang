@@ -5939,3 +5939,15 @@ qualification, and M8 requires a replay using its final HEAD.
   cursor reuse and current-revision invalidation. The broad inventory in
   `native-completion-prefix-lsp.log` passed 233 tests and failed 362.
   SHA `7e7e56cda8b0f8aad1df85fddd3ba14316b1b0136bb254f6e4babc57c215d631`.
+- During native recovery, publish a document-symbol child only when its
+  authored range fits inside the enclosing symbol. Luau's recovered
+  unfinished table can give a field a range that crosses the next line.
+  The valid outline survives and the shared Rust boundary still validates
+  the hierarchy. Three linked recovery controls passed, including cold
+  completion, hover, and signature help following each of five malformed
+  edits. The other six recovery fixtures still use the legacy language or
+  unmarked typed sources and remain open in the test inventory.
+  `recovered-symbol-qualified-ranges.json` SHA
+  `f4072031366c9cb283a81df1bf60ac98e20e0cf966abb3da31c31a8fd49c3fce`.
+  `recovered-editor-ranges-lsp.log` SHA
+  `9e2e51e9acc82a30c19f9d41e3e816f82937a856029d139918ff2a7d7be71ccb`.

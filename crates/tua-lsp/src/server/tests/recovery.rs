@@ -1,8 +1,10 @@
 use super::*;
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn unclosed_comment_does_not_expose_following_text_as_code() {
-    let uri = "file:///tmp/tua-unclosed-comment-scope.tua";
+    let project = TempProject::new("unclosed-comment-scope");
+    let uri = &project.uri_for("main.luau");
     let source = "--[[ unfinished\nlocal invented = { secret = 99 }\nprint(invented.secret)\n";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -14,9 +16,11 @@ fn unclosed_comment_does_not_expose_following_text_as_code() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn incomplete_function_header_does_not_promote_body_local_to_top_level() {
-    let uri = "file:///tmp/tua-incomplete-function-scope.tua";
-    let source = "local function broken(\n  local leaked = { secret = 99 }\nlocal healthy = { hp = 1 }\nprint(leaked.secret)\nprint(healthy.hp)\n";
+    let project = TempProject::new("incomplete-function-scope");
+    let uri = &project.uri_for("main.luau");
+    let source = "local function broken(\n  local leaked = { secret = 99 }\nend\nlocal healthy = { hp = 1 }\nprint(leaked.secret)\nprint(healthy.hp)\n";
     let output = run_messages(vec![
         did_open(uri, source),
         completion_request(2, uri, source, "leaked."),
@@ -27,7 +31,9 @@ fn incomplete_function_header_does_not_promote_body_local_to_top_level() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn cold_malformed_line_keeps_later_completion_hover_and_signature() {
+    let project = TempProject::new("cold-native-recovery");
     let prefix = "type Actor = { hp: number, name: string }\nlocal actor: Actor = { hp = 10, name = \"Ada\" }\n";
     let suffix = "local laterActor: Actor = actor\nlocal read = laterActor.hp\nlocal function damage(target: Actor, amount: number): number return target.hp - amount end\nlocal result = damage(laterActor, 2)\n";
     for (name, middle) in [
@@ -37,7 +43,7 @@ fn cold_malformed_line_keeps_later_completion_hover_and_signature() {
         ("broken-string", "local broken = \"unterminated\n"),
         ("incomplete-params", "local function unfinished(value: \n"),
     ] {
-        let uri = format!("file:///tmp/tua-cold-recovery-{name}.tua");
+        let uri = project.uri_for(&format!("{name}.luau"));
         let source = format!("{prefix}{middle}{suffix}");
         let output = run_messages(vec![
             did_open(&uri, &source),
@@ -51,7 +57,7 @@ fn cold_malformed_line_keeps_later_completion_hover_and_signature() {
         assert!(
             signature
                 .as_str()
-                .is_some_and(|label| label.contains("damage(target: Actor, amount: number)")),
+                .is_some_and(|label| label == "(target: Actor, amount: number) -> number"),
             "{name}: {signature:?}"
         );
     }
