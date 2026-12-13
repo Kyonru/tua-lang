@@ -6746,3 +6746,12 @@ qualification, and M8 requires a replay using its final HEAD.
   `834ebabd18946b33f370eb1d3fd08cc97a3bdcf4f5577dc64c3b3dbb3532954c`.
   `explicit-signal-runtime-api-mcp.log` SHA
   `8624c0d50c588d863e14c767ea38b3a7baad18863d42a06a8984439c30359378`.
+- Ported three historical scheduler controls to standard typed inputs.
+  A 3,000-binding inlay batch lets menu completion respond first, and a
+  900-statement held-open block returns its inlay response without a
+  worker failure. The adopted mixed-suffix document-symbol and semantic-
+  token queries leave the legacy parse, HIR and type-environment counters
+  untouched and check only the active module. All three linked fixtures
+  passed. These are scheduling and work-count controls.
+  `m8-retained-scheduler-fixture-ports.log` SHA
+  `d8cf247d393fabbbc3bd8bfc892281fb5c159a25e4c4602402e0c255df3e6fab`.

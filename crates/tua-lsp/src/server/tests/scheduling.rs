@@ -93,11 +93,12 @@ fn large_file_fast_diagnostics_worker_publishes_without_coordinator_checking() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn large_inlay_batch_does_not_queue_interactive_completion_behind_hints() {
-    let inlay_uri = "file:///tmp/large-inlay-batch.tua";
-    let completion_uri = "file:///tmp/inlay-interactive-completion.tua";
+    let inlay_uri = "file:///tmp/large-inlay-batch.luau";
+    let completion_uri = "file:///tmp/inlay-interactive-completion.luau";
     let large = (0..3_000)
-        .map(|index| format!("local value_{index:04}: number = {index}\n"))
+        .map(|index| format!("local value_{index:04} = {index}\n"))
         .collect::<String>();
     let small = "local player = { hp = 1 }\nplayer.\n";
     let mut messages = vec![
@@ -127,7 +128,7 @@ fn large_inlay_batch_does_not_queue_interactive_completion_behind_hints() {
         completion_index < response_index_with_id(&output, 10),
         "completion should not wait behind a queued large-file inlay batch"
     );
-    let completions = response_with_id(&output, 30)["result"]
+    let completions = response_with_id(&output, 30)["result"]["items"]
         .as_array()
         .expect("completion should return items");
     assert!(completions.iter().any(|item| item["label"] == "hp"));
@@ -1225,12 +1226,13 @@ local player = makePlayer()
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn request_worker_survives_a_large_incomplete_lua_block() {
     let output = std::thread::Builder::new()
         .name("tua-large-incomplete-test-coordinator".to_owned())
         .stack_size(16 * 1024 * 1024)
         .spawn(|| {
-            let uri = "file:///tmp/large-incomplete-block.tua";
+            let uri = "file:///tmp/large-incomplete-block.luau";
             let mut source = String::from(
                 "type Player = { hp: number }\n\
                  local player: Player = { hp = 10 }\n\
@@ -1910,42 +1912,59 @@ local player = makePlayer()
     }));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn current_file_requests_do_not_force_project_snapshot() {
-    let main_uri = "file:///tmp/current-file-main.tua";
-    let other_uri = "file:///tmp/current-file-other.tua";
+    let temp = TempProject::new("current-file-native-structure");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let main_uri = &temp.uri_for("src/main.tua");
+    let other_uri = &temp.uri_for("src/other.luau");
     let main = r#"type Player = { hp: number }
 local function spawn()
 end
 "#;
     let other = "local other: number = 2\n";
+    temp.write("src/main.tua", main);
+    temp.write("src/other.luau", other);
     let mut server = TestServer::new();
 
-    server.send(did_open(main_uri, main));
-    server.send(did_open(other_uri, other));
-    server.send(cache_stats_request(2));
-    server.send(document_symbol_request(3, main_uri));
-    server.send(semantic_tokens_request(4, main_uri));
-    server.send(cache_stats_request(5));
+    for message in [
+        initialize_with_pull_diagnostics(1, temp.uri(), false),
+        did_open(main_uri, main),
+        did_open(other_uri, other),
+        cache_stats_request(2),
+        document_symbol_request(3, main_uri),
+        cache_stats_request(4),
+        semantic_tokens_request(5, main_uri),
+        cache_stats_request(6),
+    ] {
+        server.send_without_drain(message);
+    }
 
     let before = &response_with_id(server.output(), 2)["result"];
-    let after = &response_with_id(server.output(), 5)["result"];
-
-    assert_eq!(
-        after["parse"]["misses"].as_u64(),
-        before["parse"]["misses"].as_u64()
-    );
-    assert_eq!(
-        after["hir"]["misses"].as_u64(),
-        before["hir"]["misses"].as_u64()
-    );
-    assert_eq!(
-        after["parse"]["hits"].as_u64(),
-        before["parse"]["hits"].as_u64().map(|hits| hits + 2)
-    );
-    assert_eq!(
-        after["hir"]["hits"].as_u64(),
-        before["hir"]["hits"].as_u64().map(|hits| hits + 2)
-    );
+    let after = &response_with_id(server.output(), 6)["result"];
+    for key in ["parse", "hir", "typeEnvironment"] {
+        assert_eq!(before[key], after[key], "{key}");
+    }
+    assert!(response_with_id(server.output(), 3)["result"]
+        .as_array()
+        .is_some_and(|symbols| symbols.iter().any(|symbol| symbol["name"] == "spawn")));
+    assert!(response_with_id(server.output(), 5)["result"]["data"]
+        .as_array()
+        .is_some_and(|tokens| !tokens.is_empty()));
+    let path = crate::server::uri::path_from_uri(main_uri);
+    let mut checked_active_file = false;
+    for id in [4, 6] {
+        let metrics = &response_with_id(server.output(), id)["result"]["nativeLuau"]["sessions"];
+        for session in metrics.as_object().unwrap().values() {
+            let checked = session["metrics"]["checkedModules"].as_array().unwrap();
+            assert!(
+                checked.iter().all(|module| *module == json!(path)),
+                "{checked:?}"
+            );
+            checked_active_file |= !checked.is_empty();
+        }
+    }
+    assert!(checked_active_file);
 }
 #[test]
 fn did_open_queues_slow_diagnostics_without_forcing_project_snapshot() {
