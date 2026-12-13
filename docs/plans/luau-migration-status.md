@@ -6798,3 +6798,16 @@ qualification, and M8 requires a replay using its final HEAD.
   parameter-label padding assertion in the document-structure fixture.
   `watched-require-final-linked.log` SHA
   `9ab6e843ac47271c43823c0315db694d3a828bae1b0a8d93d80cb795e7029dc9`.
+- Ported four historical completion controls to the retained frontend.
+  Colon completion follows the pinned Luau-LSP policy using the native
+  receiver flag and callable type facts. The same record still offers
+  both members after a dot. The replay also retained all 1,000 known
+  fields, kept dynamic and unresolved receivers quiet, and removed a
+  mixed-suffix module from completion when its unsaved buffer closed.
+  The inlay fixture now verifies the parameter label, protocol padding
+  and exact UTF-16 position. Eight linked fixtures and three additional
+  ECS, Signal and Scene3D controls passed.
+  `retained-completion-controls-final-linked.log` SHA
+  `91dd8282cf6031415a6c21d6b865393dd0a81ebdb58386cfc42c450412b2f94f`.
+  `colon-completion-domain-controls.log` SHA
+  `257ebb10342409c830ca445d86f058a6d40ecac3c2128d4aa1145bfe9a228cae`.

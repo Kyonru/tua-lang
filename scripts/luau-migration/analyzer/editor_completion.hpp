@@ -133,10 +133,14 @@ inline bool completionTextAllowed(const std::string& text)
 inline std::optional<Json> completionMetadata(const std::string& name, const AutocompleteEntry& entry,
     const AutocompleteResult& result, const IndexedEditorSource& view, Position cursor, bool stateCallbackKey)
 {
-    if (!completionTextAllowed(name))
+    const bool callable = callableCompletion(entry);
+    // Keep method completion on the callable members identified by Luau.
+    // The same non-callable properties remain available after a dot.
+    if ((entry.kind == AutocompleteEntryKind::Property && entry.indexedWithSelf && !callable) ||
+        !completionTextAllowed(name))
         return std::nullopt;
     Json metadata{{"kind", completionKind(entry.kind)},
-        {"callable", callableCompletion(entry)}, {"deprecated", deprecatedCompletion(entry)},
+        {"callable", callable}, {"deprecated", deprecatedCompletion(entry)},
         {"wrongIndexType", entry.wrongIndexType}, {"typeCorrect", completionTypeCorrect(entry.typeCorrect)},
         {"parentheses", completionParentheses(entry.parens)}, {"indexedWithSelf", entry.indexedWithSelf}};
     if (entry.documentationSymbol && completionTextAllowed(*entry.documentationSymbol))

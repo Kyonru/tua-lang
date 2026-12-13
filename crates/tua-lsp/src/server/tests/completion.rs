@@ -15,25 +15,30 @@ fn audio_design_global_completes_and_hovers_without_a_source_import() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn colon_completion_keeps_callable_members_and_omits_data_fields() {
-    let uri = "file:///tmp/colon-callable-members.tua";
-    let source = r#"final class Thing {
-  value: string
-  init(value: string) { self.value = value }
-  call(amount: number): nil { print(amount) }
-}
-local thing = Thing.new("ready")
+    let temp = TempProject::new("colon-callable-members");
+    let uri = temp.uri_for("src/main.luau");
+    let source = r#"local thing = { value = "ready" }
+function thing:call(amount: number)
+    print(amount)
+end
 thing:call(1)
 local _value = thing.value
 "#;
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/main.luau", source);
     let output = run_messages(vec![
-        did_open(uri, source),
-        completion_request(2, uri, source, "thing:"),
-        completion_request(3, uri, source, "thing."),
+        initialize_with_root(1, temp.uri()),
+        did_open(&uri, source),
+        completion_request(2, &uri, source, "\nthing:"),
+        completion_request(3, &uri, source, "_value = thing."),
     ]);
 
     assert_completion_labels(&output, 2, ["call"]);
-    assert_completion_labels(&output, 3, ["call", "value"]);
+    let mut labels = completion_labels(&output, 3);
+    labels.sort_unstable();
+    assert_eq!(labels, ["call", "value"]);
 }
 
 #[test]
@@ -290,20 +295,27 @@ local field = player.hp
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_preserves_fields_from_a_thousand_field_table() {
     const FIELD_COUNT: usize = 1_000;
 
-    let uri = "file:///tmp/wide-table-completion.tua";
+    let temp = TempProject::new("wide-table-completion");
+    let uri = temp.uri_for("src/main.tua");
     let mut fields = String::with_capacity(FIELD_COUNT * 24);
+    let mut values = String::with_capacity(FIELD_COUNT * 20);
     for index in 0..FIELD_COUNT {
-        fields.push_str(&format!("  field_{index:04}: number,\n"));
+        fields.push_str(&format!("    field_{index:04}: number,\n"));
+        values.push_str(&format!("    field_{index:04} = {index},\n"));
     }
     let source = format!(
-        "type Wide = {{\n{fields}}}\nlocal wide: Wide = {{}}\nlocal selected = wide.field_0000\n"
+        "type Wide = {{\n{fields}}}\nlocal wide: Wide = {{\n{values}}}\nlocal selected = wide.field_0000\n"
     );
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/main.tua", &source);
     let output = run_messages(vec![
-        did_open(uri, &source),
-        completion_request(2, uri, &source, "wide."),
+        initialize_with_root(1, temp.uri()),
+        did_open(&uri, &source),
+        completion_request(2, &uri, &source, "wide."),
     ]);
     let labels = completion_labels(&output, 2);
 
@@ -529,14 +541,15 @@ fn configless_completion_indexes_siblings_of_a_nested_open_document() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn closing_an_unsaved_document_removes_its_module_completion() {
     let temp = TempProject::new("unsaved-module-close-completion");
     let main_source = r#"local Ghost = require("gho")"#;
     let main_uri = temp.uri_for("src/main.tua");
-    let ghost_uri = temp.uri_for("src/ghost.tua");
+    let ghost_uri = temp.uri_for("src/ghost.luau");
     let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main_source);
 
     server.send(initialize_with_root(1, temp.uri()));
@@ -893,16 +906,21 @@ fn adopted_stock_lua_doc_completion_uses_current_authored_alias_names() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_is_quiet_for_any_and_unknown_field_receivers() {
-    let uri = "file:///tmp/quiet-completion.tua";
+    let temp = TempProject::new("quiet-field-completion");
+    let uri = temp.uri_for("src/main.tua");
     let source = r#"local payload: any = {}
 local any_field = payload.value
 local unknown_field = missing.value
 "#;
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/main.tua", source);
     let output = run_messages(vec![
-        did_open(uri, source),
-        completion_request(2, uri, source, "payload."),
-        completion_request(3, uri, source, "missing."),
+        initialize_with_root(1, temp.uri()),
+        did_open(&uri, source),
+        completion_request(2, &uri, source, "payload."),
+        completion_request(3, &uri, source, "missing."),
     ]);
 
     assert_completion_labels(&output, 2, []);

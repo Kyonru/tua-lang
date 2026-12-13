@@ -1765,7 +1765,10 @@ end
         .unwrap_or_else(|| panic!("{reply}"));
     assert!(hints.iter().any(|hint| hint["label"] == ": number"
         && hint["position"] == lsp_position_after(&source, "function(value")));
-    assert!(hints.iter().any(|hint| hint["label"] == "amount: "));
+    assert!(hints.iter().any(|hint| hint["label"] == "amount:"
+        && hint["kind"] == 2
+        && hint["paddingRight"] == true
+        && hint["position"] == lsp_position_after(&source, "move(actor, ")));
     assert!(hints.iter().any(|hint| hint["label"] == ": number"
         && hint["position"] == lsp_position_after(&source, "for index")));
     let reply = response_with_id(&output, 6);
