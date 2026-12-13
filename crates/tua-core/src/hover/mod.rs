@@ -77,60 +77,12 @@ struct HoverResolver<'a> {
 
 impl<'a> HoverResolver<'a> {
     fn hover(&self, position: SourcePosition) -> Option<Hover> {
-        for annotation in &self.parsed.lua_doc_annotations {
-            let span = annotation.tag_span;
-            if position.line == span.start.line
-                && position.column >= span.start.column
-                && position.column < span.end.column
-            {
-                let name = annotation
-                    .raw
-                    .trim_start_matches('-')
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or("")
-                    .trim_start_matches('@');
-                if let Some(tag) = crate::annotation_tags::get(name) {
-                    return Some(Hover {
-                        is_markdown: false,
-                        contents: tag.syntax.clone(),
-                        span: Some(span),
-                        documentation: Some(tag.documentation()),
-                        context: Vec::new(),
-                    });
-                }
-            }
-        }
-
-        if let Some(line) = line_at(&self.parsed.source, position.line) {
-            let indent = line.len() - line.trim_start().len();
-            let trimmed = &line[indent..];
-            if let Some(tag_text) = trimmed.strip_prefix("---@") {
-                let name_len = tag_text.find(char::is_whitespace).unwrap_or(tag_text.len());
-                let start_column = indent + 5;
-                let end_column = start_column + name_len;
-                if position.column >= start_column && position.column < end_column {
-                    if let Some(tag) = crate::annotation_tags::get(&tag_text[..name_len]) {
-                        let span = SourceSpan {
-                            start: SourcePosition {
-                                line: position.line,
-                                column: start_column,
-                            },
-                            end: SourcePosition {
-                                line: position.line,
-                                column: end_column,
-                            },
-                        };
-                        return Some(Hover {
-                            is_markdown: false,
-                            contents: tag.syntax.clone(),
-                            span: Some(span),
-                            documentation: Some(tag.documentation()),
-                            context: Vec::new(),
-                        });
-                    }
-                }
-            }
+        if let Some(hover) = crate::annotation_tags::hover(
+            &self.parsed.source,
+            position,
+            self.parsed.raw.language == crate::parser::ParsedLanguage::Lua,
+        ) {
+            return Some(hover);
         }
 
         if let Some(hover) = self.required_module_literal_hover(position) {

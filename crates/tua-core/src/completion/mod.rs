@@ -1176,7 +1176,7 @@ pub(crate) fn syntax_snippet_completions(prefix: &str, include_ecs: bool) -> Vec
     .collect()
 }
 
-fn complete_annotation_tags(prefix: &str) -> Vec<Completion> {
+pub(crate) fn complete_annotation_tags(prefix: &str) -> Vec<Completion> {
     crate::annotation_tags::all()
         .iter()
         .filter(|tag| completion_text_matches(&tag.name, prefix))
@@ -1194,6 +1194,42 @@ fn complete_annotation_tags(prefix: &str) -> Vec<Completion> {
             additional_text_edits: Vec::new(),
         })
         .collect()
+}
+
+pub(crate) fn complete_authored_lua_doc_types(
+    annotations: &[crate::LuaDocAnnotation],
+    prefix: &str,
+) -> Vec<Completion> {
+    let mut items = complete_builtin_types(prefix, false)
+        .into_iter()
+        .map(|item| (item.label.clone(), item))
+        .collect::<BTreeMap<_, _>>();
+    for annotation in annotations {
+        let name = match &annotation.kind {
+            crate::LuaDocAnnotationKind::Alias(alias) => &alias.name,
+            crate::LuaDocAnnotationKind::Class(class) => &class.name,
+            _ => continue,
+        };
+        if completion_text_matches(name, prefix) {
+            items.insert(
+                name.clone(),
+                Completion {
+                    label: name.clone(),
+                    kind: CompletionKind::TypeAlias,
+                    detail: Some("type alias".to_owned()),
+                    documentation: annotation.documentation.clone(),
+                    deprecation: None,
+                    insert_text: None,
+                    filter_text: None,
+                    is_snippet: false,
+                    module_path: None,
+                    source_module: None,
+                    additional_text_edits: Vec::new(),
+                },
+            );
+        }
+    }
+    items.into_values().collect()
 }
 
 fn complete_type_names(

@@ -6331,3 +6331,24 @@ qualification, and M8 requires a replay using its final HEAD.
   `34766b79a190b21d8484b80458a3a71b96aa26570700e47d8b21a04f2e722e75`.
   `scene3d-generated-luacats-love-desktop/runtime.log` SHA
   `418fe9cb4c4f9a83d249453c25d70fa35dc5591a2285307b826a556ec4953b7a`.
+- LuaCATS tag completion and hover now use actual line-comment tokens.
+  The wire replay exercised both typed suffixes and plain Lua with an
+  incomplete function body, and verified the exact tag replacement and
+  absence of tag help inside a long string. In an adopted Lua document,
+  the same editor path completed `Player` and `SpritePlayer`, excluded
+  `Planet` inside a block comment, then offered `Playable` from the
+  current unsaved source. The focused Core catalog and tag controls
+  passed. Test fixtures now wait for an individual editor response
+  before replacing the document, so the scheduler never has to return a
+  stale completion after a newer edit.
+  `stock-lua-annotation-tag-native-wire.json` SHA
+  `b4fa622759ec58e48340f74ecbb493ec18f709aa7a976232552022f286e3d75b`.
+  `stock-lua-annotation-types-candidate.json` SHA
+  `aba6d0bb3234fb63acf6c147cc83343dc50a8f25ef0ca1e05d1c3aeb8056abc5`.
+- The linked strict-syntax and document structure replay passed both
+  selected CLI workflows, the existing disconnected-output regression,
+  the adopted incomplete-member query and the LuaJIT structure fixture
+  in both modes. The structure requests reused the authored parse and
+  changed neither the type environment nor the require edge counts.
+  `stock-lua-check-structure-and-annotations-linked.log` SHA
+  `b79d439275146a16cc1890f25781480f007a5df57b58aa6380b7c92c782a06b2`.

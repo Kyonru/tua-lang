@@ -259,6 +259,21 @@ fn annotation_tag_context(line: &str, cursor: usize) -> Option<CompletionContext
     })
 }
 
+pub(crate) fn documentation_annotation_context(
+    source: &str,
+    position: SourcePosition,
+    include_stock_types: bool,
+) -> Option<CompletionContext> {
+    let line = line_at(source, position.line)?;
+    let cursor = byte_for_column(line, position.column);
+    let tag = annotation_tag_context(line, cursor);
+    if include_stock_types {
+        tag.or_else(|| lua_doc_type_annotation_context(line, cursor, position))
+    } else {
+        tag
+    }
+}
+
 fn documentation_snippet_context(
     line: &str,
     cursor: usize,

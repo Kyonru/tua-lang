@@ -2,7 +2,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use full_moon::node::Node;
-use full_moon::tokenizer::TokenType;
+use full_moon::tokenizer::{Lexer, LexerResult, Token, TokenType};
+use full_moon::LuaVersion;
 
 use crate::{Diagnostic, DiagnosticCode, DiagnosticSeverity};
 
@@ -69,14 +70,7 @@ pub(crate) fn retain_stock_lua_doc_comments(raw: &RawParsedSource, result: &mut 
         .tokens()
         .chain(std::iter::once(raw.ast.eof()))
         .flat_map(|token| token.leading_trivia().chain(token.trailing_trivia()))
-        .filter_map(|token| {
-            if !matches!(token.token_type(), TokenType::SingleLineComment { .. }) {
-                return None;
-            }
-            let start = token.start_position();
-            let before = raw.source.get(..start.bytes())?.rsplit('\n').next()?;
-            before.trim().is_empty().then_some(start.line())
-        })
+        .filter_map(|token| standalone_line_comment(&raw.source, token))
         .collect::<BTreeSet<_>>();
     result
         .annotations
@@ -84,6 +78,43 @@ pub(crate) fn retain_stock_lua_doc_comments(raw: &RawParsedSource, result: &mut 
     result
         .diagnostics
         .retain(|diagnostic| comment_lines.contains(&diagnostic.line));
+}
+
+/// Identify an actual comment at the cursor even when the body does not parse.
+pub(crate) fn is_documentation_comment(source: &str, line: usize, stock_lua: bool) -> bool {
+    let version = if stock_lua {
+        super::lua_source_version()
+    } else {
+        LuaVersion::luau()
+    };
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let mut lexer = Lexer::new(source, version);
+    while let Some(token) = lexer.consume() {
+        let token = match token {
+            LexerResult::Ok(token) | LexerResult::Recovered(token, _) => token,
+            LexerResult::Fatal(_) => continue,
+        };
+        if token
+            .leading_trivia()
+            .chain(token.trailing_trivia())
+            .any(|token| standalone_line_comment(source, token) == Some(line))
+        {
+            return true;
+        }
+        if token.token().start_position().line() > line {
+            break;
+        }
+    }
+    false
+}
+
+fn standalone_line_comment(source: &str, token: &Token) -> Option<usize> {
+    if !matches!(token.token_type(), TokenType::SingleLineComment { .. }) {
+        return None;
+    }
+    let start = token.start_position();
+    let before = source.get(..start.bytes())?.rsplit('\n').next()?;
+    before.trim().is_empty().then_some(start.line())
 }
 
 struct LuaDocParser<'a> {

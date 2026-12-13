@@ -424,6 +424,12 @@ impl LspServer {
             return self.localization_catalog_response(id, &message);
         }
         #[cfg(feature = "luau-migration-spike")]
+        if let Some(result) =
+            self.documentation_annotation_response(&id, &message, request, cancelled)
+        {
+            return result;
+        }
+        #[cfg(feature = "luau-migration-spike")]
         if let Some(result) = self.stock_lua_generic_response(&id, &message, request, cancelled) {
             return result;
         }
@@ -1267,6 +1273,42 @@ impl LspServer {
                     "This editor query has not yet been migrated to upstream Luau".into(),
                 ),
             }
+        }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn documentation_annotation_response(
+        &self,
+        id: &Value,
+        message: &Value,
+        request: RequestKind,
+        cancelled: &AtomicBool,
+    ) -> Option<Value> {
+        if !matches!(request, RequestKind::Hover | RequestKind::Completion) {
+            return None;
+        }
+        let document = self.document_request(message)?;
+        let position = document.position()?;
+        if cancelled.load(Ordering::Acquire) {
+            return Some(error_response(
+                id.clone(),
+                -32800,
+                "request cancelled".into(),
+            ));
+        }
+        if request == RequestKind::Hover {
+            let hover = self
+                .analysis
+                .documentation_annotation_hover(&document.path, position)?;
+            Some(response(
+                id.clone(),
+                lsp_hover_from_core(hover, document.source),
+            ))
+        } else {
+            let completions = self
+                .analysis
+                .documentation_annotation_completions(&document.path, position)?;
+            Some(self.adopted_resolved_completions(id.clone(), &document, position, completions))
         }
     }
 

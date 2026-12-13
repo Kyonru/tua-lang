@@ -5,8 +5,9 @@ icon: lucide/message-square-text
 # Comments And Documentation
 
 Use comments to explain intent and documentation comments to describe an API.
-Tua also reads supported LuaDoc/LuaCATS annotations in both `.tua` and `.lua`
-files. These are structured comments, not runtime decorators.
+Tua also reads supported LuaDoc/LuaCATS annotations in `.tua`, `.luau` and
+`.lua` files. Write these annotations in line comments so they stay separate
+from runtime code.
 
 ## Ordinary Comments
 
@@ -126,8 +127,8 @@ tag list and type forms. [Typing In Tua](typing.md) explains native annotations.
 
 ## Use The Extension
 
-- Type `---@` and invoke completion to see the currently offered tag subset.
-  The parser supports more tags than this completion list currently offers.
+- Type `---@` and invoke completion to see supported tags. Hover a tag to
+  read its syntax and purpose, even while the function body is incomplete.
 - In supported annotation type positions, complete builtins and project aliases,
   for example after `---@param player Pl`.
 - On a line containing only `---` immediately above a simple function declaration,

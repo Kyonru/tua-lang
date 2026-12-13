@@ -827,6 +827,71 @@ end
 
     assert_completion_labels(&output, 2, ["Player", "SpritePlayer"]);
 }
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn native_annotation_tags_use_current_comment_tokens_during_incomplete_edits() {
+    let source = "local text = [=[\n---@ge\n---@cast phantom string\n]=]\n\
+                  ---@para\n---@param amount\nlocal function hit(amount)\n";
+    for suffix in ["tua", "luau", "lua"] {
+        let project = TempProject::new("native-editor-annotation-tags");
+        project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+        let path = format!("src/annotations.{suffix}");
+        project.write(&path, source);
+        let uri = project.uri_for(&path);
+        let output = run_messages(vec![
+            initialize_with_root(1, project.uri()),
+            did_open(&uri, source),
+            completion_request(2, &uri, source, "---@para"),
+            hover_request(3, &uri, source, "param amount"),
+            completion_request(4, &uri, source, "---@ge"),
+            hover_request(5, &uri, source, "cast phantom"),
+        ]);
+        let param = completion_with_label(&output, 2, "param");
+        assert_eq!(
+            param["textEdit"],
+            json!({"range":{"start":{"line":4,"character":4},
+                           "end":{"line":4,"character":8}},"newText":"param"})
+        );
+        assert!(param["documentation"]["value"].is_string());
+        assert_hover_contains(&output, 3, "---@param");
+        assert_completion_labels(&output, 4, []);
+        let string_hover = response_with_id(&output, 5);
+        assert!(string_hover.get("error").is_none(), "{string_hover}");
+        assert!(
+            !string_hover["result"]["contents"]["value"]
+                .as_str()
+                .is_some_and(|contents| contents.contains("---@cast")),
+            "{string_hover}"
+        );
+    }
+}
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn adopted_stock_lua_doc_completion_uses_current_authored_alias_names() {
+    let project = TempProject::new("native-editor-annotation-types");
+    project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    let source = "--[=[\n---@alias Planet number\n]=]\n\
+                  ---@alias Player { hp: number }\n---@return Pl\nlocal function make()\nend\n";
+    let edited = source.replace("Player {", "Playable {");
+    project.write("src/types.lua", source);
+    let uri = project.uri_for("src/types.lua");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(completion_request(2, &uri, source, "---@return Pl"));
+    server.send_without_drain(did_change(&uri, &edited, 2));
+    server.send_without_drain(completion_request(3, &uri, &edited, "---@return Pl"));
+    let output = server.output();
+    for id in [2, 3] {
+        let reply = response_with_id(output, id);
+        assert!(reply["result"]["items"].is_array(), "{reply}");
+    }
+    assert_completion_labels(output, 2, ["Player", "SpritePlayer"]);
+    assert_completion_labels(output, 3, ["Playable", "SpritePlayer"]);
+}
+
 #[test]
 fn completion_is_quiet_for_any_and_unknown_field_receivers() {
     let uri = "file:///tmp/quiet-completion.tua";

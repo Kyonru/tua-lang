@@ -1776,6 +1776,25 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn documentation_annotation_hover(
+        &self,
+        path: &Path,
+        position: SourcePosition,
+    ) -> Option<tua_core::Hover> {
+        self.core.documentation_annotation_hover(path, position)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn documentation_annotation_completions(
+        &self,
+        path: &Path,
+        position: SourcePosition,
+    ) -> Option<Vec<Completion>> {
+        self.core
+            .documentation_annotation_completions(path, position, self.is_luau_path(path))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn stock_lua_generic_query(
         &self,
         path: &Path,

@@ -2459,6 +2459,55 @@ impl AnalysisHost {
         Some((source, parsed))
     }
 
+    pub fn documentation_annotation_hover(
+        &self,
+        path: &Path,
+        position: SourcePosition,
+    ) -> Option<Hover> {
+        let kind = self.vfs.kind(path)?;
+        if kind == crate::VfsSourceKind::Dialogue {
+            return None;
+        }
+        let source = self.vfs.source(path)?;
+        crate::annotation_tags::hover(source, position, kind == crate::VfsSourceKind::Lua)
+    }
+
+    pub fn documentation_annotation_completions(
+        &self,
+        path: &Path,
+        position: SourcePosition,
+        include_stock_types: bool,
+    ) -> Option<Vec<Completion>> {
+        use crate::completion::context::{documentation_annotation_context, CompletionContext};
+        let kind = self.vfs.kind(path)?;
+        if kind == crate::VfsSourceKind::Dialogue {
+            return None;
+        }
+        let stock_lua = kind == crate::VfsSourceKind::Lua;
+        let source = self.vfs.source(path)?;
+        let context =
+            documentation_annotation_context(source, position, stock_lua && include_stock_types)?;
+        if !crate::parser::is_documentation_comment(source, position.line, stock_lua) {
+            return Some(Vec::new());
+        }
+        match context {
+            CompletionContext::AnnotationTag { prefix } => {
+                Some(crate::completion::complete_annotation_tags(&prefix))
+            }
+            CompletionContext::TypeAnnotation { prefix, .. } => {
+                let parsed = self.stock_lua_document(path)?.1;
+                let annotations = parsed
+                    .as_ref()
+                    .map_or(&[][..], |parsed| parsed.lua_doc_annotations.as_slice());
+                Some(crate::completion::complete_authored_lua_doc_types(
+                    annotations,
+                    &prefix,
+                ))
+            }
+            _ => None,
+        }
+    }
+
     pub fn semantic_tokens(&self, path: impl AsRef<Path>) -> Vec<SemanticToken> {
         let path = normalize_path(path.as_ref());
         let Some(file) = self.current_analysis_file(&path) else {
