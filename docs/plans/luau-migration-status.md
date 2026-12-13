@@ -6426,3 +6426,13 @@ qualification, and M8 requires a replay using its final HEAD.
   `stock-lua-origin-and-checked-hover-linked.log` SHA
   `d37b45c66ae541c1e00f18fd95c3fcdb27d3ca80f4ba3d0d9358e1ed2a0b9898`.
   The documentation build and Rust formatting check passed.
+- Stock LuaJIT definition now uses original local scope identities when
+  the upstream parser rejects the syntax and stock Lua accepts it. Both
+  workspace modes passed the linked fixture with integer suffixes,
+  shadowed locals, UTF-16 positions and a current unsaved overlay. The
+  source-only path did not change the legacy type environment counters.
+  The added Core cache control verified that a syntax lookup for another
+  source preserves both existing require scans by identity, including
+  after a newer overlay changes syntax admission. The full stock editor
+  cutover still needs the remaining navigation operations and marker-free
+  type and diagnostic routes.

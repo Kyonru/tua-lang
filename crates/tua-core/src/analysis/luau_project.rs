@@ -658,6 +658,20 @@ impl ProjectSession {
         Ok(())
     }
 
+    pub(super) fn needs_stock_lua_lexical_facts(
+        &mut self,
+        revision: u64,
+        snapshot: &VfsSnapshot,
+        path: &Path,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<bool, LuauError> {
+        self.accept_scan_revision(revision)?;
+        let status = self
+            .native
+            .authored_syntax_status(snapshot, path, cancellation)?;
+        Ok(status == LuauRequireScanStatus::SyntaxRejected)
+    }
+
     fn prepare_source_scans(
         &mut self,
         snapshot: &VfsSnapshot,

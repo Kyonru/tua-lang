@@ -1239,6 +1239,7 @@ pub struct LuauSession {
     committed: Option<Arc<Committed>>,
     committed_identity: Option<Arc<()>>,
     require_cache: BTreeMap<PathBuf, ScanCacheEntry>,
+    authored_syntax: Option<(PathBuf, VfsSourceVersion, LuauRequireScanStatus)>,
 }
 
 impl LuauSession {
@@ -1253,6 +1254,50 @@ impl LuauSession {
         self.committed = None;
         self.committed_identity = None;
         self.require_cache.clear();
+        self.authored_syntax = None;
+    }
+
+    /// Determine whether one authored source can use the upstream AST
+    /// without replacing the retained project-wide require inventory.
+    pub(crate) fn authored_syntax_status(
+        &mut self,
+        snapshot: &VfsSnapshot,
+        path: &Path,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<LuauRequireScanStatus, LuauError> {
+        #[derive(Deserialize)]
+        struct SyntaxStatus {
+            version: u32,
+            status: LuauRequireScanStatus,
+        }
+
+        check_cancelled(cancellation)?;
+        let version = snapshot
+            .source_version(path)
+            .ok_or_else(|| invalid("missing authored syntax source"))?;
+        if let Some(cached) = self
+            .require_cache
+            .get(path)
+            .filter(|entry| entry.version == version && entry.projection.is_none())
+        {
+            return Ok(cached.scan.status);
+        }
+        if let Some((previous_path, previous_version, status)) = &self.authored_syntax {
+            if previous_path == path && *previous_version == version {
+                return Ok(*status);
+            }
+        }
+        let source = snapshot
+            .source(path)
+            .ok_or_else(|| invalid("missing authored syntax source"))?;
+        let ptr = unsafe { tua_luau_scan_requires(source.as_ptr().cast(), source.len()) };
+        let scan: SyntaxStatus = decode_response(ptr)?;
+        if scan.version != VERSION {
+            return Err(transport("authored syntax scan response version mismatch"));
+        }
+        check_cancelled(cancellation)?;
+        self.authored_syntax = Some((path.to_path_buf(), version, scan.status));
+        Ok(scan.status)
     }
 
     /// Parse changed source versions once, using only upstream Luau's AST.
@@ -3187,6 +3232,38 @@ mod tests {
                 .unwrap(),
             scans
         );
+    }
+
+    #[test]
+    fn luau_session_authored_syntax_lookup_preserves_other_require_scans() {
+        let mut vfs = fixture();
+        let mut session = LuauSession::new();
+        let stock = Path::new("runtime.lua");
+        vfs.set_disk_file(stock, "return 1ULL\n", VfsSourceKind::Lua);
+        let captured = vfs.snapshot();
+        session.require_sites(&captured, &paths(DEP), None).unwrap();
+        let symbols = Arc::clone(&session.require_cache[Path::new(MAIN)].scan.symbols);
+        for _ in 0..2 {
+            assert_eq!(
+                session
+                    .authored_syntax_status(&captured, stock, None)
+                    .unwrap(),
+                LuauRequireScanStatus::SyntaxRejected,
+            );
+        }
+
+        vfs.open_file(stock, "return 1\n", VfsSourceKind::Lua);
+        assert_eq!(
+            session
+                .authored_syntax_status(&vfs.snapshot(), stock, None)
+                .unwrap(),
+            LuauRequireScanStatus::Checked,
+        );
+        assert_eq!(session.require_cache.len(), 2);
+        assert!(Arc::ptr_eq(
+            &session.require_cache[Path::new(MAIN)].scan.symbols,
+            &symbols
+        ));
     }
 
     #[test]

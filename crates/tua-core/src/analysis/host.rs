@@ -2369,6 +2369,47 @@ impl AnalysisHost {
         )
     }
 
+    /// Authored lexical names in stock LuaJIT syntax outside Luau's grammar.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn stock_luajit_lexical_definition(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        position: SourcePosition,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<Option<Definition>, super::luau_spike::LuauError> {
+        use super::luau_spike::LuauError;
+        if self.vfs.kind(path) != Some(crate::VfsSourceKind::Lua)
+            || workspace.is_ignored(path)
+            || workspace.luau_adoption_diagnostic(path).is_some()
+        {
+            return Ok(None);
+        }
+        let snapshot = self.luau_vfs_snapshot()?;
+        let mut projects = self
+            .luau_projects
+            .lock()
+            .map_err(|_| LuauError::Transport("Luau project session lock poisoned".to_owned()))?;
+        let stock_syntax = projects
+            .entry(workspace.root().to_path_buf())
+            .or_default()
+            .needs_stock_lua_lexical_facts(self.revision, &snapshot, path, cancellation)?;
+        drop(projects);
+        if !stock_syntax {
+            return Ok(None);
+        }
+        let Some((_, Some(parsed))) = self.stock_lua_document(path) else {
+            return Ok(None);
+        };
+        let scope = crate::scope::stock_lua_scope_map(&parsed);
+        if cancellation.is_some_and(super::luau_spike::LuauCancellation::is_cancelled) {
+            return Err(LuauError::Cancelled);
+        }
+        Ok(crate::definition::scope_lexical_definition(
+            &parsed, &scope, position,
+        ))
+    }
+
     pub fn document_highlights(
         &self,
         path: impl AsRef<Path>,

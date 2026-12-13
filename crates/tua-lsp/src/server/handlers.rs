@@ -342,13 +342,14 @@ impl LspServer {
 
     pub(super) fn request_uses_luau(&self, method: &str, uri: Option<&str>) -> bool {
         #[cfg(feature = "luau-migration-spike")]
-        if method == "textDocument/documentLink"
-            && uri.is_some_and(|uri| {
-                self.analysis
-                    .stock_lua_workspace(&path_from_uri(uri))
-                    .is_some()
-            })
-        {
+        if matches!(
+            method,
+            "textDocument/documentLink" | "textDocument/definition"
+        ) && uri.is_some_and(|uri| {
+            self.analysis
+                .stock_lua_workspace(&path_from_uri(uri))
+                .is_some()
+        }) {
             return true;
         }
         cfg!(feature = "luau-migration-spike")
@@ -433,6 +434,12 @@ impl LspServer {
         if let Some(result) = self.stock_lua_annotation_response(&id, &message, request, cancelled)
         {
             return result;
+        }
+        #[cfg(feature = "luau-migration-spike")]
+        if request == RequestKind::Definition {
+            if let Some(result) = self.stock_luajit_definition_response(&id, &message, tokens) {
+                return result;
+            }
         }
         let adopted_uri = request_uri.filter(|uri| {
             let path = path_from_uri(uri);
@@ -1366,6 +1373,34 @@ impl LspServer {
             error_response(id.clone(), -32800, "request cancelled".into())
         } else {
             self.adopted_details_response(id.clone(), &details, document.source)
+        })
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn stock_luajit_definition_response(
+        &self,
+        id: &Value,
+        message: &Value,
+        tokens: &super::scheduler::RequestCancellation,
+    ) -> Option<Value> {
+        let document = self.document_request(message)?;
+        let position = document.position()?;
+        let cancellation = tokens.luau.as_ref()?;
+        let result = self.analysis.stock_luajit_lexical_definition(
+            &document.path,
+            position,
+            cancellation,
+        )?;
+        Some(match result {
+            Ok(Some(definition)) => response(
+                id.clone(),
+                json!({
+                    "uri": super::uri::uri_from_path(&definition.path),
+                    "range": lsp_range_for_source(document.source, definition.span),
+                }),
+            ),
+            Ok(None) => return None,
+            Err(error) => adopted_error(id.clone(), error),
         })
     }
 

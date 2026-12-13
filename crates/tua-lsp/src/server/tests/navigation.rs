@@ -1266,6 +1266,63 @@ export type <|type_def|>Player<|/type_def|> = {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
+fn stock_luajit_lexical_definitions_follow_the_current_authored_scopes() {
+    let source = "local value = 1ULL\n\
+                  do\n  local value = 2ULL\n  print(\"🧪\", value)\nend\n\
+                  return value\n";
+    for marker in ["", "language = \"luau\"\n"] {
+        let project = TempProject::new("stock-luajit-lexical-definitions");
+        project.write(
+            "tua.toml",
+            &format!("{marker}source = \"src\"\ntarget = \"luajit\"\n"),
+        );
+        project.write("src/main.lua", source);
+        let uri = project.uri_for("src/main.lua");
+        let mut server = TestServer::new();
+        server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), false));
+        server.send_without_drain(did_open(&uri, source));
+        server.send_without_drain(cache_stats_request(2));
+        server.send_without_drain(definition_request(
+            3,
+            &uri,
+            source,
+            "print(\"🧪\", value)",
+            "print(\"🧪\", va".len(),
+        ));
+        server.send_without_drain(definition_request(4, &uri, source, "return value", 9));
+        assert_definition_text(server.output(), 3, &uri, source, "value");
+        assert_definition_text(server.output(), 4, &uri, source, "value");
+        assert_eq!(
+            response_with_id(server.output(), 3)["result"]["range"]["start"]["line"],
+            2
+        );
+        assert_eq!(
+            response_with_id(server.output(), 4)["result"]["range"]["start"]["line"],
+            0
+        );
+        server.send_without_drain(cache_stats_request(5));
+        assert_eq!(
+            response_with_id(server.output(), 2)["result"]["typeEnvironment"],
+            response_with_id(server.output(), 5)["result"]["typeEnvironment"],
+        );
+
+        let edited = source
+            .replace("value = 2ULL", "nested = 2ULL")
+            .replace("🧪\", value", "🧪\", nested");
+        server.send_without_drain(did_change(&uri, &edited, 2));
+        server.send_without_drain(definition_request(
+            6,
+            &uri,
+            &edited,
+            "print(\"🧪\", nested)",
+            "print(\"🧪\", ne".len(),
+        ));
+        assert_definition_text(server.output(), 6, &uri, &edited, "nested");
+    }
+}
+
+#[test]
 fn annotation_type_navigation_and_partial_tag_hover_follow_unsaved_edits() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
