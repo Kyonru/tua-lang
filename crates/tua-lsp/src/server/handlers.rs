@@ -4,14 +4,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
-#[cfg(not(feature = "luau-migration-spike"))]
-use tua_core::AssetInventory;
 use tua_core::{
     AnalysisCacheStats, AssistKind, InlineCompletionBudget, InlineCompletionOptions, InspectorItem,
     ModelCompletionRejectionReason, ModelCompletionValidationRequest, PreparedInlineCompletion,
-    ProjectModel, RenameEdit, SourcePosition, SourceSpan, DEFAULT_MODEL_CONTEXT_BYTES,
-    MAX_MODEL_CONTEXT_BYTES,
+    ProjectModel, SourcePosition, SourceSpan, DEFAULT_MODEL_CONTEXT_BYTES, MAX_MODEL_CONTEXT_BYTES,
 };
+#[cfg(not(feature = "luau-migration-spike"))]
+use tua_core::{AssetInventory, RenameEdit};
 
 use super::configuration::WorkspaceSettings;
 use super::protocol::{
@@ -343,7 +342,10 @@ impl LspServer {
 
     pub(super) fn request_uses_luau(&self, method: &str, uri: Option<&str>) -> bool {
         cfg!(feature = "luau-migration-spike")
-            && matches!(method, "tua/moduleGraph" | "workspace/symbol")
+            && matches!(
+                method,
+                "tua/moduleGraph" | "workspace/symbol" | "workspace/willRenameFiles"
+            )
             || uri.is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
             || (matches!(
                 method,
@@ -352,7 +354,6 @@ impl LspServer {
                     | "tua/objectPoolGraph"
                     | "tua/ecsGraph"
                     | "tua/assetInventory"
-                    | "workspace/willRenameFiles"
                     | "tua/localizationCatalog"
             ) && self.analysis.has_luau_projects())
     }
@@ -493,10 +494,8 @@ impl LspServer {
                 "This server was built without upstream Luau support".into(),
             );
         }
+        #[cfg(not(feature = "luau-migration-spike"))]
         if request == RequestKind::WillRenameFiles && self.analysis.has_luau_projects() {
-            #[cfg(feature = "luau-migration-spike")]
-            return self.adopted_file_rename_response(&message, tokens);
-            #[cfg(not(feature = "luau-migration-spike"))]
             return error_response(
                 id,
                 -32603,
@@ -525,6 +524,7 @@ impl LspServer {
                     | RequestKind::AssetInventory
                     | RequestKind::ModuleGraph
                     | RequestKind::WorkspaceSymbol
+                    | RequestKind::WillRenameFiles
                     | RequestKind::ResetCompletionStats
             )
             && (request_uri.is_none() || !self.analysis.has_legacy_projects())
@@ -725,6 +725,9 @@ impl LspServer {
             }
             #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::WorkspaceSymbol => response(id, self.workspace_symbol_response(&message)),
+            #[cfg(feature = "luau-migration-spike")]
+            RequestKind::WillRenameFiles => self.retained_file_rename_response(&message, tokens),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::WillRenameFiles => response(id, self.will_rename_files_response(&message)),
         }
     }
@@ -6201,6 +6204,7 @@ impl LspServer {
         )
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn will_rename_files_response(&self, message: &Value) -> Value {
         let file_renames = file_renames_from_request(message);
 

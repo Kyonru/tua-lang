@@ -20,6 +20,71 @@ fn edit_texts(source: &str, changes: &Value) -> Vec<(String, String)> {
 }
 
 #[test]
+fn stock_file_move_previews_qualify_luajit_asset_and_module_literals() {
+    let project = TempProject::new("stock-file-move-preview");
+    let source = r#"local flags = 1ULL
+local actor = require('actor')
+local portrait = --[[🕹]] love.graphics.newImage([=[assets/portrait.png]=])
+do
+    local function require(name)
+        return name
+    end
+    require('actor')
+end
+local function inspect(love)
+    return love.graphics.newImage('assets/portrait.png')
+end
+return {}
+"#;
+    project.write("tua.toml", "source = 'src'\ntarget = 'love11-luajit'\n");
+    project.write("src/main.lua", source);
+    project.write("src/actor.lua", "return { hp = 10 }\n");
+    project.write("src/assets/portrait.png", "");
+    let uri = project.uri_for("src/main.lua");
+    let module_move = (
+        project.uri_for("src/actor.lua"),
+        project.uri_for("src/renamed.lua"),
+    );
+    let asset_move = (
+        project.uri_for("src/assets/portrait.png"),
+        project.uri_for("src/assets/player.png"),
+    );
+    let output = run_messages(vec![
+        initialize_with_root(1, project.uri()),
+        will_rename_files_request(2, [module_move.clone()]),
+        will_rename_files_request(3, [asset_move.clone()]),
+        will_rename_files_request(4, [module_move, asset_move]),
+    ]);
+    let module = response_with_id(&output, 2);
+    let asset = response_with_id(&output, 3);
+    let reply = response_with_id(&output, 4);
+    let changes = &reply["result"]["changes"][uri.as_str()];
+    let edits = changes
+        .as_array()
+        .unwrap_or_else(|| panic!("module {module}\nasset {asset}\ncombined {reply}"));
+    assert_eq!(edits.len(), 2, "{reply}");
+    assert_eq!(
+        edit_texts(source, &json!([edits[0]])),
+        vec![("actor".into(), "renamed".into())],
+    );
+    assert_eq!(
+        edits[1],
+        json!({
+            "range": {
+                "start": lsp_position_after(source, "love.graphics.newImage("),
+                "end": lsp_position_after(source, "[=[assets/portrait.png]=]")
+            },
+            "newText": "[=[assets/player.png]=]"
+        }),
+    );
+    assert_eq!(asset["result"]["changes"][uri.as_str()], json!([edits[1]]),);
+    assert_eq!(
+        fs::read_to_string(project.path.join("src/main.lua")).unwrap(),
+        source
+    );
+}
+
+#[test]
 fn adopted_luau_file_rename_preserves_typed_erased_alias_and_plain_lua_requirements() {
     let project = TempProject::new("adopted-qualified-file-rename");
     project.write("tua.toml", CONFIG);

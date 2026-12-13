@@ -367,25 +367,6 @@ impl AnalysisHost {
         facts
     }
 
-    fn adopted_asset_references(
-        &self,
-        analysis: &LuauProjectAnalysis,
-        workspace: &ProjectWorkspace,
-    ) -> BTreeMap<PathBuf, Vec<crate::AssetReference>> {
-        let mut references = BTreeMap::<_, Vec<_>>::new();
-        for (module, metadata, asset) in self.adopted_asset_facts(analysis, workspace) {
-            references
-                .entry(asset)
-                .or_default()
-                .push(crate::AssetReference {
-                    path: module,
-                    span: metadata.span,
-                    loader_kind: metadata.kind,
-                });
-        }
-        references
-    }
-
     /// Explicit inventory result. The caller may qualify all admitted typed
     /// modules using the retained frontend, then use the latest clean map.
     /// Never declare an asset unused based on an incomplete inventory.
@@ -398,9 +379,11 @@ impl AnalysisHost {
         let Some(index) = &self.asset_index else {
             return crate::AssetInventory::default();
         };
-        let references = analysis
-            .map(|analysis| self.adopted_asset_references(analysis, workspace))
-            .unwrap_or_default();
+        let references = crate::shader_validation::group_asset_references(
+            analysis
+                .into_iter()
+                .flat_map(|analysis| self.adopted_asset_facts(analysis, workspace)),
+        );
         workspace_asset_inventory(index, workspace, references, complete, |_| true)
     }
 
@@ -413,12 +396,24 @@ impl AnalysisHost {
         let Some(index) = &self.asset_index else {
             return Ok((crate::AssetInventory::default(), true));
         };
+        let (facts, complete) = self.stock_lua_asset_facts(workspace, index, &owns)?;
+        let references = crate::shader_validation::group_asset_references(facts);
+        let inventory = workspace_asset_inventory(index, workspace, references, complete, owns);
+        Ok((inventory, complete))
+    }
+
+    fn stock_lua_asset_facts(
+        &self,
+        workspace: &ProjectWorkspace,
+        index: &asset::AssetIndex,
+        owns: impl Fn(&Path) -> bool,
+    ) -> Result<(Vec<crate::shader_validation::StockLuaAssetFact>, bool), String> {
         let files = self.vfs.snapshot();
         let mut cache = self
             .stock_lua_loaders
             .lock()
             .map_err(|_| "stock Lua loader cache lock poisoned")?;
-        let (references, complete) = crate::shader_validation::collect_stock_lua_asset_references(
+        let (facts, complete) = crate::shader_validation::collect_stock_lua_asset_facts(
             workspace, index, &mut cache, &files, &owns,
         );
         drop(cache);
@@ -430,8 +425,7 @@ impl AnalysisHost {
                     && !workspace.is_type_library_path(file.path())
                     && workspace.luau_adoption_diagnostic(file.path()).is_some()
             });
-        let inventory = workspace_asset_inventory(index, workspace, references, complete, owns);
-        Ok((inventory, complete))
+        Ok((facts, complete))
     }
 }
 

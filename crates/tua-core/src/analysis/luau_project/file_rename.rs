@@ -1,12 +1,14 @@
 //! Preview qualified static require edits for an authored module move.
-//! Work entirely from frozen native require edges and a hypothetical
-//! relocated ModulePathIndex. No project source or filesystem is modified.
+//! Work entirely from captured require sites and a hypothetical relocated
+//! ModulePathIndex. All edits refer to authored source.
 use super::{
     LuauHostModules, LuauRequireOrigin, LuauResolvedRequire, ModulePathIndex, ResolvedRevision,
 };
 use crate::analysis::luau_definitions::{project_luau_settings, qualified_game_runtime_modules};
 use crate::analysis::luau_project_config::effective_luau_config;
-use crate::analysis::luau_spike::{LuauCancellation, LuauError, LuauRequireQuote};
+use crate::analysis::luau_spike::{
+    LuauBytePosition, LuauCancellation, LuauError, LuauRequireQuote, LuauRequireSite, LuauSpan,
+};
 use crate::source_text::SourcePositionIndex;
 use crate::vfs::{normalize_path, VfsSnapshot};
 use crate::{ProjectWorkspace, ResolvedLuauModule, SourceSpan, TextEdit};
@@ -14,6 +16,115 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 const MAX_FILE_MOVES: usize = 4096;
+
+fn stock_lua_require_sites(path: &Path, text: &str) -> Result<Vec<LuauRequireSite>, LuauError> {
+    use full_moon::ast::{Expression, FunctionArgs, FunctionCall, Prefix};
+    use full_moon::node::Node;
+    use full_moon::visitors::Visitor;
+
+    let raw = crate::parse_raw_lua_source(path, text).map_err(|_| {
+        LuauError::InvalidInput(format!(
+            "Cannot qualify stock Lua require sites in {}",
+            path.display()
+        ))
+    })?;
+    let parsed = crate::ParsedSource::from_raw_and_typed(raw, crate::TypedSourceModel::default());
+    let scope = crate::scope::stock_lua_scope_map(&parsed);
+    if scope.has_global_write("require") || scope.has_global_write("_G") {
+        return Err(LuauError::InvalidInput(format!(
+            "Cannot qualify module moves when the stock require is replaced in {}",
+            path.display()
+        )));
+    }
+    struct Requires<'a> {
+        scope: &'a crate::scope::ScopeMap,
+        line_starts: Vec<usize>,
+        bom: usize,
+        sites: Vec<LuauRequireSite>,
+        invalid: bool,
+    }
+    impl Requires<'_> {
+        fn byte_position(
+            &self,
+            position: full_moon::tokenizer::Position,
+        ) -> Option<LuauBytePosition> {
+            let line = position.line().checked_sub(1)?;
+            let column = (position.bytes() + self.bom).checked_sub(*self.line_starts.get(line)?)?;
+            Some(LuauBytePosition(
+                u32::try_from(line).ok()?,
+                u32::try_from(column).ok()?,
+            ))
+        }
+    }
+    impl Visitor for Requires<'_> {
+        fn visit_function_call(&mut self, call: &FunctionCall) {
+            let Prefix::Name(name) = call.prefix() else {
+                return;
+            };
+            if crate::ast_utils::token_text(name) != "require" {
+                return;
+            }
+            let Some(arguments) = call
+                .suffixes()
+                .next()
+                .and_then(crate::ast_utils::anonymous_suffix_arguments)
+            else {
+                return;
+            };
+            let token = match arguments {
+                FunctionArgs::String(token) => token,
+                FunctionArgs::Parentheses { arguments, .. } => {
+                    let Some(Expression::String(token)) = arguments.iter().next() else {
+                        return;
+                    };
+                    token
+                }
+                _ => return,
+            };
+            if !crate::asset::loader_binding_is_builtin(self.scope, call) {
+                return;
+            }
+            let site = token.range().and_then(|(start, end)| {
+                let literal = crate::asset::string_literal_value(token)?;
+                if literal.is_empty() || self.sites.len() >= 65536 {
+                    return None;
+                }
+                Some(LuauRequireSite {
+                    literal,
+                    span: LuauSpan {
+                        start: self.byte_position(start)?,
+                        end: self.byte_position(end)?,
+                    },
+                    type_only: false,
+                })
+            });
+            if let Some(site) = site {
+                self.sites.push(site);
+            } else {
+                self.invalid = true;
+            }
+        }
+    }
+    let mut requires = Requires {
+        scope: &scope,
+        line_starts: std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(index, _)| index + 1))
+            .collect(),
+        bom: text
+            .strip_prefix('\u{feff}')
+            .map_or(0, |source| text.len() - source.len()),
+        sites: Vec::new(),
+        invalid: false,
+    };
+    requires.visit_ast(&parsed.ast);
+    if requires.invalid {
+        return Err(LuauError::InvalidInput(format!(
+            "Cannot qualify exact stock Lua require literals in {}",
+            path.display()
+        )));
+    }
+    Ok(requires.sites)
+}
 
 fn cancelled(cancellation: Option<&LuauCancellation>) -> Result<(), LuauError> {
     if cancellation.is_some_and(LuauCancellation::is_cancelled) {
@@ -32,6 +143,7 @@ pub(super) fn qualify_moves(
     resolved: &ResolvedRevision,
     snapshot: &VfsSnapshot,
     workspace: &ProjectWorkspace,
+    modules: &ModulePathIndex,
 ) -> Result<BTreeMap<PathBuf, PathBuf>, LuauError> {
     if pairs.len() > MAX_FILE_MOVES {
         return Err(LuauError::InvalidInput("Too many file moves".into()));
@@ -47,6 +159,7 @@ pub(super) fn qualify_moves(
     for file in snapshot.files() {
         let path = file.path();
         if !workspace.is_ignored(path)
+            && modules.luau_workspace_root(path) == Some(workspace.root())
             && workspace
                 .require_roots()
                 .iter()
@@ -199,7 +312,7 @@ pub(super) fn rename_edits(
     host: &LuauHostModules,
     cancellation: Option<&LuauCancellation>,
 ) -> Result<Vec<TextEdit>, LuauError> {
-    let moves = qualify_moves(pairs, resolved, snapshot, workspace)?;
+    let moves = qualify_moves(pairs, resolved, snapshot, workspace, modules)?;
     if moves.is_empty() {
         return Ok(Vec::new());
     }
@@ -487,10 +600,9 @@ pub(super) fn rename_edits(
 }
 
 impl super::ProjectSession {
-    /// One explicit refactoring operation uses the cached upstream AST graph.
-    /// Lua runtime bodies hidden behind a declaration interface are scanned
-    /// only for this operation, with the same bounded native scanner, never
-    /// a second type checker or a textual search for require calls.
+    /// Refactoring uses the cached upstream graph and inspects runtime
+    /// bodies hidden behind a declaration interface. Marker-free Lua bodies
+    /// use their stock syntax and lexical bindings for those require sites.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::analysis) fn file_rename_edits(
         &mut self,
@@ -516,7 +628,7 @@ impl super::ProjectSession {
                 LuauError::InvalidInput("Missing current module move host catalog".into())
             })?
             .1;
-        let moves = qualify_moves(pairs, resolved, snapshot, workspace)?;
+        let moves = qualify_moves(pairs, resolved, snapshot, workspace, modules)?;
         if moves.is_empty() {
             return Ok(Vec::new());
         }
@@ -528,6 +640,7 @@ impl super::ProjectSession {
                 let is_runtime_lua = workspace.source_classification(path)
                     == crate::ProjectSourceKind::Lua
                     && !workspace.is_ignored(path)
+                    && modules.luau_workspace_root(path) == Some(workspace.root())
                     && workspace
                         .require_roots()
                         .iter()
@@ -544,7 +657,13 @@ impl super::ProjectSession {
                 (is_runtime_lua && !has_body_scan).then_some(path.to_path_buf())
             })
             .collect::<BTreeSet<_>>();
-        paths.extend(opaque.iter().cloned());
+        let stock_opaque = if workspace.config().language == crate::ProjectLanguage::Legacy {
+            opaque.clone()
+        } else {
+            BTreeSet::new()
+        };
+        paths.extend(opaque.difference(&stock_opaque).cloned());
+        paths.retain(|path| !stock_opaque.contains(path));
         let projections = resolved
             .overrides
             .iter()
@@ -563,6 +682,7 @@ impl super::ProjectSession {
             .filter(|module| module.explicit_qualified)
             .map(|module| module.canonical_runtime_key)
             .collect::<BTreeSet<_>>();
+        let mut raw_sites = Vec::new();
         for (importer, scan) in scans {
             cancelled(cancellation)?;
             if scan.require_write {
@@ -578,13 +698,23 @@ impl super::ProjectSession {
                     importer.display()
                 )));
             }
-            if !opaque.contains(&importer) {
-                continue;
+            if opaque.contains(&importer) {
+                raw_sites.push((importer, scan.requires));
             }
+        }
+        for importer in stock_opaque {
+            cancelled(cancellation)?;
+            let text = snapshot.source(&importer).ok_or_else(|| {
+                LuauError::Transport("Missing captured stock Lua module move source".into())
+            })?;
+            let sites = stock_lua_require_sites(&importer, text)?;
+            raw_sites.push((importer, sites));
+        }
+        for (importer, sites) in raw_sites {
             // The resolved source plan deliberately doesn't analyze these
             // implementation bodies. The static refactoring must consider
             // their actual authored require literals as well.
-            for site in scan.requires {
+            for site in sites {
                 let alias_base = site
                     .literal
                     .strip_prefix('@')

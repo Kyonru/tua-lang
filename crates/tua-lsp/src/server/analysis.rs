@@ -2972,6 +2972,7 @@ impl AnalysisSnapshot {
         Vec::new()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn file_rename_edits(&self, old_path: &Path, new_path: &Path) -> Vec<TextEdit> {
         let Some(model) = self.project_model.as_ref() else {
             return Vec::new();

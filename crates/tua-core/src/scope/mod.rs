@@ -205,8 +205,17 @@ pub fn scope_map_parsed_source_with_globals(
     configured_globals: impl IntoIterator<Item = impl Into<String>>,
 ) -> ScopeMap {
     let mut builder = ScopeBuilder::new(parsed, configured_globals);
-
     builder.collect_table_fields();
+    analyze_file_scope(builder)
+}
+
+/// Lexical bindings and global writes for admitted stock Lua source.
+pub(crate) fn stock_lua_scope_map(parsed: &ParsedSource) -> ScopeMap {
+    analyze_file_scope(ScopeBuilder::new(parsed, std::iter::empty::<String>()))
+}
+
+fn analyze_file_scope(mut builder: ScopeBuilder<'_>) -> ScopeMap {
+    let parsed = builder.parsed;
     // File locals remain visible in trailing whitespace and recovered edits.
     let mut lines = parsed.raw.parser_source.split('\n');
     let first = lines.next().unwrap_or("");

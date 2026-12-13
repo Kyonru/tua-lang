@@ -1,5 +1,4 @@
-//! Project-wide static asset reference/rename facts. Loader authorization
-//! always comes from the retained upstream checker, never raw call spelling.
+//! Exact asset move previews over current checked or stock Lua loader facts.
 use super::*;
 use crate::analysis::luau_project_config::EffectiveLuauConfig;
 use crate::analysis::luau_spike::{
@@ -203,6 +202,52 @@ impl AnalysisHost {
                 "Asset move requires current complete candidate facts".into(),
             ));
         }
+        self.asset_rename_edits_from_facts(
+            workspace,
+            pairs,
+            self.adopted_asset_facts(analysis, workspace),
+            |_| true,
+            cancellation,
+        )
+    }
+
+    pub fn stock_lua_asset_file_rename_edits(
+        &self,
+        workspace: &ProjectWorkspace,
+        pairs: &[(PathBuf, PathBuf)],
+        owns: impl Fn(&Path) -> bool,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<Vec<TextEdit>, LuauError> {
+        if pairs.len() > MAX_ASSET_MOVES {
+            return Err(LuauError::InvalidInput("Too many asset moves".into()));
+        }
+        let Some(index) = self
+            .asset_index
+            .as_ref()
+            .filter(|_| self.has_asset_moves(workspace, pairs))
+        else {
+            return Ok(Vec::new());
+        };
+        cancelled(cancellation)?;
+        let (facts, complete) = self
+            .stock_lua_asset_facts(workspace, index, &owns)
+            .map_err(LuauError::Transport)?;
+        if !complete {
+            return Err(LuauError::InvalidInput(
+                "Asset move requires complete stock Lua loader references".into(),
+            ));
+        }
+        self.asset_rename_edits_from_facts(workspace, pairs, facts, owns, cancellation)
+    }
+
+    fn asset_rename_edits_from_facts(
+        &self,
+        workspace: &ProjectWorkspace,
+        pairs: &[(PathBuf, PathBuf)],
+        facts: Vec<(PathBuf, AssetMetadata, PathBuf)>,
+        owns: impl Fn(&Path) -> bool,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<Vec<TextEdit>, LuauError> {
         let Some(index) = &self.asset_index else {
             return Ok(Vec::new());
         };
@@ -229,6 +274,7 @@ impl AnalysisHost {
         for asset in &indexed {
             cancelled(cancellation)?;
             if !asset.starts_with(workspace.root())
+                || !owns(asset)
                 || excluded.iter().any(|root| asset.starts_with(root))
             {
                 continue;
@@ -255,6 +301,7 @@ impl AnalysisHost {
                 continue;
             }
             if !destination.starts_with(workspace.root())
+                || !owns(&destination)
                 || excluded.iter().any(|root| destination.starts_with(root))
                 || workspace.is_ignored(&destination)
             {
@@ -281,10 +328,7 @@ impl AnalysisHost {
 
         let mut edits = Vec::new();
         let mut position_indexes = BTreeMap::new();
-        // Include actual Sprite image, ordinary native LÖVE assets and
-        // file-backed shaders. The shared fact collector filters inline
-        // GLSL and unknown/dynamic loaders before any path decision.
-        for (module, metadata, asset_path) in self.adopted_asset_facts(analysis, workspace) {
+        for (module, metadata, asset_path) in facts {
             cancelled(cancellation)?;
             let Some(destination) = moves.get(&asset_path) else {
                 continue;
@@ -311,9 +355,7 @@ impl AnalysisHost {
                 .or_insert_with(|| SourcePositionIndex::new(source));
             let new_text = literal_text(source, positions, metadata.span, &replacement)
                 .ok_or_else(|| {
-                    LuauError::Transport(
-                        "Native asset reference has no exact authored literal".into(),
-                    )
+                    LuauError::Transport("Asset reference has no exact authored literal".into())
                 })?;
             edits.push(TextEdit {
                 path: module,

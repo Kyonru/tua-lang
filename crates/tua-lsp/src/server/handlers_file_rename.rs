@@ -3,7 +3,7 @@
 use super::*;
 
 impl LspServer {
-    pub(super) fn adopted_file_rename_response(
+    pub(super) fn retained_file_rename_response(
         &self,
         message: &Value,
         tokens: &super::super::scheduler::RequestCancellation,
@@ -24,38 +24,12 @@ impl LspServer {
             .collect::<Vec<_>>();
         let mut edits = match self
             .analysis
-            .adopted_file_rename_edits(&pairs, cancellation)
+            .retained_file_rename_edits(&pairs, cancellation)
         {
             Ok(edits) => edits,
             Err(error) => return adopted_error(id, error),
         };
 
-        // Marker-free Lua workspaces still provide ordinary stock Lua edits.
-        // Typed paths must pass the same adoption check as open documents.
-        let legacy_pairs = pairs
-            .iter()
-            .filter(|(old, new)| {
-                !self.analysis.is_luau_path(old)
-                    && !self.analysis.is_luau_path(new)
-                    && self.analysis.luau_adoption_diagnostic(old).is_none()
-                    && self.analysis.luau_adoption_diagnostic(new).is_none()
-            })
-            .collect::<Vec<_>>();
-        let legacy_snapshot = (!legacy_pairs.is_empty() && self.analysis.has_legacy_projects())
-            .then(|| {
-                self.analysis
-                    .snapshot(&self.workspace_folders, &self.settings)
-            });
-        if let Some(snapshot) = &legacy_snapshot {
-            for (old, new) in legacy_pairs {
-                edits.extend(
-                    snapshot
-                        .file_rename_edits(old, new)
-                        .into_iter()
-                        .filter(|edit| !self.analysis.is_luau_path(&edit.path)),
-                );
-            }
-        }
         if cancellation.is_cancelled() {
             return adopted_error(id, LuauError::Cancelled);
         }
@@ -84,14 +58,7 @@ impl LspServer {
         }
         let mut changes = BTreeMap::<String, Vec<Value>>::new();
         for edit in edits {
-            let source = if self.analysis.is_luau_path(&edit.path) {
-                self.analysis.luau_source_text(&edit.path)
-            } else {
-                legacy_snapshot
-                    .as_ref()
-                    .and_then(|snapshot| snapshot.source(&edit.path))
-            };
-            let Some(source) = source else {
+            let Some(source) = self.analysis.luau_source_text(&edit.path) else {
                 return adopted_error(
                     id,
                     LuauError::Transport("Missing authored file-move source".into()),

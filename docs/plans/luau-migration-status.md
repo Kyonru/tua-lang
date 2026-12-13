@@ -6007,3 +6007,14 @@ qualification, and M8 requires a replay using its final HEAD.
   `retained-authored-hover-rename-lsp.log` SHA
   `6bc259ed5fe339beb5a0186edaa32d54796b28028415f25457c0ec549651a692`.
   The stock file-move fixture in that same replay remains open.
+- The linked file-move route now uses captured module and asset facts in
+  both workspace modes. The marker-free LuaJIT body uses the stock AST
+  with lexical binding and global-write checks for static requires that
+  cannot appear in its projected interface. Asset moves share indexed
+  loader metadata with Asset Inventory and preserve authored quote
+  delimiters. The four move controls and three inventory controls passed.
+  They cover a mixed-root refusal, configured aliases, declaration/runtime
+  pairing, stock LuaJIT number suffixes, shadowed loaders and requires, and
+  an exact UTF-16 edit after an astral character. The client preview leaves
+  the source file unchanged. `retained-stock-file-moves-and-hover-retry.log`
+  SHA `10580f0d7b6922e5f45f59f6616f9f2eceab4af913e44bfb88e4d0a088ed298c`.
