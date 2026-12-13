@@ -5052,7 +5052,8 @@ fn build_emits_luacats_annotations_when_configured() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"
+        diagnostic_project_config(
+            r#"
 source = "src"
 out = "build"
 target = "love11-luajit"
@@ -5062,6 +5063,7 @@ emit_maps = true
 [emit]
 annotation_mode = "luacats"
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
@@ -5099,7 +5101,10 @@ return {
         fs::read_to_string(temp.path().join("build/main.lua")).expect("failed to read output");
 
     assert!(emitted.contains("---@alias Player { hp: number }"));
-    assert!(emitted.contains("---@type Player\nlocal player = { hp = 10 }"));
+    assert!(
+        emitted.contains("---@type Player\nlocal player  = { hp = 10 }"),
+        "{emitted}"
+    );
     assert!(emitted.contains("---@param name string\n---@return Player"));
     assert!(emitted.contains("---@field player Player"));
     assert!(emitted.contains("---@field make_player fun(name: string): Player"));
@@ -5111,21 +5116,30 @@ fn build_makes_imported_luacats_aliases_self_contained() {
     let temp = TempDir::new("build-imported-luacats");
     fs::write(
         temp.path().join(CONFIG_FILE),
-        "source = \"src\"\nout = \"build\"\n\n[emit]\nannotation_mode = \"luacats\"\n",
+        diagnostic_project_config(
+            "source = \"src\"\nout = \"build\"\n\n[emit]\nannotation_mode = \"luacats\"\n",
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
-        temp.path().join("src/types.tua"),
-        "export type Kind = \"I\" | \"O\"\nexport type Game = { score: number, next: Kind }\n",
+        temp.path().join("src/types.d.luau"),
+        r#"export type Kind = "I" | "O"
+export type Game = { score: number, next: Kind }
+
+local function interface(): { Kind: Kind, Game: Game }
+  error("analysis-only type interface")
+end
+return interface()
+"#,
     )
     .expect("failed to write types");
     fs::write(
         temp.path().join("src/main.tua"),
-        r#"import type Types from "./types"
-import type { Kind as PieceKind } from "./types"
-local game: Types.Game = { score = 0, next = "I" }
-local function set_next(kind: PieceKind): Types.Game
+        r#"type Game = index<typeof(require("./types")), "Game">
+type PieceKind = index<typeof(require("./types")), "Kind">
+local game: Game = { score = 0, next = "I" }
+local function set_next(kind: PieceKind): Game
   print(kind)
   return game
 end
@@ -5148,10 +5162,53 @@ return { game = game, set_next = set_next }
     let emitted =
         fs::read_to_string(temp.path().join("build/main.lua")).expect("failed to read output");
 
-    assert!(emitted.contains("---@type { next: \"I\" | \"O\", score: number }"));
-    assert!(emitted.contains("---@param kind \"I\" | \"O\""));
-    assert!(!emitted.contains("Types.Game"));
-    assert!(!emitted.contains("PieceKind"));
+    assert!(
+        emitted.contains("---@alias Game { next: (\"I\" | \"O\"), score: number }"),
+        "{emitted}"
+    );
+    assert!(
+        emitted.contains("---@alias PieceKind (\"I\" | \"O\")"),
+        "{emitted}"
+    );
+    assert!(emitted.contains("---@param kind PieceKind"), "{emitted}");
+    assert!(!emitted
+        .lines()
+        .any(|line| !line.starts_with("--") && line.contains("require")));
+    assert!(!temp.path().join("build/types.d.lua").exists());
+
+    // The consumer only receives Lua and emitted metadata.
+    let consumer = TempDir::new("emitted-luacats-consumer");
+    fs::create_dir_all(consumer.path().join("src")).unwrap();
+    fs::write(
+        consumer.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
+    fs::write(consumer.path().join("src/game.lua"), emitted).unwrap();
+    let main = consumer.path().join("src/main.tua");
+    let supplied = r#"local exports = require("./game")
+local game = exports.set_next("I")
+local kind: "I" | "O" = game.next
+return kind
+"#;
+    let check = || {
+        tua()
+            .arg("check")
+            .current_dir(consumer.path())
+            .output()
+            .unwrap()
+    };
+    fs::write(&main, supplied).unwrap();
+    let positive = check();
+    assert!(positive.status.success(), "{positive:?}");
+    fs::write(
+        &main,
+        supplied.replace("set_next(\"I\")", "set_next(\"X\")"),
+    )
+    .unwrap();
+    let negative = check();
+    assert!(!negative.status.success(), "{negative:?}");
+    assert!(String::from_utf8_lossy(&negative.stderr).contains("error TL1100"));
 }
 
 #[test]

@@ -2390,6 +2390,11 @@ impl LspServer {
                     "Native model facts require the model API route".into(),
                 )
             }
+            LuauQueryDetails::EmissionAnnotations { .. } => error_response(
+                id,
+                -32603,
+                "LuaCATS emission metadata requires a compiler request".into(),
+            ),
             LuauQueryDetails::DialogueRegistry { .. } => error_response(
                 id,
                 -32603,

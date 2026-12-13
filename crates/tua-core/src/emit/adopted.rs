@@ -7,7 +7,7 @@ use std::path::Path;
 
 use crate::analysis::luau_definitions::qualified_game_runtime;
 use crate::analysis::luau_project::LuauProjectAnalysis;
-use crate::analysis::luau_spike::{LuauSpan, LuauStatus};
+use crate::analysis::luau_spike::{LuauQueryDetails, LuauSpan, LuauStatus};
 use crate::source_text::byte_for_position;
 use crate::{Diagnostic, DiagnosticCode, ProjectTarget, ProjectWorkspace, SourceSpan};
 
@@ -85,6 +85,71 @@ struct QualifiedLuauModule {
     host: Vec<LuauLoweringOperation>,
 }
 
+fn apply_checked_luacats_annotations(
+    path: &Path,
+    source: &str,
+    analysis: &LuauProjectAnalysis,
+    plan: &mut LuauOperationPlan,
+) {
+    let Some(LuauQueryDetails::EmissionAnnotations {
+        aliases,
+        exports,
+        return_span,
+    }) = analysis
+        .analysis
+        .queries
+        .iter()
+        .filter_map(|query| query.details.as_ref())
+        .find(|details| matches!(details, LuauQueryDetails::EmissionAnnotations { .. }))
+    else {
+        return;
+    };
+    let aliases = aliases
+        .iter()
+        .filter_map(|alias| {
+            byte_range(source, alias.span).map(|range| (range.start, (range, alias)))
+        })
+        .collect::<BTreeMap<_, _>>();
+    for operation in &mut plan.annotations {
+        let Some((range, alias)) = aliases.get(&operation.range.start) else {
+            continue;
+        };
+        if let [LuauEmissionPart::Generated {
+            text,
+            anchor: Some(anchor),
+            ..
+        }] = operation.segments.as_mut_slice()
+        {
+            if anchor == range && text.starts_with("-- Luau type alias:") {
+                let indent = text.rsplit('\n').next().unwrap_or_default();
+                *text = format!(
+                    "---@alias {} {}\n{indent}",
+                    alias.label.name, alias.label.type_label
+                );
+            }
+        }
+    }
+    if !exports.is_empty() {
+        if let Some(range) = return_span.and_then(|span| byte_range(source, span)) {
+            use std::fmt::Write;
+            let mut text = format!("---@class {}\n", super::luacats_export_class_name(path));
+            for export in exports {
+                writeln!(text, "---@field {} {}", export.name, export.type_label)
+                    .expect("write to string");
+            }
+            plan.annotations.push(LuauLoweringOperation {
+                kind: LuauOperationKind::LuacatsAnnotation,
+                range: range.start..range.start,
+                segments: vec![LuauEmissionPart::Generated {
+                    text,
+                    anchor: Some(range),
+                    kind: LuauOperationKind::LuacatsAnnotation,
+                }],
+            });
+        }
+    }
+}
+
 /// Extract and qualify a plan for the exact checked source. Shared by the
 /// emitter and static target diagnostics; neither asks a second type engine.
 fn qualify_luau_target(
@@ -117,8 +182,11 @@ fn qualify_luau_target(
         && !reassigned("package.loaded")
         && !reassigned("package.preload"))
     .then_some(&analysis.analysis.vector_fusions);
-    let plan = extract_luau_operation_plan_with_fusions(source, annotations, vector_fusions)
+    let mut plan = extract_luau_operation_plan_with_fusions(source, annotations, vector_fusions)
         .map_err(|error| vec![diagnostic(path, None, error.to_string())])?;
+    if annotations {
+        apply_checked_luacats_annotations(path, source, analysis, &mut plan);
+    }
     // The syntax composer explicitly retains a factory prelude only when
     // at least one checked recipe survived. Do not infer this from text.
     let fused_factory = vector_fusions

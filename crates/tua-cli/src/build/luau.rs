@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use tua_core::analysis::luau_definitions::{generate_project_definitions, project_luau_settings};
 use tua_core::analysis::luau_project_config::effective_luau_config;
+use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauQuery};
 use tua_core::emit::adopted::emit_luau_project_module;
 use tua_core::emit::luau::LuauEmission;
 use tua_core::{
@@ -140,11 +141,26 @@ pub(super) fn prepare(
         return result;
     }
     let mut checked = Vec::new();
+    let annotation_queries = [LuauQuery {
+        id: "emission-annotations".into(),
+        position: tua_core::SourcePosition { line: 1, column: 1 },
+        complete: false,
+        operation: Some(LuauEditorOperation::EmissionAnnotations),
+        options: None,
+    }];
     for (path, source) in entries {
+        let queries = if workspace.config().emit.annotation_mode
+            == tua_core::AnnotationMode::Luacats
+            && workspace.source_classification(path) == ProjectSourceKind::Typed
+        {
+            annotation_queries.as_slice()
+        } else {
+            &[]
+        };
         let analysis = match host.luau_project_analysis(
             workspace,
             path,
-            &[],
+            queries,
             &definitions,
             &effective,
             None,

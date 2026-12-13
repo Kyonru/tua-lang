@@ -85,6 +85,7 @@ pub enum LuauEditorOperation {
     CodeLenses,
     ModelFacts,
     ModuleExports,
+    EmissionAnnotations,
     ExplainType,
     DialogueRegistry,
 }
@@ -267,6 +268,12 @@ pub enum LuauQueryDetails {
         export_details: Vec<LuauModelExport>,
         coverage: LuauModelExportCoverage,
     },
+    EmissionAnnotations {
+        aliases: Vec<LuauEmissionAlias>,
+        exports: Vec<LuauEmissionType>,
+        #[serde(rename = "returnSpan")]
+        return_span: Option<LuauSpan>,
+    },
     ModelFacts {
         bindings: Vec<LuauModelBinding>,
         exports: Vec<String>,
@@ -329,10 +336,25 @@ impl LuauQueryDetails {
             Self::CodeLenses { .. } => LuauEditorOperation::CodeLenses,
             Self::ModelFacts { .. } => LuauEditorOperation::ModelFacts,
             Self::ModuleExports { .. } => LuauEditorOperation::ModuleExports,
+            Self::EmissionAnnotations { .. } => LuauEditorOperation::EmissionAnnotations,
             Self::ExplainType { .. } => LuauEditorOperation::ExplainType,
             Self::DialogueRegistry { .. } => LuauEditorOperation::DialogueRegistry,
         }
     }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauEmissionType {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub type_label: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauEmissionAlias {
+    #[serde(flatten)]
+    pub label: LuauEmissionType,
+    pub span: LuauSpan,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -836,6 +858,33 @@ pub(super) fn validate_and_remap(
                         remap_locations(&mut locations, &mut Vec::new(), input, stamp)?;
                         detail.location = locations.pop();
                     }
+                }
+            }
+            Some(LuauQueryDetails::EmissionAnnotations {
+                aliases,
+                exports,
+                return_span,
+            }) => {
+                let valid_label = |label: &LuauEmissionType| {
+                    let mut bytes = label.name.bytes();
+                    bytes
+                        .next()
+                        .is_some_and(|c| c.is_ascii_alphabetic() || c == b'_')
+                        && label.name.len() <= 256
+                        && bytes.all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                        && valid_text(&label.type_label)
+                        && !label.type_label.contains(['\r', '\n', '\0'])
+                };
+                if aliases.len() > 128
+                    || exports.len() > 128
+                    || aliases.iter().any(|alias| {
+                        !valid_label(&alias.label) || alias.span.to_source_span(source).is_none()
+                    })
+                    || exports.iter().any(|value| !valid_label(value))
+                    || return_span.is_some_and(|span| span.to_source_span(source).is_none())
+                    || !exports.is_empty() && return_span.is_none()
+                {
+                    return Err(transport("Invalid native LuaCATS emission metadata"));
                 }
             }
             Some(LuauQueryDetails::ModelFacts {

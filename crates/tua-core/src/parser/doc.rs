@@ -708,6 +708,14 @@ fn type_atom_end(line: &str, cursor: usize) -> Option<usize> {
         return balanced_delimiter_end(line, cursor, '[', ']');
     }
 
+    if line[cursor..].starts_with('(') {
+        let mut end = balanced_delimiter_end(line, cursor, '(', ')')?;
+        if line[end..].starts_with("[]") {
+            end += 2;
+        }
+        return Some(end + usize::from(line[end..].starts_with('?')));
+    }
+
     if line[cursor..].starts_with("fun(") {
         return function_type_end(line, cursor);
     }

@@ -108,7 +108,7 @@ inline void validateQueries(const Json& queries)
                 operation != "call-hierarchy-prepare" && operation != "call-hierarchy-incoming" &&
                 operation != "call-hierarchy-outgoing" && operation != "code-actions" && operation != "signal-graph" && operation != "audio-graph" &&
                 operation != "object-pool-graph" && operation != "ecs-graph" &&
-                operation != "explain-type" && operation != "code-lenses" && operation != "model-facts" && operation != "module-exports" && operation != "type-imports" && operation != "i18n-uses" && operation != "asset-project" && operation != "inspect" && operation != "dialogue-registry")
+                operation != "explain-type" && operation != "code-lenses" && operation != "model-facts" && operation != "module-exports" && operation != "type-imports" && operation != "i18n-uses" && operation != "asset-project" && operation != "inspect" && operation != "dialogue-registry" && operation != "emission-annotations")
                 throw std::runtime_error("Unknown editor query operation");
             if (query.contains("range"))
             {

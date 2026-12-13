@@ -2,6 +2,7 @@
 // parser, lexer, CST and bytecode legality check. No filesystem resolver,
 // project code execution, type inference or generated-text source matching.
 #include "native_operations.hpp"
+#include "luacats_type.hpp"
 #include "../analyzer/source_text_gate.hpp"
 
 #include <Luau/Allocator.h>

@@ -54,6 +54,7 @@
 #include "editor_document.hpp"
 #include "audio_graph_index.hpp"
 #include "editor_model_facts.hpp"
+#include "luacats_emission.hpp"
 #include "editor_semantic.hpp"
 #include "editor_highlights.hpp"
 #include "editor_call_hierarchy.hpp"
@@ -3022,7 +3023,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         const bool modelFacts = query.value("operation", "") == "model-facts" || query.value("operation", "") == "module-exports" || query.value("operation", "") == "asset-project" ||
             query.value("operation", "") == "inspect" || query.value("operation", "") == "dialogue-registry" ||
             query.value("operation", "") == "i18n-uses" || query.value("operation", "") == "object-pool-graph" ||
-            query.value("operation", "") == "ecs-graph";
+            query.value("operation", "") == "ecs-graph" || query.value("operation", "") == "emission-annotations";
         // An explicit interface fact request has no authored cursor. It
         // must not return arbitrary generated LuaCATS body bindings.
         if (!modelFacts)
@@ -3250,6 +3251,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             else if (operation == "model-facts" || operation == "module-exports")
                 result["details"] = tua_editor::modelFactsDetails(*module, *source, entry,
                     projection, cancellation, request, operation == "module-exports");
+            else if (operation == "emission-annotations")
+                result["details"] = tua_luacats_emission::facts(*module, *source, entry, projection);
             else if (operation == "code-lenses")
                 result["details"] = tua_editor::codeLensDetails(frontend, *module, *source, entry,
                     projection, cancellation, request);

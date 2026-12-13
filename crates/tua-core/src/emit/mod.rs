@@ -986,7 +986,10 @@ fn module_export_annotations(
         return Vec::new();
     }
 
-    let mut comments = vec![format!("---@class {}", luacats_export_class_name(parsed))];
+    let mut comments = vec![format!(
+        "---@class {}",
+        luacats_export_class_name(&parsed.path)
+    )];
     comments.extend(fields);
     comments
 }
@@ -1024,9 +1027,8 @@ fn returned_module_table_fields(parsed: &ParsedSource) -> Option<Vec<(String, Op
     Some(fields)
 }
 
-fn luacats_export_class_name(parsed: &ParsedSource) -> String {
-    let stem = parsed
-        .path
+fn luacats_export_class_name(path: &Path) -> String {
+    let stem = path
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or("module");
@@ -1047,8 +1049,8 @@ fn luacats_export_class_name(parsed: &ParsedSource) -> String {
         }
     }
 
-    if output.is_empty() {
-        output.push_str("Module");
+    if output.is_empty() || output.starts_with(|ch: char| ch.is_ascii_digit()) {
+        output.insert_str(0, "Module");
     }
 
     output.push_str("Exports");
