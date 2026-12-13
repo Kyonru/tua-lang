@@ -393,41 +393,9 @@ impl LspServer {
             };
             return response(id, result);
         }
-        if request == RequestKind::LocalizationCatalog && self.analysis.has_luau_projects() {
-            let source_uri = message.pointer("/params/uri").and_then(Value::as_str);
-            if source_uri.is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
-                || source_uri.is_none() && !self.analysis.has_legacy_projects()
-            {
-                #[cfg(feature = "luau-migration-spike")]
-                return response(id, self.localization_catalog_response(&message));
-                #[cfg(not(feature = "luau-migration-spike"))]
-                return error_response(
-                    id,
-                    -32603,
-                    "This server was built without upstream Luau support".into(),
-                );
-            }
-            if source_uri.is_none() {
-                return error_response(
-                    id,
-                    -32602,
-                    "Select a project for the Localization Explorer".into(),
-                );
-            }
-            let path = path_from_uri(source_uri.unwrap());
-            if self.analysis.project_model().is_some_and(|model| {
-                model.workspaces().iter().any(|workspace| {
-                    workspace.config().language == tua_core::ProjectLanguage::Legacy
-                        && path.starts_with(workspace.root())
-                })
-            }) {
-                return response(id, self.localization_catalog_response(&message));
-            }
-            return error_response(
-                id,
-                -32602,
-                "Localization Explorer source is outside the workspace".into(),
-            );
+        #[cfg(feature = "luau-migration-spike")]
+        if request == RequestKind::LocalizationCatalog {
+            return self.localization_catalog_response(id, &message);
         }
         let adopted_uri = request_uri.filter(|uri| self.analysis.is_luau_path(&path_from_uri(uri)));
         if adopted_uri.is_none()
@@ -670,9 +638,7 @@ impl LspServer {
             RequestKind::DialoguePreview => response(id, self.dialogue_preview_response(&message)),
             RequestKind::ExplainType => response(id, self.type_explanation_response(&message)),
             RequestKind::AssetInventory => response(id, self.asset_inventory_response(&message)),
-            RequestKind::LocalizationCatalog => {
-                response(id, self.localization_catalog_response(&message))
-            }
+            RequestKind::LocalizationCatalog => self.localization_catalog_response(id, &message),
             RequestKind::ModuleGraph => response(id, self.module_dependency_graph_response()),
             RequestKind::EcsGraph => response(id, self.ecs_graph_response()),
             RequestKind::ObjectPoolGraph => response(id, self.object_pool_graph_response()),
@@ -4618,7 +4584,8 @@ impl LspServer {
         })
     }
 
-    fn localization_catalog_response(&self, message: &Value) -> Value {
+    #[cfg(not(feature = "luau-migration-spike"))]
+    fn localization_catalog_response(&self, id: Value, message: &Value) -> Value {
         let params = message.get("params");
         let search = params
             .and_then(|params| params.get("search"))
@@ -4631,10 +4598,6 @@ impl LspServer {
         let source_uri = params
             .and_then(|params| params.get("uri"))
             .and_then(Value::as_str);
-        #[cfg(feature = "luau-migration-spike")]
-        if let Some(page) = self.adopted_localization_page(source_uri, search, offset) {
-            return page;
-        }
         let snapshot = self
             .analysis
             .snapshot(&self.workspace_folders, &self.settings);
@@ -4652,8 +4615,11 @@ impl LspServer {
                     "uri": cell.path.as_deref().map(uri_from_path), "range": range })
             }).collect::<Vec<_>>()
         })).collect::<Vec<_>>();
-        json!({ "analysisRevision": snapshot.revision(), "enabled": page.enabled,
-            "locales": page.locales, "total": page.total, "offset": offset, "rows": rows })
+        response(
+            id,
+            json!({ "analysisRevision": snapshot.revision(), "enabled": page.enabled,
+            "locales": page.locales, "total": page.total, "offset": offset, "rows": rows }),
+        )
     }
 
     fn ecs_graph_response(&self) -> Value {

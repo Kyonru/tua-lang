@@ -183,6 +183,33 @@ fn localization_catalog_request_reports_static_coverage_without_running_lua() {
     assert_eq!(rows[1]["cells"][1]["status"], "fallback");
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn stock_localization_explorer_uses_the_selected_projects_catalog() {
+    let first = TempProject::new("stock-localization-first");
+    let second = TempProject::new("stock-localization-second");
+    let config = "source = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'en.lua'\n";
+    first.write("tua.toml", config);
+    second.write("tua.toml", config);
+    first.write("src/en.lua", "return { en = { play = 'Play first' } }\n");
+    second.write("src/en.lua", "return { en = { play = 'Play second' } }\n");
+
+    let uri = second.uri_for("src/en.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_workspace_folders(
+        1,
+        [first.uri(), second.uri()],
+    ));
+    server.send(json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tua/localizationCatalog",
+        "params": { "uri": uri, "search": "play" }
+    }));
+    let result = &response_with_id(server.output(), 2)["result"];
+    assert_eq!(result["total"], 1);
+    assert_eq!(result["rows"][0]["cells"][0]["preview"], "Play second");
+    assert_eq!(result["rows"][0]["cells"][0]["uri"], uri);
+}
+
 #[test]
 fn localization_unknown_key_action_edits_the_fallback_catalog() {
     let project = TempProject::new("localization-key-action");

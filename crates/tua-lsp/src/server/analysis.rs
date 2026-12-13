@@ -394,8 +394,12 @@ impl AnalysisHost {
     }
 
     pub(super) fn luau_workspace_for_path(&self, path: &Path) -> Option<&ProjectWorkspace> {
-        let workspace = workspace_owner_for_path(self.project_model.as_ref()?, path)?;
+        let workspace = self.owning_workspace(path)?;
         (workspace.config().language == tua_core::ProjectLanguage::Luau).then_some(workspace)
+    }
+
+    pub(super) fn owning_workspace(&self, path: &Path) -> Option<&ProjectWorkspace> {
+        workspace_owner_for_path(self.project_model.as_ref()?, path)
     }
 
     pub(super) fn is_luau_path(&self, path: &Path) -> bool {
@@ -3054,6 +3058,7 @@ impl AnalysisSnapshot {
         self.core.asset_inventory_diagnostics()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn localization_page(
         &self,
         source_uri: Option<&str>,

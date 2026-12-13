@@ -122,23 +122,36 @@ impl LspServer {
         }
     }
 
-    pub(super) fn adopted_localization_page(
-        &self,
-        source_uri: Option<&str>,
-        search: &str,
-        offset: usize,
-    ) -> Option<Value> {
-        let model = self.analysis.project_model()?;
-        let workspace = if let Some(uri) = source_uri {
-            self.analysis.luau_workspace_for_path(&path_from_uri(uri))?
+    pub(super) fn localization_catalog_response(&self, id: Value, message: &Value) -> Value {
+        let search = message
+            .pointer("/params/search")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let offset = message
+            .pointer("/params/offset")
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as usize;
+        let model = self.analysis.project_model();
+        let workspace = if let Some(uri) = message.pointer("/params/uri").and_then(Value::as_str) {
+            self.analysis.owning_workspace(&path_from_uri(uri))
         } else {
-            if self.analysis.has_legacy_projects() {
-                return None;
+            if self.analysis.has_luau_projects() && self.analysis.has_legacy_projects() {
+                return error_response(
+                    id,
+                    -32602,
+                    "Select a project for the Localization Explorer".into(),
+                );
             }
             model
-                .workspaces()
-                .iter()
-                .find(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)?
+                .as_ref()
+                .and_then(tua_core::ProjectModel::primary_workspace)
+        };
+        let Some(workspace) = workspace else {
+            return error_response(
+                id,
+                -32602,
+                "Localization Explorer source is outside the workspace".into(),
+            );
         };
         let page = match self.analysis.adopted_i18n_catalog(workspace) {
             Ok(Some(catalog)) => catalog.page(search, offset, 100),
@@ -149,7 +162,8 @@ impl LspServer {
                 rows: Vec::new(),
             },
             Err(error) => {
-                return Some(
+                return response(
+                    id,
                     json!({"analysisRevision": self.analysis.revision(), "enabled": false,
                 "locales": [], "total":0, "offset":offset, "rows":[], "error":error.to_string()}),
                 )
@@ -168,7 +182,8 @@ impl LspServer {
                     "uri": cell.path.as_deref().map(uri_from_path), "range": range })
             }).collect::<Vec<_>>()
         })).collect::<Vec<_>>();
-        Some(
+        response(
+            id,
             json!({ "analysisRevision": self.analysis.revision(), "enabled": page.enabled,
             "locales": page.locales, "total": page.total, "offset": offset, "rows": rows }),
         )

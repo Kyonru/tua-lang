@@ -5827,3 +5827,12 @@ qualification, and M8 requires a replay using its final HEAD.
   Object Pool controls. `domain-editor-parity-lsp.log` SHA
   `89cae7928fd7f5db2299984862ecb3120093be0bbb4cd04378616f3566a1d0f2`.
   Its full inventory remains open at 194 passing and 401 failing tests.
+- Localization Explorer in the linked editor now reads the same retained
+  source catalog for stock Lua projects and adopted projects. An explicit
+  URI selects the owning project before any catalog is presented. The
+  stock two-workspace replay returned the second project's translation
+  and source URI. All seven localization protocol tests passed, including
+  the unsaved stock Dialogue preview. The whole replay is
+  `domain-editor-transports-lsp.log` SHA
+  `97a76e959e01f5e652c16143782eb128fd7bcfd30cbfcf989e82bae722d263c6`.
+  At this checkpoint the broad inventory is 210 passing and 386 failing.
