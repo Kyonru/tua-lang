@@ -398,6 +398,22 @@ impl AdoptedInputs {
         if role == ProjectSourceKind::Dialogue {
             return self.dialogue_query(workspace, host, path, source, position, complete);
         }
+        if !complete && role == ProjectSourceKind::Lua && self.diagnostics.is_empty() {
+            if let Some(binding) = host
+                .stock_luajit_literal_binding(workspace, path, position, None)
+                .map_err(|error| ApiError::internal(error.to_string()))?
+            {
+                let declaration = span_json(binding.declaration);
+                return Ok(json!({
+                    "analysisRevision": host.revision(),
+                    "path": display_path(path),
+                    "type": binding.ty,
+                    "binding": {"type": binding.ty, "range": declaration},
+                    "range": span_json(binding.selection),
+                    "definitions": [{"path": display_path(path), "range": declaration}],
+                }));
+            }
+        }
         // The public API uses zero-based Unicode-scalar coordinates, which
         // required_position translates to Core's one-based source position.
         let analysis = self.analyze(

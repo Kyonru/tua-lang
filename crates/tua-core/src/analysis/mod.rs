@@ -160,6 +160,8 @@ mod shader_unsent;
 mod snapshot;
 #[cfg(feature = "luau-migration-spike")]
 mod stock_lua_navigation;
+#[cfg(feature = "luau-migration-spike")]
+pub use stock_lua_navigation::StockLuaLiteralBinding;
 mod type_explanation_queries;
 
 use database::*;

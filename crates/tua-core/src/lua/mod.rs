@@ -3,6 +3,30 @@ use crate::{
     signal, sprite, state_machine, store, vector, TableField, Type,
 };
 
+pub(crate) const LUAJIT_CDATA_TYPE: &str = "TuaLuaJitCdata";
+
+pub(crate) fn scalar_literal_type(expression: &full_moon::ast::Expression) -> Option<&'static str> {
+    use crate::ast_utils::token_text;
+    use full_moon::ast::Expression;
+    Some(match expression {
+        Expression::Number(number) => {
+            let spelling = token_text(number).to_ascii_lowercase();
+            if spelling.ends_with("ll") || spelling.ends_with('i') {
+                LUAJIT_CDATA_TYPE
+            } else {
+                "number"
+            }
+        }
+        Expression::String(_) => "string",
+        Expression::Symbol(symbol) => match token_text(symbol).as_str() {
+            "true" | "false" => "boolean",
+            "nil" => "nil",
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
 pub(crate) fn global_name_is_assigned(parsed: &crate::ParsedSource, name: &str) -> bool {
     use full_moon::ast::{self, Index, Prefix, Suffix, Var};
     use full_moon::visitors::Visitor;

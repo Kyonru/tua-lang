@@ -1343,7 +1343,10 @@ impl LspServer {
         tokens: &super::scheduler::RequestCancellation,
     ) -> Option<Value> {
         use tua_core::analysis::luau_spike::LuauEditorOptions;
-        let operation = stock_lua_navigation_operation(request)?;
+        let operation = stock_lua_navigation_operation(request);
+        if operation.is_none() && request != RequestKind::Hover {
+            return None;
+        }
         let document = self.document_request(message)?;
         let position = document.position()?;
         if cancelled.load(Ordering::Acquire) {
@@ -1353,6 +1356,24 @@ impl LspServer {
                 "request cancelled".into(),
             ));
         }
+        if request == RequestKind::Hover {
+            let binding = match self.analysis.stock_luajit_literal_binding(
+                &document.path,
+                position,
+                tokens.luau.as_ref()?,
+            ) {
+                Ok(binding) => binding?,
+                Err(error) => return Some(adopted_error(id.clone(), error)),
+            };
+            return Some(response(
+                id.clone(),
+                json!({
+                    "contents": {"kind": "markdown", "value": format!("```luau\n{}: {}\n```", binding.name, binding.ty)},
+                    "range": lsp_range_for_source(document.source, binding.selection),
+                }),
+            ));
+        }
+        let operation = operation?;
         let options = match request {
             RequestKind::References => Some(LuauEditorOptions {
                 include_declaration: Some(

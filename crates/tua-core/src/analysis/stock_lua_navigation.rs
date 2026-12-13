@@ -9,6 +9,33 @@ use crate::source_text::{
 };
 use crate::{LuaDocAnnotationKind, ParsedSource, SourcePosition, SourceSpan};
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StockLuaLiteralBinding {
+    pub name: String,
+    pub ty: &'static str,
+    pub selection: SourceSpan,
+    pub declaration: SourceSpan,
+}
+
+pub(super) fn literal_binding(
+    parsed: &ParsedSource,
+    position: SourcePosition,
+) -> Option<StockLuaLiteralBinding> {
+    use crate::definition::source_backed_span;
+    let scope = crate::scope::stock_lua_scope_map_with_literals(parsed);
+    let parser_position = parsed.raw.parser_position_for_source(position)?;
+    let symbol = scope.symbol_at_position(parser_position)?;
+    let ty = scope.stock_local_literal(symbol)?;
+    let declaration = scope.declaration(symbol)?;
+    let selection = scope.symbol_span_at_position(symbol, parser_position)?;
+    Some(StockLuaLiteralBinding {
+        name: declaration.name.clone(),
+        ty,
+        selection: source_backed_span(parsed, selection)?,
+        declaration: source_backed_span(parsed, declaration.name_span)?,
+    })
+}
+
 pub(super) fn lexical_query(
     parsed: &ParsedSource,
     position: SourcePosition,

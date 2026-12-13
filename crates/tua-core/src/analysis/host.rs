@@ -4,6 +4,8 @@ use full_moon::visitors::Visit;
 static NEXT_ASSET_INDEX_GENERATION: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(1);
 
+type StockLuaParse<'a> = (&'a str, Result<Arc<ParsedSource>, Vec<Diagnostic>>);
+
 #[derive(Default)]
 struct SelectedProjectFacts<'a> {
     parsed: Option<&'a ParsedSource>,
@@ -2381,23 +2383,7 @@ impl AnalysisHost {
         cancellation: Option<&super::luau_spike::LuauCancellation>,
     ) -> Result<Option<super::luau_spike::LuauQueryDetails>, super::luau_spike::LuauError> {
         use super::luau_spike::LuauError;
-        if self.vfs.kind(path) != Some(crate::VfsSourceKind::Lua)
-            || workspace.is_ignored(path)
-            || workspace.luau_adoption_diagnostic(path).is_some()
-        {
-            return Ok(None);
-        }
-        let snapshot = self.luau_vfs_snapshot()?;
-        let mut projects = self
-            .luau_projects
-            .lock()
-            .map_err(|_| LuauError::Transport("Luau project session lock poisoned".to_owned()))?;
-        let stock_syntax = projects
-            .entry(workspace.root().to_path_buf())
-            .or_default()
-            .needs_stock_lua_lexical_facts(self.revision, &snapshot, path, cancellation)?;
-        drop(projects);
-        if !stock_syntax {
+        if !self.needs_stock_luajit_lexical_facts(workspace, path, cancellation)? {
             return Ok(None);
         }
         let Some((_, Some(parsed))) = self.stock_lua_document(path) else {
@@ -2409,6 +2395,57 @@ impl AnalysisHost {
             return Err(LuauError::Cancelled);
         }
         Ok(details)
+    }
+
+    /// Exact scalar initializers of unreassigned locals in stock LuaJIT
+    /// documents that need the stock syntax parser.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn stock_luajit_literal_binding(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        position: SourcePosition,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<Option<super::StockLuaLiteralBinding>, super::luau_spike::LuauError> {
+        use super::luau_spike::LuauError;
+        if workspace.target().lua_version != crate::project_model::LuaVersion::LuaJit
+            || !self.needs_stock_luajit_lexical_facts(workspace, path, cancellation)?
+        {
+            return Ok(None);
+        }
+        let binding = self
+            .stock_lua_document(path)
+            .and_then(|(_, parsed)| parsed)
+            .and_then(|parsed| super::stock_lua_navigation::literal_binding(&parsed, position));
+        if cancellation.is_some_and(super::luau_spike::LuauCancellation::is_cancelled) {
+            return Err(LuauError::Cancelled);
+        }
+        Ok(binding)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn needs_stock_luajit_lexical_facts(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<bool, super::luau_spike::LuauError> {
+        use super::luau_spike::LuauError;
+        if self.vfs.kind(path) != Some(crate::VfsSourceKind::Lua)
+            || workspace.is_ignored(path)
+            || workspace.luau_adoption_diagnostic(path).is_some()
+        {
+            return Ok(false);
+        }
+        let snapshot = self.luau_vfs_snapshot()?;
+        let mut projects = self
+            .luau_projects
+            .lock()
+            .map_err(|_| LuauError::Transport("Luau project session lock poisoned".to_owned()))?;
+        projects
+            .entry(workspace.root().to_path_buf())
+            .or_default()
+            .needs_stock_lua_lexical_facts(self.revision, &snapshot, path, cancellation)
     }
 
     pub fn document_highlights(
@@ -2495,10 +2532,7 @@ impl AnalysisHost {
             .map(|(source, parsed)| (source, parsed.ok()))
     }
 
-    fn stock_lua_parse(
-        &self,
-        path: &Path,
-    ) -> Option<(&str, Result<Arc<ParsedSource>, Vec<Diagnostic>>)> {
+    fn stock_lua_parse(&self, path: &Path) -> Option<StockLuaParse<'_>> {
         if self.vfs.kind(path) != Some(crate::VfsSourceKind::Lua) {
             return None;
         }

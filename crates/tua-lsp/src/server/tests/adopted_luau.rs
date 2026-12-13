@@ -1292,6 +1292,51 @@ fn adopted_luajit_module_exports_cdata_only_for_the_luajit_target() {
 }
 
 #[test]
+fn stock_luajit_literal_hover_uses_exact_unreassigned_authored_bindings() {
+    let project = TempProject::new("stock-luajit-local-literal-hover");
+    project.write("tua.toml", CONFIG);
+    let source = r#"local score = 7
+local flags = 1ULL
+goto ready
+::ready::
+do
+    local score = "inner"
+    print(score)
+    score = "changed"
+end
+print("🧪", score, flags)
+"#;
+    project.write("src/main.lua", source);
+    let uri = project.uri_for("src/main.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, source));
+    server.send(hover_request(2, &uri, source, "score, flags"));
+    server.send(hover_request(3, &uri, source, "flags)"));
+    server.send(hover_after(4, &uri, source, "print(sco"));
+    assert_hover_contains(server.output(), 2, "score: number");
+    assert_hover_contains(server.output(), 3, "flags: TuaLuaJitCdata");
+    assert!(response_with_id(server.output(), 4)["result"].is_null());
+    for (id, marker, width) in [(2, "score, flags", 5), (3, "flags)", 5)] {
+        let range = &response_with_id(server.output(), id)["result"]["range"];
+        assert_eq!(range["start"], lsp_position_of(source, marker));
+        assert_eq!(
+            range["end"],
+            lsp_position_with_offset(source, marker, width)
+        );
+    }
+
+    let changed = source.replace("local score = 7", "local score = 'outer'");
+    server.send(did_change(&uri, &changed, 2));
+    server.send(hover_request(5, &uri, &changed, "score, flags"));
+    assert_hover_contains(server.output(), 5, "score: string");
+    assert_eq!(
+        fs::read_to_string(project.path.join("src/main.lua")).unwrap(),
+        source
+    );
+}
+
+#[test]
 fn stock_luajit_runtime_diagnostics_require_contracts_at_typed_imports() {
     let project = TempProject::new("adopted-stock-luajit-diagnostics");
     project.write("tua.toml", CONFIG);

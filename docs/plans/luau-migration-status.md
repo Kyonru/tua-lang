@@ -6895,3 +6895,22 @@ qualification, and M8 requires a replay using its final HEAD.
   `460a3238078b380ba6bb8ca6e2496f8898cd050404693ddc3781ee9c1d01e9d5`.
   `m8-lsp-stock-dynamic-require-inventory-delta.json` SHA
   `b477e225a635fdd97f1dc61651cebc2125e05eed4e4fe80ebb162c84cf538023`.
+- In authored LuaJIT source that needs the stock parser, editor hover
+  can now report the scalar literal type of an unreassigned local. The
+  stock lexical walk identifies the actual binding and excludes assigned
+  bindings. The LuaCATS module projection shares the same stock literal
+  classification. Seven linked controls passed, including cdata, exact
+  UTF-16 selections, shadowing, mutation and an unsaved type change.
+  API and MCP returned the same types and authored declaration locations.
+  The plain Lua source passed explicit format verification, stayed
+  byte-identical in built output and ran on stock LuaJIT. All 52 canonical
+  projects passed. Computed body types in LuaJIT-only syntax and broader
+  marker-free routing remain open.
+  `stock-luajit-literal-hover-checked-linked.log` SHA
+  `9ebd05c97f6c2e0e503f73d3665669fbcbd06e35194253aa46ec5fd3e391fc29`.
+  `stock-luajit-literal-hover-api-mcp-final.log` SHA
+  `8c9a509559cbbd4d7b7a5ffde76310d9f5a93608e7a6879f84cd7c2a78bb96d4`.
+  `stock-luajit-literal-hover-emitted-runtime.log` SHA
+  `e5d82a6f713dd8b768045ad3d781223c8fdf77201b44a2451e7188418d3bf172`.
+  `stock-luajit-literal-hover-canonical/report.json` SHA
+  `b53a1e6e1b7a32b6bfff144952a846bc63b8a012a1412352787113dceba3e037`.

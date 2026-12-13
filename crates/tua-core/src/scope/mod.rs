@@ -18,6 +18,8 @@ pub struct ScopeMap {
     globals: BTreeMap<String, ScopeGlobal>,
     global_writes: BTreeMap<String, Vec<GlobalWrite>>,
     unknown_global_writes: Vec<GlobalWrite>,
+    #[cfg(feature = "luau-migration-spike")]
+    stock_local_literals: BTreeMap<ScopeSymbolId, &'static str>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -79,6 +81,28 @@ pub enum ScopeGlobalKind {
 }
 
 impl ScopeMap {
+    #[cfg(feature = "luau-migration-spike")]
+    pub(crate) fn stock_local_literal(&self, symbol: ScopeSymbolId) -> Option<&'static str> {
+        self.stock_local_literals.get(&symbol).copied()
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(crate) fn symbol_span_at_position(
+        &self,
+        symbol: ScopeSymbolId,
+        position: SourcePosition,
+    ) -> Option<SourceSpan> {
+        let declaration = self.declaration(symbol)?;
+        if contains_position(declaration.name_span, position) {
+            return Some(declaration.name_span);
+        }
+        self.references.iter().find_map(|reference| {
+            (reference.resolution.symbol_id() == Some(symbol)
+                && contains_position(reference.span, position))
+            .then_some(reference.span)
+        })
+    }
+
     pub(crate) fn has_global_write(&self, name: &str) -> bool {
         self.global_writes.contains_key(name) || !self.unknown_global_writes.is_empty()
     }
@@ -214,6 +238,13 @@ pub(crate) fn stock_lua_scope_map(parsed: &ParsedSource) -> ScopeMap {
     analyze_file_scope(ScopeBuilder::new(parsed, std::iter::empty::<String>()))
 }
 
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) fn stock_lua_scope_map_with_literals(parsed: &ParsedSource) -> ScopeMap {
+    let mut builder = ScopeBuilder::new(parsed, std::iter::empty::<String>());
+    builder.stock_local_literals = Some(BTreeMap::new());
+    analyze_file_scope(builder)
+}
+
 fn analyze_file_scope(mut builder: ScopeBuilder<'_>) -> ScopeMap {
     let parsed = builder.parsed;
     // File locals remain visible in trailing whitespace and recovered edits.
@@ -250,6 +281,7 @@ struct ScopeBuilder<'a> {
     globals: BTreeMap<String, ScopeGlobal>,
     global_writes: BTreeMap<String, Vec<GlobalWrite>>,
     unknown_global_writes: Vec<GlobalWrite>,
+    stock_local_literals: Option<BTreeMap<ScopeSymbolId, &'static str>>,
 }
 
 impl<'a> ScopeBuilder<'a> {
@@ -304,6 +336,7 @@ impl<'a> ScopeBuilder<'a> {
             globals,
             global_writes: BTreeMap::new(),
             unknown_global_writes: Vec::new(),
+            stock_local_literals: None,
         }
     }
 
@@ -314,6 +347,8 @@ impl<'a> ScopeBuilder<'a> {
             globals: self.globals,
             global_writes: self.global_writes,
             unknown_global_writes: self.unknown_global_writes,
+            #[cfg(feature = "luau-migration-spike")]
+            stock_local_literals: self.stock_local_literals.unwrap_or_default(),
         }
     }
 
@@ -476,13 +511,16 @@ impl<'a> ScopeBuilder<'a> {
             Var::Name(name) => {
                 let name_text = token_text(name);
 
-                if self.resolve_local(&name_text).is_none() {
+                if let Some(symbol) = self.resolve_local(&name_text) {
+                    if let Some(literals) = self.stock_local_literals.as_mut() {
+                        literals.remove(&symbol);
+                    }
+                    self.read_token(name);
+                } else {
                     if let Some(span) = node_span(name) {
                         self.record_global_write(Some(name_text.clone()), span);
                     }
                     self.push_global(name_text, ScopeGlobalKind::Assigned);
-                } else {
-                    self.read_token(name);
                 }
             }
             Var::Expression(expression) => {
@@ -560,13 +598,22 @@ impl<'a> ScopeBuilder<'a> {
                 .map(|module| ScopeDeclarationKind::ModuleAlias { module })
                 .unwrap_or(ScopeDeclarationKind::Local);
 
-            self.declare_token(
+            let symbol = self.declare_token(
                 token_text(name),
                 name,
                 kind,
                 node_span(local).unwrap_or_else(default_span),
                 parent,
             );
+            if let (Some(symbol), Some(literals), Some(expression)) = (
+                symbol,
+                self.stock_local_literals.as_mut(),
+                expressions.get(index),
+            ) {
+                if let Some(ty) = lua::scalar_literal_type(expression) {
+                    literals.insert(symbol, ty);
+                }
+            }
         }
     }
 
@@ -597,6 +644,11 @@ impl<'a> ScopeBuilder<'a> {
             let root_name = token_text(root);
 
             if names.len() == 1 && function.name().method_name().is_none() {
+                if let Some(symbol) = self.resolve_local(&root_name) {
+                    if let Some(literals) = self.stock_local_literals.as_mut() {
+                        literals.remove(&symbol);
+                    }
+                }
                 self.push_global(root_name, ScopeGlobalKind::Assigned);
             } else {
                 self.read_token(root);

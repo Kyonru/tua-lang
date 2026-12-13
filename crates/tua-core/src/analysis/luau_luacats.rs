@@ -780,32 +780,20 @@ impl<'a> Extractor<'a> {
     }
 
     fn literal_type(&self, expression: &Expression) -> Result<Option<TypeContract>, LuaCatsIssue> {
-        let name = match expression {
-            Expression::Number(number) => {
-                let spelling = token_text(number).to_ascii_lowercase();
-                if spelling.ends_with("ll") || spelling.ends_with('i') {
-                    if self.lua_version != LuaVersion::LuaJit {
-                        return Ok(None);
-                    }
-                    if self.explicit_types.contains("TuaLuaJitCdata") {
-                        return Err(self.unsupported(
-                            Some(self.range(expression)?),
-                            "authored LuaCATS declaration shadows the LuaJIT cdata type",
-                        ));
-                    }
-                    "TuaLuaJitCdata"
-                } else {
-                    "number"
-                }
-            }
-            Expression::String(_) => "string",
-            Expression::Symbol(symbol) => match token_text(symbol).as_str() {
-                "true" | "false" => "boolean",
-                "nil" => "nil",
-                _ => return Ok(None),
-            },
-            _ => return Ok(None),
+        let Some(name) = crate::lua::scalar_literal_type(expression) else {
+            return Ok(None);
         };
+        if name == crate::lua::LUAJIT_CDATA_TYPE {
+            if self.lua_version != LuaVersion::LuaJit {
+                return Ok(None);
+            }
+            if self.explicit_types.contains(name) {
+                return Err(self.unsupported(
+                    Some(self.range(expression)?),
+                    "authored LuaCATS declaration shadows the LuaJIT cdata type",
+                ));
+            }
+        }
         Ok(Some(TypeContract {
             ty: TuaType::Named(name.into()),
             source: self.range(expression)?,

@@ -1837,6 +1837,23 @@ impl AnalysisHost {
         ))
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn stock_luajit_literal_binding(
+        &self,
+        path: &Path,
+        position: SourcePosition,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<
+        Option<tua_core::analysis::StockLuaLiteralBinding>,
+        tua_core::analysis::luau_spike::LuauError,
+    > {
+        let Some(workspace) = self.stock_lua_workspace(path) else {
+            return Ok(None);
+        };
+        self.core
+            .stock_luajit_literal_binding(workspace, path, position, Some(cancellation))
+    }
+
     pub(super) fn document_highlights(
         &self,
         path: &Path,
