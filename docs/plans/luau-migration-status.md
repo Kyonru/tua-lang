@@ -5169,3 +5169,12 @@ qualification, and M8 requires a replay using its final HEAD.
   `e9a469734ff622d0999fcaac6aea6eeec99e0cf8c04bbefc4fbde036e1429eac`.
   The tested debug executable, built from this change before commit, has
   SHA `68246cd7f331fadeab166116658171d77c804ab76b7d48fea0a172f7825f6d4f`.
+
+### Numeric loop range parity
+
+- The upstream `ForRange` rule now supplies default `TL4042`. Five frozen
+  fixtures matched all eight reported lines, including hexadecimal bounds,
+  fractional endpoints and backward array loops. Luau's range starts at
+  the first bound rather than at `for`. The CLI verifies the messages,
+  bound columns and silence for explicit steps. Under `native-for-range`,
+  `report.json` SHA `06e10466994d5ab3f243d2e9a87efaafb0575e9f723b8c699b558dd32ab9dfa3`.

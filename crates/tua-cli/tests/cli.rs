@@ -2451,6 +2451,51 @@ return extent, retained, repeated(), misleading, negated, huge, scratch()
 
 #[cfg(feature = "luau-migration-spike")]
 #[test]
+fn check_reports_suspicious_for_ranges_at_the_bounds() {
+    let temp = TempDir::new("check-native-for-range-lint");
+    let root = temp.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        "language = 'luau'\ntarget = 'love11-luajit'\nsource = 'src'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        r#"local items = { 1, 2, 3 }
+for index = #items, 0 do
+    print(index)
+end
+for index = 7.5, 8 do
+    print(index)
+end
+for index = 0x10, 0x0a do
+    print(index)
+end
+for index = #items, 1, -1 do
+    print(index)
+end
+for index = 7.5, 8, 0.5 do
+    print(index)
+end
+"#,
+    )
+    .unwrap();
+    let output = tua().arg("check").current_dir(root).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let diagnostics = String::from_utf8(output.stdout).unwrap();
+    for expected in [
+        "2:13 warning TL4042: For loop should iterate backwards; did you forget to specify -1 as step? Also consider changing 0 to 1 since arrays start at 1",
+        "5:13 warning TL4042: For loop ends at 7.5 instead of 8; did you forget to specify step?",
+        "8:13 warning TL4042: For loop should iterate backwards; did you forget to specify -1 as step?",
+    ] {
+        assert!(diagnostics.contains(expected), "{expected}\n{diagnostics}");
+    }
+    assert_eq!(diagnostics.matches("warning TL4042").count(), 3);
+}
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
 fn check_validates_stock_string_literals_at_authored_ranges() {
     let temp = TempDir::new("check-stock-string-lints");
     let root = temp.path();
