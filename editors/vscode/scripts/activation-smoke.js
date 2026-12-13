@@ -234,6 +234,7 @@ async function smokeSuccessfulActivation(mockServer, workspace, globalStorage) {
       state.clients[0].clientOptions.documentSelector,
       [
         { scheme: "file", language: "tua" },
+        { scheme: "file", language: "tua-luau" },
         { scheme: "file", pattern: "**/*.tua" },
         { scheme: "file", pattern: "**/*.luau" },
         { scheme: "untitled", language: "tua" },
@@ -241,7 +242,7 @@ async function smokeSuccessfulActivation(mockServer, workspace, globalStorage) {
         { scheme: "file", language: "tdialogue" },
         { scheme: "file", pattern: "**/*.tdialogue" },
       ],
-      "document selector should cover Tua, dialogue scripts and tua.toml",
+      "document selector should cover Tua, Luau, dialogue scripts and tua.toml",
     );
 
     assert.strictEqual(

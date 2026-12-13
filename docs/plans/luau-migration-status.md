@@ -6955,3 +6955,14 @@ qualification, and M8 requires a replay using its final HEAD.
   `3e536ac6fa65a60144d83b6d47cb4b70659f46cd9c54227bd6abb0baa65e965e`.
   `m8-continued-docs-and-generated-checks.log` SHA
   `193df99db91126b6d86c835710567a4b6a7b1fc139d6e1fb802ea02d1bfd8486`.
+- Workspace Clippy passed with warnings denied after removing needless Rust
+  borrows in CLI and editor verification. Local extension checks passed
+  with loopback available for the runtime inspector. The activation smoke
+  now checks the production Luau language selector alongside both suffix
+  patterns, Dialogue and configuration files. All 331 extension unit
+  tests, the activation smoke, feature-example checks and all 101 strict
+  JSON files passed.
+  `m8-stock-continuation-workspace-clippy.log` SHA
+  `9753c23d6a56e8050f73fcf18bbd55c2d0eb1a7936d47f222c85dcb9ee7f4863`.
+  `m8-continued-loopback-and-schema-final.log` SHA
+  `0b583d8f6c595fdea05d3dfad09924e1e68719927fd84d7c66420959b6f909ba`.
