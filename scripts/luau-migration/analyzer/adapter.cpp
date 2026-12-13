@@ -416,6 +416,13 @@ bool isRuntimeCapabilityDiagnostic(const Json& fact)
     return fact.at("origin") == "target" && fact.value("code", std::string{}) == "RuntimeCapability";
 }
 
+struct DirectGlobalWrite
+{
+    std::string name;
+    Location location;
+    bool moduleScope;
+};
+
 struct Preflight : AstVisitor
 {
     const std::string& module;
@@ -431,6 +438,8 @@ struct Preflight : AstVisitor
     using LibraryAliases = std::map<const AstLocal*, LibraryRoots>;
     LibraryAliases libraryAliases;
     std::set<std::string> globalWrites;
+    std::vector<DirectGlobalWrite> directGlobalWrites;
+    size_t functionDepth = 0;
     std::vector<tua_stock_string::Call> stockStringCalls;
     bool runtimeTypeCalls = false;
     std::vector<Location> absentRuntimeAlternatives;
@@ -590,7 +599,9 @@ struct Preflight : AstVisitor
             generic->visit(this);
         for (auto generic : node->genericPacks)
             generic->visit(this);
+        ++functionDepth;
         node->body->visit(this);
+        --functionDepth;
         // A closure may be called later or never; preserve the possible
         // captured identities without pretending it executed here.
         mergeAliases(libraryAliases, before);
@@ -621,6 +632,8 @@ struct Preflight : AstVisitor
         if (auto global = target->as<AstExprGlobal>())
         {
             globalWrites.insert(global->name.value);
+            if (!environment.is_null() && global->location.begin < global->location.end && global->name != kParseNameError)
+                directGlobalWrites.push_back({global->name.value, global->location, functionDepth == 0});
             return;
         }
         AstExpr* receiver = nullptr;
@@ -788,6 +801,7 @@ struct ValidatedSource
     Json loveConfigEdits = Json::array();
     Json inlineIgnoreComments = Json::array();
     std::set<std::string> globalWrites;
+    std::shared_ptr<const std::vector<DirectGlobalWrite>> directGlobalWrites;
     std::shared_ptr<const std::vector<tua_stock_string::Call>> stockStringCalls;
     bool runtimeTypeCalls = false;
     std::vector<tua_domain_spike::Edit> stockReadEdits;
@@ -825,6 +839,8 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     result.root->visit(&visitor);
     ValidatedSource validated{source, visitor.ecsRoot, visitor.signalsRoot, visitor.assetRoot};
     validated.globalWrites = std::move(visitor.globalWrites);
+    if (!visitor.directGlobalWrites.empty())
+        validated.directGlobalWrites = std::make_shared<const std::vector<DirectGlobalWrite>>(std::move(visitor.directGlobalWrites));
     if (!visitor.stockStringCalls.empty())
         validated.stockStringCalls = std::make_shared<const std::vector<tua_stock_string::Call>>(std::move(visitor.stockStringCalls));
     validated.runtimeTypeCalls = visitor.runtimeTypeCalls;
@@ -1194,12 +1210,13 @@ struct SnapshotConfigResolver : ConfigResolver
 void applyDiagnosticPolicy(Config& config, const Json& policy, bool stockRuntime)
 {
     config.enabledLint.warningMask = policy.value("enabled", uint64_t(0));
-    // These two rules have stock-runtime catalogs and source-backed checks.
+    // These rules have stock-runtime catalogs and source-backed checks.
     // Skip the Luau VM versions for stock projects.
     if (stockRuntime)
     {
         config.enabledLint.disableWarning(LintWarning::Code_FormatString);
         config.enabledLint.disableWarning(LintWarning::Code_UnknownType);
+        config.enabledLint.disableWarning(LintWarning::Code_BuiltinGlobalWrite);
     }
     config.fatalLint.warningMask = policy.value("fatal", uint64_t(0));
     config.lintErrors = policy.value("lintErrors", false);
@@ -2627,6 +2644,20 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             if (source)
             {
                 const auto validated = session.validated.find("authored:" + entry);
+                const auto& policy = authoredDiagnosticPolicy(session, entry);
+                if (validated != session.validated.end() && validated->second.directGlobalWrites)
+                {
+                    const char* severity = stockLintSeverity(session, *source, LintWarning::Code_BuiltinGlobalWrite);
+                    if (severity || policy.value("unscopedGlobalWrites", false))
+                    {
+                        Json writes = Json::array();
+                        for (const auto& write : *validated->second.directGlobalWrites)
+                            writes.push_back({{"name", write.name}, {"span", span(write.location)}, {"moduleScope", write.moduleScope}});
+                        response["stockGlobalWrites"] = std::move(writes);
+                        if (severity)
+                            response["stockBuiltinWriteSeverity"] = severity;
+                    }
+                }
                 if (validated != session.validated.end() && validated->second.stockStringCalls)
                     if (const char* severity = stockLintSeverity(session, *source, LintWarning::Code_FormatString))
                     {
@@ -2637,7 +2668,6 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                     }
                 if (const auto found = session.runtimeTypeFindings.find(entry); found != session.runtimeTypeFindings.end())
                 {
-                    const auto& policy = authoredDiagnosticPolicy(session, entry);
                     const auto globals = policy.find("globals");
                     const bool replacedType = tua_stock_string::hasWrite(response.at("projectGlobalWrites"), "type") ||
                         (globals != policy.end() && std::find(globals->begin(), globals->end(), "type") != globals->end());

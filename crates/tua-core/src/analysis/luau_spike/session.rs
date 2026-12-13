@@ -33,6 +33,7 @@ mod query_details;
 mod require_completion_details;
 pub use require_completion_details::*;
 mod sprite_details;
+mod stock_global_details;
 mod stock_string_details;
 pub use document_details::*;
 use projection::{checked_overrides, remap_diagnostics};
@@ -724,6 +725,10 @@ struct WireAnalysis {
     #[serde(default)]
     stock_string_severity: LuauDiagnosticSeverity,
     #[serde(default)]
+    stock_global_writes: Vec<stock_global_details::Write>,
+    #[serde(default)]
+    stock_builtin_write_severity: Option<LuauDiagnosticSeverity>,
+    #[serde(default)]
     queries: Vec<LuauQueryResult>,
     #[serde(default = "included_by_default")]
     usage_facts_included: bool,
@@ -844,6 +849,7 @@ pub struct LuauDiagnosticPolicy {
     pub love_callback_order: bool,
     pub document_guidance: bool,
     pub unused_type_aliases: bool,
+    pub unscoped_global_writes: bool,
     #[serde(skip)]
     pub duplicate_parameters_only: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -868,6 +874,7 @@ impl Default for LuauDiagnosticPolicy {
             love_callback_order: false,
             document_guidance: false,
             unused_type_aliases: false,
+            unscoped_global_writes: false,
             duplicate_parameters_only: false,
             jit_hints: None,
         }
@@ -1607,6 +1614,21 @@ impl LuauSession {
             self.reset();
             return Err(error);
         }
+        let policy = input
+            .settings
+            .module_diagnostic_policies
+            .get(input.entry)
+            .unwrap_or(&input.settings.diagnostic_policy);
+        result.diagnostics.extend(stock_global_details::diagnostics(
+            input.entry,
+            &result.stock_global_writes,
+            result.stock_builtin_write_severity,
+            policy,
+            input
+                .snapshot
+                .file(input.entry)
+                .is_some_and(|file| file.kind() == VfsSourceKind::Tua),
+        ));
         result.diagnostics.extend(stock_string_details::diagnostics(
             input.entry,
             &result.stock_string_calls,
@@ -2456,6 +2478,16 @@ fn validate_result(
         .source(input.entry)
         .ok_or_else(|| transport("analyzed entry source disappeared"))?;
     let lines = AuthoredLines::new(source);
+    if !result.stock_global_writes.is_empty()
+        && (result.status != LuauStatus::Checked
+            || input
+                .source_overrides
+                .iter()
+                .any(|item| item.module == input.entry)
+            || !stock_global_details::validate(&result.stock_global_writes, &lines))
+    {
+        return Err(transport("invalid authored stock global writes"));
+    }
     if !result.stock_string_calls.is_empty()
         && (result.status != LuauStatus::Checked
             || input

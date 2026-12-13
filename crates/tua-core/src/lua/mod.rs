@@ -300,6 +300,23 @@ pub(crate) fn is_protected_global(name: &str) -> bool {
             .any(|item| item.label == name)
 }
 
+pub(crate) fn is_protected_tua_global(name: &str) -> bool {
+    name == crate::ecs::MODULE_NAME
+        || name == crate::ecs::PREFERRED_MODULE_NAME
+        || crate::builtin_module::module(name).is_some()
+        || is_protected_global(name)
+}
+
+pub(crate) fn protected_global_write_message(name: &str) -> String {
+    format!(
+        "built-in global `{name}` is overwritten here; consider using a local or changing the name"
+    )
+}
+
+pub(crate) fn unscoped_global_write_message(name: &str) -> String {
+    format!("assignment creates unscoped global `{name}`; add `local` or configure it in `diagnostics.globals`")
+}
+
 pub(crate) fn field_items(receiver_parts: &[String], prefix: &str) -> Vec<LuaItem> {
     let game_math_namespace = match receiver_parts {
         [root] if root == "math" => Some(game_math::MathNamespace::Math),

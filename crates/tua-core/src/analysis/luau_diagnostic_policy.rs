@@ -7,6 +7,7 @@ use super::luau_spike::LuauDiagnosticPolicy;
 const STANDARD_UPSTREAM_LINTS: u64 = LuauDiagnosticPolicy::DUPLICATE_LOCAL
     | (1 << 3) // GlobalUsedAsLocal
     | (1 << 6) // MultiLineStatement
+    | (1 << 10) // BuiltinGlobalWrite, validated against the stock and game catalogs
     | (1 << 11) // PlaceholderRead
     | (1 << 13) // UnknownType, validated against the stock type names
     | (1 << 14) // ForRange
@@ -32,6 +33,7 @@ pub(super) fn lint_code(name: &str) -> Code {
         "ImportUnused" => Code::LINT_UNUSED_IMPORT,
         "TuaTypeUnused" => Code::LINT_UNUSED_TYPE,
         "BuiltinGlobalWrite" => Code::LINT_BUILTIN_GLOBAL_WRITE,
+        "TuaUnscopedGlobalWrite" => Code::LINT_UNSCOPED_GLOBAL_WRITE,
         "PlaceholderRead" => Code::LINT_PLACEHOLDER_READ,
         "UnreachableCode" => Code::LINT_UNREACHABLE_CODE,
         "TuaLuaTypeName" | "TuaLoveTypeName" => Code::LINT_UNKNOWN_RUNTIME_TYPE,
@@ -69,6 +71,7 @@ pub(super) fn project_policy(config: &DiagnosticsConfig) -> LuauDiagnosticPolicy
         love_callback_order: config.love_callback_order,
         document_guidance: config.rules,
         unused_type_aliases: config.rules,
+        unscoped_global_writes: config.rules,
         enabled: if config.rules {
             STANDARD_UPSTREAM_LINTS
         } else if config.duplicate_parameters {

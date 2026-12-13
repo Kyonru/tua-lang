@@ -2628,6 +2628,100 @@ return inspect
     assert!(!check().contains("TL4041"));
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn check_preserves_stock_and_unscoped_global_write_guidance() {
+    let temp = TempDir::new("check-stock-global-writes");
+    let root = temp.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    let manifest = root.join(CONFIG_FILE);
+    let config = "language = 'luau'\ntarget = 'love11-luajit'\nsource = 'src'\n";
+    fs::write(
+        &manifest,
+        format!("{config}\n[diagnostics]\nglobals = ['ConfiguredExternal']\n"),
+    )
+    .unwrap();
+    let main = root.join("src/main.tua");
+    let source = r#"--!nonstrict
+Project = {}
+Project = {}
+function update()
+    Nested = true
+end
+function love.load()
+    update()
+end
+ConfiguredExternal = true
+math = math
+jit = jit
+os = os
+do
+    local print = function(_value)
+        return true
+    end
+    print = print
+end
+return Project
+"#;
+    fs::write(&main, source).unwrap();
+    let check = || {
+        let output = tua().arg("check").current_dir(root).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let diagnostics = check();
+    for (line, name) in [(11, "math"), (12, "jit"), (13, "os")] {
+        assert!(
+            diagnostics.contains(&format!(
+                "main.tua:{line}:1 warning TL4038: built-in global `{name}`"
+            )),
+            "{diagnostics}"
+        );
+    }
+    assert!(
+        diagnostics.contains("main.tua:2:1 warning TL4063"),
+        "{diagnostics}"
+    );
+    assert!(
+        diagnostics.contains("main.tua:4:10 warning TL4063"),
+        "{diagnostics}"
+    );
+    assert_eq!(diagnostics.matches("warning TL4038").count(), 3);
+    assert_eq!(diagnostics.matches("warning TL4063").count(), 2);
+
+    fs::write(&main, format!("--!nolint BuiltinGlobalWrite\n{source}")).unwrap();
+    let diagnostics = check();
+    assert!(!diagnostics.contains("TL4038"));
+    assert_eq!(diagnostics.matches("warning TL4063").count(), 2);
+    fs::write(&main, source).unwrap();
+    fs::write(
+        &manifest,
+        format!("{config}\n[diagnostics]\nrules = false\n"),
+    )
+    .unwrap();
+    fs::write(
+        root.join(".luaurc"),
+        r#"{"lint":{"BuiltinGlobalWrite":true}}"#,
+    )
+    .unwrap();
+    let diagnostics = check();
+    assert_eq!(diagnostics.matches("warning TL4038").count(), 3);
+    assert!(!diagnostics.contains("TL4063"));
+
+    fs::write(&main, source.replace("os = os", "ECS = ECS")).unwrap();
+    let output = tua().arg("check").current_dir(root).output().unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    let diagnostics = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        diagnostics.contains("main.tua:13:1 warning TL4038: built-in global `ECS`"),
+        "{diagnostics}"
+    );
+    assert!(
+        diagnostics.contains("error TL2010: Cannot inject host helper ECS"),
+        "{diagnostics}"
+    );
+}
+
 #[test]
 fn check_applies_default_inline_ignores() {
     let temp = TempDir::new("check-inline-ignores");

@@ -5203,3 +5203,30 @@ qualification, and M8 requires a replay using its final HEAD.
   `9dc8fafbc2e2e7193b645e842c68e32b4ed826a7e282efcfae6854a84014d225`.
   The tested debug executable, built from this change before commit, has
   SHA `cdd9e7f83ff2add132b975606ef4b5d665a7a98de1ed362f5203cf0af0902fa9`.
+
+### Stock and unscoped global write diagnostics
+
+- The native stock preflight records direct lexical assignments with
+  their original names, spans and function scope. Shared policy restores
+  `TL4038` for reserved LuaJIT, LÖVE and Tua names and `TL4063` for the
+  first unscoped typed module write. Configured names, local shadows and
+  ordinary Lua remain permissive for the unscoped rule. Module/header
+  lint controls still apply to protected writes.
+- The frozen direct-write fixture matched all three warning messages and
+  positions, including the compound write that also gets a native type
+  error. Retained helper injection rejected the direct ECS replacement in
+  the first CLI fixture. The test now verifies its lint and hard target
+  diagnostic together, alongside
+  valid stock writes. API and LSP `.luaurc` overlays preserved edit and
+  restore behavior. MCP matched the authored locations. All 52 canonical
+  projects and the preceding runtime-type lint control passed again.
+- Under `stock-global-lints`, `report.json` SHA
+  `17d41509dd9edf1de7af0a1146fd51e307e3bd893d897a4cc340c828b3e39c0e`
+  and `canonical/report.json` SHA
+  `e5c684c4b7e1bb5eadfe1b29e8092749e8783913787c3f26fdaccc4012c1f2cc`.
+  The tested debug executable, built from this change before commit, has
+  SHA `3b0aa28a500e5f35ed8e4c4bb40403ee5c6d184032a25f5b81f8dba98ca9a53c`.
+- Two additional frozen controls exposed an inherited stock-target issue.
+  A defining write to `warn` and new fields in `table` or `string` is
+  treated as an unavailable stock read. Qualify write targets before
+  using those cases to close the checker retirement gate.

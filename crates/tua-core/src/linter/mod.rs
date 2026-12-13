@@ -2458,10 +2458,7 @@ impl<'a> SymbolAnalyzer<'a> {
     }
 
     fn is_builtin_global(name: &str) -> bool {
-        name == ecs::MODULE_NAME
-            || name == ecs::PREFERRED_MODULE_NAME
-            || crate::builtin_module::module(name).is_some()
-            || lua::is_protected_global(name)
+        lua::is_protected_tua_global(name)
     }
 }
 
@@ -3471,9 +3468,7 @@ fn builtin_global_write_diagnostic(
         position.line,
         position.column,
         DiagnosticSeverity::Warning,
-        format!(
-            "built-in global `{name}` is overwritten here; consider using a local or changing the name"
-        ),
+        lua::protected_global_write_message(name),
     )
     .with_code(DiagnosticCode::LINT_BUILTIN_GLOBAL_WRITE)
 }
@@ -3488,9 +3483,7 @@ fn unscoped_global_write_diagnostic(
         position.line,
         position.column,
         DiagnosticSeverity::Warning,
-        format!(
-            "assignment creates unscoped global `{name}`; add `local` or configure it in `diagnostics.globals`"
-        ),
+        lua::unscoped_global_write_message(name),
     )
     .with_code(DiagnosticCode::LINT_UNSCOPED_GLOBAL_WRITE)
 }
