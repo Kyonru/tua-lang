@@ -80,6 +80,25 @@ inline std::optional<std::pair<std::string_view, size_t>> signatureDocumentation
     return result;
 }
 
+inline std::optional<std::string_view> hoverDocumentationTarget(TypeId type)
+{
+    if (const auto function = signatureDocumentation(type))
+        return function->first;
+    if (const auto overloads = get<IntersectionType>(follow(type)))
+    {
+        std::optional<std::string_view> target;
+        for (TypeId part : overloads->parts)
+        {
+            const auto function = signatureDocumentation(part);
+            if (!function || (target && *target != function->first))
+                return std::nullopt;
+            target = function->first;
+        }
+        return target;
+    }
+    return std::nullopt;
+}
+
 // LÖVE's optional callback properties may be defined with ordinary function
 // statements or assignments. The existing early-context marker unwraps only
 // the actual host callback's function, retaining nil for reads and writes.

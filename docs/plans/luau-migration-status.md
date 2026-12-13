@@ -6390,3 +6390,26 @@ qualification, and M8 requires a replay using its final HEAD.
   adopted stock recovery, LuaJIT structure, native generic navigation and
   later test ports. It is partial evidence only. The last complete replay
   remains the baseline listed in the latest checkpoint.
+- LÖVE hover now resolves catalog prose and the wiki link through the
+  existing checked signature identity. Overloads share the documentation
+  only when they all identify the same host function. The native replay
+  verified the host call, an alias, the API definition query and a local
+  shadow, with zero checked modules on a warm request. The Core boundary
+  resolves the catalog reference and the API can expose that public
+  documentation without an authored source excerpt.
+  `checked-love-hover-native-probe.json` SHA
+  `ce9c372d25a646670f798f419dcf69f53bebe437e430cd46fdb46633e97ff18b`.
+  `checked-love-hover-native-editor-controls.json` SHA
+  `58f9848ede36dc96d1b9c576946e5f6e7a5da451c10b96f3da4e19339ae0fb23`.
+  `checked-love-hover-native-worker-build.log` SHA
+  `0383a872b5f37f7520551b338caed3027138fa22cee57088d72ca7463876f720`.
+- The linked catalog and LuaCATS replay passed three Core, three CLI
+  and eight LSP controls. Those controls include source alias type
+  definition, API/MCP definition, the existing Scene3D watch workflow,
+  exact annotation edits, and checked LÖVE hover across an alias and a
+  local shadow. The revised API renderer also keeps built-in catalog
+  text independent of authored documentation. The focused API fixture
+  passed with source context disabled and checked both the catalog prose
+  and the wiki link.
+  `stock-annotation-and-love-hover-combined-linked.log` SHA
+  `73e63c93631b7b628e66bf4815d9d183ac5b5753f03e4463517eb1bc73d9dbc7`.

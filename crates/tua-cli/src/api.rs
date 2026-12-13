@@ -1287,6 +1287,30 @@ mod tests {
     }
 
     #[test]
+    fn adopted_api_returns_checked_love_catalog_documentation_without_source_context() {
+        let project = TempProject::new();
+        project.write(
+            "tua.toml",
+            "language = \"luau\"\nsource = \"src\"\ntarget = \"love11-luajit\"\n",
+        );
+        let path = "src/main.tua";
+        project.write(path, "love.graphics.print(\"hello\", 1, 2)\n");
+        let mut session = ApiSession::load(&project.root).unwrap();
+        assert!(!session.source_context);
+        let hover = session
+            .dispatch_api(
+                "hover",
+                &json!({"path": path, "position": {"line": 0, "character": 15}}),
+            )
+            .unwrap();
+        let documentation = hover["documentation"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{hover}"));
+        assert!(documentation.contains("Draws text on screen"));
+        assert!(documentation.contains("https://love2d.org/wiki/love.graphics.print"));
+    }
+
+    #[test]
     fn api_and_mcp_report_authored_luacats_type_origins() {
         let generic = "\
 ---@generic Item

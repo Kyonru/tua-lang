@@ -3167,6 +3167,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 {
                     if (const auto documentation = tua_save::editorDocumentation(*type))
                         result["builtinDocumentation"] = documentation;
+                    if (const auto target = tua_love::hoverDocumentationTarget(*type))
+                        result["loveDocumentationTarget"] = *target;
                     if (tua_editor::hasCheckedDomainSignature(*type))
                     {
                         const auto ancestry = findAstAncestryOfPosition(*source, position, true);

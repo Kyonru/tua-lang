@@ -355,29 +355,43 @@ fn hover_uses_current_file_fast_path_before_project_snapshot() {
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn hover_returns_lua_and_love_items() {
-    let uri = "file:///tmp/lua-hover.tua";
+    let project = TempProject::new("checked-love-hover");
+    project.write(
+        "tua.toml",
+        "language = \"luau\"\nsource = \"src\"\ntarget = \"love11-luajit\"\n",
+    );
     let source = r#"local value = math.sin(1)
 love.graphics.print("hi", 0, 0)
+local draw = love.graphics.print
+draw("alias", 0, 0)
+local love = { graphics = { print = function(text: string) return text end } }
+love.graphics.print("shadow")
 "#;
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
     let output = run_messages(vec![
-        did_open(uri, source),
-        hover_request(2, uri, source, "sin"),
-        hover_request(3, uri, source, "print"),
+        initialize_with_root(1, project.uri()),
+        did_open(&uri, source),
+        hover_request(2, &uri, source, "sin"),
+        hover_request(3, &uri, source, "print(\"hi\""),
+        hover_request(4, &uri, source, "draw(\"alias\""),
+        hover_request(5, &uri, source, "print(\"shadow\""),
     ]);
 
-    assert_hover_contains(&output, 2, "function math.sin(x: number): number");
-    assert_hover_contains(
-        &output,
-        3,
-        "function love.graphics.print(text: string, x?: number, y?: number",
-    );
-    assert_hover_contains(&output, 3, "Draws text on screen");
-    assert_hover_contains(
-        &output,
-        3,
-        "[Open LOVE wiki](https://love2d.org/wiki/love.graphics.print)",
-    );
+    assert_hover_contains(&output, 2, "(number) -> number");
+    for id in [3, 4] {
+        assert_hover_contains(&output, id, "string, number?, number?");
+        assert_hover_contains(&output, id, "Draws text on screen");
+        assert_hover_contains(
+            &output,
+            id,
+            "[Open LOVE wiki](https://love2d.org/wiki/love.graphics.print)",
+        );
+    }
+    assert_hover_contains(&output, 5, "(string) -> string");
+    assert!(!hover_contents(&output, 5).contains("Open LOVE wiki"));
 }
 
 #[test]

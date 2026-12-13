@@ -838,6 +838,27 @@ pub(super) fn validate_and_remap(
         {
             return Err(transport("invalid built-in documentation for editor query"));
         }
+        if let Some(target) = query.love_documentation_target.take() {
+            if expected.complete
+                || !matches!(
+                    expected.operation,
+                    None | Some(LuauEditorOperation::Definition)
+                )
+                || query.ty.is_none()
+                || target.len() > 192
+            {
+                return Err(transport(
+                    "invalid LÖVE documentation identity for editor query",
+                ));
+            }
+            let parts = target.split('.').map(str::to_owned).collect::<Vec<_>>();
+            if !matches!(parts.as_slice(), [root, _, _] if root == "love") {
+                return Err(transport("invalid LÖVE documentation target"));
+            }
+            query.love_catalog_documentation = crate::lua::hover_item(&parts)
+                .map(crate::lua::documentation_with_love_wiki_link)
+                .filter(|documentation| !documentation.is_empty());
+        }
         if let Some(field) = &query.schema_field {
             if expected.complete
                 || !matches!(

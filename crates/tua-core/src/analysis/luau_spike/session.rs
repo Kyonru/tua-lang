@@ -348,6 +348,14 @@ pub struct LuauQueryResult {
         skip_serializing_if = "Option::is_none"
     )]
     pub builtin_documentation: Option<LuauBuiltinDocumentation>,
+    #[serde(
+        rename = "loveDocumentationTarget",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    love_documentation_target: Option<String>,
+    #[serde(skip)]
+    love_catalog_documentation: Option<String>,
     pub completions: BTreeMap<String, Option<String>>,
     #[serde(
         rename = "completionMetadata",
@@ -387,7 +395,13 @@ impl LuauQueryResult {
     pub fn documentation(&self) -> Option<&str> {
         self.documentation
             .as_deref()
-            .or_else(|| self.builtin_documentation?.markdown())
+            .or_else(|| self.catalog_documentation())
+    }
+
+    pub fn catalog_documentation(&self) -> Option<&str> {
+        self.builtin_documentation
+            .and_then(LuauBuiltinDocumentation::markdown)
+            .or(self.love_catalog_documentation.as_deref())
     }
 
     /// The source spelling and span are presentation provenance attached to
