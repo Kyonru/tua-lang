@@ -13,9 +13,10 @@ use crate::{
 
 use super::luau_dialogue_source::{self, DialogueProjection};
 use super::luau_luacats::{
-    luacats_declared_module_key, project_generated_data, project_luacats_interface,
+    luacats_declared_module_key, prepare_luacats_source, project_generated_data,
     project_static_lua_interface, GeneratedDataAnnotations, LuaCatsDeclarationMapping,
     LuaCatsInput, LuaCatsIssue, LuaCatsProjection, LuauGeneratedDataInsertion,
+    PreparedLuaCatsSource,
 };
 use super::luau_spike::{
     LuauAnalysisSourceOverride, LuauAnalysisSourceRole, LuauError, LuauProjectionOrigin,
@@ -35,6 +36,7 @@ struct CachedInterface {
     library: Option<ProjectTypeLibrary>,
     source_override: Option<LuauAnalysisSourceOverride>,
     projection: Option<Arc<LuaCatsProjection>>,
+    authored_body: Arc<Vec<LuauGeneratedDataInsertion>>,
 }
 
 type CachedDialogueProjection = (
@@ -448,14 +450,20 @@ impl SourceCatalog {
                     || cached.module != module
                     || cached.library.as_ref() != library
             }) {
-                let projection = match project_luacats_interface(LuaCatsInput {
+                let (projection, authored_body) = match prepare_luacats_source(LuaCatsInput {
                     module: &module,
                     declaration_path: path,
                     source: file.source(),
                     library,
                 }) {
-                    Ok(projection) => Some(Arc::new(projection)),
-                    Err(LuaCatsIssue::NoContract) => None,
+                    Ok(PreparedLuaCatsSource::Interface(projection)) => {
+                        let authored_body = Arc::clone(&projection.body_insertions);
+                        (Some(projection), authored_body)
+                    }
+                    Ok(PreparedLuaCatsSource::AuthoredBody(insertions)) => {
+                        (None, Arc::new(insertions))
+                    }
+                    Err(LuaCatsIssue::NoContract) => (None, Arc::default()),
                     Err(LuaCatsIssue::Parse(errors)) if library.is_none() => {
                         self.remember_rejected_lua(path, version, errors.clone());
                         rejected_lua.insert(path.to_path_buf(), errors);
@@ -517,19 +525,19 @@ impl SourceCatalog {
                         library: library.cloned(),
                         source_override,
                         projection,
+                        authored_body,
                     },
                 );
             }
             paths.push(path.to_path_buf());
-            if let Some(projection) = self.projection(path) {
-                if !projection.body_insertions.is_empty() {
-                    generated_data
-                        .insert(path.to_path_buf(), Arc::clone(&projection.body_insertions));
-                } else if let Some(source_override) = self.interfaces[path].source_override.as_ref()
-                {
-                    overrides.push(source_override.clone());
-                }
-                projections.insert(path.to_path_buf(), projection);
+            let cached = &self.interfaces[path];
+            if !cached.authored_body.is_empty() {
+                generated_data.insert(path.to_path_buf(), Arc::clone(&cached.authored_body));
+            } else if let Some(source_override) = &cached.source_override {
+                overrides.push(source_override.clone());
+            }
+            if let Some(projection) = &cached.projection {
+                projections.insert(path.to_path_buf(), Arc::clone(projection));
             }
         }
         if dialogue_changed {

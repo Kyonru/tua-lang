@@ -2056,10 +2056,39 @@ pub fn project_static_lua_interface(
     project_interface(input, false)
 }
 
+pub(super) enum PreparedLuaCatsSource {
+    Interface(Arc<LuaCatsProjection>),
+    AuthoredBody(Vec<LuauGeneratedDataInsertion>),
+}
+
+pub(super) fn prepare_luacats_source(
+    input: LuaCatsInput<'_>,
+) -> Result<PreparedLuaCatsSource, LuaCatsIssue> {
+    let parsed = parse_luacats_source(&input, true)?;
+    if input.library.is_none() && !parsed.raw.has_return() {
+        let mut extractor = Extractor::new(&parsed, input.source);
+        extractor.collect_declarations()?;
+        if let Some(insertions) = authored_function_insertions(&extractor) {
+            return Ok(PreparedLuaCatsSource::AuthoredBody(insertions));
+        }
+    }
+    project_parsed_interface(input, parsed)
+        .map(Arc::new)
+        .map(PreparedLuaCatsSource::Interface)
+}
+
 fn project_interface(
     input: LuaCatsInput<'_>,
     require_annotations: bool,
 ) -> Result<LuaCatsProjection, LuaCatsIssue> {
+    let parsed = parse_luacats_source(&input, require_annotations)?;
+    project_parsed_interface(input, parsed)
+}
+
+fn parse_luacats_source(
+    input: &LuaCatsInput<'_>,
+    require_annotations: bool,
+) -> Result<ParsedSource, LuaCatsIssue> {
     // Cheap source-only annotation discovery first. Ordinary unannotated
     // Lua retains the single upstream parser/type authority. Reuse these
     // parsed tags when a source-backed LuaJIT AST is actually needed.
@@ -2095,14 +2124,20 @@ fn project_interface(
     if require_annotations && !has_type_contract(&docs) {
         return Err(LuaCatsIssue::NoContract);
     }
-    let parsed = ParsedSource::from_raw_and_typed(
+    Ok(ParsedSource::from_raw_and_typed(
         raw,
         crate::TypedSourceModel {
             lua_doc_annotations: docs.annotations,
             lua_doc_diagnostics: docs.diagnostics,
             ..crate::TypedSourceModel::default()
         },
-    );
+    ))
+}
+
+fn project_parsed_interface(
+    input: LuaCatsInput<'_>,
+    parsed: ParsedSource,
+) -> Result<LuaCatsProjection, LuaCatsIssue> {
     let mapping = input
         .library
         .map(|library| {

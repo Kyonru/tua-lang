@@ -6413,3 +6413,16 @@ qualification, and M8 requires a replay using its final HEAD.
   and the wiki link.
   `stock-annotation-and-love-hover-combined-linked.log` SHA
   `73e63c93631b7b628e66bf4815d9d183ac5b5753f03e4463517eb1bc73d9dbc7`.
+- A stock Lua script with a complete local LuaCATS contract can now
+  check its authored body without declaring a module export. The source
+  catalog caches those source-mapped insertions with the file version.
+  The linked LSP fixture verified numeric hover and an exact `TL1100`
+  after an unsaved edit. Ten Core LuaCATS controls passed, including the
+  projected interfaces for external and dynamic module cases. The
+  linked replay also exposed a separate hover cache assertion that queried
+  the health request instead of the cache statistics request.
+  `stock-luacats-no-module-native-probe.json` SHA
+  `7e48f7a7e25cea90cc03a7294f8fbbd134e2565015053db7ba409150f4b1e8b2`.
+  `stock-lua-origin-and-checked-hover-linked.log` SHA
+  `d37b45c66ae541c1e00f18fd95c3fcdb27d3ca80f4ba3d0d9358e1ed2a0b9898`.
+  The documentation build and Rust formatting check passed.

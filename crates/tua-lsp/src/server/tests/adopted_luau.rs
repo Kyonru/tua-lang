@@ -1051,6 +1051,42 @@ return distance
 }
 
 #[test]
+fn adopted_lua_script_checks_local_luacats_without_a_module_export() {
+    let project = TempProject::new("adopted-luacats-script-body");
+    project.write("tua.toml", CONFIG);
+    let source = r#"---@param points number
+---@return number
+local function heal(points)
+  local value = points + 1
+  return value
+end
+
+print(heal(2))
+"#;
+    project.write("src/main.lua", source);
+    let uri = project.uri_for("src/main.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, source));
+    server.send(pull(2, &uri));
+    server.send(hover_request(3, &uri, source, "value ="));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+    assert_hover_contains(server.output(), 3, "value: number");
+
+    let broken = source.replace("points + 1", "points.missing");
+    server.send(did_change(&uri, &broken, 2));
+    server.send(pull(4, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 4);
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic["code"] == "TL1100"
+                && range_text(&broken, &diagnostic["range"]) == "points.missing"
+        }),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
 fn adopted_luau_signal_signature_hides_generated_receiver_preserving_checked_payload() {
     let project = TempProject::new("adopted-signal-signature");
     project.write("tua.toml", CONFIG);
