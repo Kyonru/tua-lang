@@ -56,8 +56,8 @@ legacy deletion is authorized by a partial spike.
 - M8 now keeps legacy lowering in historical Core tests, with shipping
   check, build, watch, dev, test and packaging on the pinned path. The
   latest quiet CLI run passed 198 workflows and 121 unit tests. The
-  native editor inventory is open at 225 passing and 371 failing tests.
-  Use the recorded Editor and CLI replays following the retirement notes
+  native editor inventory is open at 233 passing and 362 failing tests.
+  Use the recorded editor and CLI replays following the retirement notes
   to resume. Exact final host, package and latency qualification is pending.
 
 ## Baseline and resume point
@@ -5929,3 +5929,13 @@ qualification, and M8 requires a replay using its final HEAD.
   and the compiled Rust inventory SHA
   `840b193a537d94de5c6859f947dcd4bdb8b1fa071860ebd2ea6555e27dae6a94`.
   Core-only and LSP-only build switches remain for the pending retirement.
+- Member completion now supplies the exact authored identifier edit from
+  Luau's active index node. The linked replay passed all seven Unicode
+  controls for completion and diagnostics, semantic token ranges and
+  deltas, graphs, Type Explanation, and cross-file navigation and rename.
+  All eleven protocol controls passed, including native completion and
+  definition tracing under a changed buffer. The old parser-cache fixture
+  was retired after the retained native health fixture verified warmed
+  cursor reuse and current-revision invalidation. The broad inventory in
+  `native-completion-prefix-lsp.log` passed 233 tests and failed 362.
+  SHA `7e7e56cda8b0f8aad1df85fddd3ba14316b1b0136bb254f6e4babc57c215d631`.

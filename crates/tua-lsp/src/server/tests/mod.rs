@@ -1309,9 +1309,11 @@ fn completion_labels(output: &[Value], id: u64) -> Vec<&str> {
 }
 
 fn completion_with_label(output: &[Value], id: u64, label: &str) -> Value {
-    response_with_id(output, id)["result"]
+    let result = &response_with_id(output, id)["result"];
+    result
         .as_array()
-        .expect("completion result should be an array")
+        .or_else(|| result["items"].as_array())
+        .unwrap_or_else(|| panic!("expected an LSP completion result: {result}"))
         .iter()
         .find(|item| item["label"] == label)
         .unwrap_or_else(|| panic!("completion {label:?} should exist"))

@@ -194,6 +194,12 @@ inline std::optional<Json> completionMetadata(const std::string& name, const Aut
         if (!attachEdit(Location(index->opPosition, end), "[" + quoteCompletionString(name, '"') + "]"))
             return std::nullopt; // no safe insertion for this actual syntax
     }
+    else if (entry.kind == AutocompleteEntryKind::Property)
+    {
+        const auto index = last ? last->as<AstExprIndexName>() : nullptr;
+        if (index && index->index.value && view.spelling(index->indexLocation) == index->index.value)
+            attachEdit(index->indexLocation, entry.insertText.value_or(name));
+    }
     // Upstream String/RequirePath candidates are decoded values. Replace a
     // whole actual simple string token (including quotes) so pathname
     // separators, quotes and UTF-8 never corrupt the authored literal.

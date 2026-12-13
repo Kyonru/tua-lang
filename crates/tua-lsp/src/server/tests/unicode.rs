@@ -1,9 +1,11 @@
 use super::*;
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn standard_requests_and_rename_edits_use_utf16_columns() {
+    let project = TempProject::new("utf16-boundaries-native");
+    let uri = &project.uri_for("main.luau");
     for prefix in ["ascii", "日本語", "😀", "😀😀😀😀😀😀😀😀"] {
-        let uri = "file:///tmp/utf16-boundaries.tua";
         let source =
             format!("local label = \"{prefix}\"; local score: number = 7; print(score, label)\r\n");
         let output = run_messages(vec![
@@ -62,8 +64,10 @@ fn standard_requests_and_rename_edits_use_utf16_columns() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_edits_and_diagnostics_use_utf16_after_non_bmp_text() {
-    let uri = "file:///tmp/utf16-completion.tua";
+    let project = TempProject::new("utf16-completion-native");
+    let uri = &project.uri_for("main.luau");
     let source = "local label = \"😀😀😀\"; local item = { width = 2 }; print(item.wi)\n";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -125,9 +129,11 @@ fn byte_offset_for_test(source: &str, position: &Value) -> Option<usize> {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn cross_file_navigation_and_rename_use_each_documents_encoding() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
 local note = "😀"; local module = require("provider"); print(module.value, note)
@@ -166,8 +172,10 @@ local note = "😀😀😀"; local value = 7; return { value = value, note = not
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn semantic_token_delta_and_range_preserve_utf16_units() {
-    let uri = "file:///tmp/utf16-token-delta.tua";
+    let project = TempProject::new("utf16-token-delta-native");
+    let uri = &project.uri_for("main.luau");
     let before = "local note = \"a\"; local score = 1; print(score, note)\n";
     let after = "local note = \"😀😀\"; local score = 1; print(score, note)\n";
     let mut server = TestServer::new();
@@ -225,9 +233,13 @@ fn invalid_empty_document_positions_do_not_overflow() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn custom_graph_asset_and_type_explanation_ranges_use_utf16() {
     let temp = TempProject::new("custom-utf16");
-    temp.write("tua.toml", "source = 'src'\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
     temp.write("src/dep.tua", "return {}\n");
     temp.write("src/assets/p.png", "placeholder");
     let uri = temp.uri_for("src/main.tua");
