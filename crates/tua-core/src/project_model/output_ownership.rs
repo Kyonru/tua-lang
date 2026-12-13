@@ -94,7 +94,7 @@ pub fn matches_captured_bytes(root: &Path, path: &Path, previous: &Manifest, byt
         .is_some_and(|expected| extend_fingerprint(FNV_OFFSET, bytes) == expected)
 }
 
-/// Read-only ownership scope used by adopted source discovery. A separate
+/// Read-only ownership scope used by source discovery. A separate
 /// output directory can also contain user-authored Lua runtime modules;
 /// exact manifest fingerprints distinguish these from generated inputs.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -104,17 +104,14 @@ pub struct ProjectOutputOwnership {
 }
 
 impl ProjectOutputOwnership {
-    pub fn load(workspace: &super::ProjectWorkspace) -> io::Result<Option<Self>> {
+    pub fn load(workspace: &super::ProjectWorkspace) -> io::Result<Self> {
         let out = workspace.primary_output_root();
-        if workspace.config().language != super::ProjectLanguage::Luau {
-            return Ok(None);
-        }
         crate::path_security::reject_symlink_path(workspace.root(), out)
             .map_err(io::Error::other)?;
-        Ok(Some(Self {
+        Ok(Self {
             root: out.to_path_buf(),
             previous: load(out)?,
-        }))
+        })
     }
 
     /// Admit only exact authored plain Lua outside normal source discovery.
@@ -250,7 +247,7 @@ mod tests {
                 },
             },
         );
-        let ownership = ProjectOutputOwnership::load(&workspace).unwrap().unwrap();
+        let ownership = ProjectOutputOwnership::load(&workspace).unwrap();
         assert_eq!(
             ownership.authored_lua_paths(&workspace).unwrap(),
             vec![edited.clone(), authored.clone()]

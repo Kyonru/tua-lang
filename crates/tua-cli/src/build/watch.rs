@@ -22,26 +22,24 @@ impl WatchBuildSession {
         let output_guard = OutputGuard::new(&workspace).map_err(|diagnostic| {
             CliError::from_diagnostics("unsafe build output path", vec![diagnostic])
         })?;
-        let pipeline_outcome = crate::asset_pipeline::run_asset_pipelines(&cwd, &loaded.config);
+        let pipeline_outcome = run_build_pipelines(&workspace, false, &[])?;
         let source_dir = workspace.primary_source_root().to_path_buf();
         let out_dir = workspace.primary_output_root().to_path_buf();
         let in_place = paths_same_location(&source_dir, &out_dir);
-        let source_files = discover_project_files(
-            &workspace,
-            false,
-            &if in_place {
-                vec![]
-            } else {
-                vec![out_dir.as_path()]
-            },
-        )
-        .map_err(|error| {
-            CliError::from_diagnostics("failed to discover source files", vec![error])
-        })?;
+        let source_files = if cfg!(feature = "luau-migration-spike")
+            && has_errors(&pipeline_outcome.diagnostics)
+        {
+            Vec::new()
+        } else {
+            discover_project_files(&workspace, false, &build_input_exclusions(&workspace, &[]))
+                .map_err(|error| {
+                    CliError::from_diagnostics("failed to discover source files", vec![error])
+                })?
+        };
         let mut host = AnalysisHost::with_config(workspace.config().clone());
 
         host.set_source_roots(workspace.source_roots().iter().cloned());
-        host.set_output_roots(workspace.output_roots().iter().cloned());
+        host.set_output_roots(workspace.analysis_output_roots());
         host.set_asset_roots(workspace.asset_roots());
 
         let mut session = Self {
@@ -54,7 +52,7 @@ impl WatchBuildSession {
             loaded,
             unused_models: BTreeSet::new(),
         };
-        if session.workspace.config().language == tua_core::ProjectLanguage::Luau {
+        if cfg!(feature = "luau-migration-spike") {
             if session.workspace.target().love_version.is_some() {
                 session.host.refresh_asset_index_from_disk();
             }
@@ -141,7 +139,7 @@ impl WatchBuildSession {
     }
 
     pub(crate) fn rebuild(&mut self, changed: Vec<PathBuf>, deleted: Vec<PathBuf>) -> BuildOutcome {
-        if self.workspace.config().language == tua_core::ProjectLanguage::Luau {
+        if cfg!(feature = "luau-migration-spike") {
             // Retain the same core Frontend and exact source versions.
             // The common build inventory is reconciled after success;
             // unchanged source bytes do not dirty upstream modules.

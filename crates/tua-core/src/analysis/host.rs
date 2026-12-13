@@ -445,6 +445,44 @@ impl AnalysisHost {
         )
     }
 
+    /// Resolve the bounded set of runtime modules whose packaging depends on
+    /// authored stock Lua imports. Use the same admitted path index and stock
+    /// literal scanner as native tooling, with no Lua execution or type check.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn stock_lua_required_targets(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        candidates: &BTreeSet<PathBuf>,
+    ) -> BTreeSet<PathBuf> {
+        let vfs = self.vfs.snapshot();
+        let modules = self.module_path_index(&vfs);
+        let mut required = BTreeSet::new();
+        for file in vfs.files().filter(|file| {
+            file.kind() == crate::VfsSourceKind::Lua
+                && !workspace.is_type_library_path(file.path())
+                && !candidates.contains(file.path())
+                && file.source().contains("require")
+        }) {
+            for literal in crate::module_link::lua_required_modules(file.source()) {
+                let Ok(module) = modules.resolve_luau_requirement(
+                    file.path(),
+                    &literal,
+                    &workspace.config().extension,
+                    self.require_path_separator,
+                ) else {
+                    continue;
+                };
+                if let Some(path) = module.runtime_path.filter(|path| candidates.contains(path)) {
+                    required.insert(path);
+                }
+            }
+            if required.len() == candidates.len() {
+                break;
+            }
+        }
+        required
+    }
+
     pub fn set_ignored_paths(&mut self, patterns: impl IntoIterator<Item = String>) {
         let patterns = patterns.into_iter().collect::<Vec<_>>();
 

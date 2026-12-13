@@ -38,8 +38,8 @@ pub(super) fn reconcile(
     root: &Path,
     outputs: &BTreeSet<PathBuf>,
     existing_runtimes: &BTreeSet<PathBuf>,
-) -> Result<(), Diagnostic> {
-    let run = || -> io::Result<()> {
+) -> Result<usize, Diagnostic> {
+    let run = || -> io::Result<usize> {
         let previous = load(root)?;
         fs::create_dir_all(root)?;
         let mut current = Manifest::new();
@@ -56,6 +56,7 @@ pub(super) fn reconcile(
             current.insert(name, owned.then_some(actual));
         }
         // Validate the entire previous manifest before deleting any files.
+        let mut removed = 0;
         for (name, expected) in previous {
             let Some(expected) = expected else { continue };
             if current.contains_key(&name) {
@@ -63,7 +64,10 @@ pub(super) fn reconcile(
             }
             let path = owned_path(root, &name)?;
             match fingerprint(&path) {
-                Ok(actual) if actual == expected => fs::remove_file(path)?,
+                Ok(actual) if actual == expected => {
+                    fs::remove_file(path)?;
+                    removed += 1;
+                }
                 Ok(_) => {} // Preserve outputs modified by the user.
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error),
@@ -76,7 +80,8 @@ pub(super) fn reconcile(
         crate::atomic_fs::write(
             path,
             serde_json::to_vec(&current).map_err(io::Error::other)?,
-        )
+        )?;
+        Ok(removed)
     };
     run().map_err(|error| io_diagnostic(&root.join(MANIFEST), error))
 }

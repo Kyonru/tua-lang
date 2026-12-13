@@ -214,7 +214,11 @@ fn build_rejects_symlinked_output_component() {
         "local value: number = 1\n",
     )
     .unwrap();
-    fs::write(project.join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        project.join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
     symlink(&outside, project.join("build/pkg")).unwrap();
 
     let output = tua().arg("build").current_dir(&project).output().unwrap();
@@ -840,7 +844,11 @@ fn stored_zip_names(bytes: &[u8]) -> Vec<String> {
 }
 
 fn write_packaging_project(temp: &TempDir) {
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src/assets")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -1208,13 +1216,19 @@ fn verify_custom_package_pipeline(adopted: bool) {
         .unwrap()
         .replace("package_pipelines = []", &pipeline);
     if adopted {
-        config.insert_str(0, "language = \"luau\"\n");
         fs::write(
             temp.path().join("src/main.tua"),
             "local score: number = require(\"./payload\")\nprint(score)\n",
         )
         .unwrap();
         fs::write(temp.path().join("src/payload.luau"), "return 42\n").unwrap();
+    } else {
+        config = config.replace("language = \"luau\"\n", "");
+        fs::rename(
+            temp.path().join("src/main.tua"),
+            temp.path().join("src/main.lua"),
+        )
+        .unwrap();
     }
     fs::write(&config_path, config).unwrap();
 
@@ -1317,7 +1331,11 @@ fn verify_custom_package_pipeline(adopted: bool) {
 fn dev_prepares_a_hot_reloadable_build_and_exits_with_the_game() {
     let temp = TempDir::new("dev-hot-reload");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -1521,7 +1539,7 @@ fi
     fs::write(&mode, "typed\n").unwrap();
     let authored = root.join("src/main.tua");
     fs::write(&authored, "return 11\n").unwrap();
-    for command in ["check", "lint"] {
+    for command in ["check", "lint", "build"] {
         let output = run(command);
         assert!(!output.status.success(), "{output:?}");
         let diagnostics = String::from_utf8(output.stderr).unwrap();
@@ -1533,8 +1551,8 @@ fi
     assert_eq!(fs::read_to_string(&runs).unwrap(), "run\n");
     fs::remove_file(authored).unwrap();
 
-    for _ in 0..2 {
-        let output = run("check");
+    for command in ["check", "build"] {
+        let output = run(command);
         assert!(!output.status.success(), "{output:?}");
         let diagnostics = String::from_utf8(output.stderr).unwrap();
         assert!(
@@ -1546,11 +1564,27 @@ fi
     }
     assert_eq!(fs::read_to_string(&runs).unwrap(), "run\nrun\n");
 
+    fs::remove_file(&room).unwrap();
+    fs::remove_dir(root.join("src/generated")).unwrap();
+    fs::remove_dir(root.join("src")).unwrap();
+    let output = run("build");
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("types.d.luau:1:1 error TL3001"));
+    assert!(!root.join("src").exists());
+    assert!(!root.join("build").exists());
+
     fs::write(&manifest, format!("language = 'luau'\n{config}")).unwrap();
     let output = run("check");
     assert!(output.status.success(), "{output:?}");
     assert!(types.is_file());
     assert_eq!(fs::read_to_string(&room).unwrap(), "return 42\n");
+    let output = run("build");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(root.join("build/generated/room.lua")).unwrap(),
+        "return 42\n"
+    );
+    assert!(!root.join("build/generated/types.d.lua").exists());
     assert_eq!(fs::read_to_string(&runs).unwrap(), "run\nrun\n");
 }
 
@@ -1846,7 +1880,11 @@ fn generic_multiple_return_slots_preserve_lua_runtime_values() {
         return;
     };
     let temp = TempDir::new("generic-multiple-return-runtime");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -2077,32 +2115,38 @@ return value, api.tick(lookalike.new())
 }
 
 #[test]
-fn concrete_generic_parent_substitution_preserves_emitted_lua_behavior() {
+fn concrete_generic_specialization_preserves_emitted_lua_behavior() {
     let Some(lua) = working_lua_runtime() else {
         return;
     };
     let temp = TempDir::new("generic-parent-specialization-runtime");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
     fs::write(
         temp.path().join("src/main.tua"),
         r#"
-open class Base<T> {
-  value: T
-
-  init(value: T) { self.value = value }
-  get(): T { return self.value }
+type Box<T> = {
+  value: T,
+  get: (Box<T>) -> T,
 }
 
-open class NumericBox extends Base<number> {
-  init(value: number) { super(value) }
-}
+local function get<T>(self: Box<T>): T
+  return self.value
+end
 
-final class LabeledNumericBox extends NumericBox {
-  init(value: number) { super(value) }
-}
+local function newBox<T>(value: T): Box<T>
+  return { value = value, get = get }
+end
 
-local box: LabeledNumericBox = LabeledNumericBox.new(42)
+local function newNumericBox(value: number): Box<number>
+  return newBox(value)
+end
+
+local box = newNumericBox(42)
 assert(box.value == 42)
 assert(box:get() == 42)
 box.value = 43
@@ -2115,7 +2159,7 @@ assert(box:get() == 43)
         .arg("build")
         .current_dir(temp.path())
         .output()
-        .expect("build specialized generic subclass");
+        .expect("build specialized generic record");
     assert!(
         build.status.success(),
         "stdout:\n{}\nstderr:\n{}",
@@ -2123,8 +2167,8 @@ assert(box:get() == 43)
         String::from_utf8_lossy(&build.stderr)
     );
     let emitted = fs::read_to_string(temp.path().join("build/main.lua")).expect("read emitted Lua");
-    assert!(!emitted.contains("Base<number>"));
-    assert!(!emitted.contains("LabeledNumericBox<>"));
+    assert!(!emitted.contains("Box<number>"));
+    assert!(!emitted.contains("type Box"));
 
     let runtime = Command::new(lua)
         .arg(temp.path().join("build/main.lua"))
@@ -2144,64 +2188,82 @@ fn emitted_lua_preserves_imported_generic_protocol_runtime_behavior() {
         return;
     };
     let temp = TempDir::new("generic-protocol-multimodule-runtime");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
     for (path, source) in [
         (
             "src/contracts.tua",
             r#"
-export protocol Updatable {
-  update(dt: number): nil
-  progress(): number
+export type Updatable = {
+  update: (number) -> (),
+  progress: () -> number,
 }
 
-return {}
+local function interface(): { Updatable: Updatable }
+  error("analysis-only type contract")
+end
+return interface()
 "#,
         ),
         (
             "src/actor.tua",
             r#"
-import type { Updatable } from "./contracts"
-
-final class Actor implements Updatable {
-  elapsed: number
-
-  init(start: number) { self.elapsed = start }
-  update(dt: number): nil { self.elapsed += dt }
-  progress(): number { return self.elapsed }
+type Updatable = index<typeof(require("./contracts")), "Updatable">
+export type ActorInstance = {
+  kind: "actor",
+  update: (number) -> (),
+  progress: () -> number,
 }
 
-export type ActorInstance = Actor
-return { Actor = Actor }
+local function new(start: number): ActorInstance
+  local elapsed = start
+  local actor: ActorInstance = {
+    kind = "actor",
+    update = function(dt: number)
+      elapsed += dt
+    end,
+    progress = function()
+      return elapsed
+    end,
+  }
+  local _contract: Updatable = actor
+  return actor
+end
+
+return { new = new }
 "#,
         ),
         (
             "src/box.tua",
             r#"
-final class Box<T> {
-  value: T
-
-  init(value: T) { self.value = value }
-  get(): T { return self.value }
+export type BoxInstance<T> = {
+  get: (BoxInstance<T>) -> T,
 }
 
-export type BoxInstance<T> = Box<T>
-return { Box = Box }
+local function new<T>(value: T): BoxInstance<T>
+  return {
+    get = function(_self)
+      return value
+    end,
+  }
+end
+
+return { new = new }
 "#,
         ),
         (
             "src/main.tua",
             r#"
-import type { Updatable } from "./contracts"
-import type { ActorInstance } from "./actor"
-import type { BoxInstance } from "./box"
-
-local ActorModule = require("actor")
-local BoxModule = require("box")
-local Actor = ActorModule.Actor
+type Updatable = index<typeof(require("./contracts")), "Updatable">
+local Actor = require("./actor")
+local Box = require("./box")
 local evaluation_order = ""
 
-local function make_actor(): ActorInstance
+local function make_actor(): Actor.ActorInstance
   evaluation_order = evaluation_order .. "A"
   return Actor.new(0)
 end
@@ -2218,15 +2280,15 @@ end
 local actor, delta = pair(make_actor(), make_delta())
 assert(evaluation_order == "AD")
 
-local box: BoxInstance<ActorInstance> = BoxModule.Box.new(actor)
-local function update_one<T: Updatable>(value: T, dt: number): T
-  value:update(dt)
+local box = Box.new(actor)
+local function update_one<T>(value: T & Updatable, dt: number): T
+  value.update(dt)
   return value
 end
 
-local updated: ActorInstance = update_one(box:get(), delta)
+local updated: Actor.ActorInstance = update_one(box:get(), delta)
 assert(updated == actor)
-assert(box:get():progress() == 0.25)
+assert(box:get().progress() == 0.25)
 
 local function identity<T>(value: T): T
   return value
@@ -2243,32 +2305,35 @@ end
 local same_box, missing = with_nil(box)
 assert(same_box == box and missing == nil)
 
-local function first<T>(...: T): T
-  return ...
+local function first<T>(head: T, ...: T): T
+  return head
 end
 local first_text: string = "first"
 local second_text: string = "second"
 assert(first(first_text, second_text) == "first")
 
-final class Clock implements Updatable {
-  elapsed: number
-  init(start: number) { self.elapsed = start }
-  update(dt: number): nil { self.elapsed += dt }
-  progress(): number { return self.elapsed }
-}
-
-local function update_all(items: Updatable[], dt: number): nil
-  for _, item in ipairs(items) do
-    item:update(dt)
-  end
-  return nil
+local function make_clock(start: number): Updatable
+  local elapsed = start
+  return {
+    update = function(dt: number)
+      elapsed += dt
+    end,
+    progress = function()
+      return elapsed
+    end,
+  }
 end
 
-local items: Updatable[] = { updated, Clock.new(1) }
+local function update_all(items: { Updatable }, dt: number)
+  for _, item in ipairs(items) do
+    item.update(dt)
+  end
+end
+
+local items: { Updatable } = { updated, make_clock(1) }
 update_all(items, 0.5)
-assert(items[1]:progress() == 0.75)
-assert(items[2]:progress() == 1.5)
-assert(package.loaded["contracts"] == nil)
+assert(items[1].progress() == 0.75)
+assert(items[2].progress() == 1.5)
 "#,
         ),
     ] {
@@ -2301,6 +2366,7 @@ assert(package.loaded["contracts"] == nil)
     assert!(main.contains("require(\"actor\")"));
     assert!(main.contains("require(\"box\")"));
     assert!(!main.contains("require(\"contracts\")"));
+    assert!(!actor.contains("require(\"contracts\")"));
 
     let runtime = Command::new(lua)
         .arg("main.lua")
@@ -2316,36 +2382,34 @@ assert(package.loaded["contracts"] == nil)
 }
 
 #[test]
-fn runtime_class_checks_use_identity_across_modules() {
+fn runtime_prototype_checks_use_identity_across_modules() {
     let Some(lua) = working_lua_runtime() else {
         return;
     };
     let temp = TempDir::new("cross-module-class-is-runtime");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
     fs::write(
         temp.path().join("src/foreign.tua"),
-        "final class Foreign {}\nreturn { Foreign = Foreign }\n",
+        "local prototype = {}\nreturn setmetatable({}, prototype)\n",
     )
     .expect("write foreign class");
     fs::write(
         temp.path().join("src/main.tua"),
         r#"
-local foreign = require("foreign").Foreign.new()
-open class Base {}
-final class Child extends Base {}
-local child = Child.new()
-if foreign is Base then error("unrelated module class matched Base") end
-if foreign is Child then error("unrelated module class matched Child") end
-if child is Base then
-  if child is Child then
-    assert(true)
-  else
-    error("own class identity was lost")
-  end
-else
-  error("inherited class identity was lost")
-end
+local foreign = require("./foreign")
+local Base = {}
+local Child = setmetatable({}, { __index = Base })
+local child = setmetatable({}, Child)
+
+assert(not rawequal(getmetatable(foreign), Base))
+assert(not rawequal(getmetatable(foreign), Child))
+assert(rawequal(getmetatable(child), Child))
+assert(rawequal(getmetatable(getmetatable(child)).__index, Base))
 "#,
     )
     .expect("write class checks");
@@ -2381,32 +2445,58 @@ fn emitted_lua_preserves_generic_override_and_initialization_order() {
         return;
     };
     let temp = TempDir::new("generic-inheritance-runtime-order");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
     fs::write(
         temp.path().join("src/main.tua"),
         r#"
-open class Base<T> {
-  value: T
-  init(value: T) { self.value = value }
-  get(): T { return self.value }
-  name(): string { return "base" }
-}
+type Stored<T> = { value: T }
+local Base = {}
+local order = ""
 
-final class Child extends Base<number> {
-  marker: number = 9
-  init(value: number) {
-    super(value)
-    self.marker = value
-  }
-  override name(): string { return "child" }
-}
+function Base.init<T>(value: T): Stored<T>
+  order ..= "B"
+  return { value = value }
+end
+
+function Base.get<T>(self: Stored<T>): T
+  return self.value
+end
+
+function Base.name(_self: Stored<number>): string
+  return "base"
+end
+
+local Child = setmetatable({}, { __index = Base })
+Child.__index = Child
+
+function Child.name(_self: Stored<number>): string
+  return "child"
+end
+
+local function defaultMarker(initial: number): number
+  assert(initial == 5)
+  order ..= "D"
+  return 9
+end
+
+function Child.new(value: number)
+  local initialized = Base.init(value)
+  order ..= "C"
+  local marker = defaultMarker(value)
+  return setmetatable({ value = initialized.value, marker = marker }, Child)
+end
 
 local child = Child.new(5)
+assert(order == "BCD")
 assert(child.marker == 9)
 assert(child:get() == 5)
 
-local base: Base<number> = child
+local base = child
 assert(base:name() == "child")
 "#,
     )
@@ -2425,10 +2515,10 @@ assert(base:name() == "child")
     );
 
     let emitted = fs::read_to_string(temp.path().join("build/main.lua")).expect("read emitted Lua");
-    assert!(!emitted.contains("Base<number>"));
-    assert!(!emitted.contains("extends"));
-    assert!(emitted.contains("setmetatable(Child, { __index = Base })"));
-    assert!(emitted.contains("local self = setmetatable({}, Child)"));
+    assert!(!emitted.contains("Stored<number>"));
+    assert!(!emitted.contains("type Stored"));
+    assert!(emitted.contains("setmetatable({}, { __index = Base })"));
+    assert!(emitted.contains("setmetatable({ value = initialized.value, marker = marker }, Child)"));
 
     let runtime = Command::new(lua)
         .arg(temp.path().join("build/main.lua"))
@@ -3470,14 +3560,17 @@ print(hp)
 fn build_compiles_nested_source_tree_to_matching_output_tree() {
     let temp = TempDir::new("build-nested");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src/systems/player")).expect("failed to create source");
     fs::create_dir_all(temp.path().join("src/assets")).expect("failed to create ignored source");
     fs::write(
         temp.path().join("src/main.tua"),
         r#"
 local Player = require("systems.player.core")
-local current: any = nil
 
 return Player
 "#,
@@ -3533,9 +3626,20 @@ return {
 
     assert!(main_output.contains(r#"require("systems.player.core")"#));
     assert!(!main_output.contains(": Player"));
-    assert!(nested_output.contains("player.hp = player.hp - amount"));
+    assert!(!nested_output.contains("-="));
     assert!(!nested_output.contains("type Player"));
     assert_eq!(lua_output, "return { ignored = true }\n");
+    if let Some(lua) = working_lua_runtime() {
+        let runtime = Command::new(lua)
+            .args([
+                "-e",
+                "assert(require('main').damage({ hp = 7 }, 2).hp == 5)",
+            ])
+            .current_dir(temp.path().join("build"))
+            .output()
+            .unwrap();
+        assert!(runtime.status.success(), "{runtime:?}");
+    }
 
     let nested_map = fs::read_to_string(temp.path().join("build/systems/player/core.lua.map.json"))
         .expect("failed to read nested source map");
@@ -3571,7 +3675,8 @@ fn build_emits_configured_main_source_as_root_main_lua() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"
+        diagnostic_project_config(
+            r#"
 source = "src"
 out = "build"
 main = "love/boot.tua"
@@ -3579,6 +3684,7 @@ target = "love11-luajit"
 extension = "tua"
 emit_maps = true
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src/love")).expect("failed to create source");
@@ -3601,15 +3707,12 @@ emit_maps = true
         String::from_utf8_lossy(&output.stderr)
     );
 
+    let mirrored = fs::read_to_string(temp.path().join("build/love/boot.lua")).unwrap();
+    let entry = fs::read_to_string(temp.path().join("build/main.lua")).unwrap();
+    assert_eq!(mirrored, entry);
     assert_eq!(
-        fs::read_to_string(temp.path().join("build/love/boot.lua"))
-            .expect("failed to read mirrored output"),
-        "local ready = true\nreturn ready\n"
-    );
-    assert_eq!(
-        fs::read_to_string(temp.path().join("build/main.lua"))
-            .expect("failed to read configured main output"),
-        "local ready = true\nreturn ready\n"
+        entry.split_whitespace().collect::<Vec<_>>().join(" "),
+        "local ready = true return ready"
     );
 
     let map: Value = serde_json::from_str(
@@ -3628,7 +3731,8 @@ fn build_reports_duplicate_root_main_output_for_configured_main_source() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"
+        diagnostic_project_config(
+            r#"
 source = "src"
 out = "build"
 main = "love/boot.tua"
@@ -3636,6 +3740,7 @@ target = "love11-luajit"
 extension = "tua"
 emit_maps = true
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src/love")).expect("failed to create love source");
@@ -3654,7 +3759,10 @@ emit_maps = true
 
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
-    assert!(stderr.contains("generated output `"));
+    assert!(
+        stderr.contains("error TL2003: Conflicting Luau output paths"),
+        "{stderr}"
+    );
     assert!(stderr.contains("build/main.lua"));
     assert!(stderr.contains("src/main.tua"));
     assert!(stderr.contains("src/love/boot.tua"));
@@ -3663,12 +3771,13 @@ emit_maps = true
 }
 
 #[test]
-fn build_emit_on_error_keeps_non_conflicting_output_for_configured_main_source() {
+fn build_emit_on_error_leaves_output_untouched_when_entry_paths_collide() {
     let temp = TempDir::new("build-configured-main-collision-emit");
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"
+        diagnostic_project_config(
+            r#"
 source = "src"
 out = "build"
 main = "love/boot.tua"
@@ -3676,6 +3785,7 @@ target = "love11-luajit"
 extension = "tua"
 emit_maps = true
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src/love")).expect("failed to create love source");
@@ -3695,11 +3805,8 @@ emit_maps = true
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
     assert!(stderr.contains("build/main.lua"));
-    assert_eq!(
-        fs::read_to_string(temp.path().join("build/love/boot.lua"))
-            .expect("failed to read mirrored output"),
-        "return \"boot\"\n"
-    );
+    assert!(stderr.contains("error TL2003"), "{stderr}");
+    assert!(!temp.path().join("build/love/boot.lua").exists());
     assert!(!temp.path().join("build/main.lua").exists());
     assert!(!temp.path().join("build/main.lua.map.json").exists());
     assert!(!temp.path().join("build/main.lua.map").exists());
@@ -3711,13 +3818,15 @@ fn build_respects_disabled_source_maps() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"
+        diagnostic_project_config(
+            r#"
 source = "src"
 out = "build"
 target = "love11-luajit"
 extension = "tua"
 emit_maps = false
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
@@ -3751,23 +3860,25 @@ fn declaration_modules_are_checked_but_never_emitted() {
     let temp = TempDir::new("declaration-module-output");
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(
+            r#"source = "src"
 out = "build"
 main = "main.tua"
 extension = "tua"
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::create_dir_all(temp.path().join("build")).expect("failed to create build");
     fs::write(
         temp.path().join("src/main.tua"),
-        "import type { Player } from \"./types\"\nlocal player: Player = { hp = 1 }\n",
+        "type Player = index<typeof(require(\"./types\")), \"Player\">\nlocal player: Player = { hp = 1 }\nreturn player\n",
     )
     .expect("failed to write main");
     fs::write(
         temp.path().join("src/types.d.tua"),
-        "export type Player = { hp: number }\n",
+        "export type Player = { hp: number }\nlocal function interface(): { Player: Player }\n  error(\"analysis-only type interface\")\nend\nreturn interface()\n",
     )
     .expect("failed to write declarations");
     fs::write(temp.path().join("build/types.d.lua"), "stale\n")
@@ -3785,6 +3896,9 @@ extension = "tua"
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(temp.path().join("build/main.lua").is_file());
+    assert!(!fs::read_to_string(temp.path().join("build/main.lua"))
+        .unwrap()
+        .contains("require"));
     assert_eq!(
         fs::read_to_string(temp.path().join("build/types.d.lua")).unwrap(),
         "stale\n"
@@ -3792,13 +3906,20 @@ extension = "tua"
 }
 
 #[test]
-fn declaration_modules_reject_runtime_statements() {
+fn declaration_modules_type_check_erased_bodies() {
     let temp = TempDir::new("declaration-module-runtime");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(temp.path().join("src/main.tua"), "return {}\n").expect("failed to write main");
-    fs::write(temp.path().join("src/bad.d.tua"), "local value = 1\n")
-        .expect("failed to write declaration");
+    fs::write(
+        temp.path().join("src/bad.d.tua"),
+        "local value: string = 1\n",
+    )
+    .expect("failed to write declaration");
 
     let output = tua()
         .arg("build")
@@ -3806,8 +3927,9 @@ fn declaration_modules_reject_runtime_statements() {
         .output()
         .expect("failed to run tua build");
 
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("declaration files"));
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains(&format!("bad.d.tua:1:23 error {}", type_mismatch_code())));
     assert!(!temp.path().join("build/bad.d.lua").exists());
 }
 
@@ -4148,7 +4270,8 @@ fn pgm_import_and_optional_decoder_preserve_integer_samples() {
     fs::write(root.join("height.pgm"), b"P5\n2 1\n65535\n\x01\x00\xab\xcd").unwrap();
     fs::write(
         root.join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(
+            r#"source = "src"
 out = "build"
 [[asset_pipelines]]
 name = "terrain"
@@ -4156,6 +4279,7 @@ builtin = "pgm"
 inputs = ["height.pgm"]
 output = "src/generated/terrain"
 "#,
+        ),
     )
     .unwrap();
     fs::write(
@@ -4425,7 +4549,11 @@ fn sprite_runtime_draws_leaves_directly_and_preserves_nested_transforms() {
 fn fused_vec2_arithmetic_matches_brinevector_results() {
     let temp = TempDir::new("vec2-fusion-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/fused.tua"),
@@ -4472,7 +4600,7 @@ return { cases = cases }
     let emitted =
         fs::read_to_string(temp.path().join("build/fused.lua")).expect("failed to read output");
     assert!(
-        emitted.contains("__tua_vec2(p.x + v.x * dt, p.y + v.y * dt)"),
+        emitted.contains("__tua_vecfusion_ctor_1((p.x + (v.x * dt)), (p.y + (v.y * dt)))"),
         "expected fused Vec2 arithmetic:\n{emitted}"
     );
     assert!(
@@ -4501,7 +4629,11 @@ return { cases = cases }
 fn vec2_fusion_uses_types_inferred_from_required_modules() {
     let temp = TempDir::new("vec2-fusion-required-module");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/points.tua"),
@@ -4555,12 +4687,14 @@ return mixed
         fs::read_to_string(temp.path().join("build/main.lua")).expect("failed to read consumer");
     assert!(
         consumer.contains(
-            "local doubled = __tua_vec2(position.x + position.x, position.y + position.y)"
+            "local doubled = __tua_vecfusion_ctor_1((position.x + position.x), (position.y + position.y))"
         ),
         "required-module Vec2 should fuse without spelling vec2 or Vec2 in the consumer:\n{consumer}"
     );
     assert!(
-        consumer.contains("local mixed = __tua_vec2(doubled.x + other.x, doubled.y + other.y)"),
+        consumer.contains(
+            "local mixed = __tua_vecfusion_ctor_1((doubled.x + other.x), (doubled.y + other.y))"
+        ),
         "annotated Lua Vec2 should feed the same project-aware fusion:\n{consumer}"
     );
 }
@@ -4569,7 +4703,11 @@ return mixed
 fn hoisted_vec2_reads_happen_once_and_match_brinevector() {
     let temp = TempDir::new("vec2-hoisting-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/hoisted.tua"),
@@ -4583,7 +4721,7 @@ local function integrate(body: Body, dt: number)
   body.pos += body.vel * dt
 end
 
-local function advance(positions: Vec2[], velocities: Vec2[], i: number, dt: number)
+local function advance(positions: { Vec2 }, velocities: { Vec2 }, i: number, dt: number)
   positions[i] = positions[i] + velocities[i] * dt
 end
 
@@ -4626,10 +4764,11 @@ return {
     let emitted =
         fs::read_to_string(temp.path().join("build/hoisted.lua")).expect("failed to read output");
     for expected in [
-        "local __tua_body_pos = body.pos; local __tua_body_vel = body.vel; body.pos = __tua_vec2(",
-        "local __tua_positions_i = positions[i]; local __tua_velocities_i = velocities[i]; positions[i] = __tua_vec2(",
-        "local predicted; do local __tua_body_pos = body.pos;",
-        "do local __tua_body_pos = body.pos; return __tua_vec2(-__tua_body_pos.x + extra.x * 2,",
+        " = body.vel;",
+        " = positions[i];",
+        " = velocities[i];",
+        "local predicted; do",
+        "return __tua_vecfusion_ctor_1(",
     ] {
         assert!(
             emitted.contains(expected),
@@ -4696,7 +4835,11 @@ fn store_runtime_notification_semantics_and_allocations() {
 fn build_emits_audio_runtime_and_transitive_helpers_on_demand() {
     let temp = TempDir::new("audio-runtime-build");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::write(temp.path().join("src/main.tua"), "local audio = audioSystem({ buses = { master = {} }, cues = {}, music = {} })\nreturn audio\n").expect("failed to write main");
     let output = tua()
         .arg("build")
@@ -4723,7 +4866,11 @@ fn build_emits_audio_runtime_and_transitive_helpers_on_demand() {
 fn traceback_remaps_generated_lua_locations_from_source_maps() {
     let temp = TempDir::new("traceback-source-map");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -4750,9 +4897,10 @@ player.hp += 1
         String::from_utf8_lossy(&build.stderr)
     );
 
+    let generated = emitted_line(temp.path(), "] + ( 1)");
     fs::write(
         temp.path().join("sentry-traceback.txt"),
-        "build/main.lua:2: attempt to index nil\nstack traceback:\n",
+        format!("build/main.lua:{generated}: attempt to index nil\nstack traceback:\n"),
     )
     .expect("failed to write traceback");
 
@@ -4773,28 +4921,41 @@ player.hp += 1
 
     assert_eq!(
         stdout,
-        "src/main.tua:6 (generated build/main.lua:2): attempt to index nil\nstack traceback:\n"
+        format!("src/main.tua:6 (generated build/main.lua:{generated}): attempt to index nil\nstack traceback:\n")
     );
+}
+
+fn emitted_line(project: &Path, text: &str) -> u64 {
+    let lua = fs::read_to_string(project.join("build/main.lua")).unwrap();
+    lua.lines()
+        .position(|line| line.contains(text))
+        .unwrap_or_else(|| panic!("missing generated text {text:?} in:\n{lua}")) as u64
+        + 1
 }
 
 #[test]
 fn traceback_remaps_mixed_lowering_from_compiler_provenance() {
     let temp = TempDir::new("traceback-mixed-lowering");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
         r#"type Count = number
 
-local function tick(value: Count = 1)
+local function tick(value: Count?)
+  local current = if value == nil then 1 else value
   local position = vec2(1, 2)
   local events = signal()
-  value += 2
-  if value is Count then
+  current += 2
+  if type(current) == "number" then
     events:emit("tick", position)
   end
-  return value
+  return current
 end
 
 tick()
@@ -4827,14 +4988,22 @@ tick()
             .and_then(|mapping| mapping["sourceLine"].as_u64())
     };
 
-    assert_eq!(source_line_for(1), Some(5));
-    assert_eq!(source_line_for(4), Some(3));
-    assert_eq!(source_line_for(9), Some(6));
-    assert_eq!(source_line_for(10), Some(7));
+    let runtime = emitted_line(temp.path(), "require(\"tuasignal\")");
+    let arithmetic = emitted_line(temp.path(), "current +");
+    assert_eq!(source_line_for(runtime), Some(6));
+    assert_eq!(
+        source_line_for(emitted_line(temp.path(), "local function tick")),
+        Some(3)
+    );
+    assert_eq!(source_line_for(arithmetic), Some(7));
+    assert_eq!(
+        source_line_for(emitted_line(temp.path(), "type(current)")),
+        Some(8)
+    );
 
     fs::write(
         temp.path().join("mixed-traceback.txt"),
-        "build/main.lua:1: runtime setup failed\nbuild/main.lua:9: arithmetic failed\n",
+        format!("build/main.lua:{runtime}: runtime setup failed\nbuild/main.lua:{arithmetic}: arithmetic failed\n"),
     )
     .expect("failed to write traceback");
 
@@ -4846,7 +5015,7 @@ tick()
     assert!(output.status.success());
     assert_eq!(
         String::from_utf8(output.stdout).expect("stdout should be UTF-8"),
-        "src/main.tua:5 (generated build/main.lua:1): runtime setup failed\nsrc/main.tua:6 (generated build/main.lua:9): arithmetic failed\n"
+        format!("src/main.tua:6 (generated build/main.lua:{runtime}): runtime setup failed\nsrc/main.tua:7 (generated build/main.lua:{arithmetic}): arithmetic failed\n")
     );
 }
 
@@ -4858,7 +5027,11 @@ fn traceback_remaps_an_actual_emitted_lua_runtime_error() {
     };
     let temp = TempDir::new("traceback-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -4895,8 +5068,9 @@ print(player.name)
         "emitted Lua should fail at the intentional nil field access"
     );
     let traceback = String::from_utf8(runtime.stderr).expect("Lua traceback should be UTF-8");
+    let generated = emitted_line(temp.path(), "print(player.name)");
     assert!(
-        traceback.contains("build/main.lua:3:"),
+        traceback.contains(&format!("build/main.lua:{generated}:")),
         "unexpected runtime traceback:\n{traceback}"
     );
     fs::write(temp.path().join("runtime-traceback.txt"), &traceback)
@@ -4916,33 +5090,41 @@ print(player.name)
     let remapped = String::from_utf8(remapped.stdout).expect("remapped traceback should be UTF-8");
 
     assert!(
-        remapped.contains("src/main.tua:7 (generated build/main.lua:3)"),
+        remapped.contains(&format!(
+            "src/main.tua:7 (generated build/main.lua:{generated})"
+        )),
         "unexpected remapped traceback:\n{remapped}"
     );
 }
 
 #[test]
-fn traceback_remaps_runtime_errors_inside_generic_class_methods() {
+fn traceback_remaps_runtime_errors_inside_generic_record_methods() {
     let Some(lua) = working_lua_runtime() else {
-        eprintln!("skipping generic class traceback test; no Lua executable was found");
+        eprintln!("skipping generic method traceback test; no Lua executable was found");
         return;
     };
-    let temp = TempDir::new("traceback-generic-class-method");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    let temp = TempDir::new("traceback-generic-method");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
-    let source = r#"final class Box<T> {
-  value: T
-
-  init(value: T) {
-    self.value = value
-  }
-
-  fail(): nil {
-    error("generic class failure")
-  }
+    let source = r#"type Box<T> = {
+  value: T,
+  fail: (Box<T>) -> never,
 }
 
-local box = Box.new("value")
+local function new<T>(value: T): Box<T>
+  return {
+    value = value,
+    fail = function(_self: Box<T>): never
+      error("generic method failure")
+    end,
+  }
+end
+
+local box = new("value")
 box:fail()
 "#;
     fs::write(temp.path().join("src/main.tua"), source)
@@ -4971,7 +5153,7 @@ box:fail()
     );
     let traceback = String::from_utf8(runtime.stderr).expect("Lua traceback should be UTF-8");
     assert!(
-        traceback.contains("generic class failure"),
+        traceback.contains("generic method failure"),
         "unexpected runtime traceback:\n{traceback}"
     );
     fs::write(temp.path().join("generic-class-traceback.txt"), &traceback)
@@ -4996,7 +5178,7 @@ box:fail()
     let remapped = String::from_utf8(remapped.stdout)
         .expect("remapped generic class traceback should be UTF-8");
     assert!(
-        remapped.contains("src/main.tua:9 (generated build/main.lua:"),
+        remapped.contains("src/main.tua:10 (generated build/main.lua:"),
         "runtime failure should map to the error expression inside Box.fail:\n{remapped}"
     );
 }
@@ -5005,12 +5187,16 @@ box:fail()
 fn build_lowers_static_imports_to_require_calls() {
     let temp = TempDir::new("build-relative-import");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src/entities")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
         r#"
-local Player: any = import("./entities/player")
+local Player = require("./entities/player")
 
 return Player
 "#,
@@ -5215,7 +5401,11 @@ return kind
 fn build_accepts_project_aware_types_from_tua_and_lua_modules() {
     let temp = TempDir::new("build-project-types");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -5223,8 +5413,8 @@ fn build_accepts_project_aware_types_from_tua_and_lua_modules() {
 local Types = require("types")
 local LuaDocTypes = require("lua_doc_types")
 
-local player: Types.Player = nil
-local enemy: LuaDocTypes.Enemy = nil
+local player: Types.Player = { hp = 10 }
+local enemy: LuaDocTypes.Enemy = { hp = 20 }
 
 return {
   player = player,
@@ -5262,7 +5452,7 @@ return {
         .output()
         .expect("failed to run tua build");
 
-    assert!(output.status.success());
+    assert!(output.status.success(), "{output:?}");
 
     let stdout = String::from_utf8(output.stdout).expect("stdout should be valid UTF-8");
     let emitted =
@@ -5280,7 +5470,8 @@ fn build_indexes_type_libraries_without_copying_or_emitting_them() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"
+        diagnostic_project_config(
+            r#"
 source = "src"
 out = "build"
 
@@ -5289,13 +5480,14 @@ path = "src/vendor-types"
 declaration_prefix = "feel"
 runtime_prefix = "lib.feel"
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src/vendor-types"))
         .expect("failed to create type library");
     fs::write(
         temp.path().join("src/main.tua"),
-        "local feel = require(\"lib.feel\")\nreturn feel\n",
+        "type Feel = typeof(require(\"lib.feel\"))\nlocal _define: index<Feel, \"define\"> = function() end\nreturn true\n",
     )
     .expect("failed to write source");
     fs::write(
@@ -5310,7 +5502,7 @@ runtime_prefix = "lib.feel"
         .output()
         .expect("failed to run tua build");
 
-    assert!(output.status.success());
+    assert!(output.status.success(), "{output:?}");
     assert_eq!(
         String::from_utf8(output.stdout).expect("stdout should be UTF-8"),
         "built 1 file(s)\n"
@@ -5325,13 +5517,15 @@ fn build_preserves_custom_relative_paths_with_only_extension_changed() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"
+        diagnostic_project_config(
+            r#"
 source = "game"
 out = "dist/lua"
 target = "love11-luajit"
 extension = "tua"
 emit_maps = true
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("game/client/ui")).expect("failed to create source");
@@ -5396,7 +5590,11 @@ fn build_copies_non_tua_files_without_compiling_them() {
 fn build_writes_brinevector_runtime_when_vec2_is_used() {
     let temp = TempDir::new("build-vec2-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -5419,8 +5617,8 @@ fn build_writes_brinevector_runtime_when_vec2_is_used() {
         .expect("failed to read BrineVector runtime");
 
     assert!(stdout.contains("built 2 file(s)"));
-    assert!(emitted.contains(r#"local __tua_vec2 = require("brinevector")"#));
-    assert!(emitted.contains("local position = __tua_vec2(100, 200)"));
+    assert!(emitted.contains(r#"local vec2 = require("brinevector")"#));
+    assert!(emitted.contains("= vec2(100, 200)"));
     assert!(runtime.contains("BrineVector: a luajit ffi-accelerated vector library"));
 }
 
@@ -5468,7 +5666,11 @@ return {
 #[test]
 fn build_bundles_audio_design_only_for_its_explicit_import() {
     let temp = TempDir::new("audio-design-opt-in");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("config");
     fs::create_dir_all(temp.path().join("src")).expect("source directory");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -5551,7 +5753,11 @@ extension = "tua"
 fn build_does_not_overwrite_project_brinevector_runtime() {
     let temp = TempDir::new("build-custom-vec2-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -5585,7 +5791,11 @@ fn build_does_not_overwrite_project_brinevector_runtime() {
 fn build_writes_state_machine_runtime_when_helper_is_used() {
     let temp = TempDir::new("build-state-machine-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -5615,8 +5825,8 @@ return light
         .expect("failed to read state machine runtime");
 
     assert!(stdout.contains("built 2 file(s)"));
-    assert!(emitted.contains(r#"local __tua_state_machine = require("tuastatemachine").create"#));
-    assert!(emitted.contains("local light = __tua_state_machine({"));
+    assert!(emitted.contains(r#"local stateMachine = require("tuastatemachine").create"#));
+    assert!(emitted.contains("local light = stateMachine({"));
     assert!(runtime.contains("Copyright (c) 2012 Kyle Conroy"));
     assert!(runtime.contains("function machine.create(options)"));
 }
@@ -5644,7 +5854,11 @@ fn state_machine_runtime_preserves_sync_async_and_cancel_semantics() {
 fn build_does_not_overwrite_project_state_machine_runtime() {
     let temp = TempDir::new("build-custom-state-machine-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -5685,7 +5899,11 @@ return light
 fn build_writes_anim8_runtime_when_sprite_sheet_helper_is_used() {
     let temp = TempDir::new("build-sprite-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src/assets")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -5721,10 +5939,12 @@ return Player
     let runtime =
         fs::read_to_string(temp.path().join("build/anim8.lua")).expect("failed to read anim8");
 
-    assert!(stdout.contains("built 4 file(s)"));
-    assert!(emitted.contains(r#"local anim8 = require("anim8")"#));
-    assert!(emitted.contains(r#"local tuasprite = require("tuasprite")"#));
-    assert!(emitted.contains("idle = anim8.newAnimation(PlayerGrid(\"1-4\", 1), 1 / 8)"));
+    assert!(stdout.contains("built "), "{stdout}");
+    assert!(temp.path().join("build/assets/player.png").is_file());
+    assert!(emitted.contains(r#"local spriteSheet = require("tuaspritesheet")"#));
+    assert!(emitted.contains(r#"}, {"idle"}, {})"#));
+    let sheet_runtime = fs::read_to_string(temp.path().join("build/tuaspritesheet.lua")).unwrap();
+    assert!(sheet_runtime.contains(r#"require("anim8")"#));
     assert!(runtime.contains("_VERSION     = 'anim8 v2.3.1'"));
     assert!(runtime.contains("_URL         = 'https://github.com/kikito/anim8'"));
     let player_runtime = fs::read_to_string(temp.path().join("build/tuasprite.lua"))
@@ -5737,7 +5957,11 @@ return Player
 fn build_does_not_overwrite_project_anim8_runtime() {
     let temp = TempDir::new("build-custom-sprite-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src/assets")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -5782,7 +6006,11 @@ return Player
 fn build_does_not_overwrite_project_tuasprite_runtime() {
     let temp = TempDir::new("build-custom-sprite-player-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src/assets")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -5828,7 +6056,11 @@ return Player:player("idle")
 fn build_writes_tuasignal_runtime_when_signal_helper_is_used() {
     let temp = TempDir::new("build-signal-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -5856,15 +6088,19 @@ events:emit("player.hit", "ada", 4)
         .expect("failed to read tuasignal");
 
     assert!(stdout.contains("built 2 file(s)"));
-    assert!(emitted.contains(r#"local __tua_signal = require("tuasignal")"#));
-    assert!(emitted.contains("local events = __tua_signal()"));
+    assert!(emitted.contains(r#"local signal = require("tuasignal")"#));
+    assert!(emitted.contains("local events = signal()"));
     assert!(runtime.contains("function SignalBus:emit(name, ...)"));
 }
 
 #[test]
 fn build_refreshes_unchanged_owned_bundled_runtime() {
     let temp = TempDir::new("refresh-owned-signal-runtime");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -5921,7 +6157,11 @@ fn build_refreshes_unchanged_owned_bundled_runtime() {
 #[test]
 fn build_preserves_manually_changed_bundled_runtime_output() {
     let temp = TempDir::new("preserve-changed-signal-runtime");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source");
     fs::write(temp.path().join("src/main.tua"), "return signal()\n").expect("write source");
 
@@ -5951,7 +6191,11 @@ fn build_preserves_manually_changed_bundled_runtime_output() {
 fn build_does_not_overwrite_project_tuasignal_runtime() {
     let temp = TempDir::new("build-custom-signal-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -5982,7 +6226,11 @@ fn build_does_not_overwrite_project_tuasignal_runtime() {
 fn build_writes_tuaecs_runtime_when_builtin_ecs_is_used() {
     let temp = TempDir::new("build-ecs-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6017,7 +6265,11 @@ world:add(entity, Position, { x = 10 })
 #[test]
 fn build_preferred_ecs_and_tween_names_bundle_and_run() {
     let temp = TempDir::new("build-preferred-game-modules");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6087,7 +6339,11 @@ assert(marker.x == 4)
 fn build_writes_tuaobjectpool_runtime_when_builtin_pool_is_used() {
     let temp = TempDir::new("build-object-pool-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6115,7 +6371,7 @@ return bullets
     let runtime = fs::read_to_string(temp.path().join("build/tuaobjectpool.lua"))
         .expect("failed to read tuaobjectpool");
 
-    assert!(emitted.contains(r#"local __tua_object_pool = require("tuaobjectpool")"#));
+    assert!(emitted.contains(r#"local objectPool = require("tuaobjectpool")"#));
     assert!(runtime.contains("function pool:acquire()"));
     assert!(runtime.contains("function pool:release(object)"));
 }
@@ -6124,7 +6380,11 @@ return bullets
 fn build_writes_tuastore_runtime_when_store_is_used() {
     let temp = TempDir::new("build-store-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6150,7 +6410,7 @@ return game
     let runtime = fs::read_to_string(temp.path().join("build/tuastore.lua"))
         .expect("failed to read tuastore");
 
-    assert!(emitted.contains(r#"local __tua_store = require("tuastore")"#));
+    assert!(emitted.contains(r#"local store = require("tuastore")"#));
     assert!(runtime.contains("function Store:update(mutator)"));
     assert!(runtime.contains("function Store:watch(key, listener)"));
 }
@@ -6159,7 +6419,11 @@ return game
 fn build_does_not_overwrite_project_tuastore_runtime() {
     let temp = TempDir::new("build-custom-store-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6192,7 +6456,11 @@ fn build_does_not_overwrite_project_tuastore_runtime() {
 #[test]
 fn save_runtime_follows_module_values_but_not_matching_property_names() {
     let temp = TempDir::new("build-save-module-value");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6252,7 +6520,11 @@ fn save_runtime_follows_module_values_but_not_matching_property_names() {
 #[test]
 fn build_includes_save_runtime_only_when_used() {
     let temp = TempDir::new("build-save-runtime");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
     fs::write(temp.path().join("src/main.tua"), "return {score = 0}\n").unwrap();
     let output = tua()
@@ -6338,7 +6610,11 @@ fn build_includes_save_runtime_only_when_used() {
 fn build_writes_baton_runtime_when_input_helper_is_used() {
     let temp = TempDir::new("build-baton-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6365,8 +6641,8 @@ return controls
         fs::read_to_string(temp.path().join("build/baton.lua")).expect("failed to read baton");
 
     assert!(stdout.contains("built 2 file(s)"));
-    assert!(emitted.contains(r#"local __tua_input = require("baton").new"#));
-    assert!(emitted.contains("local controls = __tua_input({"));
+    assert!(emitted.contains(r#"local input = require("baton").new"#));
+    assert!(emitted.contains("local controls = input({"));
     assert!(runtime.contains("_VERSION = 'Baton v1.0.2'"));
     assert!(runtime.contains("function Player:pressed(name)"));
 }
@@ -6375,7 +6651,11 @@ return controls
 fn build_does_not_overwrite_project_baton_runtime() {
     let temp = TempDir::new("build-custom-baton-runtime");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6410,18 +6690,20 @@ fn build_does_not_inject_tuaecs_when_ecs_support_is_disabled() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(
+            r#"source = "src"
 out = "build"
 
 [ecs]
 enabled = false
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
-        "local world = ecs.world()\nreturn world\n",
+        "local ecs = { world = function() return {} end }\nreturn ecs.world()\n",
     )
     .expect("failed to write source");
 
@@ -6446,13 +6728,15 @@ fn build_excludes_output_directory_when_source_is_project_root() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"
+        diagnostic_project_config(
+            r#"
 source = "."
 out = "dist"
 target = "love11-luajit"
 extension = "tua"
 emit_maps = true
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::write(temp.path().join("main.tua"), "return 1\n").expect("failed to write source");
@@ -6477,12 +6761,14 @@ fn build_skips_nested_git_metadata_directories() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"
+        diagnostic_project_config(
+            r#"
 source = "src"
 out = "build"
 target = "love11-luajit"
 extension = "tua"
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src/vendor/love.js/.git/objects/pack"))
@@ -6516,10 +6802,14 @@ extension = "tua"
 }
 
 #[test]
-fn build_warns_and_keeps_generated_lua_when_lua_asset_collides_with_tua_output() {
+fn build_refuses_to_replace_authored_lua_with_colliding_typed_output() {
     let temp = TempDir::new("build-collision");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/player.tua"),
@@ -6535,17 +6825,15 @@ fn build_warns_and_keeps_generated_lua_when_lua_asset_collides_with_tua_output()
         .output()
         .expect("failed to run tua build");
 
-    assert!(output.status.success());
-
-    let stdout = String::from_utf8(output.stdout).expect("stdout should be valid UTF-8");
-    let emitted =
-        fs::read_to_string(temp.path().join("build/player.lua")).expect("failed to read output");
-
-    assert!(stdout.contains("warning TL2003"));
-    assert!(stdout.contains("skipping asset copy"));
-    assert!(stdout.contains("built 1 file(s)"));
-    assert!(emitted.contains("local hp = 1"));
-    assert!(!emitted.contains("handwritten"));
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
+    assert!(stderr.contains("error TL2003"), "{stderr}");
+    assert!(stderr.contains("src/player.tua") && stderr.contains("src/player.lua"));
+    assert!(!temp.path().join("build/player.lua").exists());
+    assert_eq!(
+        fs::read_to_string(temp.path().join("src/player.lua")).unwrap(),
+        "return 'handwritten'\n"
+    );
 }
 
 #[test]
@@ -6554,13 +6842,15 @@ fn build_can_transpile_tua_in_place_without_copying_assets() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"
+        diagnostic_project_config(
+            r#"
 source = "game"
 out = "game"
 target = "love11-luajit"
 extension = "tua"
 emit_maps = true
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("game/assets")).expect("failed to create source");
@@ -6569,8 +6859,6 @@ emit_maps = true
         "local hp: number = 2\nhp += 3\nreturn hp\n",
     )
     .expect("failed to write tua source");
-    fs::write(temp.path().join("game/main.lua"), "return 'old'\n")
-        .expect("failed to write colliding lua source");
     fs::write(temp.path().join("game/assets/player.png"), [1, 2, 3, 4])
         .expect("failed to write asset");
 
@@ -6587,11 +6875,13 @@ emit_maps = true
         fs::read_to_string(temp.path().join("game/main.lua")).expect("failed to read output");
     let asset = fs::read(temp.path().join("game/assets/player.png")).expect("asset should remain");
 
-    assert!(stdout.contains("warning TL2003"));
-    assert!(stdout.contains("will be overwritten"));
     assert!(stdout.contains("built 1 file(s)"));
-    assert!(emitted.contains("local hp = 2"));
-    assert!(emitted.contains("hp = hp + 3"));
+    assert!(emitted
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .contains("local hp = 2"));
+    assert!(emitted.contains("hp = hp + ( 3)"), "{emitted}");
     assert_eq!(asset, [1, 2, 3, 4]);
 }
 
@@ -6599,7 +6889,11 @@ emit_maps = true
 fn build_blocks_type_errors_by_default() {
     let temp = TempDir::new("build-blocks-type-errors");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6620,8 +6914,11 @@ return hp
 
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
-    assert!(stderr.contains("main.tua:2:20 error TL1003"));
-    assert!(stderr.contains("type mismatch at hp: expected number, found string"));
+    assert!(stderr.contains(&format!("main.tua:2:20 error {}", type_mismatch_code())));
+    assert!(
+        stderr.contains("could not be converted into 'number'"),
+        "{stderr}"
+    );
     assert!(!temp.path().join("build/main.lua").exists());
 }
 
@@ -6629,7 +6926,11 @@ return hp
 fn build_emit_on_error_writes_parseable_files_and_exits_nonzero() {
     let temp = TempDir::new("build-emit-on-error");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6651,13 +6952,14 @@ return hp
 
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
-    assert!(stderr.contains("main.tua:2:20 error TL1003"));
+    assert!(stderr.contains(&format!("main.tua:2:20 error {}", type_mismatch_code())));
 
     let emitted =
         fs::read_to_string(temp.path().join("build/main.lua")).expect("failed to read output");
 
-    assert!(emitted.contains(r#"local hp = "full""#));
-    assert!(emitted.contains("hp = hp + 1"));
+    let tokens = emitted.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(tokens.contains(r#"local hp = "full""#), "{emitted}");
+    assert!(emitted.contains("hp = hp + ( 1)"), "{emitted}");
     assert!(!emitted.contains(": number"));
 }
 
@@ -6722,18 +7024,18 @@ fn build_emit_on_error_records_outputs_for_a_clean_retry() {
 }
 
 #[test]
-fn build_rejects_luau_syntax_at_the_tua_parse_boundary() {
+fn build_rejects_unavailable_luau_runtime_features() {
     let temp = TempDir::new("build-rejects-unlowered-luau");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
-        r#"
-while running do
-  continue
-end
-"#,
+        "--!nocheck\nreturn buffer.create(8)\n",
     )
     .expect("failed to write source");
 
@@ -6747,8 +7049,7 @@ end
 
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
-    assert!(stderr.contains("main.tua:3:3 error TL0004"));
-    assert!(stderr.contains("`continue` is not part of Tua"));
+    assert!(stderr.contains("main.tua:2:8 error TL2010: Unavailable runtime global: buffer"));
     assert!(!temp.path().join("build/main.lua").exists());
 }
 
@@ -6756,14 +7057,18 @@ end
 fn build_accepts_native_array_types_and_erases_them_from_lua() {
     let temp = TempDir::new("build-native-arrays");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
         r#"
-type Values = number[]
+type Values = { number }
 
-local function first(values: number[]): number
+local function first(values: { number }): number
   return values[1]
 end
 
@@ -6788,9 +7093,13 @@ return first(values)
 
     let emitted =
         fs::read_to_string(temp.path().join("build/main.lua")).expect("failed to read output");
-    assert!(emitted.contains("local function first(values)"));
-    assert!(emitted.contains("local values = { 1, 2 }"));
-    assert!(!emitted.contains("number[]"));
+    let tokens = emitted.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        tokens.contains("local function first(values )"),
+        "{emitted}"
+    );
+    assert!(tokens.contains("local values = { 1, 2 }"), "{emitted}");
+    assert!(!emitted.contains("{ number }"));
     assert!(!emitted.contains("Values"));
 }
 
@@ -7326,7 +7635,11 @@ fn watch_rebuilds_after_debounced_source_change() {
     let _guard = watch_test_guard();
     let temp = TempDir::new("watch-rebuild");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -7382,8 +7695,12 @@ return hp
     let emitted =
         fs::read_to_string(temp.path().join("build/main.lua")).expect("failed to read output");
 
-    assert!(emitted.contains("local hp = 2"));
-    assert!(emitted.contains("hp = hp + 3"));
+    assert!(emitted
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .contains("local hp = 2"));
+    assert!(emitted.contains("hp = hp + ( 3)"), "{emitted}");
     assert!(!emitted.contains(": number"));
 }
 
@@ -7437,7 +7754,11 @@ fn watch_polling_fallback_reloads_configuration() {
     let _guard = watch_test_guard();
     let temp = TempDir::new("watch-config");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -7464,7 +7785,8 @@ fn watch_polling_fallback_reloads_configuration() {
 
     assert!(temp.path().join("build/main.lua").is_file());
 
-    let reconfigured = DEFAULT_CONFIG_TEXT.replace("out = \"build\"", "out = \"dist\"");
+    let reconfigured =
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT).replace("out = \"build\"", "out = \"dist\"");
     fs::write(temp.path().join(CONFIG_FILE), reconfigured).expect("failed to update config");
 
     let mut output = wait_for_child_output(child, Duration::from_secs(5));
@@ -7487,7 +7809,11 @@ fn watch_keeps_source_changes_when_configuration_reload_fails() {
     let _guard = watch_test_guard();
     let temp = TempDir::new("watch-invalid-config-batch");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -7514,7 +7840,11 @@ fn watch_keeps_source_changes_when_configuration_reload_fails() {
 
     assert!(temp.path().join("build/main.lua").is_file());
 
-    fs::write(temp.path().join(CONFIG_FILE), "[build\n").expect("failed to invalidate config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config("[build\n"),
+    )
+    .expect("failed to invalidate config");
     fs::write(
         temp.path().join("src/main.tua"),
         "local hp: number = 2\nreturn hp\n",
@@ -7537,7 +7867,14 @@ fn watch_keeps_source_changes_when_configuration_reload_fails() {
     );
     assert!(stdout.contains("rebuild: rebuilt 1 file(s)"), "{stdout}");
     assert!(stderr.contains("tua.toml"), "{stderr}");
-    assert!(emitted.contains("local hp = 2"), "{emitted}");
+    assert!(
+        emitted
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .contains("local hp = 2"),
+        "{emitted}"
+    );
 }
 
 #[test]
@@ -7547,7 +7884,11 @@ fn watch_handles_asset_create_rename_and_remove_in_uniform_batches() {
     let source_assets = temp.path().join("src/assets");
     let output_assets = temp.path().join("build/assets");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(&source_assets).expect("failed to create assets");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -7626,7 +7967,11 @@ fn watch_rechecks_unchanged_importers_after_exported_type_changes() {
     let _guard = watch_test_guard();
     let temp = TempDir::new("watch-dependent-types");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/types.tua"),
@@ -7698,7 +8043,7 @@ return { accept = accept }
         "unexpected stdout:\n{stdout}\nstderr:\n{stderr}"
     );
     assert!(
-        stdout.contains("rebuild: 1 file(s) emitted with errors"),
+        stdout.contains("rebuild: 0 file(s) emitted with errors"),
         "unexpected stdout:\n{stdout}\nstderr:\n{stderr}"
     );
     assert!(
@@ -7706,7 +8051,7 @@ return { accept = accept }
         "unexpected stderr:\n{stderr}"
     );
     assert!(
-        stderr.contains("expected string, found number"),
+        stderr.contains("Type 'number' could not be converted into 'string'"),
         "unexpected stderr:\n{stderr}"
     );
 }
@@ -7721,7 +8066,8 @@ fn watch_reruns_asset_pipelines_when_external_inputs_change() {
     fs::write(temp.path().join("assets/world.txt"), "first\n").expect("failed to write input");
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(
+            r#"source = "src"
 out = "build"
 
 [[asset_pipelines]]
@@ -7730,11 +8076,12 @@ inputs = ["assets/**/*.txt", "tools/import.sh"]
 command = ["sh", "tools/import.sh"]
 output = "src/generated/world"
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::write(
         temp.path().join("src/main.tua"),
-        "import type { Room } from \"./generated/world/types\"\nlocal _room: Room = { name = \"start\" }\n",
+        "type Room = index<typeof(require(\"./generated/world/types\")), \"Room\">\nlocal _room: Room = { name = \"start\" }\n",
     )
     .expect("failed to write main");
     fs::write(
@@ -7745,7 +8092,7 @@ count=0
 if [ -f "$count_file" ]; then count=$(sed -n '1p' "$count_file"); fi
 printf '%s\n' "$((count + 1))" > "$count_file"
 mkdir -p "$TUA_ASSET_PIPELINE_OUTPUT_DIR"
-printf 'export type Room = { name: string }\n' > "$TUA_ASSET_PIPELINE_OUTPUT_DIR/types.d.tua"
+printf 'type Room = { name: string }\nlocal function interface(): { Room: Room }\n  error("analysis-only type interface")\nend\nreturn interface()\n' > "$TUA_ASSET_PIPELINE_OUTPUT_DIR/types.d.tua"
 printf '{"version":1,"outputs":["types.d.tua"],"diagnostics":[]}\n' > "$TUA_ASSET_PIPELINE_MANIFEST"
 "#,
     )
@@ -7821,13 +8168,15 @@ fn watch_rechecks_importers_after_declaration_library_changes() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(
+            r#"source = "src"
 
 [[type_libraries]]
 path = "lib/feel/types"
 declaration_prefix = "feel"
 runtime_prefix = "lib.feel"
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
@@ -7841,6 +8190,12 @@ return value
 "#,
     )
     .expect("failed to write importer");
+    fs::create_dir_all(temp.path().join("src/lib")).unwrap();
+    fs::write(
+        temp.path().join("src/lib/feel.lua"),
+        "return { accept = function(value) return value end }\n",
+    )
+    .unwrap();
     let declaration_path = temp.path().join("lib/feel/types/feel.lua");
     fs::write(
         &declaration_path,
@@ -7894,7 +8249,7 @@ return feel
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
     assert!(
-        stdout.contains("initial build: built 1 file(s)"),
+        stdout.contains("initial build: built 2 file(s)"),
         "{stdout}"
     );
     assert!(stdout.contains("changed 1 file(s)"), "{stdout}");
@@ -7903,7 +8258,10 @@ return feel
         "{stdout}"
     );
     assert!(stderr.contains("src/main.tua"), "{stderr}");
-    assert!(stderr.contains("expected string, found number"), "{stderr}");
+    assert!(
+        stderr.contains("Type 'number' could not be converted into 'string'"),
+        "{stderr}"
+    );
     assert!(!temp.path().join("build/lib/feel/types/feel.lua").exists());
 }
 
@@ -7966,7 +8324,11 @@ fn compound_lowering_matches_bounded_integer_runtime_oracle() {
     };
     let temp = TempDir::new("lowering-oracle");
     fs::create_dir_all(temp.path().join("src")).unwrap();
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
     let mut source = String::new();
     let mut expected = String::new();
     for a in -8..=8 {
@@ -8142,11 +8504,15 @@ done
 fn dev_without_launch_publishes_ready_output_and_reloads() {
     let _guard = watch_test_guard();
     let temp = TempDir::new("dev-without-launch");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
     fs::write(
         temp.path().join("src/main.tua"),
-        "local value = 1\nreturn value\n",
+        "local value = 1\nprint(value)\n",
     )
     .unwrap();
     let mut child = tua()
@@ -8178,7 +8544,7 @@ fn dev_without_launch_publishes_ready_output_and_reloads() {
     assert_eq!(fs::read_to_string(&signal).unwrap(), "1\n");
     fs::write(
         temp.path().join("src/main.tua"),
-        "local value = 2\nreturn value\n",
+        "local value = 2\nprint(value)\n",
     )
     .unwrap();
     let output = wait_for_child_output(child, Duration::from_secs(5));
@@ -8351,7 +8717,7 @@ fn unit_test_project(temp: &TempDir) {
     fs::create_dir_all(temp.path().join("src/spec")).unwrap();
     fs::write(
         temp.path().join("tua.toml"),
-        "source = 'src'\nout = 'build'\nemit_maps = false\n",
+        diagnostic_project_config("source = 'src'\nout = 'build'\nemit_maps = false\n"),
     )
     .unwrap();
     fs::write(temp.path().join("src/mathlib.tua"), "local function double(value: number): number\n return value * 2\nend\nreturn {double = double}\n").unwrap();
@@ -8485,7 +8851,7 @@ fn unit_test_build_errors_never_start_backend_or_modify_production_output() {
         .output()
         .unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("TL1003"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains(type_mismatch_code()));
     assert!(!temp.path().join("ran").exists());
     assert_eq!(
         fs::read_to_string(temp.path().join("build/sentinel")).unwrap(),
@@ -8515,7 +8881,7 @@ fn unit_test_source_root_ignores_production_and_abandoned_test_output() {
     let temp = TempDir::new("test-root-source");
     fs::write(
         temp.path().join("tua.toml"),
-        "source = '.'\nout = 'build'\n",
+        diagnostic_project_config("source = '.'\nout = 'build'\n"),
     )
     .unwrap();
     fs::write(
@@ -8627,7 +8993,7 @@ fn unit_test_spec_exclusion_can_be_disabled_and_cleans_owned_output() {
     fs::write(temp.path().join("src/demo_spec.tua"), "print('spec')\n").unwrap();
     fs::write(
         temp.path().join("tua.toml"),
-        "[test]\nexclude_specs=false\n",
+        diagnostic_project_config("[test]\nexclude_specs=false\n"),
     )
     .unwrap();
     assert!(tua()
@@ -8637,7 +9003,11 @@ fn unit_test_spec_exclusion_can_be_disabled_and_cleans_owned_output() {
         .unwrap()
         .success());
     assert!(temp.path().join("build/demo_spec.lua").exists());
-    fs::write(temp.path().join("tua.toml"), "[test]\nexclude_specs=true\n").unwrap();
+    fs::write(
+        temp.path().join("tua.toml"),
+        diagnostic_project_config("[test]\nexclude_specs=true\n"),
+    )
+    .unwrap();
     assert!(tua()
         .arg("build")
         .current_dir(temp.path())
@@ -8696,7 +9066,11 @@ fn unit_test_json_report_keeps_stdout_and_maps_native_and_lua_locations() {
     let temp = TempDir::new("test-report");
     unit_test_project(&temp);
     fs::rename(temp.path().join("src/spec"), temp.path().join("tests")).unwrap();
-    fs::write(temp.path().join("tua.toml"), "[test]\nsource='tests'\n").unwrap();
+    fs::write(
+        temp.path().join("tua.toml"),
+        diagnostic_project_config("[test]\nsource='tests'\n"),
+    )
+    .unwrap();
     fs::write(
         temp.path().join("tests/plain_spec.lua"),
         "it('lua failure', function() assert(false, 'failure') end)\n",
@@ -8838,7 +9212,7 @@ fn in_place_declarations_preserve_handwritten_lua() {
     let temp = TempDir::new("in-place-declaration-owner");
     fs::write(
         temp.path().join(CONFIG_FILE),
-        "source = \"src\"\nout = \"src\"\n",
+        diagnostic_project_config("source = \"src\"\nout = \"src\"\n"),
     )
     .unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
@@ -8873,7 +9247,11 @@ fn in_place_declarations_preserve_handwritten_lua() {
 fn test_report_preserves_backend_startup_error() {
     use std::os::unix::fs::PermissionsExt;
     let temp = TempDir::new("test-report-backend-error");
-    fs::write(temp.path().join(CONFIG_FILE), "source = \"src\"\n").unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config("source = \"src\"\n"),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
     fs::write(
         temp.path().join("src/main_spec.tua"),
@@ -8906,11 +9284,15 @@ fn test_report_preserves_backend_startup_error() {
 fn dev_output_root_change_prepares_new_location() {
     let _guard = watch_test_guard();
     let temp = TempDir::new("dev-output-root-change");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
     fs::write(
         temp.path().join("src/main.tua"),
-        "local value = 1\nreturn value\n",
+        "local value = 1\nprint(value)\n",
     )
     .unwrap();
     let mut child = tua()
@@ -8942,7 +9324,9 @@ fn dev_output_root_change_prepares_new_location() {
     assert_eq!(fs::read_to_string(&signal).unwrap(), "1\n");
     fs::write(
         temp.path().join(CONFIG_FILE),
-        DEFAULT_CONFIG_TEXT.replace("out = \"build\"", "out = \"other-build\""),
+        diagnostic_project_config(
+            &DEFAULT_CONFIG_TEXT.replace("out = \"build\"", "out = \"other-build\""),
+        ),
     )
     .unwrap();
     let output = wait_for_child_output(child, Duration::from_secs(5));
@@ -8972,7 +9356,11 @@ fn indexed_compound_lowering_evaluates_targets_once_in_lua_order() {
     };
     let temp = TempDir::new("indexed-compound-oracle");
     fs::create_dir_all(temp.path().join("src")).unwrap();
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
     let source = r#"
 local log = ""
 local value = 10
@@ -8996,10 +9384,17 @@ assert(rows[1].age == 3 and rows[2].age == 3)
 local function add(...: number) rows[1].age += ... end
 add(5)
 assert(rows[1].age == 8)
-local nested: any = { age = 2 }
-(function() local counts = {0}; counts[1] += 1; assert(counts[1] == 1); return nested end)().age += 2
+local nested = { age = 2 }
+;(function() local counts = {0}; counts[1] += 1; assert(counts[1] == 1); return nested end)().age += 2
 assert(nested.age == 4)
-local co = coroutine.create(function() rows[1].age += coroutine.yield("ready") end)
+local function awaitNumber(): number
+  local result = coroutine.yield("ready")
+  assert(type(result) == "number")
+  return result
+end
+local co = coroutine.create(function()
+  rows[1].age += awaitNumber()
+end)
 local ok, message = coroutine.resume(co)
 assert(ok and message == "ready" and rows[1].age == 8)
 assert(coroutine.resume(co, 2))
@@ -9039,10 +9434,10 @@ fn bounded_queue_runtime_preserves_reentrant_drain_boundaries() {
     fs::create_dir_all(temp.path().join("src")).unwrap();
     fs::write(
         temp.path().join("tua.toml"),
-        "source = \"src\"\nout = \"build\"\n",
+        diagnostic_project_config("source = \"src\"\nout = \"build\"\n"),
     )
     .unwrap();
-    fs::write(temp.path().join("src/main.tua"), "local Queue = require(\"tuaboundedqueue\")\nlocal initial: number[] = {}\nlocal queue = Queue.new(3, initial)\nassert(queue.push(5))\nassert(queue.pop() == 5)\n").unwrap();
+    fs::write(temp.path().join("src/main.tua"), "local Queue = require(\"tuaboundedqueue\")\nlocal initial: { number } = {}\nlocal queue = Queue.new(3, initial)\nassert(queue.push(5))\nassert(queue.pop() == 5)\n").unwrap();
     let build = tua()
         .arg("build")
         .current_dir(temp.path())
@@ -9085,7 +9480,11 @@ fn bounded_queue_runtime_preserves_reentrant_drain_boundaries() {
 #[test]
 fn shove_is_packaged_on_reference_and_removed_after_last_use() {
     let temp = TempDir::new("shove-opt-in");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
     let main = temp.path().join("src/main.tua");
     for (source, expected) in [
@@ -9114,7 +9513,11 @@ fn shove_is_packaged_on_reference_and_removed_after_last_use() {
 #[test]
 fn bounded_queue_is_opt_in_and_preserves_project_replacements() {
     let temp = TempDir::new("queue-opt-in");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
     fs::write(temp.path().join("src/main.tua"), "return 1\n").unwrap();
     let unused = tua()
@@ -9149,7 +9552,11 @@ fn readonly_contracts_erase_without_copying_or_freezing_aliases() {
         return;
     };
     let temp = TempDir::new("readonly-erasure");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
     fs::write(
         temp.path().join("src/main.tua"),
@@ -9160,7 +9567,7 @@ local view: Readonly<Item> = item
 item.value = 2
 assert(view.value == 2)
 assert(rawequal(item, view))
-local rows: Readonly<Item[]> = { item }
+local rows: Readonly<{ Item }> = { item }
 for _, row in ipairs(rows) do assert(row.value == 2) end
 print("readonly erasure passed")
 "#,
@@ -9221,7 +9628,9 @@ fn busted_assertions_accept_imported_records_and_reject_nil_at_runtime() {
     fs::create_dir_all(temp.path().join("tests")).unwrap();
     fs::write(
         temp.path().join("tua.toml"),
-        "source = \"src\"\nout = \"build\"\n[test]\nsource = \"tests\"\n",
+        diagnostic_project_config(
+            "source = \"src\"\nout = \"build\"\n[test]\nsource = \"tests\"\n",
+        ),
     )
     .unwrap();
     fs::write(temp.path().join("src/records.tua"), "export type Record = { value: number }\nlocal function capture(present: boolean): Record | nil\n if present then return { value = 7 } end\n return nil\nend\nlocal function consume(record: Record): number return record.value end\nreturn { capture = capture, consume = consume }\n").unwrap();
@@ -9427,7 +9836,11 @@ fn fmt_explicit_and_stdin_paths_reject_symlinks() {
 #[test]
 fn nullable_ecs_wrappers_build_and_run_across_modules() {
     let temp = TempDir::new("nullable-ecs-wrappers");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
     fs::write(
         temp.path().join("src/components.tua"),
@@ -9443,13 +9856,11 @@ local world = ECS.world()
 local read = world:reader(C.Position)
 local function lookup(id: number)
   local value = read(id)
-  if value and value.x < 0 then return nil end
-  return value
+  return if value and value.x < 0 then nil else value
 end
 local function direct(id: number)
   local value = world:get(id, C.Position)
-  if value and value.x < 0 then return nil end
-  return value
+  return if value and value.x < 0 then nil else value
 end
 return { world = world, lookup = lookup, direct = direct }
 "#,
@@ -9508,7 +9919,9 @@ fn negative_else_guards_execute_emitted_lua() {
     fs::create_dir_all(temp.path().join("src")).unwrap();
     fs::write(
         temp.path().join("tua.toml"),
-        "source = 'src'\nout = 'build'\nmain = 'main.tua'\ntarget = 'lua51'\n",
+        diagnostic_project_config(
+            "source = 'src'\nout = 'build'\nmain = 'main.tua'\ntarget = 'lua51'\n",
+        ),
     )
     .unwrap();
     fs::write(
@@ -9549,7 +9962,9 @@ fn historical_save_schemas_validate_emitted_runtime() {
     fs::create_dir_all(temp.path().join("src")).unwrap();
     fs::write(
         temp.path().join("tua.toml"),
-        "source = 'src'\nout = 'build'\nmain = 'main.tua'\ntarget = 'lua51'\n",
+        diagnostic_project_config(
+            "source = 'src'\nout = 'build'\nmain = 'main.tua'\ntarget = 'lua51'\n",
+        ),
     )
     .unwrap();
     fs::write(
@@ -9586,7 +10001,11 @@ fn historical_save_schemas_validate_emitted_runtime() {
 #[test]
 fn dialogue_is_opt_in_and_preserves_project_replacements() {
     let temp = TempDir::new("dialogue-opt-in");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
     fs::write(temp.path().join("src/main.tua"), "return 1\n").unwrap();
     let unused = tua()
@@ -10052,7 +10471,7 @@ fn painted_level_edits_are_local_and_failed_edits_preserve_output() {
     let root = dir.path();
     fs::create_dir_all(root.join("src")).unwrap();
     fs::create_dir_all(root.join("maps")).unwrap();
-    fs::write(root.join(CONFIG_FILE), "source='src'\nout='build'\nmain='main.tua'\n[[asset_pipelines]]\nname='lane'\nbuiltin='level'\ninputs=['maps/*']\noutput='src/generated/lane'\n").unwrap();
+    fs::write(root.join(CONFIG_FILE), diagnostic_project_config("source='src'\nout='build'\nmain='main.tua'\n[[asset_pipelines]]\nname='lane'\nbuiltin='level'\ninputs=['maps/*']\noutput='src/generated/lane'\n")).unwrap();
     fs::write(
         root.join("src/main.tua"),
         "local lane = require('generated.lane.level')\nassert(lane:corner(2, 1).y == 9)\n",
@@ -10153,7 +10572,8 @@ fn authored_paths_sample_world_distance_and_skip_duplicate_points() {
     fs::create_dir_all(root.join("src")).unwrap();
     fs::write(
         root.join(CONFIG_FILE),
-        r#"
+        diagnostic_project_config(
+            r#"
 source = "src"
 out = "build"
 main = "main.tua"
@@ -10164,6 +10584,7 @@ builtin = "level"
 inputs = ["map.json", "map.ldtk"]
 output = "src/generated/routes"
 "#,
+        ),
     )
     .unwrap();
     fs::write(

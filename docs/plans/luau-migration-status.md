@@ -5632,7 +5632,7 @@ qualification, and M8 requires a replay using its final HEAD.
   The historical featureless CLI retains its test path until the native
   dependency is required throughout the product.
 
-### Native build and watch cutover in progress
+### Native build and watch cutover
 
 - On top of `5eff0bc2`, the working tree routes native build, watch, dev,
   test and package inputs through retained source admission. The first
@@ -5642,7 +5642,7 @@ qualification, and M8 requires a replay using its final HEAD.
   asset and five loose Luau tests. The full CLI suite still included
   many unmarked legacy fixtures. The second `ported-configs.log` replay
   passed 143 of 197 CLI tests and 12 of 16 build-cache tests. The rest
-  require fixture migration or production fixes. This slice is open.
+  required the fixture migration and production fixes recorded below.
 - Keep edited bundled runtime replacements at their admitted authored
   path, with output ownership recorded as preserved. Known authored
   source collisions still prevent all publication. Typing or target
@@ -5652,8 +5652,9 @@ qualification, and M8 requires a replay using its final HEAD.
 - The native checker reproduced the ECS nullable-wrapper early-return
   failure using a plain function with the same optional record return
   type. A single standard `if` expression retains the union and requires
-  no annotation. Finish the stock cross-module replay and check both the
-  incompatible payload and unguarded absence diagnostics.
+  no annotation. The stock cross-module wrapper replay passed, alongside
+  the earlier incompatible payload and unguarded absence controls in
+  `feature_interactions`.
 - The PGM baked map still emitted its legacy broad LuaCATS `table`
   receiver, which native analysis rejects for its ordinary record.
   `b8066d59` describes the raster fields and bumps the importer cache
@@ -5674,9 +5675,36 @@ qualification, and M8 requires a replay using its final HEAD.
   controls cover optional exported LuaCATS metadata, Sprite runtime
   lowering, Vec2 read hoisting, indexed compound order, generic runtime
   fixtures and exact stack mappings. The shared adopted cache and
-  output safety gate is green. Keep the full CLI slice open pending the
-  remaining controls and qualification of the exact committed code.
-- Finish the CLI fixture pass, including watch configuration/importer
-  updates, source maps, protected outputs and runtime replacements. Then
-  retire the featureless build/watch and legacy LSP/core consumers and
-  repeat the release and timing matrix on the final artifact.
+  output safety gate was green before the remaining fixes below.
+- The third replay, `fixture-replay-03.log`, passed 192 of 197 CLI tests.
+  Sprite runtime lowering, indexed compound assignment evaluation order,
+  nullable ECS wrappers and the configured/in-place outputs passed. It
+  found two actual metadata gaps and three remaining fixture issues.
+  The optional LuaCATS build previously left an erased imported alias
+  unresolved in emitted metadata, and omitted returned record fields.
+  The working fix queries checked alias and return-record types only for
+  `[emit] annotation_mode = "luacats"`. It shares the existing type
+  syntax conversion and uses authored positions for the added comments.
+  No upstream patch was added. The mixed-suffix direct ABI replay in
+  `annotations-abi-first.json` SHA
+  `1e0b1a2e7c890b44e6f31cfc78bd148c03f622517cd19f15a2d6c459a4e5d16b`
+  produced both structural aliases and both checked fields.
+- `2bad9b4b` sends these facts through the linked compiler only when
+  LuaCATS emission is enabled. The independent consumer read only the
+  emitted Lua, accepted `"I"`, and rejected `"X"` with `TL1100`. The
+  linked control is `annotations-linked-direct.log` SHA
+  `27ca1eada17dd988f06bfc4d171981dfd03f63c0b218bfab394c062022bdad74`.
+  The integrated retained native contract passed with report SHA
+  `df0dc6c9f871182839cdb8b9e55cc0603c5bfcde061aa76a10e8279401abc1c0`.
+- The retained CLI replay passed all 197 integration, 16 build-cache and
+  four output-scope tests, including configuration/importer edits, source
+  maps with stock LuaJIT errors, protected outputs and authored runtime
+  replacements. `native-build-cutover/cli-retained-final-replay.log` SHA
+  `4547869c3b048f7f3961fbe85424c08cf3a2e8a099d4d8bd4dc8bf1f021e7d86`.
+  The same executable, SHA
+  `af52d54f9567f870820697005e14297bc2097f3544f8f5d5bea4ac8e925a0446`,
+  passed all 52 canonical projects with stock Lua 5.1 and LuaJIT.
+  `native-build-cutover/cli-retained-canonical/report.json` SHA
+  `ef148af82761ec9bd95428203b6b324e3b489d6a2b9143ffde72ede0cd651c1e`.
+- Featureless CLI, legacy LSP and core retirement still follow this
+  cutover. Repeat the full release and timing matrix on the final artifact.

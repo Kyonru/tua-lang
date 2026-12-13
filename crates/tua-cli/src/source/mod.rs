@@ -90,7 +90,9 @@ fn discover_project_inputs(
     let mut excluded = excluded.to_vec();
     let metadata = workspace.root().join(".tua");
     let distribution = workspace.root().join("dist");
-    if workspace.config().language == tua_core::ProjectLanguage::Luau {
+    let retained = cfg!(feature = "luau-migration-spike")
+        || workspace.config().language == tua_core::ProjectLanguage::Luau;
+    if retained {
         excluded.extend([metadata.as_path(), distribution.as_path()]);
     }
     if !include_tests {
@@ -99,12 +101,10 @@ fn discover_project_inputs(
         }
     }
     let classify = |path: &Path| {
-        // Preserve explicit M1 probe extension discovery until that
-        // research interface is retired.
-        if workspace.config().language == tua_core::ProjectLanguage::Legacy {
-            SourceKind::for_path(path, &workspace.config().extension)
-        } else {
+        if retained {
             SourceKind::from_project_kind(workspace.source_classification(path))
+        } else {
+            SourceKind::for_path(path, &workspace.config().extension)
         }
     };
     let primary = workspace.primary_source_root();
@@ -125,8 +125,9 @@ fn discover_project_inputs(
     files.retain(|file| {
         !workspace.is_type_library_path(&file.path)
             && (include_tests || workspace.is_production_path(&file.path))
+            && (!retained || !workspace.is_ignored(&file.path))
     });
-    if workspace.config().language == tua_core::ProjectLanguage::Luau {
+    if retained {
         files.retain(|file| {
             file.path != workspace.primary_output_root().join(".tuahotreload")
                 && file.path != workspace.primary_output_root().join(".tuahotreload.tmp")
@@ -134,23 +135,22 @@ fn discover_project_inputs(
         // In-place generated files are not authored inputs. Admit edited
         // artifacts as files so collision planning cannot overwrite them.
         use tua_core::project_model::output_ownership::{ProjectOutputOwnership, MANIFEST};
-        if let Some(ownership) = ProjectOutputOwnership::load(workspace).map_err(|error| {
+        let ownership = ProjectOutputOwnership::load(workspace).map_err(|error| {
             io_diagnostic(&workspace.primary_output_root().join(MANIFEST), error)
-        })? {
-            let manifest = ownership.manifest_path();
-            let mut admitted = Vec::with_capacity(files.len());
-            for file in files {
-                if file.path == manifest
-                    || ownership
-                        .is_owned_unchanged(&file.path)
-                        .map_err(|error| io_diagnostic(&file.path, error))?
-                {
-                    continue;
-                }
-                admitted.push(file);
+        })?;
+        let manifest = ownership.manifest_path();
+        let mut admitted = Vec::with_capacity(files.len());
+        for file in files {
+            if file.path == manifest
+                || ownership
+                    .is_owned_unchanged(&file.path)
+                    .map_err(|error| io_diagnostic(&file.path, error))?
+            {
+                continue;
             }
-            files = admitted;
+            admitted.push(file);
         }
+        files = admitted;
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
     files.dedup_by(|a, b| a.path == b.path);
@@ -164,14 +164,10 @@ pub(crate) fn authored_output_lua_paths(
 ) -> Result<Vec<PathBuf>, Diagnostic> {
     use tua_core::project_model::output_ownership::{ProjectOutputOwnership, MANIFEST};
     let manifest = workspace.primary_output_root().join(MANIFEST);
-    match ProjectOutputOwnership::load(workspace)
+    ProjectOutputOwnership::load(workspace)
         .map_err(|error| io_diagnostic(&manifest, error))?
-    {
-        Some(ownership) => ownership
-            .authored_lua_paths(workspace)
-            .map_err(|error| io_diagnostic(&manifest, error)),
-        None => Ok(Vec::new()),
-    }
+        .authored_lua_paths(workspace)
+        .map_err(|error| io_diagnostic(&manifest, error))
 }
 
 pub(crate) fn read_source_file(path: &Path) -> Result<String, Diagnostic> {

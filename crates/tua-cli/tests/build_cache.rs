@@ -18,9 +18,13 @@ impl Project {
             "tua-build-cache-{name}-{}-{nonce}",
             std::process::id()
         )));
-        project.write("tua.toml", "source = \"src\"\nout = \"build\"\n");
+        project.write_config("source = \"src\"\nout = \"build\"\n");
         project.write("src/main.tua", "print(42)\n");
         project
+    }
+
+    fn write_config(&self, config: &str) {
+        self.write("tua.toml", &format!("language = \"luau\"\n{config}"));
     }
 
     fn write(&self, path: &str, contents: &str) {
@@ -78,10 +82,7 @@ fn modified(path: &Path) -> SystemTime {
 fn unchanged_process_reuses_outputs_and_replays_warnings() {
     let p = Project::new("warnings");
     p.write("src/main.tua", "local unused = 1\nprint(42)\n");
-    p.write(
-        "tua.toml",
-        "source = \"src\"\n[diagnostics]\nunused_locals = true\n",
-    );
+    p.write_config("source = \"src\"\n[diagnostics]\nunused_locals = true\n");
     let cached = p.warm();
     assert!(cached.contains("unused"), "{cached}");
     let path = p.0.join("build/main.lua");
@@ -113,7 +114,7 @@ fn edited_source_publishes_rebuilt_outputs_immediately() {
 #[test]
 fn rebuilt_output_read_as_a_declaration_library_needs_revalidation() {
     let p = Project::new("read-before-overwrite");
-    p.write("tua.toml", "source = \"src\"\nout = \"build\"\n[[type_libraries]]\npath = \"build\"\ndeclaration_prefix = \"generated\"\nruntime_prefix = \"generated\"\n");
+    p.write_config("source = \"src\"\nout = \"build\"\n[[type_libraries]]\npath = \"build\"\ndeclaration_prefix = \"generated\"\nruntime_prefix = \"generated\"\n");
     p.write("build/main.lua", "print(42)\n");
     p.warm();
     p.write("src/main.tua", "print(43)\n");
@@ -161,19 +162,19 @@ fn deleted_modified_and_new_outputs_invalidate_cached_success() {
         assert_eq!(fs::read(p.0.join(name)).unwrap(), contents);
         p.success(&[]);
     }
-    p.write("build/main.lua", "manual corruption");
-    assert!(p.success(&[]).contains("built "));
-    assert!(!fs::read_to_string(p.0.join("build/main.lua"))
-        .unwrap()
-        .contains("corruption"));
-    // Reintroducing exactly the corrupt bytes must not match a snapshot saved
-    // before the repair and bypass the next repair.
-    p.write("build/main.lua", "manual corruption");
-    assert!(p.success(&[]).contains("built "));
-    assert!(!fs::read_to_string(p.0.join("build/main.lua"))
-        .unwrap()
-        .contains("corruption"));
-    p.success(&[]);
+    for _ in 0..2 {
+        // A changed output is authored until the collision is resolved.
+        p.write("build/main.lua", "manual edit");
+        let output = p.build(&[]);
+        assert!(!output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("error TL2003"));
+        assert_eq!(
+            fs::read_to_string(p.0.join("build/main.lua")).unwrap(),
+            "manual edit"
+        );
+        fs::remove_file(p.0.join("build/main.lua")).unwrap();
+        assert!(p.success(&[]).contains("built "));
+    }
     p.write("build/user.lua", "return 1\n");
     assert!(p.success(&[]).contains("built "));
     assert_eq!(
@@ -200,7 +201,7 @@ fn source_inventory_configuration_assets_and_cache_corruption_invalidate() {
         fs::read_to_string(p.0.join("build/data.txt")).unwrap(),
         "new asset"
     );
-    p.write("tua.toml", "source = \"src\"\nemit_maps = false\n");
+    p.write_config("source = \"src\"\nemit_maps = false\n");
     assert!(p.success(&[]).contains("built "));
     assert!(!p.0.join("build/main.lua.map").exists());
     p.success(&[]);
@@ -246,7 +247,8 @@ fn external_type_libraries_and_output_fallback_modules_are_inputs() {
     let p = Project::new("external-library");
     let library = Project::new("library-root");
     library.write("types/api.lua", "---@meta api\nreturn { count = 123 }\n");
-    p.write("tua.toml", &format!(
+    p.write("src/api.lua", "return { count = 123 }\n");
+    p.write_config(&format!(
         "source = \"src\"\n[[type_libraries]]\npath = {:?}\ndeclaration_prefix = \"api\"\nruntime_prefix = \"api\"\n",
         library.0.join("types").to_str().unwrap()
     ));
@@ -277,7 +279,7 @@ fn inaccessible_cache_and_in_place_builds_keep_normal_build_behavior() {
     assert!(p.success(&[]).contains("built "));
 
     let p = Project::new("in-place");
-    p.write("tua.toml", "source = \"src\"\nout = \"src\"\n");
+    p.write_config("source = \"src\"\nout = \"src\"\n");
     assert!(p.success(&[]).contains("built "));
     assert!(p.success(&[]).contains("built "));
     assert!(!p.cache().exists());
@@ -296,8 +298,7 @@ cat "$TUA_ASSET_PIPELINE_PROJECT_ROOT/assets/input.txt" > "$TUA_ASSET_PIPELINE_O
 printf '{"version":1,"outputs":["data.txt"],"diagnostics":[]}\n' > "$TUA_ASSET_PIPELINE_MANIFEST"
 "#,
     );
-    p.write(
-        "tua.toml",
+    p.write_config(
         r#"source = "src"
 [[asset_pipelines]]
 name = "data"
@@ -323,8 +324,7 @@ version = "1"
 #[test]
 fn cache_neighbors_and_nested_output_remain_fingerprinted() {
     let p = Project::new("cache-neighbors");
-    p.write(
-        "tua.toml",
+    p.write_config(
         r#"source = "src"
 out = ".tua/cache/build/output"
 "#,
@@ -336,11 +336,15 @@ out = ".tua/cache/build/output"
     p.write(".tua/cache/build/input.lua", "return 2\n");
     assert!(p.success(&[]).contains("built "));
     p.write(".tua/cache/build/output/main.lua", "broken");
-    assert!(p.success(&[]).contains("built "));
-    assert_ne!(
+    let output = p.build(&[]);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("error TL2003"));
+    assert_eq!(
         fs::read_to_string(p.0.join(".tua/cache/build/output/main.lua")).unwrap(),
         "broken"
     );
+    fs::remove_file(p.0.join(".tua/cache/build/output/main.lua")).unwrap();
+    assert!(p.success(&[]).contains("built "));
 }
 
 #[test]

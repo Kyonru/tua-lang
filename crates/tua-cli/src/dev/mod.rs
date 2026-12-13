@@ -100,7 +100,9 @@ fn prepare_project_output(
     workspace: &ProjectWorkspace,
     out_dir: &Path,
 ) -> io::Result<()> {
-    if workspace.config().language != tua_core::ProjectLanguage::Luau {
+    if !cfg!(feature = "luau-migration-spike")
+        && workspace.config().language != tua_core::ProjectLanguage::Luau
+    {
         return prepare_output(guard, out_dir);
     }
     let main = out_dir.join("main.lua");

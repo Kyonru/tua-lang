@@ -137,9 +137,7 @@ impl WatchLayout {
             .iter()
             .chain(&self.pipeline_watch_roots)
             .chain(
-                (self.project_config.language == tua_core::ProjectLanguage::Luau
-                    && self.out_dir.is_dir()
-                    && !self.in_place)
+                (cfg!(feature = "luau-migration-spike") && self.out_dir.is_dir() && !self.in_place)
                     .then_some(&self.out_dir),
             )
             .cloned()
@@ -355,21 +353,14 @@ fn run_watch_with_options<W: Write, E: Write>(
             continue;
         }
 
-        let removed =
-            if layout.in_place || loaded.config.language == tua_core::ProjectLanguage::Luau {
-                RemovalOutcome::default()
-            } else {
-                remove_deleted_outputs(cwd, &loaded, &changes.deleted)
-            };
+        let removed = if layout.in_place || cfg!(feature = "luau-migration-spike") {
+            RemovalOutcome::default()
+        } else {
+            remove_deleted_outputs(cwd, &loaded, &changes.deleted)
+        };
         let mut outcome = build_session.rebuild(changes.changed, changes.deleted);
         outcome.diagnostics.extend(removed.diagnostics);
-
-        if removed.removed > 0 {
-            write_stdout(
-                stdout,
-                &format!("removed {} output file(s)", removed.removed),
-            )?;
-        }
+        outcome.removed += removed.removed;
 
         write_outcome(stdout, stderr, "rebuild", "rebuilt", &outcome)?;
         after_build(&outcome, &loaded)?;
@@ -416,8 +407,8 @@ fn snapshot_watch_tree(
     let pipeline_inputs = asset_pipeline_input_files(&layout.project_root, &layout.project_config)?
         .into_iter()
         .collect::<BTreeSet<_>>();
-    let adopted = layout.project_config.language == tua_core::ProjectLanguage::Luau;
-    let source_files = if adopted && layout.source_dir.is_dir() {
+    let retained = cfg!(feature = "luau-migration-spike");
+    let source_files = if retained && layout.source_dir.is_dir() {
         let workspace = ProjectWorkspace::from_loaded(
             &layout.project_root,
             LoadedConfig {
@@ -469,7 +460,7 @@ fn snapshot_watch_tree(
         if layout.is_type_library_path(&source_file.path) {
             continue;
         }
-        if !adopted && layout.in_place && source_file.kind == SourceKind::Asset {
+        if !retained && layout.in_place && source_file.kind == SourceKind::Asset {
             continue;
         }
 
@@ -502,7 +493,7 @@ fn snapshot_watch_tree(
         insert_fingerprint(&mut files, layout.config_path.clone(), previous, batch)?;
     }
 
-    if adopted {
+    if retained {
         // Every ancestor config between the workspace and source root
         // participates in nearest .luaurc semantics.
         let mut directory = Some(layout.source_dir.as_path());
@@ -663,6 +654,12 @@ fn write_outcome<W: Write, E: Write>(
     clean_verb: &str,
     outcome: &BuildOutcome,
 ) -> Result<(), CliError> {
+    if outcome.removed > 0 {
+        write_stdout(
+            stdout,
+            &format!("removed {} output file(s)", outcome.removed),
+        )?;
+    }
     if outcome.diagnostics.is_empty() {
         write_stdout(
             stdout,
@@ -763,7 +760,7 @@ fn write_watch_target<W: Write>(
     layout: &WatchLayout,
     stdout: &mut W,
 ) -> Result<(), CliError> {
-    if layout.project_config.language == tua_core::ProjectLanguage::Luau {
+    if cfg!(feature = "luau-migration-spike") {
         return write_stdout(
             stdout,
             &format!(

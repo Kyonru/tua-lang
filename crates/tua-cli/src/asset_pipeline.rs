@@ -833,6 +833,7 @@ fn lua_string(value: &str) -> String {
     )
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(crate) fn run_asset_pipelines(cwd: &Path, config: &ProjectConfig) -> AssetPipelineOutcome {
     run_pipelines(cwd, config, None)
 }

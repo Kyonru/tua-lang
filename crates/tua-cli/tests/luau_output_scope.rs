@@ -6,6 +6,102 @@ use std::{fs, process::Command};
 use support::{lua_executable, tua, TempDir};
 
 #[test]
+fn unmarked_in_place_build_keeps_stock_lua_and_reconciles_dialogue_outputs() {
+    let project = TempDir::new("stock-output-ownership");
+    let root = project.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("tua.toml"),
+        "source = 'src'\nout = 'src'\nmain = 'main.lua'\ntarget = 'lua51'\n",
+    )
+    .unwrap();
+    let main = "local scene = require('intro')\nassert(scene.entry == 'start')\n";
+    fs::write(root.join("src/main.lua"), main).unwrap();
+    fs::write(
+        root.join("src/intro.tdialogue"),
+        "@dialogue 1\n[start]\n// @id intro.hello\n: Hello (end)\n",
+    )
+    .unwrap();
+    let build = || {
+        tua()
+            .args(["build", "--no-cache"])
+            .current_dir(root)
+            .output()
+            .unwrap()
+    };
+    for output in [build(), build()] {
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(fs::read_to_string(root.join("src/main.lua")).unwrap(), main);
+        assert!(root.join("src/intro.lua").is_file());
+        assert!(root.join("src/intro.lua.map").is_file());
+    }
+    if let Some(lua) = lua_executable() {
+        let stdout = Command::new(lua)
+            .arg("main.lua")
+            .current_dir(root.join("src"))
+            .output()
+            .unwrap();
+        assert!(stdout.status.success(), "{stdout:?}");
+    }
+    fs::remove_file(root.join("src/intro.tdialogue")).unwrap();
+    fs::write(root.join("src/main.lua"), "return true\n").unwrap();
+    let output = build();
+    assert!(output.status.success(), "{output:?}");
+    assert!(!root.join("src/intro.lua").exists());
+    assert!(!root.join("src/intro.lua.map").exists());
+    assert_eq!(
+        fs::read_to_string(root.join("src/main.lua")).unwrap(),
+        "return true\n"
+    );
+}
+
+#[test]
+fn native_workflows_require_typed_adoption_before_output_or_launch() {
+    let project = TempDir::new("native-workflow-adoption");
+    let root = project.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("tua.toml"),
+        "source = 'src'\nout = 'build'\n[test]\nexclude_specs = false\n",
+    )
+    .unwrap();
+    for filename in ["game_spec.luau", "game_spec.tua"] {
+        let source = root.join("src").join(filename);
+        fs::write(&source, "return true\n").unwrap();
+        for arguments in [
+            &["build"][..],
+            &["build", "--emit-on-error"],
+            &["watch"],
+            &["dev", "--no-launch"],
+            &["test", "--list"],
+            &["package"],
+        ] {
+            let child = tua()
+                .args(arguments)
+                .current_dir(root)
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let output = support::wait_for_child_output(child, std::time::Duration::from_secs(8));
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success(), "{arguments:?}: {output:?}");
+            assert!(
+                errors.contains(&format!("{filename}:1:1 error TL3001")),
+                "{errors}"
+            );
+            assert!(
+                errors.contains("requires explicit Luau adoption"),
+                "{errors}"
+            );
+            assert!(!root.join("build").exists());
+            assert!(!root.join("dist").exists());
+        }
+        fs::remove_file(source).unwrap();
+    }
+}
+
+#[test]
 fn disconnected_output_lua_is_preserved_without_poisoning_typed_entries() {
     let project = TempDir::new("luau-output-scope");
     let root = project.path();

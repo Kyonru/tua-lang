@@ -140,6 +140,30 @@ pub(super) fn prepare(
     if !effective.diagnostics.is_empty() {
         return result;
     }
+    if entries.is_empty() && workspace.config().i18n.enabled {
+        match host.luau_localization_catalog(workspace) {
+            Ok(Some(catalog)) => diagnostics.extend(
+                workspace
+                    .config()
+                    .diagnostics
+                    .apply_severity_policy(catalog.diagnostics()),
+            ),
+            Ok(None) => {}
+            Err(error) => diagnostics.push(config_error(workspace, error.to_string())),
+        }
+    }
+    let models = workspace
+        .config()
+        .asset_pipelines
+        .iter()
+        .filter(|pipeline| pipeline.builtin.as_deref() == Some("scene3d-model"))
+        .map(|pipeline| workspace.root().join(&pipeline.output).join("model.lua"))
+        .collect::<BTreeSet<_>>();
+    if !models.is_empty() {
+        result
+            .runtime_require_paths
+            .extend(host.stock_lua_required_targets(workspace, &models));
+    }
     let mut checked = Vec::new();
     let annotation_queries = [LuauQuery {
         id: "emission-annotations".into(),

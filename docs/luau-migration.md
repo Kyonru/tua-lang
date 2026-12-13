@@ -99,11 +99,12 @@ declaration records and recursive groups.
 | Declaration-only type files | No executable Lua output |
 | `.tdialogue` | Existing source-aware dialogue DSL, typed interfaces and ordinary Lua runtime data |
 
-The project language marker applies to typed sources. `tua check` and
-`tua lint` require it when the project has `.tua` or `.luau` inputs.
-Projects using ordinary Lua and Dialogue can run both commands without a
-marker. If an asset importer generates typed sources, `tua check` requires
-adoption before publishing them into the source tree.
+The project language marker applies to typed sources. `tua check`, `tua lint`,
+`tua build`, `tua watch`, `tua dev`, `tua test` and `tua package` require
+adoption for the typed inputs they use. Projects using ordinary Lua and
+Dialogue can run these commands without a marker. Fresh and cached asset
+imports that contain typed sources require adoption before publication into
+the source tree.
 
 Compound assignments, supported if-expressions, continue and interpolated
 strings are lowered to the selected target. Type declarations and assertions

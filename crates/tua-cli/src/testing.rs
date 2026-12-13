@@ -50,12 +50,6 @@ pub(crate) fn run_tests(
             ));
         }
     }
-    if let Some(destination) = &options.report {
-        report::initialize(&cwd, destination)?;
-    }
-    if let Some(destination) = &options.coverage {
-        coverage::initialize(&cwd, destination)?;
-    }
     let workspace = ProjectWorkspace::from_loaded(&cwd, loaded.clone());
     let test_root = workspace.test_source_root();
     let source = test_root
@@ -77,12 +71,30 @@ pub(crate) fn run_tests(
         ));
     }
     let selected = tua_core::normalize_path(source.join(selector));
-    let files = if loaded.config.language == tua_core::ProjectLanguage::Luau {
+    let retained = cfg!(feature = "luau-migration-spike");
+    let files = if retained || loaded.config.language == tua_core::ProjectLanguage::Luau {
         crate::source::discover_project_files(&workspace, true, &excluded)
     } else {
         discover_build_files_with_exclusions(source, &loaded.config.extension, &excluded)
     }
     .map_err(|d| CliError::from_diagnostics("cannot discover tests", vec![d]))?;
+    if retained {
+        if let Some(diagnostic) = files
+            .iter()
+            .find_map(|source| workspace.luau_adoption_diagnostic(&source.path))
+        {
+            return Err(CliError::from_diagnostics(
+                "typed sources require Luau adoption",
+                vec![diagnostic],
+            ));
+        }
+    }
+    if let Some(destination) = &options.report {
+        report::initialize(&cwd, destination)?;
+    }
+    if let Some(destination) = &options.coverage {
+        coverage::initialize(&cwd, destination)?;
+    }
     let selected_tests = files
         .iter()
         .filter(|f| {
@@ -145,20 +157,21 @@ pub(crate) fn run_tests(
         "mock",
         "finally",
     ] {
-        if loaded.config.language == tua_core::ProjectLanguage::Legacy
+        if !retained
+            && loaded.config.language == tua_core::ProjectLanguage::Legacy
             && !loaded.config.diagnostics.globals.iter().any(|g| g == name)
         {
             loaded.config.diagnostics.globals.push(name.to_owned());
         }
     }
-    let adopted = loaded.config.language == tua_core::ProjectLanguage::Luau;
     let built = build_project_excluding(
         &cwd,
         loaded,
         false,
         &excluded,
         true,
-        adopted.then_some(&workspace),
+        (retained || workspace.config().language == tua_core::ProjectLanguage::Luau)
+            .then_some(&workspace),
     )?;
     if built
         .diagnostics

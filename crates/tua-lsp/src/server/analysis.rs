@@ -50,7 +50,7 @@ pub(super) struct AnalysisHost {
     documents: HashMap<String, OpenDocument>,
     project_model: Option<ProjectModel>,
     project_model_error: Option<Diagnostic>,
-    adopted_outputs: BTreeMap<PathBuf, Arc<Result<Option<ProjectOutputOwnership>, Diagnostic>>>,
+    adopted_outputs: BTreeMap<PathBuf, Arc<Result<ProjectOutputOwnership, Diagnostic>>>,
     #[cfg(feature = "luau-migration-spike")]
     luau_inputs: BTreeMap<PathBuf, Arc<LuauEditorInputs>>,
     #[cfg(feature = "luau-migration-spike")]
@@ -487,9 +487,7 @@ impl AnalysisHost {
             .map(|workspace| {
                 let capture = (|| {
                     let ownership = ProjectOutputOwnership::load(workspace)?;
-                    if let Some(ownership) = &ownership {
-                        authored.extend(ownership.authored_lua_paths(workspace)?);
-                    }
+                    authored.extend(ownership.authored_lua_paths(workspace)?);
                     Ok::<_, std::io::Error>(ownership)
                 })();
                 (
@@ -527,7 +525,7 @@ impl AnalysisHost {
     fn is_owned_output_text(&self, path: &Path, source: &str) -> bool {
         self.luau_workspace_for_path(path)
             .and_then(|workspace| self.adopted_outputs.get(workspace.root()))
-            .and_then(|ownership| ownership.as_ref().as_ref().ok()?.as_ref())
+            .and_then(|ownership| ownership.as_ref().as_ref().ok())
             .is_some_and(|ownership| ownership.matches_captured_bytes(path, source.as_bytes()))
     }
 
