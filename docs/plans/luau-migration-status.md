@@ -5855,3 +5855,10 @@ qualification, and M8 requires a replay using its final HEAD.
   `b275847e57f979399463874ca0f74621e4a43578e941d35364605e58d85e7df7`.
   Native M2 contract report SHA
   `df0dc6c9f871182839cdb8b9e55cc0603c5bfcde061aa76a10e8279401abc1c0`.
+- The retained graph and inventory fixtures explicitly adopt Luau. The
+  linked replay passed Module Explorer edges, cycles, reverse counts,
+  returned-field locations and projected Dialogue exports. It also passed
+  ECS reader and writer source locations, Object Pool lifetime insights,
+  mixed stock Lua and typed asset attribution, and configured output
+  exclusions. These are the checked fixtures in
+  `domain-editor-transports-lsp.log`.

@@ -23,6 +23,7 @@ mod completion;
 mod config;
 mod diagnostics;
 mod document_features;
+#[cfg(feature = "luau-migration-spike")]
 mod ecs_graph;
 mod formatting;
 mod hover;

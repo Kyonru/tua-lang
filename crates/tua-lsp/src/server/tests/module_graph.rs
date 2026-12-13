@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn module_graph_keeps_returned_local_initializer_fields_and_source_spans() {
     let temp = TempProject::new("returned-local-module-graph");
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write(
         "src/main.tua",
         "local world = require('world')\nprint(world.width)\n",
@@ -42,10 +42,10 @@ fn module_graph_keeps_returned_local_initializer_fields_and_source_spans() {
 fn module_graph_returns_dependencies_cycles_reverse_counts_exports_and_inclusion_paths() {
     let temp = TempProject::new("module-graph-inspection");
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write(
         "src/main.tua",
-        "local Player = require(\"player\")\nlocal Missing = import(\"missing\")\nreturn { player = Player, missing = Missing }\n",
+        "local Player = require(\"player\")\nlocal Missing = require(\"missing\")\nreturn { player = Player, missing = Missing }\n",
     );
     temp.write(
         "src/player.tua",
@@ -99,7 +99,7 @@ fn module_graph_returns_dependencies_cycles_reverse_counts_exports_and_inclusion
             .len(),
         2
     );
-    assert_eq!(missing["kind"], "import");
+    assert_eq!(missing["kind"], "require");
     assert_eq!(missing["resolution"]["status"], "missing");
     assert_eq!(
         player["inclusionPath"]["steps"][0]["sourceUri"],
@@ -116,7 +116,7 @@ fn module_graph_returns_dependencies_cycles_reverse_counts_exports_and_inclusion
 fn dialogue_assets_keep_typed_exports_in_module_graph_and_hover() {
     let temp = TempProject::new("dialogue-module-graph");
     let main = "local document = require('intro')\nprint(document.entry)\n";
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main);
     temp.write(
         "src/intro.tdialogue",

@@ -4,7 +4,7 @@ use super::*;
 fn object_pool_graph_returns_lifecycle_operations_and_insights() {
     let temp = TempProject::new("object-pool-graph-inspection");
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write(
         "src/main.tua",
         r#"type Bullet = { active: boolean }

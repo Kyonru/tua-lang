@@ -4,7 +4,7 @@ use super::*;
 fn ecs_graph_returns_components_system_access_queries_and_insights() {
     let temp = TempProject::new("ecs-graph-inspection");
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
     temp.write(
         "src/main.tua",
         r#"local Position = ecs.component("Position", { x = "number", y = "number" })
@@ -62,7 +62,7 @@ local crowded = world:query({ Position, Velocity, Sprite, Health, Tag })
 fn ecs_graph_resolves_module_qualified_components_through_compiler_definitions() {
     let temp = TempProject::new("ecs-graph-module-component");
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
     temp.write(
         "src/components.tua",
         r#"local Position = ecs.component("Position", { x = "number" })
@@ -99,7 +99,7 @@ local positioned = world:query({ Components.Position })
 #[test]
 fn ecs_graph_exposes_bound_readers_and_resolves_imported_component() {
     let temp = TempProject::new("ecs-reader-graph");
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
     temp.write("src/components.tua", "local Position = ECS.component(\"Position\", {x=\"number\"})\nreturn {Position=Position}\n");
     temp.write("src/main.tua", "local C = require(\"components\")\nlocal world = ECS.world()\nlocal readPosition = world:reader(C.Position)\n");
     let output = run_messages(vec![

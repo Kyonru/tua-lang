@@ -8,7 +8,10 @@ fn asset_inventory_returns_grouped_usage_references_and_unused_diagnostics() {
     let ui = r#"local portrait = love.graphics.newImage("assets/player.png")
 "#;
 
-    temp.write("tua.toml", "source = \".\"\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = '.'\ntarget = 'love11-luajit'\n",
+    );
     temp.write("main.tua", main);
     temp.write("ui.lua", ui);
     temp.write("assets/player.png", "");
@@ -65,7 +68,7 @@ fn asset_inventory_excludes_configured_output_copies() {
         let temp = TempProject::new("asset-inventory-output");
         temp.write(
             "tua.toml",
-            &format!("source = \".\"\nout = \"{output_directory}\"\n"),
+            &format!("language = 'luau'\nsource = '.'\nout = '{output_directory}'\n"),
         );
         temp.write("main.tua", "local player = image \"assets/player.png\"\n");
         temp.write("assets/player.png", "");
