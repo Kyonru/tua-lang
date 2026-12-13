@@ -67,6 +67,29 @@ fn rejects_the_retired_legacy_selector_until_explicit_adoption() {
 }
 
 #[test]
+fn project_format_refuses_unmarked_typed_sources_without_editing_them() {
+    let temp = TempDir::new("unmarked-project-format");
+    let root = temp.path();
+    let source = "local value=if true then 2 else 0\n";
+    fs::create_dir(root.join("src")).unwrap();
+    let module = root.join("src/main.luau");
+    fs::write(&module, source).unwrap();
+
+    let refused = tua().arg("fmt").current_dir(root).output().unwrap();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("explicit Luau adoption"));
+    assert_eq!(fs::read_to_string(&module).unwrap(), source);
+
+    fs::write(root.join("tua.toml"), "language = \"luau\"\n").unwrap();
+    let adopted = tua().arg("fmt").current_dir(root).output().unwrap();
+    assert!(adopted.status.success(), "{adopted:?}");
+    assert_eq!(
+        fs::read_to_string(module).unwrap(),
+        "local value = if true then 2 else 0\n"
+    );
+}
+
+#[test]
 fn explicit_loose_luau_formatting_preserves_project_ownership() {
     let project = TempDir::new("explicit-loose-luau");
     let root = project.path();
@@ -126,7 +149,7 @@ fn explicit_loose_luau_formatting_preserves_project_ownership() {
         "snippet.tua",
     ]);
     assert!(!legacy.status.success());
-    assert!(String::from_utf8_lossy(&legacy.stderr).contains("requires an adopted typed source"));
+    assert!(String::from_utf8_lossy(&legacy.stderr).contains("explicit Luau adoption"));
     assert_eq!(fs::read_to_string(&original).unwrap(), source);
 }
 

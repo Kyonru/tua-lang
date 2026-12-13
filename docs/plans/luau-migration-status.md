@@ -5082,8 +5082,30 @@ qualification, and M8 requires a replay using its final HEAD.
   `b25b60570c3e6517a49b35a0b167c1f8bba4d3643ee9f132ebd83e4ecf92146f`
   and `model-mutants.json` SHA
   `07f92881eff0f4978f29c2d9e14c429531dd99f3c5c7d54e6b58ce4f1af9f409`.
-- The next ownership slice uses the same workspace fence for CLI format
-  without taking a parser snapshot for unmarked typed files. Its local
-  draft is `retire-cli-formatter/draft.patch`, which has not been applied.
-  Port the focused formatter fixtures with the change, then proceed to
-  the CLI check/build/watch and LSP engine routes.
+
+### CLI formatter retirement
+
+- Project formatting checks the shared marker before touching an
+  unmarked typed source, including `.luau` discovered as an asset under
+  the implicit configuration and formerly typed `.lua`. Explicit loose
+  selection still works, and a nested owning manifest remains
+  authoritative. Plain Lua and Dialogue keep their structural formatters.
+- Eleven formatter integration tests passed with the stock LuaJIT host,
+  including the numeric and `goto` value comparisons and rejection in
+  adopted typed files. All five loose/adoption tests passed after updating
+  the expected refusal text to the new migration diagnostic. Under
+  `retire-cli-formatter`, `cli-format.log` SHA
+  `1a3cae7433100474ef5a274e4527d225f605b9ee4dad94a6407e68abacd18ed3`
+  and `loose-mode-retry.log` SHA
+  `cd0414482bb17f74382f5ef169850cfa66c54c66c4484e337706e6e2a46a02e8`.
+- Before changing the CLI checker route, ten original ordinary-check
+  controls were replayed against exact preview `36f1ae5b` with explicit
+  Luau templates. The clean project, mixed typed/LuaCATS types, parse
+  and type failures, cross-module receiver arity and literal unions,
+  LuaCATS optionals, unannotated bad calls and inline ignores preserved
+  their intent. Upstream additionally caught a two-binding assignment
+  from a one-value function. The default duplicate-local fixture missed
+  `TL4043`; restore its default and optional parameter policy before
+  retiring legacy checking. Under `retire-cli-check`,
+  `ordinary-check-controls.json` SHA
+  `55dfd60d99a1665adb7ac868bb405296be8e272ba13815132a918b8705bbb165`.

@@ -86,8 +86,9 @@ tua fmt --language luau --stdin-filepath snippet.tua < snippet.tua
 ```
 
 Formats project `.tua`, `.luau`, and `.tdialogue` source files in place.
-Both typed suffixes use the project language setting. Dialogue uses its own
-prose-preserving formatter.
+Both typed suffixes require `language = "luau"` in a project and use the
+same formatter. Dialogue uses its own prose-preserving formatter. Pass
+plain `.lua` paths explicitly to format them.
 An explicit `.luau` path selects the Luau formatter for a standalone file.
 Use `--language luau` for an explicitly selected standalone `.tua` file or
 stdin filepath. A project manifest controls the grammar inside its project.

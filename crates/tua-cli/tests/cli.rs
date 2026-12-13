@@ -5530,7 +5530,11 @@ return first(values)
 fn fmt_formats_project_files_in_place() {
     let temp = TempDir::new("fmt-in-place");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        format!("language = \"luau\"\n{DEFAULT_CONFIG_TEXT}"),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -5559,7 +5563,11 @@ fn fmt_check_reports_unformatted_files_without_writing() {
     let temp = TempDir::new("fmt-check");
     let original = "local value=1\n";
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        format!("language = \"luau\"\n{DEFAULT_CONFIG_TEXT}"),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(temp.path().join("src/main.tua"), original).expect("failed to write source");
 
@@ -5590,7 +5598,11 @@ fn fmt_rejects_symlinked_source_files() {
     let victim = outside.path().join("main.tua");
     let original = "local value=1\n";
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        format!("language = \"luau\"\n{DEFAULT_CONFIG_TEXT}"),
+    )
+    .expect("failed to write config");
     fs::write(&victim, original).expect("failed to write victim");
     symlink(outside.path(), temp.path().join("src")).expect("failed to create source symlink");
 
@@ -8335,6 +8347,12 @@ fn fmt_luajit_files_and_stdin_keep_runtime_values_and_dialect_boundaries() {
     let temp = TempDir::new("fmt-luajit");
     fs::write(temp.path().join(CONFIG_FILE), "source = \"src\"\n").unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
+    let typed_project = TempDir::new("fmt-luajit-typed-boundary");
+    fs::write(
+        typed_project.path().join(CONFIG_FILE),
+        "language = \"luau\"\n",
+    )
+    .unwrap();
     let lua = support::lua_executable().filter(|candidate| {
         Command::new(candidate)
             .args(["-e", "assert(jit)"])
@@ -8379,11 +8397,15 @@ fn fmt_luajit_files_and_stdin_keep_runtime_values_and_dialect_boundaries() {
             .unwrap();
         assert!(checked.status.success(), "{checked:?}");
         let typed = fmt_stdin(
-            &temp,
+            &typed_project,
             &["fmt", "--stdin-filepath", "src/legacy.tua"],
             source.as_bytes(),
         );
-        assert!(!typed.status.success());
+        assert!(
+            !typed.status.success(),
+            "accepted LuaJIT-only syntax: {typed:?}"
+        );
+        assert!(!String::from_utf8_lossy(&typed.stderr).contains("explicit Luau adoption"));
         if let (Some(lua), Some(before)) = (&lua, before) {
             let after = Command::new(lua).arg(&file).output().unwrap();
             assert!(before.status.success(), "{before:?}");
@@ -8394,7 +8416,7 @@ fn fmt_luajit_files_and_stdin_keep_runtime_values_and_dialect_boundaries() {
 }
 
 #[test]
-fn fmt_respects_lua_as_a_configured_typed_extension() {
+fn fmt_rejects_formerly_typed_lua_without_rewriting_it() {
     let temp = TempDir::new("fmt-typed-lua");
     fs::write(
         temp.path().join(CONFIG_FILE),
@@ -8409,14 +8431,16 @@ fn fmt_respects_lua_as_a_configured_typed_extension() {
         &["fmt", "--stdin-filepath", "src/main.lua"],
         source.as_bytes(),
     );
-    assert!(stdin.status.success(), "{stdin:?}");
+    assert!(!stdin.status.success(), "{stdin:?}");
+    assert!(stdin.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&stdin.stderr).contains("explicit Luau adoption"));
     let written = tua().arg("fmt").current_dir(temp.path()).output().unwrap();
-    assert!(written.status.success(), "{written:?}");
+    assert!(!written.status.success(), "{written:?}");
+    assert!(String::from_utf8_lossy(&written.stderr).contains("explicit Luau adoption"));
     assert_eq!(
-        fs::read(temp.path().join("src/main.lua")).unwrap(),
-        stdin.stdout
+        fs::read_to_string(temp.path().join("src/main.lua")).unwrap(),
+        source
     );
-    assert_eq!(stdin.stdout, b"local value: number = 1\n");
 }
 
 #[test]
