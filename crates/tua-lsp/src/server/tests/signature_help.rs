@@ -73,10 +73,14 @@ identity("text")
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn signature_help_returns_native_function_alias_names_and_typed_varargs() {
-    let uri = "file:///tmp/native-function-type-signature-help.tua";
+    let uri = "file:///tmp/native-function-type-signature-help.luau";
     let source = r#"type Handler = (value: number, ...string) -> string
-local handler: Handler = nil
+local function handle(value: number, ...: string): string
+  return tostring(value)
+end
+local handler: Handler = handle
 
 handler(1,
 "#;
@@ -88,7 +92,7 @@ handler(1,
 
     assert_eq!(
         response["result"]["signatures"][0]["label"],
-        "function handler(value: number, ...: string): string"
+        "(value: number, ...string) -> string"
     );
     assert_eq!(response["result"]["activeParameter"], 1);
     assert_eq!(

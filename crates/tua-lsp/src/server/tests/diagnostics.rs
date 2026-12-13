@@ -1836,36 +1836,37 @@ fn class_method_diagnostics_point_to_the_original_error_expression() {
 }
 
 #[test]
-fn did_open_rejects_luau_syntax_as_tl0004() {
-    let uri = "file:///tmp/luau-only.tua";
+#[cfg(feature = "luau-migration-spike")]
+fn did_open_accepts_luau_continue_in_both_adopted_suffixes() {
+    let project = TempProject::new("luau-continue-syntax");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let source = "local running = true\nwhile running do\n  running = false\n  continue\nend\nreturn running\n";
     let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
 
-    server.send(did_open(uri, "while running do\n  continue\nend\n"));
-
-    let diagnostics = last_published_diagnostics(server.output(), uri)
-        .into_iter()
-        .filter(|diagnostic| diagnostic["code"] == "TL0004")
-        .collect::<Vec<_>>();
-
-    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
-    assert_eq!(diagnostics[0]["severity"], 1);
-    assert_eq!(diagnostics[0]["code"], "TL0004");
-    assert_eq!(diagnostics[0]["range"]["start"]["line"], 1);
-    assert_eq!(diagnostics[0]["range"]["start"]["character"], 2);
-    assert!(diagnostics[0]["message"]
-        .as_str()
-        .expect("diagnostic message should be a string")
-        .contains("`continue` is not part of Tua"));
+    for (id, path) in [(2, "src/check.tua"), (3, "src/control.luau")] {
+        let uri = project.uri_for(path);
+        server.send(did_open(&uri, source));
+        server.send(text_document_diagnostic_request(id, &uri));
+        let diagnostics = response_with_id(server.output(), id)["result"]["items"]
+            .as_array()
+            .expect("the adopted source should receive diagnostics");
+        assert!(
+            diagnostics.iter().all(|item| item["severity"] != 1),
+            "{path}: {diagnostics:#?}"
+        );
+    }
 }
 
 #[test]
-fn did_open_accepts_native_array_annotations() {
-    let uri = "file:///tmp/native-arrays.tua";
+#[cfg(feature = "luau-migration-spike")]
+fn did_open_accepts_luau_array_annotations() {
+    let uri = "file:///tmp/luau-arrays.luau";
     let mut server = TestServer::new();
 
     server.send(did_open(
         uri,
-        "local values: number[] = { 1, 2 }\nreturn values[1]\n",
+        "local values: {number} = { 1, 2 }\nreturn values[1]\n",
     ));
 
     let diagnostics = last_published_diagnostics(server.output(), uri);
@@ -1873,27 +1874,27 @@ fn did_open_accepts_native_array_annotations() {
 }
 
 #[test]
-fn did_open_rejects_invalid_native_array_indexed_assignments() {
-    let uri = "file:///tmp/native-array-assignment.tua";
+#[cfg(feature = "luau-migration-spike")]
+fn did_open_rejects_invalid_luau_array_indexed_assignments() {
+    let uri = "file:///tmp/luau-array-assignment.luau";
+    let source = "local actors: {number} = {}\n\nactors[1] = \"not a number\"\n";
     let mut server = TestServer::new();
 
-    server.send(did_open(
-        uri,
-        "local actors: number[] = {}\n\nactors[1] = \"not a number\"\n",
-    ));
+    server.send(did_open(uri, source));
 
     let diagnostics = last_published_diagnostics(server.output(), uri)
         .into_iter()
-        .filter(|diagnostic| diagnostic["code"] == "TL1003")
+        .filter(|diagnostic| diagnostic["code"] == "TL1100")
         .collect::<Vec<_>>();
 
     assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
-    assert_eq!(diagnostics[0]["range"]["start"]["line"], 2);
-    assert_eq!(diagnostics[0]["range"]["start"]["character"], 12);
+    assert_eq!(
+        range_text(source, &diagnostics[0]["range"]),
+        "\"not a number\""
+    );
     assert!(diagnostics[0]["message"]
         .as_str()
-        .expect("diagnostic message should be a string")
-        .contains("expected number, found string"));
+        .is_some_and(|message| message.contains("number") && message.contains("string")));
 }
 
 #[test]

@@ -6113,3 +6113,20 @@ qualification, and M8 requires a replay using its final HEAD.
   document feature tests passed in the 15-control replay
   `stock-structure-and-standard-grammar-lsp.log` SHA
   `ec762096fc1d413b4ecaa6599eb541b920c3c8105cc7e4132190133d92835b52`.
+- The linked grammar controls now cover `continue` in both adopted
+  suffixes, standard array annotations, the precise diagnostic range for
+  a bad indexed assignment, and named typed varargs over a function alias.
+  The unmarked-project refusal also passed in the same LSP replay. The
+  direct grammar and checked range transcript
+  `standard-grammar-diagnostics-abi.json` has SHA
+  `1067974ebc3ad0004ae0e009735a7666cccd2277854818d7fbe4d0f5cb306b60`.
+- The linked Core replay passed 2,355 tests with one ignored and one
+  failing configuration fixture. That fixture still expected `.luaurc`
+  parsing to enforce source admission. Its replacement runs the current
+  Core project entry, verifies strict analysis of ordinary Lua in an
+  unmarked workspace, and confirms that both typed suffixes receive the
+  adoption diagnostic even with a valid `.luaurc`. The replacement passed.
+  `stock-luajit-document-structure-core-full.log` SHA
+  `d2ce56ea15efc8871360749e1b66119da10f7d73c3a48b169a0688e2b79c9551`.
+  `stock-luaurc-admission-core.log` SHA
+  `efc5c7ac0eeded4735be55af6d1555b747c38236c768708d75cdf1aa2e2059e3`.

@@ -1209,7 +1209,7 @@ mod tests {
     }
 
     #[test]
-    fn luau_project_config_legacy_marker_cannot_be_overridden() {
+    fn luaurc_configures_stock_lua_without_admitting_unmarked_typed_sources() {
         let workspace = ProjectWorkspace::from_loaded(
             ROOT,
             LoadedConfig {
@@ -1219,14 +1219,39 @@ mod tests {
             },
         );
         let config_sources = configs(&[(".luaurc", r#"{"languageMode":"strict"}"#)]);
-        assert!(matches!(
-            effective_luau_config(
-                &workspace,
-                &config_sources,
-                &sources(&["src/main.tua"]),
-                &LuauSettings::default()
-            ),
-            Err(LuauError::InvalidInput(_))
-        ));
+        let paths = sources(&["src/main.lua", "src/typed.tua", "src/typed.luau"]);
+        let effective = effective_luau_config(
+            &workspace,
+            &config_sources,
+            &paths,
+            &LuauSettings::default(),
+        )
+        .unwrap();
+        assert!(effective.diagnostics.is_empty());
+        assert_eq!(
+            effective.settings.module_strictness[&paths[0]],
+            LuauStrictness::Strict
+        );
+
+        let mut host = crate::AnalysisHost::new();
+        host.set_module_path_workspaces([workspace.module_path_workspace()]);
+        host.set_file_with_kind(&paths[0], "return 7\n", crate::AnalysisSourceKind::Lua);
+        let analyze = |host: &crate::AnalysisHost| {
+            host.luau_project_analysis(&workspace, &paths[0], &[], "", &effective, None)
+        };
+        assert_eq!(analyze(&host).unwrap().analysis.status, LuauStatus::Checked);
+
+        for path in &paths[1..] {
+            host.set_file_with_kind(path, "return 7\n", crate::AnalysisSourceKind::Tua);
+            let error = analyze(&host).unwrap_err();
+            let LuauError::DomainRejected(diagnostics) = error else {
+                panic!("expected a typed-source adoption diagnostic, got {error:?}");
+            };
+            assert_eq!(
+                diagnostics,
+                [crate::project_model::luau_adoption_required(path)]
+            );
+            host.remove_file(path);
+        }
     }
 }
