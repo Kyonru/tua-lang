@@ -480,6 +480,35 @@ struct ResolvedRevision {
     require_write: bool,
 }
 
+impl ResolvedRevision {
+    fn authored_luacats_hover_documentation(
+        &self,
+        snapshot: &VfsSnapshot,
+        location: &super::luau_spike::LuauEditorLocation,
+    ) -> Option<&str> {
+        if !self.generated_data.contains_key(&location.module) {
+            return None;
+        }
+        let interface = self.luacats_interfaces.get(&location.module)?;
+        let source = snapshot.source(&location.module)?;
+        let span = location.span.to_source_span(source)?;
+        let start = crate::source_text::byte_for_position(source, span.start)?;
+        let end = crate::source_text::byte_for_position(source, span.end)?;
+        let mut matching = interface.origins.iter().filter(|origin| {
+            origin.kind == super::luau_luacats::LuaCatsOriginKind::Field
+                && origin.source == (start..end)
+        });
+        let documentation = matching.next()?.documentation.as_deref()?;
+        (matching.next().is_none()
+            && !documentation.is_empty()
+            && documentation.len() <= 4096
+            && !documentation
+                .bytes()
+                .any(|byte| byte.is_ascii_control() && !matches!(byte, b'\t' | b'\n')))
+        .then_some(documentation)
+    }
+}
+
 #[derive(Debug)]
 struct CachedRequires {
     version: crate::vfs::VfsSourceVersion,
@@ -649,15 +678,42 @@ impl ProjectSession {
             cancellation,
         )?;
         let mut projected_static_lua = false;
-        // A plain Lua module may use LuaJIT syntax not accepted by the
-        // Luau grammar. Only after an upstream syntax rejection use the
-        // explicit, source-backed static interface path; ordinary
-        // compatible Lua retains actual upstream body inference.
+        let implicit_only_runtimes = if plan.generated_data.is_empty() {
+            BTreeSet::new()
+        } else {
+            qualified_game_runtime_modules(workspace.config())
+                .into_iter()
+                .filter(|module| !module.explicit_qualified)
+                .map(|module| module.canonical_runtime_key)
+                .collect::<BTreeSet<_>>()
+        };
         for (path, scan) in &scans {
-            if scan.status == LuauRequireScanStatus::SyntaxRejected
-                && workspace.source_classification(path) == ProjectSourceKind::Lua
-                && !plan.overrides.iter().any(|source| source.module == *path)
+            if workspace.source_classification(path) != ProjectSourceKind::Lua
+                || plan.overrides.iter().any(|source| source.module == *path)
             {
+                continue;
+            }
+            // The callable authoring contract for a helper may be narrower
+            // than the actual module returned by require. Keep the exact
+            // LuaCATS interface when the body depends on such a bundled
+            // runtime, or when its LuaJIT syntax exceeds Luau's grammar.
+            let implicit_runtime_import = plan.generated_data.contains_key(path)
+                && scan.requires.iter().any(|site| {
+                    implicit_only_runtimes.contains(site.literal.as_str())
+                        && matches!(
+                            modules.resolve_luau_requirement_with_declarations(
+                                path,
+                                &site.literal,
+                                &workspace.config().extension,
+                                workspace.require_path_separator(),
+                                None,
+                                &plan.declarations,
+                            ),
+                            Err(LuauModuleResolutionError::Missing)
+                        )
+                });
+            if scan.status == LuauRequireScanStatus::SyntaxRejected || implicit_runtime_import {
+                plan.generated_data.remove(path);
                 match self.source_catalog.project_static(snapshot, path) {
                     Ok(Some(source)) => {
                         plan.overrides.push(source);
@@ -1503,6 +1559,13 @@ impl ProjectSession {
         }
         if analysis.status == LuauStatus::Checked {
             for query in &mut analysis.queries {
+                if let Some(documentation) =
+                    query.authored_member_hover.as_ref().and_then(|location| {
+                        resolved.authored_luacats_hover_documentation(request.snapshot, location)
+                    })
+                {
+                    query.authored_hover_documentation = Some(documentation.to_owned());
+                }
                 require_completion::augment_require_completions(
                     query,
                     request.entry,

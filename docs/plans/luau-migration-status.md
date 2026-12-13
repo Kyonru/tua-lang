@@ -6145,3 +6145,30 @@ qualification, and M8 requires a replay using its final HEAD.
   All 16 document, native require-link and file-move controls passed.
   `stock-document-links-lsp-shared-route.log` SHA
   `9605c38df8fdcb50037f52ba5b3546606ae4164cdec32fa7e332545ca799b225`.
+- Complete LuaCATS parameter and return contracts on supported local
+  functions now inform upstream analysis of the original Lua body. The
+  temporary type annotations are anchored to authored token boundaries.
+  A direct native replay inferred the original parameter and local
+  types, reported the precise changed argument, and rechecked only the
+  provider after an overlay. The supported LuaCATS interface stays
+  precise for a LuaJIT-only body or a body requiring an installed game
+  runtime whose full module interface has yet to qualify. The latter
+  preserves the established BrineVector-derived Vec2 behavior.
+  `luacats-authored-body-insertion-probe.json` SHA
+  `af5fd828772accf112b3f1211cfc66c7d6099d156e99177dd818845e7a90301d`.
+- Both CLI body controls passed, including optional parameters, multiple
+  return values, byte-for-byte Lua output and execution in stock LuaJIT.
+  All five mock shader workflows that timed out under concurrent load
+  passed in the quiet replay. All 199 workflows passed together on the
+  final source in the serial linked CLI replay.
+  `luacats-authored-body-runtime-quiet.log` SHA
+  `465b33bfcceb53c3d00da978c80dbc4a482c4681488bb10800ff7b637015f26a`.
+  `luacats-authored-body-cli-serial.log` SHA
+  `e8762c22f7ed00b44c7791412784e138ad2442aff4ccc7c8eb02f78af61fcbc5`.
+- All 50 linked adopted-editor, module graph and LuaCATS documentation
+  controls passed after the BrineVector correction. The body replay
+  verifies the authored `input` diagnostic on an unsaved edit, the
+  updated local hover, the unchanged imported return type and the
+  preserved contract after an unsaved LuaJIT-specific edit.
+  `luacats-authored-body-lsp-serial.log` SHA
+  `e324548eb3e29a371618d332df235e09bf8a00d88b14fb2c457f4afe3140ed2a`.

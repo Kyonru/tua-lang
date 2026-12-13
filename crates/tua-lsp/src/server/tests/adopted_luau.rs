@@ -811,6 +811,68 @@ fn adopted_luau_luacats_definition_targets_authored_metadata() {
 }
 
 #[test]
+fn adopted_lua_body_checks_authored_luacats_parameters_and_imported_returns() {
+    let project = TempProject::new("adopted-luacats-body");
+    project.write("tua.toml", CONFIG);
+    let provider = r#"--- Adds a step.
+---@param input number starting counter
+---@return number updated counter
+local function advance(input)
+  local nextValue = input + 1
+  return nextValue
+end
+
+return { advance = advance }
+"#;
+    let consumer =
+        "local Counter = require('./counter')\nlocal result = Counter.advance(1)\nreturn result\n";
+    project.write("src/counter.lua", provider);
+    project.write("src/main.tua", consumer);
+    let provider_uri = project.uri_for("src/counter.lua");
+    let consumer_uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&provider_uri, provider));
+    server.send(did_open(&consumer_uri, consumer));
+    server.send(hover_request(2, &provider_uri, provider, "nextValue ="));
+    server.send(hover_request(3, &consumer_uri, consumer, "result ="));
+    assert_hover_contains(server.output(), 2, "nextValue: number");
+    assert_hover_contains(server.output(), 3, "result: number");
+
+    let broken = provider.replace("input + 1", "string.upper(input)");
+    server.send(did_change(&provider_uri, &broken, 2));
+    server.send(text_document_diagnostic_request(4, &provider_uri));
+    let reply = response_with_id(server.output(), 4);
+    let diagnostics = reply["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic["code"] == "TL1100" && range_text(&broken, &diagnostic["range"]) == "input"
+        }),
+        "{diagnostics:?}"
+    );
+    server.send(hover_request(5, &provider_uri, &broken, "nextValue ="));
+    assert_hover_contains(server.output(), 5, "nextValue: string");
+    server.send(hover_request(6, &consumer_uri, consumer, "result ="));
+    assert_hover_contains(server.output(), 6, "result: number");
+
+    let luajit_source = format!("local serial = 1ULL\n\n{provider}");
+    server.send(did_change(&provider_uri, &luajit_source, 3));
+    server.send(text_document_diagnostic_request(7, &provider_uri));
+    let reply = response_with_id(server.output(), 7);
+    let diagnostics = reply["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert!(
+        diagnostics.iter().all(|item| item["severity"] != 1),
+        "{diagnostics:?}"
+    );
+    server.send(hover_request(8, &consumer_uri, consumer, "result ="));
+    assert_hover_contains(server.output(), 8, "result: number");
+}
+
+#[test]
 fn adopted_luau_signal_signature_hides_generated_receiver_preserving_checked_payload() {
     let project = TempProject::new("adopted-signal-signature");
     project.write("tua.toml", CONFIG);

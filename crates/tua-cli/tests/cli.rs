@@ -2672,6 +2672,55 @@ return { set = set }
 }
 
 #[test]
+fn build_checks_luacats_function_bodies_and_copies_original_runtime_lua() {
+    let temp = TempDir::new("lua-cats-original-function-body");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        format!("language = 'luau'\n{DEFAULT_CONFIG_TEXT}"),
+    )
+    .unwrap();
+    let source = temp.path().join("src");
+    fs::create_dir_all(&source).unwrap();
+    let provider = r#"---@param value number
+---@param increment? number
+---@return number
+---@return boolean
+local function advance(value, increment)
+  local nextValue = value + (increment or 1)
+  return nextValue, true
+end
+
+return { advance = advance }
+"#;
+    fs::write(source.join("counter.lua"), provider).unwrap();
+    fs::write(
+        source.join("main.tua"),
+        "local Counter = require('./counter')\nlocal value: number, updated: boolean = Counter.advance(1)\nassert(value == 2 and updated)\n",
+    )
+    .unwrap();
+
+    let output = tua()
+        .arg("build")
+        .current_dir(temp.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let build = temp.path().join("build");
+    assert_eq!(
+        fs::read(build.join("counter.lua")).unwrap(),
+        provider.as_bytes()
+    );
+    if let Some(lua) = working_lua_runtime() {
+        let runtime = Command::new(lua)
+            .arg("main.lua")
+            .current_dir(build)
+            .output()
+            .unwrap();
+        assert!(runtime.status.success(), "{runtime:?}");
+    }
+}
+
+#[test]
 fn check_lets_callers_omit_optional_lua_doc_parameters() {
     let temp = TempDir::new("check-optional-lua-doc-params");
 

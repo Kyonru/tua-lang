@@ -50,6 +50,12 @@ cannot parse that syntax, a statically known export or a LuaCATS
 contract supplies the module's types. See the [migration guide](luau-migration.md)
 for adopting existing typed projects and target restrictions.
 
+Lua modules that use `---@param` and `---@return` to fully describe top-level
+local functions can retain their authored bodies for upstream checking when
+Luau accepts the source syntax. Hover and diagnostics use the original Lua
+locations, and importers see the checked function contracts. The build copies
+the original Lua file unchanged.
+
 ## Use Typed Lua Standard Libraries
 
 Tua supplies types for common Lua and LuaJIT globals. For `os.date`, the

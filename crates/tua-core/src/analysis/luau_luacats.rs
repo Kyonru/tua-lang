@@ -83,6 +83,7 @@ pub struct LuaCatsProjection {
     pub origins: Vec<LuaCatsOrigin>,
     pub annotations: Vec<LuaDocAnnotation>,
     pub annotation_diagnostics: Vec<Diagnostic>,
+    pub(crate) body_insertions: Arc<Vec<LuauGeneratedDataInsertion>>,
 }
 
 impl LuaCatsProjection {
@@ -2129,6 +2130,11 @@ fn project_interface(
     }
     let mut extractor = Extractor::new(&parsed, input.source);
     let returned = extractor.extract()?;
+    let body_insertions = if input.library.is_none() {
+        authored_function_insertions(&extractor).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let mut writer = Writer::default();
     writer.text("--!strict\n-- Generated LuaCATS interface, analysis only.\n\n");
     for alias in &extractor.aliases {
@@ -2152,6 +2158,7 @@ fn project_interface(
         origins: writer.origins,
         annotations: parsed.lua_doc_annotations,
         annotation_diagnostics: parsed.lua_doc_diagnostics,
+        body_insertions: Arc::new(body_insertions),
     })
 }
 
@@ -2162,6 +2169,105 @@ pub struct LuauGeneratedDataInsertion {
 }
 
 pub type GeneratedDataAnnotations = BTreeMap<PathBuf, Arc<Vec<LuauGeneratedDataInsertion>>>;
+
+/// Qualify a module for checking its original body with the complete
+/// parameter and return contracts of ordinary authored local functions.
+fn authored_function_insertions(
+    extractor: &Extractor<'_>,
+) -> Option<Vec<LuauGeneratedDataInsertion>> {
+    let parsed = extractor.parsed;
+    let annotations = &parsed.lua_doc_annotations;
+    if annotations.is_empty()
+        || !parsed.lua_doc_diagnostics.is_empty()
+        || annotations.iter().any(|tag| {
+            !matches!(
+                tag.kind,
+                LuaDocAnnotationKind::Param(_) | LuaDocAnnotationKind::Return(_)
+            )
+        })
+    {
+        return None;
+    }
+    let mut represented = 0;
+    let mut insertions = Vec::new();
+    for statement in parsed.ast.nodes().stmts() {
+        let Stmt::LocalFunction(function) = statement else {
+            continue;
+        };
+        let tags = extractor.leading(function);
+        if tags.is_empty() {
+            continue;
+        }
+        if !tags
+            .iter()
+            .any(|tag| matches!(tag.kind, LuaDocAnnotationKind::Return(_)))
+        {
+            return None;
+        }
+        let body = function.body();
+        let Value::Function(contracts) = extractor.function(body, &tags, None, false).ok()? else {
+            return None;
+        };
+        let [contract] = contracts.as_slice() else {
+            return None;
+        };
+        if contract.returns.is_empty() || contract.params.len() != body.parameters().len() {
+            return None;
+        }
+        for (node, parameter) in body.parameters().iter().zip(&contract.params) {
+            let Parameter::Name(name) = node else {
+                return None;
+            };
+            if parameter.dynamic {
+                return None;
+            }
+            let mut writer = Writer::default();
+            writer.text(if parameter.optional { ": (" } else { ": " });
+            writer
+                .type_contract(
+                    &parameter.ty,
+                    None,
+                    LuaCatsOriginKind::Parameter,
+                    &parameter.name,
+                    false,
+                )
+                .ok()?;
+            if parameter.optional {
+                writer.text(")?");
+            }
+            insertions.push(LuauGeneratedDataInsertion {
+                at: extractor.coordinates.node(name)?.end,
+                text: writer.source,
+            });
+        }
+        let mut writer = Writer::default();
+        writer.text(": ");
+        let pack = contract.returns.len() > 1;
+        if pack {
+            writer.text("(");
+        }
+        for (index, returned) in contract.returns.iter().enumerate() {
+            if index > 0 {
+                writer.text(", ");
+            }
+            writer
+                .type_contract(returned, None, LuaCatsOriginKind::Return, "", false)
+                .ok()?;
+        }
+        if pack {
+            writer.text(")");
+        }
+        insertions.push(LuauGeneratedDataInsertion {
+            at: extractor
+                .coordinates
+                .node(body.parameters_parentheses().tokens().1)?
+                .end,
+            text: writer.source,
+        });
+        represented += tags.len();
+    }
+    (represented == annotations.len()).then_some(insertions)
+}
 
 fn generated_data_annotation(
     extractor: &Extractor<'_>,

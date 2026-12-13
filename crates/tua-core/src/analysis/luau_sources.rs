@@ -520,10 +520,14 @@ impl SourceCatalog {
                 );
             }
             paths.push(path.to_path_buf());
-            if let Some(source_override) = self.interfaces[path].source_override.as_ref() {
-                overrides.push(source_override.clone());
-            }
             if let Some(projection) = self.projection(path) {
+                if !projection.body_insertions.is_empty() {
+                    generated_data
+                        .insert(path.to_path_buf(), Arc::clone(&projection.body_insertions));
+                } else if let Some(source_override) = self.interfaces[path].source_override.as_ref()
+                {
+                    overrides.push(source_override.clone());
+                }
                 projections.insert(path.to_path_buf(), projection);
             }
         }
