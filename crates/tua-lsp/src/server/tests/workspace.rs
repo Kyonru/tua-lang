@@ -597,96 +597,76 @@ return player
     assert_completion_labels(server.output(), 3, []);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_resolves_imports_from_nested_project_config() {
     let temp = TempProject::new("nested-import-config");
-
+    let source = "local functions = require(\"./functions\")\nreturn functions.hp\n";
     temp.write(
         "examples/features/tua.toml",
-        r#"source = "src"
-
-[diagnostics]
-missing_requires = true
-"#,
+        "language = 'luau'\nsource = 'src'\n",
     );
+    temp.write("examples/features/src/imports.tua", source);
     temp.write(
-        "examples/features/src/imports.tua",
-        "local Functions = import(\"./functions\")\nreturn Functions\n",
+        "examples/features/src/functions.luau",
+        "return { hp = 10 }\n",
     );
-    temp.write("examples/features/src/functions.tua", "return {}\n");
 
     let uri = temp.uri_for("examples/features/src/imports.tua");
-    let source = fs::read_to_string(temp.path.join("examples/features/src/imports.tua"))
-        .expect("fixture source should exist");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
-    server.send(did_open(&uri, &source));
-    let diagnostics = last_published_diagnostics(server.output(), &uri);
-
-    assert_eq!(diagnostics, Vec::<Value>::new());
+    server.send(did_open(&uri, source));
+    server.send(hover_request(2, &uri, source, "hp"));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    assert_hover_contains(server.output(), 2, "hp: number");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_resolves_imports_from_nearest_config_without_workspace_root() {
     let temp = TempProject::new("open-file-import-config");
-
+    let source = "local functions = require(\"./functions\")\nreturn functions.enabled\n";
     temp.write(
         "examples/features/tua.toml",
-        r#"source = "src"
-
-[diagnostics]
-missing_requires = true
-"#,
+        "language = 'luau'\nsource = 'src'\n",
     );
+    temp.write("examples/features/src/imports.tua", source);
     temp.write(
-        "examples/features/src/imports.tua",
-        "local Functions = import(\"./functions\")\nreturn Functions\n",
+        "examples/features/src/functions.lua",
+        "return { enabled = true }\n",
     );
-    temp.write("examples/features/src/functions.tua", "return {}\n");
 
     let uri = temp.uri_for("examples/features/src/imports.tua");
-    let source = fs::read_to_string(temp.path.join("examples/features/src/imports.tua"))
-        .expect("fixture source should exist");
     let mut server = TestServer::new();
 
-    server.send(did_open(&uri, &source));
-    let diagnostics = last_published_diagnostics(server.output(), &uri);
-
-    assert_eq!(diagnostics, Vec::<Value>::new());
+    server.send(did_open(&uri, source));
+    server.send(hover_request(2, &uri, source, "enabled"));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    assert_hover_contains(server.output(), 2, "enabled: boolean");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn watched_child_import_create_clears_missing_import_diagnostic() {
     let temp = TempProject::new("watched-child-import-create");
-    let main = "local Functions = import(\"./functions\")\nreturn Functions\n";
+    let main = "local functions = require(\"./functions\")\nreturn functions.label\n";
 
-    temp.write(
-        "tua.toml",
-        r#"source = "src"
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/menu/imports.tua", main);
 
-[diagnostics]
-missing_requires = true
-"#,
-    );
-    temp.write("src/imports.tua", main);
-
-    let imports_uri = temp.uri_for("src/imports.tua");
-    let functions_uri = temp.uri_for("src/functions.tua");
+    let imports_uri = temp.uri_for("src/menu/imports.tua");
+    let functions_uri = temp.uri_for("src/menu/functions.luau");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&imports_uri, main));
 
     let initial = last_published_diagnostics(server.output(), &imports_uri);
-    assert!(initial
-        .iter()
-        .any(|diagnostic| diagnostic["code"] == "TL4002"));
+    assert_eq!(diagnostic_codes(&initial), ["TL4002"]);
 
-    temp.write("src/functions.tua", "return {}\n");
+    temp.write("src/menu/functions.luau", "return { label = 'Play' }\n");
     server.send(watched_files_changed([(&functions_uri, 1)]));
-
-    assert_eq!(
-        last_published_diagnostics(server.output(), &imports_uri),
-        Vec::<Value>::new()
-    );
+    server.send(hover_request(2, &imports_uri, main, "label"));
+    assert!(last_published_diagnostics(server.output(), &imports_uri).is_empty());
+    assert_hover_contains(server.output(), 2, "label: string");
 }
 #[test]
 fn pull_diagnostics_refresh_after_configuration_change() {

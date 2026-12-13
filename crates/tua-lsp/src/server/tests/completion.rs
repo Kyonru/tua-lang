@@ -426,21 +426,27 @@ fn completion_returns_module_label_details() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_indexes_module_paths_from_the_configured_output_root() {
     let temp = TempProject::new("output-module-completion");
-    let source = r#"local ImportedRuntime = import("run")
-local RequiredRuntime = require("run")"#;
+    let source = r#"type Runtime = typeof(require("runtime"))
+local runtime: Runtime = require("runtime")
+return runtime
+"#;
     let uri = temp.uri_for("src/main.tua");
 
-    temp.write("tua.toml", "source = \"src\"\nout = \"build\"\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\nout = 'build'\n",
+    );
     temp.write("src/main.tua", source);
-    temp.write("build/runtime.lua", "return {}\n");
+    temp.write("build/runtime.lua", "return { hp = 10 }\n");
 
     let output = run_messages(vec![
         initialize_with_root(1, temp.uri()),
         did_open(&uri, source),
-        completion_request(2, &uri, source, "import(\"run"),
-        completion_request(3, &uri, source, "require(\"run"),
+        completion_request(2, &uri, source, "typeof(require(\"run"),
+        completion_request(3, &uri, source, "runtime: Runtime = require(\"run"),
     ]);
 
     assert_completion_labels(&output, 2, ["runtime"]);
@@ -448,14 +454,18 @@ local RequiredRuntime = require("run")"#;
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn watched_output_modules_update_snapshot_backed_completion_inventory() {
     let temp = TempProject::new("watched-output-module-completion");
-    let source = r#"local Watched = import("wat")"#;
+    let source = "return require(\"wat\")\n";
     let uri = temp.uri_for("src/main.tua");
     let module_uri = temp.uri_for("build/watched.lua");
     let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\nout = \"build\"\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\nout = 'build'\n",
+    );
     temp.write("src/main.tua", source);
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));

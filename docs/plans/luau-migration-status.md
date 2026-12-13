@@ -6853,3 +6853,13 @@ qualification, and M8 requires a replay using its final HEAD.
   `24590a53388d9e486e449d329854f23291b81fa4a2cf37e25eb56c7bb860b4aa`.
   `stock-dynamic-require-canonical/report.json` SHA
   `1518d26def610798cc9a5d7462eb7630af694582a6a533d6c6136b3f798dd27d`.
+- Ported five standard workspace resolver controls. A typed source can
+  complete an authored stock Lua module in the configured output root in
+  both runtime and type-only requires. Creating or deleting that module
+  refreshes completion. Nested project files and loose editor windows
+  find the nearest manifest and infer the provider's field through the
+  exact `.luau` or `.lua` dependency. A watched relative dependency in a
+  nested folder clears the missing diagnostic and supplies a typed hover.
+  All five linked controls passed on the adopted path.
+  `retained-workspace-and-output-first-linked.log` SHA
+  `1948b43ef87abd4383e1b276a6791d908b65a9d133a613bb5d0fd3a59ce41b42`.
