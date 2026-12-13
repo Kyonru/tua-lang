@@ -6322,6 +6322,62 @@ fn lint_reports_dynamic_require_bindings_as_unused_imports() {
     assert!(!stderr.contains("unused local `moduleName`"));
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn native_lint_preserves_unused_functions_and_dynamic_imports() {
+    let temp = TempDir::new("native-unused-functions-and-imports");
+    let root = temp.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        "language = 'luau'\nsource = 'src'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.luau"),
+        r#"--!nonstrict
+function print(_value)
+end
+function unusedGlobal()
+end
+local function print(_value)
+end
+local function callback()
+    return true
+end
+local function invoke(fn)
+    return fn()
+end
+local moduleName = "runtime"
+local Dynamic = require(moduleName)
+return invoke(callback)
+"#,
+    )
+    .unwrap();
+    let lint = || {
+        let output = tua().arg("lint").current_dir(root).output().unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let diagnostics = lint();
+    for expected in [
+        "main.luau:2:10 warning TL4038: built-in global `print`",
+        "main.luau:4:10 warning TL4055: Function 'unusedGlobal' is never used",
+        "main.luau:6:16 warning TL4055: Function 'print' is never used",
+        "main.luau:15:7 warning TL4054: Import 'Dynamic' is never used",
+    ] {
+        assert!(diagnostics.contains(expected), "{expected}\n{diagnostics}");
+    }
+    assert_eq!(diagnostics.matches("warning TL4055").count(), 2);
+    assert_eq!(diagnostics.matches("warning TL4054").count(), 1);
+    assert!(!diagnostics.contains("main.luau:2:10 warning TL4055"));
+
+    fs::write(root.join(".luaurc"), r#"{"lint":{"FunctionUnused":false}}"#).unwrap();
+    let diagnostics = lint();
+    assert!(!diagnostics.contains("TL4055"));
+    assert!(diagnostics.contains("TL4054"));
+}
+
 #[test]
 fn lint_ignores_formatting_differences() {
     let temp = TempDir::new("lint-empty-lines");

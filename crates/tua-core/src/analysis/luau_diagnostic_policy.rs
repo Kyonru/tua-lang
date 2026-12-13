@@ -7,6 +7,8 @@ use super::luau_spike::LuauDiagnosticPolicy;
 const STANDARD_UPSTREAM_LINTS: u64 = LuauDiagnosticPolicy::DUPLICATE_LOCAL
     | (1 << 3) // GlobalUsedAsLocal
     | (1 << 6) // MultiLineStatement
+    | (1 << 8) // FunctionUnused
+    | (1 << 9) // ImportUnused
     | (1 << 10) // BuiltinGlobalWrite, validated against the stock and game catalogs
     | (1 << 11) // PlaceholderRead
     | (1 << 13) // UnknownType, validated against the stock type names

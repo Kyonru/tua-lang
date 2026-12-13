@@ -2681,7 +2681,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 if (validated != session.validated.end() && validated->second.directGlobalWrites)
                 {
                     const char* severity = stockLintSeverity(session, *source, LintWarning::Code_BuiltinGlobalWrite);
-                    if (severity || policy.value("unscopedGlobalWrites", false))
+                    const auto functionUnused = stockLintSeverity(session, *source, LintWarning::Code_FunctionUnused);
+                    if (severity || functionUnused || policy.value("unscopedGlobalWrites", false))
                     {
                         Json writes = Json::array();
                         for (const auto& write : *validated->second.directGlobalWrites)

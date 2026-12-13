@@ -1636,7 +1636,17 @@ impl LuauSession {
             &result.stock_string_calls,
             result.stock_string_severity,
         ));
+        let protected_writes =
+            stock_global_details::protected_write_positions(&result.stock_global_writes);
         result.diagnostics.retain_mut(|diagnostic| {
+            if diagnostic.code.as_deref() == Some("FunctionUnused")
+                && diagnostic.module == input.entry
+                && protected_writes.contains(&diagnostic.span.start)
+            {
+                // Stock global replacements have a dedicated write lint.
+                // An unused local of the same name is a different binding.
+                return false;
+            }
             if let Some(code @ ("TuaLuaTypeName" | "TuaLoveTypeName")) = diagnostic.code.as_deref()
             {
                 let Some(message) = crate::runtime_type::unrecognized_name(

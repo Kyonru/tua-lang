@@ -10,7 +10,7 @@ use crate::lua::{
 };
 
 use super::{
-    AuthoredLines, LuauDiagnostic, LuauDiagnosticOrigin, LuauDiagnosticPolicy,
+    AuthoredLines, LuauBytePosition, LuauDiagnostic, LuauDiagnosticOrigin, LuauDiagnosticPolicy,
     LuauDiagnosticSeverity, LuauSpan,
 };
 
@@ -31,6 +31,14 @@ pub(super) fn validate(writes: &[Write], lines: &AuthoredLines<'_>) -> bool {
                     line.get(write.span.start.1 as usize..write.span.end.1 as usize)
                 }) == Some(write.name.as_str())
         })
+}
+
+pub(super) fn protected_write_positions(writes: &[Write]) -> BTreeSet<LuauBytePosition> {
+    writes
+        .iter()
+        .filter(|write| is_protected_tua_global(&write.name))
+        .map(|write| write.span.start)
+        .collect()
 }
 
 pub(super) fn diagnostics(

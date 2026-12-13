@@ -5280,3 +5280,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `99fb20ddbf5277d7323237b582980157c5a3b7b6483fb83900d4b5d43c103020`.
   The tested debug executable, built from this change before commit, has
   SHA `276ffc8efcf1bd626fdda2bf1ed972ac87abb67075cc8bf6a32dade45bb063f7`.
+
+### Unused functions and imports
+
+- Default `TL4054` and `TL4055` now use upstream `ImportUnused` and
+  `FunctionUnused`. The exact protected global write suppresses its own
+  unused warning. A local of the same name retains the warning and edit.
+  Module overrides, references through exported types and dynamic require
+  bindings were qualified. A function passed as a value remains a use.
+- Four frozen cases matched the original diagnostic codes and locations.
+  The mapped warnings use Luau's message spelling. API and LSP observed
+  the import warning through an unsaved edit and restore. The shared action
+  policy offered the unused-local edit and withheld it for the protected
+  global. All 52 canonical projects passed again.
+- Under `unused-symbol-retirement`, `report.json` SHA
+  `78c6b3a360f9b9cddca5d07f7e70fca164dcdc31dfb861b72a1641a229fd68d8`
+  and `canonical/report.json` SHA
+  `ee4a949124472cf5cf8cf60a1db1b3ec69915118b05802f6906837cd8dff640b`.
+  The tested debug executable, built from this change before commit, has
+  SHA `8dc131c85a2fee4aec72c81aa8167b8cdafc43f183750a3fa1042408ff9ccdbe`.
+- The next CLI admission control found a plain Lua shader regression.
+  A stock `.lua` loader produced `TL2016` at the shader and loader in the
+  frozen and unmarked routes. The marked route skipped both diagnostics.
+  Restore plain Lua shader checking before removing the old checker route.
+  Under `plain-check-controls`, `plain-shader.json` SHA
+  `cd8e01552e48e4b2227595123d8058447568015a621a13c0ab13b7a7247e6486`.
