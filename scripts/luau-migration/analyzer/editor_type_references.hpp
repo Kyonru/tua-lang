@@ -197,6 +197,7 @@ struct AliasOccurrences : AstVisitor
     }
 
     bool visit(AstType* type) override { return visit(static_cast<AstNode*>(type)); }
+    bool visit(AstTypePack* pack) override { return visit(static_cast<AstNode*>(pack)); }
 
     bool visit(AstExprCall* call) override
     {
@@ -267,6 +268,7 @@ struct AliasRenameConflict : AstVisitor
     }
 
     bool visit(AstType* type) override { return visit(static_cast<AstNode*>(type)); }
+    bool visit(AstTypePack* pack) override { return visit(static_cast<AstNode*>(pack)); }
     bool visit(AstStatTypeAlias* value) override
     {
         conflict |= replacement == value->name.value;

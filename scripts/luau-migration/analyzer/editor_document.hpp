@@ -194,14 +194,27 @@ struct DocumentSymbolsVisitor : DocumentTraversal
         --depth;
     }
 
+    void annotationDetail(Json& item, const AstNode* annotation, const char* prefix = "")
+    {
+        if (!annotation || !view.index->exact(annotation->location))
+            return;
+        const auto label = view.spelling(annotation->location);
+        if (!label.empty() && label.size() <= 1024)
+            item["detail"] = prefix + label;
+    }
+
     void functionChildren(AstExprFunction* function, Json& item)
     {
         if (!function)
             return;
+        annotationDetail(item, function->returnAnnotation, "returns ");
         withChildren(item, [&] {
             for (auto argument : function->args)
                 if (auto parameter = symbol(argument->name.value, "parameter", argument->location, argument->location))
+                {
+                    annotationDetail(*parameter, argument->annotation);
                     children->push_back(std::move(*parameter));
+                }
             if (function->body)
                 function->body->visit(this);
         });
@@ -242,6 +255,7 @@ struct DocumentSymbolsVisitor : DocumentTraversal
             auto table = value ? value->as<AstExprTable>() : nullptr;
             if (auto item = symbol(local->name.value, function ? "function" : "variable", node->location, local->location))
             {
+                annotationDetail(*item, local->annotation);
                 if (function)
                     functionChildren(function, *item);
                 else if (table)
@@ -307,10 +321,15 @@ struct DocumentSymbolsVisitor : DocumentTraversal
             return false;
         if (auto table = node->list.data[0]->as<AstExprTable>())
         {
-            Json exports{{"children", Json::array()}};
-            tableChildren(table, exports);
-            for (auto& item : exports["children"])
-                children->push_back(std::move(item));
+            const auto start = node->location.begin;
+            const Location keyword(start, Position(start.line, start.column + 6));
+            if (view.spelling(keyword) == "return")
+                if (auto item = symbol("exports", "export-table", node->location, keyword))
+                {
+                    tableChildren(table, *item);
+                    if (!(*item)["children"].empty())
+                        children->push_back(std::move(*item));
+                }
         }
         return false;
     }
@@ -321,13 +340,17 @@ struct DocumentSymbolsVisitor : DocumentTraversal
             return false;
         if (auto item = symbol(node->name.value, "type-alias", node->location, node->nameLocation))
         {
+            annotationDetail(*item, node->type, "type ");
             if (auto table = node->type->as<AstTypeTable>())
                 withChildren(*item, [&] {
                     for (const auto& property : table->props)
                     {
                         Location range(property.location.begin, property.type ? property.type->location.end : property.location.end);
                         if (auto field = symbol(property.name.value, "field", range, property.location))
+                        {
+                            annotationDetail(*field, property.type);
                             children->push_back(std::move(*field));
+                        }
                     }
                 });
             children->push_back(std::move(*item));
@@ -401,24 +424,58 @@ inline Json foldingRanges(const SourceModule& source, DocumentSourceView view,
     if (source.root)
         source.root->visit(&visitor);
     std::vector<Position> regions;
+    std::optional<Location> commentBlock;
+    auto finishComments = [&] {
+        if (commentBlock)
+            visitor.add(*commentBlock, "comment");
+        commentBlock.reset();
+    };
     for (const auto& comment : source.commentLocations)
     {
         if (!visitor.step())
             break;
         if (comment.type == Lexeme::BlockComment)
+        {
+            finishComments();
             visitor.add(comment.location, "comment");
+        }
         else if (comment.type == Lexeme::Comment)
         {
             const auto text = view.spelling(comment.location);
             if (text.rfind("--#region", 0) == 0)
-                regions.push_back(comment.location.end);
-            else if (text.rfind("--#endregion", 0) == 0 && !regions.empty())
             {
-                visitor.add(Location(regions.back(), comment.location.begin), "region");
-                regions.pop_back();
+                finishComments();
+                regions.push_back(comment.location.end);
+            }
+            else if (text.rfind("--#endregion", 0) == 0)
+            {
+                finishComments();
+                if (!regions.empty())
+                {
+                    visitor.add(Location(regions.back(), comment.location.begin), "region");
+                    regions.pop_back();
+                }
+            }
+            else
+            {
+                const auto begin = comment.location.begin;
+                const auto prefix = view.index->spelling(Location(Position(begin.line, 0), begin));
+                if (prefix.find_first_not_of(" \t") != std::string_view::npos)
+                {
+                    finishComments();
+                    continue;
+                }
+                if (commentBlock && commentBlock->end.line + 1 == begin.line)
+                    commentBlock->end = comment.location.end;
+                else
+                {
+                    finishComments();
+                    commentBlock = comment.location;
+                }
             }
         }
     }
+    finishComments();
     return std::move(visitor.ranges);
 }
 

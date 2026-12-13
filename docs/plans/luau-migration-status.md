@@ -5963,3 +5963,16 @@ qualification, and M8 requires a replay using its final HEAD.
   SHA `07a839a5c2d407492bffa1586cc51e1b3adf27b32ed3fb5a52285ac8066c69da`
   and `retained-stock-asset-shader-replay.log` SHA
   `6cc35d75fd2eaa9217b2259689f3a210d46af98ae7bc9202f0326422b29ff3ed`.
+- All nine linked document feature controls and the retained workspace
+  symbol cache control passed. Outlines preserve authored annotation
+  details and group returned table exports under the exact return token.
+  Adjacent standalone comments fold even while a nearby expression is
+  unfinished. The adopted reference lens now includes local type aliases
+  inside return type packs, follows the checked alias identity when another
+  module declares the same name, and omits non-exported functions.
+  `document-return-pack-graph-replay.log` SHA
+  `3dc4df932f1d6dd95687b4d597e3914e719723f058780743bf23d6781fd2987b`
+  and `document-return-pack-alias-abi.json` SHA
+  `3bc3d41fb3889df2108a5637764ef567e025ba907798d635c0e8399cb232e33c`.
+  The direct ABI replay also passed checked cross-module alias references,
+  rename and reverse dependency checks.

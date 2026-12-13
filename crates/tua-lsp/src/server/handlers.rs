@@ -381,6 +381,11 @@ impl LspServer {
         let request_uri = message
             .get("params")
             .and_then(|params| request_document_uri(params, method));
+        if request == RequestKind::DocumentSymbol
+            && request_uri.is_some_and(|uri| !self.analysis.contains_document(uri))
+        {
+            return response(id, json!([]));
+        }
         if let Some(uri) =
             request_uri.filter(|uri| request == RequestKind::Diagnostic && is_config_uri(uri))
         {
@@ -6236,6 +6241,7 @@ fn adopted_symbol_kind(kind: tua_core::analysis::luau_spike::LuauDocumentSymbolK
         Method => 6,
         TypeAlias => 11,
         Field => 8,
+        ExportTable => 19,
     }
 }
 
@@ -6244,14 +6250,18 @@ fn adopted_document_symbol(
     symbol: &tua_core::analysis::luau_spike::LuauDocumentSymbol,
     source: &str,
 ) -> Option<Value> {
-    Some(json!({
+    let mut value = json!({
         "name":symbol.name,
         "kind":adopted_symbol_kind(symbol.kind),
         "range":lsp_range_for_source(source, symbol.range.to_source_span(source)?),
         "selectionRange":lsp_range_for_source(source, symbol.selection_range.to_source_span(source)?),
         "children":symbol.children.iter().map(|child| adopted_document_symbol(child, source))
             .collect::<Option<Vec<_>>>()?,
-    }))
+    });
+    if let Some(detail) = &symbol.detail {
+        value["detail"] = json!(detail);
+    }
+    Some(value)
 }
 
 #[cfg(feature = "luau-migration-spike")]

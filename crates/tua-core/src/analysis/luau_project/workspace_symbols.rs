@@ -64,6 +64,10 @@ impl Search<'_> {
     ) -> Result<(), LuauError> {
         for symbol in symbols {
             self.cancelled()?;
+            if symbol.kind == LuauDocumentSymbolKind::ExportTable {
+                self.native_symbols(module, source, lines, &symbol.children, container)?;
+                continue;
+            }
             let kind = match symbol.kind {
                 LuauDocumentSymbolKind::Function | LuauDocumentSymbolKind::Method => {
                     Some(WorkspaceSymbolKind::Function)
@@ -71,7 +75,7 @@ impl Search<'_> {
                 LuauDocumentSymbolKind::TypeAlias => Some(WorkspaceSymbolKind::TypeAlias),
                 LuauDocumentSymbolKind::Field => Some(WorkspaceSymbolKind::Field),
                 LuauDocumentSymbolKind::Variable => Some(WorkspaceSymbolKind::Local),
-                LuauDocumentSymbolKind::Parameter => None,
+                LuauDocumentSymbolKind::Parameter | LuauDocumentSymbolKind::ExportTable => None,
             };
             if let Some((kind, score)) =
                 kind.zip(symbol_name_score(&symbol.name, container, self.query))

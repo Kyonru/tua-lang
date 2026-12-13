@@ -8,6 +8,7 @@ use std::sync::Arc;
 const MAX_DOCUMENT_ELEMENTS: usize = 4096;
 const MAX_SYMBOL_DEPTH: usize = 48;
 const MAX_LABEL_BYTES: usize = 8192;
+const MAX_OUTLINE_DETAIL_BYTES: usize = 1032;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -18,6 +19,7 @@ pub enum LuauDocumentSymbolKind {
     TypeAlias,
     Field,
     Parameter,
+    ExportTable,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -25,6 +27,8 @@ pub enum LuauDocumentSymbolKind {
 pub struct LuauDocumentSymbol {
     pub name: String,
     pub kind: LuauDocumentSymbolKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
     pub range: LuauSpan,
     pub selection_range: LuauSpan,
     pub children: Vec<LuauDocumentSymbol>,
@@ -113,6 +117,9 @@ pub(super) fn validate_document_symbols(
             *count = count.saturating_add(1);
             if *count > MAX_DOCUMENT_ELEMENTS
                 || !valid_label(&symbol.name)
+                || symbol.detail.as_ref().is_some_and(|detail| {
+                    detail.is_empty() || detail.len() > MAX_OUTLINE_DETAIL_BYTES
+                })
                 || !nonempty_span(lines, symbol.range)
                 || !nonempty_span(lines, symbol.selection_range)
                 || !encloses(symbol.range, symbol.selection_range)
@@ -242,6 +249,7 @@ mod tests {
         let mut symbols = vec![LuauDocumentSymbol {
             name: "x".into(),
             kind: LuauDocumentSymbolKind::Variable,
+            detail: None,
             range: span((1, 0), (1, 11)),
             selection_range: span((1, 6), (1, 7)),
             children: vec![],

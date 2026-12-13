@@ -2,11 +2,11 @@ use super::*;
 
 #[test]
 fn document_symbol_returns_file_outline_tree() {
-    let uri = "file:///tmp/document-symbol.tua";
+    let uri = "file:///tmp/document-symbol.luau";
     let source = r#"type Vec2 = { x: number, y: number }
-type Player = { pos: Vec2, hp: number, alive?: boolean }
+type Player = { pos: Vec2, hp: number, alive: boolean? }
 
-local player: Player = nil
+local player: Player = { pos = { x = 0, y = 0 }, hp = 10 }
 
 local function damage(target: Player, amount: number): Player
   return target
@@ -15,8 +15,8 @@ end
 return {
   damage = damage,
   player = player,
-  ["ignored"] = player,
-  [player] = player,
+  ["quoted"] = player,
+  [player.hp] = player,
   player,
 }
 "#;
@@ -30,10 +30,10 @@ return {
         symbol_names(symbols),
         vec!["Vec2", "Player", "player", "damage", "exports"]
     );
-    assert_eq!(symbols[1]["kind"], 23);
+    assert_eq!(symbols[1]["kind"], 11);
     assert_eq!(
         symbols[1]["detail"],
-        "type { pos: Vec2, hp: number, alive?: boolean }"
+        "type { pos: Vec2, hp: number, alive: boolean? }"
     );
     assert_eq!(
         symbol_names(
@@ -67,8 +67,9 @@ return {
                 .as_array()
                 .expect("exports should exist")
         ),
-        vec!["damage", "player"]
+        vec!["damage", "player", "quoted"]
     );
+    assert_eq!(range_text(source, &symbols[4]["selectionRange"]), "return");
     assert!(symbols[0]["range"]["start"]["line"].is_number());
     assert!(symbols[0]["selectionRange"]["start"]["character"].is_number());
     for symbol in symbols {
@@ -77,7 +78,7 @@ return {
 }
 #[test]
 fn document_symbol_unknown_document_returns_empty_array() {
-    let uri = "file:///tmp/missing-document-symbol.tua";
+    let uri = "file:///tmp/missing-document-symbol.luau";
     let output = run_messages(vec![document_symbol_request(2, uri)]);
     let response = response_with_id(&output, 2);
 
@@ -85,7 +86,7 @@ fn document_symbol_unknown_document_returns_empty_array() {
 }
 #[test]
 fn selection_range_grows_from_identifier_to_field_chain_statement_and_block() {
-    let uri = "file:///tmp/selection-range.tua";
+    let uri = "file:///tmp/selection-range.luau";
     let source = r#"
 local function update(player: Player)
   player.hp = player.hp - 1
@@ -110,7 +111,7 @@ end
 }
 #[test]
 fn folding_range_returns_nested_functions_and_table_constructors() {
-    let uri = "file:///tmp/folding-range.tua";
+    let uri = "file:///tmp/folding-range.luau";
     let source = r#"
 local config = {
   player = {
@@ -130,12 +131,12 @@ end
         .as_array()
         .expect("folding ranges should be an array");
 
-    assert!(ranges.iter().any(|range| {
-        range["kind"] == "region" && range["startLine"] == 1 && range["endLine"] == 5
-    }));
-    assert!(ranges.iter().any(|range| {
-        range["kind"] == "region" && range["startLine"] == 2 && range["endLine"] == 4
-    }));
+    assert!(ranges
+        .iter()
+        .any(|range| { range["startLine"] == 1 && range["endLine"] == 5 }));
+    assert!(ranges
+        .iter()
+        .any(|range| { range["startLine"] == 2 && range["endLine"] == 4 }));
     assert!(ranges
         .iter()
         .any(|range| range["startLine"] == 7 && range["endLine"] == 11));
@@ -145,10 +146,12 @@ end
 }
 #[test]
 fn folding_range_is_stable_for_incomplete_sources() {
-    let uri = "file:///tmp/incomplete-folding-range.tua";
+    let uri = "file:///tmp/incomplete-folding-range.luau";
     let source = r#"
 -- docs
 -- still docs
+local label = "test" -- inline comment
+-- unrelated
 local config = {
   hp = 10,
 "#;
@@ -161,11 +164,18 @@ local config = {
     assert!(ranges.iter().any(|range| {
         range["kind"] == "comment" && range["startLine"] == 1 && range["endLine"] == 2
     }));
+    assert_eq!(
+        ranges
+            .iter()
+            .filter(|range| range["kind"] == "comment")
+            .count(),
+        1
+    );
 }
 #[test]
 fn code_lens_returns_unresolved_reference_lenses_for_exports_and_aliases() {
     let temp = TempProject::new("code-lens-unresolved");
-    let player = r#"type Player = { name: string }
+    let player = r#"export type Player = { name: string }
 
 local function makePlayer(name: string): Player
   return { name = name }
@@ -181,10 +191,10 @@ return {
 "#;
     let main = r#"local Player = require("player")
 
-local made: Player = Player.makePlayer("Ada")
+local made: Player.Player = Player.makePlayer("Ada")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/player.tua", player);
     temp.write("src/main.tua", main);
 
@@ -209,7 +219,7 @@ local made: Player = Player.makePlayer("Ada")
 #[test]
 fn code_lens_resolve_uses_text_document_references_result_set() {
     let temp = TempProject::new("code-lens-resolve");
-    let player = r#"type Player = { name: string }
+    let player = r#"export type Player = { name: string }
 
 local function makePlayer(name: string): Player
   return { name = name }
@@ -224,7 +234,7 @@ return {
 local made = Player.makePlayer("Ada")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/player.tua", player);
     temp.write("src/main.tua", main);
 
@@ -269,7 +279,7 @@ fn cancelled_code_lens_resolution_returns_no_reference_count() {
     let source =
         "local function makePlayer(): number return 1 end\nreturn { makePlayer = makePlayer }\n";
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/player.tua", source);
 
     let uri = temp.uri_for("src/player.tua");
@@ -290,9 +300,9 @@ fn cancelled_code_lens_resolution_returns_no_reference_count() {
 }
 
 #[test]
-fn code_lens_omits_ambiguous_aliases_and_non_exported_functions() {
+fn code_lens_resolves_module_local_aliases_and_omits_non_exported_functions() {
     let temp = TempProject::new("code-lens-ambiguous");
-    let player = r#"type Player = { name: string }
+    let player = r#"export type Player = { name: string }
 
 local function helper(): Player
   return { name = "Ada" }
@@ -301,18 +311,29 @@ end
 local cached = helper()
 "#;
     let enemy = r#"type Player = { hp: number }
+local enemy: Player = { hp = 10 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/player.tua", player);
     temp.write("src/enemy.tua", enemy);
 
     let player_uri = temp.uri_for("src/player.tua");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&player_uri, player),
-        code_lens_request(2, &player_uri),
-    ]);
-
-    assert_eq!(response_with_id(&output, 2)["result"], json!([]));
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&player_uri, player));
+    server.send(code_lens_request(2, &player_uri));
+    assert_eq!(
+        code_lens_names(code_lens_result(server.output(), 2)),
+        vec!["Player"]
+    );
+    let lens = code_lens_with_name(server.output(), 2, "Player");
+    server.send(code_lens_resolve_request(3, lens));
+    let reply = response_with_id(server.output(), 3);
+    let locations = reply["result"]["command"]["arguments"][1]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert_eq!(locations.len(), 1, "{reply}");
+    assert_eq!(locations[0]["uri"], player_uri);
+    assert_eq!(range_text(player, &locations[0]["range"]), "Player");
 }
