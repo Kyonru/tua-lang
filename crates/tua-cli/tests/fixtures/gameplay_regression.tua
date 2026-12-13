@@ -6,7 +6,7 @@ type Bullet = {
   active: boolean,
 }
 
-local active: Bullet[] = {}
+local active: { Bullet } = {}
 local pool = objectPool({
   create = function(): Bullet
     return { x = 0, y = 0, dx = 0, dy = 0, active = false }

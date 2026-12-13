@@ -5596,3 +5596,38 @@ qualification, and M8 requires a replay using its final HEAD.
   `ae5f85bd579e58c73d7c744a5cccd029e33837e21a7c5cf66688b1c734d9cd6e`.
   The 52 canonical projects passed in `canonical/report.json` SHA
   `29212d64eb1271fe7070e9f6acd7d7706172844da710aafc3ad8b2fcf0b83f47`.
+
+### Native CLI diagnostic cutover
+
+- In the native build, project `check` and `lint` always use the
+  retained frontend. The shared adoption diagnostic rejects unmarked
+  `.tua`, `.luau` and the historical typed `.lua` configuration.
+  Ordinary Lua and Dialogue remain admitted without a marker.
+- The configured check discovers authored typed inputs before starting
+  importers. Fresh and cached manifests both go through the same source
+  admission before materialization. A marker-free importer can provide
+  plain Lua, including when it creates the first source directory. An
+  unadopted typed output leaves the earlier generation intact.
+- Under `cli-diagnostic-cutover`, 33 checker controls passed in `check.log`
+  SHA `698a49b4e4fed08a7427d507a097c955d571ecdb9bf8163fc3aed5f4e5220ceb`.
+  Eleven lint controls passed in `lint.log` SHA
+  `d63b7952d09bf9819c5a150a44ef9c06b963616f575c4abeba226cb2eef23d87`.
+  Five importer controls passed in `importers.log` SHA
+  `feb1f7c580c990a7e89b120b77fb506a8c6dcc62e744eed82dd9afaed58e624d`.
+  The tested CLI SHA is
+  `8764d9acb5f140dde56c3713ed68e8b848874846395ba360835e5344724b6ab1`.
+  All 52 canonical projects passed on the stock interpreter pair in
+  `canonical/report.json` SHA
+  `c7d07819719ad4f83a6caca1e4e5838dbcaef2c6f14e11a4299b400e458dadd7`.
+  Documentation and diff checks passed.
+- The ported authored Dialogue, language emission, gameplay, helper
+  defaults, imported generic method, I18n and Rot fixtures passed 22
+  integration tests with the stock LuaJIT library. `suites-final.log` SHA
+  `e9af394a07407f668c4a4e5fde24d7a411ef51c788cf79989483d6055d30a41b`.
+  The feature interactions, Dialogue contracts and LÖVE example build
+  suites passed 13 tests in `feature-and-dialogue-suites.log` SHA
+  `ccdd5f104a9c2e134cc5f6f1e9855fb87e0b7e3a2a23ee984747879d1db7a8ff`.
+  The LÖVE example suite did not enable the optional graphical run.
+- Build, watcher, test/package and LSP retirement still follow this slice.
+  The historical featureless CLI retains its test path until the native
+  dependency is required throughout the product.

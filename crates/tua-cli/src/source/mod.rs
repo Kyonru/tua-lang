@@ -68,6 +68,24 @@ pub(crate) fn discover_project_files(
     include_tests: bool,
     excluded: &[&Path],
 ) -> Result<Vec<SourceFile>, Diagnostic> {
+    discover_project_inputs(workspace, include_tests, excluded, false)
+}
+
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) fn discover_project_files_before_generation(
+    workspace: &ProjectWorkspace,
+    include_tests: bool,
+    excluded: &[&Path],
+) -> Result<Vec<SourceFile>, Diagnostic> {
+    discover_project_inputs(workspace, include_tests, excluded, true)
+}
+
+fn discover_project_inputs(
+    workspace: &ProjectWorkspace,
+    include_tests: bool,
+    excluded: &[&Path],
+    allow_missing_primary: bool,
+) -> Result<Vec<SourceFile>, Diagnostic> {
     let test_root = workspace.test_source_root();
     let mut excluded = excluded.to_vec();
     let metadata = workspace.root().join(".tua");
@@ -89,8 +107,14 @@ pub(crate) fn discover_project_files(
             SourceKind::from_project_kind(workspace.source_classification(path))
         }
     };
-    let mut files =
-        discover_classified_files(workspace.primary_source_root(), &excluded, classify)?;
+    let primary = workspace.primary_source_root();
+    let mut files = if allow_missing_primary
+        && fs::symlink_metadata(primary).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+    {
+        Vec::new()
+    } else {
+        discover_classified_files(primary, &excluded, classify)?
+    };
     if include_tests {
         if let Some(root) = &test_root {
             if !root.starts_with(workspace.primary_source_root()) {

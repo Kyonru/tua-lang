@@ -19,7 +19,7 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 use tua_core::{
     AssetPipelineConfig, Diagnostic, DiagnosticCode, DiagnosticSeverity, ProjectConfig,
-    ProjectLanguage,
+    ProjectLanguage, ProjectWorkspace,
 };
 
 use crate::source::io_diagnostic;
@@ -834,6 +834,20 @@ fn lua_string(value: &str) -> String {
 }
 
 pub(crate) fn run_asset_pipelines(cwd: &Path, config: &ProjectConfig) -> AssetPipelineOutcome {
+    run_pipelines(cwd, config, None)
+}
+
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) fn run_admitted_asset_pipelines(workspace: &ProjectWorkspace) -> AssetPipelineOutcome {
+    let adoption = (workspace.config().language != ProjectLanguage::Luau).then_some(workspace);
+    run_pipelines(workspace.root(), workspace.config(), adoption)
+}
+
+fn run_pipelines(
+    cwd: &Path,
+    config: &ProjectConfig,
+    adoption: Option<&ProjectWorkspace>,
+) -> AssetPipelineOutcome {
     let mut outcome = AssetPipelineOutcome::default();
     let mut output_roots = Vec::<(String, PathBuf)>::new();
     let mut names = BTreeSet::new();
@@ -877,7 +891,7 @@ pub(crate) fn run_asset_pipelines(cwd: &Path, config: &ProjectConfig) -> AssetPi
             }
         }
 
-        run_one_pipeline(cwd, pipeline, config, &mut outcome);
+        run_one_pipeline(cwd, pipeline, config, adoption, &mut outcome);
     }
 
     outcome
@@ -928,6 +942,7 @@ fn run_one_pipeline(
     cwd: &Path,
     pipeline: &AssetPipelineConfig,
     config: &ProjectConfig,
+    adoption: Option<&ProjectWorkspace>,
     outcome: &mut AssetPipelineOutcome,
 ) {
     if !valid_pipeline_name(&pipeline.name) {
@@ -1053,6 +1068,28 @@ fn run_one_pipeline(
     outcome.diagnostics.extend(diagnostics);
     if failed {
         return;
+    }
+
+    if let Some(workspace) = adoption {
+        let output_root = cwd.join(&pipeline.output);
+        for output in &manifest.outputs {
+            let relative = match safe_relative_path(output) {
+                Ok(path) => path,
+                Err(message) => {
+                    outcome
+                        .diagnostics
+                        .push(pipeline_error(cwd, pipeline, message));
+                    return;
+                }
+            };
+            let path = output_root.join(relative);
+            if !workspace.is_ignored(&path) {
+                if let Some(diagnostic) = workspace.luau_adoption_diagnostic(&path) {
+                    outcome.diagnostics.push(diagnostic);
+                    return;
+                }
+            }
+        }
     }
 
     if let Err(mut diagnostics) = materialize_outputs(cwd, pipeline, &cache_entry, &manifest) {

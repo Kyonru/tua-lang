@@ -6,7 +6,7 @@ mod support;
 fn configured_project(name: &str) -> support::TempDir {
     let project = support::TempDir::new(name);
     fs::create_dir_all(project.path().join("src/locales")).unwrap();
-    fs::write(project.path().join("tua.toml"), "source = 'src'\nout = 'build'\n[i18n]\nenabled = true\ndefault_locale = 'en'\nfallback_locale = 'en'\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n[[i18n.catalogs]]\nlocale = 'fr'\npath = 'locales/fr.lua'\n").unwrap();
+    fs::write(project.path().join("tua.toml"), "language = 'luau'\nsource = 'src'\nout = 'build'\n[i18n]\nenabled = true\ndefault_locale = 'en'\nfallback_locale = 'en'\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n[[i18n.catalogs]]\nlocale = 'fr'\npath = 'locales/fr.lua'\n").unwrap();
     fs::write(project.path().join("src/locales/en.lua"), "return { en = { menu = { play = 'Play %{name}' }, coins = { one = '%{count} coin', other = '%{count} coins' } } }\n").unwrap();
     fs::write(project.path().join("src/locales/fr.lua"), "return { fr = { menu = { play = 'Jouer %{name}' }, coins = { one = '%{count} pièce', other = '%{count} pièces' } } }\n").unwrap();
     project
@@ -206,7 +206,7 @@ fn localization_builtin_yields_to_local_binding_and_is_absent_when_disabled() {
     assert!(!project.path().join("build/tuai18n.lua").exists());
     fs::write(
         project.path().join("tua.toml"),
-        "source = 'src'\nout = 'build'\n[i18n]\nenabled = false\n",
+        "language = 'luau'\nsource = 'src'\nout = 'build'\n[i18n]\nenabled = false\n",
     )
     .unwrap();
     fs::write(
@@ -233,7 +233,7 @@ fn localization_builtin_yields_to_local_binding_and_is_absent_when_disabled() {
 fn localization_runtime_handles_parent_locale_plurals_dialogue_and_advanced_fields() {
     let project = support::TempDir::new("localization-runtime-forms");
     fs::create_dir_all(project.path().join("src/locales")).unwrap();
-    fs::write(project.path().join("tua.toml"), "source = 'src'\nout = 'build'\n[i18n]\nenabled = true\ndefault_locale = 'en'\nfallback_locale = 'en'\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n[[i18n.catalogs]]\nlocale = 'fr'\npath = 'locales/fr.lua'\n[[i18n.catalogs]]\nlocale = 'ru'\npath = 'locales/ru.lua'\n").unwrap();
+    fs::write(project.path().join("tua.toml"), "language = 'luau'\nsource = 'src'\nout = 'build'\n[i18n]\nenabled = true\ndefault_locale = 'en'\nfallback_locale = 'en'\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n[[i18n.catalogs]]\nlocale = 'fr'\npath = 'locales/fr.lua'\n[[i18n.catalogs]]\nlocale = 'ru'\npath = 'locales/ru.lua'\n").unwrap();
     fs::write(project.path().join("src/locales/en.lua"), "return { en = { menu = { play = 'Play' }, coins = { one = '%{count} coin', other = '%{count} coins' }, dialogue = { 'Hi %{name}', 'Bye %{name}' }, score = '%<count>.d points', dynamic = tostring(42) } }\n").unwrap();
     fs::write(
         project.path().join("src/locales/fr.lua"),
@@ -241,7 +241,7 @@ fn localization_runtime_handles_parent_locale_plurals_dialogue_and_advanced_fiel
     )
     .unwrap();
     fs::write(project.path().join("src/locales/ru.lua"), "return { ru = { coins = { one = '%{count} монета', few = '%{count} монеты', many = '%{count} монет', other = '%{count} монеты' } } }\n").unwrap();
-    fs::write(project.path().join("src/main.tua"), "assert(I18n.t('menu.play', {}, 'fr-CA') == 'Jouer')\nI18n.setLocale('fr')\nassert(I18n.t('menu.play', {}, 'ru') == 'Play')\nassert(I18n.t('menu.play', { locale = 'fr' }, 'ru') == 'Play')\nassert(I18n.getLocale() == 'fr')\nI18n.setLocale('en')\nassert(I18n.t('coins', { count = 2 }, 'ru') == '2 монеты')\nassert(I18n.t('coins', { count = 5 }, 'ru') == '5 монет')\nlocal lines: any = I18n.t('dialogue', { name = 'Ada' })\nassert(lines[1] == 'Hi Ada' and lines[2] == 'Bye Ada')\nassert(I18n.t('score', { count = 7 }) == '7 points')\nassert(I18n.t('dynamic') == '42')\nassert(type(I18n.formatNumber(1000)) == 'string')\nassert(type(I18n.formatPrice(2)) == 'string')\nassert(type(I18n.formatDate()) == 'string')\nprint('forms-ok')\n").unwrap();
+    fs::write(project.path().join("src/main.tua"), "assert(I18n.t('menu.play', {}, 'fr-CA') == 'Jouer')\nI18n.setLocale('fr')\nassert(I18n.t('menu.play', {}, 'ru') == 'Play')\nassert(I18n.t('menu.play', { locale = 'fr' }, 'ru') == 'Play')\nassert(I18n.getLocale() == 'fr')\nI18n.setLocale('en')\nassert(I18n.t('coins', { count = 2 }, 'ru') == '2 монеты')\nassert(I18n.t('coins', { count = 5 }, 'ru') == '5 монет')\nlocal lines = I18n.t('dialogue', { name = 'Ada' })\nassert(lines[1] == 'Hi Ada' and lines[2] == 'Bye Ada')\nassert(I18n.t('score', { count = 7 }) == '7 points')\nassert(I18n.t('dynamic') == '42')\nassert(type(I18n.formatNumber(1000)) == 'string')\nassert(type(I18n.formatPrice(2)) == 'string')\nassert(type(I18n.formatDate()) == 'string')\nprint('forms-ok')\n").unwrap();
     let built = run(&project, "build");
     assert!(
         built.status.success(),

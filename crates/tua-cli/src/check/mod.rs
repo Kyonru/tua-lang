@@ -1,11 +1,18 @@
 use std::path::Path;
 
-use crate::asset_pipeline::run_asset_pipelines;
-use crate::diagnostics::sorted_diagnostics;
 use crate::error::CliError;
-use crate::source::{discover_project_files, load_type_libraries, read_source_file, SourceKind};
-use tua_core::{format_diagnostics_for_cli, DiagnosticCategory, DiagnosticSeverity};
-use tua_core::{profile, AnalysisHost, AnalysisSourceKind, LoadedConfig, ProjectWorkspace};
+use tua_core::{LoadedConfig, ProjectWorkspace};
+
+#[cfg(not(feature = "luau-migration-spike"))]
+use {
+    crate::asset_pipeline::run_asset_pipelines,
+    crate::diagnostics::sorted_diagnostics,
+    crate::source::{discover_project_files, load_type_libraries, read_source_file, SourceKind},
+    tua_core::{
+        format_diagnostics_for_cli, profile, AnalysisHost, AnalysisSourceKind, DiagnosticCategory,
+        DiagnosticSeverity,
+    },
+};
 
 #[cfg(feature = "luau-migration-spike")]
 mod luau;
@@ -53,68 +60,47 @@ pub(crate) fn run_check(
 ) -> Result<String, CliError> {
     let cwd = cwd.as_ref();
     #[cfg(feature = "luau-migration-spike")]
-    if let Some(message) = run_retained_project_diagnostics(
+    return run_retained_project_diagnostics(
         cwd,
-        &loaded,
+        loaded,
         ProjectDiagnosticMode::Check,
         deny_warnings,
         false,
         love,
-    )? {
-        return Ok(message);
-    }
+    );
     #[cfg(not(feature = "luau-migration-spike"))]
-    if loaded.config.language == tua_core::ProjectLanguage::Luau {
-        return Err(CliError::usage(
-            "This build does not contain the upstream Luau analyzer; the adopted project cannot fall back to legacy Tua",
-        ));
+    {
+        if loaded.config.language == tua_core::ProjectLanguage::Luau {
+            return Err(CliError::usage(
+                "This build does not contain the upstream Luau analyzer; the adopted project cannot fall back to legacy Tua",
+            ));
+        }
+        run_project_diagnostics(
+            cwd,
+            loaded,
+            ProjectDiagnosticMode::Check,
+            "checked",
+            "project check failed",
+            deny_warnings,
+            love,
+        )
     }
-    run_project_diagnostics(
-        cwd,
-        loaded,
-        ProjectDiagnosticMode::Check,
-        "checked",
-        "project check failed",
-        deny_warnings,
-        love,
-    )
 }
 
 #[cfg(feature = "luau-migration-spike")]
 pub(crate) fn run_retained_project_diagnostics(
     cwd: &Path,
-    loaded: &LoadedConfig,
+    loaded: LoadedConfig,
     mode: ProjectDiagnosticMode,
     deny_warnings: bool,
     strict_lint: bool,
     love: Option<&Path>,
-) -> Result<Option<String>, CliError> {
-    let workspace = ProjectWorkspace::from_loaded(cwd, loaded.clone());
-    let prepared_sources = if workspace.config().language == tua_core::ProjectLanguage::Luau {
-        None
-    } else {
-        // Unconverted projects can still generate typed sources during
-        // explicit checks until the old CLI route is retired.
-        if mode == ProjectDiagnosticMode::Check && !workspace.config().asset_pipelines.is_empty() {
-            return Ok(None);
-        }
-        let sources = luau::discover_check_sources(&workspace)?;
-        if luau::migration_required(&workspace, &sources).is_some() {
-            return Ok(None);
-        }
-        Some(sources)
-    };
-    luau::run_luau_check(
-        &workspace,
-        prepared_sources,
-        mode,
-        deny_warnings,
-        strict_lint,
-        love,
-    )
-    .map(Some)
+) -> Result<String, CliError> {
+    let workspace = ProjectWorkspace::from_loaded(cwd, loaded);
+    luau::run_luau_check(&workspace, mode, deny_warnings, strict_lint, love)
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(crate) fn run_project_diagnostics(
     cwd: impl AsRef<Path>,
     loaded: LoadedConfig,
@@ -274,6 +260,7 @@ pub(crate) fn run_project_diagnostics(
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn analysis_source_kind_for_path(
     path: &Path,
     source_kind: SourceKind,

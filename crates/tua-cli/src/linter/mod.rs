@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use crate::check::{run_project_diagnostics, ProjectDiagnosticMode};
+#[cfg(not(feature = "luau-migration-spike"))]
+use crate::check::run_project_diagnostics;
+use crate::check::ProjectDiagnosticMode;
 use crate::error::CliError;
 use tua_core::LoadedConfig;
 
@@ -17,29 +19,29 @@ pub(crate) fn run_lint(
 
     let cwd = cwd.as_ref();
     #[cfg(feature = "luau-migration-spike")]
-    if let Some(message) = crate::check::run_retained_project_diagnostics(
+    return crate::check::run_retained_project_diagnostics(
         cwd,
-        &loaded,
+        loaded,
         ProjectDiagnosticMode::Lint,
         false,
         strict,
         None,
-    )? {
-        return Ok(message);
-    }
+    );
     #[cfg(not(feature = "luau-migration-spike"))]
-    if loaded.config.language == tua_core::ProjectLanguage::Luau {
-        return Err(CliError::usage(
-            "This executable was built without the pinned Luau engine",
-        ));
+    {
+        if loaded.config.language == tua_core::ProjectLanguage::Luau {
+            return Err(CliError::usage(
+                "This executable was built without the pinned Luau engine",
+            ));
+        }
+        run_project_diagnostics(
+            cwd,
+            loaded,
+            ProjectDiagnosticMode::Lint,
+            "linted",
+            "project lint failed",
+            false,
+            None,
+        )
     }
-    run_project_diagnostics(
-        cwd,
-        loaded,
-        ProjectDiagnosticMode::Lint,
-        "linted",
-        "project lint failed",
-        false,
-        None,
-    )
 }

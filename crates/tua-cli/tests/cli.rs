@@ -1437,6 +1437,125 @@ fn unmarked_check_and_lint_support_plain_lua_and_dialogue() {
 
 #[cfg(feature = "luau-migration-spike")]
 #[test]
+fn check_and_lint_require_adoption_for_typed_sources() {
+    let temp = TempDir::new("check-typed-adoption");
+    let root = temp.path();
+    let src = root.join("src");
+    fs::create_dir_all(&src).unwrap();
+    let config = root.join(CONFIG_FILE);
+    let run = |command: &str| tua().arg(command).current_dir(root).output().unwrap();
+    for (filename, unmarked) in [
+        ("main.tua", "source = 'src'\n"),
+        ("main.luau", "source = 'src'\n"),
+        ("main.lua", "source = 'src'\nextension = 'lua'\n"),
+    ] {
+        fs::write(&config, unmarked).unwrap();
+        let path = src.join(filename);
+        let original = "local value: number = 7\nreturn value\n";
+        fs::write(&path, original).unwrap();
+        for command in ["check", "lint"] {
+            let output = run(command);
+            assert!(!output.status.success(), "{output:?}");
+            let diagnostics = String::from_utf8(output.stderr).unwrap();
+            let expected = format!(
+                "{filename}:1:1 error TL3001: This typed source requires explicit Luau adoption"
+            );
+            assert!(diagnostics.contains(&expected), "{diagnostics}");
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        fs::remove_file(path).unwrap();
+    }
+    fs::write(&config, "language = 'luau'\nsource = 'src'\n").unwrap();
+    for file in ["main.tua", "other.luau"] {
+        fs::write(src.join(file), "local value: number = 7\nreturn value\n").unwrap();
+    }
+    for command in ["check", "lint"] {
+        let output = run(command);
+        assert!(output.status.success(), "{output:?}");
+    }
+    assert!(!root.join("build").exists());
+}
+
+#[cfg(all(unix, feature = "luau-migration-spike"))]
+#[test]
+fn check_admits_asset_outputs_before_publication() {
+    let temp = TempDir::new("check-admits-generated-project-sources");
+    let root = temp.path();
+    let manifest = root.join(CONFIG_FILE);
+    let config = r#"source = "src"
+
+[[asset_pipelines]]
+name = "rooms"
+inputs = ["mode.txt", "import.sh"]
+command = ["sh", "import.sh"]
+output = "src/generated"
+"#;
+    fs::write(&manifest, config).unwrap();
+    fs::write(
+        root.join("import.sh"),
+        r#"set -eu
+printf 'run\n' >> runs.txt
+if grep -q '^typed$' mode.txt; then
+    printf 'return 42\n' > "$TUA_ASSET_PIPELINE_OUTPUT_DIR/room.lua"
+    printf 'export type Room = { id: number }\nreturn {}\n' > "$TUA_ASSET_PIPELINE_OUTPUT_DIR/types.d.luau"
+    printf '{"version":1,"outputs":["room.lua","types.d.luau"]}\n' > "$TUA_ASSET_PIPELINE_MANIFEST"
+else
+    printf 'return 7\n' > "$TUA_ASSET_PIPELINE_OUTPUT_DIR/room.lua"
+    printf '{"version":1,"outputs":["room.lua"]}\n' > "$TUA_ASSET_PIPELINE_MANIFEST"
+fi
+"#,
+    )
+    .unwrap();
+    let mode = root.join("mode.txt");
+    fs::write(&mode, "plain\n").unwrap();
+    let run = |command: &str| tua().arg(command).current_dir(root).output().unwrap();
+    let room = root.join("src/generated/room.lua");
+    let types = root.join("src/generated/types.d.luau");
+    let runs = root.join("runs.txt");
+    assert!(!root.join("src").exists());
+    let output = run("check");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read_to_string(&room).unwrap(), "return 7\n");
+    assert_eq!(fs::read_to_string(&runs).unwrap(), "run\n");
+
+    fs::write(&mode, "typed\n").unwrap();
+    let authored = root.join("src/main.tua");
+    fs::write(&authored, "return 11\n").unwrap();
+    for command in ["check", "lint"] {
+        let output = run(command);
+        assert!(!output.status.success(), "{output:?}");
+        let diagnostics = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            diagnostics.contains("main.tua:1:1 error TL3001"),
+            "{diagnostics}"
+        );
+    }
+    assert_eq!(fs::read_to_string(&runs).unwrap(), "run\n");
+    fs::remove_file(authored).unwrap();
+
+    for _ in 0..2 {
+        let output = run("check");
+        assert!(!output.status.success(), "{output:?}");
+        let diagnostics = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            diagnostics.contains("types.d.luau:1:1 error TL3001"),
+            "{diagnostics}"
+        );
+        assert_eq!(fs::read_to_string(&room).unwrap(), "return 7\n");
+        assert!(!types.exists());
+    }
+    assert_eq!(fs::read_to_string(&runs).unwrap(), "run\nrun\n");
+
+    fs::write(&manifest, format!("language = 'luau'\n{config}")).unwrap();
+    let output = run("check");
+    assert!(output.status.success(), "{output:?}");
+    assert!(types.is_file());
+    assert_eq!(fs::read_to_string(&room).unwrap(), "return 42\n");
+    assert_eq!(fs::read_to_string(&runs).unwrap(), "run\nrun\n");
+}
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
 fn check_validates_catalogs_without_typed_sources() {
     let temp = TempDir::new("check-localization-without-typed-sources");
     let root = temp.path();

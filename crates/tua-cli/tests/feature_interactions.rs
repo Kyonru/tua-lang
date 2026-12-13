@@ -55,7 +55,7 @@ fn generic_store_and_ecs_signal_payloads_agree_in_check_and_lua() {
     let temp = TempDir::new("generic-store-ecs-signal");
     fs::write(
         temp.path().join("tua.toml"),
-        "source = \"src\"\nout = \"build\"\n",
+        "language = \"luau\"\nsource = \"src\"\nout = \"build\"\n",
     )
     .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
@@ -130,7 +130,8 @@ return score:get().current.value
             .expect("check invalid interaction source");
         assert!(!check.status.success(), "invalid interaction should fail");
         assert!(
-            String::from_utf8_lossy(&check.stderr).contains("expected number, found string"),
+            String::from_utf8_lossy(&check.stderr)
+                .contains("Type 'string' could not be converted into 'number'"),
             "wrong diagnostic: {}",
             String::from_utf8_lossy(&check.stderr)
         );
@@ -142,7 +143,7 @@ fn imported_ecs_component_get_keeps_its_field_type() {
     let temp = TempDir::new("imported-ecs-component-field");
     fs::write(
         temp.path().join("tua.toml"),
-        "source = \"src\"\nout = \"build\"\n",
+        "language = \"luau\"\nsource = \"src\"\nout = \"build\"\n",
     )
     .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
@@ -159,7 +160,7 @@ return { Position = Position, world = world }
         r#"local Shared = require("components")
 local entity = Shared.world:create()
 Shared.world:add(entity, Shared.Position, { x = 1 })
-local position = Shared.world:get(entity, Shared.Position)
+local position = assert(Shared.world:get(entity, Shared.Position))
 position.x = "wrong"
 "#,
     )
@@ -175,7 +176,8 @@ position.x = "wrong"
         "imported component payload should reject a string field assignment"
     );
     assert!(
-        String::from_utf8_lossy(&check.stderr).contains("expected number, found string"),
+        String::from_utf8_lossy(&check.stderr)
+            .contains("Type 'string' could not be converted into 'number'"),
         "expected payload mismatch, got: {}",
         String::from_utf8_lossy(&check.stderr)
     );
@@ -186,7 +188,7 @@ fn ecs_absent_component_results_require_a_nil_guard() {
     let temp = TempDir::new("ecs-absent-component-guard");
     fs::write(
         temp.path().join("tua.toml"),
-        "source = \"src\"\nout = \"build\"\n",
+        "language = \"luau\"\nsource = \"src\"\nout = \"build\"\n",
     )
     .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
@@ -225,7 +227,7 @@ local entity = world:create()
             "unguarded {method} can index nil at runtime"
         );
         assert!(
-            String::from_utf8_lossy(&check.stderr).contains("narrow it"),
+            String::from_utf8_lossy(&check.stderr).contains("could be nil"),
             "expected nilable-result diagnostic: {}",
             String::from_utf8_lossy(&check.stderr)
         );

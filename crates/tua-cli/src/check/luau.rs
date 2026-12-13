@@ -6,14 +6,17 @@ use std::path::{Path, PathBuf};
 
 use crate::diagnostics::sorted_diagnostics;
 use crate::error::CliError;
-use crate::source::{discover_project_files, load_type_libraries, read_source_file, SourceFile};
+use crate::source::{
+    discover_project_files, discover_project_files_before_generation, load_type_libraries,
+    read_source_file, SourceFile,
+};
 use tua_core::analysis::luau_definitions::{generate_project_definitions, project_luau_settings};
 use tua_core::analysis::luau_project_config::{effective_luau_config, EffectiveLuauConfig};
 use tua_core::analysis::luau_spike::{LuauError, LuauSettings};
 use tua_core::analysis::luau_standalone::StandaloneLuauDocument;
 use tua_core::{
     format_diagnostics_for_cli, AnalysisHost, AnalysisSourceKind, Diagnostic, DiagnosticSeverity,
-    ProjectSourceKind, ProjectWorkspace,
+    ProjectLanguage, ProjectSourceKind, ProjectWorkspace,
 };
 
 use super::ProjectDiagnosticMode;
@@ -91,10 +94,11 @@ fn check_configuration(
     Ok((effective, diagnostics))
 }
 
-pub(super) fn discover_check_sources(
+fn discover_check_sources(
     workspace: &ProjectWorkspace,
+    before_generation: bool,
 ) -> Result<Vec<SourceFile>, CliError> {
-    let excluded = workspace
+    let mut excluded = workspace
         .output_roots()
         .iter()
         .filter(|output| {
@@ -105,25 +109,36 @@ pub(super) fn discover_check_sources(
         })
         .map(|path| path.as_path())
         .collect::<Vec<_>>();
-    let mut sources = discover_project_files(workspace, true, &excluded).map_err(|diagnostic| {
+    let metadata = workspace.root().join(".tua");
+    let distribution = workspace.root().join("dist");
+    excluded.extend([metadata.as_path(), distribution.as_path()]);
+    let discover = if before_generation {
+        discover_project_files_before_generation
+    } else {
+        discover_project_files
+    };
+    let mut sources = discover(workspace, true, &excluded).map_err(|diagnostic| {
         CliError::from_diagnostics("failed to discover Luau project sources", vec![diagnostic])
     })?;
     sources.retain(|source| !workspace.is_ignored(&source.path));
     Ok(sources)
 }
 
-pub(super) fn migration_required(
-    workspace: &ProjectWorkspace,
-    sources: &[SourceFile],
-) -> Option<Diagnostic> {
-    sources
+fn require_adoption(workspace: &ProjectWorkspace, sources: &[SourceFile]) -> Result<(), CliError> {
+    if let Some(diagnostic) = sources
         .iter()
         .find_map(|source| workspace.luau_adoption_diagnostic(&source.path))
+    {
+        return Err(CliError::from_diagnostics(
+            "typed sources require Luau adoption",
+            vec![diagnostic],
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn run_luau_check(
     workspace: &ProjectWorkspace,
-    prepared_sources: Option<Vec<SourceFile>>,
     mode: ProjectDiagnosticMode,
     deny_warnings: bool,
     strict_lint: bool,
@@ -132,10 +147,18 @@ pub(super) fn run_luau_check(
     // Explicit CLI check owns configured asset generation. Lint and
     // read-only analysis queries use the captured sources directly.
     let lint = mode == ProjectDiagnosticMode::Lint;
-    let pipeline_outcome = if lint {
-        Default::default()
+    let generate = !lint && !workspace.config().asset_pipelines.is_empty();
+    let prepared_sources = if workspace.config().language != ProjectLanguage::Luau {
+        let sources = discover_check_sources(workspace, generate)?;
+        require_adoption(workspace, &sources)?;
+        Some(sources)
     } else {
-        crate::asset_pipeline::run_asset_pipelines(workspace.root(), workspace.config())
+        None
+    };
+    let pipeline_outcome = if generate {
+        crate::asset_pipeline::run_admitted_asset_pipelines(workspace)
+    } else {
+        Default::default()
     };
     if pipeline_outcome
         .diagnostics
@@ -147,16 +170,11 @@ pub(super) fn run_luau_check(
             sorted_diagnostics(pipeline_outcome.diagnostics),
         ));
     }
-    let sources = match prepared_sources {
-        Some(sources) => sources,
-        None => discover_check_sources(workspace)?,
+    let sources = match (prepared_sources, generate) {
+        (Some(sources), false) => sources,
+        _ => discover_check_sources(workspace, false)?,
     };
-    if let Some(diagnostic) = migration_required(workspace, &sources) {
-        return Err(CliError::from_diagnostics(
-            "check requires Luau migration",
-            vec![diagnostic],
-        ));
-    }
+    require_adoption(workspace, &sources)?;
     let output_modules =
         crate::source::authored_output_lua_paths(workspace).map_err(|diagnostic| {
             CliError::from_diagnostics("failed to admit authored output Lua", vec![diagnostic])
