@@ -19,7 +19,7 @@ pub(super) mod type_imports;
 mod workspace_symbols;
 use workspace_symbols::workspace_symbol_facts;
 
-use super::luau_definitions::qualified_game_runtime_modules;
+use super::luau_definitions::{qualified_game_runtime, qualified_game_runtime_modules};
 use super::luau_host_modules::{generate_luau_host_modules, LuauHostModules, LuauHostNativeHook};
 use super::luau_project_config::EffectiveLuauConfig;
 use super::luau_shader::{
@@ -679,14 +679,21 @@ impl ProjectSession {
             cancellation,
         )?;
         let mut projected_static_lua = false;
-        let implicit_only_runtimes = if plan.generated_data.is_empty() {
+        let interface_only_runtimes = if plan.generated_data.is_empty() {
             BTreeSet::new()
         } else {
-            qualified_game_runtime_modules(workspace.config())
+            let mut runtimes = qualified_game_runtime_modules(workspace.config())
                 .into_iter()
                 .filter(|module| !module.explicit_qualified)
                 .map(|module| module.canonical_runtime_key)
-                .collect::<BTreeSet<_>>()
+                .collect::<BTreeSet<_>>();
+            if qualified_game_runtime(workspace.config(), "Scene3D").is_some() {
+                // The model importer emits checked LuaCATS load contracts.
+                // These bundled loaders consume the generated mesh buffers
+                // at runtime and have no explicit Luau module interface.
+                runtimes.extend(["tuascene3d_model", "tuascene3d_animation"]);
+            }
+            runtimes
         };
         for (path, scan) in &scans {
             if workspace.source_classification(path) != ProjectSourceKind::Lua
@@ -694,13 +701,12 @@ impl ProjectSession {
             {
                 continue;
             }
-            // The callable authoring contract for a helper may be narrower
-            // than the actual module returned by require. Keep the exact
-            // LuaCATS interface when the body depends on such a bundled
-            // runtime, or when its LuaJIT syntax exceeds Luau's grammar.
-            let implicit_runtime_import = plan.generated_data.contains_key(path)
+            // Preserve the exact LuaCATS interface when the body imports
+            // a bundled loader without a qualified require type, or when
+            // the original LuaJIT body exceeds Luau's grammar.
+            let runtime_interface_import = plan.generated_data.contains_key(path)
                 && scan.requires.iter().any(|site| {
-                    implicit_only_runtimes.contains(site.literal.as_str())
+                    interface_only_runtimes.contains(site.literal.as_str())
                         && matches!(
                             modules.resolve_luau_requirement_with_declarations(
                                 path,
@@ -713,7 +719,7 @@ impl ProjectSession {
                             Err(LuauModuleResolutionError::Missing)
                         )
                 });
-            if scan.status == LuauRequireScanStatus::SyntaxRejected || implicit_runtime_import {
+            if scan.status == LuauRequireScanStatus::SyntaxRejected || runtime_interface_import {
                 plan.generated_data.remove(path);
                 match self.source_catalog.project_static(snapshot, path) {
                     Ok(Some(source)) => {

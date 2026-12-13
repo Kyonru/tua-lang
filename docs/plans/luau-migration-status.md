@@ -6306,3 +6306,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `73e3daa4e2e6a10a16798fc2b197717dcbbbfe8818b00c646dda70803eaefcf9`.
   `stock-luajit-adopted-structure-candidate.json` SHA
   `ca56b0b231b1e7a5999cbf38f4b2465854434dbebe19b066f49a8beac65333fb`.
+- The Scene3D model and animation loaders now retain the originating
+  LuaCATS contracts under the existing Scene3D target and feature gate.
+  The frontend no longer has to infer the generated vertex and animation
+  arrays just to expose the exported `load` function. An authored module
+  with the same require key still resolves before selecting the bundled
+  loader boundary. The typed Windward negative control rejected
+  `SceneMeshPose` as `string`, and all 52 canonical projects passed
+  formatting, checking, building and stock target syntax.
+  `scene3d-generated-luacats-canonical/report.json` SHA
+  `d30acfdffa565ebe8ecd7616dbaf32064b476fce72194baea5118663ff72dfd5`.
+  `scene3d-generated-luacats-negative.log` SHA
+  `cabbf22fbda922c640c1ddd1b1502c20ff738dcdabc489c8b1772a6aee1b0aeb`.
+- The model packaging script passed in stock LuaJIT, including static
+  placement, weighted animation, shared meshes and selective runtime
+  inclusion. The same compiler build completed all 5,700 Windward frames
+  at seed 71 on stock LÖVE 11.5 with the native desktop permission.
+  The sandboxed launch aborted before rendering. The replay artifacts
+  are for this qualification build, which also contained the independent
+  editor annotation candidate.
+  `scene3d-generated-luacats-package-stock.log` SHA
+  `ee337fb01ac1b897f638b38e072e86af102df9a6b3d2611458f33fcbbd6fde99`.
+  `scene3d-generated-luacats-love-desktop/provenance.json` SHA
+  `34766b79a190b21d8484b80458a3a71b96aa26570700e47d8b21a04f2e722e75`.
+  `scene3d-generated-luacats-love-desktop/runtime.log` SHA
+  `418fe9cb4c4f9a83d249453c25d70fa35dc5591a2285307b826a556ec4953b7a`.
