@@ -8,13 +8,14 @@ use tua_core::{
     DiagnosticCode, DiagnosticSeverity, DocumentHighlight, DocumentHighlightKind, DocumentSymbol,
     DocumentSymbolKind, EcsAccessKind, EcsComponentUse, EcsGraph, EcsInsightKind, EcsQueryKind,
     FoldingRange, FoldingRangeKind, Hover, InlayHint, InlayHintKind, InlineCompletionCandidate,
-    InspectorItem, ModuleDependencyGraph, ModuleExportOrigin, ModuleLink, ModuleSpecifierKind,
-    ObjectPoolGraph, ObjectPoolInsightKind, ObjectPoolOperationKind, Reference, RenameEdit,
-    RenameTarget, RequireResolution, SelectionRange, SemanticToken, SemanticTokenKind,
+    InspectorItem, ModuleLink, ObjectPoolGraph, ObjectPoolInsightKind, ObjectPoolOperationKind,
+    Reference, RenameEdit, RenameTarget, SelectionRange, SemanticToken, SemanticTokenKind,
     SemanticTokenModifier, SignalGraph, SignalGraphCallRole, SignalGraphParameter, SignatureHelp,
     SignatureInformation, SourcePosition, SourceSpan, TextEdit, TypeExplanation,
     TypeExplanationStepKind, WorkspaceSymbol, WorkspaceSymbolKind,
 };
+#[cfg(not(feature = "luau-migration-spike"))]
+use tua_core::{ModuleDependencyGraph, ModuleExportOrigin, ModuleSpecifierKind, RequireResolution};
 
 use super::analysis::{
     AnalysisSnapshot, CallHierarchyIdentity, CallHierarchyIncomingCall, CallHierarchyItem,
@@ -418,6 +419,7 @@ pub(super) fn lsp_asset_inventory_from_sources<'a>(
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_module_dependency_graph_from_core(
     graph: ModuleDependencyGraph,
     snapshot: &AnalysisSnapshot,
@@ -697,6 +699,7 @@ fn lsp_ecs_component_use(component: EcsComponentUse, source: &str) -> Value {
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn module_specifier_kind_name(kind: ModuleSpecifierKind) -> &'static str {
     match kind {
         ModuleSpecifierKind::Require => "require",

@@ -5976,3 +5976,14 @@ qualification, and M8 requires a replay using its final HEAD.
   `3bc3d41fb3889df2108a5637764ef567e025ba907798d635c0e8399cb232e33c`.
   The direct ABI replay also passed checked cross-module alias references,
   rename and reverse dependency checks.
+- Linked Module Explorer now uses the retained native workspace graph for
+  both adopted and marker-free projects. The four linked graph fixtures
+  passed, including cycles, inclusion paths, source-backed table exports,
+  checked Dialogue exports, and a marker-free LuaJIT library whose LuaCATS
+  return type changes through an overlay. The LuaCATS projector carries
+  function prose on the corresponding authored property origin, so the
+  graph keeps documentation alongside the exact symbol range. No legacy
+  snapshot is needed for the request. `retained-stock-graph-symbol-replay.log`
+  SHA `b111d32bfa6f7c89da80ff0db1e545bd6c599624f642fd375b8539097a7e7f73`.
+  Two separate workspace-symbol fixtures from that replay are still being
+  qualified.

@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+#[cfg(not(feature = "luau-migration-spike"))]
+use tua_core::ModuleDependencyGraph;
 use tua_core::{
     require_bindings_for_parsed_source, AnalysisCacheStats, AnalysisHost as CoreAnalysisHost,
     AnalysisSnapshot as CoreAnalysisSnapshot, AnalysisSourceKind, AnalysisWarmPriority,
@@ -12,12 +14,11 @@ use tua_core::{
     CallHierarchySymbolKind, CodeAction, CodeActionRange, CodeLens, Completion,
     CompletionAdaptiveStats, Diagnostic, DocumentHighlight, DocumentSymbol, FoldingRange,
     FormatOptions, InlayHint, InspectorItem, ModelCompletionContext, ModelCompletionValidation,
-    ModelCompletionValidationRequest, ModuleDependencyGraph, ModuleLink, ModuleSpecifierKind,
-    ParsedSource, PatternCorpusBatchEntry, PatternCorpusBuildInput, PatternCorpusStats,
-    PreparedInlineCompletion, ProjectModel, ProjectModelOptions, ProjectWorkspace, Reference,
-    RenameEdit, RenameTarget, RetrievalLimits, SelectionRange, SemanticToken, SignalGraph,
-    SignatureHelp, SourcePosition, SourceSpan, TextEdit, TypeExplanation, VfsSourceKind,
-    WorkspaceSymbol,
+    ModelCompletionValidationRequest, ModuleLink, ModuleSpecifierKind, ParsedSource,
+    PatternCorpusBatchEntry, PatternCorpusBuildInput, PatternCorpusStats, PreparedInlineCompletion,
+    ProjectModel, ProjectModelOptions, ProjectWorkspace, Reference, RenameEdit, RenameTarget,
+    RetrievalLimits, SelectionRange, SemanticToken, SignalGraph, SignatureHelp, SourcePosition,
+    SourceSpan, TextEdit, TypeExplanation, VfsSourceKind, WorkspaceSymbol,
 };
 
 use tua_core::project_model::output_ownership::{
@@ -509,6 +510,12 @@ impl AnalysisHost {
         false
     }
 
+    fn is_workspace_luaurc(&self, path: &Path) -> bool {
+        cfg!(feature = "luau-migration-spike")
+            && is_luaurc_path(path)
+            && self.owning_workspace(path).is_some()
+    }
+
     pub(super) fn is_luau_typed_path(&self, path: &Path) -> bool {
         self.luau_workspace_for_path(path).is_some_and(|workspace| {
             matches!(
@@ -610,20 +617,19 @@ impl AnalysisHost {
             .collect::<BTreeMap<_, _>>();
         let mut next = BTreeMap::new();
         let mut changed = false;
-        for workspace in model
-            .workspaces()
-            .iter()
-            .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
-        {
+        for workspace in model.workspaces() {
             let root = workspace.root().to_path_buf();
             let mut paths = paths
                 .iter()
                 .filter(|path| {
-                    self.luau_workspace_for_path(path)
-                        .is_some_and(|owner| owner.root() == root)
+                    workspace_owner_for_path(model, path).is_some_and(|owner| owner.root() == root)
                 })
                 .cloned()
                 .collect::<Vec<_>>();
+            let adopted = workspace.config().language == tua_core::ProjectLanguage::Luau;
+            if !adopted && paths.is_empty() {
+                continue;
+            }
             paths.sort();
             paths.dedup();
             let previous = self.luau_inputs.get(&root);
@@ -639,43 +645,47 @@ impl AnalysisHost {
             if let Some(Err(error)) = self.adopted_outputs.get(&root).map(Arc::as_ref) {
                 diagnostics.push(error.clone());
             }
-            let output_diagnostics = match workspace.plan_luau_outputs(paths.iter().cloned(), []) {
-                Ok(plan) => plan
-                    .conflicts
-                    .into_iter()
-                    .filter_map(|conflict| {
-                        let file = conflict.sources.first()?;
-                        Some(
-                            Diagnostic::error(
-                                file,
-                                1,
-                                1,
-                                format!(
-                                    "Conflicting Luau output paths: {}; sources: {}",
-                                    conflict
-                                        .outputs
-                                        .iter()
-                                        .map(|path| path.display().to_string())
-                                        .collect::<Vec<_>>()
-                                        .join(", "),
-                                    conflict
-                                        .sources
-                                        .iter()
-                                        .map(|path| path.display().to_string())
-                                        .collect::<Vec<_>>()
-                                        .join(", ")
-                                ),
+            let output_diagnostics = if adopted {
+                match workspace.plan_luau_outputs(paths.iter().cloned(), []) {
+                    Ok(plan) => plan
+                        .conflicts
+                        .into_iter()
+                        .filter_map(|conflict| {
+                            let file = conflict.sources.first()?;
+                            Some(
+                                Diagnostic::error(
+                                    file,
+                                    1,
+                                    1,
+                                    format!(
+                                        "Conflicting Luau output paths: {}; sources: {}",
+                                        conflict
+                                            .outputs
+                                            .iter()
+                                            .map(|path| path.display().to_string())
+                                            .collect::<Vec<_>>()
+                                            .join(", "),
+                                        conflict
+                                            .sources
+                                            .iter()
+                                            .map(|path| path.display().to_string())
+                                            .collect::<Vec<_>>()
+                                            .join(", ")
+                                    ),
+                                )
+                                .with_code(tua_core::DiagnosticCode::EMIT_OUTPUT_COLLISION),
                             )
-                            .with_code(tua_core::DiagnosticCode::EMIT_OUTPUT_COLLISION),
-                        )
-                    })
-                    .collect(),
-                Err(error) => {
-                    vec![
-                        Diagnostic::error(workspace.config_path(), 1, 1, error.to_string())
-                            .with_code(tua_core::DiagnosticCode::CONFIG_PARSE),
-                    ]
+                        })
+                        .collect(),
+                    Err(error) => {
+                        vec![
+                            Diagnostic::error(workspace.config_path(), 1, 1, error.to_string())
+                                .with_code(tua_core::DiagnosticCode::CONFIG_PARSE),
+                        ]
+                    }
                 }
+            } else {
+                Vec::new()
             };
             let config_sources = workspace.luau_config_sources(&paths, &overlays);
             let (config_sources, effective) = match config_sources {
@@ -910,30 +920,17 @@ impl AnalysisHost {
     > {
         use tua_core::analysis::luau_spike::LuauError;
         let mut graphs = Vec::new();
-        let model = self
-            .project_model
-            .as_ref()
-            .ok_or_else(|| LuauError::InvalidInput("missing project model".into()))?;
-        for workspace in model
-            .workspaces()
-            .iter()
-            .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
-        {
-            let inputs = self
-                .luau_inputs
-                .get(workspace.root())
-                .ok_or_else(|| LuauError::InvalidInput("missing captured Luau inputs".into()))?;
+        if let Some(error) = &self.project_model_error {
+            return Err(LuauError::InvalidInput(error.message.clone()));
+        }
+        for inputs in self.luau_inputs.values() {
             if let Some(error) = inputs.diagnostics.first() {
                 return Err(LuauError::InvalidInput(error.message.clone()));
             }
-            let paths = self.core.file_paths().into_iter().filter(|path| {
-                self.luau_workspace_for_path(path)
-                    .is_some_and(|owner| owner.root() == workspace.root())
-            });
             graphs.push(
                 self.core.luau_module_graph(
-                    workspace,
-                    paths,
+                    &inputs.workspace,
+                    inputs.paths.iter().cloned(),
                     inputs
                         .definitions
                         .as_ref()
@@ -1206,8 +1203,9 @@ impl AnalysisHost {
         cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
     ) -> Result<(), String> {
         for inputs in self.luau_inputs.values() {
-            if inputs.workspace.config().shaders.validate
-                == tua_core::config::ShaderValidationMode::Off
+            if inputs.workspace.config().language != tua_core::ProjectLanguage::Luau
+                || inputs.workspace.config().shaders.validate
+                    == tua_core::config::ShaderValidationMode::Off
                 || !inputs.diagnostics.is_empty()
                 || inputs.definitions.is_err()
                 || inputs.effective.is_err()
@@ -1313,7 +1311,8 @@ impl AnalysisHost {
         for inputs in self.luau_inputs.values() {
             let workspace = &inputs.workspace;
             let config = workspace.config();
-            if config.shaders.validate == tua_core::config::ShaderValidationMode::Off
+            if config.language != tua_core::ProjectLanguage::Luau
+                || config.shaders.validate == tua_core::config::ShaderValidationMode::Off
                 || !inputs.diagnostics.is_empty()
                 || inputs.definitions.is_err()
                 || inputs.effective.is_err()
@@ -1811,7 +1810,7 @@ impl AnalysisHost {
         if self.set_standalone_luau(&uri) || self.refresh_standalone_luau_configuration(&path) {
             return project_inputs_changed;
         }
-        if self.is_luau_path(&path) && is_luaurc_path(&path) {
+        if self.is_workspace_luaurc(&path) {
             self.refresh_luau_inputs(true);
             return project_inputs_changed;
         }
@@ -1889,7 +1888,7 @@ impl AnalysisHost {
         if self.set_standalone_luau(&uri) || self.refresh_standalone_luau_configuration(&path) {
             return;
         }
-        if self.is_luau_path(&path) && is_luaurc_path(&path) {
+        if self.is_workspace_luaurc(&path) {
             self.refresh_luau_inputs(true);
             return;
         }
@@ -1957,7 +1956,7 @@ impl AnalysisHost {
         if self.set_standalone_luau(&uri) || self.refresh_standalone_luau_configuration(&path) {
             return;
         }
-        if self.is_luau_path(&path) && is_luaurc_path(&path) {
+        if self.is_workspace_luaurc(&path) {
             self.refresh_luau_inputs(true);
             return;
         }
@@ -2002,7 +2001,7 @@ impl AnalysisHost {
             if self.refresh_standalone_luau_configuration(&document.path) {
                 return;
             }
-            if self.is_luau_path(&document.path) && is_luaurc_path(&document.path) {
+            if self.is_workspace_luaurc(&document.path) {
                 self.refresh_luau_inputs(true);
                 return;
             }
@@ -2066,7 +2065,7 @@ impl AnalysisHost {
         let path = path_from_uri(uri);
 
         self.sync_core_project_inputs(roots, settings);
-        if self.is_luau_path(&path) && is_luaurc_path(&path) {
+        if self.is_workspace_luaurc(&path) {
             self.refresh_luau_inputs(true);
             return;
         }
@@ -3099,6 +3098,7 @@ impl AnalysisSnapshot {
         )
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn module_dependency_graph(&self) -> ModuleDependencyGraph {
         self.core.module_dependency_graph()
     }

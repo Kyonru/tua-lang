@@ -3,7 +3,7 @@ use tua_core::analysis::luau_module_graph::{LuauGraphEdge, LuauGraphResolution};
 use tua_core::ProjectSourceKind;
 
 impl LspServer {
-    pub(super) fn adopted_module_graph_response(
+    pub(super) fn retained_module_graph_response(
         &self,
         id: Value,
         tokens: &crate::server::scheduler::RequestCancellation,
@@ -41,6 +41,7 @@ impl LspServer {
                     json!({
                         "name": item.fact.name, "type": item.fact.ty, "origin": source_kind,
                         "typeOnly": item.fact.type_only, "truncated": item.fact.truncated, "invalid": item.fact.invalid,
+                        "documentation": item.documentation,
                         "uri": location.as_ref().map(|(uri, _)| uri),
                         "range": location.as_ref().map(|(_, range)| range)
                     })
@@ -81,40 +82,6 @@ impl LspServer {
             }
             for cycle in &graph.cycles {
                 cycles.push(json!({"id":format!("native-cycle:{}",cycles.len()), "moduleUris":cycle.iter().map(|path|uri_from_path(path)).collect::<Vec<_>>() }));
-            }
-        }
-        if self.analysis.has_legacy_projects() {
-            // During the explicit transition, merge only the independently
-            // selected legacy projects, never use their facts for adopted files.
-            let legacy = self.module_dependency_graph_response();
-            for (key, output) in [
-                ("modules", &mut modules),
-                ("edges", &mut edges),
-                ("cycles", &mut cycles),
-            ] {
-                if let Some(items) = legacy
-                    .pointer(&format!("/graph/{key}"))
-                    .and_then(Value::as_array)
-                {
-                    let is_legacy = |uri: &Value| {
-                        uri.as_str()
-                            .is_some_and(|uri| !self.analysis.is_luau_path(&path_from_uri(uri)))
-                    };
-                    output.extend(
-                        items
-                            .iter()
-                            .filter(|item| match key {
-                                "modules" => item.get("uri").is_some_and(is_legacy),
-                                "edges" => item.get("sourceUri").is_some_and(is_legacy),
-                                "cycles" => item
-                                    .get("moduleUris")
-                                    .and_then(Value::as_array)
-                                    .is_some_and(|uris| uris.iter().all(is_legacy)),
-                                _ => false,
-                            })
-                            .cloned(),
-                    );
-                }
             }
         }
         response(

@@ -19,6 +19,7 @@ const MAX_INCLUSION_STEPS: usize = 32768;
 pub struct LuauModuleExport {
     pub fact: LuauModelExport,
     pub origin_span: Option<SourceSpan>,
+    pub documentation: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -161,16 +162,43 @@ impl AnalysisHost {
                 ));
             };
             node.coverage = Some(*coverage);
+            let luacats = result.luacats_interfaces.get(&node.path);
+            let mut docs_by_origin = BTreeMap::new();
+            if let Some(interface) = luacats {
+                for origin in &interface.origins {
+                    if let Some(docs) = origin.documentation.as_deref() {
+                        docs_by_origin
+                            .entry((origin.name.as_str(), origin.source.start, origin.source.end))
+                            .or_insert(docs);
+                    }
+                }
+            }
             node.exports = export_details
                 .iter()
                 .cloned()
                 .map(|fact| {
-                    let origin_span = fact.location.as_ref().and_then(|location| {
-                        location
-                            .span
-                            .to_source_span(self.source_text(&location.module)?)
+                    let origin = fact.location.as_ref().and_then(|location| {
+                        let source = self.source_text(&location.module)?;
+                        let span = location.span.to_source_span(source)?;
+                        Some((source, span))
                     });
-                    LuauModuleExport { fact, origin_span }
+                    let documentation = origin.and_then(|(source, span)| {
+                        let location = fact.location.as_ref()?;
+                        if docs_by_origin.is_empty() || luacats?.declaration_path != location.module
+                        {
+                            return None;
+                        }
+                        let start = crate::source_text::byte_for_position(source, span.start)?;
+                        let end = crate::source_text::byte_for_position(source, span.end)?;
+                        docs_by_origin
+                            .get(&(fact.name.as_str(), start, end))
+                            .map(|docs| (*docs).to_owned())
+                    });
+                    LuauModuleExport {
+                        fact,
+                        origin_span: origin.map(|(_, span)| span),
+                        documentation,
+                    }
                 })
                 .collect();
             if edges.is_none() {

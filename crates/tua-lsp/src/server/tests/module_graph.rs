@@ -1,5 +1,72 @@
 use super::*;
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn stock_module_graph_keeps_checked_luacats_exports_and_overlay_revisions() {
+    let temp = TempProject::new("stock-module-graph");
+    let module = r#"local flags = 1ULL
+local M = {}
+
+--- Increase the score.
+---@param amount number
+---@return number
+function M.bump(amount)
+    return amount + 1
+end
+
+return M
+"#;
+    let changed = module
+        .replace("---@return number", "---@return string")
+        .replace("return amount + 1", "return tostring(amount)");
+    temp.write("tua.toml", "source = 'src'\ntarget = 'love11-luajit'\n");
+    temp.write("src/actor.lua", module);
+    temp.write(
+        "src/main.lua",
+        "local actor = require('actor')\nreturn { bump = actor.bump }\n",
+    );
+    let uri = temp.uri_for("src/actor.lua");
+    let mut server = TestServer::new();
+    for message in [
+        initialize_with_root(1, temp.uri()),
+        module_graph_request(2),
+        did_open(&uri, module),
+        did_change(&uri, &changed, 2),
+        module_graph_request(3),
+    ] {
+        server.send(message);
+    }
+    for (id, result_type) in [(2, "number"), (3, "string")] {
+        let reply = response_with_id(server.output(), id);
+        let graph = &reply["result"]["graph"];
+        let nodes = graph["modules"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{reply}"));
+        let actor = nodes.iter().find(|node| node["uri"] == uri).unwrap();
+        assert_eq!(actor["sourceKind"], "lua");
+        assert_eq!(actor["reverseDependencyCount"], 1);
+        assert_eq!(
+            actor["inclusionPath"]["rootUri"],
+            temp.uri_for("src/main.lua")
+        );
+        let bump = actor["exports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["name"] == "bump")
+            .unwrap_or_else(|| panic!("{actor}"));
+        assert_eq!(bump["uri"], uri);
+        assert_eq!(bump["documentation"], "Increase the score.", "{bump}");
+        assert!(
+            bump["type"]
+                .as_str()
+                .unwrap()
+                .ends_with(&format!("-> {result_type}")),
+            "{bump}",
+        );
+    }
+}
+
 #[test]
 fn module_graph_keeps_returned_local_initializer_fields_and_source_spans() {
     let temp = TempProject::new("returned-local-module-graph");

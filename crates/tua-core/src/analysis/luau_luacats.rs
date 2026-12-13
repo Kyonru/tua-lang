@@ -1926,12 +1926,19 @@ impl Writer {
             self.text("  ");
             let key = type_key(name, 0)
                 .map_err(|reason| extractor.unsupported(Some(property.origin.clone()), reason))?;
+            let documentation = property.documentation.as_ref().or_else(|| {
+                if let Value::Function(functions) = &property.value {
+                    functions.first()?.documentation.as_ref()
+                } else {
+                    None
+                }
+            });
             self.anchored(
                 &key,
                 property.origin.clone(),
                 LuaCatsOriginKind::Field,
                 name,
-                property.documentation.clone(),
+                documentation.cloned(),
             );
             self.text(": ");
             if property.optional {

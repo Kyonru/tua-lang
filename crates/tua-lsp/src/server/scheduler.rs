@@ -284,22 +284,7 @@ impl RequestScheduler {
         let background = request_runs_in_background(&method);
         let inlay = method == "textDocument/inlayHint";
         let reference_resolve = method == "codeLens/resolve";
-        let adopted = uri.as_ref().is_some_and(|uri| {
-            server
-                .analysis
-                .is_luau_path(&super::uri::path_from_uri(uri))
-        }) || (matches!(
-            method.as_str(),
-            "workspace/symbol"
-                | "tua/signalGraph"
-                | "tua/moduleGraph"
-                | "tua/audioGraph"
-                | "tua/objectPoolGraph"
-                | "tua/ecsGraph"
-                | "tua/assetInventory"
-                | "workspace/willRenameFiles"
-                | "tua/localizationCatalog"
-        ) && server.analysis.has_luau_projects());
+        let adopted = server.request_uses_luau(&method, uri.as_deref());
         let speculative = matches!(
             method.as_str(),
             "tua/localInlineCompletion" | "textDocument/inlineCompletion"
