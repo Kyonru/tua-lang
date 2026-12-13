@@ -1,8 +1,16 @@
 use super::*;
-use tua_core::AnnotationMode;
+use tua_core::emit::luau::{
+    apply_luau_plan, extract_luau_operation_plan_with_annotations, LuauEmission,
+};
+
+fn emit_luau(source: &str, annotations: bool) -> LuauEmission {
+    let plan = extract_luau_operation_plan_with_annotations(source, annotations)
+        .expect("standard Luau syntax should produce a target plan");
+    apply_luau_plan(source, &plan, &[]).expect("source should emit with provenance")
+}
 
 #[test]
-fn line_map_skips_erased_type_alias_lines() {
+fn line_map_keeps_authored_offsets_after_type_erasure_and_lowering() {
     let source = r#"
 type Player = {
   hp: number,
@@ -11,58 +19,46 @@ type Player = {
 local player: Player = { hp = 10 }
 player.hp += 1
 "#;
-    let emission = tua_core::emit_tua_source_artifact("src/main.tua", source)
-        .expect("source should emit with provenance");
-    let mappings = line_mappings(&emission.provenance);
-
+    let emission = emit_luau(source, false);
+    assert!(!emission.lua.code.contains("type Player"));
     assert_eq!(
-        mappings,
-        vec![
-            LineMapping {
-                generated_line: 1,
-                source_line: 6,
-            },
-            LineMapping {
-                generated_line: 2,
-                source_line: 7,
-            },
-        ]
+        line_mappings(&emission.lua.provenance),
+        vec![1, 2, 3, 4, 5, 6, 7, 7, 7, 7]
+            .into_iter()
+            .enumerate()
+            .map(|(index, source_line)| LineMapping {
+                generated_line: index + 1,
+                source_line,
+            })
+            .collect::<Vec<_>>()
     );
 }
 
 #[test]
-fn line_map_keeps_default_parameter_guards_on_parameter_source_line() {
-    let source = "local function greet(name: string = \"Ada\")\n  return name\nend\n";
-    let emission = tua_core::emit_tua_source_artifact("src/main.tua", source)
-        .expect("source should emit with provenance");
-    let mappings = line_mappings(&emission.provenance);
-
+fn line_map_keeps_nullable_parameter_and_default_expression_anchors() {
+    let source = r#"local function greet(name: string?): string
+  return name or "Ada"
+end
+"#;
+    let emission = emit_luau(source, false);
     assert_eq!(
-        mappings,
+        emission.lua.code,
+        "local function greet(name ) \n  return name or \"Ada\"\nend\n"
+    );
+    assert_eq!(
+        line_mappings(&emission.lua.provenance),
         vec![
             LineMapping {
                 generated_line: 1,
-                source_line: 1,
+                source_line: 1
             },
             LineMapping {
                 generated_line: 2,
-                source_line: 1,
+                source_line: 2
             },
             LineMapping {
                 generated_line: 3,
-                source_line: 1,
-            },
-            LineMapping {
-                generated_line: 4,
-                source_line: 1,
-            },
-            LineMapping {
-                generated_line: 5,
-                source_line: 2,
-            },
-            LineMapping {
-                generated_line: 6,
-                source_line: 3,
+                source_line: 3
             },
         ]
     );
@@ -70,14 +66,13 @@ fn line_map_keeps_default_parameter_guards_on_parameter_source_line() {
 
 #[test]
 fn source_map_serializes_static_import_provenance() {
-    let source = "local Shared: any = import(\"shared\")\nreturn Shared\n";
-    let emission = tua_core::emit_tua_source_artifact("src/main.tua", source)
-        .expect("static import should emit with provenance");
+    let source = "local Shared = require(\"./shared\")\nreturn Shared\n";
+    let emission = emit_luau(source, false);
     let map = source_map_json(
         Path::new("project"),
         Path::new("project/src/main.tua"),
         Path::new("project/build/main.lua"),
-        line_mappings(&emission.provenance),
+        line_mappings(&emission.lua.provenance),
     );
 
     assert_eq!(
@@ -154,22 +149,17 @@ fn debugger_source_map_uses_nested_output_depth_for_source_root() {
 #[test]
 fn source_map_serializes_luacats_annotation_provenance() {
     let source = "type Label = string\nlocal title: Label = \"Olá\"\n";
-    let emission = tua_core::emit_tua_source_artifact_with_mode(
-        "src/main.tua",
-        source,
-        AnnotationMode::Luacats,
-    )
-    .expect("LuaCATS annotations should emit with provenance");
+    let emission = emit_luau(source, true);
     let map = source_map_json(
         Path::new("project"),
         Path::new("project/src/main.tua"),
         Path::new("project/build/main.lua"),
-        line_mappings(&emission.provenance),
+        line_mappings(&emission.lua.provenance),
     );
 
     assert_eq!(
-        emission.code,
-        "---@alias Label string\n\n---@type Label\nlocal title = \"Olá\"\n"
+        emission.lua.code,
+        "---@alias Label string\n   \n---@type Label\nlocal title  = \"Olá\"\n"
     );
     assert_eq!(
         map,
@@ -195,16 +185,15 @@ fn source_map_keeps_multiline_and_non_ascii_source_lines() {
 
 local greeting: string = "Olá"
 "#;
-    let emission = tua_core::emit_tua_source_artifact("src/main.tua", source)
-        .expect("multiline non-ASCII source should emit with provenance");
+    let emission = emit_luau(source, false);
     let map = source_map_json(
         Path::new("project"),
         Path::new("project/src/main.tua"),
         Path::new("project/build/main.lua"),
-        line_mappings(&emission.provenance),
+        line_mappings(&emission.lua.provenance),
     );
 
-    assert_eq!(emission.code, "local greeting = \"Olá\"\n");
+    assert!(emission.lua.code.ends_with("local greeting  = \"Olá\"\n"));
     assert_eq!(
         map,
         json!({
@@ -212,7 +201,11 @@ local greeting: string = "Olá"
             "generated": "build/main.lua",
             "source": "src/main.tua",
             "lineMappings": [
-                { "generatedLine": 1, "sourceLine": 5 },
+                { "generatedLine": 1, "sourceLine": 1 },
+                { "generatedLine": 2, "sourceLine": 2 },
+                { "generatedLine": 3, "sourceLine": 3 },
+                { "generatedLine": 4, "sourceLine": 4 },
+                { "generatedLine": 5, "sourceLine": 5 },
             ],
         })
     );

@@ -291,7 +291,7 @@ mod tests {
         fs::create_dir_all(root.join("src/game")).unwrap();
         fs::write(
             root.join("tua.toml"),
-            "language = \"luau\"\nsource = \"src\"\n",
+            "language = \"luau\"\nsource = \"src\"\n[shaders]\nvalidate = \"off\"\n",
         )
         .unwrap();
         fs::write(
@@ -302,6 +302,11 @@ mod tests {
         fs::write(
             root.join("src/game/water.tua"),
             "local water = shader(\"water.glsl\")\nreturn { shader = water }\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("src/game/stock_water.lua"),
+            "return love.graphics.newShader(\"water.glsl\")\n",
         )
         .unwrap();
         let shader = root.join("src/water.glsl");
@@ -315,10 +320,16 @@ mod tests {
         assert!(!has_errors(&first.diagnostics), "{:?}", first.diagnostics);
         assert_eq!(
             first.shader_dependencies,
-            vec![crate::build::ShaderDependency {
-                shader: "water.glsl".into(),
-                module: "game/water.lua".into(),
-            }]
+            vec![
+                crate::build::ShaderDependency {
+                    shader: "water.glsl".into(),
+                    module: "game/stock_water.lua".into(),
+                },
+                crate::build::ShaderDependency {
+                    shader: "water.glsl".into(),
+                    module: "game/water.lua".into(),
+                },
+            ]
         );
         let lua = fs::read(root.join("build/game/water.lua")).unwrap();
         fs::write(
@@ -335,7 +346,11 @@ mod tests {
         let signal = fs::read_to_string(root.join("build/.tuahotreload")).unwrap();
         assert_eq!(
             signal,
-            "2\nshader\t77617465722e676c736c\t67616d652f77617465722e6c7561\n"
+            concat!(
+                "2\n",
+                "shader\t77617465722e676c736c\t67616d652f73746f636b5f77617465722e6c7561\n",
+                "shader\t77617465722e676c736c\t67616d652f77617465722e6c7561\n",
+            )
         );
         // A subsequent non-shader rebuild retains the map for games that missed this signal.
         let third = session.rebuild(vec![], vec![]);

@@ -440,15 +440,31 @@ impl AnalysisHost {
             .stock_lua_shaders
             .lock()
             .map_err(|_| "stock Lua shader cache lock poisoned")?;
-        cache.retain(&snapshot);
         crate::shader_validation::stock_lua_shader_requests(
+            workspace, index, &mut cache, &snapshot, owns,
+        )
+    }
+
+    /// Stock Lua loader dependencies remain available when validation is off.
+    pub fn stock_lua_shader_file_references(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+    ) -> Result<BTreeMap<PathBuf, Vec<crate::asset::AssetReference>>, String> {
+        let Some(index) = self.asset_index.as_ref() else {
+            return Ok(BTreeMap::new());
+        };
+        let snapshot = self.vfs.snapshot();
+        let mut cache = self
+            .stock_lua_shaders
+            .lock()
+            .map_err(|_| "stock Lua shader cache lock poisoned")?;
+        crate::shader_validation::collect_stock_lua_shader_references(
             workspace,
             index,
             &mut cache,
-            snapshot
-                .files()
-                .filter(|file| file.kind() == crate::VfsSourceKind::Lua),
-            owns,
+            &snapshot,
+            |_| true,
+            |_, _| Ok(()),
         )
     }
 

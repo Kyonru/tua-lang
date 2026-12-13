@@ -85,11 +85,11 @@ fn collect_shader_facts(path: &Path, source: &str) -> ShaderFacts {
     collect.facts
 }
 
-pub(crate) fn stock_lua_shader_requests<'a>(
+pub(crate) fn stock_lua_shader_requests(
     workspace: &ProjectWorkspace,
     index: &AssetIndex,
     cache: &mut StockLuaShaderCache,
-    files: impl IntoIterator<Item = &'a VfsFile>,
+    files: &crate::VfsSnapshot,
     owns: impl Fn(&Path) -> bool,
 ) -> Result<Vec<ShaderValidationRequest>, String> {
     let config = &workspace.config().shaders;
@@ -97,39 +97,15 @@ pub(crate) fn stock_lua_shader_requests<'a>(
         return Ok(Vec::new());
     }
     let targets = config.targets.iter().copied().collect::<BTreeSet<_>>();
-    let roots = workspace.asset_roots();
-    let mut references = BTreeMap::<PathBuf, Vec<AssetReference>>::new();
     let mut requests = Vec::new();
-    for file in files {
-        let path = file.path();
-        if !owns(path) || workspace.is_ignored(path) || workspace.is_type_library_path(path) {
-            continue;
-        }
-        let facts = cache.facts(file);
-        for loader in &facts.loaders {
-            let metadata = asset::validate_asset_with_index(
-                loader.kind,
-                &loader.path,
-                loader.path_span,
-                &roots,
-                Some(index),
-            );
-            if let Some(asset_path) = index
-                .resolved_indexed_path(&metadata)
-                .filter(|path| owns(path))
-            {
-                references
-                    .entry(asset_path)
-                    .or_default()
-                    .push(AssetReference {
-                        path: path.to_path_buf(),
-                        span: metadata.span,
-                        loader_kind: AssetLoaderKind::Shader,
-                    });
-            }
-        }
-        append_inline_shader_requests(path, &facts.inline, config, &mut requests)?;
-    }
+    let mut references = collect_stock_lua_shader_references(
+        workspace,
+        index,
+        cache,
+        files,
+        owns,
+        |path, inline| append_inline_shader_requests(path, inline, config, &mut requests),
+    )?;
 
     // Use the exact indexed shader and include bytes. The editor can overlay
     // either independently, and an idle job must not read a newer disk file.
@@ -164,4 +140,52 @@ pub(crate) fn stock_lua_shader_requests<'a>(
         }
     }
     Ok(requests)
+}
+
+pub(crate) fn collect_stock_lua_shader_references(
+    workspace: &ProjectWorkspace,
+    index: &AssetIndex,
+    cache: &mut StockLuaShaderCache,
+    files: &crate::VfsSnapshot,
+    owns: impl Fn(&Path) -> bool,
+    mut inline: impl FnMut(&Path, &[InlineShader]) -> Result<(), String>,
+) -> Result<BTreeMap<PathBuf, Vec<AssetReference>>, String> {
+    cache.retain(files);
+    let roots = workspace.asset_roots();
+    let mut references = BTreeMap::<PathBuf, Vec<AssetReference>>::new();
+    for file in files
+        .files()
+        .filter(|file| file.kind() == crate::VfsSourceKind::Lua)
+    {
+        let path = file.path();
+        if !owns(path) || workspace.is_ignored(path) || workspace.is_type_library_path(path) {
+            continue;
+        }
+        let facts = cache.facts(file);
+        for loader in &facts.loaders {
+            let metadata = asset::validate_asset_with_index(
+                loader.kind,
+                &loader.path,
+                loader.path_span,
+                &roots,
+                Some(index),
+            );
+            if let Some(asset_path) = index
+                .resolved_indexed_path(&metadata)
+                .filter(|path| owns(path))
+            {
+                references
+                    .entry(asset_path)
+                    .or_default()
+                    .push(AssetReference {
+                        path: path.to_path_buf(),
+                        span: metadata.span,
+                        loader_kind: AssetLoaderKind::Shader,
+                    });
+            }
+        }
+        inline(path, &facts.inline)?;
+    }
+
+    Ok(references)
 }

@@ -5737,3 +5737,13 @@ qualification, and M8 requires a replay using its final HEAD.
   `4a7c217ad901798bc65be9e3638c091a8d12aab19b6fc73289763799d7ca7f44`.
   This evidence covers protocol and manifest behavior. Installed VS Code
   and release requalification still follow the remaining retirement.
+- The stock Lua dev signal now shares the VFS-versioned literal loader facts.
+  With shader compilation disabled, the retained watch session wrote both the
+  typed and stock Lua loader paths for the changed shader. The CLI's remaining
+  direct legacy emitter tests now use native lowering and check erasure,
+  nullable parameters, import locations, LuaCATS anchors and UTF-8 source
+  offsets. All 121 CLI unit tests and 197 workflow tests passed for this
+  slice, with two host-dependent validation tests skipped. The same replay
+  exposed the old implicit `.tua` stdio fixture, which must be ported to the
+  explicit editor policy. Evidence is in `stock-shader-hot-reload-source-maps.log`
+  SHA `cefec4638db210f218bf47ca030f78f133d0ba1df77776bcc5aac1b00fd23e3f`.

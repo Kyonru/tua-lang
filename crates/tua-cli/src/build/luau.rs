@@ -97,6 +97,27 @@ pub(super) fn prepare(
     if capture_assets && workspace.target().love_version.is_some() {
         host.refresh_asset_index_from_disk();
     }
+    match host.stock_lua_shader_file_references(workspace) {
+        Ok(files) => {
+            for (shader, references) in files {
+                if !shader.starts_with(workspace.primary_source_root()) {
+                    continue;
+                }
+                let Some(shader) = workspace.mirrored_output_path_for_source(&shader) else {
+                    continue;
+                };
+                for reference in references {
+                    let module = workspace
+                        .mirrored_output_path_for_source(&reference.path)
+                        .unwrap_or(reference.path);
+                    if let Some(dependency) = shader_dependency(workspace, &shader, &module) {
+                        result.shader_dependencies.insert(dependency);
+                    }
+                }
+            }
+        }
+        Err(error) => diagnostics.push(config_error(workspace, error)),
+    }
     let definitions = match generate_project_definitions(workspace.config()) {
         Ok(definitions) => definitions,
         Err(error) => {
@@ -208,15 +229,9 @@ pub(super) fn prepare(
                 continue;
             }
             let shader = super::output_path_for_asset(workspace, &file);
-            let Ok(shader) = shader.strip_prefix(workspace.primary_output_root()) else {
-                continue;
-            };
             for output in super::output_paths_for_tua_source(workspace, path) {
-                if let Ok(module) = output.strip_prefix(workspace.primary_output_root()) {
-                    result.shader_dependencies.insert(super::ShaderDependency {
-                        shader: shader.to_string_lossy().replace('\\', "/"),
-                        module: module.to_string_lossy().replace('\\', "/"),
-                    });
+                if let Some(dependency) = shader_dependency(workspace, &shader, &output) {
+                    result.shader_dependencies.insert(dependency);
                 }
             }
         }
@@ -253,6 +268,26 @@ pub(super) fn prepare(
         }
     }
     result
+}
+
+fn shader_dependency(
+    workspace: &ProjectWorkspace,
+    shader: &std::path::Path,
+    module: &std::path::Path,
+) -> Option<super::ShaderDependency> {
+    let out = workspace.primary_output_root();
+    Some(super::ShaderDependency {
+        shader: shader
+            .strip_prefix(out)
+            .ok()?
+            .to_string_lossy()
+            .replace('\\', "/"),
+        module: module
+            .strip_prefix(out)
+            .ok()?
+            .to_string_lossy()
+            .replace('\\', "/"),
+    })
 }
 
 fn config_error(workspace: &ProjectWorkspace, message: String) -> Diagnostic {
