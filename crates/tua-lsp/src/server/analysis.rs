@@ -396,7 +396,10 @@ impl AnalysisHost {
 
     pub(super) fn luau_workspace_for_path(&self, path: &Path) -> Option<&ProjectWorkspace> {
         let workspace = self.owning_workspace(path)?;
-        (workspace.config().language == tua_core::ProjectLanguage::Luau).then_some(workspace)
+        (workspace.config().language == tua_core::ProjectLanguage::Luau
+            || (cfg!(feature = "luau-migration-spike")
+                && admitted_workspace_source_kind(workspace, path) == Some(SourceKind::Dialogue)))
+        .then_some(workspace)
     }
 
     pub(super) fn owning_workspace(&self, path: &Path) -> Option<&ProjectWorkspace> {
@@ -988,7 +991,7 @@ impl AnalysisHost {
     > {
         use tua_core::analysis::luau_spike::LuauError;
         let workspace = self.luau_workspace_for_path(path).ok_or_else(|| {
-            LuauError::InvalidInput("Dialogue document is not in an adopted workspace".into())
+            LuauError::InvalidInput("Dialogue document is outside the captured workspace".into())
         })?;
         let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
             LuauError::InvalidInput("missing captured Luau workspace inputs".into())

@@ -227,6 +227,24 @@ impl LuauI18nCatalog {
             .use_at(source, position, uses)
             .filter(|usage| usage.kind == LuauI18nUseKind::Key);
         let (key, span) = self.key_site(path, source, position, uses)?;
+        if let Some(entry) = self
+            .index
+            .dialogue_sources
+            .get(&key)
+            .filter(|entry| usage.is_none() && entry.path == path && entry.span == span)
+        {
+            if let CatalogValue::Text(text) = &entry.value {
+                return Some(crate::Hover {
+                    is_markdown: false,
+                    contents: format!("dialogue text: {key}\n{text}"),
+                    span: Some(span),
+                    documentation: None,
+                    context: vec![
+                        "Localization Explorer shows translations and fallback coverage".into(),
+                    ],
+                });
+            }
+        }
         let entry = if let Some(usage) = &usage {
             self.entry(&key, usage.locale.as_deref())
                 .or_else(|| self.index.dialogue_sources.get(&key))?

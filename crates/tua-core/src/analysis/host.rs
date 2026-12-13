@@ -1179,7 +1179,7 @@ impl AnalysisHost {
             result.voice_cues = projects
                 .entry(workspace.root().to_path_buf())
                 .or_default()
-                .dialogue_voice_facts(self.revision, &vfs, workspace)?;
+                .dialogue_voice_facts(self.revision, &vfs, workspace, &modules)?;
         }
 
         let mut counts = std::collections::BTreeMap::new();

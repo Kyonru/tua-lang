@@ -6086,3 +6086,21 @@ qualification, and M8 requires a replay using its final HEAD.
   including the unsaved LuaCATS prose edit.
   `authored-module-hover-lsp.log` SHA
   `5ce34bb8233ce501495eec1fd98518b5602751cde6b1c5894bb57c5b1190e30d`.
+- Linked Core passed eight projection and source-range controls after the
+  LuaCATS hover change. They covered actual Feel and Hump interfaces,
+  stock LuaJIT bodies, overloads, generic contracts and cross-module
+  source ownership. `authored-module-hover-core.log` SHA
+  `a049afbb1984fba565034bbb1c0a191d5f9499aa93554515a8ddb904dcbfe04c`.
+- Workspace-owned `.tdialogue` documents now use the retained Dialogue
+  editor facts in both adopted and marker-free projects. The voice cue
+  index uses the shared module ownership and ignore rules; opening a nested
+  project keeps cue suggestions local to each root. Localization hover on
+  an authored Dialogue ID reports its current prose and preserves navigation
+  to the catalog. All 31 linked Dialogue, localization and module graph
+  controls passed, including precise replacement spans, reflection of
+  unsaved schema edits and preview character literals from an ordinary Lua
+  module in a marker-free project. The feature project's formatter checked
+  all 56 source files. `retained-dialogue-project-scope-lsp.log` SHA
+  `89a8e0716f2f5d4076e59ba4a2d34ba56cada8fab190a12ae029f264757b3360`.
+  Remaining shipping legacy cursor paths for ordinary Lua still need
+  equivalent checked body and navigation coverage before removal.

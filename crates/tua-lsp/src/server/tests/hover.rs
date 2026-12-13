@@ -1012,35 +1012,35 @@ fn negative_else_guard_uses_shared_hover_and_completion() {
 #[test]
 fn dialogue_import_exposes_typed_snapshot_hover() {
     let temp = TempProject::new("dialogue-hover");
-    temp.write("tua.toml", "source = 'src'\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     let source = "local Dialogue = require('tuadialogue')\nlocal player = Dialogue.new({ entry = 'end', nodes = { ['end'] = { kind = 'end' } } })\nlocal view = player:snapshot()\nlocal generation = view.generation\n";
     temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
-    server.send(hover_request(2, &uri, source, "view.generation"));
-    assert_hover_contains(server.output(), 2, "generation");
+    server.send(hover_request(2, &uri, source, "generation\n"));
+    assert_hover_contains(server.output(), 2, "generation: number");
 }
 
 #[test]
 fn dialogue_builtin_exposes_typed_snapshot_hover() {
     let temp = TempProject::new("dialogue-hover");
-    temp.write("tua.toml", "source = 'src'\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     let source = "local player = Dialogue.new({ entry = 'end', nodes = { ['end'] = { kind = 'end' } } })\nlocal view = player:snapshot()\nlocal generation = view.generation\n";
     temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
-    server.send(hover_request(2, &uri, source, "view.generation"));
-    assert_hover_contains(server.output(), 2, "generation");
+    server.send(hover_request(2, &uri, source, "generation\n"));
+    assert_hover_contains(server.output(), 2, "generation: number");
 }
 
 #[test]
 fn dialogue_shared_characters_have_editor_queries_and_safe_formatting() {
     let temp = TempProject::new("dialogue-characters");
-    temp.write("tua.toml", "source = 'src'\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     let characters = "return { Guide = { name = 'Guide' } }\n";
     temp.write("src/characters.tua", characters);
     let source = "@dialogue 1\n@characters Cast \"characters\"\n[start]\n// @id hello\nCast.Guide: Hello (end)\n";
@@ -1055,7 +1055,7 @@ fn dialogue_shared_characters_have_editor_queries_and_safe_formatting() {
     assert_hover_contains(server.output(), 2, "name: string");
     server.send(completion_request(3, &uri, source, "Cast."));
     assert_completion_labels(server.output(), 3, ["Guide"]);
-    let completion = &response_with_id(server.output(), 3)["result"][0];
+    let completion = completion_with_label(server.output(), 3, "Guide");
     assert_eq!(completion["textEdit"]["newText"], "Guide");
     assert_eq!(
         completion["textEdit"]["range"]["start"],
@@ -1111,7 +1111,7 @@ fn rich_dialogue_marks_use_utf16_editor_ranges_and_unsaved_opt_in() {
     server.send(completion_request(3, &uri, source, "[sp"));
     assert_completion_labels(server.output(), 3, ["speed"]);
     assert_eq!(
-        response_with_id(server.output(), 3)["result"][0]["textEdit"]["newText"],
+        completion_with_label(server.output(), 3, "speed")["textEdit"]["newText"],
         "speed=30]"
     );
     let plain = source.replace("@text rich", "// plain");
@@ -1134,7 +1134,8 @@ fn dialogue_flow_targets_use_full_utf16_ranges_and_unsaved_labels() {
     server.send(open);
     server.send(completion_request(2, &uri, source, "target:finish."));
     assert_completion_labels(server.output(), 2, ["finish.good-end"]);
-    let edit = &response_with_id(server.output(), 2)["result"][0]["textEdit"];
+    let item = completion_with_label(server.output(), 2, "finish.good-end");
+    let edit = &item["textEdit"];
     assert_eq!(edit["newText"], "finish.good-end");
     assert_eq!(edit["range"]["start"], json!({"line":5,"character":18}));
     assert_eq!(edit["range"]["end"], json!({"line":5,"character":33}));
@@ -1154,7 +1155,7 @@ fn dialogue_flow_targets_use_full_utf16_ranges_and_unsaved_labels() {
 #[test]
 fn dialogue_placeholder_queries_replace_names_and_follow_unsaved_bindings() {
     let temp = TempProject::new("dialogue-placeholders");
-    temp.write("tua.toml", "source = 'src'\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/context.tua", "return Dialogue.context({ facts = Save.shape(Save.record({ name = Save.string('') })), locals = Save.shape(Save.record({})) })");
     let source = "@dialogue 1\n@context \"context\"\n@bind   player context.name\n[start]\n// @id hello\n: é🦆 %{player} (end)\n";
     temp.write("src/scene.tdialogue", source);
@@ -1166,7 +1167,8 @@ fn dialogue_placeholder_queries_replace_names_and_follow_unsaved_bindings() {
     server.send(open);
     server.send(completion_request(2, &uri, source, "%{pla"));
     assert_completion_labels(server.output(), 2, ["player"]);
-    let edit = &response_with_id(server.output(), 2)["result"][0]["textEdit"];
+    let item = completion_with_label(server.output(), 2, "player");
+    let edit = &item["textEdit"];
     assert_eq!(edit["newText"], "player");
     assert_eq!(edit["range"]["start"], json!({"line":5,"character":8}));
     assert_eq!(edit["range"]["end"], json!({"line":5,"character":14}));
@@ -1270,7 +1272,7 @@ fn dialogue_flow_rename_uses_unsaved_targets_and_utf16_ranges() {
 #[test]
 fn dialogue_contract_completion_replaces_whole_tokens_with_utf16_ranges() {
     let project = TempProject::new("dialogue-contract-completion");
-    project.write("tua.toml", "source = 'src'\n");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     project.write("src/events.tua", "return Dialogue.events({ reward = Save.shape(Save.record({ coins = Save.number(0), count = Save.number(0) })), reminder = Save.shape(Save.record({})) })");
     let source = "@dialogue 1\n@events \"events\"\n[start]\n// @id hello\n: Hi (end)\n@emit shown 0 reward {\"note\":\"é🦆\", \"coins\":1}\n";
     project.write("src/scene.tdialogue", source);
@@ -1284,10 +1286,7 @@ fn dialogue_contract_completion_replaces_whole_tokens_with_utf16_ranges() {
     assert_completion_labels(server.output(), 2, ["reminder", "reward"]);
     server.send(completion_request(3, &uri, source, "\"co"));
     assert_completion_labels(server.output(), 3, ["coins", "count"]);
-    let items = response_with_id(server.output(), 3)["result"]
-        .as_array()
-        .unwrap();
-    let count = items.iter().find(|item| item["label"] == "count").unwrap();
+    let count = completion_with_label(server.output(), 3, "count");
     assert_eq!(count["textEdit"]["newText"], "count");
     assert_eq!(
         count["textEdit"]["range"]["start"],
@@ -1302,7 +1301,7 @@ fn dialogue_contract_completion_replaces_whole_tokens_with_utf16_ranges() {
 #[test]
 fn dialogue_context_path_completion_preserves_parent_and_suffix_with_unicode() {
     let project = TempProject::new("dialogue-context-path");
-    project.write("tua.toml", "source = 'src'\n");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     let context = "return Dialogue.context({ facts = Save.shape(Save.record({ player = Save.record({ name = Save.string(\"\"), nickname = Save.string(\"\") }) })), locals = Save.shape(Save.record({})) })";
     project.write("src/context.tua", context);
     let source = "@dialogue 1\n@context \"context\"\n[start]\n@branch \"é🦆\" != \"\" and context.player.name != \"\" [target:start] [else:start]\n";
@@ -1315,13 +1314,7 @@ fn dialogue_context_path_completion_preserves_parent_and_suffix_with_unicode() {
     server.send(open);
     server.send(completion_request(2, &uri, source, "context.player.n"));
     assert_completion_labels(server.output(), 2, ["name", "nickname"]);
-    let items = response_with_id(server.output(), 2)["result"]
-        .as_array()
-        .unwrap();
-    let item = items
-        .iter()
-        .find(|item| item["label"] == "nickname")
-        .unwrap();
+    let item = completion_with_label(server.output(), 2, "nickname");
     assert_eq!(item["textEdit"]["newText"], "nickname");
     assert_eq!(
         item["textEdit"]["range"]["start"],
@@ -1345,7 +1338,7 @@ fn dialogue_context_path_completion_preserves_parent_and_suffix_with_unicode() {
 #[test]
 fn dialogue_expression_completion_replaces_dotted_names_and_rejects_bad_attachment() {
     let project = TempProject::new("dialogue-expression-authoring");
-    project.write("tua.toml", "source = 'src'\n");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     let cast = "return { Guide = { name = 'Guide', expressions = { ['face.happy-id'] = { portrait = 'happy.png' }, ['face.half'] = { portrait = 'half.png' } } } }";
     project.write("src/cast.tua", cast);
     project.write("src/forward.tua", "return require('cast')");
@@ -1359,7 +1352,7 @@ fn dialogue_expression_completion_replaces_dotted_names_and_rejects_bad_attachme
     server.send(open);
     server.send(completion_request(2, &uri, source, "@expression face.ha"));
     assert_completion_labels(server.output(), 2, ["face.half", "face.happy-id"]);
-    let item = &response_with_id(server.output(), 2)["result"][0];
+    let item = completion_with_label(server.output(), 2, "face.half");
     assert_eq!(item["textEdit"]["newText"], "face.half");
     assert_eq!(
         item["textEdit"]["range"]["start"],
@@ -1411,12 +1404,13 @@ fn dialogue_voice_completion_and_references_respect_json_unicode_and_project_sco
     open["params"]["textDocument"]["languageId"] = json!("tdialogue");
     server.send(open);
     let nested_uri = project.uri_for("src/nested/src/c.tdialogue");
-    let mut nested_open = did_open(&nested_uri, &source.replace("guide.hello", "guide.hidden"));
+    let nested_source = source.replace("guide.hello", "guide.hidden");
+    let mut nested_open = did_open(&nested_uri, &nested_source);
     nested_open["params"]["textDocument"]["languageId"] = json!("tdialogue");
     server.send(nested_open);
     server.send(completion_request(2, &uri, source, "guide.h"));
     assert_completion_labels(server.output(), 2, ["guide.hello"]);
-    let item = &response_with_id(server.output(), 2)["result"][0];
+    let item = completion_with_label(server.output(), 2, "guide.hello");
     assert_eq!(item["textEdit"]["newText"], "guide.hello");
     assert_eq!(
         item["textEdit"]["range"]["start"],
@@ -1448,6 +1442,13 @@ fn dialogue_voice_completion_and_references_respect_json_unicode_and_project_sco
     ));
     server.send(completion_request(4, &uri, source, "guide.h"));
     assert_completion_labels(server.output(), 4, ["guide.hello", "guide.hi"]);
+    server.send(completion_request(
+        5,
+        &nested_uri,
+        &nested_source,
+        "guide.h",
+    ));
+    assert_completion_labels(server.output(), 5, ["guide.hidden"]);
 }
 
 #[test]

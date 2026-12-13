@@ -400,8 +400,8 @@ impl LuauDialogueContracts {
                 return None;
             }
             return Some(hover(
-                &name.value,
                 "dialogue label",
+                &name.value,
                 name.span,
                 &format!("Defined on line {}", label.span.start.line),
             ));
@@ -536,6 +536,7 @@ impl DialogueVoiceIndex {
         revision: u64,
         snapshot: &VfsSnapshot,
         workspace: &crate::ProjectWorkspace,
+        modules: &crate::module_path_index::ModulePathIndex,
     ) -> Result<std::sync::Arc<Vec<(PathBuf, dialogue_asset::DialogueName)>>, String> {
         if self.revision == Some(revision) && self.source_roots == workspace.source_roots() {
             return Ok(std::sync::Arc::clone(&self.current));
@@ -544,6 +545,8 @@ impl DialogueVoiceIndex {
             .files()
             .filter(|file| {
                 file.kind() == crate::VfsSourceKind::Dialogue
+                    && modules.luau_workspace_root(file.path()) == Some(workspace.root())
+                    && !workspace.is_ignored(file.path())
                     && workspace
                         .source_roots()
                         .iter()

@@ -563,10 +563,11 @@ impl ProjectSession {
         revision: u64,
         snapshot: &VfsSnapshot,
         workspace: &ProjectWorkspace,
+        modules: &ModulePathIndex,
     ) -> Result<Arc<Vec<(PathBuf, crate::dialogue_asset::DialogueName)>>, LuauError> {
         self.accept_scan_revision(revision)?;
         self.dialogue_voice
-            .synchronize(revision, snapshot, workspace)
+            .synchronize(revision, snapshot, workspace, modules)
             .map_err(LuauError::InvalidInput)
     }
 

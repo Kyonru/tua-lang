@@ -433,7 +433,7 @@ fn dialogue_preview_character_literals_expressions_and_rich_mock_use_overlays() 
     let temp = TempProject::new("dialogue-preview-media");
     temp.write("nested/tua.toml", "source = 'src'\n");
     let cast = "local Guide = { name = 'Mara', portrait = 'assets/mara.png', expressions = { happy = { portrait = 'assets/happy.png' } } }\nreturn { Guide = Guide, Courier = { name = 'Ivo', portrait = 'ivo' } }\n";
-    temp.write("nested/src/characters.tua", cast);
+    temp.write("nested/src/characters.lua", cast);
     let source = "@dialogue 1\n@text rich\n@characters Cast \"characters\"\n[start]\n// @id welcome\nCast.Guide: [em]Hello %{name}[/em][pause=0.2] (end)\n@expression happy\n";
     temp.write("nested/src/scene.tdialogue", source);
     let uri = temp.uri_for("nested/src/scene.tdialogue");
@@ -442,6 +442,11 @@ fn dialogue_preview_character_literals_expressions_and_rich_mock_use_overlays() 
     let mut open = did_open(&uri, source);
     open["params"]["textDocument"]["languageId"] = json!("tdialogue");
     server.send(open);
+    #[cfg(feature = "luau-migration-spike")]
+    assert!(server
+        .server
+        .analysis
+        .is_luau_path(&crate::server::uri::path_from_uri(&uri)));
     let request = |id| json!({"jsonrpc":"2.0", "id":id, "method":"tua/dialoguePreview", "params":{"textDocument":{"uri":uri},"mockContext":r#"{"args":{"name":"[style=warning]<img>[/style]"}}"#}});
     server.send(request(2));
     let result = &response_with_id(server.output(), 2)["result"]["preview"];
@@ -465,7 +470,7 @@ fn dialogue_preview_character_literals_expressions_and_rich_mock_use_overlays() 
         result["sections"][0]["lines"][0]["rich"][2]["annotation"],
         "Pause 0.2s"
     );
-    let cast_uri = temp.uri_for("nested/src/characters.tua");
+    let cast_uri = temp.uri_for("nested/src/characters.lua");
     server.send(did_open(&cast_uri, cast));
     server.send(did_change(
         &cast_uri,

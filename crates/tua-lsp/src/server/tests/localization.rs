@@ -278,12 +278,15 @@ fn dialogue_localization_explorer_navigates_sources_and_refreshes_unsaved_prose(
     assert!(response_with_id(server.output(), 4)
         .to_string()
         .contains("en.lua"));
-    server.send(did_change(&uri, &source.replace(": Hello", ": Changed"), 2));
+    let edited = source.replace(": Hello", ": Changed");
+    server.send(did_change(&uri, &edited, 2));
     server.send(json!({"jsonrpc":"2.0","id":5,"method":"tua/localizationCatalog","params":{"uri":uri,"search":"hello"}}));
     assert_eq!(
         response_with_id(server.output(), 5)["result"]["rows"][0]["source"]["preview"],
         "Changed"
     );
+    server.send(hover_request(6, &uri, &edited, "hello"));
+    assert_hover_contains(server.output(), 6, "dialogue text: hello\nChanged");
 }
 
 #[test]
