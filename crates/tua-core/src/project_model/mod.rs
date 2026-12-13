@@ -15,6 +15,7 @@ mod target_capabilities;
 
 pub use crate::module_path_index::{LuauModuleResolutionError, ResolvedLuauModule};
 pub use luau_output::{LuauOutputConflict, LuauOutputPlan, PlannedLuauOutput};
+pub(crate) use source_kind::classify_workspace_source_path;
 pub use source_kind::{classify_source_path, ProjectLanguage, ProjectSourceKind};
 pub use target_capabilities::LuauRuntimeCapabilities;
 
@@ -441,6 +442,7 @@ impl ProjectWorkspace {
     pub fn module_path_workspace(&self) -> ProjectModuleWorkspace {
         ProjectModuleWorkspace::new(self.root.clone(), self.require_roots.iter().cloned())
             .with_type_libraries(self.type_libraries.iter().cloned())
+            .with_file_associations(self.file_associations.iter().cloned())
     }
 
     pub fn luau_module_resolver(&self, snapshot: &VfsSnapshot) -> LuauModuleResolver {
@@ -545,20 +547,17 @@ impl ProjectWorkspace {
     }
 
     pub fn source_kind_for_path(&self, path: impl AsRef<Path>) -> Option<VfsSourceKind> {
-        let path = path.as_ref();
-
-        if let Some(kind) = self.source_classification(path).vfs_kind() {
-            return Some(kind);
-        }
-
-        self.file_associations
-            .iter()
-            .find(|association| path_matches_any_root(path, &association.pattern, &self.root))
-            .map(|association| association.kind)
+        self.source_classification(path).vfs_kind()
     }
 
     pub fn source_classification(&self, path: impl AsRef<Path>) -> ProjectSourceKind {
-        classify_source_path(path.as_ref(), self.config.language, &self.config.extension)
+        classify_workspace_source_path(
+            path.as_ref(),
+            &self.root,
+            self.config.language,
+            &self.config.extension,
+            &self.file_associations,
+        )
     }
 
     /// Require explicit adoption for typed project inputs before they enter
@@ -567,8 +566,14 @@ impl ProjectWorkspace {
         if self.config.language == ProjectLanguage::Luau {
             return None;
         }
-        let standard_typed =
-            classify_source_path(path, ProjectLanguage::Luau, &self.config.extension).is_typed();
+        let standard_typed = classify_workspace_source_path(
+            path,
+            &self.root,
+            ProjectLanguage::Luau,
+            &self.config.extension,
+            &self.file_associations,
+        )
+        .is_typed();
         let formerly_typed_lua = self.config.extension == "lua"
             && path.extension().is_some_and(|extension| extension == "lua");
         (standard_typed || formerly_typed_lua).then(|| luau_adoption_required(path))

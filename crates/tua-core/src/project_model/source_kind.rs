@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use super::{path_matches_any_root, ProjectFileAssociation};
 use crate::vfs::VfsSourceKind;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize)]
@@ -72,19 +73,46 @@ pub fn classify_source_path(
             || language == ProjectLanguage::Luau && matches!(extension, "tua" | "luau")
     });
     if typed {
-        if path
-            .file_stem()
-            .and_then(|value| value.to_str())
-            .is_some_and(|stem| stem.ends_with(".d"))
-        {
-            ProjectSourceKind::Declaration
-        } else {
-            ProjectSourceKind::Typed
-        }
+        typed_source_kind(path)
     } else if extension == Some("lua") {
         ProjectSourceKind::Lua
     } else {
         ProjectSourceKind::Other
+    }
+}
+
+fn typed_source_kind(path: &Path) -> ProjectSourceKind {
+    if path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .is_some_and(|stem| stem.ends_with(".d"))
+    {
+        ProjectSourceKind::Declaration
+    } else {
+        ProjectSourceKind::Typed
+    }
+}
+
+pub(crate) fn classify_workspace_source_path(
+    path: &Path,
+    root: &Path,
+    language: ProjectLanguage,
+    configured_extension: &str,
+    associations: &[ProjectFileAssociation],
+) -> ProjectSourceKind {
+    let kind = classify_source_path(path, language, configured_extension);
+    if kind != ProjectSourceKind::Other {
+        return kind;
+    }
+    match associations
+        .iter()
+        .find(|association| path_matches_any_root(path, &association.pattern, root))
+        .map(|association| association.kind)
+    {
+        Some(VfsSourceKind::Tua) => typed_source_kind(path),
+        Some(VfsSourceKind::Lua) => ProjectSourceKind::Lua,
+        Some(VfsSourceKind::Dialogue) => ProjectSourceKind::Dialogue,
+        None => kind,
     }
 }
 

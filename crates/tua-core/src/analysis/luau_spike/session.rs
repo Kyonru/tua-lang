@@ -1126,6 +1126,7 @@ struct AnalysisModule {
     host_source: Option<Arc<str>>,
     analysis_version: u64,
     projection: Option<LuauAnalysisSourceOverride>,
+    associated_lua: bool,
 }
 
 impl AnalysisModule {
@@ -1156,6 +1157,8 @@ struct WireSource<'a> {
     version: u64,
     role: LuauAnalysisSourceRole,
     text: &'a str,
+    #[serde(rename = "associatedLua", skip_serializing_if = "Option::is_none")]
+    associated_lua: Option<bool>,
     #[serde(
         rename = "generatedDataInsertions",
         skip_serializing_if = "slice_is_empty"
@@ -2074,14 +2077,19 @@ fn prepare_inputs(
         let projection = projections.get(&path).copied();
         let old = prior.and_then(|state| state.modules.get(&path));
         let generated_data = input.settings.generated_data.get(&path);
-        let unchanged = old.is_some_and(|old| match (&old.projection, projection) {
-            (None, None) => {
-                old.source_version == Some(source_version)
-                    && prior.and_then(|state| state.settings.generated_data.get(&path))
-                        == generated_data
-            }
-            (Some(old), Some(next)) => old.analysis_source == next.analysis_source,
-            _ => false,
+        let associated_lua = !path.extension().is_some_and(|suffix| suffix == "lua")
+            && input.snapshot.file(&path).map(|file| file.kind()) == Some(VfsSourceKind::Lua);
+        let unchanged = old.is_some_and(|old| {
+            associated_lua == old.associated_lua
+                && match (&old.projection, projection) {
+                    (None, None) => {
+                        old.source_version == Some(source_version)
+                            && prior.and_then(|state| state.settings.generated_data.get(&path))
+                                == generated_data
+                    }
+                    (Some(old), Some(next)) => old.analysis_source == next.analysis_source,
+                    _ => false,
+                }
         });
         let analysis_version = if unchanged {
             old.expect("unchanged source has prior identity")
@@ -2097,6 +2105,7 @@ fn prepare_inputs(
             host_source: None,
             analysis_version,
             projection: projection.cloned(),
+            associated_lua,
         };
         let text = module
             .text(input.snapshot, &path)
@@ -2158,6 +2167,7 @@ fn prepare_inputs(
                 host_source: Some(Arc::clone(&host.analysis_source)),
                 analysis_version,
                 projection: None,
+                associated_lua: false,
             },
         );
     }
@@ -2452,6 +2462,7 @@ fn make_delta<'a>(
             WireSource {
                 version: module.analysis_version,
                 role: module.role(),
+                associated_lua: module.associated_lua.then_some(true),
                 text: module
                     .text(input.snapshot, path)
                     .ok_or_else(|| invalid("missing source text for changed analysis version"))?,

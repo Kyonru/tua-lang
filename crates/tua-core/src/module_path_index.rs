@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound::{Included, Unbounded};
 use std::path::{Component, Path, PathBuf};
 
-use crate::project_model::{classify_source_path, ProjectLanguage, ProjectSourceKind};
+use crate::project_model::{
+    classify_workspace_source_path, ProjectFileAssociation, ProjectLanguage, ProjectSourceKind,
+};
 use crate::vfs::{module_name_for_path, normalize_path, ModulePathSeparator};
 
 #[cfg(feature = "luau-migration-spike")]
@@ -13,6 +15,7 @@ pub struct ProjectModuleWorkspace {
     root: PathBuf,
     require_roots: Vec<PathBuf>,
     type_libraries: Vec<crate::ProjectTypeLibrary>,
+    file_associations: Vec<ProjectFileAssociation>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -28,6 +31,19 @@ struct ModulePathWorkspace {
     modules: BTreeMap<String, PathBuf>,
     candidates: BTreeMap<String, Vec<PathBuf>>,
     declaration_roots: Vec<PathBuf>,
+    file_associations: Vec<ProjectFileAssociation>,
+}
+
+impl ModulePathWorkspace {
+    fn luau_source_kind(&self, path: &Path, configured_extension: &str) -> ProjectSourceKind {
+        classify_workspace_source_path(
+            path,
+            &self.root,
+            ProjectLanguage::Luau,
+            configured_extension,
+            &self.file_associations,
+        )
+    }
 }
 
 /// A static module identity from one immutable source snapshot. A plain Lua
@@ -64,6 +80,7 @@ impl ProjectModuleWorkspace {
             root,
             require_roots: normalized_require_roots,
             type_libraries: Vec::new(),
+            file_associations: Vec::new(),
         }
     }
 
@@ -85,6 +102,14 @@ impl ProjectModuleWorkspace {
 
     pub fn type_libraries(&self) -> &[crate::ProjectTypeLibrary] {
         &self.type_libraries
+    }
+
+    pub(crate) fn with_file_associations(
+        mut self,
+        associations: impl IntoIterator<Item = ProjectFileAssociation>,
+    ) -> Self {
+        self.file_associations = associations.into_iter().collect();
+        self
     }
 }
 
@@ -131,6 +156,7 @@ impl ModulePathIndex {
                         .iter()
                         .map(|library| library.root().to_path_buf())
                         .collect(),
+                    file_associations: workspace.file_associations.clone(),
                 }
             })
             .collect::<Vec<_>>();
@@ -309,7 +335,7 @@ impl ModulePathIndex {
             None
         };
         let key = if let Some((base, root)) = relative_base {
-            let role = classify_source_path(&base, ProjectLanguage::Luau, configured_extension);
+            let role = workspace.luau_source_kind(&base, configured_extension);
             if role != ProjectSourceKind::Other {
                 explicit_path = Some(base.clone());
                 module_name_for_path(root, &base, separator).ok_or(Error::InvalidSpecifier)?
@@ -340,7 +366,7 @@ impl ModulePathIndex {
             {
                 continue;
             }
-            let role = classify_source_path(path, ProjectLanguage::Luau, configured_extension);
+            let role = workspace.luau_source_kind(path, configured_extension);
             if role.has_runtime_module() {
                 runtime.push(path.clone());
             } else if role == ProjectSourceKind::Declaration {
@@ -372,8 +398,7 @@ impl ModulePathIndex {
         // A single declaration can describe ordinary Lua or a declaration-
         // only module. It cannot override a second typed implementation.
         let typed_runtime = runtime.first().is_some_and(|path| {
-            classify_source_path(path, ProjectLanguage::Luau, configured_extension)
-                != ProjectSourceKind::Lua
+            workspace.luau_source_kind(path, configured_extension) != ProjectSourceKind::Lua
         });
         if runtime.len() > 1 || declarations.len() > 1 || typed_runtime && !declarations.is_empty()
         {
@@ -388,14 +413,13 @@ impl ModulePathIndex {
             .or_else(|| runtime.first().cloned())
             .ok_or(Error::Missing)?;
         let runtime_path = runtime.into_iter().next();
-        let authored_runtime_key =
-            if classify_source_path(&importer, ProjectLanguage::Luau, configured_extension)
-                == ProjectSourceKind::Lua
-            {
-                literal.to_owned()
-            } else {
-                key.clone()
-            };
+        let authored_runtime_key = if workspace.luau_source_kind(&importer, configured_extension)
+            == ProjectSourceKind::Lua
+        {
+            literal.to_owned()
+        } else {
+            key.clone()
+        };
         Ok(ResolvedLuauModule {
             analysis_path,
             runtime_path,
@@ -420,8 +444,7 @@ impl ModulePathIndex {
             .is_some_and(|paths| !paths.is_empty())
             || workspace.candidates.get(key).is_some_and(|paths| {
                 paths.iter().any(|path| {
-                    let role =
-                        classify_source_path(path, ProjectLanguage::Luau, configured_extension);
+                    let role = workspace.luau_source_kind(path, configured_extension);
                     (role.has_runtime_module() || role == ProjectSourceKind::Declaration)
                         && !workspace
                             .declaration_roots

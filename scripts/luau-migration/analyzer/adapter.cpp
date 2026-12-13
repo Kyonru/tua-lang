@@ -465,12 +465,11 @@ struct Preflight : AstVisitor
     std::set<std::string> unavailable;
     std::map<std::string, std::set<std::string>> members;
 
-    Preflight(const std::string& module, Json& diagnostics, const Json& environment)
+    Preflight(const std::string& module, Json& diagnostics, const Json& environment, bool stockLua)
         : module(module)
         , diagnostics(diagnostics)
         , environment(environment)
-        , stockLuaSource(!environment.is_null() && module.size() > 4 &&
-              std::string_view(module).substr(module.size() - 4) == ".lua")
+        , stockLuaSource(!environment.is_null() && stockLua)
     {
         if (!environment.is_null())
         {
@@ -911,9 +910,11 @@ struct ValidatedSource
     std::shared_ptr<const std::vector<tua_table_operations::Finding>> tableOperations;
     bool runtimeTypeCalls = false;
     std::vector<tua_domain_spike::Edit> stockReadEdits;
+    bool stockLua = false;
 };
 
-ValidatedSource validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics, const Json& environment)
+ValidatedSource validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics,
+    const Json& environment, bool stockLua)
 {
     if (auto where = tua_source_text::rawZero(source))
     {
@@ -941,7 +942,7 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     // hard-target preflight. Frontend uses the same pinned parser; a
     // parse error is never permission to evaluate authored type functions.
     const size_t before = diagnostics.size();
-    Preflight visitor(module, diagnostics, environment);
+    Preflight visitor(module, diagnostics, environment, stockLua);
     result.root->visit(&visitor);
     ValidatedSource validated{source, visitor.ecsRoot, visitor.signalsRoot, visitor.assetRoot};
     validated.globalWrites = std::move(visitor.globalWrites);
@@ -1023,6 +1024,12 @@ public:
     std::map<std::string, std::string> sources;
     std::map<std::pair<std::string, std::string>, std::string> edges;
     std::set<std::string> testModules;
+    std::set<ModuleName> associatedLuaModules;
+
+    bool isStockLua(const ModuleName& name) const
+    {
+        return tua_source::stockLuaPath(name) || associatedLuaModules.count(name);
+    }
 
     std::optional<std::string> getEnvironmentForModule(const ModuleName& name) const override
     {
@@ -1474,6 +1481,20 @@ SnapshotResolver resolverFrom(const Json& request)
     SnapshotResolver resolver;
     for (const auto& entry : request.at("sources").items())
         resolver.sources.emplace(entry.key(), entry.value().get<std::string>());
+    if (const auto associated = request.find("associatedLuaModules"); associated != request.end())
+    {
+        if (!associated->is_array() || associated->size() > resolver.sources.size())
+            throw std::runtime_error("Invalid associated Lua source set");
+        const auto roles = request.value("sourceRoles", Json::object());
+        for (const auto& value : *associated)
+        {
+            const auto module = tua_luau_boundary::identifier(value);
+            const auto role = roles.value(module, "authored");
+            if (!resolver.sources.count(module) || (role != "authored" && role != "luacats-interface") ||
+                !resolver.associatedLuaModules.insert(module).second)
+                throw std::runtime_error("Invalid associated Lua source");
+        }
+    }
     for (const auto& edge : request.at("edges"))
     {
         if (!resolver.edges.emplace(std::make_pair(edge.at("from").get<std::string>(), edge.at("literal").get<std::string>()), edge.at("to").get<std::string>()).second)
@@ -1497,7 +1518,7 @@ std::set<std::string> changedModules(const SnapshotResolver& previous, const Sna
     for (const auto& [name, source] : next.sources)
     {
         auto old = previous.sources.find(name);
-        if (old == previous.sources.end() || old->second != source)
+        if (old == previous.sources.end() || old->second != source || previous.isStockLua(name) != next.isStockLua(name))
             changed.insert(name);
     }
     for (const auto& [name, _] : previous.sources)
@@ -1824,7 +1845,9 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         std::map<std::string, ValidatedSource> validated;
         auto validateInput = [&](const std::string& key, const std::string& module, const std::string& text, bool definition) {
             auto old = session.validated.find(key);
-            if (old != session.validated.end() && old->second.text == text && session.hostEnvironment == environment)
+            const bool stockLua = !definition && resolver.isStockLua(module);
+            if (old != session.validated.end() && old->second.text == text && old->second.stockLua == stockLua &&
+                session.hostEnvironment == environment)
             {
                 for (const auto& item : old->second.syntaxDiagnostics)
                     diagnostics.push_back(item);
@@ -1832,7 +1855,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 return;
             }
             const auto before = diagnostics.size();
-            auto facts = validate(module, text, definition, diagnostics, environment);
+            auto facts = validate(module, text, definition, diagnostics, environment, stockLua);
+            facts.stockLua = stockLua;
             metrics["validatedModules"] = metrics["validatedModules"].get<size_t>() + 1;
             // Recovered facts are required by the trusted domain index. Keep
             // their syntax diagnostics with their exact bytes, so a subsequent
@@ -2067,7 +2091,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             tua_readonly::registerIteratorHooks(frontend.globals);
             tua_readonly::registerReaderHooks(frontend.globals);
             if (stockRuntime)
-                tua_stock_require::registerHook(frontend);
+                tua_stock_require::registerHook(frontend, session.resolver.associatedLuaModules);
             session.loveClearNative = nativeLove && tua_love::registerHooks(frontend.globals, frontend.builtinTypes);
             if (nativeLove && production)
                 tua_assets::registerHooks(frontend.globals);
@@ -3480,12 +3504,11 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 const auto guidance = session.documentGuidance.find(entry);
                 const auto usage = session.typeUsage.find(entry);
                 const bool authored = roles.value(entry, "authored") == "authored";
-                const auto suffix = std::string_view(entry).substr(entry.find_last_of('.') + 1);
                 auto details = tua_editor::codeActionDetails(*module, *source, entry, projection, cancellation,
                     request, query, response, session.config.getConfig(entry, {}).typeErrors, session.documentAnnotations,
                     guidance == session.documentGuidance.end() ? nullptr : &guidance->second,
                     usage == session.typeUsage.end() ? nullptr : &usage->second.usedImports,
-                    nativeLove && authored, authored && (suffix == "tua" || suffix == "luau"));
+                    nativeLove && authored, authored && !session.resolver.isStockLua(entry));
                 if (!details.contains("omission"))
                     for (const auto& fact : vectorLengthFacts)
                     {

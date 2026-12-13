@@ -753,7 +753,7 @@ contain a value.
 | `tua.completion.sequenceRanking.*` | Configure experimental contextual completion ranking |
 | `tua.completion.multiToken.*` | Configure experimental validated multi-token suggestions |
 | `tua.completion.inline.*` | Configure experimental deterministic inline completion and its local sources |
-| `tua.fileAssociations` | Index additional glob patterns as Tua or Lua source |
+| `tua.fileAssociations` | Index additional glob patterns as stock Lua or typed Luau source |
 | `tua.ignoredPaths` | Exclude matching paths from indexing and diagnostics |
 | `tua.requirePathSeparator` | Suggest module paths with `.` or `/` separators |
 | `tua.preview.enabled` | Enable experimental visual previews; disabled by default |

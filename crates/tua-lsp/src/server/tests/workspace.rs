@@ -1591,11 +1591,14 @@ unused_locals = true
     assert_eq!(last_published_diagnostics(server.output(), &uri).len(), 0);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_file_associations_index_lua_interop_sources() {
     let temp = TempProject::new("configuration-file-associations");
-    let main = "local value = cla\nlocal Legacy = import(\"leg\")\n";
-    let legacy = r#"local function clamp(value)
-  return value
+    let main = "local Legacy = require(\"legacy\")\nreturn Legacy.cl\n";
+    let checked =
+        "local Legacy = require(\"legacy\")\nlocal hp = Legacy.clamp(12, 0, 10)\nreturn hp\n";
+    let legacy = r#"local function clamp(value, low, high)
+  return math.min(high, math.max(low, value))
 end
 
 return {
@@ -1603,42 +1606,75 @@ return {
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write(
+        "tua.toml",
+        "language = \"luau\"\nsource = \"src\"\ntarget = \"luajit\"\n",
+    );
     temp.write("src/main.tua", main);
     temp.write("src/legacy.script", legacy);
 
     let main_uri = temp.uri_for("src/main.tua");
+    let legacy_uri = temp.uri_for("src/legacy.script");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&main_uri, main));
-    server.send(completion_request(2, &main_uri, main, "cla"));
-    let initial_labels = response_with_id(server.output(), 2)["result"]
-        .as_array()
-        .expect("completion result should be an array")
-        .iter()
-        .filter_map(|item| item["label"].as_str())
-        .collect::<Vec<_>>();
-
-    assert!(initial_labels.contains(&"class"), "{initial_labels:?}");
-    assert!(!initial_labels.contains(&"clamp"), "{initial_labels:?}");
+    server.send(completion_request(2, &main_uri, main, "Legacy.cl"));
+    assert!(!completion_labels(server.output(), 2).contains(&"clamp"));
 
     server.send(did_change_configuration(json!({
         "fileAssociations": {
             "*.script": "lua"
         }
     })));
-    server.send(completion_request(3, &main_uri, main, "cla"));
+    server.send(completion_request(3, &main_uri, main, "Legacy.cl"));
 
     let completion = completion_with_label(server.output(), 3, "clamp");
+    assert_eq!(range_text(main, &completion["textEdit"]["range"]), "cl");
+    assert_eq!(completion["textEdit"]["newText"], "clamp($0)");
 
-    assert_eq!(completion["insertText"], "Legacy.clamp");
-    assert_eq!(completion["data"]["sourceModule"], "legacy");
+    server.send(did_change(&main_uri, checked, 2));
+    server.send(hover_request(4, &main_uri, checked, "hp\n"));
+    assert_hover_contains(server.output(), 4, "number");
+    server.send(definition_request(5, &main_uri, checked, "Legacy.clamp", 9));
+    assert_definition_text(server.output(), 5, &legacy_uri, legacy, "clamp");
 
-    server.send(completion_request(4, &main_uri, main, "import(\"leg"));
+    server.send(completion_request(6, &main_uri, checked, "require(\"leg"));
+    assert!(completion_labels(server.output(), 6).contains(&"legacy"));
 
-    assert_completion_labels(server.output(), 4, ["legacy"]);
+    server.send(did_open(&legacy_uri, legacy));
+    server.send(hover_request(7, &legacy_uri, legacy, "min(high"));
+    assert_hover_contains(server.output(), 7, "number");
+    server.send(did_change_configuration(json!({"fileAssociations": {}})));
+    server.send(did_change(&main_uri, main, 3));
+    server.send(completion_request(8, &main_uri, main, "Legacy.cl"));
+    assert!(!completion_labels(server.output(), 8).contains(&"clamp"));
 }
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn associated_typed_files_use_checked_signal_callback_types() {
+    let temp = TempProject::new("configuration-typed-association");
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    let source = r#"local bus = signal()
+bus:emit("damage", 5)
+bus:on("damage", function(damage)
+  print(damage * 2)
+end)
+return bus
+"#;
+    let uri = temp.uri_for("src/main.logic");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_change_configuration(json!({
+        "fileAssociations": {"*.logic": "tua"}
+    })));
+    server.send(did_open(&uri, source));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    server.send(hover_request(2, &uri, source, "damage *"));
+    assert_hover_contains(server.output(), 2, "damage: number");
+}
+
 #[test]
 fn did_change_configuration_ignored_paths_skip_indexing_and_diagnostics() {
     let temp = TempProject::new("configuration-ignored-paths");

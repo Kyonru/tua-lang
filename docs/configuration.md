@@ -708,8 +708,11 @@ Supported editor settings:
 
 - `tua.diagnostics.*`: overrides matching `[diagnostics]` keys.
 - `tua.diagnostics.globals`: replaces the configured global allow-list.
-- `tua.fileAssociations`: maps glob patterns to `lua` or `tua` so extra file
-  extensions can be indexed.
+- Set `tua.fileAssociations` to map additional editor glob patterns to `lua`
+  or `tua`. The Luau frontend checks associated Lua files against the
+  configured runtime and accepts associated typed files in adopted
+  projects. To configure a typed suffix for CLI builds, set `extension`
+  in `tua.toml`.
 - `tua.jit.enabled`: overrides `[jit].enabled` for opt-in LuaJIT guidance.
 - `tua.ecs.enabled`: overrides `[ecs].enabled` for built-in ECS support.
 - `tua.completion.sequenceRanking.enabled`: enables the experimental local

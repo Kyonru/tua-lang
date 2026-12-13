@@ -7134,8 +7134,48 @@ qualification, and M8 requires a replay using its final HEAD.
   `5d5784a5c28b173040569ceb277ccd0232d0c10494e9134029e898e8400bc04a`.
   `native-missing-module-actions-canonical/report.json` SHA
   `3c2a2f2ba4f2ef6f8371ae9d5273012d9c6cfb9da20e543d1a5636dd254a2df6`.
+  Workspace Clippy passed with `-D warnings`.
+  `native-missing-module-actions-clippy.log` SHA
+  `b1a85768428a6fd14331c8b72d5ac41059632c24e31cb805a8a5df4ec94c7225`.
 - The stdio baseline reproduced an unclassified `.script` document after
   a `*.script` Lua file association was enabled. Both completion requests
   in the importing Luau source returned no fields. This gap remains open.
   `native-file-association-baseline/report.json` SHA
   `867f9a0562ced7d090eee0afea4ee5aa08311114d067d8a6253ce80ea5e6dd52`.
+- Editor file associations now use the project classifier and retained
+  module index. The wire records stock Lua associations with the changed
+  source. A reclassification invalidates that module and its dependents.
+  Six linked editor checks passed, including completion, navigation,
+  typed Signal callback inference and original stock controls. Native
+  replay checked zero modules for an unchanged query and qualified stock
+  numeric coercion and a discarded side-effect require. Stdio editor
+  queries passed before and after changing the association. A separate
+  configured typed suffix passed API and MCP hover, CLI format, check
+  and build, and both the emitted typed fixture and associated stock
+  fixture ran under Lua 5.1 and LuaJIT. The docs build passed.
+  `native-file-associations-linked-qualified.log` SHA
+  `9cb65b2ac4038bf9dcff23da8d5e96ff48c748002c3678c42e28da37b37845ae`.
+  `native-file-associations-proof/native.json` SHA
+  `321ba729ee4e081df35b6c9b267dc542b4ea2fefaebe5db8548b6b417c7fe082`.
+  `native-file-associations-proof/report.json` SHA
+  `4dd057053d2889d306894a8adc441593798313c27be3e4df00c854d011c70877`.
+  `native-file-associations-docs.log` SHA
+  `ce56014ee8e3e0e3abb8a5df8efe680e9705cfece26ecc04308068c2c4d13207`.
+  Seventeen project-model and resolver checks passed. The same CLI
+  passed format, check, build and applicable stock target syntax for all
+  52 canonical projects.
+  `native-file-associations-core.log` SHA
+  `cb9e3907180efddf98d285a326978c483a63a1164f7f20b8baa06bd03a09eddc`.
+  `native-file-associations-canonical/report.json` SHA
+  `d64187ec916268fa410aedfc8289261a31ab3cfc90cfe42aa52bcd7f16aa4c51`.
+- A pinned-upstream feasibility probe confirmed that
+  `Frontend::prepareModuleScope` can use the checked function type of a
+  transitive required module. The same consumer rejected a string
+  annotation when the provider returned a number and rejected a number
+  annotation after an unsaved provider edit changed the result to a
+  string. An unchanged request did not prepare the consumer again.
+  Source-order eligibility, authored documentation and navigation,
+  conflicts, writes, and stock runtime replay still need qualification
+  before this can replace legacy side-effect global assistance.
+  `native-global-side-effects-feasibility/report.log` SHA
+  `e520e06ec650fe08afe5b09b518ab1869e48514b30920da7ac5345f7f0e66158`.

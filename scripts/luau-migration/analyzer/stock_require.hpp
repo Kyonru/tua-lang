@@ -4,6 +4,7 @@
 #include "ecs_magic.hpp"
 #include <Luau/AstQuery.h>
 #include <Luau/TypeChecker2.h>
+#include <set>
 
 namespace tua_stock_require
 {
@@ -15,10 +16,12 @@ using namespace Luau;
 struct Require final : MagicFunction
 {
     const Frontend& frontend;
+    const std::set<ModuleName>& associatedLuaModules;
     std::shared_ptr<MagicFunction> upstream;
 
-    Require(const Frontend& frontend, std::shared_ptr<MagicFunction> upstream)
-        : frontend(frontend), upstream(std::move(upstream)) {}
+    Require(const Frontend& frontend, const std::set<ModuleName>& associatedLuaModules,
+        std::shared_ptr<MagicFunction> upstream)
+        : frontend(frontend), associatedLuaModules(associatedLuaModules), upstream(std::move(upstream)) {}
 
     static bool dynamic(const AstExprCall& call)
     {
@@ -33,7 +36,7 @@ struct Require final : MagicFunction
         if (call.self || call.args.size != 1 || !call.args.data[0]->is<AstExprConstantString>() || !solver.requireCycles.empty())
             return false;
         const auto target = solver.moduleResolver->resolveModuleInfo(solver.module->name, call);
-        if (!target || target->name.size() < 4 || target->name.compare(target->name.size() - 4, 4, ".lua") != 0)
+        if (!target || (!tua_source::stockLuaPath(target->name) && !associatedLuaModules.count(target->name)))
             return false;
         const auto loaded = solver.moduleResolver->getModule(target->name);
         if (!loaded || loaded->type != SourceCode::Type::Module || !loaded->returnType || !isEmpty(loaded->returnType))
@@ -83,12 +86,12 @@ struct Require final : MagicFunction
     }
 };
 
-inline void registerHook(Frontend& frontend)
+inline void registerHook(Frontend& frontend, const std::set<ModuleName>& associatedLuaModules)
 {
     const auto binding = follow(getGlobalBinding(frontend.globals, "require"));
     const auto function = get<FunctionType>(binding);
     if (!function || !function->magic)
         throw std::runtime_error("Expected upstream stock require magic");
-    attachMagicFunction(binding, std::make_shared<Require>(frontend, function->magic));
+    attachMagicFunction(binding, std::make_shared<Require>(frontend, associatedLuaModules, function->magic));
 }
 }

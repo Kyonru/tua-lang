@@ -4,11 +4,17 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace tua_source
 {
 using namespace Luau;
+
+inline bool stockLuaPath(std::string_view module)
+{
+    return module.size() > 4 && module.substr(module.size() - 4) == ".lua";
+}
 
 inline const AstExpr* ungroup(const AstExpr* expression)
 {

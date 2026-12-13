@@ -2,6 +2,7 @@
 // its only module IDs and resolution edges are supplied by the shared host.
 #pragma once
 
+#include "authored_expression.hpp"
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -32,6 +33,7 @@ struct Source
 {
     uint64_t version;
     std::string role;
+    bool associatedLua;
     // A transactional copy of the path/version index shares unchanged authored
     // bytes. Only changed sources allocate a new owned text.
     std::shared_ptr<const std::string> text;
@@ -256,9 +258,12 @@ inline void updateSettings(DeltaSession& next, const Json& request, bool initial
                 throw std::runtime_error("Duplicate runtime output module");
     }
     for (const auto& module : next.runtimeOutputModules)
-        if (module.size() <= 4 || module.compare(module.size() - 4, 4, ".lua") != 0 ||
-            !next.sources.count(module) || next.sources.at(module).role != "authored")
+    {
+        const auto source = next.sources.find(module);
+        if (source == next.sources.end() || source->second.role != "authored" ||
+            (!source->second.associatedLua && !tua_source::stockLuaPath(module)))
             throw std::runtime_error("Runtime output scope references ineligible source");
+    }
     if (request.contains("shaderAssets"))
     {
         const auto& assets = request.at("shaderAssets");
@@ -325,6 +330,9 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
         const auto role = item.value("role", std::string("authored"));
         if (role != "authored" && role != "luacats-interface" && role != "host-interface" && role != "dialogue-interface")
             throw std::runtime_error("Unsupported analysis source role");
+        const bool associatedLua = item.value("associatedLua", false);
+        if (associatedLua && role != "authored" && role != "luacats-interface")
+            throw std::runtime_error("Lua file association requires an authored Lua source");
         const bool reserved = module.rfind("@tua-host-modules/", 0) == 0;
         if (reserved != (role == "host-interface"))
             throw std::runtime_error("Invalid virtual host interface identity");
@@ -368,7 +376,7 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
             generatedData = std::make_shared<const Json>(insertions);
         }
         next.sources.insert_or_assign(
-            module, Source{version, role, std::make_shared<const std::string>(std::move(text)), std::move(generatedData)});
+            module, Source{version, role, associatedLua, std::make_shared<const std::string>(std::move(text)), std::move(generatedData)});
     }
     std::set<std::pair<std::string, std::string>> seen;
     for (const auto& edge : edges)
@@ -427,11 +435,14 @@ inline Json materialize(const DeltaSession& session, const Json& request)
     // accepted source revision. M4 can consume these maps directly.
     Json sources = Json::object();
     Json sourceRoles = Json::object();
+    Json associatedLua = Json::array();
     Json generatedData = Json::object();
     for (const auto& [module, source] : session.sources)
     {
         sources[module] = *source.text;
         sourceRoles[module] = source.role;
+        if (source.associatedLua)
+            associatedLua.push_back(module);
         if (source.generatedDataInsertions)
             generatedData[module] = *source.generatedDataInsertions;
     }
@@ -440,6 +451,7 @@ inline Json materialize(const DeltaSession& session, const Json& request)
         edges.push_back({{"from", key.first}, {"literal", key.second}, {"to", target}});
     return {{"version", 1}, {"production", true}, {"revision", *session.revision},
         {"entry", request.at("entry")}, {"sources", std::move(sources)}, {"sourceRoles", std::move(sourceRoles)}, {"edges", std::move(edges)},
+        {"associatedLuaModules", std::move(associatedLua)},
         {"generatedDataInsertions", std::move(generatedData)},
         {"definitions", session.definitions}, {"strictness", session.strictness}, {"moduleStrictness", session.moduleStrictness},
         {"diagnosticPolicy", session.diagnosticPolicy}, {"moduleDiagnosticPolicies", session.moduleDiagnosticPolicies},
