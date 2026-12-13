@@ -7195,3 +7195,30 @@ qualification, and M8 requires a replay using its final HEAD.
   `b9cc8ba26c6d397bbaa86ee929e9a9b3e867fc3726e7398f318989a86351252c`.
   `native-typed-side-effects-proof/report.json` SHA
   `5f96d0fdd89f9e69ae351c62fb89d733a6518e991fa7729c2966ce8e4c95a5f4`.
+- The retained Luau scope now supplies a checked function type from a
+  uniquely defined global initialized by a literal top-level require.
+  Cached source facts qualify the transitive paths, source order and
+  competing writes. Five linked controls passed, including an unsaved
+  dependency, re-exports, conflicting declarations, a consumer override
+  and replacement of the stock loader cache. Hover used the authored
+  provider docs and definition used the exact function name range. The
+  native warm query checked zero modules. An unsaved provider edit
+  changed the consumer's checked field type in API and native queries
+  and dirtied the dependency closure. MCP agreed on the disk snapshot.
+  The CLI formatted, checked and emitted a project that ran in stock
+  Lua 5.1 and LuaJIT.
+  `native-runtime-global-scope-linked-qualified.log` SHA
+  `450e64e82a3709ecd72ecb6470ee34102cf144bd0cb3ba01436a7bdc38fe92bb`.
+  `native-runtime-global-scope-proof/native.json` SHA
+  `4849d5ae14d39e3416432370d6f87eb4bbab86213b68d7ed14d7eebc2226b45e`.
+  `native-runtime-global-scope-proof/report.json` SHA
+  `097cb4e290123f1bd369c4306442dea069514978bcfbd711444ae3820e9d861b`.
+- A pinned native scope probe checked the imported type before a
+  consumer's direct assignment and the consumer type afterward. The
+  production qualification for mixed reads is the next scope case.
+  `native-global-side-effects-feasibility/mixed-scope.log` SHA
+  `d754102afa0c4f3ae8ffeb4b28bd39c73961fb762061b5ec208e502ec759b714`.
+- A complete serial 632-fixture editor inventory is running from the
+  linked runtime-global candidate. Its local executable and results are
+  `m8-runtime-global-routing-lsp-tests` and
+  `m8-runtime-global-routing-inventory.log`. The inventory is still open.

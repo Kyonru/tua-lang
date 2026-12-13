@@ -25,6 +25,7 @@
 #include "host_environment.hpp"
 #include "authored_expression.hpp"
 #include "stock_require.hpp"
+#include "runtime_globals.hpp"
 #include "stock_numeric_strings.hpp"
 #include "stock_string_lints.hpp"
 #include "table_operations_lints.hpp"
@@ -444,6 +445,7 @@ struct Preflight : AstVisitor
     bool assetRoot = false;
     const Json& environment;
     bool stockLuaSource;
+    tua_runtime_globals::SourceFacts* runtimeGlobals;
     // Bounded, source-only provenance for stock library objects. This
     // tracks only identities relevant to target legality, never ordinary
     // language expression types, and uses upstream lexical AstLocal IDs.
@@ -465,11 +467,13 @@ struct Preflight : AstVisitor
     std::set<std::string> unavailable;
     std::map<std::string, std::set<std::string>> members;
 
-    Preflight(const std::string& module, Json& diagnostics, const Json& environment, bool stockLua)
+    Preflight(const std::string& module, Json& diagnostics, const Json& environment, bool stockLua,
+        tua_runtime_globals::SourceFacts* runtimeGlobals)
         : module(module)
         , diagnostics(diagnostics)
         , environment(environment)
         , stockLuaSource(!environment.is_null() && stockLua)
+        , runtimeGlobals(runtimeGlobals)
     {
         if (!environment.is_null())
         {
@@ -505,6 +509,8 @@ struct Preflight : AstVisitor
     bool visit(AstExprGlobal* node) override
     {
         const std::string_view name = node->name.value;
+        if (runtimeGlobals && !typeExpressionDepth && name != kParseNameError && name != "require")
+            runtimeGlobals->recordRead(*node);
         // Same lexical identities used by the trusted M1 domain extractor.
         // A local replacement of these globals cannot introduce a domain.
         ecsRoot |= name == "ECS";
@@ -546,7 +552,7 @@ struct Preflight : AstVisitor
             mergeRoots(into[local], roots);
     }
 
-    LibraryRoots library(AstExpr* receiver)
+    LibraryRoots library(const AstExpr* receiver)
     {
         if (const auto global = receiver->as<AstExprGlobal>())
         {
@@ -697,6 +703,11 @@ struct Preflight : AstVisitor
         if (auto global = target->as<AstExprGlobal>())
         {
             globalWrites.insert(global->name.value);
+            if (runtimeGlobals)
+            {
+                ++runtimeGlobals->writes[global->name.value];
+                runtimeGlobals->unknownGlobalWrite |= global->name == "_G" || global->name == "require" || global->name == "package";
+            }
             if (!environment.is_null() && global->location.begin < global->location.end && global->name != kParseNameError)
                 directGlobalWrites.push_back({global->name.value, global->location, functionDepth == 0});
             return;
@@ -714,16 +725,41 @@ struct Preflight : AstVisitor
             if (auto literal = indexed->index->as<AstExprConstantString>())
                 member = std::string(literal->value.data, literal->value.size);
         }
+        if (runtimeGlobals && receiver && writesToPackage(*target))
+            runtimeGlobals->unknownGlobalWrite = true;
         if (receiver)
             for (const auto& root : library(receiver))
             {
-                if (root == "_G" && member)
-                    globalWrites.insert(*member);
+                if (root == "_G")
+                {
+                    if (member)
+                    {
+                        globalWrites.insert(*member);
+                        if (runtimeGlobals)
+                            ++runtimeGlobals->writes[*member];
+                    }
+                    else
+                    {
+                        globalWrites.insert(root);
+                        if (runtimeGlobals)
+                            runtimeGlobals->unknownGlobalWrite = true;
+                    }
+                }
                 else if (member)
                     globalWrites.insert(root + "." + *member);
                 else
                     globalWrites.insert(root);
             }
+    }
+
+    bool writesToPackage(const AstExpr& target)
+    {
+        const auto expression = tua_source::ungroup(&target);
+        if (const auto member = expression->as<AstExprIndexName>())
+            return writesToPackage(*member->expr);
+        if (const auto member = expression->as<AstExprIndexExpr>())
+            return writesToPackage(*member->expr);
+        return library(expression).count("package");
     }
 
     bool visit(AstStatCompoundAssign* node) override
@@ -862,6 +898,23 @@ struct Preflight : AstVisitor
             diagnostics.push_back(invalidRequireDiagnostic(module, *require));
         if (!environment.is_null() && !typeExpressionDepth)
         {
+            if (runtimeGlobals)
+                if (const auto callee = tua_source::ungroup(node->func)->as<AstExprGlobal>())
+                {
+                    const std::string_view name = callee->name.value;
+                    if (name == "require")
+                    {
+                        const auto literal = node->args.size == 1 ? node->args.data[0]->as<AstExprConstantString>() : nullptr;
+                        if (literal)
+                            runtimeGlobals->requireLiterals.emplace(literal->value.data, literal->value.size);
+                        else
+                            runtimeGlobals->unknownGlobalWrite = true;
+                    }
+                    else if (name == "dofile" || name == "load" || name == "loadstring" || name == "setfenv" ||
+                        ((name == "rawset" || name == "setmetatable") && node->args.size &&
+                            (library(node->args.data[0]).count("_G") || writesToPackage(*node->args.data[0]))))
+                        runtimeGlobals->unknownGlobalWrite = true;
+                }
             if (auto call = tua_stock_string::capture(*node))
                 stockStringCalls.push_back(std::move(*call));
             runtimeTypeCalls |= tua_runtime_type::mayInvoke(*node);
@@ -911,10 +964,11 @@ struct ValidatedSource
     bool runtimeTypeCalls = false;
     std::vector<tua_domain_spike::Edit> stockReadEdits;
     bool stockLua = false;
+    std::shared_ptr<const tua_runtime_globals::SourceFacts> runtimeGlobals;
 };
 
 ValidatedSource validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics,
-    const Json& environment, bool stockLua)
+    const Json& environment, bool stockLua, bool trackRuntimeGlobals)
 {
     if (auto where = tua_source_text::rawZero(source))
     {
@@ -942,9 +996,15 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     // hard-target preflight. Frontend uses the same pinned parser; a
     // parse error is never permission to evaluate authored type functions.
     const size_t before = diagnostics.size();
-    Preflight visitor(module, diagnostics, environment, stockLua);
+    auto runtimeGlobals = trackRuntimeGlobals ? std::make_shared<tua_runtime_globals::SourceFacts>() : nullptr;
+    Preflight visitor(module, diagnostics, environment, stockLua, runtimeGlobals.get());
     result.root->visit(&visitor);
     ValidatedSource validated{source, visitor.ecsRoot, visitor.signalsRoot, visitor.assetRoot};
+    if (runtimeGlobals)
+    {
+        runtimeGlobals->collectTopLevel(*result.root);
+        validated.runtimeGlobals = std::move(runtimeGlobals);
+    }
     validated.globalWrites = std::move(visitor.globalWrites);
     if (!visitor.directGlobalWrites.empty())
         validated.directGlobalWrites = std::make_shared<const std::vector<DirectGlobalWrite>>(std::move(visitor.directGlobalWrites));
@@ -1024,6 +1084,7 @@ public:
     std::map<std::string, std::string> sources;
     std::map<std::pair<std::string, std::string>, std::string> edges;
     std::set<std::pair<ModuleName, std::string>> runtimeRequireEdges;
+    std::set<ModuleName> runtimeRequireParticipants;
     std::set<std::string> testModules;
     std::set<ModuleName> associatedLuaModules;
 
@@ -1387,6 +1448,7 @@ struct Session
     tua_domain_spike::ProjectionMapping projection;
     tua_domain_spike::SignalIndexCache signalIndex;
     std::optional<uint64_t> revision;
+    tua_runtime_globals::ScopeImports runtimeGlobalImports;
     std::unique_ptr<Frontend> frontend;
     // Retained contract arenas must be dropped before the upstream arena.
     tua_shader::ShaderContracts shaderContracts;
@@ -1453,6 +1515,7 @@ struct Session
         poolGraph.reset();
         ecsGraph.reset();
         frontend.reset();
+        runtimeGlobalImports.owners.clear();
     }
 };
 
@@ -1499,10 +1562,15 @@ SnapshotResolver resolverFrom(const Json& request)
     for (const auto& edge : request.at("edges"))
     {
         auto key = std::make_pair(edge.at("from").get<std::string>(), edge.at("literal").get<std::string>());
-        if (!resolver.edges.emplace(key, edge.at("to").get<std::string>()).second)
+        auto target = edge.at("to").get<std::string>();
+        if (!resolver.edges.emplace(key, target).second)
             throw std::runtime_error("Ambiguous snapshot edge");
         if (edge.value("executesRuntime", false))
+        {
+            resolver.runtimeRequireParticipants.insert(key.first);
+            resolver.runtimeRequireParticipants.insert(std::move(target));
             resolver.runtimeRequireEdges.insert(std::move(key));
+        }
     }
     const auto environment = request.value("hostEnvironment", Json(nullptr));
     if (!environment.is_null())
@@ -1851,7 +1919,11 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         auto validateInput = [&](const std::string& key, const std::string& module, const std::string& text, bool definition) {
             auto old = session.validated.find(key);
             const bool stockLua = !definition && resolver.isStockLua(module);
+            const auto role = roles.value(module, "authored");
+            const bool runtimeGlobals = !definition && !environment.is_null() &&
+                (role == "authored" || role == "dialogue-interface") && resolver.runtimeRequireParticipants.count(module);
             if (old != session.validated.end() && old->second.text == text && old->second.stockLua == stockLua &&
+                bool(old->second.runtimeGlobals) == runtimeGlobals &&
                 session.hostEnvironment == environment)
             {
                 for (const auto& item : old->second.syntaxDiagnostics)
@@ -1860,7 +1932,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 return;
             }
             const auto before = diagnostics.size();
-            auto facts = validate(module, text, definition, diagnostics, environment, stockLua);
+            auto facts = validate(module, text, definition, diagnostics, environment, stockLua, runtimeGlobals);
             facts.stockLua = stockLua;
             metrics["validatedModules"] = metrics["validatedModules"].get<size_t>() + 1;
             // Recovered facts are required by the trusted domain index. Keep
@@ -2233,6 +2305,18 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
         }
     }
     auto& frontend = *session.frontend;
+    if (!session.resolver.runtimeRequireEdges.empty())
+        frontend.prepareModuleScope = [&session, &frontend, cancellation](const ModuleName& name, const ScopePtr& scope, bool) {
+            const auto lookup = [&session](const ModuleName& module) -> const tua_runtime_globals::SourceFacts* {
+                const auto found = session.validated.find("authored:" + module);
+                return found != session.validated.end() && found->second.syntaxDiagnostics.empty()
+                    ? found->second.runtimeGlobals.get() : nullptr;
+            };
+            session.runtimeGlobalImports.prepare(frontend, name, scope, session.resolver.edges,
+                session.resolver.runtimeRequireEdges, lookup, *cancellation);
+        };
+    else
+        frontend.prepareModuleScope = nullptr;
     frontend.options.cancellationToken = cancellation;
     const std::string entry = request.at("entry");
     if (!session.resolver.sources.count(entry))

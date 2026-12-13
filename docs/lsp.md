@@ -520,6 +520,11 @@ side effects; sorting imports can change their initialization order. Keep import
 whose order or initialization matters, or review the proposed edits before
 applying these actions.
 
+On stock Lua targets, an unconditional literal `require` can supply a global
+function to the calling module. When the checker can establish one provider and
+an initialization order, hover shows the checked signature and documentation
+and go to definition opens the provider's source.
+
 ### Editing `tua.toml`
 
 The VS Code client sends `tua.toml` documents to the same server. Configuration

@@ -512,11 +512,21 @@ inline Json navigation(Frontend& frontend, const Module& module, const SourceMod
         return std::move(locations).finish(operation);
     }
     if (auto expr = exprOrLocal.getExpr())
+    {
         if (auto local = expr->as<AstExprLocal>())
         {
             locations.add(entry, local->local->location);
             return std::move(locations).finish(operation);
         }
+        if (expr->is<AstExprGlobal>())
+            if (const auto type = module.astTypes.find(expr))
+                if (const auto function = get<FunctionType>(follow(*type));
+                    function && function->definition && function->definition->definitionModuleName)
+                {
+                    locations.add(function->definition->definitionModuleName, function->definition->originalNameLocation);
+                    return std::move(locations).finish(operation);
+                }
+    }
 
     // Direct lexical require literals use the host's already resolved
     // module edge, never filesystem resolution.
