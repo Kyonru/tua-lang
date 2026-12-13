@@ -52,6 +52,11 @@ known long-long or imaginary literal keeps its cdata type in the checked
 module interface. See the [migration guide](luau-migration.md)
 for adopting existing typed projects and target restrictions.
 
+In ordinary Lua, arithmetic on decimal string literals and numeric literals
+keeps its stock Lua meaning. For example, `"2.5" + 3` has a checked numeric
+result in a Lua module. In a typed Luau file, use a numeric expression or
+convert a string explicitly with `tonumber`.
+
 Lua files that use `---@param` and `---@return` to fully describe top-level
 local functions can retain their authored bodies for upstream checking when
 Luau accepts the source syntax. This includes top-level `---@alias`

@@ -1051,6 +1051,45 @@ return distance
 }
 
 #[test]
+fn stock_lua_numeric_string_literals_use_target_arithmetic() {
+    let source =
+        "local total = \"  +2.5e1 \" + 5\nlocal inverse = -\" -7 \"\nreturn total + inverse\n";
+    for target in ["lua51", "luajit"] {
+        let project = TempProject::new("stock-numeric-string-literals");
+        project.write("tua.toml", &CONFIG.replace("luajit", target));
+        project.write("src/main.lua", source);
+        project.write("src/typed.tua", source);
+        let stock = project.uri_for("src/main.lua");
+        let typed = project.uri_for("src/typed.tua");
+        let mut server = TestServer::new();
+        server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+        server.send(did_open(&stock, source));
+        server.send(did_open(&typed, source));
+        server.send(pull(2, &stock));
+        server.send(hover_after(3, &stock, source, "local tot"));
+        server.send(hover_after(4, &stock, source, "local inv"));
+        server.send(pull(5, &typed));
+        let bad = source.replace("  +2.5e1 ", "broken");
+        server.send(did_change(&stock, &bad, 2));
+        server.send(pull(6, &stock));
+
+        let diagnostics = document_diagnostic_items(server.output(), 2);
+        assert!(diagnostics.is_empty(), "{target}: {diagnostics:?}");
+        assert_native_hover(server.output(), 3, "total: number");
+        assert_native_hover(server.output(), 4, "inverse: number");
+        for id in [5, 6] {
+            let diagnostics = document_diagnostic_items(server.output(), id);
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic["code"] == "TL1100"),
+                "{target}: {diagnostics:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn adopted_luacats_partial_contract_uses_native_body_inference() {
     let project = TempProject::new("adopted-luacats-partial-contract");
     project.write("tua.toml", CONFIG);

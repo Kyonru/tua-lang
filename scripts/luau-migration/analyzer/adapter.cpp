@@ -24,6 +24,7 @@
 #include "love_callback_order.hpp"
 #include "host_environment.hpp"
 #include "authored_expression.hpp"
+#include "stock_numeric_strings.hpp"
 #include "stock_string_lints.hpp"
 #include "table_operations_lints.hpp"
 #include "runtime_type_lint.hpp"
@@ -441,6 +442,7 @@ struct Preflight : AstVisitor
     bool signalsRoot = false;
     bool assetRoot = false;
     const Json& environment;
+    bool stockLuaSource;
     // Bounded, source-only provenance for stock library objects. This
     // tracks only identities relevant to target legality, never ordinary
     // language expression types, and uses upstream lexical AstLocal IDs.
@@ -457,6 +459,7 @@ struct Preflight : AstVisitor
     std::vector<tua_stock_string::Call> stockStringCalls;
     bool runtimeTypeCalls = false;
     std::vector<Location> absentRuntimeAlternatives;
+    std::vector<Location> stockNumericStrings;
     size_t typeExpressionDepth = 0;
     std::set<std::string> unavailable;
     std::map<std::string, std::set<std::string>> members;
@@ -465,6 +468,8 @@ struct Preflight : AstVisitor
         : module(module)
         , diagnostics(diagnostics)
         , environment(environment)
+        , stockLuaSource(!environment.is_null() && module.size() > 4 &&
+              std::string_view(module).substr(module.size() - 4) == ".lua")
     {
         if (!environment.is_null())
         {
@@ -808,8 +813,17 @@ struct Preflight : AstVisitor
             diagnostics.push_back(runtimeCapabilityDiagnostic(module, location, "Unavailable runtime table member: " + std::string(name)));
     }
 
+    bool visit(AstExprUnary* node) override
+    {
+        if (stockLuaSource && typeExpressionDepth == 0)
+            tua_stock_numeric_strings::collect(*node, stockNumericStrings);
+        return true;
+    }
+
     bool visit(AstExprBinary* node) override
     {
+        if (stockLuaSource && typeExpressionDepth == 0)
+            tua_stock_numeric_strings::collect(*node, stockNumericStrings);
         // Lua library code commonly chooses the unpack spelling supported
         // by the host. In the stock 5.1 environment table.unpack is nil.
         // Analyze the real global unpack in this selection. An ordinary
@@ -946,11 +960,18 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
             validated.tableOperations = std::make_shared<const std::vector<tua_table_operations::Finding>>(std::move(findings));
     }
     validated.runtimeTypeCalls = visitor.runtimeTypeCalls;
-    if (!visitor.absentRuntimeAlternatives.empty())
+    if (!visitor.absentRuntimeAlternatives.empty() || !visitor.stockNumericStrings.empty())
     {
         const tua_editor::EditorLineIndex index(source);
         for (const auto& location : visitor.absentRuntimeAlternatives)
             validated.stockReadEdits.push_back({index.offset(location.begin).value(), index.offset(location.end).value(), ""});
+        for (const auto& location : visitor.stockNumericStrings)
+        {
+            const auto begin = index.offset(location.begin).value();
+            const auto end = index.offset(location.end).value();
+            validated.stockReadEdits.push_back({begin, begin, "(("});
+            validated.stockReadEdits.push_back({end, end, " :: unknown) :: number)"});
+        }
     }
     // Use only the pinned lexer's real comment ranges, not a scan that
     // mistakes strings, interpolation or multiline comments for directives.

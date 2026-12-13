@@ -6755,3 +6755,24 @@ qualification, and M8 requires a replay using its final HEAD.
   passed. These are scheduling and work-count controls.
   `m8-retained-scheduler-fixture-ports.log` SHA
   `d8cf247d393fabbbc3bd8bfc892281fb5c159a25e4c4602402e0c255df3e6fab`.
+- The compiler with explicit Signal imports passed all 52 canonical
+  projects and the applicable stock target syntax checks.
+  `explicit-signal-runtime-canonical/report.json` SHA
+  `2e8525bfa0606a3b8387c57cecae0d96ff8bd2d7bdefb87298f4a6f5ef62b0c2`.
+- Qualified the stock Lua decimal-string arithmetic slice in the retained
+  frontend. Primitive literal operands keep their stock numeric result
+  through an analysis-only edit. The original Lua stays byte-identical
+  and ran on both stock Lua 5.1 and LuaJIT. The native comparison retained
+  the current diagnostics for typed Luau, nonnumeric strings and
+  potentially overloaded operand combinations. The linked replay passed
+  this Lua-versus-Luau control for both target configurations, and two
+  explicit-runtime Signal controls also passed. This slice covers
+  primitive literal operands.
+  `stock-numeric-string-operand-probe.log` SHA
+  `e3726d2b4f7caf4f083a4005fc6108093ceaec3f857b2980b2bb78772bc32148`.
+  `stock-numeric-string-native-probe.json` SHA
+  `a05e03d5d038c8c4daee039591d91da284da6a1c46f8c8992ab986c9bf2e6aa5`.
+  `stock-numeric-string-literals-linked.log` SHA
+  `08c72aee8f09b36f17bbe650f357bd874d8ec4c9e6381061a9ad5b4d60ee14ac`.
+  `stock-numeric-literals-emitted-runtime.log` SHA
+  `c794a0c73232b5034d6bc2fefeff8afbd292f809e338aa932b49ba119b0098b2`.
