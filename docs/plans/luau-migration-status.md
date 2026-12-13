@@ -11,8 +11,9 @@ legacy deletion is authorized by a partial spike.
 ## Latest checkpoint
 
 - Resume on `migration/luau` from the evidence recorded at the end of this
-  ledger. The latest installed Apple silicon preview uses the
-  `6fe1e567` implementation. Extracted packages and the installed editor
+  ledger. Exact `36f1ae5b` passed extracted packages, the installed editor
+  and stock LÖVE on Apple silicon and in the offline Linux x64 guest. The
+  previous `6fe1e567` extracted packages and installed editor also
   passed the generated LuaCATS, Readonly, native LÖVE return-pack, Signal,
   ECS schema alias, State Machine snippet and shader checks, plus stock
   LÖVE Run/Restart/Stop.
@@ -1937,7 +1938,7 @@ not just runtime output, declaration presence or completion item counts.
 | GP.DLG.07 | P1, same | The installed `fd159a7e` replay covers unsaved prose, preview navigation, recovery and visibility. The separate authored Dialogue format gate and runtime scenarios preserve prose and live state. |
 | GP.DLG.08 | P1, same | The `814c54bb` source-role proof uses checked interface data only and rejects malformed authored DSL explicitly. The module and transport confinement controls preserve the no-execution boundary. |
 | GP.POOL.01 | P2, `object_pool.tua` | The `bdd5a81d` production checkpoint verifies actual factory return TypeIds, unannotated reset and disposal, invalid payloads and an imported provider edit. |
-| GP.POOL.02 | P2, same | Option schema source links and constructor wrapper fixes |
+| GP.POOL.02 | P2, same | The [clean preview replay](#clean-apple-silicon-and-linux-preview) verifies the generated option schema's original field range, the two-edit constructor assist, LSP/API/MCP and a lexical shadow control. Applying the action to a mixed-suffix project checks and builds, and both stock interpreters produce the same lifecycle results. |
 | GP.POOL.03 | P2, same | Actual CLI and graph prove the conservative unreleased-acquisition hint and known ECS cleanup. The candidate matches the frozen feature example and retains the hint for wrong world, component, pool, entity, object, or missing destruction. |
 | GP.POOL.04 | P2, same | The installed Pool Explorer replay verifies authored actions and overlay refresh. The [Starfall checkpoint](#starfall-pool-ownership-parity-2026-12-11) exercises cleanup and distinct ownership; the stock runtime suite covers release and counts. |
 | GP.READ.01 | P1, `readonly.tua` | The [Readonly host replay](#readonly-and-native-love-object-qualification) verifies the nested element type through an imported view and `ipairs`, including an actual installed hover. |
@@ -4840,3 +4841,72 @@ qualification, and M8 requires a replay using its final HEAD.
   SHA `7b8dca81a560d90b62f448011a4ae6b2976e8874fb2eef4e46895ee08d8df69a`
   and `lsp-qualification.log` SHA
   `55159e506deffe183d4ae5e877b2c8a11f484031ae404c55db593b444f5433d8`.
+
+### Clean Apple silicon and Linux preview
+
+- Exact `36f1ae5b5ce7b810ff3345c48a6aae4bf5c6e6d7` built with a clean
+  Apple silicon release identity. Extracted archive and VSIX smoke,
+  installed VS Code and stock LÖVE Run/Restart/Stop passed. The
+  standalone and signed fused stock game recorded 13 frames and 32
+  profiling samples, mapped game/world/trace origins and retained two
+  attacks with one suppressed. The first packaging probe supplied a
+  ZIP where the macOS fuse command expects an app bundle. The replay
+  used the pinned stock app bundle. Under `preview-36f1ae5b`, CLI SHA
+  `2fd79215fd8afe14c0d3e0ce0f46db84f68702804a54f69094f8a48de926df33`,
+  archive SHA `f4207c836ddefbe56b6172411744a9978990bc4d29013d998bc5f468da4e3ec7`,
+  VSIX SHA `752707f3516aafabb86247d4a8122ed9ad4b6d2a3b2309c261346e182df07b97`,
+  `installed.log` SHA `ad541bcde5b5159c7a1d5b3b60bc4639d6330c01bf96dc7a6de507eaad5c8ea7`
+  and `stock-runtime.log` SHA
+  `3517cdab8ca528f6325985c8b23a145ddeea832f826d4f40e62211c1a5b7af77`.
+- The same clean revision built in the isolated Linux x64 Docker guest
+  with networking disabled. All 52 canonical projects and stock Lua
+  syntax checks passed, and the stock LÖVE archive recorded eight
+  frames, 50 samples and mapped causal trace origins. The extracted
+  archive and installed VSIX passed including the ECS alias overlay and
+  stock Run/Restart/Stop. Under `m7/docker-host/current-36f1ae5b`, CLI
+  SHA `a682dd12b687863570682263388e30c4f31e468c29b8ea3ccad5b583e55bdeee`,
+  archive SHA `8b3c3b0f5216be188e8483b5c9dc32954c33485e01343e9992e4f2be70b859fb`,
+  VSIX SHA `ae96c3e6caf7ea7da223734d34c36d0c07522dd5c89d60c8dab7550848208ef8`,
+  `reports/canonical/report.json` SHA
+  `0d217aa3c3078338557c72f490bfc5a6bab21ce87c2f8d57abb4c785249e11e6`,
+  `reports/stock-runtime.log` SHA
+  `8a213b9b739603a41dad371fe6782a45883795a7509ec4c79cec2c675a8072d8`,
+  and `installed.log` SHA
+  `e35b3f33fb2ab2b7e1a43f93ec3faa616fac4a0ecb22e80366cfb87a87e19110`.
+- The pinned converter replay passed conversion and rollback, source
+  preservation and both stock interpreters with the clean Apple
+  silicon binary. The exact preview starter formats, checks and builds
+  after adding the durable Luau marker in a disposable copy. The
+  configless nested legacy input keeps its source bytes and original
+  language under the current initializer. Under `preview-36f1ae5b`,
+  `converter/report.json` SHA `a31f358b0e70b2f52c56e4903a8f9796009531a22117b9cc3a2cb8d9fc28ff50`
+  and `adoption-rehearsal.json` SHA
+  `1e86410aa5c6d32a1fc4d7960ab824d2143450ee1b5bde2e981b32d916d99a7e`.
+- The exact pool schema and constructor assist verifier passed through
+  the native frontend, LSP, API and MCP. A separate mixed-suffix
+  fixture follows the constructor's import, applies the two edits and
+  verifies that shadowing the pool factory withholds the assist. The
+  emitted fixture on both stock interpreters reports payload sum 10,
+  zero active objects and one available object after reuse. It also
+  checks reset, duplicate and foreign release behavior. Under
+  `preview-36f1ae5b`, `pool-transports/report.json` SHA
+  `0b962fe75c2d41cf9727fddeedc2947871a0d5e2089537f05bc22e6f5111552e`,
+  `pool-editor.json` SHA `db72f38e9bab86de388b7335343d14545e6b48012b48df21719265f8f81f2df5`
+  and both stock output files SHA
+  `74a5cae7ffea757caf52656bb22fb16c7da07c70e4344e4a3ff0186da16f3307`.
+- The exact broad macOS invocation completed its other targets but
+  faulted during Rust test linking on full disk and during a temporary
+  activation stub's version probe. All 331 extension unit tests and
+  the actual installed VSIX passed. A traced standalone replay of the
+  macOS activation smoke passed all assertions. The exact Linux
+  extension gate passed in Docker with 330 tests and the existing
+  Busted-dependent test skipped. The VM shut down after the replay.
+  Older qualification test binaries were compressed with verified
+  decoded hashes, and one unused, rebuildable Cargo incremental cache
+  was cleared. The clean Rust retry and quiet timing replay remain
+  open. `preview-36f1ae5b/broad-exact.log` SHA
+  `f717b8694179124c381208ac03c7cfd10dc3f8407e95f3e82b2b2175ea7a3690`,
+  `activation-child-trace.log` SHA
+  `8849a5907dcc3416ed0a87c2726a5becae260c0ce4935266b0f696eae662c698`,
+  and `m7/docker-host/current-36f1ae5b/extension-exact.log` SHA
+  `de0e511c1568fda6ce374b8486521ffe855635df68e8f4765a2db24dd20a70de`.
