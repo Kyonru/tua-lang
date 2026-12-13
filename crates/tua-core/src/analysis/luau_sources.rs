@@ -66,6 +66,7 @@ pub(super) struct SourcePlan {
     pub generated_data: GeneratedDataAnnotations,
     pub rejected_dialogues: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
     pub rejected_lua: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
+    pub recoverable_lua_syntax: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
     pub paired_lua: BTreeSet<PathBuf>,
 }
 
@@ -559,6 +560,7 @@ impl SourceCatalog {
             dialogues,
             rejected_dialogues,
             rejected_lua,
+            recoverable_lua_syntax: BTreeMap::new(),
             paired_lua,
             dialogue_diagnostics,
         })

@@ -468,6 +468,30 @@ impl AnalysisHost {
         )
     }
 
+    /// Syntax validation for authored Lua sources when a command has no
+    /// typed or Dialogue entry to drive the retained project check.
+    pub fn stock_lua_syntax_diagnostics(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+    ) -> Vec<Diagnostic> {
+        let snapshot = self.vfs.snapshot();
+        snapshot
+            .files()
+            .filter(|file| {
+                let path = file.path();
+                file.kind() == crate::VfsSourceKind::Lua
+                    && workspace.source_classification(path) == crate::ProjectSourceKind::Lua
+                    && !workspace.is_type_library_path(path)
+                    && !snapshot.options().authored_output_paths.contains(path)
+            })
+            .filter_map(|file| {
+                self.stock_lua_parse(file.path())
+                    .and_then(|(_, parsed)| parsed.err())
+            })
+            .flatten()
+            .collect()
+    }
+
     /// Source captured with the currently admitted shader or include overlay.
     pub fn shader_validation_source(&self, path: &Path) -> Option<&str> {
         self.shader_overlays
@@ -2417,6 +2441,14 @@ impl AnalysisHost {
 
     /// Authored stock Lua structure is independent of the project type environment.
     fn stock_lua_document(&self, path: &Path) -> Option<(&str, Option<Arc<ParsedSource>>)> {
+        self.stock_lua_parse(path)
+            .map(|(source, parsed)| (source, parsed.ok()))
+    }
+
+    fn stock_lua_parse(
+        &self,
+        path: &Path,
+    ) -> Option<(&str, Result<Arc<ParsedSource>, Vec<Diagnostic>>)> {
         if self.vfs.kind(path) != Some(crate::VfsSourceKind::Lua) {
             return None;
         }
@@ -2424,7 +2456,7 @@ impl AnalysisHost {
         let mut cache = self.cache.borrow_mut();
         let (parsed, hit) = cache.cached_parsed_file(path, source, AnalysisSourceKind::Lua);
         cache.record_parse_cache_lookup(hit);
-        Some((source, parsed.ok()))
+        Some((source, parsed))
     }
 
     pub fn semantic_tokens(&self, path: impl AsRef<Path>) -> Vec<SemanticToken> {

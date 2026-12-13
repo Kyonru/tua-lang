@@ -6264,3 +6264,33 @@ qualification, and M8 requires a replay using its final HEAD.
   used the pinned dependency with no new upstream patch.
   `source-alias-name-navigation-final-linked.log` SHA
   `d72d86da290dc71a9c9550a8b6c112315c8f5027c3db10e7f899913f7f995d1a`.
+- An incomplete member expression in adopted plain Lua now retains the
+  original source and uses Luau's recovery AST for intact literal requires.
+  The stdio baseline rejected the request. The candidate completed both
+  fields from the checked provider and kept the stock parser diagnostic
+  at the incomplete expression.
+  `stock-lua-incomplete-member-baseline.json` SHA
+  `1dbafc2fdf88fe54e4d555132318650e74dd13b908ff9823349b8bbaac76db6b`.
+  `stock-lua-incomplete-member-candidate.json` SHA
+  `31987fc75198066c38c0372182a66183b80087ad8c67dffa4e7a8db1fe7fce54`.
+- A Lua-only project now validates stock Lua syntax before a build can
+  publish its source files. The direct replay exercised both workspace
+  modes on a LuaJIT integer literal, then introduced incomplete syntax.
+  `check`, `build` and `build --emit-on-error` reported the original
+  diagnostic and preserved the previous byte-identical output.
+  `stock-lua-strict-publication-probe.json` SHA
+  `4313163fc7a2a4eb305325ca068e5a7cbd943052c5f3fdea240dbdf047fbffba`.
+- The current linked editor replay passed the incomplete stock member control,
+  including a strict diagnostic request followed by recovery and a repaired
+  hover. A separate build replay confirmed that a malformed disconnected
+  authored output stays untouched. Importing that file reported the original
+  syntax diagnostic and preserved both the source and the prior build.
+  `stock-lua-recovered-output-ownership.json` SHA
+  `98ee2cb14822e904c0d71278366d4b9f97d286090dd71c96add6367c659da2a7`.
+- The next full canonical run passed 46 projects and surfaced a separate
+  regression in six Scene3D projects from enabling LuaCATS body analysis.
+  Their generated Lua modules have precise exported contracts and require
+  bundled mesh or animation loaders without explicit analysis interfaces.
+  Requalify all 52 after restoring the source-backed loader boundary.
+  `stock-source-recovery-canonical/report.json` SHA
+  `52a7255c93f699bb62b3c79fd51bd355a8e9dabc9b350046121d98ce00697474`.

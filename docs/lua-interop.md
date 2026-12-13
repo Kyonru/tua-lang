@@ -57,6 +57,11 @@ parameters. Hover and diagnostics use the original Lua locations, and
 importers see the checked function contracts. The build copies the original
 Lua file unchanged.
 
+Lua-only projects also validate authored Lua syntax in `tua check` and
+`tua build`. In an adopted project, an incomplete member expression such
+as `State.` can still use an intact `require` to complete checked fields.
+The syntax diagnostic stays visible while editing.
+
 ## Use Typed Lua Standard Libraries
 
 Tua supplies types for common Lua and LuaJIT globals. For `os.date`, the

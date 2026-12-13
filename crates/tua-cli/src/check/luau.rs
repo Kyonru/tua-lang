@@ -263,6 +263,9 @@ pub(super) fn run_luau_check(
             Err(diagnostic) => diagnostics.push(diagnostic),
         };
     }
+    if entries.is_empty() {
+        diagnostics.extend(host.stock_lua_syntax_diagnostics(workspace));
+    }
     if workspace.target().love_version.is_some() {
         host.refresh_asset_index_from_disk();
     }

@@ -465,6 +465,7 @@ struct ResolvedRevision {
     dialogue_diagnostics: Arc<Vec<crate::Diagnostic>>,
     rejected_dialogues: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
     rejected_lua: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
+    recoverable_lua_syntax: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
     paired_lua: BTreeSet<PathBuf>,
     shader_catalog: Arc<LuauShaderCatalog>,
     shader_assets: Option<Arc<LuauShaderAssets>>,
@@ -721,6 +722,20 @@ impl ProjectSession {
                             plan.projections.insert(path.clone(), projection);
                         }
                         projected_static_lua = true;
+                    }
+                    Err(LuauError::DomainRejected(errors))
+                        if scan.status == LuauRequireScanStatus::SyntaxRejected
+                            && !snapshot.options().authored_output_paths.contains(path)
+                            && !errors.is_empty()
+                            && errors.iter().all(|error| {
+                                error.code == Some(crate::DiagnosticCode::SYNTAX_PARSE)
+                            }) =>
+                    {
+                        // The stock parser also rejected this source. Keep
+                        // its authored text available for Luau's editor
+                        // recovery while retaining the stock syntax errors
+                        // for strict checks and emission.
+                        plan.recoverable_lua_syntax.insert(path.clone(), errors);
                     }
                     Err(error) if snapshot.options().authored_output_paths.contains(path) => {
                         let text = snapshot
@@ -1067,10 +1082,11 @@ impl ProjectSession {
                     // only those exact nodes, not guessed dependency strings.
                     // Strict requests will reject syntax before analysis.
                     if scan.status == LuauRequireScanStatus::SyntaxRejected
-                        && request
+                        && (request
                             .workspace
                             .source_classification(&importer)
                             .is_typed()
+                            || plan.recoverable_lua_syntax.contains_key(&importer))
                     {
                         scan.requires = scan.recovered_requires;
                     }
@@ -1216,6 +1232,7 @@ impl ProjectSession {
                 dialogue_diagnostics: Arc::new(plan.dialogue_diagnostics),
                 rejected_dialogues: plan.rejected_dialogues,
                 rejected_lua: plan.rejected_lua.clone(),
+                recoverable_lua_syntax: plan.recoverable_lua_syntax.clone(),
                 paired_lua: plan.paired_lua,
                 shader_catalog,
                 shader_assets,
@@ -1228,7 +1245,8 @@ impl ProjectSession {
                         .options()
                         .authored_output_paths
                         .iter()
-                        .chain(plan.rejected_lua.keys()),
+                        .chain(plan.rejected_lua.keys())
+                        .chain(plan.recoverable_lua_syntax.keys()),
                     &edges,
                 ),
                 // Rejected Lua paths keep real canonical resolver edges
@@ -1262,11 +1280,16 @@ impl ProjectSession {
             };
             return Err(LuauError::PairedLuaRuntime(diagnostics));
         }
-        if !resolved.rejected_lua.is_empty() {
+        let recover_stock_lua = request.allow_incomplete && !request.queries.is_empty();
+        let strict_lua_syntax = (!recover_stock_lua).then_some(&resolved.recoverable_lua_syntax);
+        if !resolved.rejected_lua.is_empty()
+            || strict_lua_syntax.is_some_and(|errors| !errors.is_empty())
+        {
             let disconnected = resolved.output_diagnostic_scope.disconnected(request.entry);
             let mut errors = resolved
                 .rejected_lua
                 .iter()
+                .chain(strict_lua_syntax.into_iter().flatten())
                 .filter(|(path, _)| !disconnected.contains(*path))
                 .flat_map(|(_, errors)| errors.iter().cloned())
                 .collect::<Vec<_>>();
@@ -1277,17 +1300,21 @@ impl ProjectSession {
                     .filter(|require| require.importer == request.entry)
                 {
                     let target = &require.module.analysis_path;
-                    let cause = resolved.rejected_lua.get(target).and_then(|errors| {
-                        errors.iter().find(|cause| {
-                            matches!(
-                                cause.code,
-                                Some(
-                                    crate::DiagnosticCode::SYNTAX_PARSE
-                                        | crate::DiagnosticCode::TYPE_UNPARSED_MODULE
+                    let cause = resolved
+                        .rejected_lua
+                        .get(target)
+                        .or_else(|| strict_lua_syntax.and_then(|errors| errors.get(target)))
+                        .and_then(|errors| {
+                            errors.iter().find(|cause| {
+                                matches!(
+                                    cause.code,
+                                    Some(
+                                        crate::DiagnosticCode::SYNTAX_PARSE
+                                            | crate::DiagnosticCode::TYPE_UNPARSED_MODULE
+                                    )
                                 )
-                            )
-                        })
-                    });
+                            })
+                        });
                     let Some((source, cause)) = request.snapshot.source(request.entry).zip(cause)
                     else {
                         continue;

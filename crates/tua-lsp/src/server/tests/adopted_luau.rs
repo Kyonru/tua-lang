@@ -873,6 +873,64 @@ return { advance = advance }
 }
 
 #[test]
+fn adopted_stock_lua_recovers_imported_members_without_hiding_syntax_diagnostics() {
+    let project = TempProject::new("adopted-stock-lua-member-recovery");
+    project.write("tua.toml", CONFIG);
+    project.write("src/state.lua", "return { score = 42, paused = false }\n");
+    let source = "local State = require(\"./state\")\nreturn State.score\n";
+    project.write("src/main.lua", source);
+    let uri = project.uri_for("src/main.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, source));
+    server.send(hover_request(2, &uri, source, "score\n"));
+    assert_hover_contains(server.output(), 2, "score: number");
+
+    let edited = source.replace("State.score", "State.");
+    server.send(did_change(&uri, &edited, 2));
+    server.send(completion_request(3, &uri, &edited, "return State."));
+    server.send(text_document_diagnostic_request(4, &uri));
+    server.send(completion_request(5, &uri, &edited, "return State."));
+    for id in [3, 5] {
+        let response = response_with_id(server.output(), id);
+        let fields = response["result"]["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{response}"));
+        assert_eq!(
+            fields
+                .iter()
+                .map(|field| field["label"].as_str().unwrap())
+                .collect::<BTreeSet<_>>(),
+            BTreeSet::from(["paused", "score"]),
+            "{response}"
+        );
+        assert!(
+            fields.iter().any(|field| {
+                field["label"] == "score"
+                    && field["detail"]
+                        .as_str()
+                        .is_some_and(|detail| detail.contains("number"))
+            }),
+            "{response}"
+        );
+    }
+    let diagnostics = &response_with_id(server.output(), 4)["result"]["items"];
+    assert!(
+        diagnostics
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["code"] == "TL0001"),
+        "{diagnostics}"
+    );
+
+    let repaired = source.replace("State.score", "State.paused");
+    server.send(did_change(&uri, &repaired, 3));
+    server.send(hover_request(6, &uri, &repaired, "paused\n"));
+    assert_hover_contains(server.output(), 6, "paused: boolean");
+}
+
+#[test]
 fn adopted_lua_generic_body_preserves_context_and_imported_instantiations() {
     let project = TempProject::new("adopted-luacats-generic-body");
     project.write("tua.toml", CONFIG);

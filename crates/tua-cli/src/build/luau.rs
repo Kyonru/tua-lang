@@ -94,6 +94,13 @@ pub(super) fn prepare(
             host.remove_file(path);
         }
     }
+    if entries.is_empty() {
+        let syntax = host.stock_lua_syntax_diagnostics(workspace);
+        if !syntax.is_empty() {
+            diagnostics.extend(syntax);
+            return result;
+        }
+    }
     if capture_assets && workspace.target().love_version.is_some() {
         host.refresh_asset_index_from_disk();
     }

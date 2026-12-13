@@ -2734,6 +2734,42 @@ assert(name == "ember" and quantity == 2)
 }
 
 #[test]
+fn check_and_build_reject_incomplete_stock_lua_even_when_the_editor_can_recover() {
+    let temp = TempDir::new("stock-lua-strict-incomplete-member");
+    fs::create_dir(temp.path().join("src")).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        "language = 'luau'\nsource = 'src'\nout = 'build'\nmain = 'main.lua'\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("src/main.lua"),
+        "local State = require(\"./state\")\nreturn State.\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("src/state.lua"),
+        "return { score = 42, paused = false }\n",
+    )
+    .unwrap();
+
+    for command in ["check", "build"] {
+        let output = tua()
+            .arg(command)
+            .current_dir(temp.path())
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{command}: {output:?}");
+        let diagnostics = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            diagnostics.contains("main.lua:2:") && diagnostics.contains("TL0001"),
+            "{command}: {diagnostics}"
+        );
+    }
+    assert!(!temp.path().join("build/main.lua").exists());
+}
+
+#[test]
 fn check_lets_callers_omit_optional_lua_doc_parameters() {
     let temp = TempDir::new("check-optional-lua-doc-params");
 
