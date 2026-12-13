@@ -1235,20 +1235,7 @@ impl LspServer {
                                 "usageRankingLimited":query.usage_ranking_limited,"items":items}),
                         )
                     } else {
-                        let hover = query.ty.as_ref().or_else(|| query.binding.as_ref().map(|binding| &binding.ty)).map(|ty| {
-                            let documentation = [query.documentation(), query.authored_hover_documentation.as_deref()]
-                                .into_iter()
-                                .flatten()
-                                .map(|text| format!("\n\n{text}"))
-                                .collect::<String>();
-                            if let Some((label, span)) = query.authored_hover_label(document.source) {
-                                json!({"contents":{"kind":"markdown","value":format!("```luau\n{label}: {ty}\n```{documentation}")},
-                                    "range": lsp_range_for_source(document.source, span)})
-                            } else {
-                                json!({"contents":{"kind":"markdown","value":format!("```luau\n{ty}\n```{documentation}")}})
-                            }
-                        });
-                        response(id, hover.unwrap_or(Value::Null))
+                        self.checked_hover_response(id, query, document.source)
                     }
                 }
                 _ => error_response(
@@ -2225,6 +2212,53 @@ impl LspServer {
             .ok_or_else(|| "Native editor target has invalid source coordinates".to_owned())?;
         Ok(json!({"uri":super::uri::uri_from_path(&location.module),
             "range":super::protocol::lsp_range_for_source(source, span)}))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn checked_hover_response(
+        &self,
+        id: Value,
+        query: &tua_core::analysis::luau_spike::LuauQueryResult,
+        source: &str,
+    ) -> Value {
+        let Some(ty) = query
+            .ty
+            .as_ref()
+            .or_else(|| query.binding.as_ref().map(|binding| &binding.ty))
+        else {
+            return response(id, Value::Null);
+        };
+        let selection = query.authored_hover_label(source);
+        let declaration = query.authored_alias_hover.as_ref().and_then(|location| {
+            let target = self.analysis.luau_source_text(&location.module)?;
+            location
+                .span
+                .source_slice(target)
+                .filter(|text| text.len() <= 8192)
+        });
+        let label = declaration.map_or_else(
+            || selection.map_or_else(|| ty.clone(), |(name, _)| format!("{name}: {ty}")),
+            str::to_owned,
+        );
+        let documentation = [
+            query.documentation(),
+            query.authored_hover_documentation.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|text| format!("\n\n{text}"))
+        .collect::<String>();
+        let ticks = label
+            .split(|character| character != '`')
+            .map(str::len)
+            .max()
+            .unwrap_or_default();
+        let fence = "`".repeat(3.max(ticks + 1));
+        let mut hover = json!({"contents": {"kind": "markdown", "value": format!("{fence}luau\n{label}\n{fence}{documentation}")}});
+        if let Some((_, span)) = selection {
+            hover["range"] = lsp_range_for_source(source, span);
+        }
+        response(id, hover)
     }
 
     #[cfg(feature = "luau-migration-spike")]

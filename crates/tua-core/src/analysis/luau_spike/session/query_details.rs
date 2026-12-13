@@ -756,6 +756,18 @@ pub(super) fn validate_and_remap(
                 return Err(transport("invalid exact authored hover selection"));
             }
         }
+        if let Some(declaration) = query.authored_alias_hover.take() {
+            if expected.complete
+                || expected.operation.is_some()
+                || query.hover_selection.is_none()
+                || declaration.module_entry
+            {
+                return Err(transport("invalid authored type alias hover"));
+            }
+            let mut locations = vec![declaration];
+            remap_locations(&mut locations, &mut Vec::new(), input, stamp)?;
+            query.authored_alias_hover = locations.pop();
+        }
         if let Some(documentation) = &query.documentation {
             if expected.complete
                 || !matches!(

@@ -6027,3 +6027,17 @@ qualification, and M8 requires a replay using its final HEAD.
   `26475b6c09aeb015ec2e6920d89a2b399f0fe4b0e4067244d3ad2a94d40adca5`.
   The updated native adapter also passed the retained transaction,
   cross-module references and navigation/signature controls.
+- A checked type alias hover now uses the actual authored declaration
+  range, including its multiline type and indentation. The direct probe
+  distinguished an imported declaration from a same-name local alias,
+  qualified their exact source, and retained both across an unchanged
+  query. Definition-only API requests do not receive the hover excerpt.
+  Four linked hover and all nine document-feature tests passed.
+  `authored-type-alias-hover-abi.json` SHA
+  `df8382edaaa6489479ec4cc9be5a274081251070128643ddb90064b437923210`
+  and `authored-type-alias-hover-lsp.log` SHA
+  `24abc89130f354aad9329bb0ec92726d1471d54418aadba78dbe52374d4318ca`.
+  The nine linked shader controls also passed with the stock-only lexical
+  scope collector used by file moves and Asset Inventory.
+  `stock-lexical-scope-shader-replay.log` SHA
+  `9fbe6ed33ff03df00e01439695a4465a0588a018369f8a627887c02712135cce`.

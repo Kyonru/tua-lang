@@ -75,7 +75,8 @@ inline std::optional<Json> exactProjectedSpan(const tua_domain_spike::ProjectedS
     const auto interval = exactSourceInterval(source.projected, location);
     if (!interval)
         return std::nullopt;
-    const auto [first, last] = *interval;
+    const auto first = interval->first;
+    const auto last = interval->second;
 
     size_t original = 0;
     size_t projected = 0;

@@ -244,6 +244,13 @@ impl LuauSpan {
             end: self.end.to_source_position(source)?,
         })
     }
+
+    pub fn source_slice(self, source: &str) -> Option<&str> {
+        let span = self.to_source_span(source)?;
+        let start = crate::source_text::byte_for_position(source, span.start)?;
+        let end = crate::source_text::byte_for_position(source, span.end)?;
+        source.get(start..end)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -323,6 +330,12 @@ pub struct LuauQueryResult {
         skip_serializing_if = "Option::is_none"
     )]
     pub authored_hover_documentation: Option<String>,
+    #[serde(
+        rename = "authoredAliasHover",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub authored_alias_hover: Option<LuauEditorLocation>,
     #[serde(
         rename = "builtinDocumentation",
         default,

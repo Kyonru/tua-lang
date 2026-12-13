@@ -3064,6 +3064,28 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                             hoverSelection = local->location;
                             break;
                         }
+            if (production && hoverQuery && !query.contains("operation") &&
+                roles.value(entry, "authored") == "authored" && result.at("type").is_null())
+            {
+                if (auto alias = tua_editor::selectedAlias(frontend, *module, *source, entry, position))
+                {
+                    const auto owner = frontend.moduleResolver.getModule(alias->module);
+                    const auto declaration = tua_editor::authoredAliasDeclaration(frontend, *alias);
+                    const auto type = owner && declaration ? owner->astResolvedTypes.find(declaration->type) : nullptr;
+                    if (type && !get<ErrorType>(follow(*type)))
+                    {
+                        result["type"] = editorTypeLabel(*type);
+                        hoverSelection = alias->selection;
+                        if (roles.value(alias->module, "authored") == "authored")
+                        {
+                            tua_editor::LocationCollector origin{projection, request.at("sources")};
+                            origin.add(alias->module, declaration->location);
+                            if (origin.locations.size() == 1)
+                                result["authoredAliasHover"] = std::move(origin.locations.front());
+                        }
+                    }
+                }
+            }
             if (nativeEcs && expr && expr->is<AstExprConstantString>() &&
                 !query.value("complete", false) &&
                 (!query.contains("operation") || query.value("operation", "") == "definition"))
@@ -3105,12 +3127,14 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             }
             if (production && hoverSelection && hoverQuery)
             {
+                if (!result.contains("hoverSelection"))
+                    result.erase("authoredAliasHover");
                 if (const auto* tags = session.documentAnnotations.forExpression(*module, expr); tags && tags->deprecated)
                     result["documentation"] = tua_doc::deprecationDocumentation(*tags->deprecated);
                 if (!query.contains("operation"))
                 {
                     const auto* prose = session.documentAnnotations.forExpression(*module, expr, true);
-                    if (!prose)
+                    if (!prose && !result.contains("authoredAliasHover"))
                     {
                         if (!expr)
                             prose = session.documentAnnotations.at(entry, hoverSelection->begin);

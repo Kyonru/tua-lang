@@ -155,7 +155,7 @@ fn side_effect_imported_global_hover_stops_after_consumer_assignment() {
 
 #[test]
 fn hover_returns_known_alias_local_function_and_table_field_types() {
-    let uri = "file:///tmp/hover.tua";
+    let uri = "file:///tmp/hover.luau";
     let source = r#"type Vec2 = { x: number, y: number }
 type Player = { pos: Vec2, hp: number }
 
@@ -182,14 +182,10 @@ player.hp = player.hp - 1
     ]);
 
     assert_hover_contains(&output, 2, "type Vec2 = { x: number, y: number }");
-    assert_hover_contains(&output, 3, "local player: Player");
-    assert_hover_contains(
-        &output,
-        4,
-        "function damage(target: Player, amount: number): Player",
-    );
-    assert_hover_contains(&output, 5, "(field) hp: number");
-    assert_hover_contains(&output, 6, "parameter target: Player");
+    assert_hover_contains(&output, 3, "player: Player");
+    assert_hover_contains(&output, 4, "damage: (Player, number) -> Player");
+    assert_hover_contains(&output, 5, "number");
+    assert_hover_contains(&output, 6, "target: Player");
 }
 
 #[test]
@@ -211,7 +207,7 @@ identity("text")
 
 #[test]
 fn hover_preserves_pretty_printed_multiline_types_in_markdown() {
-    let uri = "file:///tmp/pretty-hover.tua";
+    let uri = "file:///tmp/pretty-hover.luau";
     let source = r#"type Feedback = {
   animation: string,
   callback: (event: string, previous: number, state: boolean) -> boolean,
@@ -228,7 +224,7 @@ fn hover_preserves_pretty_printed_multiline_types_in_markdown() {
     ]);
     let contents = hover_contents(&output, 2);
 
-    assert!(contents.starts_with("```tua\ntype Feedback = {\n"));
+    assert!(contents.starts_with("```luau\ntype Feedback = {\n"));
     assert!(contents.contains("\n  callback: "));
     assert!(contents.contains("\n  payload: "));
     assert!(contents.contains("\n}\n```"));
