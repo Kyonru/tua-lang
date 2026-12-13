@@ -1190,7 +1190,7 @@ fn pipeline_cache_key(
         }
         if builtin == "pgm" {
             // Bump when the PGM parser or generated map format changes.
-            hash.add(b"pgm-1");
+            hash.add(b"pgm-2");
         }
         if builtin == "audio-analysis" {
             hash.add(b"\0analyzer-version\0");

@@ -126,7 +126,7 @@ fn compile(bytes: &[u8]) -> Result<String, &'static str> {
         }
     })?;
     write!(module, r#"local width, height = {width}, {height}
----@param self table
+---@param self {{ width: number, height: number, maxValue: number }}
 ---@param column number
 ---@param row number
 ---@return number
