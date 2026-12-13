@@ -54,6 +54,24 @@ pub(crate) fn declaration_suffix(label: &str, body: &str) -> Option<String> {
     Some(format!("{label}({parameters})\n{body}end"))
 }
 
+pub(crate) fn parameter_documentation(callback: LuaItem) -> Option<String> {
+    let signature = lua::signature_variants(callback)?.first()?;
+    let parameters = signature
+        .parameters
+        .iter()
+        .filter(|parameter| !parameter.documentation.trim().is_empty())
+        .map(|parameter| {
+            format!(
+                "- `{}`: {}",
+                parameter.label,
+                parameter.documentation.trim()
+            )
+        })
+        .collect::<Vec<_>>();
+    (!parameters.is_empty())
+        .then(|| format!("**Callback parameters**\n\n{}", parameters.join("\n")))
+}
+
 /// Canonical names of the LÖVE callbacks a file declares as top-level
 /// `love.<callback>` functions, from its parsed declaration facts. Menu and
 /// inline completion share this exact query instead of matching symbol labels.

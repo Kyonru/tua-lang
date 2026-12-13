@@ -364,12 +364,82 @@ struct CompletionDocumentation
     }
 };
 
-// The caller consumes one upstream result. Record exactly the entries it
-// can safely present; no second autocomplete or checker pass.
-inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, const AutocompleteResult& result, const ModuleName& entry,
+// Luau has no ordinary property completion for a function declaration
+// target. The LÖVE host table supplies its checked callback contracts.
+inline std::optional<Location> completeLoveCallbackDeclaration(Frontend& frontend, const Module& module,
+    const SourceModule& source, AutocompleteResult& result, const IndexedEditorSource& view, Position cursor)
+{
+    if (!result.entryMap.empty() || isWithinComment(source, cursor))
+        return std::nullopt;
+    const auto recovered = result.ancestry.empty() ? findAncestryAtPositionForAutocomplete(source, cursor) : std::vector<AstNode*>{};
+    const auto& ancestry = result.ancestry.empty() ? recovered : result.ancestry;
+    const auto node = std::find_if(ancestry.rbegin(), ancestry.rend(), [](const AstNode* node) { return node->is<AstStatFunction>(); });
+    if (node == ancestry.rend())
+        return std::nullopt;
+    const auto declaration = (*node)->as<AstStatFunction>();
+    const auto field = declaration->name->as<AstExprIndexName>();
+    const auto receiver = field && field->op == '.' ? field->expr->as<AstExprGlobal>() : nullptr;
+    if (!receiver || receiver->name != "love")
+        return std::nullopt;
+
+    const Position dotEnd{field->opPosition.line, field->opPosition.column + 1};
+    const auto dot = view.exact(Location(field->opPosition, dotEnd));
+    if (!dot || view.spelling(Location(field->opPosition, dotEnd)) != ".")
+        return std::nullopt;
+    Location replacement;
+    std::string_view prefix;
+    if (const auto token = view.exact(field->indexLocation); token && field->indexLocation.containsClosed(cursor) &&
+        field->indexLocation.begin.line == cursor.line && view.spelling(field->indexLocation) == field->index.value)
+    {
+        replacement = *token;
+        prefix = view.spelling(field->indexLocation).substr(0, cursor.column - field->indexLocation.begin.column);
+    }
+    else if (field->indexLocation.begin == field->indexLocation.end && cursor == dotEnd)
+        replacement = Location(dot->end, dot->end);
+    else
+        return std::nullopt;
+
+    const auto host = tua_ecs_spike::lookupHostBinding(frontend.globals, "love");
+    const auto scope = findScopeAtPosition(module, receiver->location.begin);
+    const auto binding = scope ? scope->lookup(Symbol(receiver->name)) : std::nullopt;
+    const auto callbacks = host && binding && follow(*binding) == follow(*host) ? get<TableType>(follow(*host)) : nullptr;
+    if (!callbacks)
+        return std::nullopt;
+
+    const auto end = *view.authored.offset(replacement.end);
+    const auto suffix = std::string_view(view.authored.text).substr(end);
+    const auto trailing = suffix.substr(0, suffix.find('\n'));
+    const bool insertBody = !declaration->func->argLocation && declaration->func->body->body.size == 0 &&
+        trailing.find_first_not_of(" \t\r") == std::string_view::npos;
+    for (const auto& [name, property] : callbacks->props)
+    {
+        if (name.compare(0, prefix.size(), prefix) != 0 || !property.writeTy)
+            continue;
+        const auto optional = get<UnionType>(follow(*property.writeTy));
+        if (!optional)
+            continue;
+        for (const auto type : optional->options)
+            if (const auto callback = get<FunctionType>(follow(type)); callback && callback->magic &&
+                dynamic_cast<const tua_love::CallbackAssignment*>(callback->magic.get()))
+            {
+                AutocompleteEntry entry;
+                entry.kind = insertBody ? AutocompleteEntryKind::GeneratedFunction : AutocompleteEntryKind::Property;
+                entry.type = type;
+                entry.insertText = name;
+                entry.documentationSymbol = "@tua/love/love." + name;
+                result.entryMap.emplace(name, std::move(entry));
+                break;
+            }
+    }
+    return replacement;
+}
+
+// Present the upstream result and the bounded host declaration assistance
+// using the same checked module and parsed source.
+inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, const SourceModule& source, AutocompleteResult& result, const ModuleName& entry,
     Position cursor, const Json& request, const tua_domain_spike::ProjectionMapping& projection,
     const std::shared_ptr<FrontendCancellationToken>& cancellation,
-    const tua_doc::Index& annotations,
+    const tua_doc::Index& annotations, bool nativeLove,
     std::optional<Json>* memberContext = nullptr)
 {
     if (result.entryMap.size() > maxCompletionItems)
@@ -379,6 +449,8 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
     const auto mapped = projection.modules.find(entry);
     const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
     IndexedEditorSource view{text, mapping};
+    const auto loveCallbackReplacement = nativeLove && !cancellation->requested()
+        ? completeLoveCallbackDeclaration(frontend, module, source, result, view, cursor) : std::nullopt;
     if (memberContext && request.value("sourceRoles", Json::object()).value(entry, "authored") == "authored")
         *memberContext = memberUsageContext(result, view, cursor);
     CompletionDocumentation documentation{frontend, request, projection, cancellation};
@@ -428,6 +500,8 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
             tua_pool::property(callbackTable, name.c_str()).has_value();
         if (auto facts = completionMetadata(name, item, result, view, cursor, stateCallbackKey))
         {
+            if (loveCallbackReplacement && loveCallbackReplacement->begin < loveCallbackReplacement->end)
+                (*facts)["replacement"] = span(*loveCallbackReplacement);
             if (loveStringFilter && item.kind == AutocompleteEntryKind::String && facts->contains("replacement"))
                 (*facts)["filterText"] = *loveStringFilter;
             if (item.type)

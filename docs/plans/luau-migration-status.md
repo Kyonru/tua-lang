@@ -7089,3 +7089,22 @@ qualification, and M8 requires a replay using its final HEAD.
   `de975afef5ccb9254b5646986b0a907cb62682f1d05e66bc01ad84f8bacafc8e`.
   `native-local-annotations-proof/report.json` SHA
   `d7ca72fe4d744b6e4af3926c7d918f04f802c2067e322383d1c4cd89a1475006`.
+- The retained editor now completes LÖVE callback declarations using the
+  checked host table and exact authored name range. A missing declaration
+  gets the catalog body snippet. A declaration with authored arguments,
+  including an incomplete argument list, gets a name edit. Native checks
+  covered a bare dot, a shadowed host and comments, and the warm request
+  checked zero modules. Six linked editor controls passed, including the
+  existing `love.conf` field inference, callback diagnostics and a
+  mistyped enum argument. Stdio LSP resolved the callback parameter docs.
+  The API and MCP shared the same checked candidate and parameter docs.
+  Applying the update snippet produced a project that formatted, checked,
+  built and ran its update callback in installed stock LÖVE.
+  `native-love-callback-completion-linked-final.log` SHA
+  `13740238aeb7a92fcbe641766d0551757e90a623d9af141bdd500a99760e5100`.
+  `native-love-callback-completion-proof/native.json` SHA
+  `4ce440122d1ab5d91e17869230fa96df474f5024579bf4ef6ec56442109ba594`.
+  `native-love-callback-completion-proof/report.json` SHA
+  `303603542dfe7ceec24d717268f221a19bd350b5513b887afed130fef221b0f1`.
+  `native-love-callback-completion-proof/love.log` SHA
+  `2d43e0e41ccc4a8bd9f134fd306f0bba580e3308fdaf260597b84eb027567f13`.

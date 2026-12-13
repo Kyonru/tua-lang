@@ -89,6 +89,16 @@ impl LuauCompletionFact {
         if let Some(documentation) = &self.documentation {
             return Some(documentation.clone());
         }
+        if let Some(callback) = self.love_callback_item() {
+            let mut documentation = crate::lua::documentation_with_love_wiki_link(callback);
+            if let Some(parameters) = crate::love_callback::parameter_documentation(callback) {
+                if !documentation.is_empty() {
+                    documentation.push_str("\n\n");
+                }
+                documentation.push_str(&parameters);
+            }
+            return (!documentation.is_empty()).then_some(documentation);
+        }
         if let Some(item) = self.love_item() {
             let documentation = crate::lua::documentation_with_love_wiki_link(item);
             return (!documentation.is_empty()).then_some(documentation);
@@ -101,7 +111,19 @@ impl LuauCompletionFact {
     }
 
     pub fn love_signature_label(&self) -> Option<&'static str> {
-        Some(self.love_item()?.detail)
+        Some(
+            self.love_callback_item()
+                .or_else(|| self.love_item())?
+                .detail,
+        )
+    }
+
+    fn love_callback_item(&self) -> Option<crate::lua::LuaItem> {
+        let callback = self
+            .documentation_symbol
+            .as_deref()?
+            .strip_prefix("@tua/love/love.")?;
+        crate::lua::love_callback_item(callback)
     }
 
     fn love_item(&self) -> Option<crate::lua::LuaItem> {
@@ -117,8 +139,18 @@ impl LuauCompletionFact {
     }
 
     fn attach_love_snippet(&mut self, label: &str) {
-        if self.snippet.is_some()
-            || self.parentheses == LuauCompletionParentheses::None
+        if self.snippet.is_some() {
+            return;
+        }
+        if self.kind == LuauCompletionEntryKind::GeneratedFunction
+            && self
+                .love_callback_item()
+                .is_some_and(|item| item.label == label)
+        {
+            self.snippet = crate::love_callback::declaration_suffix(label, "$0");
+            return;
+        }
+        if self.parentheses == LuauCompletionParentheses::None
             || self.indexed_with_self
             || self
                 .insert_text

@@ -1139,54 +1139,58 @@ local value = cl
     assert_eq!(class["insertText"], "class ${1:Name} {\n  ${0}\n}");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_love_callback_snippet_and_conf_fields() {
-    let callback_uri = "file:///tmp/love-callback-completion.tua";
+    let temp = TempProject::new("love-callback-completion");
+    temp.write(
+        "tua.toml",
+        "language = \"luau\"\nsource = \"src\"\ntarget = \"love11-luajit\"\n",
+    );
+    let callback_uri = temp.uri_for("src/main.tua");
     let callback_source = "function love.up\n";
-    let generated_callback_uri = "file:///tmp/love-generated-callback-completion.tua";
+    let generated_callback_uri = temp.uri_for("src/drag.luau");
     let generated_callback_source = "function love.file\n";
-    let conf_uri = "file:///tmp/love-conf-completion.tua";
+    let conf_uri = temp.uri_for("src/conf.tua");
     let conf_source = r#"function love.conf(t)
   local title = t.window.ti
 end
 "#;
     let mut server = TestServer::new();
-    server.send(initialize_with_completion_label_details(100));
+    server.send(initialize_with_root_and_completion_label_details(
+        100,
+        temp.uri(),
+    ));
     for message in [
-        did_open(callback_uri, callback_source),
-        did_open(generated_callback_uri, generated_callback_source),
-        did_open(conf_uri, conf_source),
-        completion_request(2, callback_uri, callback_source, "love.up"),
+        did_open(&callback_uri, callback_source),
+        did_open(&generated_callback_uri, generated_callback_source),
+        did_open(&conf_uri, conf_source),
+        completion_request(2, &callback_uri, callback_source, "love.up"),
         completion_request(
             3,
-            generated_callback_uri,
+            &generated_callback_uri,
             generated_callback_source,
             "love.file",
         ),
-        completion_request(4, conf_uri, conf_source, "t.window.ti"),
+        completion_request(4, &conf_uri, conf_source, "t.window.ti"),
     ] {
         server.send(message);
     }
-    let callback = response_with_id(server.output(), 2)["result"]
-        .as_array()
-        .expect("callback completions should be an array")
-        .iter()
-        .find(|item| item["label"] == "update")
-        .expect("update callback should complete")
-        .clone();
-
-    assert_eq!(callback["insertText"], "update(dt)\n  $0\nend");
+    let callback = completion_with_label(server.output(), 2, "update");
+    let edit = &callback["textEdit"];
+    assert_eq!(edit["newText"], "update(dt)\n  $0\nend");
+    assert_eq!(range_text(callback_source, &edit["range"]), "up");
     assert_eq!(callback["insertTextFormat"], 2);
-    let filedropped = response_with_id(server.output(), 3)["result"]
-        .as_array()
-        .expect("generated callback completions should be an array")
-        .iter()
-        .find(|item| item["label"] == "filedropped")
-        .expect("filedropped callback should complete")
-        .clone();
-
-    assert_eq!(filedropped["insertText"], "filedropped(file)\n  $0\nend");
+    let filedropped = completion_with_label(server.output(), 3, "filedropped");
+    let edit = &filedropped["textEdit"];
+    assert_eq!(edit["newText"], "filedropped(file)\n  $0\nend");
+    assert_eq!(
+        range_text(generated_callback_source, &edit["range"]),
+        "file"
+    );
     assert_eq!(filedropped["insertTextFormat"], 2);
-    assert_completion_labels(server.output(), 4, ["title"]);
+    let title = completion_with_label(server.output(), 4, "title");
+    assert_eq!(title["detail"], "string?");
+    assert_eq!(range_text(conf_source, &title["textEdit"]["range"]), "ti");
 
     server.send(completion_resolve_request(5, filedropped));
     assert!(
@@ -1195,6 +1199,36 @@ end
             .unwrap_or_default()
             .contains("The unopened File object")
     );
+
+    let existing = "function love.up(dt)\n  print(dt)\nend\n";
+    server.send(did_change(&callback_uri, existing, 2));
+    server.send(completion_request(6, &callback_uri, existing, "love.up"));
+    let callback = completion_with_label(server.output(), 6, "update");
+    assert_eq!(callback["textEdit"]["newText"], "update");
+    assert!(callback["insertTextFormat"].is_null());
+
+    let bare = "function love.\n";
+    server.send(did_change(&callback_uri, bare, 3));
+    server.send(completion_request(7, &callback_uri, bare, "love."));
+    let callback = completion_with_label(server.output(), 7, "update");
+    assert_eq!(callback["insertText"], "update(dt)\n  $0\nend");
+
+    let shadowed = "local love = {}\nfunction love.up\n";
+    server.send(did_change(&callback_uri, shadowed, 4));
+    server.send(completion_request(8, &callback_uri, shadowed, "love.up"));
+    assert!(!completion_labels(server.output(), 8).contains(&"update"));
+
+    let partial_arguments = "function love.up(\n";
+    server.send(did_change(&callback_uri, partial_arguments, 5));
+    server.send(completion_request(
+        9,
+        &callback_uri,
+        partial_arguments,
+        "love.up",
+    ));
+    let callback = completion_with_label(server.output(), 9, "update");
+    assert_eq!(callback["textEdit"]["newText"], "update");
+    assert!(callback["insertTextFormat"].is_null());
 }
 #[test]
 fn completion_items_can_be_resolved_for_documentation() {

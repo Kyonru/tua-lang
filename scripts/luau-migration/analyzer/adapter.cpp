@@ -3286,8 +3286,9 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 if (productionRequest(request))
                 {
                     std::optional<Json> memberContext;
-                    result["completionMetadata"] = tua_editor::ownedCompletionMetadata(frontend, *module, items, entry,
-                        position, request, projection, cancellation, session.documentAnnotations, &memberContext);
+                    result["completionMetadata"] = tua_editor::ownedCompletionMetadata(frontend, *module, *source, items, entry,
+                        position, request, projection, cancellation, session.documentAnnotations,
+                        nativeLove && roles.value(entry, "authored") == "authored", &memberContext);
                     if (memberContext)
                         result["memberContext"] = std::move(*memberContext);
                     if (auto context = tua_editor::ownedRequireCompletionContext(*module, items, entry, position,

@@ -2055,16 +2055,25 @@ local forgotten = effects:acquire()
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_love_callback_diagnostics() {
-    let uri = "file:///tmp/love-callback-diagnostics.tua";
+    let temp = TempProject::new("love-callback-diagnostics");
+    temp.write(
+        "tua.toml",
+        "language = \"luau\"\nsource = \"src\"\ntarget = \"love11-luajit\"\n",
+    );
+    let uri = temp.uri_for("src/main.tua");
     let source = r#"function love.udpate(dt: number)
 end
 
 function love.draw(unexpected: string)
 end
 "#;
-    let output = run_messages(vec![did_open(uri, source)]);
-    let diagnostics = published_diagnostics(&output, uri)
+    let output = run_messages(vec![
+        initialize_with_root(1, temp.uri()),
+        did_open(&uri, source),
+    ]);
+    let diagnostics = published_diagnostics(&output, &uri)
         .into_iter()
         .filter(|diagnostic| diagnostic["code"] == "TL5006")
         .collect::<Vec<_>>();
@@ -2109,23 +2118,33 @@ player:setFilter(123)
         .contains("type mismatch at min: expected FilterMode, found number"));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_love_enum_string_argument_diagnostics() {
-    let uri = "file:///tmp/draw.tua";
+    let temp = TempProject::new("love-enum-argument-diagnostics");
+    temp.write(
+        "tua.toml",
+        "language = \"luau\"\nsource = \"src\"\ntarget = \"love11-luajit\"\n",
+    );
+    let uri = temp.uri_for("src/main.luau");
     let source = r#"
-function love.update(dt)
+function love.update(_dt)
   love.graphics.circle("fillter", 100, 100, 2)
 end
 "#;
-    let output = run_messages(vec![did_open(uri, source)]);
-    let diagnostics = published_diagnostics(&output, uri);
+    let output = run_messages(vec![
+        initialize_with_root(1, temp.uri()),
+        did_open(&uri, source),
+    ]);
+    let diagnostics = published_diagnostics(&output, &uri);
 
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0]["severity"], 1);
-    assert_eq!(diagnostics[0]["code"], "TL1003");
+    assert_eq!(diagnostics[0]["code"], "TL1100");
+    assert_eq!(range_text(source, &diagnostics[0]["range"]), "\"fillter\"");
     assert!(diagnostics[0]["message"]
         .as_str()
         .expect("diagnostic message should be a string")
-        .contains(r#"type mismatch at mode: expected DrawMode, found "fillter""#));
+        .contains(r#""fill" | "line""#));
 }
 #[test]
 fn did_open_publishes_love_conf_field_assignment_diagnostics() {

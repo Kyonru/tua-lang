@@ -2985,35 +2985,14 @@ fn love_callback_snippet(label: &str, source: &str, position: SourcePosition) ->
 }
 
 fn append_love_callback_parameter_documentation(completion: &mut Completion, callback: LuaItem) {
-    let Some(signatures) = lua::signature_variants(callback) else {
+    let Some(parameters) = love_callback::parameter_documentation(callback) else {
         return;
     };
-    let Some(signature) = signatures.first() else {
-        return;
-    };
-    let parameters = signature
-        .parameters
-        .iter()
-        .filter(|parameter| !parameter.documentation.trim().is_empty())
-        .map(|parameter| {
-            format!(
-                "- `{}`: {}",
-                parameter.label,
-                parameter.documentation.trim()
-            )
-        })
-        .collect::<Vec<_>>();
-
-    if parameters.is_empty() {
-        return;
-    }
-
     let documentation = completion.documentation.get_or_insert_default();
     if !documentation.trim().is_empty() {
         documentation.push_str("\n\n");
     }
-    documentation.push_str("**Callback parameters**\n\n");
-    documentation.push_str(&parameters.join("\n"));
+    documentation.push_str(&parameters);
 }
 
 pub(crate) fn function_call_snippet_from_lua_item(item: LuaItem) -> Option<String> {
