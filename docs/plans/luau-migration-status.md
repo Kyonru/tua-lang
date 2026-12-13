@@ -6172,3 +6172,10 @@ qualification, and M8 requires a replay using its final HEAD.
   preserved contract after an unsaved LuaJIT-specific edit.
   `luacats-authored-body-lsp-serial.log` SHA
   `e324548eb3e29a371618d332df235e09bf8a00d88b14fb2c457f4afe3140ed2a`.
+- The stock Lua parser now qualifies LuaCATS metadata against real
+  line-comment tokens. Annotation-like contents inside long strings
+  and block comments supply neither interfaces nor annotation diagnostics.
+  The linked Core replay passed 127 parser and LuaCATS projection tests,
+  including authored tags after line and block trivia in a LuaJIT module.
+  `stock-luacats-real-comment-qualification-core.log` SHA
+  `97406d96c428ae8e56061f33454b4fe952ce045d29cb5acab96195ff74e0649f`.

@@ -1,4 +1,8 @@
+use std::collections::BTreeSet;
 use std::path::Path;
+
+use full_moon::node::Node;
+use full_moon::tokenizer::TokenType;
 
 use crate::{Diagnostic, DiagnosticCode, DiagnosticSeverity};
 
@@ -7,8 +11,8 @@ use super::model::{
     LuaDocCast, LuaDocClass, LuaDocDeprecated, LuaDocDiagnostic, LuaDocEnum, LuaDocField,
     LuaDocGeneric, LuaDocGenericParameter, LuaDocMeta, LuaDocModule, LuaDocNoDiscard,
     LuaDocOverload, LuaDocParam, LuaDocParseOptions, LuaDocParseResult, LuaDocReturn,
-    LuaDocReturnType, LuaDocTypeAnnotation, LuaDocVararg, LuaDocVersion, SourcePosition,
-    SourceSpan, TableFieldType, TuaType,
+    LuaDocReturnType, LuaDocTypeAnnotation, LuaDocVararg, LuaDocVersion, RawParsedSource,
+    SourcePosition, SourceSpan, TableFieldType, TuaType,
 };
 
 pub fn parse_lua_doc_annotations(
@@ -46,6 +50,36 @@ pub(crate) fn collect_lua_doc_annotations(path: &Path, source: &str) -> LuaDocPa
         annotations: parser.annotations,
         diagnostics: parser.diagnostics,
     }
+}
+
+/// A LuaCATS tag in a stock Lua module must be in a real line comment.
+/// The same text can occur in a long string or in a block comment.
+pub(super) fn collect_stock_lua_doc_annotations(raw: &RawParsedSource) -> LuaDocParseResult {
+    let mut result = collect_lua_doc_annotations(&raw.path, &raw.source);
+    if result.annotations.is_empty() && result.diagnostics.is_empty() {
+        return result;
+    }
+    let comment_lines = raw
+        .ast
+        .tokens()
+        .chain(std::iter::once(raw.ast.eof()))
+        .flat_map(|token| token.leading_trivia().chain(token.trailing_trivia()))
+        .filter_map(|token| {
+            if !matches!(token.token_type(), TokenType::SingleLineComment { .. }) {
+                return None;
+            }
+            let start = token.start_position();
+            let before = raw.source.get(..start.bytes())?.rsplit('\n').next()?;
+            before.trim().is_empty().then_some(start.line())
+        })
+        .collect::<BTreeSet<_>>();
+    result
+        .annotations
+        .retain(|annotation| comment_lines.contains(&annotation.tag_span.start.line));
+    result
+        .diagnostics
+        .retain(|diagnostic| comment_lines.contains(&diagnostic.line));
+    result
 }
 
 struct LuaDocParser<'a> {

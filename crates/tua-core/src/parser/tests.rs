@@ -2255,6 +2255,40 @@ end
 }
 
 #[test]
+fn stock_lua_documentation_ignores_tags_inside_strings_and_block_comments() {
+    let parsed = parse_lua_source(
+        "module.lua",
+        r#"local serial = 1ULL
+local example = [[
+---@generic TextFixture
+---@param bad
+]]
+--[=[
+---@generic BlockFixture
+---@return
+]=]
+
+---@generic Actual
+---@param value Actual
+---@return Actual
+local function identity(value)
+  return value
+end
+
+return { identity = identity, example = example, serial = serial }
+"#,
+    )
+    .unwrap();
+    assert!(parsed.lua_doc_diagnostics.is_empty());
+    assert_eq!(parsed.lua_doc_annotations.len(), 3);
+    let LuaDocAnnotationKind::Generic(generic) = &parsed.lua_doc_annotations[0].kind else {
+        panic!("expected the actual generic tag");
+    };
+    assert_eq!(generic.parameters[0].name, "Actual");
+    assert_eq!(parsed.lua_doc_annotations[0].span.start.line, 11);
+}
+
+#[test]
 fn parses_lua_doc_string_literal_union_fields_as_literals() {
     let parsed = parse_lua_source(
         "src/lua_doc.lua",

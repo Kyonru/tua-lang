@@ -186,7 +186,7 @@ fn without_byte_order_mark(source: String) -> String {
 }
 
 pub fn extract_lua_source_model(raw: &RawParsedSource) -> TypedSourceModel {
-    let doc_result = doc::collect_lua_doc_annotations(&raw.path, &raw.source);
+    let doc_result = doc::collect_stock_lua_doc_annotations(raw);
 
     TypedSourceModel {
         lua_doc_annotations: doc_result.annotations,
