@@ -6130,3 +6130,18 @@ qualification, and M8 requires a replay using its final HEAD.
   `d2ce56ea15efc8871360749e1b66119da10f7d73c3a48b169a0688e2b79c9551`.
   `stock-luaurc-admission-core.log` SHA
   `efc5c7ac0eeded4735be55af6d1555b747c38236c768708d75cdf1aa2e2059e3`.
+- The complete linked Core replay at `d4c462ab` passed 2,356 tests
+  with one ignored and no failures. The linked LSP suite and final
+  installed platform qualification remain separate gates.
+  `standard-grammar-admission-core-full.log` SHA
+  `d62bdf8667b315df608a51ac03cad04fae92c8b14f1cd647ab1d1e92e39bacb1`.
+- Workspace-owned stock Lua document links now use the authored LuaJIT
+  AST and captured project module resolution. The link request shares
+  lexical require-site detection with file moves and uses the same
+  cancellation path in both workspace modes. The linked test verified the
+  exact UTF-16 range of a long-bracket require after an astral character,
+  a changed target in an unsaved buffer, exclusion of a lexical shadow and
+  missing target, and link suppression when the global loader is replaced.
+  All 16 document, native require-link and file-move controls passed.
+  `stock-document-links-lsp-shared-route.log` SHA
+  `9605c38df8fdcb50037f52ba5b3546606ae4164cdec32fa7e332545ca799b225`.

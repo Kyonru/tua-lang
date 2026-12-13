@@ -1739,6 +1739,42 @@ impl AnalysisHost {
         self.core.document_links(path)
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn stock_lua_workspace(&self, path: &Path) -> Option<&ProjectWorkspace> {
+        if source_kind_for_path(path, self.project_model.as_ref()) != Some(SourceKind::Lua) {
+            return None;
+        }
+        self.owning_workspace(path)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn stock_document_links(
+        &self,
+        path: &Path,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Option<Result<Vec<ModuleLink>, tua_core::analysis::luau_spike::LuauError>> {
+        use tua_core::analysis::luau_spike::LuauError;
+        let workspace = self.stock_lua_workspace(path)?;
+        let Some(inputs) = self.luau_inputs.get(workspace.root()) else {
+            return Some(Err(LuauError::InvalidInput(
+                "Missing captured stock Lua workspace inputs".into(),
+            )));
+        };
+        if let Some(error) = inputs.diagnostics.first() {
+            return Some(Err(LuauError::InvalidInput(error.message.clone())));
+        }
+        Some(
+            inputs
+                .effective
+                .as_ref()
+                .map_err(|error| LuauError::InvalidInput(error.clone()))
+                .and_then(|effective| {
+                    self.core
+                        .stock_lua_document_links(workspace, path, effective, cancellation)
+                }),
+        )
+    }
+
     pub(super) fn document_highlights(
         &self,
         path: &Path,

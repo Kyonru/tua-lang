@@ -341,6 +341,16 @@ impl LspServer {
     }
 
     pub(super) fn request_uses_luau(&self, method: &str, uri: Option<&str>) -> bool {
+        #[cfg(feature = "luau-migration-spike")]
+        if method == "textDocument/documentLink"
+            && uri.is_some_and(|uri| {
+                self.analysis
+                    .stock_lua_workspace(&path_from_uri(uri))
+                    .is_some()
+            })
+        {
+            return true;
+        }
         cfg!(feature = "luau-migration-spike")
             && matches!(
                 method,
@@ -413,7 +423,16 @@ impl LspServer {
         if request == RequestKind::LocalizationCatalog {
             return self.localization_catalog_response(id, &message);
         }
-        let adopted_uri = request_uri.filter(|uri| self.analysis.is_luau_path(&path_from_uri(uri)));
+        let adopted_uri = request_uri.filter(|uri| {
+            let path = path_from_uri(uri);
+            #[cfg(feature = "luau-migration-spike")]
+            if request == RequestKind::DocumentLink
+                && self.analysis.stock_lua_workspace(&path).is_some()
+            {
+                return true;
+            }
+            self.analysis.is_luau_path(&path)
+        });
         if adopted_uri.is_none()
             && ((request == RequestKind::CodeLensResolve
                 && message.pointer("/params/data/nativeLens").is_some())
@@ -1959,6 +1978,21 @@ impl LspServer {
         let Some(cancellation) = tokens.luau.as_ref() else {
             return error_response(id, -32603, "Missing native Luau cancellation".into());
         };
+        let display = |links: Vec<tua_core::ModuleLink>| {
+            json!(links
+                .into_iter()
+                .map(|link| lsp_document_link_from_core(link, document.source))
+                .collect::<Vec<_>>())
+        };
+        if let Some(links) = self
+            .analysis
+            .stock_document_links(&document.path, cancellation)
+        {
+            return match links {
+                Ok(links) => response(id, display(links)),
+                Err(error) => adopted_error(id, error),
+            };
+        }
         if document
             .path
             .extension()
@@ -1971,14 +2005,7 @@ impl LspServer {
                 Some(SourcePosition { line: 1, column: 1 }),
                 cancellation,
             ) {
-                Ok(facts) => response(
-                    id,
-                    json!(facts
-                        .document_links(document.source)
-                        .into_iter()
-                        .map(|link| lsp_document_link_from_core(link, document.source))
-                        .collect::<Vec<_>>()),
-                ),
+                Ok(facts) => response(id, display(facts.document_links(document.source))),
                 Err(error) => adopted_error(id, error),
             };
         }
@@ -1988,11 +2015,7 @@ impl LspServer {
         {
             Ok(analysis) if analysis.analysis.status == LuauStatus::Checked => response(
                 id,
-                json!(analysis
-                    .document_links(&document.path, document.source)
-                    .into_iter()
-                    .map(|link| lsp_document_link_from_core(link, document.source))
-                    .collect::<Vec<_>>()),
+                display(analysis.document_links(&document.path, document.source)),
             ),
             Ok(analysis) => error_response(
                 id,

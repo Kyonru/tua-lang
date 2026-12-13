@@ -528,6 +528,19 @@ pub(super) struct ProjectRequest<'a> {
 }
 
 impl ProjectSession {
+    fn sync_host_catalog(&mut self, target: &crate::ProjectTarget) -> Result<(), LuauError> {
+        if self
+            .host_catalog
+            .as_ref()
+            .is_none_or(|(raw, _)| raw != &target.raw)
+        {
+            let catalog = generate_luau_host_modules(target).map_err(LuauError::InvalidInput)?;
+            self.host_catalog = Some((target.raw.clone(), catalog));
+            self.source_requires.clear();
+        }
+        Ok(())
+    }
+
     /// Speculative inline retrieval may use the current resolved dependency
     /// set without parsing or checking on the request path.
     pub(super) fn inline_pattern_targets(
@@ -855,15 +868,7 @@ impl ProjectSession {
         }
         self.accept_scan_revision(request.revision)?;
         let target = crate::ProjectTarget::parse(&request.workspace.config().target);
-        if self
-            .host_catalog
-            .as_ref()
-            .is_none_or(|(raw, _)| raw != &target.raw)
-        {
-            let catalog = generate_luau_host_modules(&target).map_err(LuauError::InvalidInput)?;
-            self.host_catalog = Some((target.raw.clone(), catalog));
-            self.source_requires.clear();
-        }
+        self.sync_host_catalog(&target)?;
         let capabilities = target
             .luau_runtime_capabilities()
             .ok_or_else(|| LuauError::InvalidInput("unqualified Luau target".into()))?;

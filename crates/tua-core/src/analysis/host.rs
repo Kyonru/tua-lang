@@ -2264,6 +2264,40 @@ impl AnalysisHost {
             .unwrap_or_default()
     }
 
+    /// Resolve authored stock Lua require links without checking the project.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn stock_lua_document_links(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: &super::luau_spike::LuauCancellation,
+    ) -> Result<Vec<ModuleLink>, super::luau_spike::LuauError> {
+        use super::luau_spike::LuauError;
+        if cancellation.is_cancelled() {
+            return Err(LuauError::Cancelled);
+        }
+        let Some((_, Some(parsed))) = self.stock_lua_document(path) else {
+            return Ok(Vec::new());
+        };
+        let snapshot = self.luau_vfs_snapshot()?;
+        let modules = self.module_path_index(&snapshot);
+        self.luau_projects
+            .lock()
+            .map_err(|_| LuauError::Transport("Luau project session lock poisoned".to_owned()))?
+            .entry(workspace.root().to_path_buf())
+            .or_default()
+            .stock_document_links(
+                self.revision,
+                &snapshot,
+                workspace,
+                &modules,
+                config,
+                &parsed,
+                Some(cancellation),
+            )
+    }
+
     pub fn document_highlights(
         &self,
         path: impl AsRef<Path>,

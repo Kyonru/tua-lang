@@ -18,10 +18,6 @@ use std::path::{Path, PathBuf};
 const MAX_FILE_MOVES: usize = 4096;
 
 fn stock_lua_require_sites(path: &Path, text: &str) -> Result<Vec<LuauRequireSite>, LuauError> {
-    use full_moon::ast::{Expression, FunctionArgs, FunctionCall, Prefix};
-    use full_moon::node::Node;
-    use full_moon::visitors::Visitor;
-
     let raw = crate::parse_raw_lua_source(path, text).map_err(|_| {
         LuauError::InvalidInput(format!(
             "Cannot qualify stock Lua require sites in {}",
@@ -29,7 +25,19 @@ fn stock_lua_require_sites(path: &Path, text: &str) -> Result<Vec<LuauRequireSit
         ))
     })?;
     let parsed = crate::ParsedSource::from_raw_and_typed(raw, crate::TypedSourceModel::default());
-    let scope = crate::scope::stock_lua_scope_map(&parsed);
+    stock_require_sites_from_parsed(&parsed, text)
+}
+
+pub(super) fn stock_require_sites_from_parsed(
+    parsed: &crate::ParsedSource,
+    text: &str,
+) -> Result<Vec<LuauRequireSite>, LuauError> {
+    use full_moon::ast::{Expression, FunctionArgs, FunctionCall, Prefix};
+    use full_moon::node::Node;
+    use full_moon::visitors::Visitor;
+
+    let path = &parsed.path;
+    let scope = crate::scope::stock_lua_scope_map(parsed);
     if scope.has_global_write("require") || scope.has_global_write("_G") {
         return Err(LuauError::InvalidInput(format!(
             "Cannot qualify module moves when the stock require is replaced in {}",

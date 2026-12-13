@@ -152,6 +152,60 @@ return { read = read }
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
+fn stock_luajit_document_links_follow_authored_require_sites_and_shadows() {
+    let source = r#"local serial = 1ULL
+local modules = { "🧪", require([=[shared.data]=]) }
+do
+  local function require(value)
+    return value
+  end
+  require("shared.other")
+end
+require("./missing")
+return { ready = true }
+"#;
+    for marker in ["", "language = 'luau'\n"] {
+        let project = TempProject::new("stock-luajit-document-links");
+        project.write(
+            "tua.toml",
+            &format!("{marker}source = 'src'\ntarget = 'love11-luajit'\n"),
+        );
+        project.write("src/main.lua", source);
+        project.write("src/shared/data.lua", "return 1\n");
+        project.write("src/shared/other.lua", "return 2\n");
+        let uri = project.uri_for("src/main.lua");
+        let mut server = TestServer::new();
+        server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), false));
+        server.send_without_drain(did_open(&uri, source));
+        server.send_without_drain(document_link_request(2, &uri));
+
+        let edited = source.replace("shared.data", "shared.other");
+        server.send_without_drain(did_change(&uri, &edited, 2));
+        server.send_without_drain(document_link_request(3, &uri));
+        for (id, source, literal, path) in [
+            (2, source, "shared.data", "src/shared/data.lua"),
+            (3, edited.as_str(), "shared.other", "src/shared/other.lua"),
+        ] {
+            let reply = response_with_id(server.output(), id);
+            let links = reply["result"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{reply}"));
+            assert_eq!(links.len(), 1, "{links:?}");
+            assert_eq!(links[0]["target"], project.uri_for(path));
+            assert_eq!(
+                links[0]["range"],
+                json!({"start": lsp_position_of(source, literal), "end": lsp_position_after(source, literal)})
+            );
+        }
+        let replaced = format!("require = function()\n  return nil\nend\n{edited}");
+        server.send_without_drain(did_change(&uri, &replaced, 3));
+        server.send_without_drain(document_link_request(4, &uri));
+        assert_eq!(response_with_id(server.output(), 4)["result"], json!([]));
+    }
+}
+
+#[test]
 fn selection_range_grows_from_identifier_to_field_chain_statement_and_block() {
     let uri = "file:///tmp/selection-range.luau";
     let source = r#"
