@@ -5360,3 +5360,30 @@ qualification, and M8 requires a replay using its final HEAD.
   `5521ffe4b20e47e7728817b8039befa584d1a3facc107d09fc03ab1cf275ebfc`.
   The docs site built in `docs.log` SHA
   `40fb46277eefec57d364688c63435651a4358ec684cd9e3c17f348a56682e4a7`.
+
+### Native CLI type and lint fixtures
+
+- The production-linked fixture suite now checks imported Luau and LuaCATS
+  types on the retained path. It verifies typed properties, nested method
+  arity, specific literal unions, omitted optional parameters and string
+  argument failures in unannotated locals. It asserts the native EOF range
+  and the additional checked return-pack failure. The exact-code tests
+  cover `TL1100` severity, allow, inline ignores and warning failure policy.
+- Lint controls now exercise the native route for configuration, strict
+  mode, callback uses, unused functions, dynamic imports and ignoring
+  ordinary type errors. The source and expected diagnostics for the
+  featureless test profile remain available during retirement.
+- Under `retire-cli-check`, all 27 checker tests passed in
+  `ordinary-check-native.log` SHA
+  `ae0d3edfabb3b1f452285542045088e30e29459c7bb5fe9a13503bd9a726f379`.
+  All ten lint tests passed in `ordinary-lint-native.log` SHA
+  `6ea7a6d10223cddb4a9b9c5694c9dd8ea67e5211a0c886800a80b4f034d92fb2`.
+  The exact-code allow control passed in `severity-allow-native.log` SHA
+  `cf36206be27a662fc30945e9401dd98006909296e2c7c3e898d577f11829f5a8`.
+- A plain Lua project with a missing configured localization catalog
+  exposes a retained-path gap. The frozen checker reports `TL5010`,
+  and both retained routes succeed because no typed entry asks for the
+  catalog. Lint correctly succeeds on all three. Reuse the cached catalog
+  directly before removing any remaining checker routing. Baseline
+  `catalog-only-controls.json` SHA
+  `f08f606e12953eef37afa529b00af30089619a3c2c1acd22edd6488687a6f455`.

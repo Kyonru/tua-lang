@@ -19,6 +19,22 @@ fn tua() -> Command {
     support::tua()
 }
 
+fn diagnostic_project_config(config: &str) -> String {
+    if cfg!(feature = "luau-migration-spike") {
+        format!("language = \"luau\"\n{config}")
+    } else {
+        config.to_owned()
+    }
+}
+
+fn type_mismatch_code() -> &'static str {
+    if cfg!(feature = "luau-migration-spike") {
+        "TL1100"
+    } else {
+        "TL1003"
+    }
+}
+
 struct TempDir {
     path: PathBuf,
 }
@@ -1401,7 +1417,11 @@ fn unmarked_check_and_lint_support_plain_lua_and_dialogue() {
 fn check_exits_successfully_for_clean_project() {
     let temp = TempDir::new("check-clean");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -1433,7 +1453,11 @@ player.hp = 9
 fn check_accepts_project_aware_types_from_tua_and_lua_modules() {
     let temp = TempDir::new("check-project-types");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -1441,12 +1465,12 @@ fn check_accepts_project_aware_types_from_tua_and_lua_modules() {
 local Types = require("types")
 local LuaDocTypes = require("lua_doc_types")
 
-local player: Types.Player = nil
-local enemy: LuaDocTypes.Enemy = nil
+local player: Types.Player = { hp = 10 }
+local enemy: LuaDocTypes.Enemy = { hp = 20 }
 
 return {
-  player = player,
-  enemy = enemy,
+  playerHP = player.hp,
+  enemyHP = enemy.hp,
 }
 "#,
     )
@@ -2117,7 +2141,11 @@ assert(base:name() == "child")
 fn check_exits_nonzero_for_parse_errors() {
     let temp = TempDir::new("check-parse-error");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(temp.path().join("src/main.tua"), "local hp = \n").expect("failed to write source");
 
@@ -2131,7 +2159,12 @@ fn check_exits_nonzero_for_parse_errors() {
 
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
-    assert!(stderr.contains("main.tua:1:10 error TL0001"));
+    let expected = if cfg!(feature = "luau-migration-spike") {
+        "main.tua:2:1 error TL0001: Expected identifier when parsing expression, got <eof>"
+    } else {
+        "main.tua:1:10 error TL0001"
+    };
+    assert!(stderr.contains(expected), "{stderr}");
     assert!(!stderr.contains("panicked"));
 }
 
@@ -2139,7 +2172,11 @@ fn check_exits_nonzero_for_parse_errors() {
 fn check_exits_nonzero_for_type_errors() {
     let temp = TempDir::new("check-type-error");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -2159,8 +2196,18 @@ local hp: number = "full"
 
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
-    assert!(stderr.contains("main.tua:2:20 error TL1003"));
-    assert!(stderr.contains("type mismatch at hp: expected number, found string"));
+    let expected = if cfg!(feature = "luau-migration-spike") {
+        "Type 'string' could not be converted into 'number'"
+    } else {
+        "type mismatch at hp: expected number, found string"
+    };
+    assert!(
+        stderr.contains(&format!(
+            "main.tua:2:20 error {}: {expected}",
+            type_mismatch_code()
+        )),
+        "{stderr}"
+    );
     assert!(!stderr.contains("panicked"));
 }
 
@@ -2168,7 +2215,11 @@ local hp: number = "full"
 fn check_keeps_inner_arity_for_method_calls_on_required_module_results() {
     let temp = TempDir::new("check-chained-module-method");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -2203,8 +2254,13 @@ return { make = make }
     // also receives `Things` as `self`.
     assert!(!stderr.contains("main.tua:3:1"), "{stderr}");
     assert!(!stderr.contains("main.tua:4:1"), "{stderr}");
+    let expected = if cfg!(feature = "luau-migration-spike") {
+        "TL1100: Argument count mismatch. Function expects 1 argument, but none are specified"
+    } else {
+        "TL1004: argument count mismatch: expected 1, found 0"
+    };
     assert!(
-        stderr.contains("main.tua:5:1 error TL1004: argument count mismatch: expected 1, found 0"),
+        stderr.contains(&format!("main.tua:5:1 error {expected}")),
         "{stderr}"
     );
 }
@@ -2213,7 +2269,11 @@ return { make = make }
 fn check_keeps_literal_parameter_contracts_across_module_boundaries() {
     let temp = TempDir::new("check-module-literal-params");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -2241,9 +2301,16 @@ return { set = set }
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
     assert!(!stderr.contains("main.tua:3:"), "{stderr}");
+    let expected = if cfg!(feature = "luau-migration-spike") {
+        r#"Type '"bounce"' could not be converted into '"linear" | "quadout"'"#
+    } else {
+        r#"expected "linear" | "quadout", found "bounce""#
+    };
     assert!(
-        stderr.contains("main.tua:4:12 error TL1003")
-            && stderr.contains("expected \"linear\" | \"quadout\", found \"bounce\""),
+        stderr.contains(&format!(
+            "main.tua:4:12 error {}: {expected}",
+            type_mismatch_code()
+        )),
         "{stderr}"
     );
 }
@@ -2252,7 +2319,11 @@ return { set = set }
 fn check_lets_callers_omit_optional_lua_doc_parameters() {
     let temp = TempDir::new("check-optional-lua-doc-params");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -2284,18 +2355,33 @@ return { new = new, shake = shake }
     for line in [3, 4, 5] {
         assert!(!stderr.contains(&format!("main.tua:{line}:")), "{stderr}");
     }
+    let expected = if cfg!(feature = "luau-migration-spike") {
+        assert!(
+            stderr.contains(
+                "main.tua:7:17 error TL1100: Type 'string' could not be converted into 'number?'"
+            ),
+            "{stderr}"
+        );
+        "TL1100: Argument count mismatch. Function expects 1 to 2 arguments, but none are specified"
+    } else {
+        assert!(stderr.contains("main.tua:7:"), "{stderr}");
+        "TL1004: argument count mismatch: expected 1, found 0"
+    };
     assert!(
-        stderr.contains("main.tua:6:1 error TL1004: argument count mismatch: expected 1, found 0"),
+        stderr.contains(&format!("main.tua:6:1 error {expected}")),
         "{stderr}"
     );
-    assert!(stderr.contains("main.tua:7:"), "{stderr}");
 }
 
 #[test]
 fn check_reports_bad_arguments_in_calls_assigned_to_unannotated_locals() {
     let temp = TempDir::new("check-local-call-arguments");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -2321,8 +2407,21 @@ return { double = double }
 
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
-    assert_eq!(stderr.matches("main.tua:3:").count(), 1, "{stderr}");
-    assert_eq!(stderr.matches("main.tua:4:").count(), 1, "{stderr}");
+    if cfg!(feature = "luau-migration-spike") {
+        for position in ["3:22", "4:29"] {
+            let expected = format!(
+                "main.tua:{position} error TL1100: Type 'string' could not be converted into 'number'"
+            );
+            assert!(stderr.contains(&expected), "{stderr}");
+        }
+        assert!(
+            stderr.contains("main.tua:4:12 error TL1100: Function only returns 1 value, but 2 are required here"),
+            "{stderr}"
+        );
+    } else {
+        assert_eq!(stderr.matches("main.tua:3:").count(), 1, "{stderr}");
+        assert_eq!(stderr.matches("main.tua:4:").count(), 1, "{stderr}");
+    }
     assert!(!stderr.contains("main.tua:5:"), "{stderr}");
 }
 
@@ -2330,7 +2429,11 @@ return { double = double }
 fn check_enables_standard_lints_by_default() {
     let temp = TempDir::new("check-default-lints");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -2348,8 +2451,13 @@ fn check_enables_standard_lints_by_default() {
 
     let stdout = String::from_utf8(output.stdout).expect("stdout should be valid UTF-8");
 
-    assert!(stdout.contains("warning TL4043"));
-    assert!(stdout.contains("variable `first` already defined on column 7"));
+    assert!(stdout.contains("main.tua:1:14 warning TL4043"), "{stdout}");
+    let expected = if cfg!(feature = "luau-migration-spike") {
+        "Variable 'first' already defined on column 7"
+    } else {
+        "variable `first` already defined on column 7"
+    };
+    assert!(stdout.contains(expected), "{stdout}");
 }
 
 #[cfg(feature = "luau-migration-spike")]
@@ -2897,22 +3005,27 @@ fn check_applies_default_inline_ignores() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(
+            r#"source = "src"
 out = "build"
 target = "love11-luajit"
 extension = "tua"
 emit_maps = true
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
-        r#"
--- tua-ignore-next-line TL1003
+        format!(
+            r#"
+-- tua-ignore-next-line {}
 local hp: number = "full"
 print(hp)
 "#,
+            type_mismatch_code()
+        ),
     )
     .expect("failed to write source");
 
@@ -6207,11 +6320,13 @@ fn lint_respects_project_config() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(
+            r#"source = "src"
 
 [diagnostics]
 self_assignments = true
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
@@ -6283,11 +6398,14 @@ fn check_reports_configured_warnings_without_failing() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(&format!(
+            r#"source = "src"
 
 [diagnostics.severity]
-TL1003 = "warning"
+{} = "warning"
 "#,
+            type_mismatch_code()
+        )),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
@@ -6305,7 +6423,10 @@ TL1003 = "warning"
 
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8(output.stdout).expect("stdout should be valid UTF-8");
-    assert!(stdout.contains("warning TL1003"), "{stdout}");
+    assert!(
+        stdout.contains(&format!("warning {}", type_mismatch_code())),
+        "{stdout}"
+    );
     assert!(stdout.contains("checked 1 file(s)"), "{stdout}");
 }
 
@@ -6315,11 +6436,14 @@ fn check_deny_warnings_enforces_configured_warning_policy() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(&format!(
+            r#"source = "src"
 
 [diagnostics.severity]
-TL1003 = "warning"
+{} = "warning"
 "#,
+            type_mismatch_code()
+        )),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
@@ -6337,7 +6461,10 @@ TL1003 = "warning"
 
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
-    assert!(stderr.contains("warning TL1003"), "{stderr}");
+    assert!(
+        stderr.contains(&format!("warning {}", type_mismatch_code())),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -6346,11 +6473,14 @@ fn exact_code_allow_policy_suppresses_a_diagnostic() {
 
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(&format!(
+            r#"source = "src"
 
 [diagnostics.severity]
-TL1003 = "allow"
+{} = "allow"
 "#,
+            type_mismatch_code()
+        )),
     )
     .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
@@ -6368,14 +6498,18 @@ TL1003 = "allow"
 
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8(output.stdout).expect("stdout should be valid UTF-8");
-    assert!(!stdout.contains("TL1003"), "{stdout}");
+    assert!(!stdout.contains(type_mismatch_code()), "{stdout}");
 }
 
 #[test]
 fn lint_reports_unused_functions_with_their_own_code() {
     let temp = TempDir::new("lint-unused-function");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6394,15 +6528,28 @@ fn lint_reports_unused_functions_with_their_own_code() {
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
     assert_eq!(stderr.matches("warning TL4055").count(), 2, "{stderr}");
-    assert!(stderr.contains("function `unusedGlobal` is never used"));
-    assert!(stderr.contains("function `unusedLocal` is never used"));
+    for (position, name) in [("1:10", "unusedGlobal"), ("3:16", "unusedLocal")] {
+        let message = if cfg!(feature = "luau-migration-spike") {
+            format!("Function '{name}' is never used")
+        } else {
+            format!("function `{name}` is never used")
+        };
+        assert!(
+            stderr.contains(&format!("main.tua:{position} warning TL4055: {message}")),
+            "{stderr}"
+        );
+    }
 }
 
 #[test]
 fn lint_reports_dynamic_require_bindings_as_unused_imports() {
     let temp = TempDir::new("lint-unused-dynamic-require");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6421,8 +6568,19 @@ fn lint_reports_dynamic_require_bindings_as_unused_imports() {
     let stderr = String::from_utf8(output.stderr).expect("stderr should be valid UTF-8");
 
     assert_eq!(stderr.matches("warning TL4054").count(), 1, "{stderr}");
-    assert!(stderr.contains("import `Dynamic` is never used; prefix with `_` to silence"));
-    assert!(!stderr.contains("unused local `moduleName`"));
+    let message = if cfg!(feature = "luau-migration-spike") {
+        "Import 'Dynamic' is never used; prefix with '_' to silence"
+    } else {
+        "import `Dynamic` is never used; prefix with `_` to silence"
+    };
+    assert!(
+        stderr.contains(&format!("main.tua:2:7 warning TL4054: {message}")),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.lines().any(|line| line.contains("moduleName")),
+        "{stderr}"
+    );
 }
 
 #[cfg(feature = "luau-migration-spike")]
@@ -6485,7 +6643,11 @@ return invoke(callback)
 fn lint_ignores_formatting_differences() {
     let temp = TempDir::new("lint-empty-lines");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6509,7 +6671,11 @@ fn lint_ignores_formatting_differences() {
 fn lint_does_not_report_type_errors() {
     let temp = TempDir::new("lint-no-typecheck");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6530,7 +6696,11 @@ fn lint_does_not_report_type_errors() {
 fn lint_strict_enables_all_lints() {
     let temp = TempDir::new("lint-strict");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -6556,7 +6726,11 @@ fn lint_strict_enables_all_lints() {
 fn lint_strict_keeps_direct_call_only_function_guidance_opt_in() {
     let temp = TempDir::new("lint-strict-callback");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
