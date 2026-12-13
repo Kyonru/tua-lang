@@ -93,7 +93,7 @@ private:
         if (text == sources.end())
             throw std::runtime_error("Checked Audio graph module has no admitted source text");
         const auto projected = projection.modules.find(source.name);
-        const auto mapping = projected != projection.modules.end() ? &projected->second : nullptr;
+        const auto mapping = projection.applied && projected != projection.modules.end() ? &projected->second : nullptr;
         retained[source.name] = captureGraph(source, module, text->second, mapping, cancellation);
     }
 

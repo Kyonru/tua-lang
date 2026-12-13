@@ -5816,3 +5816,14 @@ qualification, and M8 requires a replay using its final HEAD.
   broad run passed 190 tests and recorded 405 failures. It is stored in
   `domain-editor-signatures-retry.log` SHA
   `c62706876dac07dd2d921b760ab82d6568183849991f728b92845aabba8806a0`.
+- Audio Workbench now uses a Signal source map only when that projection
+  was applied. Its earlier candidate map could suppress each correctly
+  checked authored span in the request entry module. Direct native replay
+  proves the fix at the Audio entry with no Signal source changes. Both
+  linked Audio controls passed, including the closed importer, stock
+  asset loader source, dynamic property, authored musical timing,
+  astral-character ranges, and overlay replacement. The linked replay
+  also passed all three Save, three ECS, two asset inventory and one
+  Object Pool controls. `domain-editor-parity-lsp.log` SHA
+  `89cae7928fd7f5db2299984862ecb3120093be0bbb4cd04378616f3566a1d0f2`.
+  Its full inventory remains open at 194 passing and 401 failing tests.

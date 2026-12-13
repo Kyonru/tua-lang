@@ -3,7 +3,10 @@ use super::*;
 #[test]
 fn audio_graph_exposes_source_routing_and_timing_without_evaluating_dynamic_values() {
     let temp = TempProject::new("audio-workbench-graph");
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
     temp.write(
         "src/main.tua",
         "local audio = require('audio')\nreturn audio\n",
