@@ -792,7 +792,13 @@ fn generate_store(source: &mut String) -> Result<(), String> {
 fn generate_signal(source: &mut String) -> Result<(), String> {
     let ty = static_type(&crate::signal::signal_bus_type(), &BTreeMap::new())?;
     writeln!(source, "export type SignalBus = {ty}").unwrap();
-    source.push_str("declare function signal(): SignalBus\n\n");
+    source.push_str(
+        "export type TuaSignalFactories = { new: () -> SignalBus }\n\
+         export type TuaSignalRuntime = setmetatable<TuaSignalFactories, {\n\
+           __call: (self: TuaSignalFactories) -> SignalBus,\n\
+         }>\n\
+         declare function signal(): SignalBus\n\n",
+    );
     Ok(())
 }
 
@@ -1152,17 +1158,19 @@ fn game_runtime_interface(
 }
 
 pub fn qualified_game_runtime_modules(config: &crate::ProjectConfig) -> Vec<LuauGameRuntimeModule> {
+    let mut signal = game_runtime_interface(
+        crate::signal::RUNTIME_MODULE,
+        &[crate::signal::CONSTRUCTOR_NAME],
+        true,
+    );
+    signal.analysis_source = "--!strict\nlocal function __TuaGameModule(): TuaSignalRuntime\n  error(\"analysis-only bundled runtime interface\")\nend\nreturn __TuaGameModule()\n".to_owned();
     let mut modules = vec![
         game_runtime_interface(
             crate::vector::RUNTIME_MODULE,
             &[crate::vector::CONSTRUCTOR_NAME],
             false,
         ),
-        game_runtime_interface(
-            crate::signal::RUNTIME_MODULE,
-            &[crate::signal::CONSTRUCTOR_NAME],
-            false,
-        ),
+        signal,
         game_runtime_interface(
             crate::store::RUNTIME_MODULE,
             &[crate::store::CONSTRUCTOR_NAME],

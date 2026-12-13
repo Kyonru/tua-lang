@@ -252,5 +252,10 @@ write the bundled `tuasignal.lua` only when a file uses it. A `tuasignal.lua`
 already in your project is never overwritten, so you can replace the runtime
 with your own implementation of the same methods.
 
+Plain Lua can import the bundled module with `local Signal = require("tuasignal")`
+and create a bus with either `Signal()` or `Signal.new()`. An adopted project
+checks the events for each bus independently, including the payload types of
+unannotated listeners.
+
 The audio system uses `tuasignal` internally for its events; see
 [Audio](audio.md).

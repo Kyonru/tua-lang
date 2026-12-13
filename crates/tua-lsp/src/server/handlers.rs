@@ -4740,12 +4740,21 @@ impl LspServer {
                 .iter()
                 .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
             {
-                let entry = files.iter().find(|path| {
-                    self.analysis
-                        .luau_workspace_for_path(path)
-                        .is_some_and(|owner| owner.root() == workspace.root())
-                        && workspace.source_classification(path).is_typed()
-                });
+                let owned = || {
+                    files.iter().filter(|path| {
+                        self.analysis
+                            .luau_workspace_for_path(path)
+                            .is_some_and(|owner| owner.root() == workspace.root())
+                    })
+                };
+                let entry = owned()
+                    .find(|path| workspace.source_classification(path).is_typed())
+                    .or_else(|| {
+                        owned().find(|path| {
+                            workspace.source_classification(path)
+                                == tua_core::ProjectSourceKind::Lua
+                        })
+                    });
                 let Some(entry) = entry else {
                     continue;
                 };

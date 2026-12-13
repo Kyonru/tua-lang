@@ -407,6 +407,85 @@ events:on("player.hit", function(player: number) end)
 
 #[test]
 #[cfg(feature = "luau-migration-spike")]
+fn adopted_lua_signal_graph_keeps_both_bundled_factory_contracts() {
+    let project = TempProject::new("explicit-lua-signal-graph");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let source = r#"local Signal = require("tuasignal")
+local playerSignals = Signal()
+local uiSignals = Signal.new()
+
+playerSignals:emit("score", 7)
+uiSignals:emit("score", "ready")
+playerSignals:on("score", function(value)
+  print(value + 1)
+end)
+uiSignals:on("score", function(value)
+  print(string.upper(value))
+end)
+
+return { player = playerSignals, ui = uiSignals }
+"#;
+    project.write("src/main.lua", source);
+    let uri = &project.uri_for("src/main.lua");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
+        did_open(uri, source),
+        signal_graph_request(2),
+        hover_request(3, uri, source, "value + 1"),
+        hover_request(4, uri, source, "value))"),
+    ]);
+    let reply = response_with_id(&output, 2);
+    let events = reply["result"]["events"]
+        .as_array()
+        .unwrap_or_else(|| panic!("expected native Signal graph: {reply}"));
+    assert_eq!(events.len(), 2, "{events:?}");
+    for (bus, expected) in [("playerSignals", "number"), ("uiSignals", "string")] {
+        let event = events.iter().find(|event| event["bus"] == bus).unwrap();
+        assert_eq!(event["name"], "score");
+        assert_eq!(event["resolvedPayload"][0]["type"], expected);
+        assert_eq!(event["calls"].as_array().map(Vec::len), Some(2));
+    }
+    assert_hover_contains(&output, 3, "value: number");
+    assert_hover_contains(&output, 4, "value: string");
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn authored_signal_runtime_override_has_no_bundled_bus_identity() {
+    let project = TempProject::new("lua-signal-runtime-override");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write(
+        "src/tuasignal.lua",
+        r#"local Custom = {}
+
+function Custom.new()
+  return {
+    emit = function(self, event, value)
+      print(event, value)
+    end,
+  }
+end
+
+return Custom
+"#,
+    );
+    let source = r#"local Signal = require("tuasignal")
+local events = Signal.new()
+events:emit("score", 7)
+"#;
+    project.write("src/main.lua", source);
+    let uri = &project.uri_for("src/main.lua");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
+        did_open(uri, source),
+        signal_graph_request(2),
+    ]);
+    let reply = response_with_id(&output, 2);
+    assert_eq!(reply["result"]["events"], json!([]), "{reply}");
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
 fn signal_event_definition_references_and_rename_share_bus_identity() {
     let project = TempProject::new("signal-bus-navigation");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");

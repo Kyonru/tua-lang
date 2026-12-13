@@ -13,6 +13,8 @@ namespace tua_domain_spike
 {
 namespace signal_index
 {
+inline const std::string bundledModule = "@tua-host-modules/tuasignal.luau";
+
 // Lua strings are byte strings. Decimal escapes preserve non-ASCII and
 // arbitrary decoded bytes without inserting invalid UTF-8 into the virtual
 // source/JSON boundary (including an event containing an escaped NUL).
@@ -63,6 +65,7 @@ struct Value
         Require,
         Bus,
         Record,
+        RuntimeModule,
     };
     Kind kind = Unknown;
     std::string bus;
@@ -137,6 +140,7 @@ struct CachedModule
     std::string source;
     std::map<std::string, std::string> edges;
     ModuleFacts facts;
+    bool bundledSignalModule = false;
 };
 
 inline std::string sourceText(const std::string& text, const Location& span)
@@ -393,6 +397,8 @@ private:
         if (auto member = expr->as<AstExprIndexName>())
         {
             auto receiver = expression(member->expr, statement, moduleScope);
+            if (receiver.kind == Value::RuntimeModule && member->index == "new")
+                return {Value::Factory};
             if (receiver.kind == Value::Record && receiver.members)
                 if (auto found = receiver.members->find(member->index.value); found != receiver.members->end())
                     return found->second;
@@ -400,6 +406,8 @@ private:
         if (auto member = expr->as<AstExprIndexExpr>())
         {
             auto receiver = expression(member->expr, statement, moduleScope);
+            if (receiver.kind == Value::RuntimeModule && literal(member->index) == "new")
+                return {Value::Factory};
             if (receiver.kind == Value::Record && receiver.members)
                 if (auto name = literal(member->index))
                     if (auto found = receiver.members->find(*name); found != receiver.members->end())
@@ -437,7 +445,8 @@ private:
             if (callee.kind == Value::Require && call->args.size == 1)
                 if (auto path = literal(call->args.data[0]))
                     return imported(*path);
-            if (callee.kind == Value::Factory && call->args.size == 0)
+            if ((callee.kind == Value::Factory || callee.kind == Value::RuntimeModule) &&
+                !call->self && call->args.size == 0)
             {
                 // The source-order construction ordinal is stable across
                 // unrelated ordinary edits. Full persistent AST identity
@@ -707,6 +716,7 @@ public:
     void update(const Json& request)
     {
         allowIncomplete = request.value("allowIncomplete", false);
+        bundledSignalModule = request.value("bundledSignalModule", std::string{});
         scanned = reused = moduleCycles = 0;
         scannedModules.clear();
         done.clear();
@@ -739,6 +749,7 @@ private:
     std::map<std::string, signal_index::CachedModule> modules;
     std::set<std::string> active, done;
     bool allowIncomplete = false;
+    std::string bundledSignalModule;
 
     const Facts* resolve(const std::string& module)
     {
@@ -754,7 +765,9 @@ private:
         if (active.size() > 256)
             throw std::runtime_error("Signal module dependency depth exceeds bound");
         auto old = modules.find(module);
-        bool valid = old != modules.end() && old->second.source == sources.at(module) && old->second.edges == edges[module];
+        const bool bundled = module == bundledSignalModule;
+        bool valid = old != modules.end() && old->second.source == sources.at(module) &&
+            old->second.edges == edges[module] && old->second.bundledSignalModule == bundled;
         if (valid)
         {
             for (const auto& [dependency, fingerprint] : old->second.facts.dependencies)
@@ -772,7 +785,9 @@ private:
             signal_index::Extractor extract(module, sources.at(module), edges[module],
                 [&](const std::string& dependency) { return resolve(dependency); }, allowIncomplete);
             auto facts = extract.run();
-            modules[module] = {sources.at(module), edges[module], std::move(facts)};
+            if (bundled)
+                facts.exported = {signal_index::Value::RuntimeModule};
+            modules[module] = {sources.at(module), edges[module], std::move(facts), bundled};
             ++scanned;
             scannedModules.insert(module);
         }

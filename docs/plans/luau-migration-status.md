@@ -6716,3 +6716,33 @@ qualification, and M8 requires a replay using its final HEAD.
   `9c78d7665223d5a23c4685ae728346b3d0d7642c441a9685dcfabffe43ac0c4b`.
   `projected-signal-inlays-exact-authored-positions.json` SHA
   `00388675e782adc55176d739f70b1ceafa3e1b5153814e4c35a89559ce09bbea`.
+- The full LSP inventory at the explicit-runtime baseline finished with
+  342 passes and 276 failures across 618 tests in 1323.79 seconds. Its
+  binary preceded the final Scene3D documentation, the retained Signal
+  and Store fixture ports, and explicit Lua Signal imports. The remaining
+  historical dialect, scheduler and editor controls still require
+  individual reconciliation. This run is functional inventory evidence.
+  `m8-lsp-native-hint-and-signature-inventory.log` SHA
+  `1194937820fcabf056f6e4eeeaee1ec5232beed3826cb64961b4275da9026132`.
+- The pinned checker qualified the explicit bundled Signal callable table
+  and its `new` method. Both forms executed on stock LuaJIT and Lua 5.1,
+  with independent runtime buses. A native replay followed the exact
+  bundled identity through a relay module and proved the numeric and string
+  listener contexts, exact emit signature and zero warm rechecks. The
+  same-shaped authored module stayed on its own ordinary callable
+  interface. All seven linked fixtures passed, including a Lua-only
+  adopted graph and an authored runtime override. The package smoke kept
+  the Lua provider byte-identical and executed on both stock runtimes.
+  Check rejected an assignment of the inferred numeric payload to a
+  string. The API and MCP returned the same payload type, and an API
+  producer overlay refreshed the type without changing the disk source.
+  `explicit-signal-runtime-callable-table-feasibility.json` SHA
+  `8157dfbfbaa18d04c2b80214a9d261f443119fc66c8e56e66dc187bf602ae2d6`.
+  `explicit-signal-runtime-contextual-probe.json` SHA
+  `2dda165ca3e5ad7d91156efe2e95fcf2881d4f194a798ffb9c2de1046f4bffef`.
+  `explicit-signal-runtime-linked.log` SHA
+  `bcb32352686cf1041528bcd360db1c54257a4e62203b3d91148cddbe9f640be6`.
+  `explicit-signal-runtime-emitted-smoke.log` SHA
+  `834ebabd18946b33f370eb1d3fd08cc97a3bdcf4f5577dc64c3b3dbb3532954c`.
+  `explicit-signal-runtime-api-mcp.log` SHA
+  `8624c0d50c588d863e14c767ea38b3a7baad18863d42a06a8984439c30359378`.

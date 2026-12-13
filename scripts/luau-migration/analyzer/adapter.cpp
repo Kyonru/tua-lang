@@ -1592,6 +1592,13 @@ Json projectionInput(const Json& request, const SnapshotResolver& resolver,
         if (selected.insert(module).second)
             pending.push_back(module);
     };
+    const auto& signalRuntime = tua_domain_spike::signal_index::bundledModule;
+    const auto roles = request.find("sourceRoles");
+    const bool bundledSignal = mode == "signals-index" && productionRequest(request) &&
+        resolver.sources.count(signalRuntime) && roles != request.end() &&
+        roles->value(signalRuntime, "authored") == "host-interface";
+    if (bundledSignal)
+        add(signalRuntime);
     Json loveConfigEdits = Json::object();
     const auto nativeDomains = request.value("nativeDomains", Json::array());
     const bool projectLoveConf = mode == "signals-index"
@@ -1630,6 +1637,7 @@ Json projectionInput(const Json& request, const SnapshotResolver& resolver,
     return {{"domainProjection", mode}, {"production", productionRequest(request)},
         {"allowIncomplete", request.value("allowIncomplete", false)},
         {"signalHostDefined", productionRequest(request) || request.value("signalHostDefined", false)},
+        {"bundledSignalModule", bundledSignal ? signalRuntime : ""},
         {"entry", entry}, {"sources", std::move(sources)},
         {"loveConfigEdits", std::move(loveConfigEdits)},
         {"edges", std::move(edges)}, {"definitions", request.at("definitions")}};
