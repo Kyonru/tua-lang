@@ -176,8 +176,10 @@ events:emit("player.hit",
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn signature_help_accepts_trigger_context() {
-    let uri = "file:///tmp/signature-help-trigger.tua";
+    let project = TempProject::new("signature-help-trigger");
+    let uri = &project.uri_for("main.luau");
     let source = r#"local function damage(target: number, amount: number): number
   return target - amount
 end
@@ -192,14 +194,16 @@ local result = damage(
 
     assert_eq!(
         response["result"]["signatures"][0]["label"],
-        "function damage(target: number, amount: number): number"
+        "(target: number, amount: number) -> number"
     );
     assert_eq!(response["result"]["activeSignature"], 0);
     assert_eq!(response["result"]["activeParameter"], 0);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn signature_help_accepts_retrigger_context() {
-    let uri = "file:///tmp/signature-help-retrigger.tua";
+    let project = TempProject::new("signature-help-retrigger");
+    let uri = &project.uri_for("main.luau");
     let source = r#"local function damage(target: number, amount: number): number
   return target - amount
 end
@@ -214,20 +218,21 @@ damage(10,
 
     assert_eq!(
         response["result"]["signatures"][0]["label"],
-        "function damage(target: number, amount: number): number"
+        "(target: number, amount: number) -> number"
     );
     assert_eq!(response["result"]["activeParameter"], 1);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn signature_help_retrigger_recomputes_outer_call_after_nested_close() {
-    let uri = "file:///tmp/signature-help-retrigger-nested-close.tua";
+    let project = TempProject::new("signature-help-retrigger-nested-close");
+    let uri = &project.uri_for("main.luau");
     let source = r#"local function load(path: string): string
   return path
 end
 
----@overload fun(value: string): string
----@overload fun(value: string, amount: number): string
-local function wrap(value, amount)
+type Wrapper = ((value: string) -> string) & ((value: string, amount: number) -> string)
+local wrap: Wrapper = function(value: string, _amount: number?): string
   return value
 end
 
@@ -241,11 +246,11 @@ wrap(load("asset.png")
 
     assert_eq!(
         response["result"]["signatures"][0]["label"],
-        "function wrap(value: string): string"
+        "(value: string) -> string"
     );
     assert_eq!(
         response["result"]["signatures"][1]["label"],
-        "function wrap(value: string, amount: number): string"
+        "(value: string, amount: number) -> string"
     );
     assert_eq!(response["result"]["activeSignature"], 0);
     assert_eq!(response["result"]["activeParameter"], 0);
@@ -283,14 +288,25 @@ load("assets/jump.wav",
     assert_eq!(response["result"]["activeParameter"], 1);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn signature_help_returns_love_overloads_and_parameter_docs() {
-    let uri = "file:///tmp/signature-help-love-overloads.tua";
+    let project = TempProject::new("signature-help-love-overloads");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    let uri = project.uri_for("src/main.tua");
     let source = "love.graphics.print(\"hi\", \n";
-    let output = run_messages(vec![
-        did_open(uri, source),
-        signature_help_request(2, uri, source, "love.graphics.print(\"hi\", "),
-    ]);
-    let response = response_with_id(&output, 2);
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+    server.send(signature_help_request(
+        2,
+        &uri,
+        source,
+        "love.graphics.print(\"hi\", ",
+    ));
+    let response = response_with_id(server.output(), 2);
 
     assert_eq!(
         response["result"]["signatures"].as_array().unwrap().len(),
@@ -298,11 +314,11 @@ fn signature_help_returns_love_overloads_and_parameter_docs() {
     );
     assert_eq!(
         response["result"]["signatures"][0]["label"],
-        "function love.graphics.print(text: string, x?: number, y?: number, r?: number, sx?: number, sy?: number, ox?: number, oy?: number, kx?: number, ky?: number)"
+        "(text: string, x: number?, y: number?, r: number?, sx: number?, sy: number?, ox: number?, oy: number?, kx: number?, ky: number?) -> ()"
     );
     assert_eq!(
         response["result"]["signatures"][2]["label"],
-        "function love.graphics.print(text: string, transform: Transform)"
+        "(text: string, transform: Transform) -> ()"
     );
     assert_eq!(response["result"]["activeParameter"], 1);
     assert!(
@@ -315,6 +331,26 @@ fn signature_help_returns_love_overloads_and_parameter_docs() {
         response["result"]["signatures"][0]["parameters"][1]["documentation"]["value"],
         "The position to draw the object (x-axis).\n\nDefault: `0`."
     );
+
+    let alias = "local drawText = love.graphics.print\ndrawText(\"hi\", \n";
+    server.send(did_change(&uri, alias, 2));
+    server.send(signature_help_request(3, &uri, alias, "drawText(\"hi\", "));
+    assert_eq!(
+        response_with_id(server.output(), 3)["result"],
+        response_with_id(server.output(), 2)["result"]
+    );
+
+    let shadowed = "local love = { graphics = { print = function(text: string) end } }\nlove.graphics.print(\"hi\")\n";
+    server.send(did_change(&uri, shadowed, 3));
+    server.send(signature_help_request(
+        4,
+        &uri,
+        shadowed,
+        "love.graphics.print(",
+    ));
+    let signature = &response_with_id(server.output(), 4)["result"]["signatures"][0];
+    assert_eq!(signature["label"], "(text: string) -> ()");
+    assert!(signature["documentation"].is_null());
 }
 #[test]
 fn signature_help_returns_lua_and_required_module_signatures() {

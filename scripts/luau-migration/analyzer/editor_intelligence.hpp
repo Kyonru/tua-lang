@@ -24,6 +24,7 @@
 #include "input_magic.hpp"
 #include "i18n_magic.hpp"
 #include "audio_magic.hpp"
+#include "love_magic.hpp"
 #include "save_magic.hpp"
 #include "sprite_magic.hpp"
 #include "store_magic.hpp"
@@ -650,6 +651,8 @@ inline Json signature(TypeId ty, bool omitFirst, bool generatedReceiver, size_t 
     Json result{{"label", render(display, options)}, {"parameters", std::move(parameters)}};
     if (const auto documentation = tua_save::editorDocumentation(ty))
         result["builtinDocumentation"] = documentation;
+    if (const auto description = tua_love::signatureDocumentation(ty))
+        result["loveDocumentation"] = {{"target", description->first}, {"variant", description->second}};
     if (!result["parameters"].empty())
         result["activeParameter"] = std::min(activeParameter, result["parameters"].size() - 1);
     return result;

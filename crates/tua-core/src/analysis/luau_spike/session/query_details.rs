@@ -174,6 +174,54 @@ pub struct LuauSignature {
     pub active_parameter: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builtin_documentation: Option<LuauBuiltinDocumentation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    love_documentation: Option<LuauLoveSignatureDocumentation>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+struct LuauLoveSignatureDocumentation {
+    target: String,
+    variant: usize,
+}
+
+impl LuauSignature {
+    fn love_signature(&self) -> Option<&'static crate::lua::LuaSignature> {
+        let reference = self.love_documentation.as_ref()?;
+        let signature = crate::love_api_signatures::signatures_for_target(&reference.target)?
+            .get(reference.variant)?;
+        let matches =
+            signature.parameters.len() == self.parameters.len()
+                && signature.parameters.iter().zip(&self.parameters).all(
+                    |(documented, checked)| {
+                        documented
+                            .label
+                            .split_once(':')
+                            .map(|(name, _)| name.trim_end_matches('?'))
+                            == checked.label.split_once(':').map(|(name, _)| name)
+                    },
+                );
+        matches.then_some(signature)
+    }
+
+    pub fn documentation(&self) -> Option<&'static str> {
+        self.builtin_documentation
+            .and_then(LuauBuiltinDocumentation::markdown)
+            .or_else(|| {
+                self.love_signature()
+                    .map(|signature| signature.documentation)
+            })
+            .filter(|documentation| !documentation.is_empty())
+    }
+
+    pub fn parameter_documentation(&self) -> impl Iterator<Item = Option<&'static str>> {
+        let signature = self.love_signature();
+        (0..self.parameters.len()).map(move |index| {
+            signature
+                .and_then(|signature| signature.parameters.get(index))
+                .map(|parameter| parameter.documentation)
+                .filter(|documentation| !documentation.is_empty())
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -409,6 +457,18 @@ fn validate_signatures(
             || signature
                 .active_parameter
                 .is_some_and(|index| index >= signature.parameters.len())
+            || signature
+                .love_documentation
+                .as_ref()
+                .is_some_and(|reference| {
+                    reference.target.len() > 256
+                        || !reference.target.starts_with("love.")
+                        || !reference
+                            .target
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.'))
+                        || reference.variant >= MAX_SIGNATURES
+                })
         {
             return Err(transport("invalid native signature information"));
         }
@@ -988,6 +1048,7 @@ mod tests {
             }],
             active_parameter: Some(0),
             builtin_documentation: None,
+            love_documentation: None,
         };
         assert!(validate_signatures(std::slice::from_ref(&signature), Some(0), Some(0)).is_ok());
         assert!(validate_signatures(std::slice::from_ref(&signature), Some(1), Some(0)).is_err());

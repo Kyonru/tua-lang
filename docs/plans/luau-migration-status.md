@@ -5888,3 +5888,13 @@ qualification, and M8 requires a replay using its final HEAD.
   `20422099c225709b2f799391f071a1c02fe8fb14e1a5b6428ce126c0a015cdc2`.
   The broad inventory from the same replay is open at 225 passing and
   371 failing tests.
+- LÖVE namespace signature help now uses trusted function identities to
+  recover documentation from the pinned catalog. Luau still supplies the
+  parameter and result types, overload order, and active signature.
+  `love.graphics.print` retained all six exact signatures, descriptions and
+  parameter defaults through a typed alias. The local shadow returned
+  only its authored signature. Native replay
+  `stock-signature-documentation-abi.json` SHA
+  `f1337dc91b06bc201c7a81d2774b21ec511cd924fbdeb66f3dba59a713dd30e5`.
+  The linked replay also passed the standard signature trigger, retrigger
+  and nested-call overload controls in `stock-signature-documentation-lsp.log`.

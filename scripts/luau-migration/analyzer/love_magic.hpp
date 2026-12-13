@@ -6,6 +6,7 @@
 // and finite flag suffix using actual upstream checked operand types.
 #include "ecs_magic.hpp"
 
+#include <charconv>
 #include <Luau/AstQuery.h>
 #include <Luau/Lexer.h>
 #include <Luau/Normalize.h>
@@ -19,6 +20,65 @@
 namespace tua_love
 {
 using namespace Luau;
+
+inline constexpr std::string_view kSignatureDocumentation = "tua/love-signature/";
+
+inline void attachSignatureDocumentation(TypeId owner, const std::string& target)
+{
+    const auto attach = [&](TypeId type, size_t variant) {
+        type = follow(type);
+        if (get<FunctionType>(type))
+            attachTag(type, std::string(kSignatureDocumentation) + target + "/" + std::to_string(variant));
+    };
+    if (const auto overloads = get<IntersectionType>(follow(owner)))
+    {
+        for (size_t variant = 0; variant < overloads->parts.size(); ++variant)
+            attach(overloads->parts[variant], variant);
+    }
+    else
+        attach(owner, 0);
+}
+
+inline void registerSignatureDocumentation(TypeId love)
+{
+    const auto host = get<TableType>(follow(love));
+    if (!host)
+        return;
+    for (const auto& [name, property] : host->props)
+        if (property.readTy)
+            if (const auto submodule = get<TableType>(follow(*property.readTy)))
+                for (const auto& [member, entry] : submodule->props)
+                    if (entry.readTy)
+                        attachSignatureDocumentation(*entry.readTy, "love." + name + "." + member);
+}
+
+inline std::optional<std::pair<std::string_view, size_t>> signatureDocumentation(TypeId type)
+{
+    const auto function = get<FunctionType>(follow(type));
+    if (!function)
+        return std::nullopt;
+    std::optional<std::pair<std::string_view, size_t>> result;
+    for (const std::string& tag : function->tags)
+    {
+        std::string_view qualified(tag);
+        if (qualified.substr(0, kSignatureDocumentation.size()) != kSignatureDocumentation)
+            continue;
+        qualified.remove_prefix(kSignatureDocumentation.size());
+        const size_t separator = qualified.rfind('/');
+        if (separator == std::string_view::npos)
+            return std::nullopt;
+        const auto ordinal = qualified.substr(separator + 1);
+        size_t variant = 0;
+        const auto parsed = std::from_chars(ordinal.data(), ordinal.data() + ordinal.size(), variant);
+        if (parsed.ec != std::errc() || parsed.ptr != ordinal.data() + ordinal.size())
+            return std::nullopt;
+        const auto value = std::make_pair(qualified.substr(0, separator), variant);
+        if (result && *result != value)
+            return std::nullopt;
+        result = value;
+    }
+    return result;
+}
 
 // LÖVE's optional callback properties may be defined with ordinary function
 // statements or assignments. The existing early-context marker unwraps only
@@ -323,7 +383,10 @@ inline bool registerHooks(GlobalTypes& globals, NotNull<BuiltinTypes> builtins)
         throw std::runtime_error("Generated LÖVE catalog must use the native primitive table/function aliases");
     const auto love = tua_ecs_spike::lookupHostBinding(globals, "love");
     if (love)
+    {
         registerCallbackAssignments(*love);
+        registerSignatureDocumentation(*love);
+    }
     const auto graphics = love ? member(*love, "graphics") : std::nullopt;
     const auto clear = graphics ? member(*graphics, "clear") : std::nullopt;
     if (!clear)

@@ -2476,15 +2476,24 @@ impl LspServer {
                 let signatures = signatures
                     .iter()
                     .map(|signature| {
-                        let mut value =
-                            json!({"label":signature.label, "parameters":signature.parameters});
+                        let parameters = signature
+                            .parameters
+                            .iter()
+                            .zip(signature.parameter_documentation())
+                            .map(|(parameter, documentation)| {
+                                let mut value = json!({"label": parameter.label});
+                                if let Some(documentation) = documentation {
+                                    value["documentation"] =
+                                        json!({"kind": "markdown", "value": documentation});
+                                }
+                                value
+                            })
+                            .collect::<Vec<_>>();
+                        let mut value = json!({"label":signature.label, "parameters":parameters});
                         if let Some(active) = signature.active_parameter {
                             value["activeParameter"] = json!(active);
                         }
-                        if let Some(documentation) = signature
-                            .builtin_documentation
-                            .and_then(|item| item.markdown())
-                        {
+                        if let Some(documentation) = signature.documentation() {
                             value["documentation"] =
                                 json!({"kind":"markdown","value":documentation});
                         }
