@@ -61,9 +61,11 @@ legacy deletion is authorized by a partial spike.
   to reconcile. The ordinary marker-free `.lua` route uses the retained
   editor frontend and passed its 59-fixture Lua interop replay. Editor
   file associations and the initial checked side-effect global scope are
-  qualified below. The 632-fixture inventory is running. Remaining editor
-  fixtures, legacy retirement and exact final host, package and latency
-  qualification are pending. Intel editor qualification stays local.
+  qualified below. The older 632-fixture inventory was interrupted after
+  136 outcomes. Focused checks for the current candidate are running.
+  Remaining editor fixtures, legacy retirement and exact final host,
+  package and latency qualification are pending. Intel editor
+  qualification stays local.
 
 ## Baseline and resume point
 
@@ -7228,10 +7230,12 @@ qualification, and M8 requires a replay using its final HEAD.
   the annotation. The interface dependency repair is in progress.
   `native-luacats-interface-qualified-types-baseline/report.json` SHA
   `fcaba654becd5c996db8931b0ac9372e0a3806e45982fa2b09a3ad8d21cb2dc4`.
-- A complete serial 632-fixture editor inventory is running from the
-  linked runtime-global candidate. Its local executable and results are
-  `m8-runtime-global-routing-lsp-tests` and
-  `m8-runtime-global-routing-inventory.log`. The inventory is still open.
+- The serial inventory of the earlier linked runtime-global candidate
+  was interrupted to prioritize the current linked verification. It
+  recorded 108 passes and 28 failures before interruption. The complete
+  627-fixture inventory above remains the latest complete comparison.
+  `m8-runtime-global-routing-inventory.log` SHA
+  `a78cab561c6e30d9c355dff19c67f0efa7c4200c4f5e44080b2d7f3474d0b30d`.
 - Two asset completion fixtures now exercise adopted projects. The stdio
   replay passed metadata hover, documentation resolve, full and shortened
   replacement ranges, the empty literal, trigger completion, and exclusion
@@ -7241,3 +7245,66 @@ qualification, and M8 requires a replay using its final HEAD.
   `f11aa6b653ae2902a18fbdee8d2a29f37b90dcea65513fe3a3fdee44049004ec`.
   `native-adopted-asset-completion/metadata/report.json` SHA
   `064b67b38d87e8eebfaec8a35d194a6ad9238ce6a6ccc6f877f7a195e2c0257a`.
+- The optimized native LuaCATS interface probe passed a checked imported
+  generic type, reported an unsaved dependency's missing required field,
+  checked zero modules for the unchanged cursor, and rejected an attempted
+  runtime edge from the interface while retaining the accepted revision.
+  The Rust-linked editor, CLI, API, MCP and LuaJIT replays are pending.
+  `native-luacats-qualified-interface-proof/native.json` SHA
+  `c6a165453ff1459a0b69f7d880a7ac4d610dee373bf24bf070f690c4164841fc`.
+- The marker-free stock Lua ObjectPool graph timed out in the retained
+  inventory candidate with both 30- and 180-second stdio request limits.
+  The workspace graph route still used a legacy snapshot for that project.
+  A retained-frontend candidate for ECS, ObjectPool, Audio and Signal graphs
+  is in local verification, including explicit runtime imports and overlays.
+  `native-stock-game-graph-baseline/probe.log` SHA
+  `17ce48c64feb14c63393a8517fba3e844f2de58b67d070aa44b156030eddd925`.
+- A focused stdio replay confirmed that `Pla` in a Luau type annotation
+  omits the checked exported `Player` completion. The exact `Player`
+  diagnostic offers the erased `index<typeof(require(...)), "Player">`
+  quick fix from the same declaration module. The old type-completion
+  fixtures therefore include a real parity gap. Completion needs to use
+  upstream type context and the existing checked contract qualifier.
+  `native-type-import-completion-baseline/report.json` SHA
+  `8b312a40f00fbf56636577370d32a12c752a14ffe0a30b984203bf4e4dbe55d0`.
+- The pinned upstream autocomplete probe identified authored unqualified,
+  qualified, and nested type references precisely. An existing imported
+  namespace already returned its type through ordinary upstream completion.
+  A value expression and a quoted string produced no type context.
+  `native-type-import-completion-feasibility/report.log` SHA
+  `90794708e238b594aba0a5059d5a66f45a84bd77fa0559a4c4217aeea68d8a78`.
+- The checked type-import edit passed format, check and build. The emitted
+  program ran under Lua 5.1 and LuaJIT with the declaration module absent.
+  The separate type-completion draft uses the same checked qualifier and
+  authored replacement span. It stays in local evidence while the linked
+  LuaCATS and graph replays run.
+  `native-type-import-completion-feasibility/erasure/report.json` SHA
+  `e175d2daf4641d128ed576773e75ea70f7c51ccd54a121185bfd6d953cc64d67`.
+  `native-type-import-completion-feasibility/type-import-completion.patch` SHA
+  `d683077b096d5f87772a8a58f9f55e3eb028e6618b68b5add51e94f29c8eb5a9`.
+  The mirrored native adapter syntax check accepted the type-context
+  change against the pinned headers.
+  `native-type-import-completion-feasibility/native-context-syntax-mirror.log`
+  SHA `27840183507df208481fef278512a1094b604cc2064d6f202b2b6f2ab25307d3`.
+- The isolated Linux guest became reachable after its first startup
+  readiness timeout. The focused LuaCATS and graph checks use the existing
+  Linux x64 image with container networking disabled. The tracked-source
+  snapshot SHA is
+  `6890c44896273a5f80152011ab46c12d8ac0933450daedd90b2c45d5f0025060`.
+  The guest received the graph cancellation correction before its Rust
+  checks. `m7/docker-host/m8-local-graph-and-luacats/graph-request-cancellation.patch`
+  SHA `03573197dcacbfd3196870ba22164f527704d7ea564a9e6ab1402d115952ff4a`.
+  The local replays are pending and do not constitute final host qualification.
+- The adopted LÖVE snippet fixture passed initial completion and resolve
+  with snippet support absent, disabled, and enabled. The enabled result
+  included the `fill` and `line` choices and the typed rectangle arguments.
+  `native-completion-metadata-fixtures/graphics-only/tri-state-report.json`
+  SHA `8ee1d82b65a892d3e717690632eeb3ff1c8abe51bfa2711cfabb0d2fc96a6cf0`.
+- The pinned preflight blocked a named stock library prefix such as
+  `math.si` before editor completion. The diagnostic and strict rejection
+  are required. The candidate admits catalog-backed prefixes for editor
+  recovery while preserving the target diagnostic and the strict gate.
+  `native-stock-member-prefix-baseline/report.json` SHA
+  `c37883b48fcef248fb2a51f2d79f3e28c813a74c1f0dd00c68d01a9cbe926898`.
+  `native-stock-member-prefix-baseline/stock-member-prefix.patch` SHA
+  `b55959a68952887ef2a2d52f672556ce2056dfc9f87dd8d2a53a23741e76263b`.

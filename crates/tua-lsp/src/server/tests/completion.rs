@@ -2404,11 +2404,17 @@ fn invoked_completion_keeps_project_autoimports_and_resolve_edits() {
 
 #[test]
 fn completion_negotiates_snippets_on_initial_and_resolved_items() {
-    let uri = "file:///tmp/snippet-capability.tua";
+    let project = TempProject::new("adopted-snippet-capability");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
     let source = "love.graphics.rec\n";
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
     for support in [None, Some(false), Some(true)] {
         let mut server = TestServer::new();
-        let mut init = initialize_with_completion_label_details(1);
+        let mut init = initialize_with_root_and_completion_label_details(1, project.uri());
         init["params"]["capabilities"]["textDocument"]["completion"]["completionItem"]
             .as_object_mut()
             .unwrap()
@@ -2418,8 +2424,8 @@ fn completion_negotiates_snippets_on_initial_and_resolved_items() {
                 ["snippetSupport"] = json!(support);
         }
         server.send(init);
-        server.send(did_open(uri, source));
-        server.send(completion_request(2, uri, source, "love.graphics.rec"));
+        server.send(did_open(&uri, source));
+        server.send(completion_request(2, &uri, source, "love.graphics.rec"));
         let item = completion_with_label(server.output(), 2, "rectangle");
         if support == Some(true) {
             assert_eq!(item["insertTextFormat"], 2);
