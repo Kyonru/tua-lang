@@ -52,9 +52,10 @@ for adopting existing typed projects and target restrictions.
 
 Lua modules that use `---@param` and `---@return` to fully describe top-level
 local functions can retain their authored bodies for upstream checking when
-Luau accepts the source syntax. Hover and diagnostics use the original Lua
-locations, and importers see the checked function contracts. The build copies
-the original Lua file unchanged.
+Luau accepts the source syntax. This includes unbounded `---@generic`
+parameters. Hover and diagnostics use the original Lua locations, and
+importers see the checked function contracts. The build copies the original
+Lua file unchanged.
 
 ## Use Typed Lua Standard Libraries
 
@@ -696,9 +697,11 @@ replace Tua's `-- tua-ignore-*` directives.
     Tua implements the practical annotation subset needed for typed Lua
     boundaries. Unbounded `---@generic T` binds documented function
     `---@param`, `---@vararg`, and `---@return` types and participates in
-    first-order call inference. Use structural contracts to express
-    bounds. Standard Luau signatures can describe generic receiver
-    methods in typed modules.
+    first-order call inference. In plain Lua, definition, references and
+    rename for these type parameters follow their authored LuaCATS
+    function contract, including within LuaJIT sources. Use structural
+    contracts to express bounds. Standard Luau signatures can describe
+    generic receiver methods in typed modules.
 
 Malformed supported annotations can report diagnostics when enabled:
 

@@ -158,6 +158,8 @@ mod shader_paths;
 mod shader_queries;
 mod shader_unsent;
 mod snapshot;
+#[cfg(feature = "luau-migration-spike")]
+mod stock_lua_navigation;
 mod type_explanation_queries;
 
 use database::*;

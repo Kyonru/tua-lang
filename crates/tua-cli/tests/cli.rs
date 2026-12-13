@@ -2690,12 +2690,25 @@ local function advance(value, increment)
   return nextValue, true
 end
 
-return { advance = advance }
+---@generic Value
+---@param value Value
+---@return Value
+local function retain(value)
+  return value
+end
+
+return { advance = advance, retain = retain }
 "#;
     fs::write(source.join("counter.lua"), provider).unwrap();
     fs::write(
         source.join("main.tua"),
-        "local Counter = require('./counter')\nlocal value: number, updated: boolean = Counter.advance(1)\nassert(value == 2 and updated)\n",
+        r#"local Counter = require("./counter")
+local value: number, updated: boolean = Counter.advance(1)
+local name: string = Counter.retain("ember")
+local quantity: number = Counter.retain(2)
+assert(value == 2 and updated)
+assert(name == "ember" and quantity == 2)
+"#,
     )
     .unwrap();
 

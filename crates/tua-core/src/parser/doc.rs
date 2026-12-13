@@ -56,8 +56,13 @@ pub(crate) fn collect_lua_doc_annotations(path: &Path, source: &str) -> LuaDocPa
 /// The same text can occur in a long string or in a block comment.
 pub(super) fn collect_stock_lua_doc_annotations(raw: &RawParsedSource) -> LuaDocParseResult {
     let mut result = collect_lua_doc_annotations(&raw.path, &raw.source);
+    retain_stock_lua_doc_comments(raw, &mut result);
+    result
+}
+
+pub(crate) fn retain_stock_lua_doc_comments(raw: &RawParsedSource, result: &mut LuaDocParseResult) {
     if result.annotations.is_empty() && result.diagnostics.is_empty() {
-        return result;
+        return;
     }
     let comment_lines = raw
         .ast
@@ -79,7 +84,6 @@ pub(super) fn collect_stock_lua_doc_annotations(raw: &RawParsedSource) -> LuaDoc
     result
         .diagnostics
         .retain(|diagnostic| comment_lines.contains(&diagnostic.line));
-    result
 }
 
 struct LuaDocParser<'a> {

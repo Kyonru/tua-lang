@@ -873,6 +873,63 @@ return { advance = advance }
 }
 
 #[test]
+fn adopted_lua_generic_body_preserves_context_and_imported_instantiations() {
+    let project = TempProject::new("adopted-luacats-generic-body");
+    project.write("tua.toml", CONFIG);
+    let provider = r#"--!strict
+---@generic Value
+---@param input Value
+---@return Value
+local function retain(input)
+  local nextValue = input
+  return nextValue
+end
+
+return { retain = retain }
+"#;
+    let consumer = r#"local Identity = require("./identity")
+local quantity = Identity.retain(1)
+local name = Identity.retain("ember")
+local record = Identity.retain({ label = "ready", count = 2 })
+return quantity, name, record.label
+"#;
+    project.write("src/identity.lua", provider);
+    project.write("src/main.tua", consumer);
+    let provider_uri = project.uri_for("src/identity.lua");
+    let consumer_uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&provider_uri, provider));
+    server.send(did_open(&consumer_uri, consumer));
+    server.send(hover_request(2, &provider_uri, provider, "nextValue ="));
+    server.send(hover_request(3, &consumer_uri, consumer, "quantity ="));
+    server.send(hover_request(4, &consumer_uri, consumer, "name ="));
+    server.send(hover_request(5, &consumer_uri, consumer, "label\n"));
+    assert_hover_contains(server.output(), 2, "nextValue: Value");
+    assert_hover_contains(server.output(), 3, "quantity: number");
+    assert_hover_contains(server.output(), 4, "name: string");
+    assert_hover_contains(server.output(), 5, "label: string");
+
+    let broken = provider.replace("= input", "= input.missing");
+    server.send(did_change(&provider_uri, &broken, 2));
+    server.send(text_document_diagnostic_request(6, &provider_uri));
+    let reply = response_with_id(server.output(), 6);
+    let diagnostics = reply["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic["code"] == "TL1100"
+                && diagnostic["message"].as_str().unwrap().contains("Value")
+                && range_text(&broken, &diagnostic["range"]) == "input.missing"
+        }),
+        "{diagnostics:?}"
+    );
+    server.send(hover_request(7, &consumer_uri, consumer, "quantity ="));
+    assert_hover_contains(server.output(), 7, "quantity: number");
+}
+
+#[test]
 fn adopted_luau_signal_signature_hides_generated_receiver_preserving_checked_payload() {
     let project = TempProject::new("adopted-signal-signature");
     project.write("tua.toml", CONFIG);

@@ -654,6 +654,165 @@ end
     assert_eq!(shadowed_reference_lines, [8, 9, 10]);
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn stock_lua_generic_binders_use_current_comment_spans_without_a_type_check() {
+    let source = r#"local serial = 1ULL
+
+---@generic T, Other
+---@param value {literal: "🕹T", item:T, external: External.T, T: boolean} # T in prose
+---@return T
+local function first(value)
+  return value.item
+end
+
+---@generic T
+---@param value T
+---@return T
+local function second(value)
+  return value
+end
+
+return { first = first, second = second, serial = serial }
+"#;
+    for (mode, config) in [
+        ("stock", "source = \"src\"\n"),
+        ("adopted", "language = \"luau\"\nsource = \"src\"\n"),
+    ] {
+        let project = TempProject::new(&format!("{mode}-generic-navigation"));
+        project.write("tua.toml", config);
+        project.write("src/main.lua", source);
+        let uri = project.uri_for("src/main.lua");
+        let mut server = TestServer::new();
+        server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+        server.send(did_open(&uri, source));
+        server.send(cache_stats_request(2));
+        server.send(definition_request(3, &uri, source, "item:T", "item:".len()));
+        server.send(references_request(
+            4,
+            &uri,
+            source,
+            "item:T",
+            "item:".len(),
+            false,
+        ));
+        server.send(document_highlight_request(
+            5,
+            &uri,
+            source,
+            "item:T",
+            "item:".len(),
+        ));
+        server.send(prepare_rename_request(
+            6,
+            &uri,
+            source,
+            "item:T",
+            "item:".len(),
+        ));
+        server.send(rename_request(
+            7,
+            &uri,
+            source,
+            "item:T",
+            "item:".len(),
+            "Item",
+        ));
+        server.send(rename_request(
+            8,
+            &uri,
+            source,
+            "item:T",
+            "item:".len(),
+            "Other",
+        ));
+        server.send(cache_stats_request(9));
+
+        let output = server.output();
+        assert_definition_text(output, 3, &uri, source, "T");
+        assert_eq!(
+            response_with_id(output, 3)["result"]["range"]["start"]["line"],
+            2
+        );
+        let references = response_with_id(output, 4)["result"].as_array().unwrap();
+        assert_eq!(references.len(), 2, "{mode}: {references:?}");
+        assert_eq!(references[0]["range"]["start"]["line"], 3);
+        assert_eq!(references[1]["range"]["start"]["line"], 4);
+        let highlights = response_with_id(output, 5)["result"].as_array().unwrap();
+        assert_eq!(highlights.len(), 3, "{mode}: {highlights:?}");
+        let expected_ranges = [
+            ("---@generic T", "---@generic ".len()),
+            ("item:T", "item:".len()),
+            ("---@return T", "---@return ".len()),
+        ]
+        .map(|(needle, offset)| {
+            json!({
+                "start": lsp_position_with_offset(source, needle, offset),
+                "end": lsp_position_with_offset(source, needle, offset + 1),
+            })
+        });
+        let prepare = &response_with_id(output, 6)["result"];
+        assert_eq!(prepare["placeholder"], "T");
+        assert_eq!(prepare["range"], expected_ranges[1], "{mode}");
+        assert_eq!(references[0]["range"], expected_ranges[1], "{mode}");
+        assert_eq!(references[1]["range"], expected_ranges[2], "{mode}");
+        let edits = response_with_id(output, 7)["result"]["changes"][&uri]
+            .as_array()
+            .unwrap();
+        assert_eq!(edits.len(), expected_ranges.len(), "{mode}");
+        for (edit, expected) in edits.iter().zip(&expected_ranges) {
+            assert_eq!(edit["range"], *expected, "{mode}: {edit}");
+            assert_eq!(edit["newText"], "Item", "{mode}: {edit}");
+        }
+        assert_eq!(response_with_id(output, 8)["error"]["code"], -32803);
+
+        let before = &response_with_id(output, 2)["result"];
+        let after = &response_with_id(output, 9)["result"];
+        assert_eq!(
+            before["typeEnvironment"], after["typeEnvironment"],
+            "{mode}"
+        );
+        assert_eq!(before["requireEdges"], after["requireEdges"], "{mode}");
+
+        let edited = format!("-- unsaved overlay\n{source}");
+        server.send(did_change(&uri, &edited, 2));
+        server.send(definition_request(
+            10,
+            &uri,
+            &edited,
+            "item:T",
+            "item:".len(),
+        ));
+        let output = server.output();
+        assert_definition_text(output, 10, &uri, &edited, "T");
+        assert_eq!(
+            response_with_id(output, 10)["result"]["range"]["start"]["line"],
+            3
+        );
+        let inert = r#"--[=[
+---@generic Fake
+---@param value Fake
+local function fake(value)
+  return value
+end
+]=]
+
+return { score = 1 }
+"#;
+        server.send(did_change(&uri, inert, 3));
+        server.send(definition_request(
+            11,
+            &uri,
+            inert,
+            "value Fake",
+            "value ".len(),
+        ));
+        let reply = response_with_id(server.output(), 11);
+        assert!(reply.get("error").is_none(), "{mode}: {reply}");
+        assert!(reply["result"].is_null(), "{mode}: {reply}");
+    }
+}
+
 #[test]
 fn definition_and_references_resolve_inferred_local_table_fields() {
     let uri = "file:///tmp/inferred-table-field.tua";

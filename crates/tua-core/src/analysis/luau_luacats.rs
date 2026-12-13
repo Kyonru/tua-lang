@@ -2064,31 +2064,37 @@ fn project_interface(
     // Lua retains the single upstream parser/type authority. Reuse these
     // parsed tags when a source-backed LuaJIT AST is actually needed.
     let coordinates = SourceCoordinates::new(input.source);
-    let docs = crate::parse_lua_doc_annotations_with_options(
+    let mut docs = crate::parse_lua_doc_annotations_with_options(
         input.declaration_path,
         coordinates.text,
         LuaDocParseOptions {
             diagnostics_enabled: true,
         },
     );
-    let has_type_contract = docs.annotations.iter().any(|annotation| {
-        matches!(
-            annotation.kind,
-            LuaDocAnnotationKind::Class(_)
-                | LuaDocAnnotationKind::Alias(_)
-                | LuaDocAnnotationKind::Field(_)
-                | LuaDocAnnotationKind::Type(_)
-                | LuaDocAnnotationKind::Param(_)
-                | LuaDocAnnotationKind::Return(_)
-                | LuaDocAnnotationKind::Overload(_)
-                | LuaDocAnnotationKind::Vararg(_)
-        )
-    });
-    if require_annotations && !has_type_contract {
+    let has_type_contract = |docs: &crate::LuaDocParseResult| {
+        docs.annotations.iter().any(|annotation| {
+            matches!(
+                annotation.kind,
+                LuaDocAnnotationKind::Class(_)
+                    | LuaDocAnnotationKind::Alias(_)
+                    | LuaDocAnnotationKind::Field(_)
+                    | LuaDocAnnotationKind::Type(_)
+                    | LuaDocAnnotationKind::Param(_)
+                    | LuaDocAnnotationKind::Return(_)
+                    | LuaDocAnnotationKind::Overload(_)
+                    | LuaDocAnnotationKind::Vararg(_)
+            )
+        })
+    };
+    if require_annotations && !has_type_contract(&docs) {
         return Err(LuaCatsIssue::NoContract);
     }
     let raw = crate::parse_raw_lua_source(input.declaration_path, input.source)
         .map_err(LuaCatsIssue::Parse)?;
+    crate::parser::retain_stock_lua_doc_comments(&raw, &mut docs);
+    if require_annotations && !has_type_contract(&docs) {
+        return Err(LuaCatsIssue::NoContract);
+    }
     let parsed = ParsedSource::from_raw_and_typed(
         raw,
         crate::TypedSourceModel {
@@ -2182,7 +2188,9 @@ fn authored_function_insertions(
         || annotations.iter().any(|tag| {
             !matches!(
                 tag.kind,
-                LuaDocAnnotationKind::Param(_) | LuaDocAnnotationKind::Return(_)
+                LuaDocAnnotationKind::Generic(_)
+                    | LuaDocAnnotationKind::Param(_)
+                    | LuaDocAnnotationKind::Return(_)
             )
         })
     {
@@ -2213,6 +2221,17 @@ fn authored_function_insertions(
         };
         if contract.returns.is_empty() || contract.params.len() != body.parameters().len() {
             return None;
+        }
+        if !contract.generics.is_empty() {
+            let names = contract
+                .generics
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>();
+            insertions.push(LuauGeneratedDataInsertion {
+                at: extractor.coordinates.node(function.name())?.end,
+                text: format!("<{}>", names.join(", ")),
+            });
         }
         for (node, parameter) in body.parameters().iter().zip(&contract.params) {
             let Parameter::Name(name) = node else {
@@ -2336,21 +2355,26 @@ pub(crate) fn project_generated_data(
     path: &Path,
     source: &str,
 ) -> Result<Vec<LuauGeneratedDataInsertion>, LuaCatsIssue> {
-    let docs = crate::parse_lua_doc_annotations_with_options(
+    let mut docs = crate::parse_lua_doc_annotations_with_options(
         path,
         SourceCoordinates::new(source).text,
         LuaDocParseOptions {
             diagnostics_enabled: true,
         },
     );
-    if !docs
-        .annotations
-        .iter()
-        .any(|annotation| matches!(annotation.kind, LuaDocAnnotationKind::Type(_)))
-    {
+    let has_data_type = |docs: &crate::LuaDocParseResult| {
+        docs.annotations
+            .iter()
+            .any(|annotation| matches!(annotation.kind, LuaDocAnnotationKind::Type(_)))
+    };
+    if !has_data_type(&docs) {
         return Ok(Vec::new());
     }
     let raw = crate::parse_raw_lua_source(path, source).map_err(LuaCatsIssue::Parse)?;
+    crate::parser::retain_stock_lua_doc_comments(&raw, &mut docs);
+    if !has_data_type(&docs) {
+        return Ok(Vec::new());
+    }
     let parsed = ParsedSource::from_raw_and_typed(
         raw,
         crate::TypedSourceModel {
@@ -2882,6 +2906,22 @@ end
 
 return M
 "#;
+
+    #[test]
+    fn luacats_interfaces_and_generated_data_ignore_literal_annotation_examples() {
+        let source = r#"--!tua generated
+local sample = [=[
+---@type { score: string }
+local fictitious = { score = "sample" }
+]=]
+
+return { score = 1, sample = sample }
+"#;
+        assert_eq!(project(source), Err(LuaCatsIssue::NoContract));
+        assert!(project_generated_data(Path::new("data.lua"), source)
+            .unwrap()
+            .is_empty());
+    }
 
     #[test]
     fn luacats_static_interface_for_incompatible_luajit_source_only() {

@@ -19,6 +19,7 @@ use crate::classes;
 use crate::source_text::{byte_for_column, column_for_byte, SourcePositionIndex};
 use crate::{Diagnostic, DiagnosticCode};
 pub(crate) use doc::parse_type_text as parse_tua_type_text;
+pub(crate) use doc::retain_stock_lua_doc_comments;
 pub use doc::{parse_lua_doc_annotations, parse_lua_doc_annotations_with_options};
 pub use model::{
     CompoundAssignment, CompoundAssignmentTarget, CompoundOperator, FunctionAnnotation,

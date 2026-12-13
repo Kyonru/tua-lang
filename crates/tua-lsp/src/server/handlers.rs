@@ -423,6 +423,10 @@ impl LspServer {
         if request == RequestKind::LocalizationCatalog {
             return self.localization_catalog_response(id, &message);
         }
+        #[cfg(feature = "luau-migration-spike")]
+        if let Some(result) = self.stock_lua_generic_response(&id, &message, request, cancelled) {
+            return result;
+        }
         let adopted_uri = request_uri.filter(|uri| {
             let path = path_from_uri(uri);
             #[cfg(feature = "luau-migration-spike")]
@@ -1264,6 +1268,62 @@ impl LspServer {
                 ),
             }
         }
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    fn stock_lua_generic_response(
+        &self,
+        id: &Value,
+        message: &Value,
+        request: RequestKind,
+        cancelled: &AtomicBool,
+    ) -> Option<Value> {
+        use tua_core::analysis::luau_spike::{LuauEditorOperation, LuauEditorOptions};
+        let operation = match request {
+            RequestKind::Definition => LuauEditorOperation::Definition,
+            RequestKind::References => LuauEditorOperation::References,
+            RequestKind::DocumentHighlight => LuauEditorOperation::DocumentHighlights,
+            RequestKind::PrepareRename => LuauEditorOperation::PrepareRename,
+            RequestKind::Rename => LuauEditorOperation::Rename,
+            _ => return None,
+        };
+        let document = self.document_request(message)?;
+        let position = document.position()?;
+        if cancelled.load(Ordering::Acquire) {
+            return Some(error_response(
+                id.clone(),
+                -32800,
+                "request cancelled".into(),
+            ));
+        }
+        let options = match request {
+            RequestKind::References => Some(LuauEditorOptions {
+                include_declaration: Some(
+                    document
+                        .params
+                        .pointer("/context/includeDeclaration")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
+                ),
+                ..Default::default()
+            }),
+            RequestKind::Rename => Some(LuauEditorOptions {
+                new_name: Some(document.params.get("newName")?.as_str()?.to_owned()),
+                ..Default::default()
+            }),
+            _ => None,
+        };
+        let details = self.analysis.stock_lua_generic_query(
+            &document.path,
+            position,
+            operation,
+            options.as_ref(),
+        )?;
+        Some(if cancelled.load(Ordering::Acquire) {
+            error_response(id.clone(), -32800, "request cancelled".into())
+        } else {
+            self.adopted_details_response(id.clone(), &details, document.source)
+        })
     }
 
     #[cfg(feature = "luau-migration-spike")]

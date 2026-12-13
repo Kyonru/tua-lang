@@ -6186,3 +6186,33 @@ qualification, and M8 requires a replay using its final HEAD.
   JSON checks all passed.
   `stock-editor-manifest-drift-qualification.log` SHA
   `12033a6e8215a9bcf9385e9478417324cc8828ec7ea56a96313f2094a894fbe1`.
+- The same authored-body path supports complete contracts with unbounded
+  LuaCATS generics. The direct pinned replay checked the generic local,
+  instantiated two importer calls to `number` and `string`, and reported
+  an invalid field access at its authored range. The edit checked only
+  the Lua provider and reused the frontend.
+  `luacats-authored-generic-body-probe.json` SHA
+  `5d9c9f932893f4362f89529c1d17390a84b56ac5c70f019e08e8819fd1cc7f9b`.
+- Stock Lua generic navigation uses the current authored comment group.
+  Definition, references, highlights and rename need no project type
+  environment. The selection excludes qualified type names, field labels,
+  quoted strings and prose. In the wire replay, an astral character
+  precedes the type reference and the exact UTF-16 selection, reference
+  and edit ranges agree in both workspace modes. The actual comment
+  token check also runs before a LuaCATS interface or a generated data
+  contract can replace the original Lua source.
+  `stock-luacats-generic-utf16-wire-probe.json` SHA
+  `3c885eda9cffb4f2dd909b04070ffcbe765f026728f79fc86dfcbb3d39a3224f`.
+- The linked replay passed 11 Core, 15 LSP, two API/MCP and two CLI
+  controls. It verifies precise generic local types and imported record
+  members, an invalid generic field access after an unsaved edit, rename
+  collision refusal, and refreshed source locations in the API and MCP.
+  Stock LuaJIT ran the mixed CLI build with byte-identical authored Lua.
+  `stock-luacats-generic-authoring-final-linked.log` SHA
+  `cf0a42bb1bc50be8e2497c3df19af7211919b1abf453979f62b28455da3450d2`.
+- The clean build replay formatted, checked and built all nine bundled
+  Makefile example projects. The Zensical documentation build passed.
+  `stock-luacats-generic-authoring-final-examples.log` SHA
+  `b598b1b1a428b5639a5bba1e529bd46662e9f2959522d7e79322f1d77447fabb`.
+  `stock-luacats-generic-final-docs.log` SHA
+  `5f5c56412bf18a5386f16c2d1b9514b605874f8509c71a1ef2478af6ac194d5a`.

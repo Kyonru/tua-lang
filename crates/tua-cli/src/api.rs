@@ -1287,6 +1287,60 @@ mod tests {
     }
 
     #[test]
+    fn api_and_mcp_report_authored_luacats_generic_origins() {
+        let project = TempProject::new();
+        project.write("tua.toml", "source = \"src\"\n");
+        let path = "src/main.lua";
+        let source = "\
+---@generic Item
+---@param value Item
+---@return Item
+local function identity(value)
+  return value
+end
+
+return identity
+";
+        project.write(path, source);
+        let mut session = ApiSession::load(&project.root).unwrap();
+        let params = json!({"path": path, "position": {"line": 1, "character": 17}});
+        let hover = session.dispatch_api("hover", &params).unwrap();
+        assert_eq!(
+            hover["definitions"][0]["range"],
+            json!({"start":{"line":0,"character":12},"end":{"line":0,"character":16}}),
+            "{hover}"
+        );
+        assert!(hover["definitions"][0]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with(path));
+
+        session
+            .dispatch_api(
+                "setOverlay",
+                &json!({"path":path,"source":format!("\n{source}")}),
+            )
+            .unwrap();
+        session.handle_mcp(json!({"jsonrpc":"2.0","id":1,"method":"initialize"}));
+        let reply = session
+            .handle_mcp(json!({
+                "jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+                    "name":"tua_hover",
+                    "arguments":{"path":path,"position":{"line":2,"character":17}}
+                }
+            }))
+            .response
+            .unwrap();
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        assert_eq!(
+            reply["result"]["structuredContent"]["definitions"][0]["range"],
+            json!({"start":{"line":1,"character":12},"end":{"line":1,"character":16}}),
+            "{reply}"
+        );
+        assert_eq!(fs::read_to_string(project.root.join(path)).unwrap(), source);
+    }
+
+    #[test]
     fn refresh_preserves_monotonic_analysis_revisions() {
         let project = TempProject::new();
         project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");

@@ -1033,7 +1033,7 @@ impl AnalysisHost {
             .luau_projects
             .lock()
             .map_err(|_| LuauError::Transport("Luau project session lock poisoned".to_owned()))?;
-        projects
+        let mut analysis = projects
             .entry(workspace.root().to_path_buf())
             .or_default()
             .analyze(
@@ -1054,7 +1054,33 @@ impl AnalysisHost {
                     include_usage_facts,
                 },
                 cancellation,
-            )
+            )?;
+        drop(projects);
+        if allow_incomplete
+            && workspace.source_classification(path) == crate::ProjectSourceKind::Lua
+            && analysis.analysis.status == super::luau_spike::LuauStatus::Checked
+        {
+            use super::luau_spike::LuauEditorOperation::Definition;
+            for query in queries
+                .iter()
+                .filter(|query| query.operation == Some(Definition))
+            {
+                let Some(details) =
+                    self.stock_lua_generic_query(path, query.position, Definition, None)
+                else {
+                    continue;
+                };
+                if let Some(result) = analysis
+                    .analysis
+                    .queries
+                    .iter_mut()
+                    .find(|result| result.id == query.id)
+                {
+                    result.details = Some(details);
+                }
+            }
+        }
+        Ok(analysis)
     }
 
     #[cfg(feature = "luau-migration-spike")]
@@ -2296,6 +2322,19 @@ impl AnalysisHost {
                 &parsed,
                 Some(cancellation),
             )
+    }
+
+    /// Cursor queries on explicit LuaCATS generic declarations and their uses.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn stock_lua_generic_query(
+        &self,
+        path: &Path,
+        position: SourcePosition,
+        operation: super::luau_spike::LuauEditorOperation,
+        options: Option<&super::luau_spike::LuauEditorOptions>,
+    ) -> Option<super::luau_spike::LuauQueryDetails> {
+        let (_, parsed) = self.stock_lua_document(path)?;
+        super::stock_lua_navigation::generic_query(parsed?.as_ref(), position, operation, options)
     }
 
     pub fn document_highlights(
