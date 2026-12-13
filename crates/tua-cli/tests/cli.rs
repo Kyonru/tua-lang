@@ -2517,6 +2517,51 @@ fn check_enables_standard_lints_by_default() {
 
 #[cfg(feature = "luau-migration-spike")]
 #[test]
+fn check_counts_type_alias_uses_in_function_return_packs() {
+    let temp = TempDir::new("check-type-alias-return-packs");
+    let root = temp.path();
+    let src = root.join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
+    let source = r#"type Contract = { hp: number }
+type Payload = { score: number }
+type Factory = () -> Payload
+type NeverUsed = number
+
+local function create(): (Contract, boolean)
+    return { hp = 1 }, true
+end
+
+local factory: Factory = function()
+    return { score = 2 }
+end
+
+local item, ok = create()
+return { hp = item.hp, ok = ok, score = factory().score }
+"#;
+    for path in ["main.tua", "types.d.luau"] {
+        fs::write(src.join(path), source).unwrap();
+    }
+    let output = tua().arg("check").current_dir(root).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let diagnostics = String::from_utf8(output.stdout).unwrap();
+    for path in ["main.tua", "types.d.luau"] {
+        let expected = format!("{path}:4:6 warning TL4075: type `NeverUsed` is never used");
+        assert!(diagnostics.contains(&expected), "{diagnostics}");
+    }
+    assert_eq!(
+        diagnostics.matches("warning TL4075").count(),
+        2,
+        "{diagnostics}"
+    );
+}
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
 fn check_keeps_duplicate_parameter_policy_and_module_overrides() {
     let temp = TempDir::new("check-duplicate-lint-policy");
     let root = temp.path();

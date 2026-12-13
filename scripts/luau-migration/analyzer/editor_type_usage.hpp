@@ -41,6 +41,7 @@ struct TypeUsage : AstVisitor
     }
 
     bool visit(AstType* node) override { return visit(static_cast<AstNode*>(node)); }
+    bool visit(AstTypePack* node) override { return visit(static_cast<AstNode*>(node)); }
 
     void rememberWarnings(const SourceModule& source, const std::vector<LintWarning>& warnings)
     {

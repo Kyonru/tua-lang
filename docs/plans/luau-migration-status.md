@@ -5417,3 +5417,33 @@ qualification, and M8 requires a replay using its final HEAD.
   `3d51e3ebaab15bd07747a7db5bbcd2465677952fef16c05743345876e7ce640a`
   and `alias-usage-controls.json` SHA
   `6873771349ef8dad24f8efc5357fd320fb5ab0cb07075c76b2c64e0b4ef80bfd`.
+
+### Type alias use in function return packs
+
+- The retained alias-use visitor now opts into upstream type-pack traversal
+  with the same cancellation and work budget as other type annotations.
+  A return pack and a function type's return alias keep their declarations
+  live in both a `.tua` module and a `.d.luau` interface. An independently
+  unused alias still reports `TL4075` at each authored declaration.
+- Under `return-pack-type-usage`, the regression passed in
+  `regression.log` SHA
+  `2495cf9135d82f5a7ef3255146dc7859d7d954d791db26eb74c0a041e97dd35b`.
+  The tested executable SHA is
+  `f411f0c6a392e1aaafc7d08da840926de884eed4a2b2088b198d69131793ec2b`.
+  All 52 canonical projects passed in `canonical/report.json` SHA
+  `1ee12c0dfee2339f23221868627a9554f8d7798719c46272293206f1bf83b2d4`.
+  Actual type-import quick fixes preserved runtime absence on both stock
+  interpreters in `type-import-actions/report.json` SHA
+  `851e0807380c3399bfeedde38dd1d54b43317862f45eaf2f05aff4c5c3af7235`.
+- The next native fixture comparison finds a separate Dialogue parity
+  blocker. Programmatic graphs with an invalid kind, incomplete line or
+  invalid text field pass through the retained constructor, while the
+  frozen checker rejects them. Both implicit and explicit imports are
+  affected. An ordinary mutable input shape rejects the invalid dictionary
+  and a read-only field around the same shape reproduces the gap. Restoring
+  the check must preserve actual read-only authored documents and the
+  annotation-free constructor. Under `retire-cli-check`,
+  `dialogue-node-controls.json` SHA
+  `c086e4eb4c8c02d2220fe363b38f07a53c1fc56abe640abb3829ffa2d22d3d09`
+  and `dialogue-declaration-controls.json` SHA
+  `0dd1bbc293eafe0fcc094e6661ff1b516db46fc8ffe25e3a1232e76079b5abe3`.
