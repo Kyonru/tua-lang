@@ -99,6 +99,12 @@ class rules are not a second solver in an adopted project.
 | `MustUseResult` | `TL4068` |
 | `CanonicalModuleSpelling` | `TL4069` |
 
+`FormatString` validates literal formats, patterns and replacements against
+the stock string library. In adopted projects, native Luau supplies the
+literal bytes and locations. The selected host interprets `os.date` formats.
+`FormatString` can be disabled through `.luaurc` or suppressed with
+`tua-ignore-line TL4044`.
+
 `TL4035` also warns when a used local or parameter hides a preferred Tua game
 module such as `ECS`, `Tween`, or `Camera`. This can silently replace the
 built-in helper and change which runtime is bundled. An explicit local

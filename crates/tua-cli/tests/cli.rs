@@ -2449,6 +2449,78 @@ return extent, retained, repeated(), misleading, negated, huge, scratch()
     assert!(!check().contains("warning TL"));
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn check_validates_stock_string_literals_at_authored_ranges() {
+    let temp = TempDir::new("check-stock-string-lints");
+    let root = temp.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        "language = 'luau'\ntarget = 'love11-luajit'\nsource = 'src'\n",
+    )
+    .unwrap();
+    let main = root.join("src/main.tua");
+    let source = r#"local subject = "A12"
+local _ = string.format("%a %p", 6, subject)
+local _ = string.match(subject, "%f[%a]")
+local _ = string.gsub(subject, "(%d)", "%x")
+local _ = os.date("%e %F %Q")
+local _ = string.find(subject, "[", 1, true)
+local _ = string.format("\x25")
+local _ = ("%100d"):format(1)
+local _ = string.find(subject, "[", 1, false)
+local _ = string.gsub(subject, "(%d)", "%2")
+local _ = string.match(subject, "\xff%")
+do
+    local string = {
+        format = function(_value: string): string
+            return "custom"
+        end,
+    }
+    local _ = string.format("%")
+end
+"#;
+    fs::write(&main, source).unwrap();
+    let check = || {
+        let output = tua().arg("check").current_dir(root).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let diagnostics = check();
+    for expected in [
+        "7:25 warning TL4044: invalid format string: unfinished format specifier",
+        "8:11 warning TL4044: invalid format string: format width or precision exceeds two digits",
+        "9:32 warning TL4044: invalid match pattern: character class is missing a closing `]`",
+        "10:40 warning TL4044: invalid match replacement: capture reference `%2` does not exist",
+        "11:33 warning TL4044: invalid match pattern: unfinished character class",
+    ] {
+        assert!(diagnostics.contains(expected), "{expected}\n{diagnostics}");
+    }
+    assert_eq!(diagnostics.matches("warning TL4044").count(), 5);
+
+    fs::write(&main, format!("--!nolint FormatString\n{source}")).unwrap();
+    assert!(!check().contains("TL4044"));
+    fs::write(&main, source).unwrap();
+    let luau_config = root.join(".luaurc");
+    fs::write(&luau_config, r#"{"lint":{"FormatString":false}}"#).unwrap();
+    assert!(!check().contains("TL4044"));
+    fs::remove_file(luau_config).unwrap();
+
+    fs::write(
+        root.join("src/overrides.luau"),
+        "--!nonstrict\nstring.format = function(value)\n    return value\nend\n",
+    )
+    .unwrap();
+    let diagnostics = check();
+    assert!(!diagnostics.contains("main.tua:7:"), "{diagnostics}");
+    assert!(
+        diagnostics.contains("main.tua:8:11 warning TL4044"),
+        "{diagnostics}"
+    );
+    assert_eq!(diagnostics.matches("warning TL4044").count(), 4);
+}
+
 #[test]
 fn check_applies_default_inline_ignores() {
     let temp = TempDir::new("check-inline-ignores");

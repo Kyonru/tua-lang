@@ -23,6 +23,7 @@
 #include "love_magic.hpp"
 #include "love_callback_order.hpp"
 #include "host_environment.hpp"
+#include "stock_string_lints.hpp"
 #include "game_magic.hpp"
 #include "pool_magic.hpp"
 #include "save_magic.hpp"
@@ -429,6 +430,7 @@ struct Preflight : AstVisitor
     using LibraryAliases = std::map<const AstLocal*, LibraryRoots>;
     LibraryAliases libraryAliases;
     std::set<std::string> globalWrites;
+    std::vector<tua_stock_string::Call> stockStringCalls;
     std::vector<Location> absentRuntimeAlternatives;
     size_t typeExpressionDepth = 0;
     std::set<std::string> unavailable;
@@ -741,6 +743,9 @@ struct Preflight : AstVisitor
     {
         if (auto require = literalRequire(node); require && !validRequireLiteral(literalValue(*require)))
             diagnostics.push_back(invalidRequireDiagnostic(module, *require));
+        if (!environment.is_null() && !typeExpressionDepth)
+            if (auto call = tua_stock_string::capture(*node))
+                stockStringCalls.push_back(std::move(*call));
         return true;
     }
 
@@ -778,6 +783,7 @@ struct ValidatedSource
     Json loveConfigEdits = Json::array();
     Json inlineIgnoreComments = Json::array();
     std::set<std::string> globalWrites;
+    std::shared_ptr<const std::vector<tua_stock_string::Call>> stockStringCalls;
     std::vector<tua_domain_spike::Edit> stockReadEdits;
 };
 
@@ -813,6 +819,8 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     result.root->visit(&visitor);
     ValidatedSource validated{source, visitor.ecsRoot, visitor.signalsRoot, visitor.assetRoot};
     validated.globalWrites = std::move(visitor.globalWrites);
+    if (!visitor.stockStringCalls.empty())
+        validated.stockStringCalls = std::make_shared<const std::vector<tua_stock_string::Call>>(std::move(visitor.stockStringCalls));
     if (!visitor.absentRuntimeAlternatives.empty())
     {
         const tua_editor::EditorLineIndex index(source);
@@ -1176,9 +1184,13 @@ struct SnapshotConfigResolver : ConfigResolver
     }
 };
 
-void applyDiagnosticPolicy(Config& config, const Json& policy)
+void applyDiagnosticPolicy(Config& config, const Json& policy, bool stockStrings)
 {
     config.enabledLint.warningMask = policy.value("enabled", uint64_t(0));
+    // Stock string validation uses the literal facts from the preflight
+    // above. Skip Luau's own dialect-specific pass for this rule.
+    if (stockStrings)
+        config.enabledLint.disableWarning(LintWarning::Code_FormatString);
     config.fatalLint.warningMask = policy.value("fatal", uint64_t(0));
     config.lintErrors = policy.value("lintErrors", false);
     config.typeErrors = policy.value("typeErrors", true);
@@ -1803,7 +1815,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             session.resetFrontend();
             session.resolver = std::move(resolver);
             session.config.defaultConfig.mode = checkingMode;
-            applyDiagnosticPolicy(session.config.defaultConfig, diagnosticPolicy);
+            const bool stockStrings = production && !environment.is_null();
+            applyDiagnosticPolicy(session.config.defaultConfig, diagnosticPolicy, stockStrings);
             session.diagnosticPolicy = diagnosticPolicy;
             session.moduleDiagnosticPolicies = moduleDiagnosticPolicies;
             session.definitions = definitions;
@@ -1820,7 +1833,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             for (const auto& [name, policy] : moduleDiagnosticPolicies.items())
             {
                 auto [it, _] = session.config.modules.try_emplace(name, session.config.defaultConfig);
-                applyDiagnosticPolicy(it->second, policy);
+                applyDiagnosticPolicy(it->second, policy, stockStrings);
             }
             session.nativeDomains = nativeDomains;
             session.hostEnvironment = environment;
@@ -2566,6 +2579,26 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             addLint(lint, "error");
         for (const auto& lint : accumulated->lintResult.warnings)
             addLint(lint, "warning");
+        if (!session.hostEnvironment.is_null() && roles.value(entry, "authored") == "authored")
+        {
+            const auto& config = session.config.getConfig(entry, {});
+            const auto code = LintWarning::Code_FormatString;
+            const auto modulePolicy = session.moduleDiagnosticPolicies.find(entry);
+            const auto& policy = modulePolicy == session.moduleDiagnosticPolicies.end() ? session.diagnosticPolicy : *modulePolicy;
+            const auto enabled = policy.value("enabled", uint64_t(0)) & (1ull << code);
+            const auto source = frontend.getSourceModule(entry);
+            if (source && enabled && !(LintWarning::parseMask(source->hotcomments) & (1ull << code)))
+            {
+                const auto validated = session.validated.find("authored:" + entry);
+                if (validated != session.validated.end() && validated->second.stockStringCalls)
+                {
+                    response["stockStringCalls"] = tua_stock_string::publish(
+                        *validated->second.stockStringCalls, response.at("projectGlobalWrites"),
+                        [](const Location& loc) { return span(loc); });
+                    response["stockStringSeverity"] = config.lintErrors || config.fatalLint.isEnabled(code) ? "error" : "warning";
+                }
+            }
+        }
         if (usage != session.typeUsage.end())
             for (const auto& [location, name] : usage->second.unusedAliases)
             {

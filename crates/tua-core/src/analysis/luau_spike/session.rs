@@ -33,6 +33,7 @@ mod query_details;
 mod require_completion_details;
 pub use require_completion_details::*;
 mod sprite_details;
+mod stock_string_details;
 pub use document_details::*;
 use projection::{checked_overrides, remap_diagnostics};
 pub use projection::{
@@ -718,6 +719,10 @@ struct WireAnalysis {
     status: LuauStatus,
     #[serde(default)]
     diagnostics: Vec<LuauDiagnostic>,
+    #[serde(default)]
+    stock_string_calls: Vec<stock_string_details::Call>,
+    #[serde(default)]
+    stock_string_severity: LuauDiagnosticSeverity,
     #[serde(default)]
     queries: Vec<LuauQueryResult>,
     #[serde(default = "included_by_default")]
@@ -1602,6 +1607,11 @@ impl LuauSession {
             self.reset();
             return Err(error);
         }
+        result.diagnostics.extend(stock_string_details::diagnostics(
+            input.entry,
+            &result.stock_string_calls,
+            result.stock_string_severity,
+        ));
         result.diagnostics.retain(|diagnostic| {
             if diagnostic.code.as_deref() != Some("DuplicateLocal") {
                 return true;
@@ -2435,6 +2445,16 @@ fn validate_result(
         .source(input.entry)
         .ok_or_else(|| transport("analyzed entry source disappeared"))?;
     let lines = AuthoredLines::new(source);
+    if !result.stock_string_calls.is_empty()
+        && (result.status != LuauStatus::Checked
+            || input
+                .source_overrides
+                .iter()
+                .any(|item| item.module == input.entry)
+            || !stock_string_details::validate(&result.stock_string_calls, &lines, source.len()))
+    {
+        return Err(transport("invalid authored stock string facts"));
+    }
     if (!input.queries.is_empty() && !result.vector_fusions.operations.is_empty())
         || !vector_fusion_details::validate_vector_fusions(&result.vector_fusions, &lines, source)
     {

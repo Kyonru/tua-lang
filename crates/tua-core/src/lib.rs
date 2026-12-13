@@ -77,6 +77,7 @@ pub mod signature_help;
 mod source_text;
 mod sprite;
 mod state_machine;
+mod stock_string_lints;
 mod store;
 pub mod testing;
 mod text_match;

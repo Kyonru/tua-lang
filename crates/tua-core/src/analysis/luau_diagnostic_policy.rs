@@ -8,6 +8,7 @@ const STANDARD_UPSTREAM_LINTS: u64 = LuauDiagnosticPolicy::DUPLICATE_LOCAL
     | (1 << 3) // GlobalUsedAsLocal
     | (1 << 6) // MultiLineStatement
     | (1 << 11) // PlaceholderRead
+    | (1 << 18) // FormatString, validated against the stock string library
     | (1 << 21) // DuplicateFunction
     | (1 << 25) // MisleadingAndOr
     | (1 << 27) // IntegerParsing

@@ -17,6 +17,9 @@ use crate::ast_utils::field_chain_before_first_call;
 use crate::control_flow::{block_fallthrough_position, call_is_terminating_builtin};
 use crate::scope::{ScopeGlobalKind, ScopeMap, ScopeResolution};
 use crate::semantic::SemanticModel;
+use crate::stock_string_lints::{
+    validate_lua_pattern, validate_lua_replacement, validate_printf_format,
+};
 use crate::types::{PrimitiveType, Type, TypeEnvironment};
 use crate::{Diagnostic, DiagnosticCode, DiagnosticSeverity, ParsedSource, SourcePosition};
 
@@ -704,7 +707,7 @@ impl LintRuleVisitor<'_> {
         let Some(format) = string_literal(expression) else {
             return;
         };
-        if let Some(error) = validate_printf_format(&format) {
+        if let Some(error) = validate_printf_format(format.as_bytes()) {
             self.push(
                 node_position(expression),
                 DiagnosticCode::LINT_FORMAT_STRING,
@@ -716,7 +719,7 @@ impl LintRuleVisitor<'_> {
     fn check_pattern_expression(&mut self, expression: &Expression) -> Option<usize> {
         let pattern = string_literal(expression)?;
 
-        match validate_lua_pattern(&pattern) {
+        match validate_lua_pattern(pattern.as_bytes()) {
             Ok(captures) => Some(captures),
             Err(error) => {
                 self.push(
@@ -733,7 +736,7 @@ impl LintRuleVisitor<'_> {
         let Some(replacement) = string_literal(expression) else {
             return;
         };
-        if let Some(error) = validate_lua_replacement(&replacement, captures) {
+        if let Some(error) = validate_lua_replacement(replacement.as_bytes(), captures) {
             self.push(
                 node_position(expression),
                 DiagnosticCode::LINT_FORMAT_STRING,
@@ -1487,227 +1490,6 @@ fn string_literal(expression: &Expression) -> Option<String> {
         | Expression::TypeAssertion { expression, .. } => string_literal(expression),
         _ => None,
     }
-}
-
-fn validate_printf_format(format: &str) -> Option<String> {
-    let mut characters = format.chars().peekable();
-    while let Some(character) = characters.next() {
-        if character != '%' {
-            continue;
-        }
-        if characters.next_if_eq(&'%').is_some() {
-            continue;
-        }
-
-        while characters
-            .peek()
-            .is_some_and(|character| "-+ #0".contains(*character))
-        {
-            characters.next();
-        }
-
-        let mut width_digits = 0usize;
-        while characters.peek().is_some_and(char::is_ascii_digit) && width_digits < 2 {
-            characters.next();
-            width_digits += 1;
-        }
-
-        if characters.next_if_eq(&'.').is_some() {
-            let mut precision_digits = 0usize;
-            while characters.peek().is_some_and(char::is_ascii_digit) && precision_digits < 2 {
-                characters.next();
-                precision_digits += 1;
-            }
-        }
-        if characters.peek().is_some_and(char::is_ascii_digit) {
-            return Some("format width or precision exceeds two digits".to_owned());
-        }
-
-        let Some(specifier) = characters.next() else {
-            return Some("unfinished format specifier".to_owned());
-        };
-        if !"aAcdiouxXeEfgGqsp".contains(specifier) {
-            return Some(format!("invalid format specifier `%{specifier}`"));
-        }
-    }
-    None
-}
-
-fn validate_lua_pattern(pattern: &str) -> Result<usize, String> {
-    const MAGIC: &[u8] = b"^$()%.[]*+-?)";
-    const CLASSES: &[u8] = b"acdglpsuwxz";
-
-    let bytes = pattern.as_bytes();
-    let mut open_captures = Vec::new();
-    let mut total_captures = 0usize;
-    let mut index = 0usize;
-
-    while index < bytes.len() {
-        match bytes[index] {
-            b'%' => {
-                index += 1;
-                let Some(&escaped) = bytes.get(index) else {
-                    return Err("unfinished character class".to_owned());
-                };
-
-                if escaped.is_ascii_digit() {
-                    if escaped == b'0' {
-                        return Err("capture references must be between `%1` and `%9`".to_owned());
-                    }
-
-                    let capture = usize::from(escaped - b'0');
-                    if capture > total_captures {
-                        return Err(format!("capture reference `%{capture}` does not exist"));
-                    }
-                    if open_captures.contains(&capture) {
-                        return Err(format!(
-                            "capture reference `%{capture}` must refer to a closed capture"
-                        ));
-                    }
-                } else if escaped.is_ascii_alphabetic() {
-                    match escaped {
-                        b'b' => {
-                            if index + 2 >= bytes.len() {
-                                return Err(
-                                    "balanced match `%b` requires two delimiter characters"
-                                        .to_owned(),
-                                );
-                            }
-                            index += 2;
-                        }
-                        b'f' if bytes.get(index + 1) != Some(&b'[') => {
-                            return Err(
-                                "frontier pattern `%f` must be followed by a character class"
-                                    .to_owned(),
-                            );
-                        }
-                        b'f' => {}
-                        class if !CLASSES.contains(&class.to_ascii_lowercase()) => {
-                            return Err(format!(
-                                "unknown character class `%{}`",
-                                char::from(escaped)
-                            ));
-                        }
-                        _ => {}
-                    }
-                } else if !MAGIC.contains(&escaped) {
-                    return Err(format!(
-                        "`%{}` does not escape a Lua pattern magic character",
-                        char::from(escaped)
-                    ));
-                }
-            }
-            b'[' => {
-                let mut end = index + 1;
-
-                if bytes.get(end) == Some(&b'^') {
-                    end += 1;
-                }
-                if bytes.get(end) == Some(&b']') {
-                    end += 1;
-                }
-
-                while end < bytes.len() && bytes[end] != b']' {
-                    if bytes[end] == b'%' && end + 1 < bytes.len() {
-                        end += 1;
-                    }
-                    end += 1;
-                }
-
-                if end == bytes.len() {
-                    return Err("character class is missing a closing `]`".to_owned());
-                }
-
-                validate_lua_pattern_set(&bytes[index + 1..end], MAGIC, CLASSES)?;
-                index = end;
-            }
-            b'(' => {
-                total_captures += 1;
-                open_captures.push(total_captures);
-            }
-            b')' => {
-                open_captures
-                    .pop()
-                    .ok_or_else(|| "unexpected `)` without a matching `(`".to_owned())?;
-            }
-            _ => {}
-        }
-
-        index += 1;
-    }
-
-    if !open_captures.is_empty() {
-        Err("capture is missing a closing `)`".to_owned())
-    } else {
-        Ok(total_captures)
-    }
-}
-
-fn validate_lua_pattern_set(set: &[u8], magic: &[u8], classes: &[u8]) -> Result<(), String> {
-    let mut index = 0usize;
-
-    while index < set.len() {
-        if set[index] == b'%' {
-            index += 1;
-            let Some(&escaped) = set.get(index) else {
-                return Err("unfinished character class".to_owned());
-            };
-
-            if escaped.is_ascii_digit() {
-                return Err("character classes cannot contain capture references".to_owned());
-            }
-            if escaped.is_ascii_alphabetic() {
-                if !classes.contains(&escaped.to_ascii_lowercase()) {
-                    return Err(format!(
-                        "unknown character class `%{}`",
-                        char::from(escaped)
-                    ));
-                }
-            } else if !magic.contains(&escaped) {
-                return Err(format!(
-                    "`%{}` does not escape a Lua pattern magic character",
-                    char::from(escaped)
-                ));
-            }
-
-            if set.get(index + 1) == Some(&b'-') {
-                return Err("character ranges cannot include character classes".to_owned());
-            }
-        } else if set[index] == b'-' && set.get(index + 1) == Some(&b'%') {
-            return Err("character ranges cannot include character classes".to_owned());
-        }
-
-        index += 1;
-    }
-
-    Ok(())
-}
-
-fn validate_lua_replacement(replacement: &str, captures: Option<usize>) -> Option<String> {
-    let bytes = replacement.as_bytes();
-    let mut index = 0usize;
-
-    while index < bytes.len() {
-        if bytes[index] != b'%' {
-            index += 1;
-            continue;
-        }
-
-        index += 1;
-        let Some(&escaped) = bytes.get(index) else {
-            return Some("unfinished `%` replacement".to_owned());
-        };
-        if escaped.is_ascii_digit() && escaped != b'0' {
-            let capture = usize::from(escaped - b'0');
-            if captures.is_some_and(|count| capture > count) {
-                return Some(format!("capture reference `%{capture}` does not exist"));
-            }
-        }
-
-        index += 1;
-    }
-
-    None
 }
 
 fn integer_loses_precision(token: &TokenReference) -> bool {

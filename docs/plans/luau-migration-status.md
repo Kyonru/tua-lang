@@ -5146,3 +5146,26 @@ qualification, and M8 requires a replay using its final HEAD.
   `be52b893de959a638d83d2f82fd9013c456d120697d46aa7335de4b7c05c3f49`.
   The tested debug executable, built from this change before commit, has
   SHA `4d484fb6bfe36ed7413f22c7cf8031f144344b72163d55c64fd8050ad4e792b6`.
+
+### Stock string diagnostic parity
+
+- Luau supplies lexical receiver identity, decoded literal bytes and exact
+  authored ranges from the retained stock preflight. The existing Lua and
+  LuaJIT format, pattern and replacement validators now share one owner.
+  Stock analysis skips Luau's format-specific lint pass and uses its
+  `FormatString` selection, header suppressions and fatal lint policy.
+  The shared source index validates the returned locations in one pass.
+  `os.date` formats remain the selected host's responsibility.
+- Five frozen fixtures matched all 14 original `TL4044` messages and
+  positions. The CLI also checks escaped percent and non-UTF-8 Lua bytes,
+  local and cross-module replacements, and both lint suppression routes.
+  Actual API overlays and LSP configuration changes preserved the exact
+  findings across edit and restore. MCP reported the same location. A
+  fatal lint stopped emission, and the valid fixture formatted, checked,
+  built and returned the same output on both stock Lua targets.
+- All 52 canonical projects passed again. Under `stock-string-lints/indexed`,
+  `report.json` SHA `d73bbcef10b2623847e44690995564317d9b069efd69b3b1cf089d8bdf6338b8`
+  and `canonical/report.json` SHA
+  `e9a469734ff622d0999fcaac6aea6eeec99e0cf8c04bbefc4fbde036e1429eac`.
+  The tested debug executable, built from this change before commit, has
+  SHA `68246cd7f331fadeab166116658171d77c804ab76b7d48fea0a172f7825f6d4f`.
