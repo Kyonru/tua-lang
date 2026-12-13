@@ -5747,3 +5747,8 @@ qualification, and M8 requires a replay using its final HEAD.
   exposed the old implicit `.tua` stdio fixture, which must be ported to the
   explicit editor policy. Evidence is in `stock-shader-hot-reload-source-maps.log`
   SHA `cefec4638db210f218bf47ca030f78f133d0ba1df77776bcc5aac1b00fd23e3f`.
+- The executable stdio fixture now uses a portable file URI and an explicit
+  standalone `.luau` document. It waits for the original `TL1100` publication,
+  then verifies diagnostic clearing and checked hover after the edit. The
+  actual process test passed in `native-cli-stdio-replay.log` SHA
+  `1d144eb8066b46063bec04263454b65c39a360c8a3fbe0245c396525d4db40b7`.

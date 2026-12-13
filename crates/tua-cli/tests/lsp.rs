@@ -1,197 +1,174 @@
-use std::io::Write;
-use std::process::Stdio;
-use std::time::Duration;
+use std::io::{self, BufRead, BufReader, Write};
+use std::process::{Child, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 mod support;
 
-use support::{tua, wait_for_child_output};
+use support::{tua, wait_for_child_output, TempDir};
 
 #[test]
 fn lsp_initializes_and_publishes_open_and_change_diagnostics() {
-    let uri = "file:///tmp/tua-lsp-main.tua";
-    let mut child = tua()
+    let project = TempDir::new("native-lsp-process");
+    let uri = tua_core::file_uri_from_path(&project.path().join("main.luau"));
+    let mut server = tua()
         .arg("lsp")
+        .current_dir(project.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("failed to run tua lsp");
+    let stdout = server.stdout.take().expect("piped lsp stdout");
+    let (sender, messages) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut stdout = BufReader::new(stdout);
+        while let Ok(Some(message)) = read_message(&mut stdout) {
+            if sender.send(message).is_err() {
+                break;
+            }
+        }
+    });
 
+    let result = exercise_server(&mut server, &messages, &uri);
+    if result.is_err() {
+        let _ = server.kill();
+    }
+    let output = wait_for_child_output(server, Duration::from_secs(5));
+    reader.join().expect("join LSP output reader");
+    assert!(
+        result.is_ok() && output.status.success() && output.stderr.is_empty(),
+        "LSP test failed: {result:?}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn exercise_server(
+    server: &mut Child,
+    messages: &Receiver<Value>,
+    uri: &str,
+) -> Result<(), String> {
+    let stdin = server.stdin.as_mut().expect("piped lsp stdin");
+    let send =
+        |stdin: &mut _, message| write_message(stdin, &message).map_err(|error| error.to_string());
+    send(
+        stdin,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+    )?;
+    let capabilities = receive(messages, |message| message["id"] == 1)?;
+    if capabilities["result"]["capabilities"]["textDocumentSync"]["openClose"] != true
+        || capabilities["result"]["capabilities"]["textDocumentSync"]["change"] != 2
     {
-        let stdin = child.stdin.as_mut().expect("lsp stdin should be piped");
-
-        write_message(
-            stdin,
-            &json!({
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {}
-            }),
-        );
-        write_message(
-            stdin,
-            &json!({
-                "jsonrpc": "2.0",
-                "method": "textDocument/didOpen",
-                "params": {
-                    "textDocument": {
-                        "uri": uri,
-                        "languageId": "tua",
-                        "version": 1,
-                        "text": "local hp: number = \"full\"\n"
-                    }
-                }
-            }),
-        );
-        write_message(
-            stdin,
-            &json!({
-                "jsonrpc": "2.0",
-                "method": "textDocument/didChange",
-                "params": {
-                    "textDocument": {
-                        "uri": uri,
-                        "version": 2
-                    },
-                    "contentChanges": [
-                        {
-                            "text": "local hp: number = 10\n"
-                        }
-                    ]
-                }
-            }),
-        );
-        write_message(
-            stdin,
-            &json!({
-                "jsonrpc": "2.0",
-                "id": 3,
-                "method": "textDocument/hover",
-                "params": {
-                    "textDocument": {
-                        "uri": uri
-                    },
-                    "position": {
-                        "line": 0,
-                        "character": 6
-                    }
-                }
-            }),
-        );
-        write_message(
-            stdin,
-            &json!({
-                "jsonrpc": "2.0",
-                "id": 2,
-                "method": "shutdown",
-                "params": null
-            }),
-        );
-        write_message(
-            stdin,
-            &json!({
-                "jsonrpc": "2.0",
-                "method": "exit"
-            }),
-        );
+        return Err(format!(
+            "missing incremental document synchronization: {capabilities}"
+        ));
     }
 
-    let output = wait_for_child_output(child, Duration::from_secs(5));
+    send(
+        stdin,
+        json!({
+            "jsonrpc":"2.0", "method":"textDocument/didOpen", "params":{"textDocument":{
+                "uri":uri, "languageId":"tua", "version":1,
+                "text":"local hp: number = \"full\"\nprint(hp)\n"
+            }}
+        }),
+    )?;
+    let publication = |message: &Value| {
+        message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri
+    };
+    let opened = receive(messages, publication)?;
+    let diagnostic = &opened["params"]["diagnostics"][0];
+    if diagnostic["code"] != "TL1100"
+        || !diagnostic["message"]
+            .as_str()
+            .is_some_and(|text| text.contains("string") && text.contains("number"))
+    {
+        return Err(format!("missing upstream assignment diagnostic: {opened}"));
+    }
 
-    assert!(
-        output.status.success(),
-        "tua lsp failed\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(
-        output.stderr.is_empty(),
-        "unexpected lsp stderr:\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    send(
+        stdin,
+        json!({
+            "jsonrpc":"2.0", "method":"textDocument/didChange", "params":{
+                "textDocument":{"uri":uri,"version":2},
+                "contentChanges":[{"text":"local hp: number = 10\nprint(hp)\n"}]
+            }
+        }),
+    )?;
+    let changed = receive(messages, publication)?;
+    if changed["params"]["diagnostics"] != json!([]) {
+        return Err(format!("diagnostics did not clear: {changed}"));
+    }
 
-    let messages = read_output_messages(&output.stdout);
-
-    assert!(messages.iter().any(|message| {
-        message["id"] == 1
-            && message["result"]["capabilities"]["textDocumentSync"]["openClose"] == true
-            && message["result"]["capabilities"]["textDocumentSync"]["change"] == 2
-    }));
-    assert!(messages
-        .iter()
-        .any(|message| message["id"] == 2 && message["result"].is_null()));
-    assert!(messages.iter().any(|message| {
-        message["id"] == 3
-            && message["result"]["contents"]["value"]
-                .as_str()
-                .is_some_and(|contents| contents.contains("local hp: number"))
-    }));
-
-    let publications = messages
-        .iter()
-        .filter(|message| {
-            message["method"] == "textDocument/publishDiagnostics"
-                && message["params"]["uri"] == uri
-        })
-        .collect::<Vec<_>>();
-
-    assert_eq!(publications.len(), 2);
-
-    let open_diagnostics = publications[0]["params"]["diagnostics"]
-        .as_array()
-        .expect("open diagnostics should be an array");
-
-    assert_eq!(open_diagnostics.len(), 1);
-    assert_eq!(open_diagnostics[0]["code"], "TL1003");
-    assert!(open_diagnostics[0]["message"]
+    send(
+        stdin,
+        json!({
+            "jsonrpc":"2.0", "id":2, "method":"textDocument/hover", "params":{
+                "textDocument":{"uri":uri}, "position":{"line":1,"character":7}
+            }
+        }),
+    )?;
+    let hover = receive(messages, |message| message["id"] == 2)?;
+    if !hover["result"]["contents"]["value"]
         .as_str()
-        .expect("diagnostic message should be a string")
-        .contains("type mismatch at hp: expected number, found string"));
-
-    let change_diagnostics = publications[1]["params"]["diagnostics"]
-        .as_array()
-        .expect("change diagnostics should be an array");
-
-    assert!(change_diagnostics.is_empty());
-}
-
-fn write_message(writer: &mut impl Write, message: &Value) {
-    let body = serde_json::to_vec(message).expect("message should serialize");
-
-    write!(writer, "Content-Length: {}\r\n\r\n", body.len()).expect("failed to write header");
-    writer.write_all(&body).expect("failed to write body");
-    writer.flush().expect("failed to flush message");
-}
-
-fn read_output_messages(mut output: &[u8]) -> Vec<Value> {
-    let mut messages = Vec::new();
-
-    while !output.is_empty() {
-        let header_end = output
-            .windows(4)
-            .position(|window| window == b"\r\n\r\n")
-            .expect("output should contain a header terminator");
-        let header = std::str::from_utf8(&output[..header_end]).expect("header should be UTF-8");
-        let content_length = header
-            .lines()
-            .find_map(|line| {
-                let (name, value) = line.split_once(':')?;
-
-                name.eq_ignore_ascii_case("content-length")
-                    .then(|| value.trim().parse::<usize>().expect("valid content length"))
-            })
-            .expect("content length should exist");
-        let body_start = header_end + 4;
-        let body_end = body_start + content_length;
-        let message =
-            serde_json::from_slice(&output[body_start..body_end]).expect("valid JSON response");
-
-        messages.push(message);
-        output = &output[body_end..];
+        .is_some_and(|text| text.contains("number"))
+    {
+        return Err(format!("missing checked hover: {hover}"));
     }
 
-    messages
+    send(
+        stdin,
+        json!({"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}),
+    )?;
+    let shutdown = receive(messages, |message| message["id"] == 3)?;
+    if shutdown.get("result") != Some(&Value::Null) {
+        return Err(format!("unexpected shutdown response: {shutdown}"));
+    }
+    send(stdin, json!({"jsonrpc":"2.0","method":"exit"}))
+}
+
+fn receive(messages: &Receiver<Value>, matches: impl Fn(&Value) -> bool) -> Result<Value, String> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let message = messages
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|error| format!("LSP response was not received: {error}"))?;
+        if matches(&message) {
+            return Ok(message);
+        }
+    }
+}
+
+fn write_message(writer: &mut impl Write, message: &Value) -> io::Result<()> {
+    let body = serde_json::to_vec(message)?;
+    write!(writer, "Content-Length: {}\r\n\r\n", body.len())?;
+    writer.write_all(&body)?;
+    writer.flush()
+}
+
+fn read_message(reader: &mut impl BufRead) -> io::Result<Option<Value>> {
+    let mut header = String::new();
+    let mut length = None;
+    loop {
+        header.clear();
+        if reader.read_line(&mut header)? == 0 {
+            return Ok(None);
+        }
+        if header.trim().is_empty() {
+            break;
+        }
+        if let Some(value) = header.strip_prefix("Content-Length:") {
+            length = value.trim().parse::<usize>().ok();
+        }
+    }
+    let Some(length) = length else {
+        return Err(io::Error::other("LSP response has no content length"));
+    };
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body)?;
+    serde_json::from_slice(&body)
+        .map(Some)
+        .map_err(io::Error::other)
 }
