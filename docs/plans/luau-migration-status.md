@@ -6294,3 +6294,15 @@ qualification, and M8 requires a replay using its final HEAD.
   Requalify all 52 after restoring the source-backed loader boundary.
   `stock-source-recovery-canonical/report.json` SHA
   `52a7255c93f699bb62b3c79fd51bd355a8e9dabc9b350046121d98ce00697474`.
+- Adopted stock Lua document outlines, folding and selections now use
+  the same current authored LuaJIT parse as ordinary Lua workspaces.
+  Previously, a file with a valid LuaJIT integer literal was denied at
+  the projected-module cursor boundary. The direct stdio replay checks
+  all three structure responses, the exact UTF-16 field selection after
+  an astral character, and the renamed export in an unsaved overlay in
+  both workspace modes. The linked fixture also requires the structural
+  requests to avoid a type-environment or require-edge rebuild.
+  `stock-luajit-adopted-structure-baseline.json` SHA
+  `73e3daa4e2e6a10a16798fc2b197717dcbbbfe8818b00c646dda70803eaefcf9`.
+  `stock-luajit-adopted-structure-candidate.json` SHA
+  `ca56b0b231b1e7a5999cbf38f4b2465854434dbebe19b066f49a8beac65333fb`.

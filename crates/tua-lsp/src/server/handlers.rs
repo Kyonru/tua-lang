@@ -1543,6 +1543,19 @@ impl LspServer {
         {
             return self.adopted_dialogue_structure(id, &document, request, &positions);
         }
+        if self.analysis.stock_lua_workspace(&document.path).is_some() {
+            let result = match request {
+                RequestKind::DocumentSymbol => Some(self.document_symbol_response(message)),
+                RequestKind::FoldingRange => Some(self.folding_range_response(message)),
+                RequestKind::SelectionRange => {
+                    Some(self.selection_ranges_for_document(&document, &positions))
+                }
+                _ => None,
+            };
+            if let Some(result) = result {
+                return response(id, result);
+            }
+        }
         let Some(cancellation) = tokens.luau.as_ref() else {
             return error_response(id, -32603, "Missing native Luau cancellation".into());
         };
@@ -5723,13 +5736,21 @@ impl LspServer {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-        let ranges = self.analysis.selection_ranges(&request.path, &positions);
+        self.selection_ranges_for_document(&request, &positions)
+    }
+
+    fn selection_ranges_for_document(
+        &self,
+        document: &DocumentRequest<'_>,
+        positions: &[SourcePosition],
+    ) -> Value {
+        let ranges = self.analysis.selection_ranges(&document.path, positions);
 
         Value::Array(
             ranges
                 .into_iter()
                 .flatten()
-                .map(|item| lsp_selection_range_from_core(item, request.source))
+                .map(|item| lsp_selection_range_from_core(item, document.source))
                 .collect(),
         )
     }

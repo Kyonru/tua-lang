@@ -87,8 +87,14 @@ fn document_symbol_unknown_document_returns_empty_array() {
 
 #[test]
 fn stock_luajit_document_structure_only_uses_current_parse() {
+    assert_stock_luajit_document_structure("source = 'src'\n");
+    #[cfg(feature = "luau-migration-spike")]
+    assert_stock_luajit_document_structure("language = 'luau'\nsource = 'src'\n");
+}
+
+fn assert_stock_luajit_document_structure(config: &str) {
     let project = TempProject::new("stock-luajit-document-structure");
-    project.write("tua.toml", "source = 'src'\n");
+    project.write("tua.toml", config);
     let source = r#"-- Authored Lua module.
 -- LuaJIT integer literal.
 local serial = 1ULL
