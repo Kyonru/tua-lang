@@ -3043,7 +3043,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             const bool hoverQuery = !query.value("complete", false) &&
                 (!query.contains("operation") || query.value("operation", "") == "definition");
             if (expr)
-                if (auto type = module->astTypes.find(expr))
+                if (auto type = module->astTypes.find(expr); type && (!hoverQuery || !get<ErrorType>(follow(*type))))
                 {
                     result["type"] = editorTypeLabel(*type);
                     if (auto member = expr->as<AstExprIndexName>(); member && member->indexLocation.containsClosed(position))

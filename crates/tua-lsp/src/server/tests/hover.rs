@@ -194,8 +194,11 @@ player.hp = player.hp - 1
 
 #[test]
 fn hover_displays_generic_function_binders() {
-    let uri = "file:///tmp/hover-generic-function.tua";
-    let source = r#"local function identity<T>(value: T): T return value end
+    let uri = "file:///tmp/hover-generic-function.luau";
+    let source = r#"local function identity<T>(value: T): T
+  return value
+end
+
 identity("text")
 "#;
     let output = run_messages(vec![
@@ -203,7 +206,7 @@ identity("text")
         hover_request(2, uri, source, "identity<T>"),
     ]);
 
-    assert_hover_contains(&output, 2, "function identity<T>(value: T): T");
+    assert_hover_contains(&output, 2, "<T>(T) -> T");
 }
 
 #[test]
@@ -233,7 +236,7 @@ fn hover_preserves_pretty_printed_multiline_types_in_markdown() {
 
 #[test]
 fn hover_returns_inferred_function_return_type() {
-    let uri = "file:///tmp/inferred-return-hover.tua";
+    let uri = "file:///tmp/inferred-return-hover.luau";
     let source = r#"function test(a: boolean)
   return ""
 end
@@ -246,14 +249,14 @@ test(false)
         hover_request(3, uri, source, "test(false"),
     ]);
 
-    assert_hover_contains(&output, 2, "function test(a: boolean): string");
-    assert_hover_contains(&output, 3, "function test(a: boolean): string");
+    assert_hover_contains(&output, 2, "(boolean) -> string");
+    assert_hover_contains(&output, 3, "test: (boolean) -> string");
 }
 
 #[test]
 fn hover_resolves_indexed_assignment_parts_without_comparison_fallbacks() {
-    let uri = "file:///tmp/indexed-assignment-hover.tua";
-    let source = r#"local actors: number[] = {}
+    let uri = "file:///tmp/indexed-assignment-hover.luau";
+    let source = r#"local actors: {number} = {}
 
 actors[1] = 'a'
 "#;
@@ -265,9 +268,9 @@ actors[1] = 'a'
         hover_request(5, uri, source, "= 'a'"),
     ]);
 
-    assert_hover_contains(&output, 2, "local actors: number[]");
-    assert_hover_contains(&output, 3, "expression: number");
-    assert_hover_contains(&output, 4, "expression: string");
+    assert_hover_contains(&output, 2, "actors: {number}");
+    assert_hover_contains(&output, 3, "number");
+    assert_hover_contains(&output, 4, "string");
     assert!(response_with_id(&output, 5)["result"].is_null());
 }
 
@@ -312,7 +315,7 @@ end
 }
 #[test]
 fn hover_unknown_symbol_returns_null_result() {
-    let uri = "file:///tmp/unknown-hover.tua";
+    let uri = "file:///tmp/unknown-hover.luau";
     let source = "local result = missing\n";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -977,7 +980,7 @@ open class Dialogue {
 #[test]
 fn negative_else_guard_uses_shared_hover_and_completion() {
     let project = TempProject::new("negative-else-guard");
-    project.write("tua.toml", "source = 'src'\n");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     let source = "type Point = { x: number }\nlocal function sum(a: Point | nil, b: Point | nil): number\n  if not a or not b then return 0 else\n    local value = a.x\n    return b.x\n  end\nend\n";
     let uri = project.uri_for("src/main.tua");
     project.write("src/main.tua", source);
@@ -985,7 +988,9 @@ fn negative_else_guard_uses_shared_hover_and_completion() {
     server.send(initialize_with_root(1, project.uri()));
     server.send(did_open(&uri, source));
     server.send(completion_request(2, &uri, source, "a."));
-    server.send(hover_request(3, &uri, source, "b.x"));
+    let mut hover = hover_request(3, &uri, source, "return b.");
+    hover["params"]["position"] = lsp_position_after(source, "return b.");
+    server.send(hover);
     assert_completion_labels(server.output(), 2, ["x"]);
     assert_hover_contains(server.output(), 3, "number");
 }

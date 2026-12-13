@@ -6018,3 +6018,12 @@ qualification, and M8 requires a replay using its final HEAD.
   an exact UTF-16 edit after an astral character. The client preview leaves
   the source file unchanged. `retained-stock-file-moves-and-hover-retry.log`
   SHA `10580f0d7b6922e5f45f59f6616f9f2eceab4af913e44bfb88e4d0a088ed298c`.
+- The same linked replay passed six ordinary hover controls in standard
+  Luau, including generic binders, inferred returns, indexed assignments,
+  negative-condition refinement and current authored prose. An unresolved
+  expression with Luau's internal error type now returns an empty hover.
+  An explicitly authored `any` still has its checked hover.
+  `qualified-error-hover-abi.json` SHA
+  `26475b6c09aeb015ec2e6920d89a2b399f0fe4b0e4067244d3ad2a94d40adca5`.
+  The updated native adapter also passed the retained transaction,
+  cross-module references and navigation/signature controls.
