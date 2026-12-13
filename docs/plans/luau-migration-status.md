@@ -5522,3 +5522,28 @@ qualification, and M8 requires a replay using its final HEAD.
   SHA `192b95f5e5f9cffa53584c7ddeb012e8b68a8a077d6438ded03421f7fd97e3c0`.
   All 52 canonical projects passed in `canonical/report.json` SHA
   `e00e958de319f10794d58469db848a8195480ad3ad2170877a46c8227d091369`.
+- The subsequent 55 build controls, seven local packaging controls and
+  dev reload control passed. Under `retry-partial-emission`,
+  `build.log` SHA `73aa14d3c8628108e0bd85d4ff02b99e99f658921dc07594963b05c521ed346b`,
+  `package.log` SHA `c4e4ec4f8ab2dfade06035cc92acfa215f1489a9745aa6ef5d34b6b2240337fd`,
+  and `dev.log` SHA `275f59cda745431d579b65d0da762e2775460fb16579e2258447ed693936d780`.
+  The temporary featureless profile still checks with existing core
+  warnings in `featureless.log` SHA
+  `4a60239c4021f666dd838d5074042ea0f5f2deb91cb4da725b04746578c4d939`.
+
+### Retained shader and importer controls
+
+- The existing CLI fixtures now run against retained Luau in native builds.
+  Shader checks preserve visited source ranges, validator selection,
+  disabled validation and continued checking after an unreadable shader.
+  Importer checks preserve structured diagnostics, bounds, cleanup and
+  content-based caching. The generated declaration uses an erased
+  `typeof(require(...))` dependency and emits neither a declaration
+  artifact nor a runtime import. The built-in audio analyzer's typed
+  catalog, decoded samples metadata and content cache pass on the same route.
+- Under `retained-tooling-fixtures`, 30 checker controls passed in
+  `check.log` SHA `68606e8abd890bf3fded4fb239cd6215371800ef8674d1d87206491624e26d41`.
+  Five importer controls passed in `importers.log` SHA
+  `784e44a339a65ed83dcaf0a413ef5008f489bd0f9b21b6aee7634ffb60d33f4a`.
+  The audio control passed in `audio.log` SHA
+  `696daa26d4edf1d0270d6406f799ab03789cb8233ac98fd85e3cc6a08f64d3fc`.

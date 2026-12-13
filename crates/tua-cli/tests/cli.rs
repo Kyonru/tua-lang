@@ -3502,7 +3502,8 @@ fn asset_pipeline_caches_typed_generated_modules_and_invalidates_by_content() {
         .expect("failed to write pipeline input");
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(
+            r#"source = "src"
 out = "build"
 main = "main.tua"
 extension = "tua"
@@ -3514,25 +3515,48 @@ command = ["sh", "tools/import.sh"]
 output = "src/generated/world"
 version = "1"
 "#,
+        ),
     )
     .expect("failed to write config");
-    fs::write(
-        temp.path().join("src/main.tua"),
-        "import type { Room } from \"./generated/world/types\"\nlocal _room: Room = { name = \"start\" }\n",
-    )
-    .expect("failed to write main");
+    let (main, declaration) = if cfg!(feature = "luau-migration-spike") {
+        (
+            r#"type Room = index<typeof(require("./generated/world/types")), "Room">
+local room: Room = { name = "start" }
+return room
+"#,
+            r#"export type Room = { name: string }
+
+type TypeExports = { Room: Room }
+
+local function interface(): TypeExports
+    error("analysis-only type interface")
+end
+
+return interface()
+"#,
+        )
+    } else {
+        (
+            "import type { Room } from \"./generated/world/types\"\nlocal _room: Room = { name = \"start\" }\n",
+            "export type Room = { name: string }\n",
+        )
+    };
+    fs::write(temp.path().join("src/main.tua"), main).expect("failed to write main");
     fs::write(
         temp.path().join("tools/import.sh"),
-        r#"set -eu
+        format!(
+            r#"set -eu
 count_file="$TUA_ASSET_PIPELINE_PROJECT_ROOT/runs.txt"
 count=0
 if [ -f "$count_file" ]; then count=$(sed -n '1p' "$count_file"); fi
 count=$((count + 1))
 printf '%s\n' "$count" > "$count_file"
 mkdir -p "$TUA_ASSET_PIPELINE_OUTPUT_DIR"
-printf 'export type Room = { name: string }\n' > "$TUA_ASSET_PIPELINE_OUTPUT_DIR/types.d.tua"
-printf '{"version":1,"outputs":["types.d.tua"],"diagnostics":[]}\n' > "$TUA_ASSET_PIPELINE_MANIFEST"
+cat > "$TUA_ASSET_PIPELINE_OUTPUT_DIR/types.d.tua" <<'TUA_TYPES'
+{declaration}TUA_TYPES
+printf '{{"version":1,"outputs":["types.d.tua"],"diagnostics":[]}}\n' > "$TUA_ASSET_PIPELINE_MANIFEST"
 "#,
+        ),
     )
     .expect("failed to write importer");
 
@@ -3588,6 +3612,8 @@ printf '{"version":1,"outputs":["types.d.tua"],"diagnostics":[]}\n' > "$TUA_ASSE
         .path()
         .join("build/generated/world/types.d.lua")
         .exists());
+    let emitted = fs::read_to_string(temp.path().join("build/main.lua")).unwrap();
+    assert!(!emitted.contains("require("), "{emitted}");
 }
 
 #[test]
@@ -3600,7 +3626,8 @@ fn asset_pipeline_surfaces_structured_importer_diagnostics() {
     fs::write(temp.path().join("assets/world.txt"), "good room\n").expect("failed to write input");
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(
+            r#"source = "src"
 out = "build"
 
 [[asset_pipelines]]
@@ -3609,6 +3636,7 @@ inputs = ["assets/world.txt", "tools/import.sh"]
 command = ["sh", "tools/import.sh"]
 output = "src/generated/world"
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::write(
@@ -3658,7 +3686,8 @@ fn asset_pipeline_times_out_and_removes_staging_output() {
     fs::write(temp.path().join("assets/world.txt"), "world\n").expect("failed to write input");
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(
+            r#"source = "src"
 out = "build"
 
 [[asset_pipelines]]
@@ -3668,6 +3697,7 @@ command = ["sh", "tools/import.sh"]
 output = "src/generated/world"
 timeout_ms = 20
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::write(temp.path().join("tools/import.sh"), "exec sleep 30\n")
@@ -3708,7 +3738,8 @@ fn asset_pipeline_rejects_oversized_manifest_and_removes_staging_output() {
     fs::write(temp.path().join("assets/world.txt"), "world\n").expect("failed to write input");
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(
+            r#"source = "src"
 out = "build"
 
 [[asset_pipelines]]
@@ -3718,6 +3749,7 @@ command = ["sh", "tools/import.sh"]
 output = "src/generated/world"
 max_manifest_bytes = 64
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::write(
@@ -3758,7 +3790,8 @@ fn asset_pipeline_bounds_failed_importer_stderr() {
     fs::write(temp.path().join("assets/world.txt"), "world\n").expect("failed to write input");
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(
+            r#"source = "src"
 out = "build"
 
 [[asset_pipelines]]
@@ -3768,6 +3801,7 @@ command = ["sh", "tools/import.sh"]
 output = "src/generated/world"
 max_stderr_bytes = 8
 "#,
+        ),
     )
     .expect("failed to write config");
     fs::write(
@@ -3882,7 +3916,8 @@ fn builtin_audio_analysis_generates_typed_cached_catalog() {
     .expect("failed to write main");
     fs::write(
         temp.path().join(CONFIG_FILE),
-        r#"source = "src"
+        diagnostic_project_config(
+            r#"source = "src"
 out = "build"
 main = "main.tua"
 extension = "tua"
@@ -3900,6 +3935,7 @@ tempo_min = 60
 tempo_max = 180
 confidence_warning = 0
 "#,
+        ),
     )
     .expect("failed to write config");
     let rate = 8000_u32;
@@ -7605,7 +7641,8 @@ fn check_validates_referenced_shaders_via_love_and_respects_off() {
     use std::os::unix::fs::PermissionsExt;
     let temp = TempDir::new("shader-validation");
     fs::create_dir_all(temp.path.join("src")).unwrap();
-    fs::write(temp.path.join("tua.toml"), DEFAULT_CONFIG_TEXT).unwrap();
+    let config = diagnostic_project_config(DEFAULT_CONFIG_TEXT);
+    fs::write(temp.path.join(CONFIG_FILE), &config).unwrap();
     fs::write(
         temp.path.join("src/main.tua"),
         "local effect = shader \"effect.glsl\"\nprint(effect)\n",
@@ -7635,8 +7672,8 @@ fn check_validates_referenced_shaders_via_love_and_respects_off() {
     assert!(diagnostics.contains("effect.glsl:3:1"), "{diagnostics}");
     assert!(diagnostics.contains("main.tua:1:"), "{diagnostics}");
     fs::write(
-        temp.path.join("tua.toml"),
-        DEFAULT_CONFIG_TEXT.replace("validate = \"auto\"", "validate = \"off\""),
+        temp.path.join(CONFIG_FILE),
+        config.replace("validate = \"auto\"", "validate = \"off\""),
     )
     .unwrap();
     let output = tua()
@@ -7786,7 +7823,8 @@ fn check_shader_glslang_fallback_and_missing_tools() {
     use std::os::unix::fs::PermissionsExt;
     let temp = TempDir::new("shader-glslang");
     fs::create_dir_all(temp.path.join("src")).unwrap();
-    fs::write(temp.path.join("tua.toml"), DEFAULT_CONFIG_TEXT).unwrap();
+    let config = diagnostic_project_config(DEFAULT_CONFIG_TEXT);
+    fs::write(temp.path.join(CONFIG_FILE), &config).unwrap();
     fs::write(
         temp.path.join("src/main.tua"),
         "local effect = shader \"effect.glsl\"\nprint(effect)\n",
@@ -7806,8 +7844,8 @@ fn check_shader_glslang_fallback_and_missing_tools() {
     fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
     for mode in ["auto", "glslang"] {
         fs::write(
-            temp.path.join("tua.toml"),
-            DEFAULT_CONFIG_TEXT.replace("validate = \"auto\"", &format!("validate = \"{mode}\"")),
+            temp.path.join(CONFIG_FILE),
+            config.replace("validate = \"auto\"", &format!("validate = \"{mode}\"")),
         )
         .unwrap();
         let output = tua()
@@ -7828,7 +7866,7 @@ fn check_shader_glslang_fallback_and_missing_tools() {
             "{text}"
         );
     }
-    fs::write(temp.path.join("tua.toml"), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(temp.path.join(CONFIG_FILE), &config).unwrap();
     let output = tua()
         .args(["check", "--deny-warnings"])
         .current_dir(&temp.path)
@@ -7872,7 +7910,8 @@ fn check_maps_inline_shader_errors_into_the_source_string() {
     use std::os::unix::fs::PermissionsExt;
     let temp = TempDir::new("inline-shader");
     fs::create_dir_all(temp.path.join("src")).unwrap();
-    fs::write(temp.path.join("tua.toml"), DEFAULT_CONFIG_TEXT).unwrap();
+    let config = diagnostic_project_config(DEFAULT_CONFIG_TEXT);
+    fs::write(temp.path.join(CONFIG_FILE), &config).unwrap();
     fs::write(temp.path.join("src/main.tua"), "local effect = love.graphics.newShader([[\nvec4 effect() {\nbroken\n}\n]])\nprint(effect)\n").unwrap();
     let fake = temp.path.join("glslang");
     fs::write(&fake, "#!/bin/sh\necho 'ERROR: 1:2: bad GLSL'; exit 2\n").unwrap();
@@ -7900,7 +7939,8 @@ fn check_maps_inline_shader_errors_into_the_source_string() {
 fn check_skips_unreadable_shaders_instead_of_aborting() {
     let temp = TempDir::new("latin1-shader");
     fs::create_dir_all(temp.path.join("src")).unwrap();
-    fs::write(temp.path.join("tua.toml"), DEFAULT_CONFIG_TEXT).unwrap();
+    let config = diagnostic_project_config(DEFAULT_CONFIG_TEXT);
+    fs::write(temp.path.join(CONFIG_FILE), &config).unwrap();
     // A Latin-1 comment is not UTF-8; LOVE accepts it, so it must not hide other diagnostics.
     fs::write(
         temp.path.join("src/latin.glsl"),
@@ -7925,7 +7965,7 @@ fn check_skips_unreadable_shaders_instead_of_aborting() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        text.contains("main.tua:2:") && text.contains("TL1003"),
+        text.contains("main.tua:2:") && text.contains(type_mismatch_code()),
         "{text}"
     );
     assert!(!text.contains("invalid utf-8"), "{text}");
