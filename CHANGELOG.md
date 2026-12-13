@@ -6,6 +6,8 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+### Luau migration (0.13.0 candidate)
+
 - Use standard Luau for both typed source suffixes in new and adopted projects,
   using a retained upstream checker and stock Lua/LÖVE-compatible emitted
   source. Preserve precise source-aware game-domain inference and runtime
@@ -14,6 +16,13 @@ language or editor behavior, and migration notes call out those changes.
 - Add a read-only legacy conversion report, reviewable standard Luau patches,
   canonical module paths, exact source-backed lowering and shared editor
   analysis. See the migration plan for adoption and compatibility details.
+- Existing projects using Tua's former class, enum, array or default-argument
+  syntax need source migration. Keep a checkpoint of the original source and
+  configuration with the 0.12.0 CLI and extension for rollback. The
+  [migration guide](docs/luau-migration.md) covers direct adoption and the
+  pinned independent conversion planner.
+
+### Editor and examples
 
 - Show an interactive stack sample heatmap in LÖVE performance captures, with
   full stack details and links to Tua source.

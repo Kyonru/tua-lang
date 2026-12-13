@@ -126,7 +126,8 @@ before applying it to the candidate. Comments, unresolved syntax, inheritance,
 default evaluation, and type-import ownership can require manual review.
 
 Rollback means restoring **both** the original project source/configuration
-and its matching legacy CLI/extension. You can rebuild the preserved revision
-in a separate directory using its locked dependency cache. A legacy selector
-alone cannot downgrade already converted source, and there is no promise of
-an automatic reverse converter.
+and its matching legacy CLI/extension. The last legacy distribution is
+0.12.0. You can also rebuild the preserved parser revision in a separate
+directory using its locked dependency cache. Restoring a marker in converted
+source does not reverse its syntax and type edits.
+[Tua 0.12.0 downloads](https://github.com/Kyonru/tua-lang/releases/tag/v0.12.0)

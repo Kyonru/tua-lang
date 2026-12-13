@@ -392,7 +392,7 @@ milestones or switch branches.
 | M4 | M1, M2 | in progress (shared native queries and installed preview verified) | Complete editor acceptance evidence and repeat on the final artifact |
 | M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
 | M6 | M2–M5 | qualified in preview | All 52 canonical projects, tutorial checks, relevant stock game replays and offline model contract. The independent conversion and rollback path passed on the staged preview. Repeat after retirement. |
-| M7 | M3–M6 | default qualified locally after preview | Fresh `tua init` marks Luau, with explicit legacy adoption and converter rollback. Stage the breaking-change version and replay the complete native matrix on the retirement HEAD. |
+| M7 | M3–M6 | qualified transition baseline | Fresh `tua init` marks Luau, with explicit legacy adoption and converter rollback. The synchronized 0.13.0 candidate and migration notes are prepared locally. Replay the complete native matrix on the retirement HEAD. |
 | M8 | M7 | pending | Retire legacy; qualify actual final HEAD/artifacts |
 
 ## M0 baseline evidence and qualification
