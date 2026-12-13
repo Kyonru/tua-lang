@@ -49,6 +49,19 @@ local function register()
 end
 """
 
+CONTEXTUAL_FIELDS = """--!strict
+type type = string
+export type Fields = {
+    type:
+        type,
+    export: number,
+}
+local fields: Fields = { type = "ready", export = 42 }
+local label = fields.type
+local count = fields.export
+print(label, count)
+"""
+
 
 def document_queries(source):
     queries = [
@@ -122,6 +135,17 @@ def verify(library):
         hints = reply["inlay-hints"]["hints"]
         assert any(hint["label"] == ": number" and hint["position"] == [4, 34] for hint in hints), hints
         assert not any("factory" in hint["label"] for hint in hints), hints
+
+    with Session(library) as session:
+        source = CONTEXTUAL_FIELDS
+        queries = [query(source, "type", "fields.type", len("fields.ty")),
+                   query(source, "export", "fields.export", len("fields.ex"))]
+        contextual = session(initial({"main.tua": source}, "main.tua", queries))
+        replies = checked(contextual)
+        assert not contextual["diagnostics"], contextual
+        assert replies["type"]["type"] == "string", replies
+        assert replies["export"]["type"] == "number", replies
+        report["contextualFieldNames"] = contextual
 
     return report
 

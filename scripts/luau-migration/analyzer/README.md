@@ -227,6 +227,15 @@ while preserving checks for missing iterator arguments and result types.
 numeric inference, a missing iterator state, and emitted Lua on a stock
 interpreter. Unmodified upstream sources remain available for comparison.
 
+The native build applies `upstream-54a2ea0-table-type-recovery.patch` to the
+pinned parser. On a new line, a following `type` or `export type` declaration
+ends recovery for a record whose closing brace is missing. The parser keeps
+the original syntax diagnostic and parses the following alias as an ordinary
+statement. Valid contextual field names such as `type: string` and
+`export: number` still parse normally. The linked recovery suite exercises
+typed completion for both following declaration forms and retains the
+syntax error for the incomplete record.
+
 For a local non-publishing preview, `scripts/package_release.py archive
 --native-deps PATH ...` includes the pinned notices, target-filtered compiled
 CycloneDX SBOM, lockfile, and native patch digests. Stage the same notices

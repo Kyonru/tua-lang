@@ -6041,3 +6041,26 @@ qualification, and M8 requires a replay using its final HEAD.
   scope collector used by file moves and Asset Inventory.
   `stock-lexical-scope-shader-replay.log` SHA
   `9fbe6ed33ff03df00e01439695a4465a0588a018369f8a627887c02712135cce`.
+- All nine linked recovery controls now pass with real Luau declarations
+  and current source snapshots. The covered cases include a malformed
+  provider across a multi-module require chain, continued argument
+  checking for a source-backed method, unsaved numeric-to-string type
+  changes, and inferred configuration fields under the LÖVE host contract.
+  `native-table-type-recovery-lsp.log` SHA
+  `a039c243b9ea0c9fd1e6d7ebaa240e5d1cfccc09aa28bb114a472358b979131c`.
+  The pinned parser patch
+  `upstream-54a2ea0-table-type-recovery.patch` has SHA
+  `4ca8c696d3fcd3753a6827e15667da051cf9a04a0239b9a202fd9ee6253c76f4`.
+  It leaves original pinned source and comparison builds intact. The
+  production build verifies the original and patched bytes. Directly
+  comparing the adapters across six incomplete records confirmed that
+  the following local or exported type alias retains its exact callable
+  signature and the original syntax diagnostic. The generated `unknown`
+  recovery type and the spurious `Unknown type` diagnostic disappear.
+  `native-table-type-recovery-comparison.json` SHA
+  `1e51a61306ab64f2a05198fd3f4828fe2dc6d61dc5cb12ad04fb3d2ce1ab2ec2`.
+  Valid contextual `type` and `export` fields retain checked `string`
+  and `number` types in the native document replay
+  `190ed42875f46249c8b5c74ae67906db03bd54d7d5d0a0c8cce27ca3e05d088f`.
+  The integrated native and cross-module reference probes passed, along
+  with 21 release tooling tests. Final installed platform runs remain open.

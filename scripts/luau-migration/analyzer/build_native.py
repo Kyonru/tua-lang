@@ -23,6 +23,7 @@ from prepare_contextual_declaration import prepare_contextual_declaration  # noq
 from prepare_late_generic_bounds import prepare_late_generic_bounds  # noqa: E402
 from prepare_readonly import prepare_readonly  # noqa: E402
 from prepare_single_binding_iteration import prepare_single_binding_iteration  # noqa: E402
+from prepare_table_type_recovery import prepare_table_type_recovery  # noqa: E402
 
 
 
@@ -85,6 +86,7 @@ def main():
         output.mkdir(parents=True, exist_ok=True)
         context = prepare_native_context(luau, work)
         prepare_single_binding_iteration(luau, context)
+        prepare_table_type_recovery(luau, context)
         readonly = prepare_readonly(luau, context, work / "context-readonly")
         options = [
             "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_VERSION_MINIMUM=3.10",

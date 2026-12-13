@@ -1,7 +1,32 @@
+#![cfg(feature = "luau-migration-spike")]
+
 use super::*;
 
+const AGENT_MODULE: &str = r#"export type Agent = {
+  health: number,
+  takeDamage: (self: Agent, amount: number) -> (),
+}
+
+local function takeDamage(self: Agent, amount: number)
+  self.health -= amount
+end
+
+local function spawn(): Agent
+  return { health = 100, takeDamage = takeDamage }
+end
+
+"#;
+
+const AGENT_FACTORY: &str = r#"local Agents = require("./agent")
+
+local function spawn(): Agents.Agent
+  return Agents.spawn()
+end
+
+return { spawn = spawn }
+"#;
+
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn unclosed_comment_does_not_expose_following_text_as_code() {
     let project = TempProject::new("unclosed-comment-scope");
     let uri = &project.uri_for("main.luau");
@@ -16,7 +41,6 @@ fn unclosed_comment_does_not_expose_following_text_as_code() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn incomplete_function_header_does_not_promote_body_local_to_top_level() {
     let project = TempProject::new("incomplete-function-scope");
     let uri = &project.uri_for("main.luau");
@@ -31,7 +55,6 @@ fn incomplete_function_header_does_not_promote_body_local_to_top_level() {
 }
 
 #[test]
-#[cfg(feature = "luau-migration-spike")]
 fn cold_malformed_line_keeps_later_completion_hover_and_signature() {
     let project = TempProject::new("cold-native-recovery");
     let prefix = "type Actor = { hp: number, name: string }\nlocal actor: Actor = { hp = 10, name = \"Ada\" }\n";
@@ -66,9 +89,12 @@ fn cold_malformed_line_keeps_later_completion_hover_and_signature() {
 #[test]
 fn malformed_consumer_does_not_report_false_imported_self_mismatch() {
     let temp = TempProject::new("malformed-imported-self");
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/agent.tua", "class Agent {\n  health: number = 100\n  takeDamage(amount: number): nil { self.health -= amount }\n}\nexport type AgentInstance = Agent\nreturn { Agent = Agent }\n");
-    temp.write("src/factory.tua", "import type { AgentInstance } from \"./agent\"\nlocal Agent = require(\"agent\").Agent\nlocal function spawn(): AgentInstance\n  return Agent.new()\nend\nreturn { spawn = spawn }\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write(
+        "src/agent.tua",
+        &format!("{AGENT_MODULE}return {{ spawn = spawn }}\n"),
+    );
+    temp.write("src/factory.tua", AGENT_FACTORY);
     let valid =
         "local factory = require \"factory\"\nlocal agent = factory.spawn()\nagent:takeDamage(1)\n";
     let invalid = format!("local broken = (\n{valid}");
@@ -87,7 +113,7 @@ fn malformed_consumer_does_not_report_false_imported_self_mismatch() {
         "{malformed:?}"
     );
     assert!(
-        !malformed.iter().any(|item| item["code"] == "TL1003"),
+        !malformed.iter().any(|item| item["code"] == "TL1100"),
         "{malformed:?}"
     );
     let repaired = run_messages(vec![
@@ -99,7 +125,7 @@ fn malformed_consumer_does_not_report_false_imported_self_mismatch() {
         .as_array()
         .unwrap();
     assert!(
-        !repaired.iter().any(|item| item["code"] == "TL1003"),
+        !repaired.iter().any(|item| item["code"] == "TL1100"),
         "{repaired:?}"
     );
 
@@ -114,29 +140,33 @@ fn malformed_consumer_does_not_report_false_imported_self_mismatch() {
         .unwrap();
     assert!(
         diagnostics.iter().any(|item| {
-            item["code"] == "TL1003" && !item["message"].as_str().unwrap_or("").contains("at self")
+            item["code"] == "TL1100"
+                && item["message"].as_str().is_some_and(|message| {
+                    message.contains("number")
+                        && message.contains("string")
+                        && !message.contains("self")
+                })
         }),
         "{diagnostics:?}"
     );
 }
 
 #[test]
-fn cold_invalid_provider_keeps_intact_exported_class_members() {
-    let temp = TempProject::new("cold-invalid-provider-class");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let provider = "final class Agent {\n  health: number = 100\n  takeDamage(amount: number): nil { self.health -= amount }\n}\nexport type AgentInstance = Agent\nreturn { Agent = Agent }\nlocal broken = (\n";
-    let factory = "import type { AgentInstance } from \"./agent\"\nlocal Agent = require(\"agent\").Agent\nlocal function spawn(): AgentInstance\n  return Agent.new()\nend\nreturn { spawn = spawn }\n";
+fn cold_invalid_provider_keeps_intact_exported_record_members() {
+    let temp = TempProject::new("cold-invalid-provider-record");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let provider = format!("{AGENT_MODULE}local broken = (\nreturn {{ spawn = spawn }}\n");
     let service = "local factory = require \"factory\"\nlocal function current()\n  return factory.spawn()\nend\nreturn { current = current }\n";
     let main = "local service = require \"service\"\nlocal agent = service.current()\nlocal hp = agent.health\nagent:takeDamage(1)\n";
-    temp.write("src/agent.tua", provider);
-    temp.write("src/factory.tua", factory);
+    temp.write("src/agent.tua", &provider);
+    temp.write("src/factory.tua", AGENT_FACTORY);
     temp.write("src/service.tua", service);
     temp.write("src/main.tua", main);
     let provider_uri = temp.uri_for("src/agent.tua");
     let main_uri = temp.uri_for("src/main.tua");
     let output = run_messages(vec![
         initialize_with_root(1, temp.uri()),
-        did_open(&provider_uri, provider),
+        did_open(&provider_uri, &provider),
         did_open(&main_uri, main),
         completion_request(2, &main_uri, main, "agent."),
         hover_request(3, &main_uri, main, "agent ="),
@@ -145,8 +175,8 @@ fn cold_invalid_provider_keeps_intact_exported_class_members() {
     ]);
 
     assert_completion_labels(&output, 2, ["takeDamage", "health"]);
-    assert_hover_contains(&output, 3, "local agent: Agent");
-    assert_definition_text(&output, 4, &provider_uri, provider, "takeDamage");
+    assert_hover_contains(&output, 3, "agent: Agent");
+    assert_definition_text(&output, 4, &provider_uri, &provider, "takeDamage");
     let diagnostics = response_with_id(&output, 5)["result"]["items"]
         .as_array()
         .expect("provider diagnostics should be returned");
@@ -157,7 +187,12 @@ fn cold_invalid_provider_keeps_intact_exported_class_members() {
 
 #[test]
 fn semantic_features_survive_incomplete_field_chain_statement() {
-    let uri = "file:///tmp/recovered-love-conf.tua";
+    let project = TempProject::new("recovered-love-conf");
+    let uri = project.uri_for("src/conf.tua");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
     let source = r#"function love.conf(t)
   local bad: number = "oops"
   local title = t.window.title
@@ -165,13 +200,15 @@ fn semantic_features_survive_incomplete_field_chain_statement() {
   t.modules.font
 end
 "#;
+    project.write("src/conf.tua", source);
     let output = run_messages(vec![
-        did_open(uri, source),
-        hover_request(2, uri, source, "bad: number"),
-        completion_request(3, uri, source, "t.modules.font"),
-        inlay_hint_request(4, uri, 0, 0, 6, 0),
+        initialize_with_root(1, project.uri()),
+        did_open(&uri, source),
+        hover_request(2, &uri, source, "bad: number"),
+        completion_request(3, &uri, source, "t.modules.font"),
+        inlay_hint_request(4, &uri, 0, 0, 6, 0),
     ]);
-    let diagnostics = last_published_diagnostics(&output, uri);
+    let diagnostics = last_published_diagnostics(&output, &uri);
     let hints = response_with_id(&output, 4)["result"]
         .as_array()
         .expect("inlay hints should be an array");
@@ -179,19 +216,28 @@ end
     assert!(
         diagnostics
             .iter()
-            .any(|diagnostic| diagnostic["code"] == "TL1003"),
+            .any(|diagnostic| diagnostic["code"] == "TL1100"),
         "{diagnostics:?}"
     );
-    assert_hover_contains(&output, 2, "local bad: number");
-    assert_completion_labels(&output, 3, ["font"]);
-    assert_eq!(
-        inlay_hint_labels(hints),
-        vec![": string | nil", ": string | nil"]
-    );
+    assert_hover_contains(&output, 2, "bad: number");
+    assert_eq!(completion_with_label(&output, 3, "font")["label"], "font");
+    for binding in ["local title", "local identity"] {
+        let position = lsp_position_after(source, binding);
+        assert!(
+            hints.iter().any(|hint| {
+                hint["position"] == position
+                    && matches!(
+                        hint["label"].as_str(),
+                        Some(": string?" | ": string | nil" | ": nil | string")
+                    )
+            }),
+            "{binding}: {hints:?}",
+        );
+    }
 }
 #[test]
-fn semantic_features_use_last_good_snapshot_during_unrecoverable_edits() {
-    let uri = "file:///tmp/last-good-semantics.tua";
+fn semantic_features_use_current_types_during_unrecoverable_edits() {
+    let uri = "file:///tmp/current-recovered-semantics.luau";
     let valid = r#"type Player = {
   hp: number,
 }
@@ -199,101 +245,116 @@ fn semantic_features_use_last_good_snapshot_during_unrecoverable_edits() {
 local player: Player = { hp = 100 }
 local health = player.hp
 "#;
-    let invalid = format!("{valid}local unfinished = (\nlocal nextPlayer: Pl\n");
+    let changed = valid
+        .replace("hp: number", "hp: string")
+        .replace("hp = 100", "hp = 'ready'");
+    let invalid = format!("{changed}local unfinished = (\nlocal nextPlayer: Pl\n");
     let mut server = TestServer::new();
 
     server.send(did_open(uri, valid));
     server.send(did_change(uri, &invalid, 2));
-    server.send(hover_request(3, uri, &invalid, "player: Player"));
+    server.send(hover_request(3, uri, &invalid, "health ="));
     server.send(completion_request(4, uri, &invalid, "nextPlayer: Pl"));
     server.send(inlay_hint_request(5, uri, 0, 0, 8, 0));
 
-    assert_hover_contains(server.output(), 3, "local player: Player");
-    assert_completion_labels(server.output(), 4, ["Player", "SpritePlayer"]);
+    assert_hover_contains(server.output(), 3, "health: string");
+    assert_eq!(
+        completion_with_label(server.output(), 4, "Player")["detail"],
+        "Player"
+    );
 
     let hints = response_with_id(server.output(), 5)["result"]
         .as_array()
         .expect("inlay hints should be an array");
 
-    assert!(inlay_hint_labels(hints).contains(&": number"));
+    let labels = inlay_hint_labels(hints);
+    assert!(labels.contains(&": string"));
+    assert!(!labels.contains(&": number"));
 }
 
 #[test]
-fn incomplete_protocol_member_keeps_hover_and_completion_available() {
-    let uri = "file:///tmp/incomplete-protocol-member.tua";
+fn incomplete_record_member_keeps_hover_and_completion_available() {
+    let uri = "file:///tmp/incomplete-record-member.luau";
     let prefix = r#"local label = "ready"
-local function draw(value: Display): nil
-  value:
+local function draw(value: Display): string
+  return value:render()
 end
-export -- { contract visibility }
-protocol -- { behavior comment }
-Display -- { contract body }
-{
-  render(): string
+export type Display = {
+  render: (self: Display) -> string,
 "#;
 
     for partial_member in [
         "r",
-        "render(",
-        "render(value",
-        "render(value:",
-        "render(value: number",
-        "render(value: {",
-        "render(value: { text",
-        "render(value: { text: string",
-        "render(value: number):",
+        "resize:",
+        "resize: (",
+        "resize: (value",
+        "resize: (value:",
+        "resize: (value: {",
+        "resize: (value: { text",
+        "resize: (value: { text: string",
+        "resize: (value: number) ->",
     ] {
         let source = format!("{prefix}  {partial_member}\n");
         let output = run_messages(vec![
             did_open(uri, &source),
-            completion_request(2, uri, &source, "value:"),
+            completion_request(2, uri, &source, "return value:"),
             hover_request(3, uri, &source, "label ="),
         ]);
         let diagnostics = last_published_diagnostics(&output, uri);
 
         assert!(
-            diagnostics.iter().any(|diagnostic| {
-                diagnostic["code"] == "TL0001"
-                    || diagnostic["message"]
-                        .as_str()
-                        .is_some_and(|message| message.contains("unclosed protocol `Display`"))
-            }),
+            diagnostics.iter().any(|diagnostic| diagnostic["code"] == "TL0001"),
             "the original syntax error should remain visible while editor queries recover for `{partial_member}`: {diagnostics:#?}"
         );
-        assert_completion_labels(&output, 2, ["render"]);
-        assert_hover_contains(&output, 3, "local label: string");
+        assert_eq!(
+            completion_with_label(&output, 2, "render")["detail"],
+            "(Display) -> string",
+            "{partial_member}",
+        );
+        assert_hover_contains(&output, 3, "label: string");
     }
 }
 
 #[test]
-fn missing_protocol_closer_does_not_hide_following_protocol_members() {
-    let uri = "file:///tmp/missing-protocol-closer-before-next-declaration.tua";
-    let source = r#"export protocol Updatable {
-  update(dt: number): nil
-  r
-export -- public drawable contract
-protocol -- name on the next line
-Drawable -- body follows separately
-{
-  draw(): nil
+fn missing_record_closer_keeps_following_alias_and_checked_members() {
+    let uri = "file:///tmp/missing-record-closer-before-next-declaration.luau";
+    let prefix = "export type Updatable = {\n  update: (self: Updatable, dt: number) -> (),\n";
+    let suffix = r#"type Drawable = {
+  draw: (self: Drawable) -> (),
 }
-local function render(value: Drawable): nil
-  value:
+local function render(value: Drawable)
+  value:draw()
 end
 "#;
-    let output = run_messages(vec![
-        did_open(uri, source),
-        completion_request(2, uri, source, "  value:"),
-    ]);
-    let diagnostics = last_published_diagnostics(&output, uri);
+    for partial_member in ["", "  r\n", "  resize:\n"] {
+        for export in ["", "export "] {
+            let source = format!("{prefix}{partial_member}{export}{suffix}");
+            let output = run_messages(vec![
+                did_open(uri, &source),
+                completion_request(2, uri, &source, "  value:"),
+            ]);
+            let diagnostics = last_published_diagnostics(&output, uri);
 
-    assert!(
-        diagnostics.iter().any(|diagnostic| diagnostic["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("unclosed protocol `Updatable`"))),
-        "the incomplete first declaration must remain diagnosed: {diagnostics:#?}"
-    );
-    assert!(response_with_id(&output, 2)["result"]
-        .as_array()
-        .is_some_and(|items| items.iter().any(|item| item["label"] == "draw")));
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic["code"] == "TL0001"),
+                "the incomplete first declaration must remain diagnosed: {diagnostics:#?}"
+            );
+            assert!(
+                diagnostics.iter().all(|diagnostic| {
+                    !diagnostic["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("Unknown type 'Drawable'")
+                }),
+                "the following declaration must bind its checked type: {diagnostics:#?}"
+            );
+            assert_eq!(
+                completion_with_label(&output, 2, "draw")["detail"],
+                "(Drawable) -> ()",
+                "{source}"
+            );
+        }
+    }
 }
