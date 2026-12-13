@@ -81,7 +81,7 @@ struct LuauShaderSnapshot {
 /// Immutable current-revision GLSL work from already checked native modules.
 /// It owns no general-purpose type graph and never reads a shader from disk.
 #[cfg(feature = "luau-migration-spike")]
-pub(super) struct AdoptedShaderBatch {
+pub(super) struct ShaderBatch {
     pub(super) requests: Vec<tua_core::shader_validation::ShaderValidationRequest>,
     catalogs: Vec<Arc<tua_core::analysis::luau_shader::LuauShaderCatalog>>,
     sources: BTreeMap<PathBuf, Arc<str>>,
@@ -90,7 +90,7 @@ pub(super) struct AdoptedShaderBatch {
 }
 
 #[cfg(feature = "luau-migration-spike")]
-impl AdoptedShaderBatch {
+impl ShaderBatch {
     fn add_request(
         &mut self,
         request: tua_core::shader_validation::ShaderValidationRequest,
@@ -1263,27 +1263,30 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    pub(super) fn adopted_shader_batch(
+    fn checked_shader_batch(
         &self,
         settings: &WorkspaceSettings,
-    ) -> Result<Option<AdoptedShaderBatch>, String> {
+    ) -> Result<Option<ShaderBatch>, String> {
         let snapshots = self
             .luau_shader_snapshots
             .lock()
             .map_err(|_| "shader validation snapshot lock poisoned")?;
-        let mut batch = AdoptedShaderBatch {
+        let mut batch = ShaderBatch {
             requests: Vec::new(),
             catalogs: Vec::new(),
             sources: BTreeMap::new(),
-            configs: Vec::new(),
+            configs: self
+                .project_model
+                .as_ref()
+                .into_iter()
+                .flat_map(ProjectModel::workspaces)
+                .map(|workspace| (workspace.root().to_path_buf(), workspace.config().clone()))
+                .collect(),
             settings: settings.clone(),
         };
         for inputs in self.luau_inputs.values() {
             let workspace = &inputs.workspace;
             let config = workspace.config();
-            batch
-                .configs
-                .push((workspace.root().to_path_buf(), config.clone()));
             if config.shaders.validate == tua_core::config::ShaderValidationMode::Off
                 || !inputs.diagnostics.is_empty()
                 || inputs.definitions.is_err()
@@ -1332,23 +1335,25 @@ impl AnalysisHost {
         &self,
         settings: &WorkspaceSettings,
         cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
-    ) -> Result<AdoptedShaderBatch, String> {
-        let mut batch = match self.adopted_shader_batch(settings)? {
+    ) -> Result<ShaderBatch, String> {
+        let mut batch = match self.checked_shader_batch(settings)? {
             Some(batch) => batch,
             None => {
                 self.qualify_idle_shader_assets(cancellation)?;
-                self.adopted_shader_batch(settings)?.ok_or_else(|| {
+                self.checked_shader_batch(settings)?.ok_or_else(|| {
                     "Current shader loader facts are unavailable after qualification".to_owned()
                 })?
             }
         };
-        for inputs in self.luau_inputs.values() {
+        let Some(model) = self.project_model.as_ref() else {
+            return Ok(batch);
+        };
+        for workspace in model.workspaces() {
             if cancellation.is_cancelled() {
                 return Err("shader asset qualification cancelled".to_owned());
             }
-            let workspace = &inputs.workspace;
             let owns = |path: &Path| {
-                self.luau_workspace_for_path(path)
+                workspace_owner_for_path(model, path)
                     .is_some_and(|owner| owner.root() == workspace.root())
             };
             for request in self
@@ -2979,6 +2984,7 @@ impl AnalysisSnapshot {
         self.core.file_rename_edits(old_path, new_path)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn shader_requests(
         &self,
         overlays: &std::collections::BTreeMap<PathBuf, String>,
@@ -3021,6 +3027,7 @@ impl AnalysisSnapshot {
         Ok(requests)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn apply_shader_policy(&self, diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
         diagnostics
             .into_iter()

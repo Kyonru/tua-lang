@@ -1,11 +1,17 @@
 //! Shader compilation has its own idle worker; interactive requests never wait for LOVE.
+#[cfg(not(feature = "luau-migration-spike"))]
 use super::analysis::AnalysisSnapshot;
-use super::protocol::{lsp_diagnostic_from_core, publish_diagnostics};
+#[cfg(not(feature = "luau-migration-spike"))]
+use super::protocol::lsp_diagnostic_from_core;
+use super::protocol::publish_diagnostics;
 use super::scheduler::ServerEvent;
-use super::uri::{path_from_uri, uri_from_path};
+use super::uri::path_from_uri;
+#[cfg(not(feature = "luau-migration-spike"))]
+use super::uri::uri_from_path;
 use super::LspServer;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+#[cfg(not(feature = "luau-migration-spike"))]
 use std::path::PathBuf;
 use std::sync::mpsc::{self, SyncSender};
 use std::time::{Duration, Instant};
@@ -28,7 +34,9 @@ pub(super) struct ShaderState {
 
 struct Job {
     generation: u64,
+    #[cfg(not(feature = "luau-migration-spike"))]
     legacy: Option<AnalysisSnapshot>,
+    #[cfg(not(feature = "luau-migration-spike"))]
     overlays: BTreeMap<PathBuf, String>,
     #[cfg(feature = "luau-migration-spike")]
     adopted: Option<(
@@ -78,16 +86,18 @@ impl ShaderWorker {
                             host.complete_shader_batch(settings, cancellation)
                         })
                         .transpose()?;
-                    #[allow(unused_mut)]
-                    let mut requests = match &job.legacy {
+                    #[cfg(not(feature = "luau-migration-spike"))]
+                    let requests = match &job.legacy {
                         Some(snapshot) => snapshot.shader_requests(&job.overlays)?,
                         None => Vec::new(),
                     };
                     #[cfg(feature = "luau-migration-spike")]
-                    if let Some(adopted) = &adopted {
-                        requests.extend(adopted.requests.iter().cloned());
-                    }
-                    tua_core::shader_validation::check_request_limits(&requests)?;
+                    let requests = adopted
+                        .as_ref()
+                        .map_or(&[][..], |batch| batch.requests.as_slice());
+                    #[cfg(not(feature = "luau-migration-spike"))]
+                    let requests = requests.as_slice();
+                    tua_core::shader_validation::check_request_limits(requests)?;
                     let inputs: Vec<_> = requests
                         .iter()
                         .map(|request| {
@@ -104,7 +114,7 @@ impl ShaderWorker {
                         if inputs == previous_inputs && validator_key == previous_validator {
                             previous_outcomes.clone()
                         } else {
-                            let outcomes = validator.validate(&requests)?;
+                            let outcomes = validator.validate(requests)?;
                             if outcomes.len() != requests.len() {
                                 return Err("incomplete shader validator results".to_owned());
                             }
@@ -114,7 +124,7 @@ impl ShaderWorker {
                             outcomes
                         };
                     let mut diagnostics = BTreeMap::<String, Vec<Value>>::new();
-                    for diagnostic in validation_diagnostics(&requests, &outcomes) {
+                    for diagnostic in validation_diagnostics(requests, &outcomes) {
                         #[cfg(feature = "luau-migration-spike")]
                         if let Some(adopted) = adopted
                             .as_ref()
@@ -125,6 +135,7 @@ impl ShaderWorker {
                             }
                             continue;
                         }
+                        #[cfg(not(feature = "luau-migration-spike"))]
                         if let Some(snapshot) = &job.legacy {
                             for diagnostic in snapshot.apply_shader_policy(vec![diagnostic]) {
                                 let source = snapshot.source(&diagnostic.file).unwrap_or("");
@@ -192,7 +203,7 @@ impl ShaderWorker {
         #[cfg(feature = "luau-migration-spike")]
         let mut native_cancel = None;
         #[cfg(feature = "luau-migration-spike")]
-        let adopted = if server.analysis.has_luau_projects() {
+        let adopted = if server.analysis.project_model().is_some() {
             match tua_core::analysis::luau_spike::LuauCancellation::new() {
                 Ok(token) => {
                     native_cancel = Some(token.clone());
@@ -206,11 +217,13 @@ impl ShaderWorker {
         } else {
             None
         };
+        #[cfg(not(feature = "luau-migration-spike"))]
         let legacy = server.analysis.has_legacy_projects().then(|| {
             server
                 .analysis
                 .snapshot(&server.workspace_folders, &server.settings)
         });
+        #[cfg(not(feature = "luau-migration-spike"))]
         let overlays = server
             .analysis
             .open_uris()
@@ -230,7 +243,9 @@ impl ShaderWorker {
             .collect();
         let job = Job {
             generation: server.shaders.generation,
+            #[cfg(not(feature = "luau-migration-spike"))]
             legacy,
+            #[cfg(not(feature = "luau-migration-spike"))]
             overlays,
             #[cfg(feature = "luau-migration-spike")]
             adopted,

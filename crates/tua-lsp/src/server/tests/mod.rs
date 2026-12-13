@@ -1292,9 +1292,11 @@ fn assert_completion_labels<const N: usize>(output: &[Value], id: u64, expected:
 }
 
 fn completion_labels(output: &[Value], id: u64) -> Vec<&str> {
-    response_with_id(output, id)["result"]
+    let result = &response_with_id(output, id)["result"];
+    result
         .as_array()
-        .expect("completion result should be an array")
+        .or_else(|| result["items"].as_array())
+        .unwrap_or_else(|| panic!("expected an LSP completion result: {result}"))
         .iter()
         .map(|item| {
             item["label"]

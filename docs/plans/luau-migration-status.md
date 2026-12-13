@@ -5771,3 +5771,9 @@ qualification, and M8 requires a replay using its final HEAD.
   defects must be reconciled by ownership before core retirement. The raw
   inventory is `native-lsp-retirement-inventory.log` SHA
   `36f7a7f6bfcc491809ec972c254084d2bb0a0d662022da3c175388ded7a6ac79`.
+- The linked shader worker now uses the same retained capture in marker-free
+  Lua-only folders and adopted folders. It no longer constructs a legacy
+  semantic snapshot for a mixed workspace's shader pass. The nine passing
+  editor checks include the marker-free Lua loader, a mixed native import,
+  dirty GLSL and inline mapping, validator reuse, shutdown, trust, and hover
+  during active GLSL validation.
