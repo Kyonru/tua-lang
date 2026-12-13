@@ -327,6 +327,7 @@ impl AnalysisSnapshot {
         }
         let mut diagnostics = file.diagnostics.clone();
         diagnostics.extend(self.checker_diagnostics(path.as_ref(), file));
+        #[cfg(test)]
         diagnostics.extend(self.emission_diagnostics(path.as_ref(), file));
 
         let project_type_diagnostics = self.project_type_diagnostics(path.as_ref(), file);
@@ -492,6 +493,7 @@ impl AnalysisSnapshot {
             .clone()
     }
 
+    #[cfg(test)]
     fn emission_diagnostics(&self, path: &Path, file: &AnalysisFile) -> Vec<Diagnostic> {
         if file.kind != AnalysisSourceKind::Tua {
             return Vec::new();

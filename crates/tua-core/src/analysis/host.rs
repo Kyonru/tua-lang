@@ -1562,6 +1562,7 @@ impl AnalysisHost {
             definition_cache: Arc::clone(&self.definition_cache),
             shader_lint_cache: Arc::new(OnceLock::new()),
             project_diagnostics_cache: Arc::new(Mutex::new(BTreeMap::new())),
+            #[cfg(test)]
             emission_diagnostics_cache: Arc::new(Mutex::new(BTreeMap::new())),
             reverse_reference_index: Arc::new(OnceLock::new()),
             reverse_reference_index_build_lock: Arc::new(Mutex::new(())),

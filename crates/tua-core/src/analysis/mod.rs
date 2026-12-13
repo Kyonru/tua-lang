@@ -274,6 +274,7 @@ pub struct AnalysisSnapshot {
     shader_lint_cache: Arc<OnceLock<BTreeMap<PathBuf, Vec<Diagnostic>>>>,
     dialogue_diagnostics: Arc<OnceLock<BTreeMap<PathBuf, Vec<Diagnostic>>>>,
     project_diagnostics_cache: Arc<Mutex<BTreeMap<PathBuf, Vec<Diagnostic>>>>,
+    #[cfg(test)]
     emission_diagnostics_cache: Arc<Mutex<BTreeMap<PathBuf, Vec<Diagnostic>>>>,
     reverse_reference_index: Arc<OnceLock<ReverseReferenceIndex>>,
     reverse_reference_index_build_lock: Arc<Mutex<()>>,
@@ -2651,6 +2652,7 @@ fn analysis_asset_roots<'a>(
     }
 }
 
+#[cfg(test)]
 fn module_name_for_import_specifier(
     current_path: &Path,
     specifier: &str,
@@ -2688,6 +2690,7 @@ fn module_name_for_import_specifier(
     )
 }
 
+#[cfg(test)]
 fn module_name_for_project_import(
     specifier: &str,
     known_paths: &BTreeSet<PathBuf>,
@@ -2722,6 +2725,7 @@ fn module_name_for_project_import(
     None
 }
 
+#[cfg(test)]
 fn module_name_for_import_base(
     base: PathBuf,
     known_paths: &BTreeSet<PathBuf>,
@@ -2771,6 +2775,7 @@ fn is_project_import_specifier(specifier: &str) -> bool {
     !specifier.is_empty() && !specifier.starts_with('.') && !has_parent_path_component(specifier)
 }
 
+#[cfg(test)]
 fn is_parent_relative_import_specifier(specifier: &str) -> bool {
     specifier.starts_with("../")
         || specifier.starts_with("./") && has_parent_path_component(specifier)
@@ -2808,6 +2813,7 @@ fn module_candidates(root: &Path, relative: &Path, extensions: &[&str]) -> Vec<P
     candidates
 }
 
+#[cfg(test)]
 fn module_name_for_import_candidate(
     path: &Path,
     source_roots: &[PathBuf],
@@ -2821,6 +2827,7 @@ fn module_name_for_import_candidate(
     )
 }
 
+#[cfg(test)]
 fn module_candidate_exists(candidate: &Path, known_paths: &BTreeSet<PathBuf>) -> bool {
     known_paths.contains(candidate) || candidate.is_file()
 }

@@ -3,6 +3,7 @@ use crate::types::{FunctionType, IndexFallback, MetatableFacts, TableField, Tabl
 pub(crate) const TYPE_NAME: &str = "Vec2";
 pub(crate) const CONSTRUCTOR_NAME: &str = "vec2";
 pub(crate) const RUNTIME_MODULE: &str = "brinevector";
+#[cfg(test)]
 pub(crate) const EMITTED_CONSTRUCTOR_LOCAL: &str = "__tua_vec2";
 
 const BUILTIN_TYPE_NAMES: &[&str] = &[TYPE_NAME];

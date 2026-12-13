@@ -1,12 +1,18 @@
+#[cfg(test)]
 use std::ops::Range;
 
+#[cfg(test)]
 use full_moon::ast::{self, LuaVersion};
+#[cfg(test)]
 use full_moon::node::Node;
+#[cfg(test)]
 use full_moon::tokenizer::{Lexer, Position, Token, TokenKind, TokenReference};
 
 use crate::classes;
 use crate::parser::ParserLineProvenance;
-use crate::{ParsedSource, SourcePosition, SourceSpan};
+#[cfg(test)]
+use crate::ParsedSource;
+use crate::{SourcePosition, SourceSpan};
 
 mod operation;
 
@@ -64,11 +70,13 @@ struct LoweredLine {
 #[derive(Clone, Debug)]
 pub(crate) struct LoweringDocument {
     lines: Vec<LoweredLine>,
+    #[cfg(test)]
     fallback_span: SourceSpan,
 }
 
 impl LoweringDocument {
     fn from_source(source: &str) -> Self {
+        #[cfg(test)]
         let fallback_span = line_span(source, 1);
         let lines = split_lines(source)
             .into_iter()
@@ -84,10 +92,12 @@ impl LoweringDocument {
 
         Self {
             lines,
+            #[cfg(test)]
             fallback_span,
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn from_erased_ast(ast: &ast::Ast, parsed: &ParsedSource) -> Self {
         let fallback_span = parsed.span.unwrap_or_else(|| line_span(&parsed.source, 1));
         let output = ast.to_string();
@@ -151,6 +161,7 @@ impl LoweringDocument {
         self.lines.iter().map(|line| line.text.as_str()).collect()
     }
 
+    #[cfg(test)]
     pub(crate) fn operation(
         &self,
         lowering: LoweringKind,
@@ -161,6 +172,7 @@ impl LoweringDocument {
         LoweringOperation::replace(range, replacement, source_span, lowering)
     }
 
+    #[cfg(test)]
     pub(crate) fn source_span_at(&self, offset: usize) -> SourceSpan {
         line_at_offset(&self.lines, offset)
             .map(|line| line.source_span)
@@ -180,6 +192,7 @@ impl LoweringDocument {
         Ok(())
     }
 
+    #[cfg(test)]
     fn push_syntax_text(&mut self, text: &str, origin: Option<(SourceSpan, LoweringKind)>) {
         let inherited = self
             .lines
@@ -211,6 +224,7 @@ impl LoweringDocument {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn finish(self) -> LuaEmission {
         let raw = self.code();
         let trimmed = raw.trim_matches(char::is_whitespace);
@@ -281,6 +295,7 @@ pub(crate) fn lower_classes_for_parser(source: &str) -> (String, Vec<ParserLineP
 }
 
 #[derive(Clone, Debug)]
+#[cfg(test)]
 struct SyntaxTokenOrigin {
     start: usize,
     end: usize,
@@ -290,6 +305,7 @@ struct SyntaxTokenOrigin {
     lowering: LoweringKind,
 }
 
+#[cfg(test)]
 fn surviving_syntax_tokens(ast: &ast::Ast, parsed: &ParsedSource) -> Vec<SyntaxTokenOrigin> {
     let mut tokens = Vec::new();
 
@@ -307,6 +323,7 @@ fn surviving_syntax_tokens(ast: &ast::Ast, parsed: &ParsedSource) -> Vec<SyntaxT
     tokens
 }
 
+#[cfg(test)]
 fn collect_reference_origins(
     reference: &TokenReference,
     parsed: &ParsedSource,
@@ -336,6 +353,7 @@ fn collect_reference_origins(
     }
 }
 
+#[cfg(test)]
 fn positioned_token_origin(
     token: &Token,
     parsed: &ParsedSource,
@@ -352,6 +370,7 @@ fn positioned_token_origin(
     parser_range_origin(parsed, start, end)
 }
 
+#[cfg(test)]
 fn parser_range_origin(
     parsed: &ParsedSource,
     start: Position,
@@ -379,6 +398,7 @@ fn parser_range_origin(
     Some((source_span, LoweringKind::Source))
 }
 
+#[cfg(test)]
 fn line_at_offset(lines: &[LoweredLine], offset: usize) -> Option<&LoweredLine> {
     let mut cursor = 0usize;
 
@@ -401,6 +421,7 @@ fn split_lines(text: &str) -> Vec<&str> {
     }
 }
 
+#[cfg(test)]
 fn line_span(source: &str, line: usize) -> SourceSpan {
     text_line_span(
         source.lines().nth(line.saturating_sub(1)).unwrap_or(""),

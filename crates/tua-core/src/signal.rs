@@ -20,6 +20,7 @@ use crate::{Diagnostic, DiagnosticCode, TypedFunction, TypedParameter};
 pub(crate) const TYPE_NAME: &str = "SignalBus";
 pub(crate) const CONSTRUCTOR_NAME: &str = "signal";
 pub(crate) const RUNTIME_MODULE: &str = "tuasignal";
+#[cfg(test)]
 pub(crate) const EMITTED_CONSTRUCTOR_LOCAL: &str = "__tua_signal";
 
 const BUILTIN_TYPE_NAMES: &[&str] = &[TYPE_NAME];

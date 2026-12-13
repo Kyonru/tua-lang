@@ -1,5 +1,5 @@
 use super::*;
-use crate::{DiagnosticCode, SourceSpan};
+use crate::{DiagnosticCode, LuaLineProvenance, SourceSpan};
 
 #[test]
 fn snapshot_type_aliases_emit_no_runtime_code() {

@@ -16,6 +16,7 @@ pub(crate) const EVENT_PAYLOAD_TYPE: &str = "AudioEventPayload";
 pub(crate) const CONTROL_STATE_TYPE: &str = "AudioControlState";
 pub(crate) const CONSTRUCTOR_NAME: &str = "audioSystem";
 pub(crate) const RUNTIME_MODULE: &str = "tuaaudio";
+#[cfg(test)]
 pub(crate) const EMITTED_CONSTRUCTOR_LOCAL: &str = "__tua_audio_system";
 
 const BUILTIN_TYPE_NAMES: &[&str] = &[

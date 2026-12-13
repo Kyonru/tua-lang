@@ -9,6 +9,7 @@ pub(crate) const TYPE_NAME: &str = "Store";
 pub(crate) const STATE_TYPE: &str = "StoreState";
 pub(crate) const CONSTRUCTOR_NAME: &str = "store";
 pub(crate) const RUNTIME_MODULE: &str = "tuastore";
+#[cfg(test)]
 pub(crate) const EMITTED_CONSTRUCTOR_LOCAL: &str = "__tua_store";
 
 const METHOD_NAMES: &[&str] = &["get", "set", "update", "subscribe", "watch", "revision"];

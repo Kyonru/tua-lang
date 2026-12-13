@@ -21,6 +21,7 @@ pub(crate) const CONFIG_TYPE_NAME: &str = "InputConfig";
 pub(crate) const SOURCE_TYPE_NAME: &str = "InputSource";
 pub(crate) const CONSTRUCTOR_NAME: &str = "input";
 pub(crate) const RUNTIME_MODULE: &str = "baton";
+#[cfg(test)]
 pub(crate) const EMITTED_CONSTRUCTOR_LOCAL: &str = "__tua_input";
 
 const BUILTIN_TYPE_NAMES: &[&str] = &[TYPE_NAME, CONFIG_TYPE_NAME, SOURCE_TYPE_NAME];

@@ -12,7 +12,9 @@ use crate::asset::{self, AssetIndex, AssetLoaderKind, AssetMetadata, AssetValida
 use crate::ast_utils::{
     assignment_expression_for_local, field_chain_before_first_call, token_text,
 };
+#[cfg(test)]
 use crate::emit::lowering::{LoweringDocument, LoweringOperation};
+#[cfg(test)]
 use crate::emit::LoweringKind;
 use crate::inspector::{
     InspectorItem, SpriteAnimationInspection, SpriteAssetInspection, SpriteChildInspection,
@@ -36,7 +38,9 @@ pub(crate) const RANGE_CONFIG_TYPE_NAME: &str = "SpriteFrameRangeConfig";
 pub(crate) const MARKER_CONFIG_TYPE_NAME: &str = "SpriteMarkerConfig";
 pub(crate) const FRAME_METADATA_CONFIG_TYPE_NAME: &str = "SpriteFrameMetadataConfig";
 pub(crate) const CHILD_CONFIG_TYPE_NAME: &str = "SpriteChildConfig";
+#[cfg(test)]
 pub(crate) const RUNTIME_MODULE: &str = "anim8";
+#[cfg(test)]
 pub(crate) const PLAYER_RUNTIME_MODULE: &str = "tuasprite";
 
 const BUILTIN_TYPE_NAMES: &[&str] = &[
@@ -349,6 +353,7 @@ pub(crate) fn parse_sprite_declarations(
     (declarations, Vec::new())
 }
 
+#[cfg(test)]
 pub(crate) fn lowering_operations(
     document: &LoweringDocument,
     parsed: &crate::ParsedSource,
@@ -396,6 +401,7 @@ pub(crate) fn lowering_operations(
     operations
 }
 
+#[cfg(test)]
 fn original_sprite_statement_span(
     source: &str,
     declaration: &SpriteDeclaration,
@@ -423,6 +429,7 @@ fn original_sprite_statement_span(
     ))
 }
 
+#[cfg(test)]
 fn source_position_from_byte(source: &str, byte: usize) -> crate::SourcePosition {
     let mut line = 1usize;
     let mut column = 1usize;
@@ -1803,6 +1810,7 @@ fn sprite_declaration_from_config(
     }
 }
 
+#[cfg(test)]
 fn find_sprite_statement(output: &str, declaration: &SpriteDeclaration) -> Option<(usize, usize)> {
     output
         .find(&declaration.statement_text)
@@ -2640,6 +2648,7 @@ fn sprite_diagnostic(path: &Path, span: SourceSpan, message: impl Into<String>) 
     .with_code(DiagnosticCode::DOMAIN_SPRITE)
 }
 
+#[cfg(test)]
 fn lower_sprite_declaration(declaration: &SpriteDeclaration) -> String {
     let image_local = format!("{}Image", declaration.name);
     let grid_local = format!("{}Grid", declaration.name);
@@ -2815,6 +2824,7 @@ fn lower_sprite_declaration(declaration: &SpriteDeclaration) -> String {
     output
 }
 
+#[cfg(test)]
 fn grid_constructor(frame: SpriteFrame, image_local: &str) -> String {
     let mut arguments = format!(
         "{}, {}, {image_local}:getWidth(), {image_local}:getHeight()",
@@ -2835,10 +2845,12 @@ fn grid_constructor(frame: SpriteFrame, image_local: &str) -> String {
     format!("anim8.newGrid({arguments})")
 }
 
+#[cfg(test)]
 fn animation_grid_local(declaration: &SpriteDeclaration, animation: &SpriteAnimation) -> String {
     format!("{}_{}Grid", declaration.name, animation.name)
 }
 
+#[cfg(test)]
 fn lower_animation(animation: &SpriteAnimation, grid_local: &str) -> String {
     let selectors = animation
         .ranges
@@ -2877,6 +2889,7 @@ fn lower_animation(animation: &SpriteAnimation, grid_local: &str) -> String {
     format!("anim8.newAnimation({frames}, {durations}{on_loop})")
 }
 
+#[cfg(test)]
 fn lua_string_or_number(value: &str) -> String {
     if value.parse::<u32>().is_ok() {
         value.to_owned()
@@ -2889,6 +2902,7 @@ fn string_literal_value(token: &TokenReference) -> Option<String> {
     String::from_utf8(crate::ast_utils::string_literal_runtime_bytes(token)?).ok()
 }
 
+#[cfg(test)]
 fn lua_string_literal(value: &str) -> String {
     format!("{value:?}")
 }

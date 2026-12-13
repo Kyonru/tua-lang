@@ -1048,6 +1048,7 @@ pub(crate) fn class_has_generic_ancestor(
     false
 }
 
+#[cfg(test)]
 pub(crate) fn class_method_is_final(
     classes: &[ClassDeclaration],
     class_name: &str,

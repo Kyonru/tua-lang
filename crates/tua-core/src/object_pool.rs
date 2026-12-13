@@ -19,6 +19,7 @@ pub(crate) const TYPE_NAME: &str = "ObjectPool";
 pub(crate) const OPTIONS_TYPE: &str = "ObjectPoolOptions";
 pub(crate) const CONSTRUCTOR_NAME: &str = "objectPool";
 pub(crate) const RUNTIME_MODULE: &str = "tuaobjectpool";
+#[cfg(test)]
 pub(crate) const EMITTED_CONSTRUCTOR_LOCAL: &str = "__tua_object_pool";
 
 const METHOD_NAMES: &[&str] = &[

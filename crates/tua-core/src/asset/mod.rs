@@ -163,6 +163,7 @@ impl AssetLoaderKind {
         }
     }
 
+    #[cfg(test)]
     pub(crate) const fn supports_string_sugar(self) -> bool {
         matches!(
             self,

@@ -17,6 +17,7 @@ pub(crate) const EVENT_TYPE: &str = "StateMachineEvent";
 pub(crate) const CALLBACK_TYPE: &str = "StateMachineCallback";
 pub(crate) const CONSTRUCTOR_NAME: &str = "stateMachine";
 pub(crate) const RUNTIME_MODULE: &str = "tuastatemachine";
+#[cfg(test)]
 pub(crate) const EMITTED_CONSTRUCTOR_LOCAL: &str = "__tua_state_machine";
 
 const BUILTIN_TYPE_NAMES: &[&str] = &[TYPE_NAME, OPTIONS_TYPE, EVENT_TYPE, CALLBACK_TYPE];

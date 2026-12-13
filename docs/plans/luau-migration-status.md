@@ -5795,3 +5795,13 @@ qualification, and M8 requires a replay using its final HEAD.
   `31fa389753d5c0f54c45339b80ab7d07a0c00f80be747d7d805846611df8c31f` and
   `standard-producer-shader-mock-isolated.log` SHA
   `e583131723d16471b8cd54fc66795d33ee85d2f3173d17af4877f8a7ab4d29f8`.
+- Legacy general-purpose Lua emission is now compiled only in Core unit
+  tests. The packaged compiler uses the previously qualified source-backed
+  Luau lowering. Dialogue compilation, line provenance, exact debugger
+  maps, optional LuaCATS metadata and shared runtime support remain in the
+  production emitter. All 106 historical emission controls passed in
+  `legacy-emitter-test-only-retry.log` SHA
+  `28c0d62601a7b32be3b8c79f90796ed352248852a398b04c741412095bb7497f`.
+  The remaining legacy parser and editor paths and final-package gates
+  stay open. Preserving the frozen emission controls lets the rest of
+  retirement compare against the qualified production entry points.

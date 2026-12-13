@@ -16,6 +16,7 @@ pub(crate) struct LoweringOperation {
 }
 
 impl LoweringOperation {
+    #[cfg(test)]
     pub(crate) fn replace(
         range: Range<usize>,
         replacement: impl Into<String>,
@@ -47,6 +48,7 @@ impl LoweringOperation {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn insert(
         offset: usize,
         text: impl Into<String>,

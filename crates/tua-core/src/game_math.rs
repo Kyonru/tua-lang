@@ -1,8 +1,13 @@
 use crate::lua::{LuaItem, LuaItemKind};
+#[cfg(test)]
 use crate::scope::{scope_map_parsed_source, ScopeGlobalKind, ScopeResolution};
+#[cfg(test)]
 use crate::{ParsedSource, SourceSpan};
+#[cfg(test)]
 use full_moon::ast::{self, Expression, Index, Prefix, Suffix};
+#[cfg(test)]
 use full_moon::visitors::Visitor;
+#[cfg(test)]
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -21,6 +26,7 @@ impl MathNamespace {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg(test)]
 pub(crate) struct UsedGameMathHelper {
     pub(crate) namespace: MathNamespace,
     pub(crate) helper: GameMathHelper,
@@ -131,6 +137,7 @@ pub(crate) fn native_definition() -> Result<String, String> {
     Ok(source)
 }
 
+#[cfg(test)]
 pub(crate) fn used_helpers(parsed: &ParsedSource) -> Vec<UsedGameMathHelper> {
     let scope = scope_map_parsed_source(parsed);
     let mut chains = HelperChains::default();
@@ -192,8 +199,10 @@ pub(crate) fn used_helpers(parsed: &ParsedSource) -> Vec<UsedGameMathHelper> {
 }
 
 #[derive(Default)]
+#[cfg(test)]
 struct HelperChains(BTreeMap<(usize, usize), Vec<String>>);
 
+#[cfg(test)]
 impl HelperChains {
     fn collect<'a>(&mut self, prefix: &Prefix, suffixes: impl Iterator<Item = &'a Suffix>) {
         let Prefix::Name(root) = prefix else {
@@ -229,6 +238,7 @@ impl HelperChains {
     }
 }
 
+#[cfg(test)]
 impl Visitor for HelperChains {
     fn visit_function_call(&mut self, call: &ast::FunctionCall) {
         self.collect(call.prefix(), call.suffixes());
