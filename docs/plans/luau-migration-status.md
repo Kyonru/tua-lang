@@ -6984,3 +6984,36 @@ qualification, and M8 requires a replay using its final HEAD.
   `5fc14ea4fb9c8530fa557ff76848745a0e9c91ea8879b61a19b7d76d417d496f`.
   `stock-luacats-qualified-navigation-boundary` SHA
   `9cb9edab2242b35cc18f681eef67c6bafbf95e31eb2f7deb8a3a39535c6525ee`.
+- Ordinary `.lua` now uses the retained editor frontend in a workspace
+  without a Luau marker. The typed-source adoption fence stays active.
+  Workspace discovery captures authored stock Lua modules in configured
+  require roots and exact output-root paths. Matching build-owned output
+  stays excluded and a changed fingerprint is visible on the next watch
+  event. A nested configless open captures its admitted sibling sources
+  without a recursive directory scan. A group of 55 previously passing
+  Lua interop fixtures and four additional marker-free and LuaCATS tests
+  passed. Stdio results verify the same type, definitions, signatures,
+  rename edits and unsaved dependency types in both workspace modes.
+  The runtime-only LuaJIT replay retains exact literal hover. The dynamic
+  require probe reports `unknown` and diagnoses a nullable argument that
+  can fail at runtime. The unresolved side-effect-imported global and
+  nonstandard source associations still need parity work. The earlier
+  candidate passed all 52 canonical projects. The full fixture inventory
+  is still running.
+  `m8-marker-free-native-stock-retained.log` SHA
+  `86dc0a2e331ff684fb2fca1b9d254f0369b358b25d81b9d690ff8beedbae6561`.
+  `m8-marker-free-stock-revised-routing-stdio.json` SHA
+  `a6eb81712139208c86a96b483b41057c1c8732b8a6a46b3f37b1bded47dd2f86`.
+  `m8-marker-free-stock-revised-routing-compatibility.json` SHA
+  `a0f300be42ac790a727ccde2e3fce567d2e9fcd64cfc3103445b5bcf92c0229c`.
+  `m8-marker-free-stock-revised-routing-canonical/report.json` SHA
+  `469f83651eb3d24e0e41741078db56fd38192bbeac8ceff59eb02665c07969f1`.
+- The real API and MCP binaries returned the qualified LuaCATS type and
+  exact provider locations, with API overlays updating and restoring the
+  declaration. The executable formatted both authored Lua files explicitly,
+  preserved them byte-for-byte in the output and ran them with and without
+  the marker on stock Lua 5.1 and LuaJIT.
+  `stock-luacats-qualified-type-api-mcp.log` SHA
+  `cfa61eb04e0b413088b4303a605e4632ace58e73c1d77c2f64a685dc45d7bfe5`.
+  `stock-luacats-qualified-type-runtime.log` SHA
+  `0cc8cafcb2ada02102eec3b46b8ede8f7f44ae0c900f0de1efc4bd8663ed6c8a`.

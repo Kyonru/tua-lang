@@ -509,33 +509,37 @@ fn project_import_completion_is_scoped_to_the_active_workspace() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_indexes_sibling_modules_without_a_project_config() {
     let temp = TempProject::new("configless-module-completion");
-    let source = r#"local Player = require("pla")"#;
-    let uri = temp.uri_for("main.tua");
+    let source = "local player = require('pla')\nreturn player\n";
+    let uri = temp.uri_for("main.lua");
 
-    temp.write("main.tua", source);
+    temp.write("main.lua", source);
     temp.write("player.lua", "return {}\n");
     temp.write("vendor/deep.lua", "return {}\n");
 
     let output = run_messages(vec![
         initialize_with_root(1, temp.uri()),
         did_open(&uri, source),
-        completion_request(2, &uri, source, "require(\"pla"),
+        completion_request(2, &uri, source, "require('pla"),
     ]);
 
     assert_completion_labels(&output, 2, ["player"]);
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn configless_completion_indexes_siblings_of_a_nested_open_document() {
     let temp = TempProject::new("configless-nested-module-completion");
-    let source = r#"local Player = require("game.pla")"#;
-    let uri = temp.uri_for("game/main.tua");
+    let source = "local player = require('game.player')\nreturn player.health\n";
+    let provider = "return { health = 10 }\n";
+    let uri = temp.uri_for("game/main.lua");
+    let provider_uri = temp.uri_for("game/player.lua");
     let mut server = TestServer::new();
 
-    temp.write("game/main.tua", source);
-    temp.write("game/player.lua", "return {}\n");
+    temp.write("game/main.lua", source);
+    temp.write("game/player.lua", provider);
     temp.write("other/deep.lua", "return {}\n");
 
     server.send(initialize_with_root(1, temp.uri()));
@@ -548,6 +552,8 @@ fn configless_completion_indexes_siblings_of_a_nested_open_document() {
     server.send(completion_request(3, &uri, source, "game.pla"));
 
     assert_completion_labels(server.output(), 3, ["game.player"]);
+    server.send(definition_request(4, &uri, source, "player.health", 7));
+    assert_definition_text(server.output(), 4, &provider_uri, provider, "health");
 }
 
 #[test]

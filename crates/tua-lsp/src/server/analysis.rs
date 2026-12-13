@@ -51,7 +51,7 @@ pub(super) struct AnalysisHost {
     documents: HashMap<String, OpenDocument>,
     project_model: Option<ProjectModel>,
     project_model_error: Option<Diagnostic>,
-    adopted_outputs: BTreeMap<PathBuf, Arc<Result<ProjectOutputOwnership, Diagnostic>>>,
+    output_ownership: BTreeMap<PathBuf, Arc<Result<ProjectOutputOwnership, Diagnostic>>>,
     #[cfg(feature = "luau-migration-spike")]
     luau_inputs: BTreeMap<PathBuf, Arc<LuauEditorInputs>>,
     #[cfg(feature = "luau-migration-spike")]
@@ -398,8 +398,9 @@ impl AnalysisHost {
         let workspace = self.owning_workspace(path)?;
         (workspace.config().language == tua_core::ProjectLanguage::Luau
             || (cfg!(feature = "luau-migration-spike")
-                && admitted_workspace_source_kind(workspace, path) == Some(SourceKind::Dialogue)))
-        .then_some(workspace)
+                && (admitted_workspace_source_kind(workspace, path) == Some(SourceKind::Dialogue)
+                    || workspace.source_classification(path) == tua_core::ProjectSourceKind::Lua)))
+            .then_some(workspace)
     }
 
     pub(super) fn owning_workspace(&self, path: &Path) -> Option<&ProjectWorkspace> {
@@ -539,12 +540,15 @@ impl AnalysisHost {
 
     fn refresh_output_ownership(&mut self) {
         let mut authored = BTreeSet::new();
-        self.adopted_outputs = self
+        self.output_ownership = self
             .project_model
             .as_ref()
             .into_iter()
             .flat_map(|model| model.workspaces())
-            .filter(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
+            .filter(|workspace| {
+                cfg!(feature = "luau-migration-spike")
+                    || workspace.config().language == tua_core::ProjectLanguage::Luau
+            })
             .map(|workspace| {
                 let capture = (|| {
                     let ownership = ProjectOutputOwnership::load(workspace)?;
@@ -585,14 +589,16 @@ impl AnalysisHost {
 
     fn is_owned_output_text(&self, path: &Path, source: &str) -> bool {
         self.luau_workspace_for_path(path)
-            .and_then(|workspace| self.adopted_outputs.get(workspace.root()))
+            .and_then(|workspace| self.output_ownership.get(workspace.root()))
             .and_then(|ownership| ownership.as_ref().as_ref().ok())
             .is_some_and(|ownership| ownership.matches_captured_bytes(path, source.as_bytes()))
     }
 
     pub(super) fn is_output_manifest_path(&self, path: &Path) -> bool {
-        self.luau_workspace_for_path(path)
-            .is_some_and(|workspace| path == workspace.primary_output_root().join(BUILD_MANIFEST))
+        self.owning_workspace(path).is_some_and(|workspace| {
+            self.output_ownership.contains_key(workspace.root())
+                && path == workspace.primary_output_root().join(BUILD_MANIFEST)
+        })
     }
 
     /// Capture configuration at input boundaries, not from a semantic worker.
@@ -645,7 +651,7 @@ impl AnalysisHost {
             }
             let definitions = generate_project_definitions(workspace.config());
             let mut diagnostics = Vec::new();
-            if let Some(Err(error)) = self.adopted_outputs.get(&root).map(Arc::as_ref) {
+            if let Some(Err(error)) = self.output_ownership.get(&root).map(Arc::as_ref) {
                 diagnostics.push(error.clone());
             }
             let output_diagnostics = if adopted {
@@ -1950,6 +1956,7 @@ impl AnalysisHost {
                             }
                         }
                     }
+                    self.capture_configless_native_siblings(&path, settings);
                     self.core.add_indexed_module_path(path.clone());
                     self.core
                         .open_document_with_kind(&path, source, core_source_kind(kind));
@@ -2348,20 +2355,12 @@ impl AnalysisHost {
                 };
 
                 for (path, kind) in sources {
-                    if self
-                        .luau_workspace_for_path(&path)
-                        .is_some_and(|owner| owner.root() != workspace.root())
-                    {
-                        continue;
-                    }
-                    if adopted
-                        && !self
-                            .luau_workspace_for_path(&path)
-                            .is_some_and(|owner| owner.root() == workspace.root())
-                    {
-                        continue;
-                    }
-                    if adopted
+                    let native = match self.luau_workspace_for_path(&path) {
+                        Some(owner) if owner.root() == workspace.root() => true,
+                        None if !adopted => false,
+                        _ => continue,
+                    };
+                    if native
                         && workspace
                             .analysis_output_roots()
                             .iter()
@@ -2372,7 +2371,7 @@ impl AnalysisHost {
                     }
                     indexed_module_paths.insert(path.clone());
                     if open_paths.contains(&path) {
-                        if adopted
+                        if native
                             && open_documents
                                 .iter()
                                 .find(|(open, _)| *open == path)
@@ -2384,7 +2383,7 @@ impl AnalysisHost {
                     }
 
                     if let Ok(source) = self.read_source_input(&path) {
-                        if adopted && self.is_owned_output_text(&path, &source) {
+                        if native && self.is_owned_output_text(&path, &source) {
                             indexed_module_paths.remove(&path);
                             continue;
                         }
@@ -2424,54 +2423,46 @@ impl AnalysisHost {
                     }
                 };
 
-                if adopted {
-                    for (path, kind) in modules {
-                        if !self
-                            .luau_workspace_for_path(&path)
-                            .is_some_and(|owner| owner.root() == workspace.root())
-                        {
-                            continue;
-                        }
-                        if workspace
-                            .analysis_output_roots()
-                            .iter()
-                            .any(|root| path.starts_with(root))
-                            && !self.core.is_authored_output_path(&path)
-                            || !indexed_module_paths.insert(path.clone())
-                        {
-                            continue;
-                        }
-                        if open_paths.contains(&path) {
-                            if open_documents
-                                .iter()
-                                .find(|(open, _)| *open == path)
-                                .is_some_and(|(_, source)| self.is_owned_output_text(&path, source))
-                            {
-                                indexed_module_paths.remove(&path);
-                            }
-                        } else {
-                            if let Ok(source) = self.read_source_input(&path) {
-                                if self.is_owned_output_text(&path, &source) {
-                                    indexed_module_paths.remove(&path);
-                                    continue;
-                                }
-                                self.cache_source_with_kind_after_sync(
-                                    path,
-                                    source,
-                                    &effective_roots,
-                                    settings,
-                                    kind,
-                                );
-                            }
-                        }
+                for (path, kind) in modules {
+                    let native = match self.luau_workspace_for_path(&path) {
+                        Some(owner) if owner.root() == workspace.root() => true,
+                        None if !adopted => false,
+                        _ => continue,
+                    };
+                    if !native {
+                        indexed_module_paths.insert(path);
+                        continue;
                     }
-                } else {
-                    indexed_module_paths.extend(modules.into_iter().filter_map(|(path, _)| {
-                        (!self
-                            .luau_workspace_for_path(&path)
-                            .is_some_and(|owner| owner.root() != workspace.root()))
-                        .then_some(path)
-                    }));
+                    if workspace
+                        .analysis_output_roots()
+                        .iter()
+                        .any(|root| path.starts_with(root))
+                        && !self.core.is_authored_output_path(&path)
+                        || !indexed_module_paths.insert(path.clone())
+                    {
+                        continue;
+                    }
+                    if open_paths.contains(&path) {
+                        if open_documents
+                            .iter()
+                            .find(|(open, _)| *open == path)
+                            .is_some_and(|(_, source)| self.is_owned_output_text(&path, source))
+                        {
+                            indexed_module_paths.remove(&path);
+                        }
+                    } else if let Ok(source) = self.read_source_input(&path) {
+                        if self.is_owned_output_text(&path, &source) {
+                            indexed_module_paths.remove(&path);
+                            continue;
+                        }
+                        self.cache_source_with_kind_after_sync(
+                            path,
+                            source,
+                            &effective_roots,
+                            settings,
+                            kind,
+                        );
+                    }
                 }
             }
 
@@ -2505,7 +2496,7 @@ impl AnalysisHost {
                     }
 
                     if let Ok(source) = self.read_source_input(&path) {
-                        if adopted && self.is_owned_output_text(&path, &source) {
+                        if self.is_owned_output_text(&path, &source) {
                             indexed_module_paths.remove(&path);
                             continue;
                         }
@@ -2529,7 +2520,7 @@ impl AnalysisHost {
                 {
                     continue;
                 }
-                if adopted && self.is_owned_output_text(path, source) {
+                if self.is_owned_output_text(path, source) {
                     indexed_module_paths.remove(path);
                     self.core.remove_file(path);
                     continue;
@@ -2557,7 +2548,7 @@ impl AnalysisHost {
             }
         }
 
-        // Remove disappeared/now-output-only adopted disk inputs; overlays
+        // Remove disappeared or now-output-only native disk inputs. Overlays
         // remain authoritative until didClose.
         for path in self.core.file_paths() {
             if self.luau_adoption_diagnostic(&path).is_some() {
@@ -2677,6 +2668,34 @@ impl AnalysisHost {
 
         for sibling_path in sibling_paths {
             self.core.add_indexed_module_path(sibling_path);
+        }
+    }
+
+    fn capture_configless_native_siblings(&mut self, path: &Path, settings: &WorkspaceSettings) {
+        let Some(workspace) = self.luau_workspace_for_path(path) else {
+            return;
+        };
+        let siblings = configless_sibling_module_paths(path, workspace, settings);
+        let root = workspace.root().to_path_buf();
+        for sibling in siblings {
+            if sibling == path || self.core.source_text(&sibling).is_some() {
+                continue;
+            }
+            let Some(kind) = self
+                .luau_workspace_for_path(&sibling)
+                .filter(|owner| owner.root() == root)
+                .and_then(|owner| admitted_workspace_source_kind(owner, &sibling))
+            else {
+                continue;
+            };
+            let Ok(source) = self.read_source_input(&sibling) else {
+                continue;
+            };
+            if !self.is_owned_output_text(&sibling, &source) {
+                self.core.add_indexed_module_path(sibling.clone());
+                self.core
+                    .set_file_with_kind(sibling, source, core_source_kind(kind));
+            }
         }
     }
 

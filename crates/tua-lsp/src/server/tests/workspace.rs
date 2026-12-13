@@ -1,6 +1,62 @@
 use super::*;
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
+fn stock_runtime_modules_in_output_root_use_authored_snapshots() {
+    use tua_core::project_model::output_ownership::{fingerprint, MANIFEST};
+
+    let temp = TempProject::new("stock-runtime-output-module");
+    let source = "local runtime = require('runtime')\nreturn runtime.health\n";
+    let provider = "return { health = 10 }\n";
+    temp.write("tua.toml", "source = 'src'\nout = 'build'\n");
+    temp.write("src/main.lua", source);
+    temp.write("build/runtime.lua", provider);
+    temp.write("build/generated.lua", "return { generated = true }\n");
+    let generated = fingerprint(&temp.path.join("build/generated.lua")).unwrap();
+    temp.write(
+        &format!("build/{MANIFEST}"),
+        &json!({"generated.lua": generated}).to_string(),
+    );
+    let uri = temp.uri_for("src/main.lua");
+    let provider_uri = temp.uri_for("build/runtime.lua");
+    let generated_uri = temp.uri_for("build/generated.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, source));
+    server.send(completion_request(2, &uri, source, "runtime."));
+    assert_eq!(
+        completion_with_label(server.output(), 2, "health")["detail"],
+        "number"
+    );
+    server.send(definition_request(3, &uri, source, "runtime.health", 8));
+    assert_definition_text(server.output(), 3, &provider_uri, provider, "health");
+
+    let edited = "return { health = 'full' }\n";
+    server.send(did_open(&provider_uri, edited));
+    server.send(completion_request(4, &uri, source, "runtime."));
+    assert_eq!(
+        completion_with_label(server.output(), 4, "health")["detail"],
+        "string"
+    );
+    server.send(did_close(&provider_uri));
+    server.send(completion_request(5, &uri, source, "runtime."));
+    assert_eq!(
+        completion_with_label(server.output(), 5, "health")["detail"],
+        "number"
+    );
+
+    let missing = "return require('gen')\n";
+    server.send(did_change(&uri, missing, 2));
+    server.send(completion_request(6, &uri, missing, "gen"));
+    assert_completion_labels(server.output(), 6, []);
+
+    temp.write("build/generated.lua", "return { authored = true }\n");
+    server.send(watched_files_changed([(&generated_uri, 2)]));
+    server.send(completion_request(7, &uri, missing, "gen"));
+    assert_completion_labels(server.output(), 7, ["generated"]);
+}
+
+#[test]
 fn initialized_registers_watched_files_when_client_supports_dynamic_registration() {
     let output = run_messages(vec![
         json!({
