@@ -119,6 +119,16 @@ impl LuauProjectAnalysis {
         document_links::links_for_module(self, path, source)
     }
 
+    /// Authored require literal and exact resolved module at an editor cursor.
+    pub fn authored_module_link_at(
+        &self,
+        path: &Path,
+        source: &str,
+        position: crate::SourcePosition,
+    ) -> Option<(&str, crate::ModuleLink)> {
+        document_links::link_at_position(self, path, source, position)
+    }
+
     /// Convert upstream owned facts at the shared core boundary. Syntax,
     /// target and definition diagnostics remain hard failures independently
     /// of the ordinary source check mode.

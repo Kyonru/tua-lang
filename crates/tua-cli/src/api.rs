@@ -1311,6 +1311,36 @@ mod tests {
     }
 
     #[test]
+    fn adopted_api_hover_reports_resolved_module_literal_range() {
+        let project = TempProject::new();
+        project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+        project.write(
+            "src/main.tua",
+            "local Ship = require('./ship')\nreturn Ship\n",
+        );
+        project.write("src/ship.luau", "return { speed = 8 }\n");
+        let mut session = ApiSession::load(&project.root).unwrap();
+        let hover = session
+            .dispatch_api(
+                "hover",
+                &json!({
+                    "path":"src/main.tua","position":{"line":0,"character":24}
+                }),
+            )
+            .unwrap();
+        assert_eq!(hover["type"], "string");
+        assert_eq!(hover["documentation"], "(module) ./ship -> src/ship.luau");
+        assert_eq!(
+            hover["range"],
+            json!({
+                "start":{"line":0,"character":22},"end":{"line":0,"character":28}
+            })
+        );
+        let target = hover["definitions"][0]["path"].as_str().unwrap();
+        assert!(Path::new(target).ends_with("src/ship.luau"));
+    }
+
+    #[test]
     fn api_and_mcp_report_authored_luacats_type_origins() {
         let generic = "\
 ---@generic Item

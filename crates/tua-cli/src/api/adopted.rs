@@ -653,6 +653,16 @@ impl AdoptedInputs {
             if let Some(documentation) = documentation {
                 hover["documentation"] = json!(documentation);
             }
+            if let Some((literal, link)) = analysis.authored_module_link_at(path, source, position)
+            {
+                if let Ok(target) = link.target.strip_prefix(workspace.root()) {
+                    let target = target
+                        .to_string_lossy()
+                        .replace(std::path::MAIN_SEPARATOR, "/");
+                    hover["documentation"] = json!(format!("(module) {literal} -> {target}"));
+                    hover["range"] = span_json(link.span);
+                }
+            }
             Ok(hover)
         }
     }

@@ -3,14 +3,14 @@
 
 use super::{
     file_rename::stock_require_sites_from_parsed, LuauProjectAnalysis, LuauRequireOrigin,
-    ProjectSession,
+    LuauResolvedRequire, ProjectSession,
 };
 use crate::analysis::luau_definitions::qualified_game_runtime_modules;
 use crate::analysis::luau_project_config::EffectiveLuauConfig;
-use crate::analysis::luau_spike::{LuauCancellation, LuauError, LuauSpan};
+use crate::analysis::luau_spike::{LuauBytePosition, LuauCancellation, LuauError, LuauSpan};
 use crate::module_path_index::ModulePathIndex;
 use crate::source_text::SourcePositionIndex;
-use crate::{ModuleLink, ParsedSource, ProjectWorkspace, SourceSpan, VfsSnapshot};
+use crate::{ModuleLink, ParsedSource, ProjectWorkspace, SourcePosition, SourceSpan, VfsSnapshot};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -66,29 +66,66 @@ pub(super) fn links_for_module(
     path: &Path,
     source: &str,
 ) -> Vec<ModuleLink> {
-    // A replaced global loader is not the statically resolved stock require
-    // contract. The same owned project write facts qualify runtime lowering.
-    if analysis.analysis.entry != path
-        || analysis.analysis.stamp.source_version(path).is_none()
-        || analysis.analysis.project_global_writes.contains("require")
-        || analysis.analysis.project_global_writes.contains("_G")
-    {
+    if !supports_authored_require_links(analysis, path) {
         return Vec::new();
     }
     let index = SourcePositionIndex::new(source);
-    analysis
-        .requires
-        .iter()
-        .filter(|require| require.importer == path && require.origin == LuauRequireOrigin::Authored)
-        .filter_map(|require| {
-            let target = if require.type_only {
-                &require.module.analysis_path
-            } else {
-                require.module.runtime_path.as_ref()?
-            };
-            authored_link(&index, source, require.span, target)
-        })
+    authored_requirements(analysis, path)
+        .filter_map(|require| require_link(&index, source, require))
         .collect()
+}
+
+pub(super) fn link_at_position<'a>(
+    analysis: &'a LuauProjectAnalysis,
+    path: &Path,
+    source: &str,
+    position: SourcePosition,
+) -> Option<(&'a str, ModuleLink)> {
+    if !supports_authored_require_links(analysis, path) {
+        return None;
+    }
+    let cursor = LuauBytePosition::from_source_position(source, position)?;
+    let require = authored_requirements(analysis, path)
+        .find(|require| require.span.start <= cursor && cursor < require.span.end)?;
+    let link = require_link(&SourcePositionIndex::new(source), source, require)?;
+    Some((&require.literal, link))
+}
+
+fn supports_authored_require_links(analysis: &LuauProjectAnalysis, path: &Path) -> bool {
+    // A replaced global loader is not the statically resolved stock require
+    // contract. The same owned project write facts qualify runtime lowering.
+    analysis.analysis.entry == path
+        && analysis.analysis.stamp.source_version(path).is_some()
+        && !analysis.analysis.project_global_writes.contains("require")
+        && !analysis.analysis.project_global_writes.contains("_G")
+}
+
+fn authored_requirements<'a>(
+    analysis: &'a LuauProjectAnalysis,
+    path: &Path,
+) -> impl Iterator<Item = &'a LuauResolvedRequire> {
+    // Project resolution appends each source's requires in scan map order.
+    let start = analysis
+        .requires
+        .partition_point(|require| require.importer.as_path() < path);
+    let remaining = &analysis.requires[start..];
+    let end = remaining.partition_point(|require| require.importer == path);
+    remaining[..end]
+        .iter()
+        .filter(|require| require.origin == LuauRequireOrigin::Authored)
+}
+
+fn require_link(
+    index: &SourcePositionIndex,
+    source: &str,
+    require: &LuauResolvedRequire,
+) -> Option<ModuleLink> {
+    let target = if require.type_only {
+        &require.module.analysis_path
+    } else {
+        require.module.runtime_path.as_ref()?
+    };
+    authored_link(index, source, require.span, target)
 }
 
 impl ProjectSession {

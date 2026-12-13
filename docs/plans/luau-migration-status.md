@@ -6526,3 +6526,23 @@ qualification, and M8 requires a replay using its final HEAD.
   This run provides fixture coverage and no latency qualification.
   `m8-current-full-lsp-inventory.log` SHA
   `411169ded55500447c7b3658b2577aa6c11b8adcebb7ac57a5ad0946bad1afdb`.
+- Literal `require` hover now uses the same resolved source location as
+  document links. Cursor lookup searches the active importer’s slice of
+  retained requirements. LSP keeps the authored literal range and omits
+  the module label for a locally shadowed loader. The API retains the
+  checked string type and reports the module location within its source
+  capability. Three Core, two CLI and four LSP controls passed, including
+  the existing stock LuaJIT and adopted document links.
+  `current-module-literal-hover-linked.log` SHA
+  `2216204f13b0f5f10652ff850e400aa1a5a706eb0e839b469dcf705c8807c527`.
+- The stock editor comparison verified an ordinary Lua field type and an
+  actual syntax error in both workspace modes. A regular LuaJIT script
+  with a long-long literal still has an interface error in the adopted
+  editor and lacks useful type hover. The legacy editor calls that
+  value `number`, although the stock interpreter represents it as cdata.
+  A compatibility slice must preserve real source-only diagnostics and
+  available type facts for LuaJIT syntax before the marker-free editor
+  changes authority. Numeric string coercion and side-effect module
+  globals also still have different diagnostic presentations.
+  `stock-lua-editor-dialect-diagnostic-parity.json` SHA
+  `a8975cdd468976011fe705bc824e2e8fdae61043e0641c85769d103097f3adb2`.

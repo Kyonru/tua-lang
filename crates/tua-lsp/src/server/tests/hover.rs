@@ -433,6 +433,38 @@ events:emit("player.hit", "Ada", 12)
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
+fn hover_identifies_only_authored_requires_to_resolved_modules() {
+    let project = TempProject::new("resolved-module-literal-hover");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/ship.luau", "return { speed = 8 }\n");
+    let source = r#"local Ship = require("./ship")
+
+do
+  local function require(name: string): string
+    return name
+  end
+  print(require("./ship"))
+end
+
+return Ship
+"#;
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, source));
+    server.send(hover_request(2, &uri, source, "./ship\")\n"));
+    server.send(hover_request(3, &uri, source, "./ship\"))"));
+
+    assert_hover_contains(server.output(), 2, "(module) ./ship -> src/ship.luau");
+    let first = &response_with_id(server.output(), 2)["result"];
+    assert_eq!(range_text(source, &first["range"]), "./ship");
+    assert_hover_contains(server.output(), 3, "string");
+    assert!(!hover_contents(server.output(), 3).contains("src/ship.luau"));
+}
+
+#[test]
 fn hover_returns_required_module_bindings_and_exports() {
     let temp = TempProject::new("required-module-hover");
     let source = r#"local Player = require("player")

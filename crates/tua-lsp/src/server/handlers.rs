@@ -1269,7 +1269,16 @@ impl LspServer {
                                 "usageRankingLimited":query.usage_ranking_limited,"items":items}),
                         )
                     } else {
-                        self.checked_hover_response(id, query, document.source)
+                        self.checked_hover_response(
+                            id,
+                            query,
+                            document.source,
+                            analysis.authored_module_link_at(
+                                &document.path,
+                                document.source,
+                                position,
+                            ),
+                        )
                     }
                 }
                 _ => error_response(
@@ -2378,6 +2387,7 @@ impl LspServer {
         id: Value,
         query: &tua_core::analysis::luau_spike::LuauQueryResult,
         source: &str,
+        module_link: Option<(&str, tua_core::ModuleLink)>,
     ) -> Value {
         let Some(ty) = query
             .ty
@@ -2394,10 +2404,23 @@ impl LspServer {
                 .source_slice(target)
                 .filter(|text| text.len() <= 8192)
         });
-        let label = declaration.map_or_else(
-            || selection.map_or_else(|| ty.clone(), |(name, _)| format!("{name}: {ty}")),
-            str::to_owned,
-        );
+        let label = if let Some((literal, link)) = &module_link {
+            let target = self
+                .analysis
+                .owning_workspace(&link.target)
+                .and_then(|workspace| link.target.strip_prefix(workspace.root()).ok())
+                .or_else(|| link.target.file_name().map(Path::new))
+                .unwrap_or(&link.target);
+            let target = target
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            format!("(module) {literal} -> {target}")
+        } else {
+            declaration.map_or_else(
+                || selection.map_or_else(|| ty.clone(), |(name, _)| format!("{name}: {ty}")),
+                str::to_owned,
+            )
+        };
         let documentation = [
             query.documentation(),
             query.authored_hover_documentation.as_deref(),
@@ -2431,7 +2454,10 @@ impl LspServer {
             .unwrap_or_default();
         let fence = "`".repeat(3.max(backtick_count(&label) + 1));
         let mut hover = json!({"contents": {"kind": "markdown", "value": format!("{fence}luau\n{label}\n{fence}{documentation}{module}")}});
-        if let Some((_, span)) = selection {
+        if let Some(span) = module_link
+            .map(|(_, link)| link.span)
+            .or_else(|| selection.map(|(_, span)| span))
+        {
             hover["range"] = lsp_range_for_source(source, span);
         }
         response(id, hover)
