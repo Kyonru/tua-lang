@@ -88,7 +88,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           LUA=luajit python3 scripts/generate-shader-headers.py --check
-          cargo test -p tua-cli --features luau-migration-spike real_glslang --lib -- --ignored
+          cargo test -p tua-cli real_glslang --lib -- --ignored
       - name: Install LOVE debugger adapter
         if: runner.os == 'Linux'
         shell: bash
@@ -118,7 +118,7 @@ jobs:
         run: |
           set -o pipefail
           log="$(mktemp)"
-          if cargo test --workspace --features tua-cli/luau-migration-spike 2>&1 | tee "${log}"; then
+          if cargo test --workspace 2>&1 | tee "${log}"; then
             exit 0
           fi
           python3 scripts/ci_failure_summary.py "${log}" "Workspace tests failed"
@@ -154,25 +154,25 @@ jobs:
         working-directory: examples/unit-testing
         run: |
           busted --version
-          cargo run --quiet --package tua-cli --features luau-migration-spike -- test
+          cargo run --quiet --package tua-cli -- test
       - name: Build love-minimal
         working-directory: examples/love-minimal
-        run: cargo run --quiet --package tua-cli --features luau-migration-spike -- build
+        run: cargo run --quiet --package tua-cli -- build
       - name: Build love-full
         working-directory: examples/love-full
-        run: cargo run --quiet --package tua-cli --features luau-migration-spike -- build
+        run: cargo run --quiet --package tua-cli -- build
       - name: Build love-tua
         working-directory: examples/love-tua
-        run: cargo run --quiet --package tua-cli --features luau-migration-spike -- build
+        run: cargo run --quiet --package tua-cli -- build
       - name: Build audio-system
         working-directory: examples/audio-system
-        run: cargo run --quiet --package tua-cli --features luau-migration-spike -- build
+        run: cargo run --quiet --package tua-cli -- build
       - name: Build feature examples
         working-directory: examples/features
-        run: cargo run --quiet --package tua-cli --features luau-migration-spike -- build
+        run: cargo run --quiet --package tua-cli -- build
       - name: Build project-model
         working-directory: examples/project-model
-        run: cargo run --quiet --package tua-cli --features luau-migration-spike -- build
+        run: cargo run --quiet --package tua-cli -- build
       - name: Exercise editor regression smoke
         run: make editor-regression-smoke
       - name: Hit a source-mapped Tua breakpoint in LOVE

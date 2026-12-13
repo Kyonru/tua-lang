@@ -148,7 +148,7 @@ jobs:
           export TUA_LUAU_SPIKE_NATIVE="$PWD/internal/qualification/native/static"
           export RUST_MIN_STACK=16777216
           cargo build --release --locked --offline --package tua-cli \
-            --features luau-migration-spike --target ${{ matrix.target }}
+            --target ${{ matrix.target }}
           binary="target/${{ matrix.target }}/release/${{ matrix.executable }}"
           if [[ "$RUNNER_OS" == macOS ]]; then
             otool -L "$binary" | tee internal/qualification/linkage.txt
@@ -167,7 +167,7 @@ jobs:
           if errorlevel 1 exit /b 1
           set "TUA_LUAU_SPIKE_NATIVE=%CD%\internal\qualification\native\static"
           set RUST_MIN_STACK=16777216
-          cargo build --release --locked --offline --package tua-cli --features luau-migration-spike --target ${{ matrix.target }}
+          cargo build --release --locked --offline --package tua-cli --target ${{ matrix.target }}
           if errorlevel 1 exit /b 1
           dumpbin /dependents target\${{ matrix.target }}\release\${{ matrix.executable }} > internal\qualification\linkage.txt
           if errorlevel 1 exit /b 1
@@ -344,7 +344,7 @@ jobs:
         run: |
           set -euo pipefail
           test_command=(cargo test --no-fail-fast --locked --offline --workspace
-            --features tua-cli/luau-migration-spike --target ${{ matrix.target }})
+            --target ${{ matrix.target }})
           if [[ "$RUNNER_OS" == Linux ]]; then
             TUA_LUAJIT_BIN=/usr/bin/luajit TUA_TEST_LOVE_RUNTIME=1 \
               xvfb-run --auto-servernum "${test_command[@]}"
@@ -361,6 +361,6 @@ jobs:
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          cargo test --no-fail-fast --locked --offline --workspace --features tua-cli/luau-migration-spike --target ${{ matrix.target }}
+          cargo test --no-fail-fast --locked --offline --workspace --target ${{ matrix.target }}
 
 # The matched quiet performance replay remains a separate release gate.

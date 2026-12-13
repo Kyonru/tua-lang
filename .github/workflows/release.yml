@@ -93,7 +93,7 @@ jobs:
         run: npm ci --prefix editors/vscode
       - uses: ./.github/actions/prepare-luau
       - name: Build release server
-        run: cargo build --release --locked --package tua-cli --features luau-migration-spike --target ${{ matrix.target }}
+        run: cargo build --release --locked --package tua-cli --target ${{ matrix.target }}
       - name: Smoke release server
         shell: bash
         run: |

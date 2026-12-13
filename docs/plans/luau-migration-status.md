@@ -5918,3 +5918,14 @@ qualification, and M8 requires a replay using its final HEAD.
   `checked-type-explanation-lsp.log`. Its broader Unicode graph fixture
   still used an unmarked config at compile time. Re-run the ported fixture
   with the Unicode and protocol controls.
+- Removed the no-op CLI feature selector from current build, CI and
+  release commands. Cargo still resolves the pinned native Core and LSP
+  features through their unconditional CLI dependency edges. The bare
+  offline CLI check and all ten release archive unit tests passed. Locked
+  target-filtered dependency and SBOM checks passed for both macOS
+  architectures and Windows x64 locally, and Linux x64 in the isolated
+  Docker guest with networking disabled. Linux metadata SHA
+  `6bd62201d9fe53916b35ba772bec3d3c20e6f85d5dd555c3624653c97c6f5dde`
+  and the compiled Rust inventory SHA
+  `840b193a537d94de5c6859f947dcd4bdb8b1fa071860ebd2ea6555e27dae6a94`.
+  Core-only and LSP-only build switches remain for the pending retirement.

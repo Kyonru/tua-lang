@@ -35,7 +35,7 @@ def compiled_sbom(repo: Path, target: str, native: list[dict]) -> bytes:
     """Describe the locked, target-filtered compiled crate graph and native components."""
     metadata = json.loads(subprocess.check_output([
         "cargo", "metadata", "--locked", "--offline", "--format-version", "1",
-        "--filter-platform", target, "--features", "tua-cli/luau-migration-spike"
+        "--filter-platform", target
     ], cwd=repo))
     packages = {p["id"]: p for p in metadata["packages"]}
     nodes = {n["id"]: n for n in metadata["resolve"]["nodes"]}

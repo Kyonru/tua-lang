@@ -16,12 +16,7 @@ LOVE_API_REVISION := $(shell sed -n '1p' scripts/love-api-revision.txt)
 PROJECT_VERSION := $(shell node scripts/sync-version.js --print)
 
 # CLI builds link the explicitly prepared pinned native archives.
-# These flags also select native fixtures in the standalone library targets.
-ifneq ($(strip $(TUA_LUAU_SPIKE_NATIVE)),)
-TUA_NATIVE_FEATURES := --features luau-migration-spike
-TUA_NATIVE_WORKSPACE_FEATURES := --features tua-cli/luau-migration-spike
-endif
-TUA := $(CARGO) run -q -p tua-cli $(TUA_NATIVE_FEATURES) --
+TUA := $(CARGO) run -q -p tua-cli --
 VSCODE_DIR := editors/vscode
 VSIX := $(VSCODE_DIR)/tua-$(PROJECT_VERSION).vsix
 # vsce ignores the extension's subdirectory when rewriting README links, so
@@ -58,7 +53,7 @@ fmt-check: ## Check Rust formatting without modifying files.
 
 .PHONY: test
 test: ## Run the full Rust test suite.
-	RUST_MIN_STACK=$(RUST_MIN_STACK) $(CARGO) test --workspace $(TUA_NATIVE_WORKSPACE_FEATURES) $(CARGO_TEST_FLAGS)
+	RUST_MIN_STACK=$(RUST_MIN_STACK) $(CARGO) test --workspace $(CARGO_TEST_FLAGS)
 
 .PHONY: generate-love-api
 generate-love-api: ## Regenerate all LOVE catalogs from the pinned love-api checkout.
@@ -127,7 +122,7 @@ love-api-drift-check: ## Verify generated LOVE catalogs match the pinned source 
 
 .PHONY: clippy
 clippy: ## Run clippy with warnings denied.
-	$(CARGO) clippy --workspace --all-targets $(TUA_NATIVE_WORKSPACE_FEATURES) -- -D warnings
+	$(CARGO) clippy --workspace --all-targets -- -D warnings
 
 .PHONY: formatter-fork-check
 formatter-fork-check: ## Check plain Lua and Tua-enabled formatter fork builds.
@@ -152,7 +147,7 @@ diff-check: ## Check the git diff for whitespace errors.
 
 .PHONY: arena-tutorials-check
 arena-tutorials-check: ## Qualify clean arena checkpoints without a window (LUA=lua by default).
-	$(CARGO) build --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --package tua-cli
 	@mkdir -p target/arena-tutorials
 	@run_dir=$$(mktemp -d "$(CURDIR)/target/arena-tutorials/run.XXXXXX"); \
 	python3 scripts/qualify-arena-tutorials.py --tua "$(DEBUG_TUA)" --lua "$(LUA)" --output "$$run_dir/report"
@@ -192,27 +187,27 @@ lsp: ## Run the raw stdio LSP server; it waits silently for an editor/client.
 
 .PHONY: lsp-smoke
 lsp-smoke: ## Initialize and shutdown the LSP server to prove it responds.
-	$(CARGO) build --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --package tua-cli
 	node editors/vscode/scripts/lsp-smoke.js $(DEBUG_TUA)
 
 .PHONY: lsp-features-smoke
 lsp-features-smoke: ## Exercise LSP correctness and latency against examples/features with the optimized server.
-	$(CARGO) build --release --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --release --package tua-cli
 	python3 scripts/qualify-examples-clean.py --tua "$(RELEASE_TUA)" --features-lsp
 
 .PHONY: editor-regression-smoke
 editor-regression-smoke: ## Gate typing freshness and closed/unopened module navigation through the real LSP server.
-	$(CARGO) test -p tua-lsp $(TUA_NATIVE_FEATURES) editor_regression
+	$(CARGO) test -p tua-lsp --features luau-migration-spike editor_regression
 	$(MAKE) lsp-features-smoke
 
 .PHONY: profile-lsp
 profile-lsp: ## Profile LSP request latency against small/medium/large benchmark fixtures.
-	$(CARGO) build --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --package tua-cli
 	TUA_PROFILE_REPEAT=$${TUA_PROFILE_REPEAT:-3} node editors/vscode/scripts/lsp-profile.js $(DEBUG_TUA) benchmarks/lsp/small benchmarks/lsp/medium benchmarks/lsp/large
 
 .PHONY: profile-completion
 profile-completion: ## Profile completion latency, ranking overhead, and completion cache behavior.
-	$(CARGO) build --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --package tua-cli
 	TUA_PROFILE_REPEAT=$${TUA_PROFILE_REPEAT:-20} node editors/vscode/scripts/lsp-completion-profile.js $(DEBUG_TUA) benchmarks/lsp/medium
 
 .PHONY: profile-completion-phase1-gate
@@ -221,7 +216,7 @@ profile-completion-phase1-gate: ## Gate menu completion p95 at exactly 5% over a
 		echo "set TUA_COMPLETION_BASELINE to a pre-Phase-1 completion profile recorded on this machine" >&2; \
 		exit 2; \
 	}
-	$(CARGO) build --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --package tua-cli
 	TUA_PROFILE_REPEAT=$${TUA_PROFILE_REPEAT:-100} \
 	TUA_COMPLETION_BASELINE="$(TUA_COMPLETION_BASELINE)" \
 	TUA_COMPLETION_BASELINE_SLACK_MS=0 \
@@ -230,7 +225,7 @@ profile-completion-phase1-gate: ## Gate menu completion p95 at exactly 5% over a
 
 .PHONY: completion-ranking-smoke
 completion-ranking-smoke: ## Check fixture-driven completion ranking order.
-	$(CARGO) build --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --package tua-cli
 	node editors/vscode/scripts/lsp-completion-ranking-smoke.js $(DEBUG_TUA) benchmarks/lsp/medium
 
 .PHONY: ollama-completion-smoke
@@ -239,14 +234,14 @@ ollama-completion-smoke: ## Exercise an installed local Ollama model; set TUA_OL
 
 .PHONY: llm-language-eval-test
 llm-language-eval-test: ## Verify the 40-task LLM corpus, references, and negative controls offline.
-	$(CARGO) build --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --package tua-cli
 	node --test scripts/llm-language-eval.test.js
 	node scripts/llm-language-eval.js --reference --out target/llm-language/reference-report.json
 	node scripts/llm-language-eval.js --mutants --out target/llm-language/mutant-report.json
 
 .PHONY: llm-language-eval-ollama
 llm-language-eval-ollama: ## Evaluate an installed local Ollama model across the language corpus.
-	$(CARGO) build --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --package tua-cli
 	node scripts/llm-language-eval.js --ollama --out target/llm-language/ollama-report.json
 
 .PHONY: generate-lsp-benchmarks
@@ -260,12 +255,12 @@ representative-benchmark-test: ## Verify representative LSP fixture sizes and de
 
 .PHONY: profile-representative
 profile-representative: representative-benchmark-test ## Profile cold, warm, and contended LSP requests at representative scales.
-	$(CARGO) build --release --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --release --package tua-cli
 	node editors/vscode/scripts/lsp-representative-profile.js $(RELEASE_TUA)
 
 .PHONY: representative-benchmark-smoke
 representative-benchmark-smoke: representative-benchmark-test ## Gate completion freshness on CI-sized representative fixtures.
-	$(CARGO) build --release --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --release --package tua-cli
 	TUA_REPRESENTATIVE_FIXTURES=single-1000,project-100 \
 	TUA_REPRESENTATIVE_COLD_REPEAT=1 \
 	TUA_REPRESENTATIVE_WARM_REPEAT=20 \
@@ -292,18 +287,18 @@ representative-diagnostics-baseline: representative-benchmark-test ## Compare di
 		echo "set TUA_REPRESENTATIVE_BASELINE_TUA to the pre-Phase-1 Tua binary" >&2; \
 		exit 2; \
 	}
-	$(CARGO) build --release --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --release --package tua-cli
 	node editors/vscode/scripts/representative-diagnostics-compare.js \
 		"$(TUA_REPRESENTATIVE_BASELINE_TUA)" "$(RELEASE_TUA)"
 
 .PHONY: profile-examples
 profile-examples: ## Profile CLI and LSP speed across every bundled example project.
-	$(CARGO) build --release --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --release --package tua-cli
 	node scripts/profile-examples.js $(RELEASE_TUA)
 
 .PHONY: profile-large-tables
 profile-large-tables: ## Profile compiler/LSP latency and peak RSS for 1,000/10,000-field and deeply nested tables.
-	$(CARGO) build --release --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --release --package tua-cli
 	node scripts/profile-large-tables.js $(RELEASE_TUA)
 
 .PHONY: profile-ecs-love
@@ -330,12 +325,12 @@ profile-sprite-love: ## Compare sprite runtimes against SPRITE_BASE_REF under LO
 
 .PHONY: profile-examples-baseline
 profile-examples-baseline: ## Write a local examples speed baseline for future comparisons.
-	$(CARGO) build --release --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --release --package tua-cli
 	TUA_SPEED_OUT=$${TUA_SPEED_OUT:-target/tua-speed/examples-baseline.json} node scripts/profile-examples.js $(RELEASE_TUA)
 
 .PHONY: profile-examples-smoke
 profile-examples-smoke: ## Run one quick examples speed profiling pass.
-	$(CARGO) build --release --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --release --package tua-cli
 	TUA_SPEED_WARMUP=0 TUA_SPEED_REPEAT=1 TUA_SPEED_OUT=$${TUA_SPEED_OUT:-target/tua-speed/examples-profile-smoke.json} node scripts/profile-examples.js $(RELEASE_TUA)
 
 INLINE_EVAL_MANIFEST := benchmarks/inline-eval/manifest.toml
@@ -375,7 +370,7 @@ inline-eval-smoke-update: ## Rewrite the inline-completion smoke expectations af
 .PHONY: inline-editor-replay
 inline-editor-replay: ## Replay exact tuning edits through real VS Code UI and the Tua inline provider (macOS only).
 	@test -d $(VSCODE_DIR)/node_modules/@vscode/test-electron || { echo "error: extension dependencies missing; run make extension-deps first"; exit 1; }
-	$(CARGO) build --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --package tua-cli
 	$(NPM) --prefix $(VSCODE_DIR) run build
 	node editors/vscode/scripts/inline-editor-replay.js $(DEBUG_TUA)
 
@@ -415,7 +410,7 @@ build-examples: build-pause-input build-love-minimal build-love-full build-love-
 
 .PHONY: build-examples-clean
 build-examples-clean: ## Format-check, type-check and build bundled examples without overwriting local output.
-	$(CARGO) build --release --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --release --package tua-cli
 	python3 scripts/qualify-examples-clean.py --tua "$(RELEASE_TUA)"
 
 .PHONY: build-love-minimal
@@ -472,19 +467,19 @@ watch-example: ## Watch one example project. Override with EXAMPLE=examples/love
 
 .PHONY: lua-syntax
 lua-syntax: ## Validate emitted example Lua syntax when LuaJIT/Lua is available.
-	$(CARGO) test -p tua-cli $(TUA_NATIVE_FEATURES) --test lua_syntax -- --nocapture
+	$(CARGO) test -p tua-cli --test lua_syntax -- --nocapture
 
 .PHONY: love-test
 love-test: ## Build-check LOVE examples; runtime validation is opt-in.
-	$(CARGO) test -p tua-cli $(TUA_NATIVE_FEATURES) --test love_example -- --nocapture
+	$(CARGO) test -p tua-cli --test love_example -- --nocapture
 
 .PHONY: love-runtime-test
 love-runtime-test: ## Build and run LOVE example smoke tests with an installed LOVE executable.
-	TUA_TEST_LOVE_RUNTIME=1 $(CARGO) test -p tua-cli $(TUA_NATIVE_FEATURES) --test love_example -- --nocapture
+	TUA_TEST_LOVE_RUNTIME=1 $(CARGO) test -p tua-cli --test love_example -- --nocapture
 
 .PHONY: love-debugger-e2e
 love-debugger-e2e: extension-deps ## Bind and hit a real source-mapped .tua breakpoint in LOVE.
-	$(CARGO) build --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --package tua-cli
 	TUA_BIN="$(CURDIR)/$(DEBUG_TUA)" TUA_LOVE_COMMAND="$(LOVE)" $(NPM) --prefix $(VSCODE_DIR) run test:love-debugger
 
 .PHONY: run-love-minimal
@@ -513,7 +508,7 @@ extension-deps: ## Install VS Code extension npm dependencies.
 
 .PHONY: extension-server
 extension-server: ## Build and stage the tua server binary for the VS Code extension.
-	$(CARGO) build --release --package tua-cli $(TUA_NATIVE_FEATURES)
+	$(CARGO) build --release --package tua-cli
 	mkdir -p $(VSCODE_DIR)/bin
 	cp $(RELEASE_TUA) $(VSCODE_TUA)
 	python3 scripts/formatter_sources.py $(VSCODE_DIR)

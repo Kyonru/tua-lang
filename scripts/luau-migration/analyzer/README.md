@@ -204,17 +204,19 @@ The report SHA is
 
 ## Explicit native preview
 
-The M1 experiments above remain preserved as feasibility controls. Adopted
-projects now use the native integration below for actual CLI checking and
-portable emission and shared editor/API/MCP queries. The separate legacy
-engine is selected only for unmigrated projects during the gated transition.
+The M1 experiments above remain as feasibility controls. Adopted projects
+use the pinned integration below for checking, portable emission, and
+shared editor, API and MCP queries. Unmarked typed projects receive the
+conversion diagnostic. The migration ledger tracks the remaining stock
+Lua editor and historical test paths.
 
 For a new development machine, prepare the exact archives with
 `prepare_deps.py --deps PATH --fetch`; without `--fetch` the command only
 verifies existing archives. The native build verifies source bytes and
 applies the recorded narrow upstream patches. The resulting static-only
-library directory is passed to Cargo with `TUA_LUAU_SPIKE_NATIVE` and
-`--features luau-migration-spike`. It is not required after building the CLI.
+library directory is passed to Cargo with `TUA_LUAU_SPIKE_NATIVE`. A bare
+`cargo build -p tua-cli` links the pinned frontend. A Core-only or LSP-only
+build still selects its `luau-migration-spike` feature during retirement.
 
 The production build also applies the pinned generic-for arity correction
 in `upstream-54a2ea0-single-binding-iteration.patch`. The existing solver V2
