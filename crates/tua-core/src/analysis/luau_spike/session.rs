@@ -662,6 +662,7 @@ pub struct LuauRequireIssue {
     pub importer: PathBuf,
     pub literal: String,
     pub span: LuauSpan,
+    pub(crate) creation_target: Option<PathBuf>,
     pub kind: LuauRequireIssueKind,
 }
 

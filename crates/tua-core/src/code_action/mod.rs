@@ -865,26 +865,29 @@ fn create_missing_require_action(
         return None;
     }
 
-    let mut edit = AssistEdit::default();
+    Some(create_module_stub(target, &module, true))
+}
 
+pub(crate) fn create_module_stub(target: PathBuf, module: &str, ignore_if_exists: bool) -> Assist {
+    let mut edit = AssistEdit::default();
     edit.create_files.push(CreateFile {
         path: target.clone(),
-        ignore_if_exists: true,
+        ignore_if_exists,
     });
     edit.changes.insert(
-        target,
+        target.clone(),
         vec![TextEdit {
-            path: PathBuf::new(),
+            path: target,
             span: empty_start_span(),
             new_text: "return {}\n".to_owned(),
         }],
     );
 
-    Some(Assist {
+    Assist {
         title: format!("Create module `{module}`"),
         kind: AssistKind::QuickFix,
         edit,
-    })
+    }
 }
 
 fn remove_unused_local_action(parsed: &ParsedSource, diagnostic: &Diagnostic) -> Option<Assist> {
@@ -2490,7 +2493,7 @@ fn module_name_from_message(message: &str) -> Option<String> {
     Some(message[start..end].to_owned())
 }
 
-fn module_relative_path(module: &str) -> Option<PathBuf> {
+pub(crate) fn module_relative_path(module: &str) -> Option<PathBuf> {
     if module.is_empty()
         || module.starts_with('/')
         || module.starts_with('\\')

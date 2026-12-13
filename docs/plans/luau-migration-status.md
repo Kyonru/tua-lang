@@ -7108,3 +7108,34 @@ qualification, and M8 requires a replay using its final HEAD.
   `303603542dfe7ceec24d717268f221a19bd350b5513b887afed130fef221b0f1`.
   `native-love-callback-completion-proof/love.log` SHA
   `2d43e0e41ccc4a8bd9f134fd306f0bba580e3308fdaf260597b84eb027567f13`.
+  Both existing Core callback presentation checks passed after sharing the
+  parameter documentation renderer.
+  `native-love-callback-completion-core.log` SHA
+  `ed4a5a49dee23c9e92984e4164f0cbe9de0d1b1b4d88d7b4037f035c2f819873`.
+- The retained require resolver now supplies create-module quick fixes from
+  the exact unresolved literal and its enabled diagnostic. Typed paths use
+  the same confined relative module identity as analysis. Ordinary stock
+  requires propose a Lua source. Five linked editor controls passed,
+  including a competing source with the same module identity, a newly
+  opened unsaved provider and a directory symlink outside the workspace.
+  The edit requests file creation before inserting the stub and fails if
+  the file already exists. Stdio LSP and read-only API and MCP agreed on
+  the typed preview. The local replay applied both typed and stock
+  previews, formatted, checked, built and ran the result on Lua 5.1 and
+  LuaJIT. The ordinary Lua source remained byte-identical in the output.
+  `native-missing-module-actions-linked-final.log` SHA
+  `d3ce007c45c90add885da597d0817283ba29781d47364b9ef8fab96e09bd707d`.
+  `native-missing-module-actions-proof/report.json` SHA
+  `548a90eeb3c68843d0120b67c70f4b857292fa366405e1dffd61b0b148f1cb5d`.
+  All 36 focused Core checks passed. The same CLI passed formatting,
+  checking, building and applicable stock target syntax for all 52
+  canonical projects.
+  `native-missing-module-actions-core.log` SHA
+  `5d5784a5c28b173040569ceb277ccd0232d0c10494e9134029e898e8400bc04a`.
+  `native-missing-module-actions-canonical/report.json` SHA
+  `3c2a2f2ba4f2ef6f8371ae9d5273012d9c6cfb9da20e543d1a5636dd254a2df6`.
+- The stdio baseline reproduced an unclassified `.script` document after
+  a `*.script` Lua file association was enabled. Both completion requests
+  in the importing Luau source returned no fields. This gap remains open.
+  `native-file-association-baseline/report.json` SHA
+  `867f9a0562ced7d090eee0afea4ee5aa08311114d067d8a6253ce80ea5e6dd52`.

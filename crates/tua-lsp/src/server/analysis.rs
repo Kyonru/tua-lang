@@ -833,6 +833,20 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_missing_require_actions(
+        &self,
+        analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
+        selection: SourceSpan,
+        diagnostics: &[Diagnostic],
+    ) -> Result<Vec<tua_core::CodeAction>, tua_core::analysis::luau_spike::LuauError> {
+        let Some(workspace) = self.luau_workspace_for_path(&analysis.analysis.entry) else {
+            return Ok(Vec::new());
+        };
+        self.core
+            .luau_missing_require_actions(workspace, analysis, selection, diagnostics)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_type_import_actions(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,

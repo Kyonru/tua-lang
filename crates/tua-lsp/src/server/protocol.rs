@@ -1409,17 +1409,43 @@ fn lsp_code_action_kind(kind: CodeActionKind) -> &'static str {
 }
 
 fn lsp_code_action_edit(edit: CodeActionEdit, sources: &AnalysisSnapshot) -> Value {
-    let raw_changes = edit.changes;
-    let changes = lsp_changes(raw_changes.clone(), sources);
-
+    let changes = lsp_changes(edit.changes, sources);
     if edit.create_files.is_empty() {
         return json!({
             "changes": changes
         });
     }
 
-    let mut document_changes = edit
-        .create_files
+    lsp_file_creation_edit(edit.create_files, changes)
+}
+
+#[cfg(feature = "luau-migration-spike")]
+pub(super) fn lsp_new_module_code_action(action: CodeAction) -> Option<Value> {
+    let [file] = action.edit.create_files.as_slice() else {
+        return None;
+    };
+    if action.edit.changes.len() != 1 || file.ignore_if_exists {
+        return None;
+    }
+    let (path, edits) = action.edit.changes.into_iter().next()?;
+    let [edit]: [TextEdit; 1] = edits.try_into().ok()?;
+    let at = SourcePosition { line: 1, column: 1 };
+    if path != file.path || edit.path != path || edit.span.start != at || edit.span.end != at {
+        return None;
+    }
+    let changes = BTreeMap::from([(uri_from_path(&path), vec![lsp_text_edit(edit, "")])]);
+    Some(json!({
+        "title": action.title,
+        "kind": lsp_code_action_kind(action.kind),
+        "edit": lsp_file_creation_edit(action.edit.create_files, changes)
+    }))
+}
+
+fn lsp_file_creation_edit(
+    create_files: Vec<tua_core::CreateFile>,
+    changes: BTreeMap<String, Vec<Value>>,
+) -> Value {
+    let mut document_changes = create_files
         .into_iter()
         .map(|file| {
             json!({
@@ -1432,7 +1458,7 @@ fn lsp_code_action_edit(edit: CodeActionEdit, sources: &AnalysisSnapshot) -> Val
         })
         .collect::<Vec<_>>();
 
-    for (uri, edits) in changes_for_document_changes(raw_changes, sources) {
+    for (uri, edits) in changes {
         document_changes.push(json!({
             "textDocument": {
                 "uri": uri,
@@ -1482,13 +1508,6 @@ fn lsp_changes(
             )
         })
         .collect()
-}
-
-fn changes_for_document_changes(
-    changes: BTreeMap<std::path::PathBuf, Vec<TextEdit>>,
-    sources: &AnalysisSnapshot,
-) -> Vec<(String, Vec<Value>)> {
-    lsp_changes(changes, sources).into_iter().collect()
 }
 
 pub(super) fn lsp_text_edit(edit: TextEdit, source: &str) -> Value {

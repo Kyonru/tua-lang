@@ -126,13 +126,15 @@ fn code_action_suppression_preserves_a_multiline_literal() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_creates_missing_require_target() {
     let temp = TempProject::new("code-action-missing-require");
-    let source = "local Player = require(\"player\")\n";
+    let source = "local player = require(\"player\")\nreturn player\n";
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 missing_requires = true
@@ -148,7 +150,7 @@ missing_requires = true
 
     let diagnostics = last_published_diagnostics(server.output(), &uri);
 
-    server.send(code_action_request(2, &uri, 0, 0, 0, 40, diagnostics));
+    server.send(code_action_request(2, &uri, 0, 22, 0, 30, diagnostics));
 
     let action = code_action_result(server.output(), 2, 0);
 
@@ -158,13 +160,86 @@ missing_requires = true
     assert_eq!(action["edit"]["documentChanges"][0]["uri"], player_uri);
     assert_eq!(
         action["edit"]["documentChanges"][0]["options"]["ignoreIfExists"],
-        true
+        false
     );
     assert!(action["edit"].get("changes").is_none());
     assert_eq!(
         action["edit"]["documentChanges"][1]["edits"][0]["newText"],
         "return {}\n"
     );
+    server.send(did_open(&player_uri, "return {}\n"));
+    server.send(code_action_request(3, &uri, 0, 22, 0, 30, vec![]));
+    assert_eq!(response_with_id(server.output(), 3)["result"], json!([]));
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn code_action_creates_relative_module_without_shadowing_existing_identity() {
+    let temp = TempProject::new("code-action-relative-module");
+    temp.write(
+        "tua.toml",
+        "language = \"luau\"\nsource = \"src\"\n\n[diagnostics]\nmissing_requires = true\n",
+    );
+    let source = "return require(\"../player.luau\")\n";
+    temp.write("src/chapter/main.luau", source);
+    let uri = temp.uri_for("src/chapter/main.luau");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, source));
+    server.send(code_action_request(2, &uri, 0, 15, 0, 31, vec![]));
+
+    let action = code_action_result(server.output(), 2, 0);
+    assert_eq!(action["title"], "Create module `../player.luau`");
+    assert_eq!(
+        action["edit"]["documentChanges"][0]["uri"],
+        temp.uri_for("src/player.luau")
+    );
+
+    let competing_uri = temp.uri_for("src/player.tua");
+    server.send(did_open(&competing_uri, "return { hp = 7 }\n"));
+    server.send(code_action_request(3, &uri, 0, 15, 0, 31, vec![]));
+    assert_eq!(response_with_id(server.output(), 3)["result"], json!([]));
+
+    let escaping = "return require(\"../../outside\")\n";
+    server.send(did_change(&uri, escaping, 2));
+    server.send(code_action_request(4, &uri, 0, 15, 0, 30, vec![]));
+    assert_eq!(response_with_id(server.output(), 4)["result"], json!([]));
+}
+
+#[test]
+#[cfg(all(feature = "luau-migration-spike", unix))]
+fn code_action_does_not_create_a_module_through_a_directory_outside_the_workspace() {
+    let temp = TempProject::new("code-action-symlinked-module");
+    let external = TempProject::new("code-action-external-directory");
+    temp.write(
+        "tua.toml",
+        "language = \"luau\"\nsource = \"src\"\n\n[diagnostics]\nmissing_requires = true\n",
+    );
+    let source = "return require(\"./linked/player\")\n";
+    temp.write("src/main.tua", source);
+    std::os::unix::fs::symlink(&external.path, temp.path.join("src/linked"))
+        .expect("fixture symlink");
+    let uri = temp.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, source));
+    let diagnostics = last_published_diagnostics(server.output(), &uri);
+    assert!(
+        diagnostics.iter().any(|diagnostic| diagnostic["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("./linked/player"))),
+        "{diagnostics:?}"
+    );
+    server.send(code_action_request(
+        2,
+        &uri,
+        0,
+        0,
+        0,
+        source.trim_end().len(),
+        diagnostics,
+    ));
+    assert_eq!(response_with_id(server.output(), 2)["result"], json!([]));
 }
 
 #[test]

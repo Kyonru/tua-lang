@@ -14,6 +14,7 @@ mod document_links;
 mod file_rename;
 mod member_usage;
 mod output_scope;
+mod require_actions;
 mod require_completion;
 pub(super) mod type_imports;
 mod workspace_symbols;
@@ -1259,12 +1260,37 @@ impl ProjectSession {
                                 origin,
                                 module,
                             }),
-                            Err(kind) => cached.issues.push(LuauRequireIssue {
-                                importer: importer.clone(),
-                                literal: site.literal,
-                                span: site.span,
-                                kind,
-                            }),
+                            Err(kind) => {
+                                let creation_target = (kind == LuauRequireIssueKind::Missing
+                                    && !site.type_only)
+                                    .then(|| {
+                                        require_actions::creation_path(
+                                            request.workspace,
+                                            &importer,
+                                            &site.literal,
+                                        )
+                                    })
+                                    .flatten()
+                                    .filter(|(target, key)| {
+                                        request.modules.luau_workspace_root(target)
+                                            == Some(request.workspace.root())
+                                            && !host_catalog.modules.contains_key(key)
+                                            && !request.modules.occupies_luau_module_key(
+                                                &importer,
+                                                key,
+                                                extension,
+                                                &plan.declarations,
+                                            )
+                                    })
+                                    .map(|(target, _)| target);
+                                cached.issues.push(LuauRequireIssue {
+                                    importer: importer.clone(),
+                                    literal: site.literal,
+                                    span: site.span,
+                                    creation_target,
+                                    kind,
+                                });
+                            }
                         }
                     }
 

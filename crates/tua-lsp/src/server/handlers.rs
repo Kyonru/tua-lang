@@ -2129,6 +2129,22 @@ impl LspServer {
             );
         };
         if kinds.is_empty() || kinds.contains(&tua_core::AssistKind::QuickFix) {
+            let missing_modules = match self.analysis.adopted_missing_require_actions(
+                &analysis,
+                selection,
+                &diagnostics,
+            ) {
+                Ok(actions) => actions,
+                Err(error) => return adopted_error(id, error),
+            };
+            let Some(creations) = missing_modules
+                .into_iter()
+                .map(super::protocol::lsp_new_module_code_action)
+                .collect::<Option<Vec<_>>>()
+            else {
+                return error_response(id, -32603, "Invalid native module creation edit".into());
+            };
+            items.extend(creations);
             for action in self.analysis.adopted_i18n_quick_fixes(&analysis, selection) {
                 let mut changes = BTreeMap::new();
                 for (path, edits) in action.edit.changes {

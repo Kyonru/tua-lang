@@ -839,6 +839,31 @@ impl AnalysisHost {
             )
     }
 
+    /// Module creation previews from the current retained require resolution.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn luau_missing_require_actions(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        analysis: &super::luau_project::LuauProjectAnalysis,
+        selection: crate::SourceSpan,
+        diagnostics: &[crate::Diagnostic],
+    ) -> Result<Vec<crate::CodeAction>, super::luau_spike::LuauError> {
+        if !diagnostics.iter().any(|diagnostic| {
+            diagnostic.file == analysis.analysis.entry
+                && diagnostic.code == Some(crate::DiagnosticCode::LINT_MISSING_REQUIRE)
+        }) {
+            return Ok(Vec::new());
+        }
+        let snapshot = self.luau_vfs_snapshot()?;
+        if !analysis.analysis.stamp.matches(self.revision, &snapshot) {
+            return Err(super::luau_spike::LuauError::Stale {
+                revision: analysis.analysis.revision(),
+                accepted_revision: self.revision,
+            });
+        }
+        Ok(analysis.missing_require_actions(workspace, &snapshot, selection, diagnostics))
+    }
+
     /// Additional quick fixes for an actual missing type diagnostic. The
     /// parse-only export candidate index and explicit native contract check
     /// share the retained project session; only checked export/return TypeId

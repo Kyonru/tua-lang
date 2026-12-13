@@ -272,38 +272,11 @@ impl ModulePathIndex {
         let relative = literal.starts_with("./") || literal.starts_with("../");
         let mut explicit_path = None;
         let relative_base = if relative {
-            let importer_root = workspace
-                .require_roots
-                .iter()
-                .filter(|root| importer.starts_with(root))
-                .max_by_key(|root| root.components().count())
-                .ok_or(Error::OutsideWorkspace)?;
-            let mut base = importer
-                .parent()
-                .ok_or(Error::OutsideWorkspace)?
-                .to_path_buf();
-            // Upstream's module identity for init files is their directory.
-            // Relative requires start from that module's parent; @self
-            // below is the explicit path to children of the init directory.
-            if importer.file_stem().is_some_and(|stem| stem == "init")
-                && (base == *importer_root || !base.pop() || !base.starts_with(importer_root))
-            {
-                return Err(Error::OutsideWorkspace);
-            }
-            for part in Path::new(literal).components() {
-                match part {
-                    Component::CurDir => {}
-                    Component::Normal(name) => base.push(name),
-                    Component::ParentDir if base != *importer_root => {
-                        if !base.pop() || !base.starts_with(importer_root) {
-                            return Err(Error::OutsideWorkspace);
-                        }
-                    }
-                    Component::ParentDir => return Err(Error::OutsideWorkspace),
-                    _ => return Err(Error::InvalidSpecifier),
-                }
-            }
-            Some((base, importer_root))
+            Some(relative_luau_module_base(
+                &importer,
+                literal,
+                &workspace.require_roots,
+            )?)
         } else if let Some(alias) = literal.strip_prefix('@') {
             let (name, suffix) = alias.split_once('/').unwrap_or((alias, ""));
             if name.is_empty() {
@@ -350,13 +323,7 @@ impl ModulePathIndex {
                     .ok_or(Error::InvalidSpecifier)?
             }
         } else {
-            if literal.starts_with('.') || literal.split(['.', '/']).any(str::is_empty) {
-                return Err(Error::InvalidSpecifier);
-            }
-            match separator {
-                ModulePathSeparator::Dot => literal.replace('/', "."),
-                ModulePathSeparator::Slash => literal.replace('.', "/"),
-            }
+            unqualified_luau_module_key(literal, separator)?
         };
         let paths = workspace
             .candidates
@@ -436,6 +403,85 @@ impl ModulePathIndex {
             authored_runtime_key,
         })
     }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(crate) fn occupies_luau_module_key(
+        &self,
+        importer: &Path,
+        key: &str,
+        configured_extension: &str,
+        declaration_modules: &BTreeMap<String, Vec<PathBuf>>,
+    ) -> bool {
+        let Some(workspace) = self.workspace_for_luau_importer(importer) else {
+            return true;
+        };
+        declaration_modules
+            .get(key)
+            .is_some_and(|paths| !paths.is_empty())
+            || workspace.candidates.get(key).is_some_and(|paths| {
+                paths.iter().any(|path| {
+                    let role =
+                        classify_source_path(path, ProjectLanguage::Luau, configured_extension);
+                    (role.has_runtime_module() || role == ProjectSourceKind::Declaration)
+                        && !workspace
+                            .declaration_roots
+                            .iter()
+                            .any(|root| path.starts_with(root))
+                })
+            })
+    }
+}
+
+pub(crate) fn unqualified_luau_module_key(
+    literal: &str,
+    separator: ModulePathSeparator,
+) -> Result<String, LuauModuleResolutionError> {
+    if literal.starts_with('.') || literal.split(['.', '/']).any(str::is_empty) {
+        return Err(LuauModuleResolutionError::InvalidSpecifier);
+    }
+    Ok(match separator {
+        ModulePathSeparator::Dot => literal.replace('/', "."),
+        ModulePathSeparator::Slash => literal.replace('.', "/"),
+    })
+}
+
+pub(crate) fn relative_luau_module_base<'a>(
+    importer: &Path,
+    literal: &str,
+    require_roots: &'a [PathBuf],
+) -> Result<(PathBuf, &'a PathBuf), LuauModuleResolutionError> {
+    use LuauModuleResolutionError as Error;
+    let importer_root = require_roots
+        .iter()
+        .filter(|root| importer.starts_with(root))
+        .max_by_key(|root| root.components().count())
+        .ok_or(Error::OutsideWorkspace)?;
+    let mut base = importer
+        .parent()
+        .ok_or(Error::OutsideWorkspace)?
+        .to_path_buf();
+    // Upstream's module identity for init files is their directory.
+    // Relative requires start from that module's parent. The @self spelling
+    // explicitly addresses children of the init directory.
+    if importer.file_stem().is_some_and(|stem| stem == "init")
+        && (base == *importer_root || !base.pop() || !base.starts_with(importer_root))
+    {
+        return Err(Error::OutsideWorkspace);
+    }
+    for part in Path::new(literal).components() {
+        match part {
+            Component::CurDir => {}
+            Component::Normal(name) => base.push(name),
+            Component::ParentDir if base != *importer_root => {
+                if !base.pop() || !base.starts_with(importer_root) {
+                    return Err(Error::OutsideWorkspace);
+                }
+            }
+            Component::ParentDir => return Err(Error::OutsideWorkspace),
+            _ => return Err(Error::InvalidSpecifier),
+        }
+    }
+    Ok((base, importer_root))
 }
 
 fn project_module_candidates(

@@ -112,6 +112,10 @@ impl AdoptedInputs {
             &[],
         ));
         actions.extend(host.luau_i18n_quick_fixes(&analysis, workspace, selection));
+        actions.extend(
+            host.luau_missing_require_actions(workspace, &analysis, selection, &diagnostics)
+                .map_err(|error| ApiError::internal(error.to_string()))?,
+        );
         if role.is_typed() {
             actions.extend(adopted_local_annotation_actions(
                 local_annotations,
