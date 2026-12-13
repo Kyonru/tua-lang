@@ -11,10 +11,9 @@ struct TempDir {
 #[test]
 fn luau_marker_is_explicit_and_rejects_typed_plain_lua() {
     assert_eq!(parse_config("").unwrap().language, ProjectLanguage::Legacy);
-    assert_eq!(
-        parse_config("language = \"legacy\"").unwrap().language,
-        ProjectLanguage::Legacy
-    );
+    let retired = parse_config("language = \"legacy\"").unwrap_err();
+    assert_eq!((retired.line, retired.column), (1, 12));
+    assert!(retired.message.contains("Tua 0.12.0"));
     let adopted = parse_config("language = \"luau\"\nmain = \"main.luau\"").unwrap();
     assert_eq!(adopted.language, ProjectLanguage::Luau);
     assert_eq!(adopted.main, Path::new("main.luau"));

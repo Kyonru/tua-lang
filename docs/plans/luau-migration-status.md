@@ -10,6 +10,10 @@ legacy deletion is authorized by a partial spike.
 
 ## Latest checkpoint
 
+- M7's fresh-project marker and 0.13.0 metadata are committed. The
+  independent conversion and rollback path passed. M8 began by removing
+  the former M1 transport mode and retaining the pinned proof binary.
+  Resume from the [retirement boundary](#m8-retirement-boundary).
 - Resume on `migration/luau` from the evidence recorded at the end of this
   ledger. Exact `36f1ae5b` passed extracted packages, the installed editor
   and stock LÖVE on Apple silicon and in the offline Linux x64 guest. The
@@ -47,8 +51,8 @@ legacy deletion is authorized by a partial spike.
   The mixed-suffix Input, recursive Sprite and stock Audio replays are
   also recorded below. The latest linked preview matches the frozen
   LÖVE callback diagnostics and passes all 52 canonical projects after
-  updating Starfall's startup callback. Complete the remaining parity
-  and exact host gates before the M7 default switch and M8 retirement.
+  updating Starfall's startup callback. Repeat the parity and native
+  host matrix on the final retirement artifact.
 
 ## Baseline and resume point
 
@@ -5022,3 +5026,31 @@ qualification, and M8 requires a replay using its final HEAD.
   the fence before asset generation, emission or old type analysis, including
   watch, editor, API and MCP. The independent converter and 0.12.0
   rollback path are already qualified above.
+
+### Generated templates and retired selector
+
+- Fresh `tua init` consumes the same generated default template that
+  contributors can copy. Both the default and minimal templates declare
+  `language = "luau"`. TOML completion offers the Luau marker. The config
+  parser highlights the retired explicit `legacy` value and explains
+  conversion and 0.12.0 recovery. The CLI test proves refusal before
+  emitting any Lua, byte preservation through `init`, and a successful
+  build after explicit adoption. The implicit old route still needs the
+  shared fence before retirement.
+- All 54 Core config tests, eight LSP config tests, both editor ownership
+  and formatting controls, and four CLI adoption/loose-project tests
+  passed. The CLI replay formats the fresh mixed-suffix project and
+  verifies its output. Under `retire-explicit-selector`, `config-tests.log`
+  SHA `8ba504a3918bc25963c712a9323fa8e7528ce97d3357f001b3fcc8f54ab73c10`,
+  `editor-ownership.log` SHA
+  `fb4137b48c48c3f56d6018194dcd547087a83f1fe2ad1ea5b99aa4d507be98d2`,
+  `editor-formatting.log` SHA
+  `54ffefb0ddadf7f8036f37be7a695bedd162bce30089874b9bd3ceb4598f1294`
+  and `cli-loose.log` SHA
+  `54b32104770aeba92cb80b797ba0efa87bef0b43c7d7c87b9b333bb0d5a6feca`.
+- The plain Lua-only control checks, formats, builds and runs with and
+  without the marker in the qualified preview. The two output modules
+  are byte-identical to each other and to the authored Lua. Both stock
+  interpreters print `4`. Under `unmarked-plain-lua-control`, the
+  baseline and `luau-reference` stock logs share SHA
+  `7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d`.

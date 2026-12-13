@@ -12,6 +12,7 @@ use crate::vfs::VfsSourceKind;
 #[serde(rename_all = "lowercase")]
 pub enum ProjectLanguage {
     #[default]
+    #[serde(skip_deserializing)]
     Legacy,
     Luau,
 }

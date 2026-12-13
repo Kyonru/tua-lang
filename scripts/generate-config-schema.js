@@ -11,6 +11,7 @@ const templateDir = path.join(repoRoot, "config", "templates");
 const defaultTemplatePath = path.join(templateDir, "default.toml");
 const minimalTemplatePath = path.join(templateDir, "minimal.toml");
 const checkOnly = process.argv.includes("--check");
+const newProjectMarker = 'language = "luau"';
 
 const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
 validateSchema(schema);
@@ -129,7 +130,7 @@ function docsReference(settings) {
 }
 
 function defaultTemplate(settings) {
-  const root = [];
+  const root = [newProjectMarker];
   const sections = new Map();
 
   for (const setting of settings.filter((setting) => setting.template !== false)) {
@@ -162,9 +163,11 @@ function defaultTemplate(settings) {
 
 function minimalTemplate(settings) {
   const paths = new Set(["source", "out", "main", "target", "extension", "emit_maps"]);
-  const lines = settings
-    .filter((setting) => paths.has(setting.path))
-    .map((setting) => `${setting.path} = ${tomlValue(setting.default)}`);
+  const lines = [
+    newProjectMarker,
+    ...settings.filter((setting) => paths.has(setting.path))
+      .map((setting) => `${setting.path} = ${tomlValue(setting.default)}`),
+  ];
 
   return `${lines.join("\n")}\n`;
 }

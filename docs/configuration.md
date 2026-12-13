@@ -34,11 +34,12 @@ diagnostics that include a suggestion.
 
 ## Default Config
 
-Fresh projects created by `tua init` set `language = "luau"` in addition to
-these defaults. For an existing project, see the
+Fresh projects created by `tua init` set `language = "luau"`. For an existing
+project, see the
 [migration guide](luau-migration.md) before selecting Luau.
 
 ```toml
+language = "luau"
 source = "src"
 out = "build"
 main = "main.tua"
@@ -112,7 +113,7 @@ the behavior and tradeoffs of each option.
 <!-- tua-config-schema:start -->
 | TOML path | Type | Default | VS Code override |
 | --- | --- | --- | --- |
-| `language` | string | `"legacy"` | - |
+| `language` | string | `null` | - |
 | `source` | string | `"src"` | - |
 | `out` | string | `"build"` | - |
 | `main` | string | `"main.tua"` | - |

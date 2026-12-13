@@ -4,10 +4,10 @@
     {
       "path": "language",
       "type": "string",
-      "default": "legacy",
-      "enum": ["legacy", "luau"],
+      "default": null,
+      "enum": ["luau"],
       "template": false,
-      "description": "Project-wide language selection during the migration. Absent or legacy retains the original language; luau explicitly selects the Luau migration engine. Never selects the mode from individual file suffixes."
+      "description": "Project-wide Luau adoption marker. New projects receive it at initialization. Existing typed projects should add it after verifying their migration."
     },
     {
       "path": "source",

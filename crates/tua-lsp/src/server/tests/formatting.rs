@@ -67,7 +67,7 @@ fn formatting_uses_the_luau_suffix_for_loose_documents_only() {
     let loose_tua = temp.uri_for("buffer.tua");
     let nested_luau = temp.uri_for("configured/src/main.luau");
     let config_uri = temp.uri_for("configured/tua.toml");
-    temp.write("configured/tua.toml", "language = \"legacy\"\n");
+    temp.write("configured/tua.toml", "source = \"src\"\n");
 
     let mut server = TestServer::new();
     server.send(initialize_with_root(1, temp.uri()));
@@ -81,7 +81,7 @@ fn formatting_uses_the_luau_suffix_for_loose_documents_only() {
     temp.remove("configured/tua.toml");
     server.send(watched_files_changed([(&config_uri, 3)]));
     server.send(formatting_request(5, &nested_luau));
-    temp.write("configured/tua.toml", "language = \"legacy\"\n");
+    temp.write("configured/tua.toml", "source = \"src\"\n");
     server.send(watched_files_changed([(&config_uri, 1)]));
     server.send(formatting_request(6, &nested_luau));
 

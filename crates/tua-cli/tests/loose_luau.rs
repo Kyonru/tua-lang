@@ -35,6 +35,38 @@ fn fresh_project_checks_and_builds_mixed_luau_sources() {
 }
 
 #[test]
+fn rejects_the_retired_legacy_selector_until_explicit_adoption() {
+    let temp = TempDir::new("retired-language-selector");
+    let root = temp.path();
+    fs::create_dir(root.join("src")).unwrap();
+    let path = root.join("src/main.tua");
+    let source = "return 2\n";
+    fs::write(&path, source).unwrap();
+    let config = root.join("tua.toml");
+    let legacy = "language = \"legacy\"\n";
+    fs::write(&config, legacy).unwrap();
+    let run = |arguments: &[&str]| tua().args(arguments).current_dir(root).output().unwrap();
+
+    let refused = run(&["build"]);
+    assert!(!refused.status.success());
+    let message = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        message.contains("legacy language selector was retired"),
+        "{message}"
+    );
+    assert!(message.contains("Tua 0.12.0"), "{message}");
+    assert!(!root.join("build").exists());
+    assert!(run(&["init"]).status.success());
+    assert_eq!(fs::read_to_string(&config).unwrap(), legacy);
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+
+    fs::write(config, "language = \"luau\"\n").unwrap();
+    let adopted = run(&["build"]);
+    assert!(adopted.status.success(), "{adopted:?}");
+    assert!(root.join("build/main.lua").is_file());
+}
+
+#[test]
 fn explicit_loose_luau_formatting_preserves_project_ownership() {
     let project = TempDir::new("explicit-loose-luau");
     let root = project.path();

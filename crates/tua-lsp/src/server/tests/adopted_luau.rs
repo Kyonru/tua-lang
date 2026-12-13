@@ -2984,7 +2984,7 @@ fn loose_luau_respects_adjacent_configuration_overlays_and_manifest_authority() 
     temp.write(".luaurc", nocheck);
     server.send(watched_files_changed([(&config, 2)]));
     server.send(pull(5, &uri));
-    temp.write("tua.toml", "language = \"legacy\"\n");
+    temp.write("tua.toml", "source = \"src\"\n");
     server.send(watched_files_changed([(&manifest, 1)]));
     server.send(pull(6, &uri));
     temp.remove("tua.toml");

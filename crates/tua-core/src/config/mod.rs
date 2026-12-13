@@ -40,6 +40,7 @@ pub fn is_explicit_loose_luau(source: &Path, select_luau: bool) -> bool {
 const GITIGNORE_FILE: &str = ".gitignore";
 const GITIGNORE_HEADER: &str = "# Tua generated files";
 const RECOMMENDED_GITIGNORE_ENTRIES: [&str; 3] = ["/build/", "/dist/", "/.tua/"];
+const NEW_PROJECT_CONFIG_TEXT: &str = include_str!("../../../../config/templates/default.toml");
 
 pub const DEFAULT_CONFIG_TEXT: &str = "\
 source = \"src\"
@@ -790,14 +791,13 @@ pub fn init_project(dir: impl AsRef<Path>) -> Result<InitResult, ConfigError> {
         path: config_path.clone(),
         source,
     })?;
-    let language =
+    let config =
         if existing_config || has_existing_typed_sources(dir, &source_dir, &defaults.extension)? {
-            ""
+            DEFAULT_CONFIG_TEXT
         } else {
-            "language = \"luau\"\n"
+            NEW_PROJECT_CONFIG_TEXT
         };
-    let config = format!("{language}{DEFAULT_CONFIG_TEXT}");
-    let config_created = write_file_without_overwrite(&config_path, &config)?;
+    let config_created = write_file_without_overwrite(&config_path, config)?;
     let source_created = !source_dir.exists();
 
     fs::create_dir_all(&source_dir).map_err(|source| ConfigError::Io {
