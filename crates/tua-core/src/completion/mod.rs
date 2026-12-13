@@ -3016,7 +3016,7 @@ fn append_love_callback_parameter_documentation(completion: &mut Completion, cal
     documentation.push_str(&parameters.join("\n"));
 }
 
-fn function_call_snippet_from_lua_item(item: LuaItem) -> Option<String> {
+pub(crate) fn function_call_snippet_from_lua_item(item: LuaItem) -> Option<String> {
     let signature = parse_function_signature_line(item.detail)?;
     let mut arguments = Vec::new();
     let mut placeholder = 1;

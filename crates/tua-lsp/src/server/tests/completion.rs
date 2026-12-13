@@ -970,16 +970,30 @@ player:setFilter("")
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_love_function_call_snippets_from_signatures() {
-    let uri = "file:///tmp/love-function-snippet.tua";
-    let source = "love.graphics.cir\n";
+    let project = TempProject::new("love-function-snippet");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    let uri = project.uri_for("src/main.luau");
+    let source = "local drawCircle = love.graphics.cir\n";
+    project.write("src/main.luau", source);
     let mut server = TestServer::new();
 
-    server.send(initialize_with_completion_label_details(1));
-    server.send(did_open(uri, source));
-    server.send(completion_request(2, uri, source, "love.graphics.cir"));
+    server.send(initialize_with_root_and_completion_label_details(
+        1,
+        project.uri(),
+    ));
+    server.send(did_open(&uri, source));
+    server.send(completion_request(2, &uri, source, "love.graphics.cir"));
 
-    assert_completion_labels(server.output(), 2, ["circle"]);
+    let matching = completion_labels(server.output(), 2)
+        .into_iter()
+        .filter(|label| label.starts_with("cir"))
+        .collect::<Vec<_>>();
+    assert_eq!(matching, ["circle"]);
     let circle = completion_with_label(server.output(), 2, "circle");
 
     assert_eq!(circle["kind"], 3);
@@ -989,9 +1003,10 @@ fn completion_returns_love_function_call_snippets_from_signatures() {
     );
     assert_eq!(circle["insertTextFormat"], 2);
     assert_eq!(
-        circle["insertText"],
+        circle["textEdit"]["newText"],
         r#"circle("${1|fill,line|}", ${2:x}, ${3:y}, ${4:radius})$0"#
     );
+    assert_eq!(range_text(source, &circle["textEdit"]["range"]), "cir");
 
     server.send(completion_resolve_request(3, circle));
     let resolved = &response_with_id(server.output(), 3)["result"];
@@ -1000,10 +1015,41 @@ fn completion_returns_love_function_call_snippets_from_signatures() {
         .as_str()
         .expect("documentation should be a string")
         .contains("[Open LOVE wiki](https://love2d.org/wiki/love.graphics.circle)"));
+
+    let shadowed = r#"local love = { graphics = { circle = function(radius: number) return radius end } }
+local drawCircle = love.graphics.cir
+"#;
+    server.send(did_change(&uri, shadowed, 2));
+    server.send(completion_request(4, &uri, shadowed, "love.graphics.cir"));
+    let circle = completion_with_label(server.output(), 4, "circle");
+    assert!(circle.get("labelDetails").is_none());
+    assert_eq!(circle["textEdit"]["newText"], "circle($0)");
+    server.send(completion_resolve_request(5, circle));
+    assert!(response_with_id(server.output(), 5)["result"]
+        .get("documentation")
+        .is_none());
+
+    let existing_call = "love.graphics.cir(\"fill\", 1, 2, 3)\n";
+    server.send(did_change(&uri, existing_call, 3));
+    server.send(completion_request(
+        6,
+        &uri,
+        existing_call,
+        "love.graphics.cir",
+    ));
+    let circle = completion_with_label(server.output(), 6, "circle");
+    assert_eq!(circle["textEdit"]["newText"], "circle");
+    assert!(circle.get("insertTextFormat").is_none());
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_recovers_love_enum_values_for_typoed_string_arguments() {
-    let uri = "file:///tmp/love-draw-mode-completion.tua";
+    let project = TempProject::new("love-draw-mode-completion");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    let uri = project.uri_for("src/main.tua");
     let source = r#"function love.update(dt)
   love.graphics.circle(
     "fillter",
@@ -1013,14 +1059,21 @@ fn completion_recovers_love_enum_values_for_typoed_string_arguments() {
   )
 end
 "#;
+    project.write("src/main.tua", source);
     let output = run_messages(vec![
-        did_open(uri, source),
-        completion_request(2, uri, source, "\"fillter"),
+        initialize_with_root(1, project.uri()),
+        did_open(&uri, source),
+        completion_request(2, &uri, source, "\"fillter"),
     ]);
 
     assert_completion_labels(&output, 2, ["fill", "line"]);
     let fill = completion_with_label(&output, 2, "fill");
-    assert_eq!(fill["filterText"], "fillter");
+    assert_eq!(fill["filterText"], "\"fillter\"");
+    assert_eq!(fill["textEdit"]["newText"], "\"fill\"");
+    assert_eq!(
+        range_text(source, &fill["textEdit"]["range"]),
+        "\"fillter\""
+    );
 }
 #[test]
 fn completion_returns_signal_event_names_in_string_arguments() {

@@ -9,6 +9,7 @@
 #include "editor_member_usage.hpp"
 #include "editor_references.hpp"
 #include "editor_property_references.hpp"
+#include "love_magic.hpp"
 #include "state_machine_magic.hpp"
 #include <Luau/AutocompleteTypes.h>
 
@@ -116,10 +117,10 @@ inline bool deprecatedCompletion(const AutocompleteEntry& entry)
     return false;
 }
 
-inline bool completionTextAllowed(const std::string& text)
+inline bool completionTextAllowed(std::string_view text)
 {
-    if (text.empty() || text.size() > maxCompletionText || text.find('\0') != std::string::npos ||
-        text.find(tua_domain_spike::prefix) != std::string::npos)
+    if (text.empty() || text.size() > maxCompletionText || text.find('\0') != std::string_view::npos ||
+        text.find(tua_domain_spike::prefix) != std::string_view::npos)
         return false;
     // Decoded Lua strings may contain arbitrary bytes. They are valid Lua
     // values, but an invalid UTF-8 completion key must not corrupt the
@@ -382,6 +383,23 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
         *memberContext = memberUsageContext(result, view, cursor);
     CompletionDocumentation documentation{frontend, request, projection, cancellation};
     auto last = result.ancestry.empty() ? nullptr : result.ancestry.back();
+    std::optional<std::string_view> loveStringFilter;
+    if (result.context == AutocompleteContext::String && result.ancestry.size() >= 2)
+        if (const auto call = result.ancestry[result.ancestry.size() - 2]->as<AstExprCall>())
+            if (const auto type = module.astTypes.find(call->func); type && tua_love::hoverDocumentationTarget(*type))
+                if (const auto literal = last->as<AstExprConstantString>(); literal && cursor.line == literal->location.begin.line)
+                {
+                    const auto spelling = view.spelling(literal->location);
+                    const auto width = cursor.column - literal->location.begin.column;
+                    if (width > 1 && width < spelling.size() && completionTextAllowed(spelling))
+                    {
+                        const auto prefix = spelling.substr(1, width - 1);
+                        if (std::none_of(result.entryMap.begin(), result.entryMap.end(), [&](const auto& choice) {
+                            return choice.first.compare(0, prefix.size(), prefix) == 0;
+                        }))
+                            loveStringFilter = spelling;
+                    }
+                }
     TypeId receiver = nullptr;
     if (const auto index = last ? last->as<AstExprIndexName>() : nullptr)
         if (auto type = module.astTypes.find(index->expr))
@@ -410,6 +428,11 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
             tua_pool::property(callbackTable, name.c_str()).has_value();
         if (auto facts = completionMetadata(name, item, result, view, cursor, stateCallbackKey))
         {
+            if (loveStringFilter && item.kind == AutocompleteEntryKind::String && facts->contains("replacement"))
+                (*facts)["filterText"] = *loveStringFilter;
+            if (item.type)
+                if (const auto target = tua_love::hoverDocumentationTarget(*item.type))
+                    (*facts)["documentationSymbol"] = "@tua/love/" + std::string(*target);
             if (auto docs = documentation.forEntry(receiver, name, item, *facts))
                 (*facts)["documentation"] = std::move(*docs);
             const auto* tags = item.type ? annotations.forType(*item.type) : nullptr;

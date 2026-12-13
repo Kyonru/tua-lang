@@ -218,6 +218,7 @@ fn completion(context: &LuauRequireCompletionContext, literal: &str) -> LuauComp
         indexed_with_self: false,
         usage_score: 0,
         insert_text: Some(context.quote.literal(literal)),
+        filter_text: None,
         snippet: None,
         replacement: Some(context.replace),
         documentation_symbol: None,

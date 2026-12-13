@@ -3278,7 +3278,11 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             }
             if (query.value("complete", false))
             {
-                auto items = autocomplete(frontend, entry, position, {});
+                // Tagged arguments invoke the platform callback before Luau
+                // offers its ordinary expected-type string candidates.
+                auto items = autocomplete(frontend, entry, position,
+                    [](std::string, std::optional<const ExternType*>, std::optional<std::string>)
+                        -> std::optional<AutocompleteEntryMap> { return std::nullopt; });
                 if (productionRequest(request))
                 {
                     std::optional<Json> memberContext;

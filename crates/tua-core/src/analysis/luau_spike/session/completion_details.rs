@@ -54,6 +54,8 @@ pub struct LuauCompletionFact {
     #[serde(default)]
     pub insert_text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snippet: Option<String>,
     #[serde(default)]
     pub replacement: Option<LuauSpan>,
@@ -87,11 +89,47 @@ impl LuauCompletionFact {
         if let Some(documentation) = &self.documentation {
             return Some(documentation.clone());
         }
+        if let Some(item) = self.love_item() {
+            let documentation = crate::lua::documentation_with_love_wiki_link(item);
+            return (!documentation.is_empty()).then_some(documentation);
+        }
         let symbol = self.documentation_symbol.as_deref()?;
         let global = symbol.strip_prefix("@luau/global/")?;
         let parts = global.split('.').map(str::to_owned).collect::<Vec<_>>();
         let item = crate::lua::hover_item(&parts)?;
         (!item.documentation.is_empty()).then(|| item.documentation.to_owned())
+    }
+
+    pub fn love_signature_label(&self) -> Option<&'static str> {
+        Some(self.love_item()?.detail)
+    }
+
+    fn love_item(&self) -> Option<crate::lua::LuaItem> {
+        let target = self
+            .documentation_symbol
+            .as_deref()?
+            .strip_prefix("@tua/love/")?;
+        let parts = target.split('.').map(str::to_owned).collect::<Vec<_>>();
+        if !matches!(parts.as_slice(), [root, _, _] if root == "love") {
+            return None;
+        }
+        crate::lua::hover_item(&parts)
+    }
+
+    fn attach_love_snippet(&mut self, label: &str) {
+        if self.snippet.is_some()
+            || self.parentheses == LuauCompletionParentheses::None
+            || self.indexed_with_self
+            || self
+                .insert_text
+                .as_deref()
+                .is_some_and(|text| text != label)
+        {
+            return;
+        }
+        if let Some(item) = self.love_item().filter(|item| item.label == label) {
+            self.snippet = crate::completion::function_call_snippet_from_lua_item(item);
+        }
     }
 }
 
@@ -100,7 +138,8 @@ pub(super) fn attach_completion_documentation(
     input: &LuauProjectInput<'_>,
 ) -> Result<(), LuauError> {
     let mut by_module = BTreeMap::<_, Vec<_>>::new();
-    for item in metadata.values_mut() {
+    for (label, item) in metadata {
+        item.attach_love_snippet(label);
         if let Some(origin) = item.documentation_origin.take() {
             if origin.module_entry || origin.span.start >= origin.span.end {
                 return Err(transport("invalid completion documentation location"));
@@ -189,6 +228,20 @@ pub(super) fn validate_completion_metadata(
                 .snippet
                 .as_deref()
                 .is_some_and(|text| !valid_text(text) || text.contains("__TuaM1Domain"))
+            || item.filter_text.as_deref().is_some_and(|filter| {
+                !valid_text(filter)
+                    || item.kind != LuauCompletionEntryKind::String
+                    || item.replacement.is_none_or(|span| {
+                        span.start.0 != span.end.0
+                            || source
+                                .split('\n')
+                                .nth(span.start.0 as usize)
+                                .and_then(|line| {
+                                    line.get(span.start.1 as usize..span.end.1 as usize)
+                                })
+                                != Some(filter)
+                    })
+            })
             || item
                 .documentation_symbol
                 .as_deref()
@@ -235,6 +288,7 @@ mod tests {
             indexed_with_self: false,
             usage_score: 0,
             insert_text: Some("[\"attack-miss\"]".into()),
+            filter_text: None,
             snippet: None,
             replacement: Some(LuauSpan {
                 start: LuauBytePosition(0, 15),

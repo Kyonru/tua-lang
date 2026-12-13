@@ -7043,3 +7043,19 @@ qualification, and M8 requires a replay using its final HEAD.
   `6a325912066d80cd67fee136dd8d36bf9733c853137506bfa643224e4548a717`.
   `native-ordered-love-callback-source-actions-runtime.log` SHA
   `8c92ebb3eaf414d80d83bd7470c823ad1e437317b849db6013c6359825c33f85`.
+- A real LÖVE enum completion previously invoked an empty platform
+  callback. The adapter now supplies a callable so Luau reaches its
+  checked expected-type string candidates. When a mistyped LÖVE literal
+  matches none of those candidates, the filter retains the choices and
+  the editor replaces the exact original quoted token. Checked LÖVE
+  library identity also restores the catalog signature, argument snippet
+  and resolved documentation. Six linked controls passed, including
+  shadowed fields, existing call arguments, Signal callbacks and a
+  thousand-field table. The stdio run checked zero additional modules for
+  a varied warm cursor. API and MCP reported the same library docs. After
+  accepting the literal edit, the project passed format, check and Lua
+  emission.
+  `native-love-completion-catalog-final-linked.log` SHA
+  `aa5361924e57013e85dd68e001e4d0e2964c5d7cdbd807ae0b29bcc2bca58b77`.
+  `native-love-completion-catalog-proof/report.json` SHA
+  `115bcdfb4d42b49b8c30e64f1b59347d7cb7761b6763f05b3e56254e446df763`.

@@ -1259,6 +1259,7 @@ impl LspServer {
                                     facts,
                                     document.source,
                                     self.client_completion_snippets,
+                                    self.client_completion_label_details,
                                 )?;
                                 item["data"] = json!({
                                     "tuaNativeCompletion": true,

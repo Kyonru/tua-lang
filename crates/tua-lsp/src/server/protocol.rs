@@ -2105,6 +2105,7 @@ pub(super) fn lsp_native_completion_item(
     facts: &tua_core::analysis::luau_spike::LuauCompletionFact,
     source: &str,
     snippets: bool,
+    label_details: bool,
 ) -> Option<Value> {
     use tua_core::analysis::luau_spike::{
         LuauCompletionEntryKind as Kind, LuauCompletionParentheses as Parens,
@@ -2134,6 +2135,12 @@ pub(super) fn lsp_native_completion_item(
         json!({"label":label,"kind":kind,"sortText":format!("{rank}{usage:010}{label}")});
     if let Some(detail) = detail {
         item["detail"] = json!(detail);
+    }
+    if let Some(description) = facts.love_signature_label().filter(|_| label_details) {
+        item["labelDetails"] = json!({"description": description});
+    }
+    if let Some(filter_text) = &facts.filter_text {
+        item["filterText"] = json!(filter_text);
     }
     if facts.deprecated {
         item["tags"] = json!([1]);
