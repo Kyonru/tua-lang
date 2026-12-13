@@ -21,6 +21,7 @@
 
 #include "../domains/projection.hpp"
 #include "ecs_magic.hpp"
+#include "editor_generic_bindings.hpp"
 #include "input_magic.hpp"
 #include "i18n_magic.hpp"
 #include "audio_magic.hpp"
@@ -404,6 +405,11 @@ inline Json navigation(Frontend& frontend, const Module& module, const SourceMod
 
     // Type-reference identity must be checked before a value binding: a
     // namespace-qualified alias can share a spelling with a value local.
+    if (auto generic = selectedGenericBinding(module, chain, position))
+    {
+        locations.add(entry, generic->declaration);
+        return std::move(locations).finish(operation);
+    }
     for (auto it = chain.rbegin(); it != chain.rend(); ++it)
         if (auto reference = (*it)->as<AstTypeReference>())
         {

@@ -33,6 +33,8 @@ mod inspector;
 mod localization;
 mod model_completion;
 mod module_graph;
+#[cfg(feature = "luau-migration-spike")]
+mod native_generic_navigation;
 mod navigation;
 mod object_pool_graph;
 mod project_layout;

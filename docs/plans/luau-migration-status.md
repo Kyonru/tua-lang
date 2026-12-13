@@ -55,10 +55,13 @@ legacy deletion is authorized by a partial spike.
   host matrix on the final retirement artifact.
 - M8 now keeps legacy lowering in historical Core tests, with shipping
   check, build, watch, dev, test and packaging on the pinned path. The
-  latest quiet CLI run passed 198 workflows and 121 unit tests. The
-  native editor inventory is open at 233 passing and 362 failing tests.
-  Use the recorded editor and CLI replays following the retirement notes
-  to resume. Exact final host, package and latency qualification is pending.
+  latest complete quiet CLI workflow replay passed all 199 cases and the
+  complete linked Core replay passed 2,356 tests with one ignored. The
+  last complete linked editor replay at `a2133b80` passed 250 tests with
+  347 failures. Later focused editor replays cover stock document requests,
+  LuaCATS body checking and generic navigation. Continue the remaining
+  editor parity work from the end of this ledger. Exact final host,
+  package and latency qualification is pending.
 
 ## Baseline and resume point
 
@@ -6216,3 +6219,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `b598b1b1a428b5639a5bba1e529bd46662e9f2959522d7e79322f1d77447fabb`.
   `stock-luacats-generic-final-docs.log` SHA
   `5f5c56412bf18a5386f16c2d1b9514b605874f8509c71a1ef2478af6ac194d5a`.
+- Standard Luau generic editor queries use the retained frontend's checked
+  type and type-pack identities and the owning upstream scope. The
+  baseline sent some generic uses to a same-name alias or enclosing
+  exported function. The candidate resolves scalar and pack binders
+  inside functions and type aliases, keeps nested binders separate, and
+  supplies exact definition, references, highlights and rename edits.
+  A warm request checked zero modules. The same native build passed
+  lexical rename safety, cancellation, Signal and Store controls.
+  `standard-generic-navigation-native-probe.json` SHA
+  `116ba3637fa0a3fdf00e2c036188f5e82435e017a2d2fe7ff0857ec438903928`.
+  `standard-generic-navigation-final-lexical-controls.json` SHA
+  `9ac0f20716f1c736792598453faa3b04be8fc9c79f0f14f486503a42ed21960e`.
+  `standard-generic-navigation-final-editor-controls.json` SHA
+  `d5f6234d2be9723d995c415d31e560f81d3726efa9964c1158b6fc8c340aa12e`.
+- The linked native replay passed 69 LSP controls, the API/MCP origin
+  control and the CLI stock LuaJIT runtime control. Both typed suffixes
+  exercise shadowed scalar and variadic generic declarations. Two
+  existing generic navigation fixtures now exercise standalone Luau in
+  the linked suite. The static adapter, shared library and standalone
+  worker built from the same upstream pin with no new upstream patch.
+  `standard-generic-navigation-final-linked.log` SHA
+  `5646f5539c20b78c96c98e97bd3bffb1f7e3c14d2e8d89f21f57aebcf4c462d5`.
+  The documentation build passed
+  (`standard-generic-navigation-docs.log` SHA
+  `01a754e26b9d2ca697a8f04afadb9897fc7011c46fe3de0d82b27520c2ff85bd`).

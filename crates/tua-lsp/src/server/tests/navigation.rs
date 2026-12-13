@@ -502,7 +502,11 @@ player.hp = player.hp - 1
 
 #[test]
 fn generic_function_parameter_type_navigates_to_its_binder() {
-    let uri = "file:///tmp/generic-binder-definition.tua";
+    let uri = if cfg!(feature = "luau-migration-spike") {
+        "file:///tmp/generic-binder-definition.luau"
+    } else {
+        "file:///tmp/generic-binder-definition.tua"
+    };
     let source = r#"local function identity<T>(value: T): T
   return value
 end
@@ -521,7 +525,11 @@ local _text: string = identity("text")
 
 #[test]
 fn generic_function_type_parameter_navigation_respects_shadowing_and_rename() {
-    let uri = "file:///tmp/generic-binder-shadowing.tua";
+    let uri = if cfg!(feature = "luau-migration-spike") {
+        "file:///tmp/generic-binder-shadowing.luau"
+    } else {
+        "file:///tmp/generic-binder-shadowing.tua"
+    };
     let source = r#"local function outer<T>(value: T): T
   local function inner<T>(inner_value: T): T
     return inner_value

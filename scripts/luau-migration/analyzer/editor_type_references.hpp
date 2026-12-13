@@ -171,6 +171,132 @@ inline std::set<ModuleName> typeReferenceCheckTargets(Frontend& frontend, const 
     return aliasReferenceModules(frontend, *alias, request).value_or(std::set<ModuleName>{});
 }
 
+struct GenericOccurrences : AstVisitor
+{
+    const Module& module;
+    const ModuleName& entry;
+    const GenericBinding& binding;
+    LocationCollector& collector;
+    const std::shared_ptr<FrontendCancellationToken>& cancellation;
+    std::string_view replacement;
+    size_t visited = 0;
+    bool conflict = false;
+    bool unresolved = false;
+
+    GenericOccurrences(const Module& module, const ModuleName& entry, const GenericBinding& binding,
+        LocationCollector& collector, const std::shared_ptr<FrontendCancellationToken>& cancellation, std::string_view replacement = {})
+        : module(module), entry(entry), binding(binding), collector(collector), cancellation(cancellation), replacement(replacement)
+    {
+    }
+
+    bool visit(AstNode* node) override
+    {
+        if (++visited > 500000)
+            throw std::runtime_error("Editor generic occurrence AST visit bound exceeded");
+        if (!replacement.empty())
+        {
+            const auto declarations = genericDeclarations(*node);
+            for (auto parameter : declarations.types)
+                conflict |= parameter->name.value && replacement == parameter->name.value;
+            for (auto parameter : declarations.packs)
+                conflict |= parameter->name.value && replacement == parameter->name.value;
+            if (auto alias = node->as<AstStatTypeAlias>(); alias && alias->name.value)
+                conflict |= replacement == alias->name.value;
+        }
+        return !conflict && !cancellation->requested();
+    }
+
+    bool visit(AstType* node) override { return visit(static_cast<AstNode*>(node)); }
+    bool visit(AstTypePack* node) override { return visit(static_cast<AstNode*>(node)); }
+
+    bool visit(AstTypeReference* node) override
+    {
+        if (!node->prefix && node->name.value)
+            check(*node, node->name.value);
+        return visit(static_cast<AstNode*>(node));
+    }
+
+    bool visit(AstTypePackGeneric* node) override
+    {
+        if (node->genericName.value)
+            check(*node, node->genericName.value);
+        return visit(static_cast<AstNode*>(node));
+    }
+
+    void check(const AstNode& node, std::string_view name)
+    {
+        conflict |= !replacement.empty() && replacement == name;
+        if (name != binding.name)
+            return;
+        if (const auto use = checkedGenericUse(module, node))
+        {
+            if (use->identity == binding.identity && !generatedSpan(collector.projection, entry, use->selection))
+                collector.add(entry, use->selection);
+        }
+        else if (node.is<AstTypePackGeneric>() == std::holds_alternative<TypePackId>(binding.identity))
+        {
+            // A different checked type is a separate symbol. An absent
+            // result can conceal a real reference in an incomplete scope.
+            if (auto type = node.as<AstTypeReference>())
+                unresolved |= module.astResolvedTypes.find(type) == nullptr;
+            else if (auto pack = node.as<AstTypePackGeneric>())
+                unresolved |= module.astResolvedTypePacks.find(pack) == nullptr;
+        }
+    }
+};
+
+inline std::optional<Json> genericReferenceDetails(const Module& module, const SourceModule& source, const ModuleName& entry,
+    Position position, const std::string& operation, const tua_domain_spike::ProjectionMapping& projection,
+    const std::shared_ptr<FrontendCancellationToken>& cancellation, const Json& request, const Json& query)
+{
+    const auto binding = selectedGenericBinding(module, source, position);
+    if (!binding)
+        return std::nullopt;
+    const auto unqualified = [&](const std::string& reason) {
+        if (operation == "references")
+            return Json{{"kind", operation}, {"locations", Json::array()}, {"omittedTargets", Json::array({{{"reason", reason}}})}};
+        if (operation == "prepare-rename")
+            return Json{{"kind", operation}, {"target", nullptr}, {"omission", reason}};
+        return Json{{"kind", operation}, {"edits", Json::array()}, {"omission", reason}};
+    };
+    if (!source.parseErrors.empty())
+        return unqualified("Generic references and rename require valid source syntax");
+    if (generatedSpan(projection, entry, binding->declaration) || generatedSpan(projection, entry, binding->selection))
+        return unqualified("Generic binding has no exact authored range");
+    LocationCollector collector{projection, request.at("sources")};
+    if (operation == "prepare-rename")
+    {
+        collector.add(entry, binding->selection);
+        if (collector.locations.size() != 1)
+            return unqualified("Generic type selection has no exact authored range");
+        return Json{{"kind", operation}, {"target", collector.locations.at(0)}, {"placeholder", binding->name}};
+    }
+    const bool rename = operation == "rename";
+    const auto replacement = rename ? query.at("newName").get<std::string>() : std::string{};
+    if (rename && !validRenameIdentifier(replacement))
+        return unqualified("Invalid Luau replacement identifier");
+    if (rename && replacement == binding->name)
+        return Json{{"kind", operation}, {"edits", Json::array()}, {"oldName", binding->name}};
+    if (rename || query.value("includeDeclaration", false))
+        collector.add(entry, binding->declaration);
+    GenericOccurrences occurrences{module, entry, *binding, collector, cancellation, replacement};
+    binding->owner->visit(&occurrences);
+    if (cancellation->requested())
+        return unqualified("Request cancelled");
+    if (occurrences.unresolved)
+        return unqualified("A same-name generic occurrence has unresolved upstream identity");
+    if (!rename)
+        return std::move(collector).finish(operation);
+    if (occurrences.conflict)
+        return unqualified("Replacement type name already occurs in the affected scope");
+    if (!collector.omissions.empty())
+        return unqualified("At least one generic occurrence has no exact authored replacement range");
+    Json edits = Json::array();
+    for (const auto& location : collector.locations)
+        edits.push_back({{"location", location}, {"newText", replacement}});
+    return Json{{"kind", operation}, {"edits", std::move(edits)}, {"oldName", binding->name}};
+}
+
 struct AliasOccurrences : AstVisitor
 {
     Frontend& frontend;

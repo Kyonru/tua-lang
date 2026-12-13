@@ -132,6 +132,15 @@ inline Json documentHighlightsDetails(Frontend& frontend, const Module& module, 
                 }
             }
     }
+    else if (auto generic = selectedGenericBinding(module, source, position))
+    {
+        typeIdentity = true;
+        locations.add(entry, generic->declaration);
+        GenericOccurrences occurrences{module, entry, *generic, locations, cancellation};
+        generic->owner->visit(&occurrences);
+        if (occurrences.unresolved)
+            return unqualified("A same-name generic occurrence has unresolved upstream identity");
+    }
     else if (auto alias = selectedAlias(frontend, module, source, entry, position))
     {
         typeIdentity = true;
@@ -172,7 +181,7 @@ inline Json documentHighlightsDetails(Frontend& frontend, const Module& module, 
         return unqualified(locations.omissions.front().at("reason").get<std::string>());
 
     HighlightWrites writes{view, cancellation, global};
-    if (source.root && (!locations.locations.empty() || global.value))
+    if (source.root && !typeIdentity && (!locations.locations.empty() || global.value))
         source.root->visit(&writes);
     std::map<std::pair<Position, Position>, Location> ranges = std::move(writes.globals);
     for (const auto& location : locations.locations)

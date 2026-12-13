@@ -64,10 +64,10 @@ for Lua. This keeps dirty dependencies authoritative until close; see [dialogue 
 | Inspect generated output | **Tua: Open Generated Lua Beside Tua** and source-map navigation |
 | Diagnose server problems | Tua output, language status, server health, traces, and debug information |
 
-Symbol rename conservatively refuses a replacement name already used in any
-affected file, including free/global references that a new local could capture.
-Choose a fresh name when scopes are ambiguous. This can also refuse otherwise
-safe reuse in disjoint scopes.
+Value and type alias rename conservatively refuse replacement names found in
+affected files, including free names that a new local could capture. Generic
+type and type-pack rename checks the owning function, function type or type
+alias. LuaCATS generic rename checks the authored function contract.
 
 ## Everyday Editing
 
@@ -378,6 +378,10 @@ The feature remains experimental and disabled by default.
 Tua supports definition, type definition, implementation, references, prepare
 rename, rename, document highlights, document symbols, workspace symbols,
 document links, call hierarchy, and reference code lenses.
+
+In standard Luau, generic types and type packs navigate to their own
+declarations. References and rename keep nested declarations with the same
+name independent.
 
 Definition navigation can also find a global function introduced by a static
 runtime `require`, including transitive imports. It follows a unique reachable

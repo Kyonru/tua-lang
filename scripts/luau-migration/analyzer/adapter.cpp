@@ -3218,9 +3218,12 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             const auto operation = query.at("operation").get<std::string>();
             if (operation == "references" || operation == "prepare-rename" || operation == "rename")
             {
-                std::optional<Json> details;
+                auto details = tua_editor::genericReferenceDetails(*module, *source, entry, position,
+                    operation, projection, cancellation, request, query);
                 std::optional<std::string> category;
-                if (operation == "references" && !signalQueries.count(query.at("id").get<std::string>()))
+                if (details)
+                    category = "type-parameter";
+                if (!details && operation == "references" && !signalQueries.count(query.at("id").get<std::string>()))
                 {
                     details = tua_editor::exportedFunctionReferences(frontend, *module, *source, entry, position,
                         projection, cancellation, request, query);
