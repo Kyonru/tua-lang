@@ -30,13 +30,15 @@ impl LspServer {
             Err(error) => return adopted_error(id, error),
         };
 
-        // Separate legacy roots preserve their established behavior. Their
-        // snapshot excludes adopted modules; never use it to qualify an
-        // edit to an adopted source.
+        // Marker-free Lua workspaces still provide ordinary stock Lua edits.
+        // Typed paths must pass the same adoption check as open documents.
         let legacy_pairs = pairs
             .iter()
             .filter(|(old, new)| {
-                !self.analysis.is_luau_path(old) && !self.analysis.is_luau_path(new)
+                !self.analysis.is_luau_path(old)
+                    && !self.analysis.is_luau_path(new)
+                    && self.analysis.luau_adoption_diagnostic(old).is_none()
+                    && self.analysis.luau_adoption_diagnostic(new).is_none()
             })
             .collect::<Vec<_>>();
         let legacy_snapshot = (!legacy_pairs.is_empty() && self.analysis.has_legacy_projects())

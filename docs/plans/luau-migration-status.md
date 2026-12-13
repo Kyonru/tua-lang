@@ -5777,3 +5777,8 @@ qualification, and M8 requires a replay using its final HEAD.
   editor checks include the marker-free Lua loader, a mixed native import,
   dirty GLSL and inline mapping, validator reuse, shutdown, trust, and hover
   during active GLSL validation.
+- Three adopted file-move replays passed after applying the same migration
+  fence to typed rename candidates. Marker-free stock Lua still receives
+  its static import edit. The mixed case refuses an opaque paired runtime
+  and a move across adopted project ownership. Evidence is in
+  `native-file-rename-after-adoption.log`.

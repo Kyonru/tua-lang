@@ -143,10 +143,11 @@ fn adopted_luau_file_rename_fails_closed_for_opaque_runtime_and_mixed_root_moves
     project.write("src/opaque.lua", "goto done\n::done::\nreturn {}\n");
     project.write("src/opaque.d.luau", "return {}\n");
     legacy.write("tua.toml", "source = \"src\"\n");
-    let legacy_main = "local Player = require(\"player\")\nreturn Player\n";
-    legacy.write("src/main.tua", legacy_main);
-    legacy.write("src/player.tua", "return {}\n");
-    let legacy_uri = legacy.uri_for("src/main.tua");
+    let stock_main = "local Player = require(\"player\")\nreturn Player\n";
+    legacy.write("src/main.lua", stock_main);
+    legacy.write("src/player.lua", "return {}\n");
+    legacy.write("src/unmarked.tua", "return {}\n");
+    let stock_uri = legacy.uri_for("src/main.lua");
     let output = run_messages(vec![
         initialize_with_workspace_folders(1, [project.uri(), legacy.uri()]),
         will_rename_files_request(
@@ -159,15 +160,22 @@ fn adopted_luau_file_rename_fails_closed_for_opaque_runtime_and_mixed_root_moves
         will_rename_files_request(
             3,
             [(
-                legacy.uri_for("src/player.tua"),
-                legacy.uri_for("src/actor.tua"),
+                legacy.uri_for("src/player.lua"),
+                legacy.uri_for("src/actor.lua"),
             )],
         ),
         will_rename_files_request(
             4,
             [(
-                legacy.uri_for("src/player.tua"),
+                legacy.uri_for("src/unmarked.tua"),
                 project.uri_for("src/elsewhere.tua"),
+            )],
+        ),
+        will_rename_files_request(
+            5,
+            [(
+                legacy.uri_for("src/unmarked.tua"),
+                legacy.uri_for("src/renamed.tua"),
             )],
         ),
     ]);
@@ -182,12 +190,10 @@ fn adopted_luau_file_rename_fails_closed_for_opaque_runtime_and_mixed_root_moves
     );
     let reply = response_with_id(&output, 3);
     assert_eq!(
-        edit_texts(
-            legacy_main,
-            &reply["result"]["changes"][legacy_uri.as_str()]
-        ),
+        edit_texts(stock_main, &reply["result"]["changes"][stock_uri.as_str()]),
         vec![("player".into(), "actor".into())],
         "{reply}"
     );
     assert_eq!(response_with_id(&output, 4)["error"]["code"], -32602);
+    assert_eq!(response_with_id(&output, 5)["result"], Value::Null);
 }
