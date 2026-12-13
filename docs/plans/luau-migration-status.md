@@ -5843,3 +5843,15 @@ qualification, and M8 requires a replay using its final HEAD.
   and a background corpus build. Only the imported pattern supplied the
   suggested suffix, while unrelated and nearby patterns stayed out of the
   result. Both controls are in `domain-editor-transports-lsp.log`.
+- Save constructor signature and hover now display the concrete result
+  pack from the retained Luau check. Translation signature help uses
+  the same mechanism for a checked catalog-dependent return. Hover on
+  a local declaration reads the exact upstream lexical binding. The
+  checked Save literal, imported defaults with documentation, declaration
+  type, and untagged shadow passed through LSP, API and MCP. The three
+  Save protocol fixtures also passed, including the unannotated historical
+  migration callback and unsaved Save-to-Store changes. No upstream patch
+  was added. `domain-editor-save-transports.json` SHA
+  `b275847e57f979399463874ca0f74621e4a43578e941d35364605e58d85e7df7`.
+  Native M2 contract report SHA
+  `df0dc6c9f871182839cdb8b9e55cc0603c5bfcde061aa76a10e8279401abc1c0`.

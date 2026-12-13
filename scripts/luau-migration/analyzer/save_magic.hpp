@@ -23,6 +23,7 @@ namespace tua_save
 using namespace Luau;
 inline constexpr const char* kSchema = "tua/save-schema";
 inline constexpr const char* kSnapshot = "tua/save-snapshot";
+inline constexpr const char* kDefaultsDocumentation = "tua/save-defaults-documentation";
 inline constexpr const char* kKind = "tua/save-kind/";
 inline constexpr const char* kMissing = "tua/save-missing/";
 inline constexpr size_t kMaxFields = 4096;
@@ -467,6 +468,12 @@ inline void attachSnapshot(TypeId result, bool contract)
     const auto function = get<FunctionType>(follow(type));
     if (!function->magic)
         attachMagicFunction(type, std::make_shared<SnapshotValue>(contract));
+    if (contract)
+    {
+        const auto defaults = tua_ecs_spike::requiredMember(result, "defaults");
+        if (!hasTag(defaults, kDefaultsDocumentation))
+            attachTag(defaults, kDefaultsDocumentation);
+    }
 }
 
 // Contextualize only the actual deferred inline lambda signature. Its body
@@ -1161,6 +1168,23 @@ struct SaveBuilder final : tua_ecs_spike::NewSolverMagic, MagicFunctionExpectedA
         return false;
     }
 };
+
+inline bool isContractBuilder(TypeId type)
+{
+    const auto function = get<FunctionType>(follow(type));
+    const auto hook = function && function->magic ? dynamic_cast<const SaveBuilder*>(function->magic.get()) : nullptr;
+    return hook && hook->builder == Builder::Contract;
+}
+
+inline const char* editorDocumentation(TypeId type)
+{
+    const auto function = get<FunctionType>(follow(type));
+    if (!function)
+        return nullptr;
+    if (hasTag(type, kDefaultsDocumentation))
+        return "save-defaults";
+    return isContractBuilder(type) ? "save-contract" : nullptr;
+}
 
 inline void registerHooks(GlobalTypes& globals)
 {

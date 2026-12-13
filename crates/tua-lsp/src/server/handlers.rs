@@ -1210,7 +1210,7 @@ impl LspServer {
                         )
                     } else {
                         let hover = query.ty.as_ref().or_else(|| query.binding.as_ref().map(|binding| &binding.ty)).map(|ty| {
-                            let documentation = query.documentation.as_ref().map_or_else(String::new, |text| format!("\n\n{text}"));
+                            let documentation = query.documentation().map_or_else(String::new, |text| format!("\n\n{text}"));
                             if let Some((label, span)) = query.authored_hover_label(document.source) {
                                 json!({"contents":{"kind":"markdown","value":format!("```luau\n{label}: {ty}\n```{documentation}")},
                                     "range": lsp_range_for_source(document.source, span)})
@@ -2480,6 +2480,13 @@ impl LspServer {
                             json!({"label":signature.label, "parameters":signature.parameters});
                         if let Some(active) = signature.active_parameter {
                             value["activeParameter"] = json!(active);
+                        }
+                        if let Some(documentation) = signature
+                            .builtin_documentation
+                            .and_then(|item| item.markdown())
+                        {
+                            value["documentation"] =
+                                json!({"kind":"markdown","value":documentation});
                         }
                         value
                     })

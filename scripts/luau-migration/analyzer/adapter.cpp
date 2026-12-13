@@ -3042,6 +3042,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             // provenance, not a new type lookup or inferred name.
             auto expr = findExprAtPosition(*source, position);
             std::optional<Location> hoverSelection;
+            const bool hoverQuery = !query.value("complete", false) &&
+                (!query.contains("operation") || query.value("operation", "") == "definition");
             if (expr)
                 if (auto type = module->astTypes.find(expr))
                 {
@@ -3053,6 +3055,17 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 }
             if (auto binding = findBindingAtPosition(*module, *source, position))
                 result["binding"] = {{"type", editorTypeLabel(binding->typeId)}, {"span", span(binding->location)}};
+            // Upstream expression lookup deliberately skips declarations.
+            // Read the checked binding by its exact lexical AST identity.
+            if (!expr && hoverQuery)
+                if (const auto local = findExprOrLocalAtPosition(*source, position).getLocal())
+                    for (auto scope = findScopeAtPosition(*module, position); scope; scope = scope->parent)
+                        if (const auto binding = scope->bindings.find(local); binding != scope->bindings.end())
+                        {
+                            result["type"] = editorTypeLabel(binding->second.typeId);
+                            hoverSelection = local->location;
+                            break;
+                        }
             if (nativeEcs && expr && expr->is<AstExprConstantString>() &&
                 !query.value("complete", false) &&
                 (!query.contains("operation") || query.value("operation", "") == "definition"))
@@ -3092,10 +3105,27 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 else
                     result["hoverSelection"] = span(*hoverSelection);
             }
-            if (production && hoverSelection && !query.value("complete", false) &&
-                (!query.contains("operation") || query.value("operation", "") == "definition"))
+            if (production && hoverSelection && hoverQuery)
+            {
                 if (const auto* tags = session.documentAnnotations.forExpression(*module, expr); tags && tags->deprecated)
                     result["documentation"] = tua_doc::deprecationDocumentation(*tags->deprecated);
+                if (const auto type = module->astTypes.find(expr))
+                {
+                    if (const auto documentation = tua_save::editorDocumentation(*type))
+                        result["builtinDocumentation"] = documentation;
+                    if (tua_editor::hasCheckedDomainSignature(*type))
+                    {
+                        const auto ancestry = findAstAncestryOfPosition(*source, position, true);
+                        for (auto node = ancestry.rbegin(); node != ancestry.rend(); ++node)
+                            if (const auto call = (*node)->as<AstExprCall>(); call && call->func == expr)
+                            {
+                                TypeArena displayTypes;
+                                result["type"] = editorTypeLabel(tua_editor::checkedDomainSignature(*module, *call, *type, displayTypes));
+                                break;
+                            }
+                    }
+                }
+            }
             if (poolGraphAvailable && roles.value(entry, "authored") == "authored" &&
                 !query.value("complete", false) && !cancellation->requested() &&
                 (!query.contains("operation") || query.value("operation", "") == "definition"))

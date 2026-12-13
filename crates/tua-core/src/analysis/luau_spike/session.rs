@@ -317,6 +317,12 @@ pub struct LuauQueryResult {
     pub hover_selection: Option<LuauSpan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub documentation: Option<String>,
+    #[serde(
+        rename = "builtinDocumentation",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub builtin_documentation: Option<LuauBuiltinDocumentation>,
     pub completions: BTreeMap<String, Option<String>>,
     #[serde(
         rename = "completionMetadata",
@@ -353,6 +359,12 @@ pub struct LuauQueryResult {
 }
 
 impl LuauQueryResult {
+    pub fn documentation(&self) -> Option<&str> {
+        self.documentation
+            .as_deref()
+            .or_else(|| self.builtin_documentation?.markdown())
+    }
+
     /// The source spelling and span are presentation provenance attached to
     /// the actual upstream type, never a reconstructed binding identity.
     pub fn authored_hover_label<'a>(&self, source: &'a str) -> Option<(&'a str, SourceSpan)> {

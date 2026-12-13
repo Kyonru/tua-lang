@@ -36,6 +36,7 @@ mod navigation;
 mod object_pool_graph;
 mod project_layout;
 mod recovery;
+#[cfg(feature = "luau-migration-spike")]
 mod save_contracts;
 mod scheduling;
 mod semantic_tokens;
@@ -1282,7 +1283,7 @@ fn hover_contents(output: &[Value], id: u64) -> &str {
 
     response["result"]["contents"]["value"]
         .as_str()
-        .expect("hover contents should be a string")
+        .unwrap_or_else(|| panic!("hover contents should be a string: {response}"))
 }
 
 fn assert_completion_labels<const N: usize>(output: &[Value], id: u64, expected: [&str; N]) {

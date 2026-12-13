@@ -645,8 +645,8 @@ impl AdoptedInputs {
                 "binding": binding,
                 "definitions": definitions
             });
-            if !definitions.is_empty() {
-                if let Some(documentation) = &query.documentation {
+            if query.builtin_documentation.is_some() || !definitions.is_empty() {
+                if let Some(documentation) = query.documentation() {
                     hover["documentation"] = json!(documentation);
                 }
             }

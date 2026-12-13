@@ -22,7 +22,9 @@
 #include "../domains/projection.hpp"
 #include "ecs_magic.hpp"
 #include "input_magic.hpp"
+#include "i18n_magic.hpp"
 #include "audio_magic.hpp"
+#include "save_magic.hpp"
 #include "sprite_magic.hpp"
 #include "store_magic.hpp"
 
@@ -646,6 +648,8 @@ inline Json signature(TypeId ty, bool omitFirst, bool generatedReceiver, size_t 
         display = displayArena.addType(std::move(view));
     }
     Json result{{"label", render(display, options)}, {"parameters", std::move(parameters)}};
+    if (const auto documentation = tua_save::editorDocumentation(ty))
+        result["builtinDocumentation"] = documentation;
     if (!result["parameters"].empty())
         result["activeParameter"] = std::min(activeParameter, result["parameters"].size() - 1);
     return result;
@@ -713,6 +717,33 @@ inline std::optional<size_t> matchIncompleteOverload(Frontend& frontend, const M
     return std::nullopt;
 }
 
+// Trusted builders can refine the return pack of an individual call. Display
+// that checked pack with the declaration's argument list in a scratch arena.
+inline bool hasCheckedDomainSignature(TypeId callee)
+{
+    const auto translation = tua_i18n::hook(callee);
+    return tua_save::isContractBuilder(callee) || (translation && translation->operation == tua_i18n::Operation::Translate);
+}
+
+inline TypeId checkedDomainSignature(const Module& module, const AstExprCall& call, TypeId callee, TypeArena& arena)
+{
+    if (!hasCheckedDomainSignature(callee))
+        return callee;
+    const auto function = get<FunctionType>(follow(callee));
+    if (!function)
+        return callee;
+    TypePackId result = nullptr;
+    if (const auto pack = module.astTypePacks.find(&call))
+        result = *pack;
+    else if (const auto type = module.astTypes.find(&call))
+        result = arena.addTypePack(std::vector<TypeId>{*type});
+    if (!result)
+        return callee;
+    FunctionType view = *function;
+    view.retTypes = result;
+    return arena.addType(std::move(view));
+}
+
 inline Json signatureHelp(Frontend& frontend, const Module& module, const SourceModule& source, const ModuleName& entry,
     Position position, const tua_domain_spike::ProjectionMapping& projection,
     const std::shared_ptr<FrontendCancellationToken>& cancellation)
@@ -748,7 +779,8 @@ inline Json signatureHelp(Frontend& frontend, const Module& module, const Source
         std::set<TypeId> seen;
         const auto domainSignature = tua_sprite::editorSignature(module, *call).value_or(
             tua_audio::editorSignature(module, *call).value_or(
-                tua_input::editorSignature(module, *call).value_or(*callee)));
+                tua_input::editorSignature(module, *call).value_or(
+                    checkedDomainSignature(module, *call, *callee, editorTypes))));
         collectCallable(domainSignature, functions, seen);
     }
 

@@ -172,6 +172,24 @@ pub struct LuauSignature {
     pub label: String,
     pub parameters: Vec<LuauParameter>,
     pub active_parameter: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builtin_documentation: Option<LuauBuiltinDocumentation>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LuauBuiltinDocumentation {
+    SaveContract,
+    SaveDefaults,
+}
+
+impl LuauBuiltinDocumentation {
+    pub fn markdown(self) -> Option<&'static str> {
+        match self {
+            Self::SaveContract => crate::save::builder_documentation("contract"),
+            Self::SaveDefaults => crate::save::contract_method_documentation("defaults"),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -692,6 +710,16 @@ pub(super) fn validate_and_remap(
                 return Err(transport("invalid checked documentation for editor query"));
             }
         }
+        if query.builtin_documentation.is_some()
+            && (expected.complete
+                || !matches!(
+                    expected.operation,
+                    None | Some(LuauEditorOperation::Definition)
+                )
+                || query.ty.is_none())
+        {
+            return Err(transport("invalid built-in documentation for editor query"));
+        }
         if let Some(field) = &query.schema_field {
             if expected.complete
                 || !matches!(
@@ -959,6 +987,7 @@ mod tests {
                 label: "value: number".into(),
             }],
             active_parameter: Some(0),
+            builtin_documentation: None,
         };
         assert!(validate_signatures(std::slice::from_ref(&signature), Some(0), Some(0)).is_ok());
         assert!(validate_signatures(std::slice::from_ref(&signature), Some(1), Some(0)).is_err());
