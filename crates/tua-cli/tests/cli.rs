@@ -118,6 +118,80 @@ impl Drop for TempDir {
 }
 
 #[test]
+fn native_table_operations_keep_record_and_grouped_index_diagnostics() {
+    let temp = TempDir::new("native-table-operations");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
+    fs::create_dir_all(temp.path().join("src")).unwrap();
+    let path = temp.path().join("src/main.tua");
+    let source = r#"local items = { 1, 2 }
+table.insert(items, #(items), 3) -- warning
+table.insert(items, (#items), 3)
+table.insert(items, #(items) + 1, 3) -- warning
+table.remove(items, #(items) - 1) -- warning
+
+local record = { hp = 1 }
+print(#record) -- warning
+ipairs(record) -- warning
+
+local withArray = { hp = 1 }
+withArray[1] = 2
+print(#withArray)
+ipairs(withArray)
+
+local withLength = { hp = 1 }
+setmetatable(withLength, {
+  __len = function(_self)
+    return 1
+  end,
+})
+print(#withLength)
+
+do
+  local table = { insert = function(_items, _index, _value) end }
+  table.insert(items, #(items), 3)
+  local function ipairs(value)
+    print(value)
+  end
+  local custom = { hp = 1 }
+  ipairs(custom)
+end
+"#;
+    let diagnostics = |text: &str| {
+        fs::write(&path, text).unwrap();
+        let output = tua().arg("lint").current_dir(temp.path()).output().unwrap();
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        )
+    };
+    let output = diagnostics(source);
+    let warnings = output
+        .lines()
+        .filter(|line| line.contains("TL4047:"))
+        .collect::<Vec<_>>();
+    let expected = source
+        .lines()
+        .enumerate()
+        .filter(|(_, text)| text.ends_with("-- warning"));
+    assert_eq!(warnings.len(), 5, "{output}");
+    for (line, _) in expected {
+        let location = format!("main.tua:{}:", line + 1);
+        assert!(
+            warnings.iter().any(|warning| warning.contains(&location)),
+            "{output}"
+        );
+    }
+
+    let suppressed = diagnostics(&format!("--!nolint TableOperations\n{source}"));
+    assert!(!suppressed.contains("TL4047:"), "{suppressed}");
+}
+
+#[test]
 fn help_prints_command_list() {
     let output = tua()
         .arg("--help")

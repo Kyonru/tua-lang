@@ -15,6 +15,7 @@ const STANDARD_UPSTREAM_LINTS: u64 = LuauDiagnosticPolicy::DUPLICATE_LOCAL
     | (1 << 14) // ForRange
     | (1 << 18) // FormatString, validated against the stock string library
     | (1 << 21) // DuplicateFunction
+    | (1 << 23) // TableOperations with exact stock lexical controls
     | (1 << 25) // MisleadingAndOr
     | (1 << 27) // IntegerParsing
     | (1 << 28); // ComparisonPrecedence

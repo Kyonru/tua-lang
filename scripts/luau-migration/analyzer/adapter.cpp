@@ -25,6 +25,7 @@
 #include "host_environment.hpp"
 #include "authored_expression.hpp"
 #include "stock_string_lints.hpp"
+#include "table_operations_lints.hpp"
 #include "runtime_type_lint.hpp"
 #include "game_magic.hpp"
 #include "pool_magic.hpp"
@@ -892,6 +893,7 @@ struct ValidatedSource
     std::shared_ptr<const std::vector<PreferredModuleShadow>> preferredShadows;
     std::shared_ptr<const std::vector<std::pair<Location, std::string>>> selfAssignments;
     std::shared_ptr<const std::vector<tua_stock_string::Call>> stockStringCalls;
+    std::shared_ptr<const std::vector<tua_table_operations::Finding>> tableOperations;
     bool runtimeTypeCalls = false;
     std::vector<tua_domain_spike::Edit> stockReadEdits;
 };
@@ -936,6 +938,13 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
         validated.selfAssignments = std::make_shared<const std::vector<std::pair<Location, std::string>>>(std::move(visitor.selfAssignments));
     if (!visitor.stockStringCalls.empty())
         validated.stockStringCalls = std::make_shared<const std::vector<tua_stock_string::Call>>(std::move(visitor.stockStringCalls));
+    if (!definition && !environment.is_null() && result.errors.empty() &&
+        (source.find('#') != std::string::npos || source.find("ipairs") != std::string::npos))
+    {
+        auto findings = tua_table_operations::collect(*result.root);
+        if (!findings.empty())
+            validated.tableOperations = std::make_shared<const std::vector<tua_table_operations::Finding>>(std::move(findings));
+    }
     validated.runtimeTypeCalls = visitor.runtimeTypeCalls;
     if (!visitor.absentRuntimeAlternatives.empty())
     {
@@ -3431,6 +3440,31 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     tua_domain_spike::remapDomainProjection(response, projection);
     // These locations already refer to the original source accepted in
     // preflight. Consume them after remapping projected native diagnostics.
+    if (production && roles.value(entry, "authored") == "authored")
+        if (const auto validated = session.validated.find("authored:" + entry);
+            validated != session.validated.end() && validated->second.tableOperations)
+            if (const auto severity = stockLintSeverity(session, *source, LintWarning::Code_TableOperations))
+            {
+                const auto& policy = authoredDiagnosticPolicy(session, entry);
+                const auto globals = policy.find("globals");
+                const auto replaced = [&](const std::string& name) {
+                    return tua_stock_string::hasWrite(response.at("projectGlobalWrites"), name) ||
+                        (globals != policy.end() && std::find(globals->begin(), globals->end(), name) != globals->end());
+                };
+                const bool replacedIpairs = replaced("ipairs");
+                const bool replacedTable = replaced("table") || replaced("table.insert") || replaced("table.remove");
+                for (const auto& finding : *validated->second.tableOperations)
+                {
+                    using tua_table_operations::Operation;
+                    if ((finding.operation == Operation::Ipairs && replacedIpairs) ||
+                        (finding.operation == Operation::Table && replacedTable))
+                        continue;
+                    auto item = diagnostic(entry, "lint", finding.span, finding.message);
+                    item["code"] = "TableOperations";
+                    item["severity"] = severity;
+                    response.at("diagnostics").push_back(std::move(item));
+                }
+            }
     if (production && roles.value(entry, "authored") == "authored" &&
         authoredDiagnosticPolicy(session, entry).value("selfAssignments", false))
         if (const auto validated = session.validated.find("authored:" + entry);

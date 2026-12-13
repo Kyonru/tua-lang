@@ -5752,3 +5752,22 @@ qualification, and M8 requires a replay using its final HEAD.
   then verifies diagnostic clearing and checked hover after the edit. The
   actual process test passed in `native-cli-stdio-replay.log` SHA
   `1d144eb8066b46063bec04263454b65c39a360c8a3fbe0245c396525d4db40b7`.
+- The pinned upstream `TableOperations` rule supplies `TL4047` by default.
+  The retained authored AST supplies two bounded cases upstream missed.
+  One covers the operand grouping in `#(items)`. The other proves a named
+  record literal stays without an array part when its only uses are length
+  and built-in `ipairs`. Possible mutation, escape, and replacement disable
+  the extra finding. Facts are cached with the source preflight and published
+  after projection remapping. No upstream patch was needed. CLI, LSP, API
+  and MCP reported the same five authored source lines, with negative array,
+  metatable, shadow and suppression checks. `table-lints-transports.json` SHA
+  `bdb872c198c2ccb535b2cc070f5c772e07e0126d25073ce38e1e1f1e64fdfdb3`.
+  The same executable passed all 52 canonical projects again, report SHA
+  `1c2d8bad660db42cea82b12fda344aca8f1af4359e4f31be853ec68122bcfd7d`.
+- The native broad LSP inventory is open. It passed 177 tests and recorded
+  418 failures after the editor admission change. The 47 adopted editor
+  controls and nine shader tests passed. Fixture expectations for implicit
+  typed files, retained stock and Dialogue behavior, and remaining native
+  defects must be reconciled by ownership before core retirement. The raw
+  inventory is `native-lsp-retirement-inventory.log` SHA
+  `36f7a7f6bfcc491809ec972c254084d2bb0a0d662022da3c175388ded7a6ac79`.
