@@ -422,12 +422,17 @@ impl LuauQueryResult {
             .split('\n')
             .nth(span.start.0 as usize)?
             .get(span.start.1 as usize..span.end.1 as usize)?;
-        let mut chars = text.chars();
-        let identifier = chars
-            .next()
-            .is_some_and(|ch| ch == '_' || ch.is_alphabetic())
-            && chars.all(|ch| ch == '_' || ch.is_alphanumeric());
-        if !identifier && !is_short_hover_string(text.as_bytes()) {
+        let identifier = |name: &str| {
+            let mut chars = name.chars();
+            chars
+                .next()
+                .is_some_and(|ch| ch == '_' || ch.is_alphabetic())
+                && chars.all(|ch| ch == '_' || ch.is_alphanumeric())
+        };
+        let qualified = text
+            .split_once('.')
+            .is_some_and(|(namespace, name)| identifier(namespace) && identifier(name));
+        if !identifier(text) && !qualified && !is_short_hover_string(text.as_bytes()) {
             return None;
         }
         Some((text, span.to_source_span(source)?))

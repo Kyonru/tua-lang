@@ -24,11 +24,19 @@ namespace tua_domain_spike
 using Json = nlohmann::json;
 using namespace Luau;
 
+struct CopiedTypeName
+{
+    size_t authored;
+    size_t projected;
+    size_t length;
+};
+
 struct Edit
 {
     size_t begin;
     size_t end;
     std::string replacement;
+    std::vector<CopiedTypeName> copiedTypeNames = {};
 };
 
 inline size_t offset(const std::string& text, const Position& position)
@@ -75,6 +83,7 @@ struct ProjectedSource
     std::string original;
     std::string projected;
     std::vector<Edit> edits;
+    std::vector<CopiedTypeName> copiedTypeNames;
 
     void replace(const Location& location, std::string replacement)
     {
@@ -87,11 +96,14 @@ struct ProjectedSource
             return a.begin < b.begin || (a.begin == b.begin && a.end < b.end);
         });
         size_t consumed = 0;
+        copiedTypeNames.clear();
         for (const Edit& edit : edits)
         {
             if (edit.begin < consumed || edit.end < edit.begin || !boundary(original, edit.begin) || !boundary(original, edit.end))
                 throw std::runtime_error("Overlapping or invalid domain source projection");
             projected += original.substr(consumed, edit.begin - consumed);
+            for (const auto& copy : edit.copiedTypeNames)
+                copiedTypeNames.push_back({copy.authored, projected.size() + copy.projected, copy.length});
             projected += edit.replacement;
             consumed = edit.end;
         }

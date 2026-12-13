@@ -96,7 +96,7 @@ inline void validateQueries(const Json& queries)
             throw std::runtime_error("Duplicate query ID");
         if (unsignedInteger(query.at("line")) > UINT32_MAX || unsignedInteger(query.at("column")) > UINT32_MAX)
             throw std::runtime_error("Query position exceeds upstream bounds");
-        if (!query.at("complete").is_boolean())
+        if (!query.at("complete").is_boolean() || query.contains("authoredAnnotationType"))
             throw std::runtime_error("Invalid query operation");
         if (query.contains("operation"))
         {
@@ -346,6 +346,23 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
                 const auto& annotation = insertion.at("text").get_ref<const std::string&>();
                 if (at < previous || at > text.size() || annotation.empty() || annotation.size() > maxSourceBytes)
                     throw std::runtime_error("Invalid generated data annotation insertion");
+                if (const auto origins = insertion.find("copiedTypeNames"); origins != insertion.end())
+                {
+                    if (!origins->is_array() || origins->size() > maxEdges)
+                        throw std::runtime_error("Invalid copied LuaCATS type names");
+                    for (const auto& range : *origins)
+                    {
+                        if (!range.is_array() || range.size() != 3)
+                            throw std::runtime_error("Invalid copied LuaCATS type name range");
+                        const auto authored = unsignedInteger(range.at(0));
+                        const auto projected = unsignedInteger(range.at(1));
+                        const auto length = unsignedInteger(range.at(2));
+                        if (!length || authored > text.size() || length > text.size() - authored ||
+                            projected > annotation.size() || length > annotation.size() - projected ||
+                            text.compare(authored, length, annotation, projected, length) != 0)
+                            throw std::runtime_error("LuaCATS type name is not copied from authored source");
+                    }
+                }
                 previous = at;
             }
             generatedData = std::make_shared<const Json>(insertions);

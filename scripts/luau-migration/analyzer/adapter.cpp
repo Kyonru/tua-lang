@@ -1526,8 +1526,20 @@ void remapProjectionQueries(Json& request, const tua_domain_spike::ProjectionMap
     for (auto& query : request.at("queries"))
     {
         const Position original(query.at("line"), query.at("column"));
-        const Position projected = tua_domain_spike::positionAt(entry.projected,
-            entry.toProjected(tua_domain_spike::offset(entry.original, original)));
+        const auto authored = tua_domain_spike::offset(entry.original, original);
+        size_t target = entry.toProjected(authored);
+        const auto operation = query.value("operation", "");
+        if (!query.value("complete", false) && (operation.empty() || operation == "definition" || operation == "type-definition"))
+            for (const auto& name : entry.copiedTypeNames)
+                if (name.authored <= authored && authored < name.authored + name.length)
+                {
+                    target = name.projected + authored - name.authored;
+                    query["authoredAnnotationType"] = span(Location(
+                        tua_domain_spike::positionAt(entry.original, name.authored),
+                        tua_domain_spike::positionAt(entry.original, name.authored + name.length)));
+                    break;
+                }
+        const Position projected = tua_domain_spike::positionAt(entry.projected, target);
         query["line"] = projected.line;
         query["column"] = projected.column;
     }
@@ -1925,6 +1937,10 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 {
                     const auto at = insertion.at("at").get<size_t>();
                     sourceEdits[module].push_back({at, at, insertion.at("text").get<std::string>()});
+                    if (const auto names = insertion.find("copiedTypeNames"); names != insertion.end())
+                        for (const auto& name : *names)
+                            sourceEdits[module].back().copiedTypeNames.push_back(
+                                {name.at(0).get<size_t>(), name.at(1).get<size_t>(), name.at(2).get<size_t>()});
                 }
         if (!sourceEdits.empty())
         {
@@ -3061,6 +3077,31 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
     {
         Position position(query.at("line"), query.at("column"));
         Json result{{"id", query.at("id")}, {"type", nullptr}, {"binding", nullptr}, {"completions", Json::object()}};
+        if (const auto annotation = query.find("authoredAnnotationType"); annotation != query.end())
+        {
+            // The upstream autocomplete ancestry includes return type
+            // packs, which ordinary expression ancestry skips.
+            const auto ancestry = findAncestryAtPositionForAutocomplete(*source, position);
+            const auto operation = query.value("operation", "");
+            tua_editor::LocationCollector locations{projection, request.at("sources")};
+            for (auto node = ancestry.rbegin(); node != ancestry.rend(); ++node)
+                if (const auto type = (*node)->as<AstTypeReference>();
+                    type && type->prefix && type->nameLocation.containsClosed(position))
+                {
+                    if (tua_editor::typeAliasTarget(frontend, *module, entry, *type, position, locations))
+                        if (const auto checked = module->astResolvedTypes.find(type); checked && !get<ErrorType>(follow(*checked)))
+                        {
+                            result["type"] = editorTypeLabel(*checked);
+                            if (operation.empty())
+                                result["hoverSelection"] = *annotation;
+                        }
+                    break;
+                }
+            if (!operation.empty())
+                result["details"] = std::move(locations).finish(operation);
+            response["queries"].push_back(std::move(result));
+            continue;
+        }
         const bool modelFacts = query.value("operation", "") == "model-facts" || query.value("operation", "") == "module-exports" || query.value("operation", "") == "asset-project" ||
             query.value("operation", "") == "inspect" || query.value("operation", "") == "dialogue-registry" ||
             query.value("operation", "") == "i18n-uses" || query.value("operation", "") == "object-pool-graph" ||

@@ -2257,6 +2257,40 @@ fn project_parsed_interface(
 pub struct LuauGeneratedDataInsertion {
     pub(crate) at: usize,
     pub(crate) text: String,
+    #[serde(rename = "copiedTypeNames", skip_serializing_if = "Vec::is_empty")]
+    copied_type_names: Vec<[usize; 3]>,
+}
+
+impl LuauGeneratedDataInsertion {
+    fn new(at: usize, text: String) -> Self {
+        Self {
+            at,
+            text,
+            copied_type_names: Vec::new(),
+        }
+    }
+
+    fn authored_contract(at: usize, writer: Writer, source: &SourceCoordinates<'_>) -> Self {
+        let copied_type_names = writer
+            .origins
+            .into_iter()
+            .filter_map(|origin| {
+                let start = origin.source.start.checked_sub(source.bom)?;
+                let end = origin.source.end.checked_sub(source.bom)?;
+                let authored = source.text.get(start..end)?;
+                let (namespace, name) = authored.split_once('.')?;
+                (identifier(namespace)
+                    && identifier(name)
+                    && writer.source.get(origin.projected.clone()) == Some(authored))
+                .then_some([origin.source.start, origin.projected.start, authored.len()])
+            })
+            .collect();
+        Self {
+            at,
+            text: writer.source,
+            copied_type_names,
+        }
+    }
 }
 
 pub type GeneratedDataAnnotations = BTreeMap<PathBuf, Arc<Vec<LuauGeneratedDataInsertion>>>;
@@ -2337,10 +2371,10 @@ fn authored_function_insertions(
                 .iter()
                 .map(|(name, _)| name.as_str())
                 .collect::<Vec<_>>();
-            insertions.push(LuauGeneratedDataInsertion {
-                at: extractor.coordinates.node(name)?.end,
-                text: format!("<{}>", names.join(", ")),
-            });
+            insertions.push(LuauGeneratedDataInsertion::new(
+                extractor.coordinates.node(name)?.end,
+                format!("<{}>", names.join(", ")),
+            ));
         }
         for (node, parameter) in body.parameters().iter().zip(&contract.params) {
             if parameter.dynamic && return_inference == ReturnInference::AuthoredBody {
@@ -2366,10 +2400,11 @@ fn authored_function_insertions(
             if parameter.optional {
                 writer.text(")?");
             }
-            insertions.push(LuauGeneratedDataInsertion {
-                at: extractor.coordinates.node(name)?.end,
-                text: writer.source,
-            });
+            insertions.push(LuauGeneratedDataInsertion::authored_contract(
+                extractor.coordinates.node(name)?.end,
+                writer,
+                &extractor.coordinates,
+            ));
         }
         represented += tags.len();
         if contract.returns.is_empty() {
@@ -2392,13 +2427,14 @@ fn authored_function_insertions(
         if pack {
             writer.text(")");
         }
-        insertions.push(LuauGeneratedDataInsertion {
-            at: extractor
+        insertions.push(LuauGeneratedDataInsertion::authored_contract(
+            extractor
                 .coordinates
                 .node(body.parameters_parentheses().tokens().1)?
                 .end,
-            text: writer.source,
-        });
+            writer,
+            &extractor.coordinates,
+        ));
     }
     (represented > alias_count && represented == annotations.len()).then_some(insertions)
 }
@@ -2432,20 +2468,21 @@ fn authored_alias_insertions(extractor: &Extractor<'_>) -> Option<Vec<LuauGenera
         // Retain the authored name as the actual native declaration token.
         // End the annotation comment before it and keep the original type
         // spelling and prose in a comment after the generated Luau type.
-        insertions.push(LuauGeneratedDataInsertion {
-            at: name.start,
-            text: "\nexport type ".to_owned(),
-        });
+        insertions.push(LuauGeneratedDataInsertion::new(
+            name.start,
+            "\nexport type ".to_owned(),
+        ));
         let mut writer = Writer::default();
         writer.text(" = ");
         writer
             .type_contract(&alias.ty, None, LuaCatsOriginKind::Type, &alias.name, false)
             .ok()?;
         writer.text(" --");
-        insertions.push(LuauGeneratedDataInsertion {
-            at: name.end,
-            text: writer.source,
-        });
+        insertions.push(LuauGeneratedDataInsertion::authored_contract(
+            name.end,
+            writer,
+            &extractor.coordinates,
+        ));
     }
     Some(insertions)
 }
@@ -2603,7 +2640,7 @@ pub(crate) fn project_generated_data(
     }
     Ok(insertions
         .into_iter()
-        .map(|(at, text)| LuauGeneratedDataInsertion { at, text })
+        .map(|(at, text)| LuauGeneratedDataInsertion::new(at, text))
         .collect())
 }
 

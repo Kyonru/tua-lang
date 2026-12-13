@@ -284,6 +284,15 @@ def main():
         assert set(response["metrics"]["checkedModules"]) == {MAIN, "module0000.luau"}
         assert response["metrics"]["retainedModules"] == 1000
 
+    with Session(args.library) as session:
+        checked(session(initial), 1)
+        forged_selection = delta(1, 1)
+        forged_selection["queries"][0]["authoredAnnotationType"] = {
+            "start": [2, 6], "end": [2, 11],
+        }
+        report["forgedProjectionSelection"] = session(forged_selection)
+        rejected(report["forgedProjectionSelection"], "adapter-error", 1)
+
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print("M2 native delta transactions passed")

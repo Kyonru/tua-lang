@@ -1531,16 +1531,20 @@ fn stock_luajit_local_editor_queries_respect_shadowing_and_capture() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn annotation_type_navigation_and_partial_tag_hover_follow_unsaved_edits() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
--- file: src/main.tua
+-- file: src/main.lua
 local LuaDocTypes = require("lua_doc_types")
 
 ---@param enemy LuaDocTypes.<|param_enemy|>Enemy
 ---@return LuaDocTypes.<|return_enemy|>Enemy
-local function clone(enemy) return enemy end
+local function clone(enemy)
+    return enemy
+end
 -- file: src/lua_doc_types.lua
 ---@class Enemy
 local Enemy = {}
@@ -1552,9 +1556,9 @@ return { Enemy = Enemy, Boss = Boss }
     let temp = fixture
         .write_to_temp("annotation-type-editing-matrix")
         .expect("fixture should write");
-    let main = fixture.source("src/main.tua");
+    let main = fixture.source("src/main.lua");
     let types = fixture.source("src/lua_doc_types.lua");
-    let main_uri = path_uri(&temp.join("src/main.tua"));
+    let main_uri = path_uri(&temp.join("src/main.lua"));
     let type_uri = path_uri(&temp.join("src/lua_doc_types.lua"));
     let mut server = TestServer::new();
 
@@ -1576,15 +1580,17 @@ return { Enemy = Enemy, Boss = Boss }
     assert_hover_contains(server.output(), 4, "LuaDocTypes.Enemy");
 
     let edited_fixture = Fixture::parse(
-        r#"-- file: src/main.tua
+        r#"-- file: src/main.lua
 local LuaDocTypes = require("lua_doc_types")
 
 ---@param enemy LuaDocTypes.<|param_boss|>Boss
 ---@return LuaDocTypes.<|return_boss|>Boss
-local function clone(enemy) return enemy end
+local function clone(enemy)
+    return enemy
+end
 "#,
     );
-    let edited = edited_fixture.source("src/main.tua");
+    let edited = edited_fixture.source("src/main.lua");
     server.send(did_change(&main_uri, edited, 2));
     server.send(definition_request_at(
         5,
@@ -1613,6 +1619,15 @@ local function clone(enemy) return enemy end
         edited_fixture.position("param_boss"),
     ));
     assert_definition_text(server.output(), 9, &type_uri, types, "Boss");
+
+    let edited_types = types.replace("---@class Boss", "---@class Rival");
+    server.send(did_open(&type_uri, &edited_types));
+    server.send(definition_request_at(
+        10,
+        &main_uri,
+        edited_fixture.position("param_boss"),
+    ));
+    assert!(response_with_id(server.output(), 10)["result"].is_null());
 }
 
 #[test]

@@ -6966,3 +6966,21 @@ qualification, and M8 requires a replay using its final HEAD.
   `9753c23d6a56e8050f73fcf18bbd55c2d0eb1a7936d47f222c85dcb9ee7f4863`.
   `m8-continued-loopback-and-schema-final.log` SHA
   `0b583d8f6c595fdea05d3dfad09924e1e68719927fd84d7c66420959b6f909ba`.
+- Qualified names in LuaCATS parameter and return annotations now reach
+  the checked Luau declarations when Core projects their authored function
+  body. The native transport validates byte-identical type names and
+  resolves the associated upstream type reference, including return type
+  packs. Four linked editor controls passed. They cover definitions, the
+  exact qualified hover label, both open-buffer edits, removal of a
+  provider type and partial tag assistance. The direct adapter replay
+  verifies the combined type and definition query and zero warm checks.
+  The transaction suite rejects mismatched source bytes and caller-supplied
+  internal selection fields. This covers the supported authored-body
+  contracts. Whole-module LuaCATS projections with imported type names
+  still need separate qualification.
+  `stock-luacats-qualified-navigation-final-linked.log` SHA
+  `2ebb63e9559ca7c7add1b593c63784dee6fadacb34c7ddd685b0611f50769b76`.
+  `stock-luacats-qualified-navigation-final-native-direct.json` SHA
+  `5fc14ea4fb9c8530fa557ff76848745a0e9c91ea8879b61a19b7d76d417d496f`.
+  `stock-luacats-qualified-navigation-boundary` SHA
+  `9cb9edab2242b35cc18f681eef67c6bafbf95e31eb2f7deb8a3a39535c6525ee`.

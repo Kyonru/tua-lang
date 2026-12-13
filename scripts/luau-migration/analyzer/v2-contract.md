@@ -104,10 +104,13 @@ settings and collections may be empty):
   generated data or qualified LuaCATS contracts. Each insertion provides a
   UTF-8 byte offset and trusted standard Luau type syntax derived by core
   from the same source version. LuaCATS alias declarations preserve the
-  authored name as the checked declaration token. The retained projection
-  applies the insertions during analysis, and native diagnostic and editor
-  ranges return to the original bytes. Stock emission uses the authored
-  source.
+  authored name as the checked declaration token. An insertion may include
+  `copiedTypeNames` triples with the authored byte offset, insertion-relative
+  byte offset and length. The boundary verifies the bytes match. Definition
+  and hover queries on these LuaCATS names use the matching checked Luau type
+  reference. The retained projection applies the insertions during analysis,
+  and native diagnostic and editor ranges return to the original bytes.
+  Stock emission uses the authored source.
 - Edge deltas use `{"from":"src/main.tua","literal":"./module","to":"src/module.luau"}`.
   A null target removes an existing edge. Every retained edge endpoint must
   remain in the accepted source snapshot.
