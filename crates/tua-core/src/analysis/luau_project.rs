@@ -7,8 +7,7 @@ use std::sync::Arc;
 
 use crate::module_path_index::ModulePathIndex;
 use crate::{
-    LuauModuleResolutionError, ProjectLanguage, ProjectSourceKind, ProjectWorkspace,
-    ResolvedLuauModule, VfsSnapshot,
+    LuauModuleResolutionError, ProjectSourceKind, ProjectWorkspace, ResolvedLuauModule, VfsSnapshot,
 };
 
 mod document_links;
@@ -763,11 +762,6 @@ impl ProjectSession {
         query: &str,
         cancellation: Option<&LuauCancellation>,
     ) -> Result<Vec<crate::WorkspaceSymbol>, LuauError> {
-        if workspace.config().language != ProjectLanguage::Luau {
-            return Err(LuauError::InvalidInput(
-                "Workspace symbols require an adopted project".into(),
-            ));
-        }
         if cancellation.is_some_and(LuauCancellation::is_cancelled) {
             return Err(LuauError::Cancelled);
         }
@@ -829,11 +823,6 @@ impl ProjectSession {
         request: ProjectRequest<'_>,
         cancellation: Option<&LuauCancellation>,
     ) -> Result<LuauProjectAnalysis, LuauError> {
-        if request.workspace.config().language != ProjectLanguage::Luau {
-            return Err(LuauError::InvalidInput(
-                "Luau analysis requires an explicitly adopted project".into(),
-            ));
-        }
         if let Some(resolved) = self
             .resolution
             .as_ref()

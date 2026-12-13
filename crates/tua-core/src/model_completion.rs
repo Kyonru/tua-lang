@@ -467,10 +467,6 @@ pub fn language_contract() -> &'static str {
     LANGUAGE_CONTRACT
 }
 
-pub fn legacy_language_contract() -> &'static str {
-    LEGACY_LANGUAGE_CONTRACT
-}
-
 fn model_harness_preamble() -> String {
     let mut preamble = String::with_capacity(2 * 1024);
     preamble.push_str(

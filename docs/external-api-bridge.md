@@ -50,13 +50,13 @@ The session supports:
 Send `tua.api/shutdown` to end the session. Paths may be workspace-relative or
 absolute but cannot escape the selected workspace.
 
-### Standard Luau projects
+### Luau analysis
 
-For a project selecting `language = "luau"`, a native-enabled build uses
-the retained upstream Luau analysis session. The initialize response adds
-`capabilities.language = "luau"` and `capabilities.supportedMethods`.
-The supported methods include the project, overlay, diagnostic, semantic,
-asset and model operations above, plus two position queries.
+API and MCP use the retained upstream Luau session. Typed projects must
+declare `language = "luau"` in `tua.toml`. Plain Lua and Dialogue projects
+can open without the marker. The initialize response reports
+`capabilities.language = "luau"` and `capabilities.supportedMethods`,
+including these position queries.
 
 | Method | Result |
 | --- | --- |
@@ -85,8 +85,9 @@ validation, asset generation and final emitted-output checks.
 
 Adopted source and `.luaurc` overlays stay in memory. A clear restores
 the last captured disk version, not an implicit new disk read. Explicit
-`refresh` captures new disk sources/configuration and reapplies the overlays;
-restart the session after changing the project's language marker.
+`refresh` captures new disk sources and configuration and reapplies overlays.
+If the updated project requires migration, refresh reports the issue and
+keeps the last admitted revision.
 
 ## MCP
 
@@ -107,14 +108,14 @@ tua_semantic_facts        tua_module_graph
 tua_references            tua_asset_metadata
 tua_completion_context    tua_validate_completion
 tua_format_preview        tua_code_actions
+tua_hover                 tua_completion
 ```
 
 Tool results contain compact text plus `structuredContent`. The MCP process
 does not call a model, execute project Lua, open a socket, authenticate remote
 clients, or apply edits.
 
-For standard Luau projects, `tools/list` also adds `tua_hover` and
-`tua_completion`. Source-bearing MCP tools remain explicit tool calls.
+Source-bearing MCP tools remain explicit tool calls.
 
 ### Agents using the VS Code extension
 

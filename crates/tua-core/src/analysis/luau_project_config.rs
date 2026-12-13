@@ -1,4 +1,4 @@
-//! Immutable, shared .luaurc configuration for explicitly adopted projects.
+//! Immutable, shared .luaurc configuration for the retained frontend.
 //!
 //! Upstream Config::parseConfig is the syntax/setting authority. Tua applies
 //! only project-specific inheritance, alias confinement and conflict policy.
@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use crate::vfs::normalize_path;
-use crate::{ProjectLanguage, ProjectWorkspace};
+use crate::ProjectWorkspace;
 
 use super::luau_spike::{
     parse_config, LuauBytePosition, LuauConfig, LuauConfigStatus, LuauDiagnosticPolicy, LuauError,
@@ -209,11 +209,8 @@ pub fn effective_luau_config(
 ) -> Result<EffectiveLuauConfig, LuauError> {
     use LuauProjectConfigDiagnosticKind as Kind;
 
-    if workspace.config().language != ProjectLanguage::Luau {
-        return Err(LuauError::InvalidInput(
-            ".luaurc cannot select the Tua project language".into(),
-        ));
-    }
+    // Source admission enforces the project marker for typed modules. A
+    // .luaurc only supplies analysis options for already-admitted inputs.
     let total_bytes = config_sources
         .values()
         .fold(0usize, |total, source| total.saturating_add(source.len()));

@@ -541,6 +541,27 @@ impl ProjectWorkspace {
         classify_source_path(path.as_ref(), self.config.language, &self.config.extension)
     }
 
+    /// Require explicit adoption for typed project inputs before they enter
+    /// an analyzer. Callers apply project ownership and exclusions first.
+    pub fn luau_adoption_diagnostic(&self, path: &Path) -> Option<crate::Diagnostic> {
+        if self.config.language == ProjectLanguage::Luau {
+            return None;
+        }
+        let standard_typed =
+            classify_source_path(path, ProjectLanguage::Luau, &self.config.extension).is_typed();
+        let formerly_typed_lua = self.config.extension == "lua"
+            && path.extension().is_some_and(|extension| extension == "lua");
+        (standard_typed || formerly_typed_lua).then(|| {
+            crate::Diagnostic::error(
+                path,
+                1,
+                1,
+                "This typed source requires explicit Luau adoption. Convert and verify the project before setting `language = \"luau\"` in tua.toml, or use Tua 0.12.0 with the original sources. See docs/luau-migration.md.",
+            )
+            .with_code(crate::DiagnosticCode::CONFIG_PARSE)
+        })
+    }
+
     pub fn is_ignored(&self, path: impl AsRef<Path>) -> bool {
         let path = path.as_ref();
 

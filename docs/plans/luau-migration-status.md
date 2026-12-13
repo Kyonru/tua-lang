@@ -5054,3 +5054,36 @@ qualification, and M8 requires a replay using its final HEAD.
   interpreters print `4`. Under `unmarked-plain-lua-control`, the
   baseline and `luau-reference` stock logs share SHA
   `7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d`.
+
+### API and MCP use the retained frontend
+
+- API and MCP route all queries through one retained frontend. The old
+  API snapshot, archived contract response and duplicate tool catalog
+  have been removed. The shared workspace fence
+  rejects unmarked typed inputs, including formerly typed `.lua`, and
+  accepts plain Lua or Dialogue without a marker. Admission also checks
+  overlay paths. Loose sources retain explicit formatting and can use a
+  buffer that never enters the project module graph.
+- The first focused replay exposed the old `.luaurc` settings gate on an
+  unmarked, otherwise valid plain Lua workspace. Source admission now
+  owns the typed marker check. Config capture only supplies analysis
+  options, so it can serve plain Lua and loose-format workspaces. The
+  first link of the corrected source ran out of disk. After clearing
+  three inactive, rebuildable Cargo caches, all 17 API unit tests
+  passed. The linked executable passed 68 API and 12 MCP stdio requests,
+  including the 14-tool catalog, source capability, workspace bounds and
+  unsaved and refreshed imported types. All 43 offline reference cases
+  and 43 negative controls passed. Under `retire-api-legacy`,
+  `admission-retry.log` SHA
+  `e3253b9692c4651c73a59e941cac0dc00b936713ae866dd54e621c4aa7da5ea8`,
+  `transport/report.json` SHA
+  `a1f396ecab73a1bdecfbcbf9251550fb0782aa9afcbeead69ba6bf20ee536720`,
+  `model-reference.json` SHA
+  `b25b60570c3e6517a49b35a0b167c1f8bba4d3643ee9f132ebd83e4ecf92146f`
+  and `model-mutants.json` SHA
+  `07f92881eff0f4978f29c2d9e14c429531dd99f3c5c7d54e6b58ce4f1af9f409`.
+- The next ownership slice uses the same workspace fence for CLI format
+  without taking a parser snapshot for unmarked typed files. Its local
+  draft is `retire-cli-formatter/draft.patch`, which has not been applied.
+  Port the focused formatter fixtures with the change, then proceed to
+  the CLI check/build/watch and LSP engine routes.

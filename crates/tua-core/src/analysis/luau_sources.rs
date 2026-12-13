@@ -182,25 +182,36 @@ impl SourceCatalog {
         workspace: &ProjectWorkspace,
         modules: &ModulePathIndex,
     ) -> Result<SourcePlan, LuauError> {
-        let files = snapshot
-            .files()
-            .filter(|file| {
-                let path = file.path();
-                !workspace.is_ignored(path)
-                    && (library_for(workspace, path).is_some()
-                        || workspace
-                            .require_roots()
-                            .iter()
-                            .any(|root| path.starts_with(root))
-                            && matches!(
-                                workspace.source_classification(path),
-                                ProjectSourceKind::Typed
-                                    | ProjectSourceKind::Declaration
-                                    | ProjectSourceKind::Dialogue
-                                    | ProjectSourceKind::Lua
-                            ))
-            })
-            .collect::<Vec<_>>();
+        let mut files = Vec::new();
+        for file in snapshot.files() {
+            let path = file.path();
+            if workspace.is_ignored(path) {
+                continue;
+            }
+            if library_for(workspace, path).is_some() {
+                files.push(file);
+                continue;
+            }
+            if !workspace
+                .require_roots()
+                .iter()
+                .any(|root| path.starts_with(root))
+            {
+                continue;
+            }
+            if let Some(diagnostic) = workspace.luau_adoption_diagnostic(path) {
+                return Err(LuauError::DomainRejected(vec![diagnostic]));
+            }
+            if matches!(
+                workspace.source_classification(path),
+                ProjectSourceKind::Typed
+                    | ProjectSourceKind::Declaration
+                    | ProjectSourceKind::Dialogue
+                    | ProjectSourceKind::Lua
+            ) {
+                files.push(file);
+            }
+        }
         let active = files
             .iter()
             .map(|file| file.path())

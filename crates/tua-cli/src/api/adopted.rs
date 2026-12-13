@@ -32,8 +32,6 @@ const MAX_NATIVE_SOURCE_BYTES: usize = 1024 * 1024;
 const MAX_NATIVE_PROJECT_BYTES: usize = 32 * 1024 * 1024;
 const MAX_NATIVE_SOURCE_COUNT: usize = 4096;
 
-// Keep unavailable legacy-contract or domain methods explicit, rather than
-// advertise an empty result that looks like successful upstream analysis.
 pub(super) const METHODS: &[&str] = &[
     "projectSummary",
     "refresh",
@@ -269,7 +267,7 @@ impl AdoptedInputs {
                 && !matches!(role, ProjectSourceKind::Dialogue | ProjectSourceKind::Lua)
             {
                 if requested.is_some() {
-                    return Err(ApiError::not_migrated("diagnostics for this source kind"));
+                    return Err(ApiError::unsupported_source("Diagnostics"));
                 }
                 continue;
             }
@@ -383,9 +381,7 @@ impl AdoptedInputs {
         let role = workspace.source_classification(path);
         if !role.is_typed() && !matches!(role, ProjectSourceKind::Dialogue | ProjectSourceKind::Lua)
         {
-            return Err(ApiError::not_migrated(
-                "Luau position query for this source kind",
-            ));
+            return Err(ApiError::unsupported_source("Position queries"));
         }
         let source = host
             .source_text(path)
@@ -667,6 +663,16 @@ pub(super) fn is_luaurc(path: &Path) -> bool {
     path.file_name().is_some_and(|name| name == ".luaurc")
 }
 
+fn is_loose_format_overlay(workspace: &ProjectWorkspace, path: &Path) -> bool {
+    !workspace.config_found()
+        && !workspace.is_ignored(path)
+        && !workspace
+            .source_roots()
+            .iter()
+            .any(|root| path.starts_with(root))
+        && tua_core::config::is_explicit_loose_luau(path, true)
+}
+
 /// Admission for the explicitly selected API workspace. Configured external
 /// type libraries are trusted inputs but never direct source query targets.
 fn validate_roots(workspace: &ProjectWorkspace) -> Result<(), CliError> {
@@ -743,9 +749,18 @@ pub(super) fn refresh_workspace(
         })
         .map(PathBuf::as_path)
         .collect::<Vec<_>>();
-    let files = discover_project_files(workspace, true, &excluded).map_err(|diagnostic| {
-        CliError::from_diagnostics("failed to discover API workspace", vec![diagnostic])
-    })?;
+    let files = if !workspace.config_found()
+        && workspace
+            .primary_source_root()
+            .symlink_metadata()
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    {
+        Vec::new()
+    } else {
+        discover_project_files(workspace, true, &excluded).map_err(|diagnostic| {
+            CliError::from_diagnostics("failed to discover API workspace", vec![diagnostic])
+        })?
+    };
     let output_modules =
         crate::source::authored_output_lua_paths(workspace).map_err(|diagnostic| {
             CliError::from_diagnostics("failed to discover authored output Lua", vec![diagnostic])
@@ -759,6 +774,12 @@ pub(super) fn refresh_workspace(
     {
         if workspace.is_ignored(&file) || workspace.is_type_library_path(&file) {
             continue;
+        }
+        if let Some(diagnostic) = workspace.luau_adoption_diagnostic(&file) {
+            return Err(CliError::from_diagnostics(
+                "API workspace requires Luau migration",
+                vec![diagnostic],
+            ));
         }
         let kind = match workspace.source_classification(&file) {
             ProjectSourceKind::Typed | ProjectSourceKind::Declaration => AnalysisSourceKind::Tua,
@@ -836,6 +857,9 @@ fn overlay_kind(
             "overlay path is not an admitted source input",
         ));
     }
+    if let Some(diagnostic) = workspace.luau_adoption_diagnostic(path) {
+        return Err(ApiError::invalid_params(diagnostic.message));
+    }
     match workspace.source_classification(path) {
         ProjectSourceKind::Typed | ProjectSourceKind::Declaration => {
             Ok(Some(AnalysisSourceKind::Tua))
@@ -854,6 +878,11 @@ pub(super) fn open_overlay(
     path: &Path,
     source: &str,
 ) -> Result<(), ApiError> {
+    if is_loose_format_overlay(workspace, path) {
+        // Store bytes for the explicit format request. A loose format
+        // buffer does not become a module in the workspace frontend.
+        return reject_symlink_path(workspace.root(), path).map_err(ApiError::invalid_params);
+    }
     let kind = if workspace.source_classification(path) == ProjectSourceKind::Lua
         && workspace
             .analysis_output_roots()

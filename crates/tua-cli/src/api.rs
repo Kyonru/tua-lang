@@ -4,16 +4,13 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::{json, Value};
 use tua_core::{
-    format_tua_source, AnalysisHost, AnalysisSourceKind, Assist, AssistKind, AssistRange,
-    Diagnostic, DocumentSymbol, ModelCompletionValidation, ModelCompletionValidationRequest,
-    ProjectLanguage, ProjectWorkspace, Reference, RequireResolution, SourcePosition, SourceSpan,
-    DEFAULT_MODEL_CONTEXT_BYTES,
+    AnalysisHost, Assist, AssistRange, Diagnostic, ModelCompletionValidation,
+    ModelCompletionValidationRequest, ProjectWorkspace, Reference, SourcePosition, SourceSpan,
 };
 
 use crate::error::CliError;
-use crate::source::{discover_build_files, load_type_libraries, read_source_file, SourceKind};
+use crate::source::read_source_file;
 
-#[cfg(feature = "luau-migration-spike")]
 mod adopted;
 
 const API_PROTOCOL_VERSION: &str = "1";
@@ -181,8 +178,7 @@ struct ApiSession {
     overlays: BTreeMap<PathBuf, String>,
     source_context: bool,
     initialized: bool,
-    #[cfg(feature = "luau-migration-spike")]
-    adopted: Option<adopted::AdoptedInputs>,
+    inputs: adopted::AdoptedInputs,
 }
 
 impl ApiSession {
@@ -196,9 +192,7 @@ impl ApiSession {
             normalize_path(&cwd.join(workspace_root))
         };
         let (workspace, host, indexed_paths) = load_analysis(&workspace_root)?;
-        #[cfg(feature = "luau-migration-spike")]
-        let adopted = (workspace.config().language == ProjectLanguage::Luau)
-            .then(|| adopted::AdoptedInputs::capture(&workspace, &host, &BTreeMap::new()));
+        let inputs = adopted::AdoptedInputs::capture(&workspace, &host, &BTreeMap::new());
         Ok(Self {
             workspace_root,
             workspace,
@@ -207,32 +201,18 @@ impl ApiSession {
             overlays: BTreeMap::new(),
             source_context: false,
             initialized: false,
-            #[cfg(feature = "luau-migration-spike")]
-            adopted,
+            inputs,
         })
     }
 
     fn refresh(&mut self) -> Result<(), CliError> {
         let mut refreshed = self.host.clone();
-        let (workspace, indexed_paths) = refresh_analysis(
-            &self.workspace_root,
-            &mut refreshed,
-            Some(self.workspace.config().language),
-        )?;
+        let (workspace, indexed_paths) = refresh_analysis(&self.workspace_root, &mut refreshed)?;
         for (path, source) in &self.overlays {
-            #[cfg(feature = "luau-migration-spike")]
-            if workspace.config().language == ProjectLanguage::Luau {
-                adopted::open_overlay(&workspace, &mut refreshed, path, source)
-                    .map_err(|error| CliError::usage(error.message))?;
-                continue;
-            }
-            refreshed.open_document(path, source);
+            adopted::open_overlay(&workspace, &mut refreshed, path, source)
+                .map_err(|error| CliError::usage(error.message))?;
         }
-        #[cfg(feature = "luau-migration-spike")]
-        {
-            self.adopted = (workspace.config().language == ProjectLanguage::Luau)
-                .then(|| adopted::AdoptedInputs::capture(&workspace, &refreshed, &self.overlays));
-        }
+        self.inputs = adopted::AdoptedInputs::capture(&workspace, &refreshed, &self.overlays);
         self.host = refreshed;
         self.workspace = workspace;
         self.indexed_paths = indexed_paths;
@@ -268,18 +248,11 @@ impl ApiSession {
                     "sourceContext": self.source_context,
                     "overlays": true,
                     "refresh": "explicit",
-                    "readOnly": true
+                    "readOnly": true,
+                    "language": "luau",
+                    "supportedMethods": adopted::METHODS
                 }
             });
-            #[cfg(feature = "luau-migration-spike")]
-            let result = if self.adopted.is_some() {
-                let mut result = result;
-                result["capabilities"]["language"] = json!("luau");
-                result["capabilities"]["supportedMethods"] = json!(adopted::METHODS);
-                result
-            } else {
-                result
-            };
             return ProtocolOutcome::response(json_rpc_result(id.unwrap_or(Value::Null), result));
         }
         if !self.initialized {
@@ -310,15 +283,6 @@ impl ApiSession {
 
     fn dispatch_api(&mut self, method: &str, params: &Value) -> Result<Value, ApiError> {
         let method = method.strip_prefix("tua.api/").unwrap_or(method);
-        #[cfg(feature = "luau-migration-spike")]
-        if let Some(inputs) = &self.adopted {
-            if !matches!(
-                method,
-                "refresh" | "setOverlay" | "clearOverlay" | "projectSummary"
-            ) {
-                return self.dispatch_adopted_query(inputs, method, params);
-            }
-        }
         match method {
             "refresh" => {
                 self.refresh()
@@ -328,64 +292,35 @@ impl ApiSession {
             "setOverlay" => {
                 let path = self.required_path(params)?;
                 let source = required_string(params, "source")?.to_owned();
-                #[cfg(feature = "luau-migration-spike")]
-                if let Some(inputs) = &mut self.adopted {
-                    adopted::validate_overlay_collection(&self.overlays, &path, &source)?;
-                    adopted::open_overlay(&self.workspace, &mut self.host, &path, &source)?;
-                    self.overlays.insert(path.clone(), source);
-                    inputs.recompute(&self.workspace, &self.host, &self.overlays);
-                    return Ok(json!({"path": display_path(&path), "overlay": true}));
-                }
-                self.host.open_document(&path, &source);
+                adopted::validate_overlay_collection(&self.overlays, &path, &source)?;
+                adopted::open_overlay(&self.workspace, &mut self.host, &path, &source)?;
                 self.overlays.insert(path.clone(), source);
+                self.inputs
+                    .recompute(&self.workspace, &self.host, &self.overlays);
                 Ok(json!({"path": display_path(&path), "overlay": true}))
             }
             "clearOverlay" => {
                 let path = self.required_path(params)?;
-                #[cfg(feature = "luau-migration-spike")]
-                if let Some(inputs) = &mut self.adopted {
-                    if self.overlays.remove(&path).is_some() {
-                        if adopted::is_luaurc(&path) {
-                            self.host.invalidate_luau_project_inputs();
-                        } else if adopted::is_shader_input(&path) {
-                            self.host.set_shader_source_overlay(&path, None);
-                        } else {
-                            self.host.close_document(&path);
-                        }
-                        inputs.recompute(&self.workspace, &self.host, &self.overlays);
+                if self.overlays.remove(&path).is_some() {
+                    if adopted::is_luaurc(&path) {
+                        self.host.invalidate_luau_project_inputs();
+                    } else if adopted::is_shader_input(&path) {
+                        self.host.set_shader_source_overlay(&path, None);
+                    } else if self.host.source_text(&path).is_some() {
+                        self.host.close_document(&path);
                     }
-                    return Ok(json!({"path": display_path(&path), "overlay": false}));
+                    self.inputs
+                        .recompute(&self.workspace, &self.host, &self.overlays);
                 }
-                self.overlays.remove(&path);
-                self.refresh()
-                    .map_err(|error| ApiError::internal(error.format_stderr()))?;
                 Ok(json!({"path": display_path(&path), "overlay": false}))
             }
             "projectSummary" => Ok(self.project_summary()),
-            "languageContract" => Ok(json!({
-                "format": "text/plain",
-                "content": tua_core::legacy_language_contract()
-            })),
-            "diagnostics" => Ok(self.diagnostics(params)?),
-            "semanticFacts" => Ok(self.semantic_facts(params)?),
-            "moduleGraph" => Ok(self.module_graph()),
-            "references" => Ok(self.references(params)?),
-            "assetMetadata" => Ok(self.asset_metadata()),
-            "completionContext" => Ok(self.completion_context(params)?),
-            "validateCompletion" => Ok(self.validate_completion(params)?),
-            "formatPreview" => Ok(self.format_preview(params)?),
-            "codeActions" => Ok(self.code_actions(params)?),
-            _ => Err(ApiError::method_not_found(method)),
+            _ => self.dispatch_query(method, params),
         }
     }
 
-    #[cfg(feature = "luau-migration-spike")]
-    fn dispatch_adopted_query(
-        &self,
-        inputs: &adopted::AdoptedInputs,
-        method: &str,
-        params: &Value,
-    ) -> Result<Value, ApiError> {
+    fn dispatch_query(&self, method: &str, params: &Value) -> Result<Value, ApiError> {
+        let inputs = &self.inputs;
         match method {
             "diagnostics" => {
                 let requested = self.optional_path(params)?;
@@ -393,7 +328,11 @@ impl ApiSession {
                     || {
                         self.indexed_paths
                             .iter()
-                            .chain(self.overlays.keys())
+                            .chain(
+                                self.overlays
+                                    .keys()
+                                    .filter(|path| self.host.source_text(path).is_some()),
+                            )
                             .cloned()
                             .collect::<BTreeSet<_>>()
                             .into_iter()
@@ -493,187 +432,13 @@ impl ApiSession {
             "cliPath": std::env::current_exe().ok().map(|path| display_path(&path)),
             "analysisRevision": self.host.revision(),
             "target": self.workspace.config().target,
-            "language": if self.workspace.config().language == ProjectLanguage::Luau {"luau"} else {"legacy"},
+            "language": "luau",
             "extension": self.workspace.config().extension,
             "sourceRoots": self.workspace.source_roots().iter().map(|path| display_path(path)).collect::<Vec<_>>(),
             "files": self.indexed_paths.iter().map(|path| display_path(path)).collect::<Vec<_>>(),
             "overlays": self.overlays.keys().map(|path| display_path(path)).collect::<Vec<_>>(),
             "readOnly": true
         })
-    }
-
-    fn diagnostics(&self, params: &Value) -> Result<Value, ApiError> {
-        let snapshot = self.host.snapshot();
-        let paths = self.optional_path(params)?.map_or_else(
-            || {
-                self.indexed_paths
-                    .iter()
-                    .chain(self.overlays.keys())
-                    .cloned()
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect()
-            },
-            |path| vec![path],
-        );
-        let diagnostics = paths
-            .iter()
-            .flat_map(|path| snapshot.diagnostics(path))
-            .map(diagnostic_json)
-            .collect::<Vec<_>>();
-        Ok(json!({
-            "analysisRevision": snapshot.revision(),
-            "diagnostics": diagnostics
-        }))
-    }
-
-    fn semantic_facts(&self, params: &Value) -> Result<Value, ApiError> {
-        let path = self.required_path(params)?;
-        let snapshot = self.host.snapshot();
-        let symbols = snapshot
-            .document_symbols(&path)
-            .iter()
-            .map(document_symbol_json)
-            .collect::<Vec<_>>();
-        let bindings = snapshot
-            .type_environment(&path)
-            .map(|environment| {
-                environment
-                    .locals()
-                    .map(|(name, ty)| json!({"name": name, "type": ty.to_string()}))
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        Ok(json!({
-            "analysisRevision": snapshot.revision(),
-            "path": display_path(&path),
-            "symbols": symbols,
-            "bindings": bindings
-        }))
-    }
-
-    fn module_graph(&self) -> Value {
-        let snapshot = self.host.snapshot();
-        let modules = snapshot
-            .module_graph()
-            .modules()
-            .map(|module| {
-                let requires = module
-                    .require_edges
-                    .iter()
-                    .map(|edge| {
-                        let (status, path) = match &edge.resolution {
-                            RequireResolution::Resolved { path } => {
-                                ("resolved", Some(display_path(path)))
-                            }
-                            RequireResolution::Missing { .. } => ("missing", None),
-                            RequireResolution::Invalid { .. } => ("invalid", None),
-                            RequireResolution::Duplicate { selected, .. } => {
-                                ("duplicate", Some(display_path(selected)))
-                            }
-                        };
-                        json!({
-                            "module": edge.module,
-                            "status": status,
-                            "path": path,
-                            "range": span_json(edge.span)
-                        })
-                    })
-                    .collect::<Vec<_>>();
-                json!({
-                    "path": display_path(&module.path),
-                    "requires": requires,
-                    "exports": module.exports.iter().map(|entry| entry.public_name.clone()).collect::<Vec<_>>()
-                })
-            })
-            .collect::<Vec<_>>();
-        json!({"analysisRevision": snapshot.revision(), "modules": modules})
-    }
-
-    fn references(&self, params: &Value) -> Result<Value, ApiError> {
-        let path = self.required_path(params)?;
-        let position = required_position(params)?;
-        let include_declaration = params
-            .get("includeDeclaration")
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
-        let snapshot = self.host.snapshot();
-        let references = snapshot
-            .references(&path, position, include_declaration)
-            .into_iter()
-            .map(reference_json)
-            .collect::<Vec<_>>();
-        Ok(json!({
-            "analysisRevision": snapshot.revision(),
-            "references": references
-        }))
-    }
-
-    fn asset_metadata(&self) -> Value {
-        let snapshot = self.host.snapshot();
-        let inventory = snapshot.asset_inventory();
-        let assets = inventory
-            .assets
-            .into_iter()
-            .map(|asset| {
-                json!({
-                    "path": display_path(&asset.path),
-                    "relativePath": asset.relative_path,
-                    "category": asset.category.name(),
-                    "extension": asset.extension,
-                    "dimensions": asset.dimensions.map(|(width, height)| json!({"width": width, "height": height})),
-                    "references": asset.references.into_iter().map(|reference| json!({
-                        "path": display_path(&reference.path),
-                        "range": span_json(reference.span)
-                    })).collect::<Vec<_>>()
-                })
-            })
-            .collect::<Vec<_>>();
-        json!({
-            "analysisRevision": snapshot.revision(),
-            "assets": assets,
-            "diagnostics": inventory.diagnostics.into_iter().map(diagnostic_json).collect::<Vec<_>>()
-        })
-    }
-
-    fn completion_context(&self, params: &Value) -> Result<Value, ApiError> {
-        self.require_source_context()?;
-        let path = self.required_path(params)?;
-        let position = required_position(params)?;
-        let snapshot = self.host.snapshot();
-        let context = snapshot
-            .model_completion_context(&path, position, DEFAULT_MODEL_CONTEXT_BYTES)
-            .ok_or_else(|| ApiError::invalid_params("no completion context at this position"))?;
-        Ok(json!({
-            "contextId": context.context_id,
-            "analysisRevision": context.analysis_revision,
-            "contextBytes": context.context_bytes,
-            "sourceFingerprint": context.source_fingerprint,
-            "position": position_json(context.position),
-            "prompt": context.prompt,
-            "suffix": context.suffix,
-            "completionScope": context.completion_scope.as_str(),
-            "maxCompletionBytes": context.max_completion_bytes,
-            "maxCompletionLines": context.max_completion_lines,
-            "range": span_json(context.insertion_span)
-        }))
-    }
-
-    fn validate_completion(&self, params: &Value) -> Result<Value, ApiError> {
-        let path = self.required_path(params)?;
-        let position = required_position(params)?;
-        let validation = self.host.validate_model_completion(
-            &path,
-            ModelCompletionValidationRequest {
-                context_id: required_string(params, "contextId")?,
-                analysis_revision: required_u64(params, "analysisRevision")?,
-                context_bytes: required_u64(params, "contextBytes")? as usize,
-                source_fingerprint: required_string(params, "sourceFingerprint")?,
-                position,
-                candidate: required_string(params, "candidate")?,
-            },
-        );
-        Ok(validation_json(validation))
     }
 
     fn format_preview(&self, params: &Value) -> Result<Value, ApiError> {
@@ -692,8 +457,7 @@ impl ApiSession {
             Some(Value::String(language)) if language == "luau" => true,
             _ => return Err(ApiError::invalid_params("`language` must be `luau`")),
         };
-        #[cfg(feature = "luau-migration-spike")]
-        if self.workspace.config().language == ProjectLanguage::Luau {
+        if self.workspace.config().language == tua_core::ProjectLanguage::Luau {
             if select_luau && !self.workspace.source_classification(&path).is_typed() {
                 return Err(ApiError::invalid_params(
                     "selecting Luau requires a typed source file",
@@ -704,72 +468,28 @@ impl ApiSession {
         if !self.workspace.config_found()
             && tua_core::config::is_explicit_loose_luau(&path, select_luau)
         {
-            #[cfg(feature = "luau-migration-spike")]
-            {
-                tua_core::path_security::reject_symlink_path(&self.workspace_root, &path)
-                    .map_err(ApiError::invalid_params)?;
-                let source = match self.overlays.get(&path) {
-                    Some(source) => std::borrow::Cow::Borrowed(source.as_str()),
-                    None => std::borrow::Cow::Owned(
-                        read_source_file(&path)
-                            .map_err(|diagnostic| ApiError::invalid_params(diagnostic.message))?,
-                    ),
-                };
-                let options = self.workspace.config().format.options();
-                let formatted = tua_core::formatter::format_luau_source(&path, &source, &options);
-                return Ok(format_preview_json(&path, &source, formatted));
-            }
-            #[cfg(not(feature = "luau-migration-spike"))]
-            return Err(ApiError::invalid_params(
-                "this build does not include the Luau formatter",
-            ));
+            tua_core::path_security::reject_symlink_path(&self.workspace_root, &path)
+                .map_err(ApiError::invalid_params)?;
+            let source = match self.overlays.get(&path) {
+                Some(source) => std::borrow::Cow::Borrowed(source.as_str()),
+                None => std::borrow::Cow::Owned(
+                    read_source_file(&path)
+                        .map_err(|diagnostic| ApiError::invalid_params(diagnostic.message))?,
+                ),
+            };
+            let options = self.workspace.config().format.options();
+            let formatted = tua_core::formatter::format_luau_source(&path, &source, &options);
+            return Ok(format_preview_json(&path, &source, formatted));
+        }
+        if let Some(diagnostic) = self.workspace.luau_adoption_diagnostic(&path) {
+            return Err(ApiError::invalid_params(diagnostic.message));
         }
         if select_luau {
             return Err(ApiError::invalid_params(
                 "Luau formatting requires an adopted typed source or a standalone .tua or .luau file",
             ));
         }
-        let snapshot = self.host.snapshot();
-        let source = snapshot
-            .source(&path)
-            .ok_or_else(|| ApiError::invalid_params("path is not indexed"))?;
-        Ok(format_preview_json(
-            &path,
-            source,
-            format_tua_source(&path, source, &snapshot.config().format.options()),
-        ))
-    }
-
-    fn code_actions(&self, params: &Value) -> Result<Value, ApiError> {
-        self.require_source_context()?;
-        let path = self.required_path(params)?;
-        let snapshot = self.host.snapshot();
-        let range = optional_range(params).unwrap_or(AssistRange {
-            start: SourcePosition { line: 1, column: 1 },
-            end: SourcePosition {
-                line: usize::MAX,
-                column: usize::MAX,
-            },
-        });
-        let diagnostics = snapshot.diagnostics(&path);
-        let requested_kinds = [
-            AssistKind::QuickFix,
-            AssistKind::SourceOrganizeImports,
-            AssistKind::SourceSortImports,
-            AssistKind::SourceRemoveUnusedImports,
-            AssistKind::SourceCreateLoveCallbacks,
-            AssistKind::SourceFixAll,
-        ];
-        let actions = snapshot
-            .code_actions(&path, range, &diagnostics, &requested_kinds)
-            .into_iter()
-            .map(assist_json)
-            .collect::<Vec<_>>();
-        Ok(json!({
-            "analysisRevision": snapshot.revision(),
-            "actions": actions,
-            "applied": false
-        }))
+        adopted::format_preview(&self.workspace, &self.host, &path)
     }
 
     fn required_path(&self, params: &Value) -> Result<PathBuf, ApiError> {
@@ -837,7 +557,7 @@ impl ApiSession {
             }
             "tools/list" if self.initialized => ProtocolOutcome::response(json_rpc_result(
                 id.unwrap_or(Value::Null),
-                json!({"tools": self.session_mcp_tools()}),
+                json!({"tools": mcp_tools()}),
             )),
             "tools/call" if self.initialized => {
                 let name = params.get("name").and_then(Value::as_str).unwrap_or("");
@@ -872,28 +592,19 @@ impl ApiSession {
             )),
         }
     }
-
-    fn session_mcp_tools(&self) -> Vec<Value> {
-        #[cfg(feature = "luau-migration-spike")]
-        if self.adopted.is_some() {
-            return adopted_mcp_tools();
-        }
-        mcp_tools()
-    }
 }
 
 fn load_analysis(
     workspace_root: &Path,
 ) -> Result<(ProjectWorkspace, AnalysisHost, Vec<PathBuf>), CliError> {
     let mut host = AnalysisHost::default();
-    let (workspace, indexed) = refresh_analysis(workspace_root, &mut host, None)?;
+    let (workspace, indexed) = refresh_analysis(workspace_root, &mut host)?;
     Ok((workspace, host, indexed))
 }
 
 fn refresh_analysis(
     workspace_root: &Path,
     host: &mut AnalysisHost,
-    expected_language: Option<ProjectLanguage>,
 ) -> Result<(ProjectWorkspace, Vec<PathBuf>), CliError> {
     if !workspace_root.is_dir() {
         return Err(CliError::usage(
@@ -907,74 +618,9 @@ fn refresh_analysis(
     .map_err(CliError::usage)?;
     let loaded =
         tua_core::load_config_from_dir(workspace_root).map_err(CliError::from_config_error)?;
-    if expected_language.is_some_and(|language| language != loaded.config.language) {
-        return Err(CliError::usage(
-            "project language changed; restart the API/MCP session",
-        ));
-    }
     let workspace = ProjectWorkspace::from_loaded(workspace_root, loaded);
-    if workspace.config().language == ProjectLanguage::Luau {
-        #[cfg(feature = "luau-migration-spike")]
-        {
-            let indexed = adopted::refresh_workspace(&workspace, host)?;
-            return Ok((workspace, indexed));
-        }
-        #[cfg(not(feature = "luau-migration-spike"))]
-        return Err(CliError::usage(
-            "This migration build has not enabled upstream API/MCP queries; language = \"luau\" will never fall back to legacy Tua",
-        ));
-    }
-    for path in host.file_paths() {
-        host.remove_file(path);
-    }
-    host.set_config(workspace.config().clone());
-    host.set_source_roots(workspace.source_roots().iter().cloned());
-    host.set_output_roots(workspace.output_roots().iter().cloned());
-    host.set_asset_roots(workspace.asset_roots());
-    let library_diagnostics = load_type_libraries(host, &workspace);
-    for diagnostic in library_diagnostics {
-        eprintln!("{}", diagnostic.format_cli());
-    }
-
-    let mut indexed = BTreeSet::new();
-    for source_root in workspace.source_roots() {
-        if !workspace.config_found()
-            && source_root
-                .symlink_metadata()
-                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-        {
-            continue;
-        }
-        let files = discover_build_files(source_root, &workspace.config().extension, None)
-            .map_err(|diagnostic| {
-                CliError::from_diagnostics("failed to discover API workspace", vec![diagnostic])
-            })?;
-        for file in files {
-            if workspace.is_ignored(&file.path) || workspace.is_type_library_path(&file.path) {
-                continue;
-            }
-            let kind = match file.kind {
-                SourceKind::Tua => Some(AnalysisSourceKind::Tua),
-                SourceKind::Dialogue => Some(AnalysisSourceKind::Dialogue),
-                SourceKind::Asset
-                    if file.path.extension().and_then(|value| value.to_str()) == Some("lua") =>
-                {
-                    Some(AnalysisSourceKind::Lua)
-                }
-                SourceKind::Asset => None,
-            };
-            let Some(kind) = kind else {
-                continue;
-            };
-            let source = read_source_file(&file.path).map_err(|diagnostic| {
-                CliError::from_diagnostics("failed to read API workspace", vec![diagnostic])
-            })?;
-            host.set_file_with_kind(&file.path, source, kind);
-            indexed.insert(file.path);
-        }
-    }
-    host.refresh_asset_index_from_disk();
-    Ok((workspace, indexed.into_iter().collect()))
+    let indexed = adopted::refresh_workspace(&workspace, host)?;
+    Ok((workspace, indexed))
 }
 
 #[derive(Debug)]
@@ -1005,11 +651,10 @@ impl ApiError {
         }
     }
 
-    #[cfg(feature = "luau-migration-spike")]
-    fn not_migrated(method: &str) -> Self {
+    fn unsupported_source(operation: &str) -> Self {
         Self {
             code: -32011,
-            message: format!("{method} has not yet been migrated to upstream Luau"),
+            message: format!("{operation} is unavailable for this source kind"),
         }
     }
 }
@@ -1116,17 +761,6 @@ fn diagnostic_json(diagnostic: Diagnostic) -> Value {
         "severity": diagnostic.severity.to_string(),
         "code": diagnostic.code.map(|code| code.to_string()),
         "message": diagnostic.message
-    })
-}
-
-fn document_symbol_json(symbol: &DocumentSymbol) -> Value {
-    json!({
-        "name": symbol.name,
-        "kind": format!("{:?}", symbol.kind),
-        "detail": symbol.detail,
-        "range": span_json(symbol.range),
-        "selectionRange": span_json(symbol.selection_range),
-        "children": symbol.children.iter().map(document_symbol_json).collect::<Vec<_>>()
     })
 }
 
@@ -1243,6 +877,8 @@ fn mcp_tools() -> Vec<Value> {
             "required": ["path"], "additionalProperties": false
         })),
         ("tua_code_actions", "Preview compiler-proven code actions without applying them.", path_schema(true)),
+        ("tua_hover", "Return the actual upstream Luau type at a zero-based source position.", positioned_schema()),
+        ("tua_completion", "Return actual upstream Luau completion candidates at a zero-based source position.", positioned_schema()),
     ]
     .into_iter()
     .map(|(name, description, schema)| {
@@ -1254,45 +890,6 @@ fn mcp_tools() -> Vec<Value> {
         json!({"name": name, "description": description, "inputSchema": input_schema})
     })
     .collect()
-}
-
-#[cfg(feature = "luau-migration-spike")]
-fn adopted_mcp_tools() -> Vec<Value> {
-    let mut tools = mcp_tools()
-        .into_iter()
-        .filter(|tool| {
-            matches!(
-                tool["name"].as_str(),
-                Some(
-                    "tua_project_summary"
-                        | "tua_refresh"
-                        | "tua_diagnostics"
-                        | "tua_format_preview"
-                        | "tua_asset_metadata"
-                        | "tua_code_actions"
-                        | "tua_semantic_facts"
-                        | "tua_module_graph"
-                        | "tua_references"
-                        | "tua_language_contract"
-                        | "tua_completion_context"
-                        | "tua_validate_completion"
-                )
-            )
-        })
-        .collect::<Vec<_>>();
-    tools.extend([
-        json!({
-            "name": "tua_hover",
-            "description": "Return the actual upstream Luau type at a zero-based source position.",
-            "inputSchema": positioned_schema()
-        }),
-        json!({
-            "name": "tua_completion",
-            "description": "Return actual upstream Luau completion candidates at a zero-based source position.",
-            "inputSchema": positioned_schema()
-        }),
-    ]);
-    tools
 }
 
 fn path_schema(required: bool) -> Value {
@@ -1367,7 +964,7 @@ mod tests {
             .into_iter()
             .filter_map(|tool| tool.get("name")?.as_str().map(str::to_owned))
             .collect::<Vec<_>>();
-        assert_eq!(names.len(), 12);
+        assert_eq!(names.len(), 14);
         assert!(names.contains(&"tua_completion_context".to_owned()));
         assert!(names.contains(&"tua_validate_completion".to_owned()));
     }
@@ -1412,6 +1009,7 @@ mod tests {
     #[test]
     fn protocol_envelopes_and_notifications_are_consistent() {
         let project = TempProject::new();
+        project.write("tua.toml", "language = \"luau\"\n");
         project.write("src/main.tua", "return 1");
         for mcp in [false, true] {
             let mut session = ApiSession::load(&project.root).unwrap();
@@ -1446,7 +1044,7 @@ mod tests {
     #[test]
     fn diagnostics_include_new_unsaved_overlay_files() {
         let project = TempProject::new();
-        project.write("tua.toml", "source = \"src\"\n");
+        project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
         project.write("src/main.tua", "return 1");
         let mut session = ApiSession::load(&project.root).unwrap();
         session
@@ -1459,7 +1057,7 @@ mod tests {
             if refresh {
                 session.refresh().unwrap();
             }
-            let diagnostics = session.diagnostics(&json!({})).unwrap();
+            let diagnostics = session.dispatch_api("diagnostics", &json!({})).unwrap();
             assert!(diagnostics["diagnostics"]
                 .as_array()
                 .unwrap()
@@ -1469,13 +1067,62 @@ mod tests {
         session
             .dispatch_api("clearOverlay", &json!({"path":"src/new.tua"}))
             .unwrap();
-        assert!(session.diagnostics(&json!({})).unwrap()["diagnostics"]
-            .as_array()
-            .unwrap()
-            .is_empty());
+        assert!(
+            session.dispatch_api("diagnostics", &json!({})).unwrap()["diagnostics"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
     }
 
-    #[cfg(feature = "luau-migration-spike")]
+    #[test]
+    fn api_requires_adoption_for_typed_inputs_and_preserves_plain_lua() {
+        let project = TempProject::new();
+        let plain = "src/main.lua";
+        let typed = "src/settings.luau";
+        let lua = "return { value = 3 }\n";
+        project.write(plain, lua);
+        let mut session = ApiSession::load(&project.root).unwrap();
+        session.source_context = true;
+        assert_eq!(session.project_summary()["language"], "luau");
+        assert_eq!(
+            session
+                .dispatch_api("formatPreview", &json!({"path": plain}))
+                .unwrap()["formatted"],
+            lua
+        );
+        assert_eq!(
+            session
+                .dispatch_api("diagnostics", &json!({"path": plain}))
+                .unwrap()["diagnostics"],
+            json!([])
+        );
+        let original_revision = session.host.revision();
+        let rejected = session
+            .dispatch_api(
+                "setOverlay",
+                &json!({"path": typed, "source": "return 2\n"}),
+            )
+            .unwrap_err();
+        assert!(rejected.message.contains("explicit Luau adoption"));
+        assert_eq!(session.host.revision(), original_revision);
+        assert!(session.overlays.is_empty());
+
+        project.write(typed, "return if true then 1 else 0\n");
+        let error = session.refresh().unwrap_err().format_stderr();
+        assert!(error.contains("explicit Luau adoption"), "{error}");
+        assert_eq!(session.host.revision(), original_revision);
+        project.write("tua.toml", "language = \"luau\"\n");
+        session.refresh().unwrap();
+        assert!(session.host.revision() > original_revision);
+        assert_eq!(
+            session
+                .dispatch_api("diagnostics", &json!({"path": typed}))
+                .unwrap()["diagnostics"],
+            json!([])
+        );
+    }
+
     #[test]
     fn adopted_api_reports_plain_lua_syntax_with_its_resolved_importer() {
         let project = TempProject::new();
@@ -1552,7 +1199,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn adopted_api_checks_the_stock_syntax_of_a_paired_runtime() {
         let project = TempProject::new();
@@ -1593,7 +1239,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "luau-migration-spike")]
     #[test]
     fn adopted_api_queries_and_previews_plain_lua_using_checked_facts() {
         let project = TempProject::new();
@@ -1644,7 +1289,7 @@ mod tests {
     #[test]
     fn refresh_preserves_monotonic_analysis_revisions() {
         let project = TempProject::new();
-        project.write("tua.toml", "source = \"src\"\n");
+        project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
         project.write("src/main.tua", "local value = 1");
         let mut session = ApiSession::load(&project.root).unwrap();
         let initial = session.host.revision();
@@ -1669,7 +1314,7 @@ mod tests {
     #[test]
     fn api_negotiates_source_context_and_preserves_overlay_lifecycle() {
         let project = TempProject::new();
-        project.write("tua.toml", "source = \"src\"\n");
+        project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
         project.write("src/main.tua", "local value: number = ");
 
         let denied = run_api(
@@ -1719,7 +1364,7 @@ mod tests {
     #[test]
     fn api_asset_metadata_indexes_assets_from_disk() {
         let project = TempProject::new();
-        project.write("tua.toml", "source = \"src\"\n");
+        project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
         project.write(
             "src/main.tua",
             "local player = image \"assets/player.png\"\nreturn player\n",
@@ -1746,7 +1391,7 @@ mod tests {
     #[test]
     fn mcp_stdio_lists_tools_with_structured_schemas() {
         let project = TempProject::new();
-        project.write("tua.toml", "source = \"src\"\n");
+        project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
         project.write("src/main.tua", "return true\n");
         let input = [
             json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
@@ -1773,7 +1418,7 @@ mod tests {
         );
         assert_eq!(
             responses[1]["result"]["tools"].as_array().map(Vec::len),
-            Some(12)
+            Some(14)
         );
         assert!(responses[2]["result"]["structuredContent"]["cliPath"]
             .as_str()
@@ -1781,7 +1426,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "luau-migration-spike")]
     fn standalone_format_preview_uses_explicit_luau_and_preserves_workspace_confinement() {
         let project = TempProject::new();
         let source = "return if true then   1 else   2\n";
@@ -1807,6 +1451,35 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(project.root.join("snippet.tua")).unwrap(),
             source
+        );
+
+        let mut session = ApiSession::load(&project.root).unwrap();
+        session.source_context = true;
+        let path = "snippet.tua";
+        session
+            .dispatch_api(
+                "setOverlay",
+                &json!({"path": path, "source": "return  7\n"}),
+            )
+            .unwrap();
+        assert_eq!(
+            session
+                .dispatch_api("formatPreview", &json!({"path": path, "language": "luau"}))
+                .unwrap()["formatted"],
+            "return 7\n"
+        );
+        assert_eq!(
+            session.dispatch_api("diagnostics", &json!({})).unwrap()["diagnostics"],
+            json!([])
+        );
+        session
+            .dispatch_api("clearOverlay", &json!({"path": path}))
+            .unwrap();
+        assert_eq!(
+            session
+                .dispatch_api("formatPreview", &json!({"path": path, "language": "luau"}))
+                .unwrap()["formatted"],
+            expected
         );
     }
 

@@ -474,10 +474,9 @@ These are review requirements, not future goals:
   provenance.
 - Optional helper runtimes are emitted only when lowering requires them.
 
-The explicitly started `tua api --stdio` session exposes these snapshot queries
-as read-only newline-delimited JSON-RPC. `tua mcp --stdio` maps twelve tools
-onto the same session. Neither starts from LSP, opens a socket, calls a model,
-or applies edits. See [External API And MCP](external-api-bridge.md).
+The explicitly started `tua api --stdio` session exposes read-only retained
+Luau queries over newline-delimited JSON-RPC. `tua mcp --stdio` maps fourteen
+tools onto the same session. See [External API And MCP](external-api-bridge.md).
 
 Model completion follows the same ownership boundary. Core constructs bounded,
 fingerprinted FIM context and validates candidates in an ephemeral cloned

@@ -37,7 +37,7 @@ impl AdoptedInputs {
             );
         }
         if !role.is_typed() && role != tua_core::ProjectSourceKind::Lua {
-            return Err(ApiError::not_migrated("code actions for this source kind"));
+            return Err(ApiError::unsupported_source("Code actions"));
         }
         let source = host
             .source_text(path)
