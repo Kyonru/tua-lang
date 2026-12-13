@@ -175,6 +175,33 @@ fn side_effect_imported_global_hover_stops_after_consumer_assignment() {
     server.send(did_change(&bridge_uri, "require('globals')\n", 3));
     server.send(hover_request(12, &uri, main, "loadAssets()"));
     assert_hover_contains(server.output(), 12, "Loads assets.");
+
+    let mixed = r#"require('bridge')
+local before = loadAssets()
+loadAssets = function()
+  return 'local'
+end
+local after = loadAssets()
+return before, after
+"#;
+    server.send(did_change(&uri, mixed, 6));
+    server.send(hover_request(13, &uri, mixed, "before, after"));
+    assert_hover_contains(server.output(), 13, "before: boolean");
+    server.send(hover_request(14, &uri, mixed, "after\n"));
+    assert_hover_contains(server.output(), 14, "after: string");
+    server.send(hover_request(15, &uri, mixed, "loadAssets()"));
+    assert_hover_contains(server.output(), 15, "Loads assets.");
+    server.send(definition_request(
+        16,
+        &uri,
+        mixed,
+        "after = loadAssets()",
+        "after = ".len(),
+    ));
+    assert_ne!(
+        response_with_id(server.output(), 16)["result"]["uri"],
+        globals_uri
+    );
 }
 
 #[test]

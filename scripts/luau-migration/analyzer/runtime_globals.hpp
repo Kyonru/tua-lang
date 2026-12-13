@@ -22,8 +22,15 @@ struct RequireSite
 
 struct SourceFacts
 {
+    struct DirectWrites
+    {
+        Position first;
+        size_t count = 0;
+    };
+
     std::map<std::string, Position> firstReads;
     std::map<std::string, size_t> writes;
+    std::map<std::string, DirectWrites> topLevelWrites;
     std::set<std::string> declaredFunctions;
     std::set<std::string> requireLiterals;
     std::vector<RequireSite> topLevelRequires;
@@ -37,6 +44,13 @@ struct SourceFacts
 
     void collectTopLevel(const AstStatBlock& source)
     {
+        const auto addWrite = [&](const AstExpr* target) {
+            if (const auto global = target->as<AstExprGlobal>())
+            {
+                const auto [writes, _] = topLevelWrites.try_emplace(global->name.value, DirectWrites{global->location.begin});
+                ++writes->second.count;
+            }
+        };
         const auto addRequire = [&](const AstExpr* expression) {
             const auto call = tua_source::ungroup(expression)->as<AstExprCall>();
             if (!call || call->self || call->args.size != 1)
@@ -56,10 +70,32 @@ struct SourceFacts
             else if (const auto returned = statement->as<AstStatReturn>())
                 for (const auto value : returned->list)
                     addRequire(value);
+            else if (const auto assignment = statement->as<AstStatAssign>())
+            {
+                for (const auto target : assignment->vars)
+                    addWrite(target);
+                for (const auto value : assignment->values)
+                    addRequire(value);
+            }
             else if (const auto function = statement->as<AstStatFunction>())
+            {
+                addWrite(function->name);
                 if (const auto global = function->name->as<AstExprGlobal>())
                     declaredFunctions.emplace(global->name.value);
+            }
         }
+    }
+
+    bool canImportAtFirstRead(const std::string& name, Position firstRead) const
+    {
+        const auto total = writes.find(name);
+        if (total == writes.end())
+            return true;
+        // Luau's dataflow owns later ordinary assignments. Seeding this
+        // binding must not precede a caller's own definition at the use.
+        const auto direct = topLevelWrites.find(name);
+        return direct != topLevelWrites.end() && direct->second.count == total->second &&
+            firstRead < direct->second.first;
     }
 };
 
@@ -176,7 +212,7 @@ struct ScopeImports
             for (const auto& [name, writes] : defined->writes)
             {
                 const auto read = source->firstReads.find(name);
-                if (read == source->firstReads.end() || source->writes.count(name))
+                if (read == source->firstReads.end() || !source->canImportAtFirstRead(name, read->second))
                     continue;
                 auto& candidate = candidates[name];
                 const auto site = sites.find(dependency);

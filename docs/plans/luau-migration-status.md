@@ -59,11 +59,11 @@ legacy deletion is authorized by a partial spike.
   complete linked Core replay passed 2,356 tests with one ignored. The
   latest full editor inventory passed 382 of 627 fixtures with 245 failures
   to reconcile. The ordinary marker-free `.lua` route uses the retained
-  editor frontend and passed its 59-fixture Lua interop replay. Continue
-  from the evidence at the end of this ledger. Nonstandard file associations,
-  remaining editor fixtures, legacy retirement and exact final host,
-  package and latency qualification are pending. Intel editor qualification
-  stays local.
+  editor frontend and passed its 59-fixture Lua interop replay. Editor
+  file associations and the initial checked side-effect global scope are
+  qualified below. The 632-fixture inventory is running. Remaining editor
+  fixtures, legacy retirement and exact final host, package and latency
+  qualification are pending. Intel editor qualification stays local.
 
 ## Baseline and resume point
 
@@ -7215,9 +7215,19 @@ qualification, and M8 requires a replay using its final HEAD.
   `097cb4e290123f1bd369c4306442dea069514978bcfbd711444ae3820e9d861b`.
 - A pinned native scope probe checked the imported type before a
   consumer's direct assignment and the consumer type afterward. The
-  production qualification for mixed reads is the next scope case.
+  production native replay reported `boolean` before reassignment and
+  `string` afterward with no diagnostics. The unchanged query checked
+  zero modules. Linked editor and stock-runtime replays remain open.
   `native-global-side-effects-feasibility/mixed-scope.log` SHA
   `d754102afa0c4f3ae8ffeb4b28bd39c73961fb762061b5ec208e502ec759b714`.
+  `native-runtime-global-mixed-proof/native.json` SHA
+  `7d2500ba03dc59fddee663fef55abfb2c280660d68875ee5697ea5e870f3c96b`.
+- The current CLI resolves `Types.Payload` in an authored LuaCATS body.
+  A LuaJIT-only `1ULL` literal forces an analysis interface and exposes
+  the missing checked namespace. The baseline recorded `TL1100` at
+  the annotation. The interface dependency repair is in progress.
+  `native-luacats-interface-qualified-types-baseline/report.json` SHA
+  `fcaba654becd5c996db8931b0ac9372e0a3806e45982fa2b09a3ad8d21cb2dc4`.
 - A complete serial 632-fixture editor inventory is running from the
   linked runtime-global candidate. Its local executable and results are
   `m8-runtime-global-routing-lsp-tests` and
