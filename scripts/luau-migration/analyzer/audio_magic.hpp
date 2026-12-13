@@ -15,11 +15,10 @@ using tua_input::tableExpr;
 using Names = std::map<std::string, Location>;
 inline constexpr size_t kMaxNames = 1024;
 
-// Recover a genuinely source-static nonliteral configuration only when
-// the actual lexical local is initialized by one table and has no other
-// references (hence no alias, reassignment, property write, or escape).
-// This is a bounded domain source ownership check, not expression inference.
-inline AstExprTable* ownedLiteral(AstExpr* source, AstStatBlock* root)
+// Recover a source-static table from an exact local binding. Other uses
+// disqualify it unless the caller proves they preserve the relevant data.
+inline AstExprTable* ownedLiteral(AstExpr* source, AstStatBlock* root,
+    const std::function<AstExpr*(AstNode*)>& preservingUse = {})
 {
     if (auto table = tableExpr(source))
         return table;
@@ -30,16 +29,24 @@ inline AstExprTable* ownedLiteral(AstExpr* source, AstStatBlock* root)
         return nullptr;
     struct Visitor final : AstVisitor
     {
+        const AstExprLocal* original;
         AstLocal* binding;
+        const std::function<AstExpr*(AstNode*)>& preservingUse;
+        std::set<const AstExprLocal*> preserved;
         AstExprTable* initializer = nullptr;
         size_t references = 0;
         size_t budget = 131072;
-        explicit Visitor(AstLocal* binding): binding(binding) {}
-        bool visit(AstNode*) override
+        Visitor(const AstExprLocal* original, const std::function<AstExpr*(AstNode*)>& preservingUse)
+            : original(original), binding(original->local), preservingUse(preservingUse) {}
+        bool visit(AstNode* node) override
         {
             if (!budget)
                 return false;
             --budget;
+            if (preservingUse)
+                if (auto use = preservingUse(node))
+                    if (auto local = unwrapGroup(use)->as<AstExprLocal>(); local && local->local == binding)
+                        preserved.insert(local);
             return references < 2;
         }
         bool visit(AstStatLocal* statement) override
@@ -54,11 +61,11 @@ inline AstExprTable* ownedLiteral(AstExpr* source, AstStatBlock* root)
         {
             if (!visit(static_cast<AstNode*>(expression)))
                 return false;
-            if (expression->local == binding)
+            if (expression->local == binding && (expression == original || !preserved.count(expression)))
                 ++references;
             return true;
         }
-    } visitor(variable->local);
+    } visitor(variable, preservingUse);
     root->visit(&visitor);
     return visitor.budget && visitor.references == 1 ? visitor.initializer : nullptr;
 }

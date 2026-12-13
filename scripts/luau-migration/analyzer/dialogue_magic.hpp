@@ -7,6 +7,7 @@
 #include "pool_magic.hpp"
 #include "audio_magic.hpp"
 #include "readonly_magic.hpp"
+#include <Luau/AstQuery.h>
 #include <Luau/Frontend.h>
 #include <Luau/Subtyping.h>
 #include <Luau/TypeFunctionRuntime.h>
@@ -420,6 +421,97 @@ inline void validateArgumentMap(const MagicFunctionTypeCheckContext& call,
     }
 }
 
+// The upstream checker can publish the expected type of a read-only
+// dictionary before checking its actual entries. Check authored nodes
+// individually with upstream subtyping and the trusted node contract.
+inline void validateDocumentNodes(const MagicFunctionTypeCheckContext& call, TypeId argument, AstExpr* expression,
+    AstExprTable* document)
+{
+    const auto expected = expectedArgument(call, 0);
+    const auto expectedNodes = expected ? property(*expected, "nodes") : std::nullopt;
+    const auto expectedMap = expectedNodes ? get<TableType>(follow(*expectedNodes)) : nullptr;
+    if (!expectedMap || !expectedMap->indexer)
+        return;
+
+    auto& module = *call.typechecker->module;
+    tua_audio::ConfigCheck checker(call, "Dialogue", "TL5012");
+    const auto nodes = tua_audio::ownedLiteral(tua_audio::field(document, "nodes"), module.root);
+    if (!nodes)
+    {
+        if (const auto actualNodes = property(argument, "nodes"))
+            checker.check(*expectedNodes, *actualNodes, nullptr, expression->location);
+        return;
+    }
+
+    const auto expectedNode = follow(expectedMap->indexer->indexResultType);
+    const auto alternatives = get<UnionType>(expectedNode);
+    for (const auto& entry : nodes->items)
+    {
+        if (!checker.remaining)
+        {
+            if (!checker.exhausted)
+                checker.report("Dialogue nodes exceed the static contract qualification bound", nodes->location);
+            return;
+        }
+        --checker.remaining;
+        const auto value = unwrapGroup(entry.value);
+        const auto actual = module.astTypes.find(value);
+        if (!actual)
+            continue;
+        const auto kindExpression = tua_audio::field(tua_audio::tableExpr(value), "kind");
+        const auto kind = tua_audio::literal(kindExpression);
+        if (!kind || !alternatives)
+        {
+            checker.check(expectedNode, *actual, value, value->location);
+            continue;
+        }
+        const auto branch = std::find_if(alternatives->options.begin(), alternatives->options.end(), [&](TypeId type) {
+            const auto field = property(type, "kind");
+            const auto singleton = field ? get<SingletonType>(follow(*field)) : nullptr;
+            const auto tag = singleton ? get<StringSingleton>(singleton) : nullptr;
+            return tag && tag->value == *kind;
+        });
+        if (branch == alternatives->options.end())
+            checker.report("Unknown Dialogue node kind '" + *kind + "'", kindExpression->location);
+        else
+            checker.check(*branch, *actual, value, value->location);
+    }
+}
+
+inline bool ignoresFirstArgument(const Module& module, const FunctionType& function)
+{
+    if (!function.definition || function.definition->definitionModuleName != module.name)
+        return false;
+    const auto location = function.definition->definitionLocation;
+    for (const auto node : findAstAncestryOfPosition(module.root, location.begin))
+        if (const auto body = node->as<AstExprFunction>(); body && body->location == location && body->args.size)
+        {
+            struct ArgumentRead final : AstVisitor
+            {
+                const AstLocal* parameter;
+                size_t remaining = 4096;
+                bool used = false;
+                explicit ArgumentRead(const AstLocal* parameter) : parameter(parameter) {}
+                bool visit(AstNode*) override
+                {
+                    if (used || !remaining)
+                        return false;
+                    --remaining;
+                    return true;
+                }
+                bool visit(AstExprLocal* local) override
+                {
+                    if (visit(static_cast<AstNode*>(local)))
+                        used = local->local == parameter;
+                    return false;
+                }
+            } read(body->args.data[0]);
+            body->body->visit(&read);
+            return !read.used && read.remaining;
+        }
+    return false;
+}
+
 struct NewPlayer final : tua_ecs_spike::NewSolverMagic
 {
     std::optional<Identity> context, events, actions;
@@ -438,6 +530,30 @@ struct NewPlayer final : tua_ecs_spike::NewSolverMagic
         const auto argument = call.typechecker->module->astTypes.find(expression);
         if (!argument)
             return false;
+        const auto& module = *call.typechecker->module;
+        const auto local = expression->as<AstExprLocal>();
+        std::map<const FunctionType*, bool> ignoresDocument;
+        const auto document = tua_audio::ownedLiteral(expression, module.root, [&](AstNode* node) -> AstExpr* {
+            if (const auto index = node->as<AstExprIndexName>(); index && index->index == "entry")
+                return index->expr; // Scalar metadata cannot expose the node dictionary.
+            const auto invoke = node->as<AstExprCall>();
+            if (!invoke || invoke->self || !invoke->args.size)
+                return nullptr;
+            const auto supplied = unwrapGroup(invoke->args.data[0])->as<AstExprLocal>();
+            if (!supplied || !local || supplied->local != local->local)
+                return nullptr;
+            const auto original = module.astOriginalCallTypes.find(invoke->func);
+            const auto function = original ? get<FunctionType>(follow(*original)) : nullptr;
+            if (!function)
+                return nullptr;
+            if (dynamic_cast<const NewPlayer*>(function->magic.get()))
+                return invoke->args.data[0]; // The trusted constructor copies the source.
+            const auto [result, added] = ignoresDocument.try_emplace(function, false);
+            if (added)
+                result->second = ignoresFirstArgument(module, *function);
+            return result->second ? invoke->args.data[0] : nullptr;
+        });
+        validateDocumentNodes(call, *argument, expression, document);
         auto report = [&](const std::string& field, const char* tag, const std::optional<Identity>& expected) {
             std::vector<TypeId> records{*argument};
             size_t budget = 128;

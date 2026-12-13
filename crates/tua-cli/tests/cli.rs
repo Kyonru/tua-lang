@@ -9142,7 +9142,11 @@ fn dialogue_is_opt_in_and_preserves_project_replacements() {
 #[test]
 fn dialogue_contract_checks_types_and_emits_executable_runtime() {
     let temp = TempDir::new("dialogue-contract");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
     let source = r#"package.path = "./?.lua"
 local Dialogue = require("tuadialogue")
@@ -9186,10 +9190,19 @@ dofile("oracle.lua")
             .unwrap();
         assert!(result.status.success(), "{result:?}");
     }
-    for invalid in [
-        source.replace("player:start()", "player:start(42)"),
-        source.replace("local text: string", "local text: number"),
-        source.replace("kind = \"end\"", "kind = \"unknown\""),
+    for (invalid, native_error) in [
+        (
+            source.replace("player:start()", "player:start(42)"),
+            "Type 'number' could not be converted into 'string?'",
+        ),
+        (
+            source.replace("local text: string", "local text: number"),
+            "Type 'string' could not be converted into 'number'",
+        ),
+        (
+            source.replace("kind = \"end\"", "kind = \"unknown\""),
+            "error TL5012: Unknown Dialogue node kind 'unknown'",
+        ),
     ] {
         fs::write(temp.path().join("src/main.tua"), invalid).unwrap();
         let result = tua()
@@ -9201,7 +9214,82 @@ dofile("oracle.lua")
             !result.status.success(),
             "accepted invalid contract: {result:?}"
         );
+        if cfg!(feature = "luau-migration-spike") {
+            let diagnostics = String::from_utf8(result.stderr).unwrap();
+            assert!(diagnostics.contains(native_error), "{diagnostics}");
+        }
     }
+}
+
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn check_validates_unannotated_dialogue_node_members() {
+    let temp = TempDir::new("check-dialogue-node-members");
+    let root = temp.path();
+    let src = root.join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        root.join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
+    let main = src.join("main.luau");
+    for (node, expected) in [
+        (r#"{ kind = "end" }"#, None),
+        (
+            r#"{ kind = "line", text = "Welcome", next = "finish" }"#,
+            None,
+        ),
+        (
+            r#"{ kind = "unknown" }"#,
+            Some("Unknown Dialogue node kind 'unknown'"),
+        ),
+        (
+            r#"{ kind = "line", next = "finish" }"#,
+            Some("needs field 'text'"),
+        ),
+        (
+            r#"{ kind = "line", text = 42, next = "finish" }"#,
+            Some("Type 'number' could not be converted into 'string'"),
+        ),
+    ] {
+        let document = format!(r#"{{ entry = "finish", nodes = {{ finish = {node} }} }}"#);
+        for source in [
+            format!("return Dialogue.new({document})\n"),
+            format!("local document = {document}\nreturn Dialogue.new(document)\n"),
+            format!(
+                "local document = {document}\nprint(document.entry)\nreturn Dialogue.new(document), Dialogue.new(document)\n"
+            ),
+            format!(
+                "local document = {document}\ndo\n    local Dialogue = {{ new = function(_document, options) return options end }}\n    Dialogue.new(document, {{}})\nend\nreturn Dialogue.new(document)\n"
+            ),
+        ] {
+            fs::write(&main, source).unwrap();
+            let output = tua().arg("check").current_dir(root).output().unwrap();
+            match expected {
+                Some(error) => {
+                    assert!(!output.status.success(), "{output:?}");
+                    let diagnostics = String::from_utf8(output.stderr).unwrap();
+                    assert!(
+                        diagnostics.contains(&format!("main.luau:1:")),
+                        "{diagnostics}"
+                    );
+                    assert!(diagnostics.contains(error), "{diagnostics}");
+                }
+                None => assert!(output.status.success(), "{output:?}"),
+            }
+        }
+    }
+    fs::write(
+        &main,
+        r#"local document = { entry = "finish", nodes = { finish = { kind = "end" } } }
+document.nodes.finish.kind = "unknown"
+return Dialogue.new(document)
+"#,
+    )
+    .unwrap();
+    let output = tua().arg("check").current_dir(root).output().unwrap();
+    assert!(!output.status.success(), "{output:?}");
 }
 
 #[test]

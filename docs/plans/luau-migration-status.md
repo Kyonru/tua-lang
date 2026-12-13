@@ -5447,3 +5447,55 @@ qualification, and M8 requires a replay using its final HEAD.
   `c086e4eb4c8c02d2220fe363b38f07a53c1fc56abe640abb3829ffa2d22d3d09`
   and `dialogue-declaration-controls.json` SHA
   `0dd1bbc293eafe0fcc094e6661ff1b516db46fc8ffe25e3a1232e76079b5abe3`.
+
+### Programmatic Dialogue node checking
+
+- The trusted constructor reads the checked node dictionary and narrows each
+  authored node by the discriminator already declared in the host contract.
+  Upstream subtyping validates its fields and the diagnostic points to the
+  authored node or value. Unknown kinds, missing line text and wrong leaf
+  types fail in both typed suffixes and through the explicit runtime import.
+  No source annotation is needed.
+- An initial exact replay caught a valid document reused by several players
+  and passed to a shadowed local factory. The bounded native ownership check
+  now accepts repeated calls to the copying constructor, scalar entry reads
+  and calls to a local function proven to ignore that argument. An actual
+  node mutation disqualifies the literal proof. The final contract replay
+  also preserves readonly authored documents, contextual handlers and
+  cross-module registry revisions.
+- Under `dialogue-node-parity`, all seven CLI Dialogue tests passed in
+  `dialogue-shadow.log` SHA
+  `05a23cba45d60a371c75c7b34d8d2b8bd745e781abc0c7a45f0c3e44d0370ddc`.
+  Full native contract proof `contract-shadow/report.json` SHA
+  `c969565c2fdd0f492fb9f3a5d6fa3cfdef6f37a010ae6290b51bb1c85b4dfe31`.
+  The retained source-role overlay passed in `abi-context-shadow.json`
+  SHA `69883e0e5c6ae445ffd5ee715a00ca19e44cf961aa616028d4f8b92a010ddacc`.
+  Audio's shared ownership and event controls passed in
+  `audio-shared/report.json` SHA
+  `414ff52019513f118ef6db502dbf7b8c1e50c8a0301a0abc847f75684c9fbc1f`.
+- The final executable SHA is
+  `95fe207bd9a3ecf36a398deecde48d474d5492a2ba104d52dbb0ecf4c67ebccc`.
+  CLI, LSP, API and MCP agreed on the invalid node, and overlays recovered
+  without disk changes in `final/transports.json` SHA
+  `5815ece7f9bc6592ac2d321c991abf349139984b21447648cc593ca42ce4a3e7`.
+  Authored source and stock-runtime checks passed in
+  `final/source/report.json` SHA
+  `f74f9497e27f294b06c4aca1dcc2a23f1194ad0f3a51e21f5b1e47e5e9071a5d`.
+  All 52 canonical projects passed in `final/canonical/report.json` SHA
+  `992fa4cc6332196bd3031b4dc3ded7edaa52c9fbbff17c3cc232e3489a008e92`.
+- The next checker retirement fixtures have pinned native proofs for
+  generic array invariance and an imported structural protocol constraint.
+  The first rejects the unsafe write and both stock interpreters reproduce
+  the expected runtime failure from explicitly unchecked emission.
+  The second preserves the returned
+  concrete actor fields and rejects the lookalike without the discriminator.
+  Port them and the qualifying shader and importer fixtures before
+  deleting the production checker dispatch. Under `retire-cli-check`,
+  `array-invariance-runtime.json` SHA
+  `51473181088f2c084576613f042264f887a248c950aff09f7e0077e65f400c71`
+  and `generic-protocol-native-controls.json` SHA
+  `92a114f6864c13aa676043457b7c4f5c4cbf4ccc9039b6d12b6ce841129b4e53`.
+  The array oracle also found a build recovery blocker. On a first build
+  with `--emit-on-error`, the generated file lacks a fingerprint and the
+  next clean build treats it as a conflicting authored output. Qualify
+  partial output ownership and preserve the fence for manual edits.
