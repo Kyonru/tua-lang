@@ -167,6 +167,7 @@ pub(super) fn retain_adopted_capabilities(result: &mut Value) {
                     | "textDocumentSync"
                     | "hoverProvider"
                     | "completionProvider"
+                    | "inlineCompletionProvider"
                     | "signatureHelpProvider"
                     | "definitionProvider"
                     | "typeDefinitionProvider"

@@ -5836,3 +5836,10 @@ qualification, and M8 requires a replay using its final HEAD.
   `domain-editor-transports-lsp.log` SHA
   `97a76e959e01f5e652c16143782eb128fd7bcfd30cbfcf989e82bae722d263c6`.
   At this checkpoint the broad inventory is 210 passing and 386 failing.
+- The adopted LSP advertises its standard inline completion provider when
+  the client has no combined provider of its own. The standard request
+  returned current-file recall through the same production query. The
+  project-corpus fixture also passed after native dependency qualification
+  and a background corpus build. Only the imported pattern supplied the
+  suggested suffix, while unrelated and nearby patterns stayed out of the
+  result. Both controls are in `domain-editor-transports-lsp.log`.

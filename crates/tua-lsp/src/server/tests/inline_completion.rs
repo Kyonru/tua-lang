@@ -58,10 +58,15 @@ fn local_inline_completion_returns_current_file_recall() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn standard_inline_completion_reuses_the_production_query() {
-    let uri = "file:///tmp/standard-inline.tua";
+    let project = TempProject::new("standard-inline-luau");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = &project.uri_for("src/main.tua");
     let source = "draw(player, score)\ndraw(player, ";
     let mut server = TestServer::new();
+    server.send(initialize_with_root(2, project.uri()));
+    assert_eq!(response_with_id(server.output(), 2)["result"]["capabilities"]["inlineCompletionProvider"], true);
     server.send(did_open(uri, source));
     enable_local_inline_completion(&mut server);
     server.send(standard_inline_request(1, uri, source, "draw(player, "));
@@ -122,10 +127,11 @@ fn standard_inline_completion_honors_selected_completion_info() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn local_inline_completion_reads_only_the_adopted_project_corpus() {
     let temp = TempProject::new("inline-project-corpus");
     let source = "local Pattern = require('one.pattern')\ndraw(player,";
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/game/main.tua", source);
     temp.write(
         "src/game/sibling.tua",
@@ -152,6 +158,7 @@ fn local_inline_completion_reads_only_the_adopted_project_corpus() {
             }
         }
     })));
+    server.drain_all_pending_slow_diagnostics();
     let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let due = server
