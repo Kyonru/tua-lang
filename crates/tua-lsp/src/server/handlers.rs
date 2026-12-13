@@ -3284,7 +3284,7 @@ impl LspServer {
             self.pending_slow_diagnostics.insert(
                 uri.clone(),
                 PendingDiagnostics {
-                    generation: *self.document_generations.get(&uri)?,
+                    generation: Some(*self.document_generations.get(&uri)?),
                     version: self.document_versions.get(&uri).copied(),
                     analysis_revision: self.analysis.revision(),
                     due_at: Instant::now(),
@@ -3406,7 +3406,8 @@ impl LspServer {
             || !deleted_sources.is_empty();
 
         if diagnostics_may_have_changed {
-            self.pending_slow_diagnostics.clear();
+            self.pending_slow_diagnostics
+                .retain(|_, pending| pending.generation.is_none());
             self.pending_pull_fast_diagnostics.clear();
             self.analysis
                 .refresh_open_documents(&self.workspace_folders, &self.settings);
@@ -3439,6 +3440,17 @@ impl LspServer {
 
         for uri in source_changes {
             if self.analysis.is_luau_path(&path_from_uri(&uri)) {
+                if !self.analysis.contains_document(&uri) {
+                    self.pending_slow_diagnostics.insert(
+                        uri,
+                        PendingDiagnostics {
+                            generation: None,
+                            version: None,
+                            analysis_revision: self.analysis.revision(),
+                            due_at: Instant::now() + ADOPTED_DIAGNOSTICS_COALESCE,
+                        },
+                    );
+                }
                 continue;
             }
             let diagnostics = if self.analysis.contains_document(&uri) {
@@ -3452,6 +3464,16 @@ impl LspServer {
 
         for uri in deleted_sources {
             if self.analysis.is_luau_path(&path_from_uri(&uri)) {
+                if !self.analysis.contains_document(&uri) {
+                    self.pending_slow_diagnostics.remove(&uri);
+                    self.last_published_diagnostics.remove(&uri);
+                    push_diagnostics_publication(
+                        &mut publications,
+                        &mut published,
+                        &uri,
+                        Vec::new(),
+                    );
+                }
                 continue;
             }
             let diagnostics = if self.analysis.contains_document(&uri) {
@@ -3512,7 +3534,8 @@ impl LspServer {
             .refresh_open_documents(&self.workspace_folders, &self.settings);
         self.reset_workspace_warm_queue();
         self.reset_pattern_corpus_queue();
-        self.pending_slow_diagnostics.clear();
+        self.pending_slow_diagnostics
+            .retain(|_, pending| pending.generation.is_none());
         self.pending_pull_fast_diagnostics.clear();
 
         self.queue_adopted_open_diagnostics(Instant::now());
@@ -3671,7 +3694,7 @@ impl LspServer {
         self.pending_slow_diagnostics.insert(
             uri,
             PendingDiagnostics {
-                generation,
+                generation: Some(generation),
                 version,
                 analysis_revision: self.analysis.revision(),
                 due_at: now + delay,
@@ -3696,7 +3719,7 @@ impl LspServer {
         self.pending_fast_diagnostics.insert(
             uri.to_owned(),
             PendingDiagnostics {
-                generation,
+                generation: Some(generation),
                 version,
                 analysis_revision: self.analysis.revision(),
                 due_at: Instant::now(),
@@ -3724,7 +3747,7 @@ impl LspServer {
         self.pending_pull_fast_diagnostics.insert(
             uri,
             PendingDiagnostics {
-                generation,
+                generation: Some(generation),
                 version,
                 analysis_revision: self.analysis.revision(),
                 due_at: now + delay,
@@ -3816,7 +3839,7 @@ impl LspServer {
         pending: PendingDiagnostics,
         diagnostics: Vec<Value>,
     ) -> Option<Value> {
-        if self.document_generations.get(uri).copied() != Some(pending.generation)
+        if self.document_generations.get(uri).copied() != pending.generation
             || pending.version.is_some()
                 && self.document_versions.get(uri).copied() != pending.version
             || !self.analysis.contains_document(uri)
@@ -3843,21 +3866,14 @@ impl LspServer {
         pending: PendingDiagnostics,
         diagnostics: Vec<Value>,
     ) -> Option<Value> {
-        if self.document_generations.get(uri).copied() != Some(pending.generation) {
-            return None;
-        }
-        if pending.version.is_some() && self.document_versions.get(uri).copied() != pending.version
-        {
-            return None;
-        }
-        if !self.analysis.contains_document(uri) {
+        if !self.pending_slow_source_is_current(uri, pending) {
             return None;
         }
         let current_analysis_revision = self.analysis.revision();
         if current_analysis_revision != pending.analysis_revision {
             // A dependency changed after the worker captured its snapshot.
             // Do not publish an answer from that old project state; queue a
-            // fresh pass for this still-open document instead.
+            // fresh pass for the current document or disk source.
             self.pending_slow_diagnostics
                 .entry(uri.to_owned())
                 .or_insert(PendingDiagnostics {
@@ -3869,6 +3885,24 @@ impl LspServer {
         }
 
         self.publish_diagnostics_if_changed(uri, diagnostics)
+    }
+
+    fn pending_slow_source_is_current(&self, uri: &str, pending: PendingDiagnostics) -> bool {
+        if self.document_generations.get(uri).copied() != pending.generation {
+            return false;
+        }
+        if pending.generation.is_some() {
+            return self.analysis.contains_document(uri)
+                && (pending.version.is_none()
+                    || self.document_versions.get(uri).copied() == pending.version);
+        }
+        #[cfg(feature = "luau-migration-spike")]
+        {
+            let path = path_from_uri(uri);
+            self.analysis.is_luau_path(&path) && self.analysis.luau_source_text(&path).is_some()
+        }
+        #[cfg(not(feature = "luau-migration-spike"))]
+        false
     }
 
     pub(super) fn drain_all_pending_slow_diagnostics(&mut self) -> Vec<Value> {
@@ -3888,13 +3922,7 @@ impl LspServer {
             let Some(job) = self.pending_slow_diagnostics.remove(&uri) else {
                 continue;
             };
-            if self.document_generations.get(&uri).copied() != Some(job.generation) {
-                continue;
-            }
-            if job.version.is_some() && self.document_versions.get(&uri).copied() != job.version {
-                continue;
-            }
-            if !self.analysis.contains_document(&uri) {
+            if !self.pending_slow_source_is_current(&uri, job) {
                 continue;
             }
 
@@ -4052,7 +4080,7 @@ impl LspServer {
         if pending.due_at <= now {
             return false;
         }
-        if self.document_generations.get(uri).copied() != Some(pending.generation) {
+        if self.document_generations.get(uri).copied() != pending.generation {
             return false;
         }
         if pending.version.is_some() && self.document_versions.get(uri).copied() != pending.version

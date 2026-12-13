@@ -661,7 +661,8 @@ struct PatternCorpusBuildState {
 
 #[derive(Clone, Copy, Debug)]
 struct PendingDiagnostics {
-    generation: u64,
+    // A file-watcher job for a closed source has no editor generation.
+    generation: Option<u64>,
     version: Option<i64>,
     analysis_revision: u64,
     due_at: Instant,

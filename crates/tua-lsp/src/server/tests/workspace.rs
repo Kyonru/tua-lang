@@ -803,24 +803,75 @@ fn watched_file_changes_republish_open_document_diagnostics() {
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn watched_file_changes_publish_closed_tua_file_diagnostics() {
     let temp = TempProject::new("watched-closed-file");
-
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/new_module.tua", "local hp: number = \"full\"\n");
-
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    std::fs::create_dir(temp.path.join("src")).unwrap();
     let uri = temp.uri_for("src/new_module.tua");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        watched_files_changed([(&uri, 1)]),
-    ]);
+    let mut server = LspServer::default();
+    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
+    server.handle_message(initialize_with_root(1, temp.uri()));
+    temp.write(
+        "src/new_module.tua",
+        "local hp: number = \"full\"\nreturn hp\n",
+    );
+    server.handle_message(watched_files_changed([(&uri, 1)]));
+    assert!(scheduler
+        .dispatch_due_slow_diagnostic(&mut server, Instant::now() + Duration::from_secs(1),));
+    let ServerEvent::RequestFinished(result) = event_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("closed document diagnostics should reach the coordinator")
+    else {
+        panic!("expected the native diagnostic job result");
+    };
+    let output = scheduler.finish(&mut server, *result);
     let publications = diagnostics_publications(&output, &uri);
 
     assert_eq!(publications.len(), 1);
     assert_eq!(
         publications[0]["params"]["diagnostics"][0]["code"],
-        "TL1003"
+        "TL1100"
     );
+
+    temp.remove("src/new_module.tua");
+    let output = server
+        .handle_message(watched_files_changed([(&uri, 3)]))
+        .unwrap_or_default();
+    assert!(last_published_diagnostics(&output, &uri).is_empty());
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn watched_closed_file_rejects_results_for_an_older_disk_revision() {
+    let temp = TempProject::new("watched-closed-file-replacement");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    std::fs::create_dir(temp.path.join("src")).unwrap();
+    let path = "src/stats.luau";
+    let uri = temp.uri_for(path);
+    let mut server = LspServer::default();
+    server.handle_message(initialize_with_root(1, temp.uri()));
+    temp.write(path, "local hp: number = \"full\"\nreturn hp\n");
+    server.handle_message(watched_files_changed([(&uri, 1)]));
+    let (queued, first) = server
+        .take_next_due_slow_diagnostic(Instant::now() + Duration::from_secs(1))
+        .expect("closed source should queue native diagnostics");
+    assert_eq!(queued, uri);
+    assert_eq!(first.generation, None);
+
+    temp.write(path, "local hp: number = 10\nreturn hp\n");
+    server.handle_message(watched_files_changed([(&uri, 2)]));
+    assert!(server
+        .finish_slow_diagnostics(
+            &uri,
+            first,
+            vec![json!({"code":"TL1100","message":"obsolete disk diagnostic"})],
+        )
+        .is_none());
+    let output = server.drain_all_pending_slow_diagnostics();
+    assert_eq!(diagnostics_publications(&output, &uri).len(), 1);
+    assert!(last_published_diagnostics(&output, &uri).is_empty());
 }
 #[test]
 fn watched_file_delete_preserves_open_document_and_diagnostics() {

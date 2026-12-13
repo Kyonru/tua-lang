@@ -6776,3 +6776,13 @@ qualification, and M8 requires a replay using its final HEAD.
   `08c72aee8f09b36f17bbe650f357bd874d8ec4c9e6381061a9ad5b4d60ee14ac`.
   `stock-numeric-literals-emitted-runtime.log` SHA
   `c794a0c73232b5034d6bc2fefeff8afbd292f809e338aa932b49ba119b0098b2`.
+- Ported the historical push-diagnostic fixture for an adopted source
+  changed on disk while closed. The native background worker publishes
+  the checked diagnostic and clears it on deletion. A separate fixture
+  verifies that a disk update rejects an older in-flight answer and that
+  the latest answer may clear the diagnostic. Four linked controls also
+  passed, covering stale open-document results, inlay cancellation and
+  target arithmetic. The worker reuses the adopted snapshot and the
+  existing diagnostic scheduling lane.
+  `closed-adopted-watch-diagnostics-worker-linked.log` SHA
+  `b33c7349ca75fd04b269ac8c25ec6425157d9c22a3277a2c0b9372fb93588415`.

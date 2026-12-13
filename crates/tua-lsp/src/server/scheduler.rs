@@ -599,7 +599,7 @@ impl RequestScheduler {
                 native_revision: adopted.then(|| server.analysis.revision()),
                 non_interactive: true,
                 uri: Some(uri.clone()),
-                generation: Some(pending.generation),
+                generation: pending.generation,
                 cancelled,
                 coalesce_key: None,
                 newest_wins_key: None,
@@ -654,7 +654,7 @@ impl RequestScheduler {
                 native_revision: None,
                 non_interactive: true,
                 uri: Some(uri.clone()),
-                generation: Some(pending.generation),
+                generation: pending.generation,
                 cancelled,
                 coalesce_key: None,
                 newest_wins_key: None,
@@ -1000,7 +1000,18 @@ impl RequestScheduler {
         let mut outbound = Vec::new();
 
         if let Some((uri, pending)) = job.slow_diagnostics {
-            if stale_generation || self.received_document_version_is_stale(&uri, pending.version) {
+            let incoming_open = pending.generation.is_none()
+                && self
+                    .received_input
+                    .document_versions
+                    .lock()
+                    .expect("received document version lock poisoned")
+                    .get(&uri)
+                    .is_some_and(Option::is_some);
+            if stale_generation
+                || incoming_open
+                || self.received_document_version_is_stale(&uri, pending.version)
+            {
                 return outbound;
             }
             if result.response.get("error").is_some() {
