@@ -839,6 +839,8 @@ pub struct LuauDiagnosticPolicy {
     pub love_callback_order: bool,
     pub document_guidance: bool,
     pub unused_type_aliases: bool,
+    #[serde(skip)]
+    pub duplicate_parameters_only: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jit_hints: Option<LuauJitHints>,
 }
@@ -861,18 +863,24 @@ impl Default for LuauDiagnosticPolicy {
             love_callback_order: false,
             document_guidance: false,
             unused_type_aliases: false,
+            duplicate_parameters_only: false,
             jit_hints: None,
         }
     }
 }
 
 impl LuauDiagnosticPolicy {
+    pub(crate) const DUPLICATE_LOCAL: u64 = 1 << 17;
+
     pub fn apply(&mut self, patch: &LuauDiagnosticPolicyPatch) {
         self.enabled = (self.enabled | patch.enabled_set) & !patch.enabled_clear;
         self.fatal = (self.fatal | patch.fatal_set) & !patch.fatal_clear;
         self.lint_errors = patch.lint_errors.unwrap_or(self.lint_errors);
         self.type_errors = patch.type_errors.unwrap_or(self.type_errors);
         self.globals.extend(patch.globals.iter().cloned());
+        if patch.enabled_set & Self::DUPLICATE_LOCAL != 0 {
+            self.duplicate_parameters_only = false;
+        }
     }
 }
 
@@ -1594,6 +1602,20 @@ impl LuauSession {
             self.reset();
             return Err(error);
         }
+        result.diagnostics.retain(|diagnostic| {
+            if diagnostic.code.as_deref() != Some("DuplicateLocal") {
+                return true;
+            }
+            let policy = input
+                .settings
+                .module_diagnostic_policies
+                .get(&diagnostic.module)
+                .unwrap_or(&input.settings.diagnostic_policy);
+            // At the pinned revision Luau reports local and parameter
+            // repetitions under one lint with distinct message prefixes.
+            !policy.duplicate_parameters_only
+                || diagnostic.message.starts_with("Function parameter ")
+        });
         let audio_graph =
             match super::super::luau_audio::build_luau_audio_graph(&result.audio_graphs, |path| {
                 input.snapshot.source(path)

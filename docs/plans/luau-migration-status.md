@@ -5109,3 +5109,30 @@ qualification, and M8 requires a replay using its final HEAD.
   retiring legacy checking. Under `retire-cli-check`,
   `ordinary-check-controls.json` SHA
   `55dfd60d99a1665adb7ac868bb405296be8e272ba13815132a918b8705bbb165`.
+
+### Ordinary lint parity before checker retirement
+
+- The pinned upstream `DuplicateLocal` rule now supplies default
+  `TL4043` and preserves the parameter-only option. The checked ranges
+  identify the repeated declaration and first column, ignore exact `_`
+  placeholders and detect an explicit colon-method `self`. Explicit
+  `.luaurc` enable/disable still overrides the inherited policy. Both CLI
+  controls passed. Actual LSP and API requests observed parameter-only,
+  both findings after an unsaved `.luaurc` edit, then parameter-only after
+  restoration. MCP returned the parameter finding. Under
+  `duplicate-local-parity`, `default.log` SHA
+  `383be8494fcd7bdde1927c4ba3452f08b455b131d2d16fd5f90473d35e0df80d`,
+  `policy.log` SHA `994e8fef55f7cc77187f4cd2133060d9a5f0739461ec5c7afeada03337b3c523`
+  and `report.json` SHA
+  `d084cf9abdf183695c1077300084851e4dec73a2fb78d8977ee6f3b8d29ce52a`.
+- A discovery pass extracted 97 authored standard-lint fixtures from the
+  original Rust suite and replayed identical bytes against the frozen
+  compiler and the clean `36f1ae5b` preview. Explicitly enabling the
+  corresponding upstream lints restored several missing warning groups.
+  This raw inventory also includes obsolete syntax, intentionally missing
+  imports and distinct native type errors. Qualify equivalent findings,
+  syntax exclusions and residual differences by actual source/range
+  before deleting the old checker. Under `ordinary-lint-inventory`,
+  `report.json` SHA `bc3c062907339747eaeb9de2090970aa5197a4ee4b1a61b361c3d1794bd1292d`
+  and `upstream-lints-enabled.json` SHA
+  `5b6f071365706743fe643afb1be88777566b088143829dc9bf459a2a692a09ec`.

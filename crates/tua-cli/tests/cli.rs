@@ -2308,6 +2308,78 @@ fn check_enables_standard_lints_by_default() {
     assert!(stdout.contains("variable `first` already defined on column 7"));
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn check_keeps_duplicate_parameter_policy_and_module_overrides() {
+    let temp = TempDir::new("check-duplicate-lint-policy");
+    let root = temp.path();
+    let config = root.join(CONFIG_FILE);
+    let base = "language = \"luau\"\n";
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(
+        root.join("src/main.luau"),
+        r#"local repeated, repeated = 1, 2
+local _, _ = 1, 2
+
+local function duplicate(argument, argument)
+  return argument
+end
+
+local object = {}
+function object:method(self)
+  return self
+end
+
+return repeated, duplicate(1, 2), object:method("value")
+"#,
+    )
+    .unwrap();
+    let check = || {
+        let output = tua().arg("check").current_dir(root).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+
+    fs::write(&config, base).unwrap();
+    let default = check();
+    assert_eq!(default.matches("warning TL4043").count(), 3, "{default}");
+    assert!(
+        default.contains("main.luau:1:17 warning TL4043"),
+        "{default}"
+    );
+    assert!(default.contains("already defined on column 7"), "{default}");
+    assert!(
+        default.contains("'self' already defined implicitly"),
+        "{default}"
+    );
+
+    fs::write(&config, format!("{base}\n[diagnostics]\nrules = false\n")).unwrap();
+    assert!(!check().contains("TL4043"));
+    fs::write(
+        config,
+        format!("{base}\n[diagnostics]\nrules = false\nduplicate_parameters = true\n"),
+    )
+    .unwrap();
+    let parameters = check();
+    assert_eq!(
+        parameters.matches("warning TL4043").count(),
+        2,
+        "{parameters}"
+    );
+    assert!(!parameters.contains("main.luau:1:17"), "{parameters}");
+    assert!(
+        parameters.contains("'self' already defined implicitly"),
+        "{parameters}"
+    );
+
+    let policy = root.join("src/.luaurc");
+    fs::write(&policy, r#"{"lint":{"DuplicateLocal":true}}"#).unwrap();
+    let enabled = check();
+    assert_eq!(enabled.matches("warning TL4043").count(), 3, "{enabled}");
+    fs::write(policy, r#"{"lint":{"DuplicateLocal":false}}"#).unwrap();
+    assert!(!check().contains("TL4043"));
+}
+
 #[test]
 fn check_applies_default_inline_ignores() {
     let temp = TempDir::new("check-inline-ignores");

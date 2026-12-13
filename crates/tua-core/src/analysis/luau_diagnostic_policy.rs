@@ -56,6 +56,12 @@ pub(super) fn project_policy(config: &DiagnosticsConfig) -> LuauDiagnosticPolicy
         love_callback_order: config.love_callback_order,
         document_guidance: config.rules,
         unused_type_aliases: config.rules,
+        enabled: if config.rules || config.duplicate_parameters {
+            LuauDiagnosticPolicy::DUPLICATE_LOCAL
+        } else {
+            0
+        },
+        duplicate_parameters_only: config.duplicate_parameters && !config.rules,
         ..LuauDiagnosticPolicy::default()
     };
     if !config.rules {
@@ -70,7 +76,6 @@ pub(super) fn project_policy(config: &DiagnosticsConfig) -> LuauDiagnosticPolicy
             config.assignment_arity || config.local_declaration_arity,
             15,
         ),
-        (config.duplicate_parameters, 17),
         (config.duplicate_keys, 19),
         (config.use_before_definition, 20),
         (config.duplicate_if_conditions, 24),
