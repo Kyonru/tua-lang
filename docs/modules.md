@@ -139,11 +139,11 @@ See [Hot Reload](hot-reload.md) for the runtime reload policy and
 
 ## When Types Become Dynamic
 
-Use an authored LuaCATS contract or a paired interface at a genuine
-dynamic library boundary. Unknown or ambiguous static requirements are
-diagnostics. An explicit `unknown` value can be narrowed before use;
-`any` is a deliberate trust boundary, not a substitute for a precise
-domain contract.
+A computed call such as `require(moduleName)` keeps stock Lua's runtime
+lookup and has a checked result of `unknown`. Narrow that result before
+using it. Use a literal module name for exact project resolution, or an
+authored LuaCATS contract or paired declaration for an existing Lua
+library. Unresolved and ambiguous literal requirements produce diagnostics.
 
 The separate [migration utility](plans/luau-migration.md) documents how
 legacy `import(...)` and `import type` sources are reviewed and converted

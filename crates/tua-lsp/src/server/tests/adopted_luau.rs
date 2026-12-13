@@ -873,6 +873,64 @@ return { advance = advance }
 }
 
 #[test]
+fn adopted_dynamic_requires_keep_unknown_results_and_exact_static_contracts() {
+    let project = TempProject::new("adopted-dynamic-require");
+    project.write("tua.toml", CONFIG);
+    project.write("src/player.luau", "return { hp = 10 }\n");
+    let main = r#"local moduleName = assert(arg[1])
+local loaded = require(moduleName)
+local player = require("player")
+local hp = player.hp
+if type(loaded) == "number" then
+    local total = loaded + hp
+    print(total)
+end
+
+local function replaceLoader()
+    local function require(options: { key: string }): string
+        return options.key
+    end
+    return require({ key = "ready" })
+end
+
+return { loaded = loaded, replaceLoader = replaceLoader }
+"#;
+    project.write("src/main.tua", main);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, main));
+    server.send(pull(2, &uri));
+    server.send(hover_request(3, &uri, main, "loaded ="));
+    server.send(hover_after(4, &uri, main, "player.h"));
+    server.send(hover_request(5, &uri, main, "total ="));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+    assert_hover_contains(server.output(), 3, "loaded: unknown");
+    assert_native_hover(server.output(), 4, "hp: number");
+    assert_hover_contains(server.output(), 5, "total: number");
+
+    let invalid = main.replace("require(moduleName)", "require({ moduleName })");
+    server.send(did_change(&uri, &invalid, 2));
+    server.send(pull(6, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 6);
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic["code"] == "TL1100"
+                && range_text(&invalid, &diagnostic["range"]) == "{ moduleName }"
+        }),
+        "{diagnostics:?}"
+    );
+
+    let missing = main.replace("require(\"player\")", "require(\"missing\")");
+    server.send(did_change(&uri, &missing, 3));
+    server.send(pull(7, &uri));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 7)),
+        ["TL4002"]
+    );
+}
+
+#[test]
 fn adopted_stock_lua_recovers_imported_members_without_hiding_syntax_diagnostics() {
     let project = TempProject::new("adopted-stock-lua-member-recovery");
     project.write("tua.toml", CONFIG);

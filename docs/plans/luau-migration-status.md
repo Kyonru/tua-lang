@@ -6828,3 +6828,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `70fca06d9e93fcbfac8ca66459733b05536c0bf1df3eba05e283a88b718651e0`.
   `marker-free-stock-editor-routing-trial-compatibility.log` SHA
   `975779a5b97c11b761bab5a1aecd419d21023981e45807e3276d7eb569e58c58`.
+- Qualified computed stock `require` through the existing native magic
+  attachment point. The actual stock builtin accepts computed string and
+  numeric paths, with `unknown` as the checked value. Ordinary Luau narrows
+  that value after a guard. A table path still receives a checked argument
+  error. Literal requires retain exact exports and unresolved diagnostics,
+  including erased imports. A same-named local function keeps its own
+  signature. The native probe observed zero warm module checks. Five
+  focused fixtures and all 61 adopted-editor and file-rename controls
+  passed. API and MCP reported the same inferred values. The formatter,
+  check and build passed, and the emitted computed call ran on stock
+  LuaJIT and Lua 5.1 with its provider left byte-identical. Both runtimes
+  also confirmed numeric require coercion. All 52 canonical projects
+  passed with the applicable stock target syntax.
+  `stock-dynamic-require-native-probe.log` SHA
+  `2d5e91119390da3f02b9735ddc289af3de39491a0b2df05813c1e8c075aa7482`.
+  `stock-dynamic-require-first-linked.log` SHA
+  `96648463053bb28c7967bcad7badd58ac343b8e633a1715e503690d73d9ac45a`.
+  `stock-dynamic-require-adopted-editor.log` SHA
+  `95e4405b996bbaaaad9b82ae287f00b7713d10d43e870167d11bad4ce5fe81c7`.
+  `stock-dynamic-require-api-mcp.log` SHA
+  `f2ade30fe635dbd2da1b119e9abce6205f721eea3d524363ad014911b71dc529`.
+  `stock-dynamic-require-emitted-runtime.log` SHA
+  `24590a53388d9e486e449d329854f23291b81fa4a2cf37e25eb56c7bb860b4aa`.
+  `stock-dynamic-require-canonical/report.json` SHA
+  `1518d26def610798cc9a5d7462eb7630af694582a6a533d6c6136b3f798dd27d`.

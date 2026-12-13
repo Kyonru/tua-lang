@@ -24,6 +24,7 @@
 #include "love_callback_order.hpp"
 #include "host_environment.hpp"
 #include "authored_expression.hpp"
+#include "stock_require.hpp"
 #include "stock_numeric_strings.hpp"
 #include "stock_string_lints.hpp"
 #include "table_operations_lints.hpp"
@@ -2049,6 +2050,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             unfreeze(frontend.globals.globalTypes);
             tua_readonly::registerIteratorHooks(frontend.globals);
             tua_readonly::registerReaderHooks(frontend.globals);
+            if (stockRuntime)
+                tua_stock_require::registerHook(frontend.globals);
             session.loveClearNative = nativeLove && tua_love::registerHooks(frontend.globals, frontend.builtinTypes);
             if (nativeLove && production)
                 tua_assets::registerHooks(frontend.globals);
