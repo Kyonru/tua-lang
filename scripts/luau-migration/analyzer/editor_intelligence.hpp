@@ -747,6 +747,25 @@ inline TypeId checkedDomainSignature(const Module& module, const AstExprCall& ca
     return arena.addType(std::move(view));
 }
 
+inline std::optional<Location> explicitAnyReceiver(const Module& module, const AstExpr* expression)
+{
+    if (!expression)
+        return std::nullopt;
+    const AstExpr* receiver = nullptr;
+    if (const auto field = expression->as<AstExprIndexName>())
+        receiver = field->expr;
+    else if (const auto index = expression->as<AstExprIndexExpr>())
+        receiver = index->expr;
+    const auto binding = receiver ? receiver->as<AstExprLocal>() : nullptr;
+    if (!binding || !binding->local->annotation)
+        return std::nullopt;
+    const auto actual = module.astTypes.find(receiver);
+    const auto annotation = module.astResolvedTypes.find(binding->local->annotation);
+    if (!actual || !annotation || !get<AnyType>(follow(*actual)) || !get<AnyType>(follow(*annotation)))
+        return std::nullopt;
+    return binding->local->annotation->location;
+}
+
 inline Json signatureHelp(Frontend& frontend, const Module& module, const SourceModule& source, const ModuleName& entry,
     Position position, const tua_domain_spike::ProjectionMapping& projection,
     const std::shared_ptr<FrontendCancellationToken>& cancellation)

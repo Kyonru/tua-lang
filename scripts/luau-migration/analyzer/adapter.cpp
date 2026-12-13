@@ -3283,6 +3283,13 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                             fact["expectedType"] = editorTypeLabel(*expected);
                         if (binding)
                             fact["bindingType"] = editorTypeLabel(binding->typeId);
+                        if (const auto annotation = tua_editor::explicitAnyReceiver(*module, selection.getExpr()))
+                        {
+                            tua_editor::LocationCollector origin{projection, request.at("sources")};
+                            origin.add(entry, *annotation);
+                            if (origin.locations.size() == 1)
+                                fact["explicitAnyReceiver"] = std::move(origin.locations.front());
+                        }
                     }
                 }
                 result["details"] = {{"kind", "explain-type"}, {"fact", std::move(fact)}};

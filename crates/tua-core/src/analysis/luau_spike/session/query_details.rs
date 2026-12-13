@@ -433,6 +433,7 @@ pub struct LuauTypeExplanationFact {
     pub expected_type: Option<String>,
     pub binding_type: Option<String>,
     pub locations: Vec<LuauEditorLocation>,
+    pub explicit_any_receiver: Option<LuauEditorLocation>,
 }
 
 fn valid_text(text: &str) -> bool {
@@ -911,6 +912,9 @@ pub(super) fn validate_and_remap(
             Some(LuauQueryDetails::ExplainType { fact }) => {
                 if let Some(value) = fact.as_mut() {
                     if value.selection.module != input.entry
+                        || value.explicit_any_receiver.as_ref().is_some_and(|origin| {
+                            origin.module != input.entry || origin.module_entry
+                        })
                         || !valid_text(&value.ty)
                         || value
                             .expected_type
@@ -928,6 +932,11 @@ pub(super) fn validate_and_remap(
                     if let Some(location) = selection.pop() {
                         value.selection = location;
                         remap_locations(&mut value.locations, &mut Vec::new(), input, stamp)?;
+                        if let Some(origin) = value.explicit_any_receiver.take() {
+                            let mut location = vec![origin];
+                            remap_locations(&mut location, &mut Vec::new(), input, stamp)?;
+                            value.explicit_any_receiver = location.pop();
+                        }
                     } else {
                         *fact = None;
                     }

@@ -5127,6 +5127,13 @@ impl LspServer {
                 "title": "Checked expression type", "detail": "Type at this authored expression in the upstream Luau snapshot.",
                 "type": fact.ty, "uri": document.uri, "range": range,
             })];
+            if let Some(origin) = &fact.explicit_any_receiver {
+                if let Some(span) = origin.span.to_source_span(document.source) {
+                    steps.push(json!({"kind":"dynamic", "title":"Explicit `any` annotation",
+                        "detail":"The receiver is `any` because its binding has this annotation.",
+                        "type":"any", "uri":document.uri, "range":lsp_range_for_source(document.source, span)}));
+                }
+            }
             if let Some(ty) = &fact.expected_type {
                 steps.push(json!({"kind":"inference","title":"Expected type","detail":"Contextual expected type recorded by Luau.",
                     "type":ty,"uri":document.uri,"range":range}));

@@ -5908,3 +5908,13 @@ qualification, and M8 requires a replay using its final HEAD.
   `dccdf9a85c42c7e648c2f94173f529a7d86bcbd34d0edc82487111192fc804a0` and
   `native-format-cli-replay.log` SHA
   `49144f7029aef171d805c69b10a120fd9d9c0b1113a03d1e96ea1bd383b6d665`.
+- Type Explanation now links a dynamic member receiver to the authored
+  annotation when Luau has resolved both that annotation and the receiver
+  to `any`. The source span comes from the checked lexical binding.
+  The migrated explanation and imported structural-contract inlay tests
+  passed. The direct native report `checked-type-explanation-abi.json`
+  SHA `3f7ea62c2145d147d03f71a024f3b77ecaa23333a5656158fdba88d304801851`
+  verifies the exact annotation bytes. The linked run is
+  `checked-type-explanation-lsp.log`. Its broader Unicode graph fixture
+  still used an unmarked config at compile time. Re-run the ported fixture
+  with the Unicode and protocol controls.
