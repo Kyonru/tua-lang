@@ -94,6 +94,10 @@ resolved through their module exports, and an inferred or annotated variable
 can be passed to `world:add`. Values whose type is genuinely dynamic remain
 permissive.
 
+`world:add` reports `TL5002` for a value that fails the component contract
+or has an undeclared named field in an inline record. A previously constructed
+table can carry additional data as long as it satisfies the component contract.
+
 An empty literal component list in `world:query` or `ECS.system` reports
 `TL5003`. In adopted Luau projects, an operand with an incompatible checked
 type reports the upstream type diagnostic `TL1100`.

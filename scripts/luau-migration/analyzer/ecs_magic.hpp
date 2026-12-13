@@ -314,14 +314,43 @@ struct PayloadAccess final : NewSolverMagic, MagicFunctionExpectedArguments
     {
         if (operation != Operation::Add)
             return false;
-        const auto& astTypes = context.typechecker->module->astTypes;
+        auto& module = *context.typechecker->module;
+        const auto& astTypes = module.astTypes;
         const auto expected = addExpectation(*context.callSite, astTypes);
         if (!expected)
             return false;
         if (const auto actual = astTypes.find(expected->value))
         {
-            auto& arena = context.typechecker->module->internalTypes;
-            context.typechecker->testIsSubtype(*actual, componentInput(arena, expected->payload), expected->value->location);
+            const auto input = componentInput(module.internalTypes, expected->payload);
+            const auto first = module.errors.size();
+            context.typechecker->testIsSubtype(*actual, input, expected->value->location);
+            for (size_t i = first; i < module.errors.size(); ++i)
+            {
+                auto& error = module.errors[i];
+                if (get<TypeMismatch>(error) || get<MissingProperties>(error))
+                    error.data = tua_domain_diagnostics::error("TL5002", toString(error));
+            }
+        }
+
+        // Inline named fields are checked against the full schema. Existing
+        // tables may carry additional data, and computed schema fields may be
+        // provided even when they are optional in the input type.
+        const auto schema = get<TableType>(follow(expected->payload));
+        auto value = expected->value;
+        while (const auto group = value->as<AstExprGroup>())
+            value = group->expr;
+        if (const auto table = value->as<AstExprTable>(); schema && table)
+        {
+            for (const auto& item : table->items)
+            {
+                if (item.kind != AstExprTable::Item::Record)
+                    continue;
+                const auto name = literal(item.key);
+                if (name && !schema->props.count(*name))
+                    context.typechecker->reportError(
+                        tua_domain_diagnostics::error("TL5002", "ECS component value includes unknown field `" + *name + "`"),
+                        item.key->location);
+            }
         }
         // Retain the normal upstream function argument/arity checks too.
         return false;

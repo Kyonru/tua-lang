@@ -40,6 +40,62 @@ return { query, system, other:query({}) }
 }
 
 #[test]
+fn ecs_add_checks_inline_fields_and_keeps_the_component_value_code() {
+    let project = TempDir::new("luau-ecs-component-value");
+    let root = project.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    let config = root.join("tua.toml");
+    fs::write(&config, PROJECT).unwrap();
+    fs::write(
+        root.join("src/components.luau"),
+        r#"local Motion = ECS.component("Motion", { dx = "number" })
+return { Motion = Motion }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.tua"),
+        r#"local components = require("./components")
+local world = ECS.world()
+local entity = world:create()
+world:add(entity, components.Motion, { dx = 1, typo = true })
+world:add(entity, components.Motion, { dx = "wrong" })
+world:add(entity, components.Motion, {})
+local extra = { dx = 1, metadata = true }
+world:add(entity, components.Motion, extra)
+local shadow = { add = function(_self, _id, _component, _value) end }
+shadow:add(entity, components.Motion, { dx = 1, typo = true })
+local ordinary: number = "unrelated"
+return world, ordinary
+"#,
+    )
+    .unwrap();
+
+    let check = || {
+        let output = tua().arg("check").current_dir(root).output().unwrap();
+        assert!(!output.status.success());
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let diagnostics = check();
+    assert_eq!(diagnostics.matches("TL5002").count(), 3, "{diagnostics}");
+    assert!(diagnostics.contains("main.tua:4:48"), "{diagnostics}");
+    assert!(
+        diagnostics.contains("unknown field `typo`"),
+        "{diagnostics}"
+    );
+    assert_eq!(diagnostics.matches("TL1100").count(), 1, "{diagnostics}");
+
+    fs::write(
+        &config,
+        format!("{PROJECT}\n[diagnostics.severity]\nTL5002 = \"allow\"\n"),
+    )
+    .unwrap();
+    let diagnostics = check();
+    assert!(!diagnostics.contains("TL5002"), "{diagnostics}");
+    assert_eq!(diagnostics.matches("TL1100").count(), 1, "{diagnostics}");
+}
+
+#[test]
 fn save_domain_diagnostics_keep_their_code_and_severity_control() {
     let project = TempDir::new("luau-save-domain-diagnostic");
     let root = project.path();

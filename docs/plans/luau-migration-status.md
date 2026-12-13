@@ -2022,18 +2022,18 @@ correctness checks rather than matching diagnostic counts.
 
 | ID | Required preserved diagnostic/validation contract |
 | --- | --- |
-| GP.DIAG.01 | ECS schema, typed value and callback negatives pass. The [domain diagnostics replay](#ecs-query-and-save-domain-diagnostics) restores the empty query/system `TL5003` and its settings across the shared transports. |
+| GP.DIAG.01 | ECS schema and callback negatives pass. The [domain diagnostics replay](#ecs-query-and-save-domain-diagnostics) restores empty query/system `TL5003`. The [component value replay](#ecs-component-value-diagnostics) restores `TL5002`, including undeclared fields on inline records and independent severity control. |
 | GP.DIAG.02 | [Signal schema replay](#signal-schema-precedence-and-isolation) verifies typed payload rejection, bus isolation and explicit conflict `TL5005`. |
 | GP.DIAG.03 | Conservative pool lifecycle/ECS transfer hints |
 | GP.DIAG.04 | Asset path/format/source roots |
-| GP.DIAG.05 | Sprites frame/atlas/timing |
+| GP.DIAG.05 | The [Sprite replay](#sprite-runtime-and-preview) covers frame, atlas and timing findings. The [configuration replay](#input-and-audio-replay) confirms `TL5004` on the exact unknown frame key. |
 | GP.DIAG.06 | Stock LÖVE/glslang validation, invalid names/types, includes, desktop/GLES, and compiler-off policy passed in the [shader checkpoint](#stock-shader-operand-parity). Repeat on final artifacts. |
 | GP.DIAG.07 | The Save checker keeps configuration and schema validation under `TL5011` and ordinary type errors under `TL1100`. The [domain diagnostics replay](#ecs-query-and-save-domain-diagnostics) verifies exact paths, ranges, suppression and refresh. |
 | GP.DIAG.08 | Dialogue labels/reachability/context/contracts/conditions |
 | GP.DIAG.09 | Localization catalogs/missing translations/placeholders |
-| GP.DIAG.10 | Input binding sources/config names |
+| GP.DIAG.10 | The [Input replay](#input-and-audio-replay) matches the frozen compiler's `TL5008` for source, control name and range errors, and verifies source completion. |
 | GP.DIAG.11 | State/event/transition validation |
-| GP.DIAG.12 | Audio config relationships/asset status |
+| GP.DIAG.12 | The [Audio replay](#input-and-audio-replay) retains `TL5009` for configuration relationships. The Workbench verifies the current asset inventory, authored metadata and invalidation. |
 | GP.DIAG.13 | Stock target API and callback contracts. The preview restores `TL4076` default behavior, toggle and authored ranges from the retained Luau AST. Repeat on final HEAD. |
 | GP.DIAG.14 | Qualified in preview. Native per-module LuaJIT shape and hot-loop guidance preserves checked types, severity, suppression and emitted Lua. CLI, retained LSP, API and MCP passed. Repeat on final HEAD. |
 | GP.DIAG.15 | Qualified in preview. Checked `@nodiscard`/deprecation warnings, editor presentation and source edits work with ordinary Lua, typed code and LuaCATS signatures. Repeat on final HEAD. |
@@ -4753,3 +4753,23 @@ qualification, and M8 requires a replay using its final HEAD.
   `native.json` SHA `1d6fe63f901b990e390b19a6270fcdd5f5742cdb95daffe877c3dbbc9624bdf1`,
   `cli-qualification.log` SHA `a3c34962df9f71d804c9f9f2e12bad193a0fcf0db3f9b0f8987c14861e56396f`,
   and `sprite-control.log` SHA `30ea5d47207a2b3c332785237a86cdde10c8d0bfd9c02f68b99949295f7277c3`.
+
+### ECS component value diagnostics
+
+- The frozen compiler reports `TL5002` for an undeclared inline key, a
+  string supplied for a numeric field, and an omitted numeric field.
+  The earlier adopted compiler accepted the unknown key and reported
+  the two other failures under `TL1100`. The retained native Add hook
+  now reports the exact offending key. It preserves the upstream type
+  explanation with the original domain code. Preconstructed compatible
+  records with additional data and a lexical shadow remain valid.
+- The isolated production native build and `f38b5405` Rust release link
+  passed the actual checker and four CLI regressions. The mixed-suffix
+  CLI case verifies that suppressing `TL5002` leaves an unrelated
+  `TL1100` visible. The retained native case verifies exact spans,
+  correction and restoration, and zero warm module checks. Under
+  `ecs-value-field-parity`, `frozen.log` SHA
+  `9eeddce706d61c59bf1a909c045e27d67c8c912b1cf4c1cf5f62947458f87306`,
+  `adopted.log` SHA `a661c48b6d53bf8191b36173c7a8f198d0ad547af3c359d00eb0f68eaaab590e`,
+  `checked-native.json` SHA `5924cec317cff5d49347e12b24b967df21ec76724b38b3ec64474d040b44a5ea`,
+  and `cli-qualification.log` SHA `8e5a37d42c3f899279dd2eb2d72395ed1d13052b19d2c7ee69023ae163fdcd2e`.
