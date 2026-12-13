@@ -1,6 +1,11 @@
 use super::*;
 
+#[cfg(feature = "luau-migration-spike")]
+const INSPECTOR_PROJECT: &str =
+    "language = \"luau\"\nsource = \"src\"\ntarget = \"love11-luajit\"\n";
+
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn inspector_returns_source_linked_behavior_tree_nodes() {
     let temp = TempProject::new("behavior-tree-inspector");
     let source = r#"local tree = BehaviorTree.new()
@@ -9,7 +14,7 @@ tree:setRoot(BehaviorTree.selector({
   BehaviorTree.sequence({ BehaviorTree.wait(0.2), fallback }),
 }))
 "#;
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", INSPECTOR_PROJECT);
     temp.write("src/ai.tua", source);
     let uri = temp.uri_for("src/ai.tua");
     let output = run_messages(vec![
@@ -37,6 +42,7 @@ tree:setRoot(BehaviorTree.selector({
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn inspector_returns_compiler_backed_sprite_metadata_and_diagnostics() {
     let temp = TempProject::new("sprite-inspector");
     let source = r#"local Player = spriteSheet({
@@ -71,7 +77,7 @@ fn inspector_returns_compiler_backed_sprite_metadata_and_diagnostics() {
 local selected = Player
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", INSPECTOR_PROJECT);
     temp.write("src/sprites.tua", source);
     temp.write("src/assets/player.png", "placeholder");
 
@@ -140,6 +146,7 @@ local selected = Player
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn inspector_returns_source_linked_state_machine_graph_metadata() {
     let temp = TempProject::new("state-machine-inspector");
     let source = r#"local flow = stateMachine({
@@ -153,7 +160,7 @@ fn inspector_returns_source_linked_state_machine_graph_metadata() {
 local selected = flow
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", INSPECTOR_PROJECT);
     temp.write("src/flow.tua", source);
 
     let uri = temp.uri_for("src/flow.tua");
@@ -189,6 +196,7 @@ local selected = flow
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn inspector_can_fall_back_to_all_state_machines_in_one_request() {
     let temp = TempProject::new("state-machine-inspector-fallback");
     let source = r#"local sprite = spriteSheet({})
@@ -196,7 +204,7 @@ local flow = stateMachine({ initial = "idle", events = {} })
 local selected = flow
 local unrelated = 42
 "#;
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", INSPECTOR_PROJECT);
     temp.write("src/flow.tua", source);
     let uri = temp.uri_for("src/flow.tua");
     let mut unrelated =

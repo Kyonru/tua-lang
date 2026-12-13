@@ -324,35 +324,52 @@ fn hover_unknown_symbol_returns_null_result() {
     assert!(response.get("error").is_none());
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn hover_uses_current_file_fast_path_before_project_snapshot() {
     let temp = TempProject::new("hover-current-file-fast-path");
     let uri = temp.uri_for("src/main.tua");
     let source = "local outside_function = 1\nprint(outside_function)\n";
     let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    temp.write("src/main.tua", source);
     for index in 0..12 {
         let path = format!("src/other_{index}.tua");
         let contents = format!("type Other{index} = {{ value: number }}\n");
 
         temp.write(&path, &contents);
     }
-    server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
-    server.send(did_open(&uri, source));
-    server.send(cache_stats_request(2));
-    server.send(hover_request(3, &uri, source, "outside_function"));
-    server.send(cache_stats_request(4));
+    server.send_without_drain(initialize_with_pull_diagnostics(1, temp.uri(), false));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(cache_stats_request(2));
+    server.send_without_drain(hover_request(3, &uri, source, "outside_function"));
+    server.send_without_drain(cache_stats_request(4));
+    server.send_without_drain(hover_request(5, &uri, source, "outside_function"));
+    server.send_without_drain(cache_stats_request(6));
 
-    assert_hover_contains(server.output(), 3, "local outside_function: number");
+    for id in [3, 5] {
+        assert_hover_contains(server.output(), id, "outside_function: number");
+    }
 
     let before = &response_with_id(server.output(), 2)["result"];
-    let after = &response_with_id(server.output(), 4)["result"];
+    let after = &response_with_id(server.output(), 6)["result"];
+    assert_eq!(before["parse"], after["parse"]);
+    assert_eq!(before["typeEnvironment"], after["typeEnvironment"]);
 
+    let native_session = |id| {
+        response_with_id(server.output(), id)["result"]["nativeLuau"]["sessions"]
+            .as_object()
+            .and_then(|sessions| sessions.values().next())
+            .unwrap()
+    };
+    let cold = native_session(4);
+    let warm = native_session(6);
     assert_eq!(
-        after["parse"]["misses"].as_u64(),
-        Some(before["parse"]["misses"].as_u64().unwrap_or_default() + 1),
-        "current-file hover should parse only the active document, not every project file"
+        cold["metrics"]["checkedModules"],
+        json!([crate::server::uri::path_from_uri(&uri)])
     );
+    assert_eq!(warm["metrics"]["checkedModules"], json!([]));
+    assert_eq!(warm["usageFactsIncluded"], false);
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]
@@ -735,34 +752,35 @@ return {
     assert!(!contents.contains("Plays a source."));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn hover_on_local_derived_from_two_hop_module_field_uses_project_type() {
     let temp = TempProject::new("two-hop-derived-local-hover");
     let provider = "local item = { value = 1, name = \"ready\" }\nreturn { item = item }\n";
     let facade = "local provider = require \"provider\"\nreturn provider\n";
     let main =
         "local facade = require \"facade\"\nlocal item = facade.item\nlocal derived = item.value\n";
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/provider.tua", provider);
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    temp.write("src/provider.luau", provider);
     temp.write("src/facade.tua", facade);
     temp.write("src/main.tua", main);
     let uri = temp.uri_for("src/main.tua");
-    let provider_uri = temp.uri_for("src/provider.tua");
+    let provider_uri = temp.uri_for("src/provider.luau");
     let mut server = TestServer::new();
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, main));
     server.send(hover_request(2, &uri, main, "derived ="));
     server.send(hover_request(3, &uri, main, "value\n"));
-    assert_hover_contains(server.output(), 2, "local derived: number");
+    assert_hover_contains(server.output(), 2, "derived: number");
     assert_hover_contains(server.output(), 3, "value: number");
 
     server.send(did_open(&provider_uri, provider));
     let edited_provider = provider.replace("value = 1", "value = \"changed\"");
     server.send(did_change(&provider_uri, &edited_provider, 2));
     server.send(hover_request(4, &uri, main, "derived ="));
-    assert_hover_contains(server.output(), 4, "local derived: string");
+    assert_hover_contains(server.output(), 4, "derived: string");
     server.send(did_change(&provider_uri, provider, 3));
     server.send(hover_request(5, &uri, main, "derived ="));
-    assert_hover_contains(server.output(), 5, "local derived: number");
+    assert_hover_contains(server.output(), 5, "derived: number");
 }
 
 #[test]

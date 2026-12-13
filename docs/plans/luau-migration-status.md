@@ -6436,3 +6436,23 @@ qualification, and M8 requires a replay using its final HEAD.
   after a newer overlay changes syntax admission. The full stock editor
   cutover still needs the remaining navigation operations and marker-free
   type and diagnostic routes.
+- Ported two ordinary hover fixtures and four static inspector fixtures
+  to their supported Luau project entry points. The mixed `.tua` and
+  `.luau` fixture followed an unsaved two-hop provider change from
+  `number` to `string` and back. The cold cursor checked only the active
+  module, the warm cursor checked zero modules, and both left the legacy
+  parse and type environment counters unchanged. The inspector fixtures
+  retained exact BehaviorTree node links, Sprite metadata and source
+  diagnostics, and State Machine links and opt-in breadth.
+  `native-hover-active-file-budget-wire.json` SHA
+  `64444ebee9f62408da17521f56b45f5534daa0d9cd5da8c3fad5b71ba3d2d88b`.
+  `mixed-suffix-two-hop-type-hover.json` SHA
+  `d2fe4fec9785b5ba43b73cb58d2b5f6dcc182ebcba61108c60c94412f402a3b7`.
+  `adopted-static-inspector-port-controls.json` SHA
+  `f457e88943c0d8fd8c57144b86f4cd4f5534b4050ebab7d73fc0dd8684deb04b`.
+  The linked replay passed 11 Core, two CLI and ten LSP fixtures.
+  `stock-lua-incremental-and-preview-final-linked.log` SHA
+  `728d0589dcdf0eff4960ed98d8deaa4c807319a6ae7d77d65ae6228fe5f59040`.
+  The original 347 failed fixture names and their current locations
+  remain traceable in `m8-existing-editor-fixture-inventory.json` SHA
+  `65300c4dd4673c71c42cba979ce909067dbfebe63ee4212ff9af350e776de340`.
