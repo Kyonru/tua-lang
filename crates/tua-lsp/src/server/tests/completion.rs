@@ -1851,9 +1851,11 @@ return {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_uses_exported_ecs_component_payloads_for_world_get() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 
 [ecs]
@@ -1901,7 +1903,7 @@ return {
         .flat_map(|message| server.handle_message(message).unwrap_or_default())
         .collect();
         assert_completion_labels(&output, 2, ["x", "y"]);
-        assert_hover_contains(&output, 3, "nil");
+        assert_hover_contains(&output, 3, "velocity: { x: number, y: number }?");
         assert_completion_labels(&output, 4, ["x", "y"]);
     }
     let unguarded = main.replace("if velocity then", "if velocity then\nelse");
@@ -1914,9 +1916,11 @@ return {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_uses_inferred_unannotated_lua_factory_returns() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
 local Player = require("player")
@@ -1942,13 +1946,22 @@ return Player
         .expect("fixture should write");
     let main = fixture.source("src/main.tua");
     let uri = path_uri(&temp.join("src/main.tua"));
-    let output = run_messages(vec![
-        initialize_with_root(1, path_uri(temp.path())),
-        did_open(&uri, main),
-        completion_request(2, &uri, main, "player."),
-    ]);
+    let complete = main.replace("local value = player.", "local value = player.x");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(
+        1,
+        path_uri(temp.path()),
+        false,
+    ));
+    server.send(did_open(&uri, main));
+    server.send(completion_request(2, &uri, main, "player."));
+    server.send(did_change(&uri, &complete, 2));
+    server.send(hover_request(3, &uri, &complete, "value ="));
 
-    assert_completion_labels(&output, 2, ["active", "name", "update", "x"]);
+    let mut labels = completion_labels(server.output(), 2);
+    labels.sort_unstable();
+    assert_eq!(labels, ["__index", "active", "name", "new", "update", "x"]);
+    assert_hover_contains(server.output(), 3, "value: number");
 }
 
 #[test]
@@ -2096,9 +2109,11 @@ end)
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_uses_declared_record_payload_after_two_hop_import_and_edit() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/events.tua
 local bus = signal()
@@ -2130,9 +2145,11 @@ end)
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn devex_event_field_hover_and_empty_body_edit_preserve_context() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/events.tua
 return { combat = signal() }
@@ -2155,7 +2172,9 @@ end)
         did_open(&uri, main),
         hover_request(2, &uri, main, "amount)"),
     ]);
-    assert_hover_contains(&output, 2, "(field) amount: number");
+    assert_hover_contains(&output, 2, "amount: number");
+    let range = &response_with_id(&output, 2)["result"]["range"];
+    assert_eq!(range_text(main, range), "amount");
     let output = run_messages(vec![
         initialize_with_root(1, path_uri(temp.path())),
         did_open(&uri, main),

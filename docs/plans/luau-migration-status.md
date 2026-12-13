@@ -6479,10 +6479,13 @@ qualification, and M8 requires a replay using its final HEAD.
   emitter-inferred callback against unsaved partial member access, and
   all four expected members of an unannotated stock Lua factory. The
   upstream factory completion also exposes `new` and `__index`, both
-  reachable through the authored metatable. These fixtures have been
-  ported and are awaiting the linked replay.
+  reachable through the authored metatable. The linked replay passed all
+  four ported completion fixtures and confirmed numeric hover after
+  completing the unannotated Lua factory field expression.
   `domain-cursor-historical-adopted-portfolio.json` SHA
   `b45d8549b4b90bfd6e0f0917a9f182b519ad5938e65570e85e82f188e99940d8`.
+  `stock-lexical-utf16-and-historical-completions-native.log` SHA
+  `baff53fb7e92f53dfab16afb42f87016b053f7735b266c0593cc653c6b08d36d`.
 - The historical signature replay returned checked arguments for an
   annotated Luau function, a Signal declared by a listener, and both
   LuaCATS overloads through a stock Lua module. Its remaining editor
@@ -6514,3 +6517,12 @@ qualification, and M8 requires a replay using its final HEAD.
   `cf6ffa4d26ad4ba89312493888432bb531ee04a365a18f6328be1e450e11c887`.
   `checked-suppression-shared-code-actions-core.log` SHA
   `b7384b7bbbaaf8721fc17c54adf7da873df26c8573cb189fe4522dfdccead396`.
+- The complete broad LSP inventory for the hover and inspector checkpoint
+  finished with 308 passes and 303 failures across 611 tests. It predates
+  the stock LuaJIT reference work, native suppression actions and the
+  four completion fixture ports. Historical implicit typed inputs, old
+  class and protocol syntax, obsolete warm-path assertions, and remaining
+  supported editor behaviors all still require individual reconciliation.
+  This run provides fixture coverage and no latency qualification.
+  `m8-current-full-lsp-inventory.log` SHA
+  `411169ded55500447c7b3658b2577aa6c11b8adcebb7ac57a5ad0946bad1afdb`.
