@@ -5631,3 +5631,52 @@ qualification, and M8 requires a replay using its final HEAD.
 - Build, watcher, test/package and LSP retirement still follow this slice.
   The historical featureless CLI retains its test path until the native
   dependency is required throughout the product.
+
+### Native build and watch cutover in progress
+
+- On top of `5eff0bc2`, the working tree routes native build, watch, dev,
+  test and package inputs through retained source admission. The first
+  `native-build-cutover/first.log` replay passed all four output-scope
+  tests, including marker-free in-place stock Lua with generated Dialogue,
+  cleanup and authored-file preservation. It also passed six Dialogue
+  asset and five loose Luau tests. The full CLI suite still included
+  many unmarked legacy fixtures. The second `ported-configs.log` replay
+  passed 143 of 197 CLI tests and 12 of 16 build-cache tests. The rest
+  require fixture migration or production fixes. This slice is open.
+- Keep edited bundled runtime replacements at their admitted authored
+  path, with output ownership recorded as preserved. Known authored
+  source collisions still prevent all publication. Typing or target
+  rejections leave the last successful build intact. A typed dependency
+  with only an external declaration needs a real runtime counterpart for
+  emission when the dependency is used at runtime.
+- The native checker reproduced the ECS nullable-wrapper early-return
+  failure using a plain function with the same optional record return
+  type. A single standard `if` expression retains the union and requires
+  no annotation. Finish the stock cross-module replay and check both the
+  incompatible payload and unguarded absence diagnostics.
+- The PGM baked map still emitted its legacy broad LuaCATS `table`
+  receiver, which native analysis rejects for its ordinary record.
+  `b8066d59` describes the raster fields and bumps the importer cache
+  identity. The CLI PGM control passed with a binary raster, regenerated
+  text raster, stock LuaJIT sample checks and invalid sample rejection.
+- Under `native-build-cutover`, all 16 adopted cache tests and all four
+  output-scope controls passed in `fixture-replay.log` SHA
+  `8f41db699a07cc3a1e1d2853764b2d905eef8532ff5062cacc6c10cfe2fe4259`.
+  It also passed BehaviorTree, two logging tests and seven ShaderScan
+  tests. Mock shaders use stock Lua modules and explicit runtime requires.
+  The separate real LÖVE shader preload and render replay passed in
+  `real-shader-host-replay.log` SHA
+  `830aa927cf85fa594c195a1eda95bc761ad6867e28bfe52fe3df035a30b17358`.
+  It ran executable SHA
+  `af22f250e029b29d3fd3f2bf4ab59beed343895eb4e485fef8ea5e25c23a3f1f`.
+  The preceding sandboxed attempt could not launch the LÖVE graphics host.
+- The next full CLI fixture replay passed 187 of 197 tests. The remaining
+  controls cover optional exported LuaCATS metadata, Sprite runtime
+  lowering, Vec2 read hoisting, indexed compound order, generic runtime
+  fixtures and exact stack mappings. The shared adopted cache and
+  output safety gate is green. Keep the full CLI slice open pending the
+  remaining controls and qualification of the exact committed code.
+- Finish the CLI fixture pass, including watch configuration/importer
+  updates, source maps, protected outputs and runtime replacements. Then
+  retire the featureless build/watch and legacy LSP/core consumers and
+  repeat the release and timing matrix on the final artifact.

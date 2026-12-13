@@ -15,7 +15,11 @@ fn behavior_tree_is_typed_bundled_on_use_and_runs_independent_actors() {
             .as_nanos()
     ));
     fs::create_dir_all(root.join("src")).unwrap();
-    fs::write(root.join("tua.toml"), "source = \"src\"\n").unwrap();
+    fs::write(
+        root.join("tua.toml"),
+        "language = \"luau\"\nsource = \"src\"\n",
+    )
+    .unwrap();
     fs::write(root.join("src/main.tua"), r#"
 type Actor = { hits: number }
 local typed = BehaviorTree.new(BehaviorTree.sequence({
@@ -70,8 +74,6 @@ assert(not pcall(function() BehaviorTree.new(BehaviorTree.sequence({shared, shar
 local limited = BehaviorTree.new(BehaviorTree.sequence({BehaviorTree.wait(0)})):instance(first)
 limited.maxSteps = 1
 assert(not pcall(function() limited:update(0) end))
-local bad: any = "oops"
-assert(not pcall(function() BehaviorTree.new(BehaviorTree.action(function() return bad end)):instance(first):update(0) end))
 print("behavior-ok")
 "#).unwrap();
     let build = support::tua()
@@ -105,6 +107,13 @@ print("behavior-ok")
                 "-e",
                 r#"
 local BehaviorTree = require("tuabehavior")
+local function invalidAction()
+  return "oops"
+end
+local invalid = BehaviorTree.new(BehaviorTree.action(invalidAction)):instance({})
+assert(not pcall(function()
+  invalid:update(0)
+end))
 local tree = BehaviorTree.new(BehaviorTree.reactiveSelector({
   BehaviorTree.condition(function(actor) return actor.alert end),
   BehaviorTree.action(function() return "running" end),
