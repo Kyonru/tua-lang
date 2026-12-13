@@ -10,11 +10,10 @@ Tua is Lua-first game tooling. A project with `language = "luau"` in
 Tua compiles those sources to ordinary Lua 5.1-compatible source for
 LuaJIT and stock LÖVE 11.5. Your game does not run in a Luau VM.
 
-During the migration, existing projects without the Luau marker retain
-the legacy path. The [migration guide](plans/luau-migration.md) and
-[qualification ledger](plans/luau-migration-status.md) describe syntax
-conversion, verified behavior and remaining gates. Do not reinterpret an
-unmigrated project implicitly.
+Existing typed projects must be converted and verified before they adopt the
+Luau marker. Ordinary Lua-only projects work without a marker. The
+[migration guide](luau-migration.md) describes conversion and recovery for
+projects using the previous syntax.
 
 ## Names And Keywords
 

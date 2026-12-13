@@ -48,6 +48,7 @@
     "onDebugResolve:lua-local",
     "onDebugDynamicConfigurations",
     "onLanguage:tua",
+    "onLanguage:tua-luau",
     "workspaceContains:**/tua.toml",
     "workspaceContains:**/*.tua",
     "workspaceContains:**/*.luau",
@@ -2373,6 +2374,11 @@
         ]
       },
       {
+        "id": "tua-luau",
+        "aliases": ["Tua (Standalone Luau)"],
+        "configuration": "./language-configuration.json"
+      },
+      {
         "id": "love-glsl",
         "aliases": [
           "LÖVE Shader",
@@ -2398,6 +2404,11 @@
     "grammars": [
       {
         "language": "tua",
+        "scopeName": "source.tua",
+        "path": "./syntaxes/tua.tmLanguage.json"
+      },
+      {
+        "language": "tua-luau",
         "scopeName": "source.tua",
         "path": "./syntaxes/tua.tmLanguage.json"
       },

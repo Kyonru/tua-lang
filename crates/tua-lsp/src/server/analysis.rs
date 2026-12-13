@@ -205,6 +205,7 @@ struct OpenDocument {
     path: PathBuf,
     source: String,
     config_root: Option<PathBuf>,
+    explicit_luau: bool,
 }
 
 impl AnalysisHost {
@@ -399,6 +400,28 @@ impl AnalysisHost {
 
     pub(super) fn is_luau_path(&self, path: &Path) -> bool {
         self.luau_workspace_for_path(path).is_some() || self.is_standalone_luau(path)
+    }
+
+    pub(super) fn luau_adoption_diagnostic(&self, path: &Path) -> Option<Diagnostic> {
+        if !cfg!(feature = "luau-migration-spike")
+            || self.is_standalone_luau(path)
+            || self.project_model_error.is_some()
+        {
+            return None;
+        }
+        if let Some(workspace) = self
+            .project_model
+            .as_ref()
+            .and_then(|model| workspace_owner_for_path(model, path))
+        {
+            return if workspace.is_ignored(path) {
+                None
+            } else {
+                workspace.luau_adoption_diagnostic(path)
+            };
+        }
+        (path.extension().is_some_and(|extension| extension == "tua"))
+            .then(|| tua_core::project_model::luau_adoption_required(path))
     }
 
     pub(super) fn is_standalone_luau(&self, _path: &Path) -> bool {
@@ -1719,6 +1742,7 @@ impl AnalysisHost {
         &mut self,
         uri: impl Into<String>,
         source: impl Into<String>,
+        explicit_luau: bool,
         roots: &[PathBuf],
         settings: &WorkspaceSettings,
     ) -> bool {
@@ -1744,6 +1768,7 @@ impl AnalysisHost {
                     path: path.clone(),
                     source: source.clone(),
                     config_root,
+                    explicit_luau,
                 },
             );
         }
@@ -1824,7 +1849,7 @@ impl AnalysisHost {
         let source = source.into();
 
         let Some(document) = self.documents.get_mut(&uri) else {
-            self.open_document(uri, source, roots, settings);
+            self.open_document(uri, source, false, roots, settings);
             return;
         };
 
@@ -1892,7 +1917,7 @@ impl AnalysisHost {
         let source = source.into();
 
         let Some(document) = self.documents.get_mut(&uri) else {
-            self.open_document(uri, source, roots, settings);
+            self.open_document(uri, source, false, roots, settings);
             return;
         };
 
@@ -2343,12 +2368,12 @@ impl AnalysisHost {
                         let _trace = tua_core::profile::diagnostics_span(
                             tua_core::profile::DiagnosticsTraceCategory::ReadVfsUpdate,
                         );
-                        let kind = workspace
-                            .source_kind_for_path(&path)
-                            .map(source_kind_from_vfs)
-                            .map(core_source_kind)
-                            .unwrap_or(AnalysisSourceKind::Lua);
-                        self.core.set_file_with_kind(path, source, kind);
+                        let Some(kind) = admitted_workspace_source_kind(workspace, &path) else {
+                            indexed_module_paths.remove(&path);
+                            continue;
+                        };
+                        self.core
+                            .set_file_with_kind(path, source, core_source_kind(kind));
                     }
                 }
             }
@@ -2365,7 +2390,7 @@ impl AnalysisHost {
                     self.core.remove_file(path);
                     continue;
                 }
-                if workspace.source_kind_for_path(path).is_none()
+                if admitted_workspace_source_kind(workspace, path).is_none()
                     || workspace.is_ignored(path)
                     || settings.is_ignored(path, &effective_roots)
                 {
@@ -2391,6 +2416,10 @@ impl AnalysisHost {
         // Remove disappeared/now-output-only adopted disk inputs; overlays
         // remain authoritative until didClose.
         for path in self.core.file_paths() {
+            if self.luau_adoption_diagnostic(&path).is_some() {
+                self.core.remove_file(&path);
+                continue;
+            }
             if self.is_luau_path(&path)
                 && !indexed_module_paths.contains(&path)
                 && !open_paths.contains(&path)
@@ -2645,9 +2674,7 @@ impl AnalysisHost {
         let path = &document.path;
         self.project_model_error.is_none()
             && path.is_absolute()
-            && path
-                .extension()
-                .is_some_and(|extension| extension == "luau")
+            && tua_core::config::is_explicit_loose_luau(path, document.explicit_luau)
             && document.config_root.is_none()
             && self
                 .project_model
@@ -3682,9 +3709,7 @@ fn discover_project_sources_shallow(
                 return None;
             }
 
-            workspace
-                .source_kind_for_path(&path)
-                .map(|kind| (path, source_kind_from_vfs(kind)))
+            admitted_workspace_source_kind(workspace, &path).map(|kind| (path, kind))
         })
         .collect::<Vec<_>>();
 
@@ -3738,8 +3763,8 @@ fn discover_project_sources_into(
             && !workspace.is_ignored(&path)
             && !settings.is_ignored(&path, &[workspace.root().to_path_buf()])
         {
-            if let Some(kind) = workspace.source_kind_for_path(&path) {
-                files.push((path, source_kind_from_vfs(kind)));
+            if let Some(kind) = admitted_workspace_source_kind(workspace, &path) {
+                files.push((path, kind));
             }
         }
     }
@@ -3838,10 +3863,16 @@ fn workspace_owner_for_path<'a>(
 fn source_kind_for_path(path: &Path, model: Option<&ProjectModel>) -> Option<SourceKind> {
     if let Some(model) = model {
         if let Some(workspace) = workspace_owner_for_path(model, path) {
-            return workspace
-                .source_kind_for_path(path)
-                .map(source_kind_from_vfs)
-                .or_else(|| source_kind_from_extension(path));
+            return admitted_workspace_source_kind(workspace, path)
+                .or_else(|| {
+                    source_kind_from_extension(path).filter(|kind| {
+                        *kind != SourceKind::Tua || !cfg!(feature = "luau-migration-spike")
+                    })
+                })
+                .filter(|_| {
+                    !cfg!(feature = "luau-migration-spike")
+                        || workspace.luau_adoption_diagnostic(path).is_none()
+                });
         }
         if model.workspaces().iter().any(|workspace| {
             workspace.config().language == tua_core::ProjectLanguage::Luau
@@ -3862,9 +3893,25 @@ fn source_kind_for_path(path: &Path, model: Option<&ProjectModel>) -> Option<Sou
                 workspace.config().language == tua_core::ProjectLanguage::Legacy
             })
         })
-        .and_then(|workspace| workspace.source_kind_for_path(path))
-        .map(source_kind_from_vfs)
-        .or_else(|| source_kind_from_extension(path))
+        .and_then(|workspace| admitted_workspace_source_kind(workspace, path))
+        .or_else(|| {
+            source_kind_from_extension(path)
+                .filter(|kind| *kind != SourceKind::Tua || !cfg!(feature = "luau-migration-spike"))
+        })
+}
+
+fn admitted_workspace_source_kind(workspace: &ProjectWorkspace, path: &Path) -> Option<SourceKind> {
+    let kind = workspace
+        .source_kind_for_path(path)
+        .map(source_kind_from_vfs)?;
+    if cfg!(feature = "luau-migration-spike")
+        && (workspace.luau_adoption_diagnostic(path).is_some()
+            || (kind == SourceKind::Tua
+                && workspace.config().language != tua_core::ProjectLanguage::Luau))
+    {
+        return None;
+    }
+    Some(kind)
 }
 
 fn source_kind_from_extension(path: &Path) -> Option<SourceKind> {
@@ -4002,8 +4049,14 @@ mod tests {
         let player_initial = "local hp: number = 1\n";
         let player_changed = "local hp: number = 3\n";
 
-        host.open_document(player_uri, player_initial, &roots, &settings);
-        host.open_document(enemy_uri, "local hp: number = 2\n", &roots, &settings);
+        host.open_document(player_uri, player_initial, false, &roots, &settings);
+        host.open_document(
+            enemy_uri,
+            "local hp: number = 2\n",
+            false,
+            &roots,
+            &settings,
+        );
 
         let before = host.revision();
         let snapshot = host.snapshot(&roots, &settings);

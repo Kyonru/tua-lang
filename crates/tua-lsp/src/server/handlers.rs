@@ -385,6 +385,14 @@ impl LspServer {
                 super::protocol::document_diagnostic_report(self.configuration_diagnostics(uri)),
             );
         }
+        if let Some(diagnostics) = request_uri.and_then(|uri| self.migration_diagnostics(uri)) {
+            let result = if request == RequestKind::Diagnostic {
+                super::protocol::document_diagnostic_report(diagnostics)
+            } else {
+                Value::Null
+            };
+            return response(id, result);
+        }
         if request == RequestKind::LocalizationCatalog && self.analysis.has_luau_projects() {
             let source_uri = message.pointer("/params/uri").and_then(Value::as_str);
             if source_uri.is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
@@ -2864,9 +2872,22 @@ impl LspServer {
         let version = text_document.get("version").and_then(Value::as_i64);
 
         self.recent_document_changes.remove(&uri);
-        let project_inputs_changed =
-            self.analysis
-                .open_document(uri.clone(), text, &self.workspace_folders, &self.settings);
+        let explicit_luau = matches!(
+            text_document.get("languageId").and_then(Value::as_str),
+            Some("luau" | "tua-luau")
+        );
+        let project_inputs_changed = self.analysis.open_document(
+            uri.clone(),
+            text,
+            explicit_luau,
+            &self.workspace_folders,
+            &self.settings,
+        );
+        if let Some(diagnostics) = self.migration_diagnostics(&uri) {
+            self.bump_document_generation(&uri, version);
+            return (!self.client_pull_diagnostics)
+                .then(|| vec![self.publish_tracked_diagnostics(&uri, diagnostics)]);
+        }
         let path = path_from_uri(&uri);
         if self.analysis.is_luau_path(&path) || self.analysis.is_standalone_luau_config(&path) {
             self.bump_document_generation(&uri, version);
@@ -2915,6 +2936,11 @@ impl LspServer {
 
         self.analysis
             .update_document(uri.clone(), text, &self.workspace_folders, &self.settings);
+        if let Some(diagnostics) = self.migration_diagnostics(&uri) {
+            self.bump_document_generation(&uri, version);
+            return (!self.client_pull_diagnostics)
+                .then(|| vec![self.publish_tracked_diagnostics(&uri, diagnostics)]);
+        }
         let path = path_from_uri(&uri);
         if self.analysis.is_luau_path(&path) || self.analysis.is_standalone_luau_config(&path) {
             self.bump_document_generation(&uri, version);
@@ -2971,6 +2997,10 @@ impl LspServer {
             self.bump_document_generation(&uri, version);
         }
 
+        if let Some(diagnostics) = self.migration_diagnostics(&uri) {
+            return (!self.client_pull_diagnostics)
+                .then(|| vec![self.publish_tracked_diagnostics(&uri, diagnostics)]);
+        }
         let path = path_from_uri(&uri);
         if self.analysis.is_luau_path(&path) || self.analysis.is_standalone_luau_config(&path) {
             self.queue_adopted_diagnostics_after_edit(&uri, Instant::now());
@@ -3244,7 +3274,18 @@ impl LspServer {
             .collect()
     }
 
+    fn migration_diagnostics(&self, uri: &str) -> Option<Vec<Value>> {
+        let diagnostic = self
+            .analysis
+            .luau_adoption_diagnostic(&path_from_uri(uri))?;
+        let source = self.analysis.document_text(uri).unwrap_or("");
+        Some(vec![lsp_diagnostic_from_core(diagnostic, source)])
+    }
+
     pub(super) fn diagnostics_for(&self, uri: &str) -> Vec<Value> {
+        if let Some(diagnostics) = self.migration_diagnostics(uri) {
+            return diagnostics;
+        }
         if is_config_uri(uri) {
             return self.configuration_diagnostics(uri);
         }
@@ -3273,6 +3314,9 @@ impl LspServer {
     }
 
     pub(super) fn fast_diagnostics_for(&self, uri: &str) -> Vec<Value> {
+        if let Some(diagnostics) = self.migration_diagnostics(uri) {
+            return diagnostics;
+        }
         if is_config_uri(uri) {
             return self.configuration_diagnostics(uri);
         }
@@ -3689,6 +3733,9 @@ impl LspServer {
     }
 
     fn diagnostics_for_disk_file(&self, uri: &str) -> Vec<Value> {
+        if let Some(diagnostics) = self.migration_diagnostics(uri) {
+            return diagnostics;
+        }
         let snapshot = self
             .analysis
             .snapshot(&self.workspace_folders, &self.settings);

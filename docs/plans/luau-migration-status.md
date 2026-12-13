@@ -5715,6 +5715,25 @@ qualification, and M8 requires a replay using its final HEAD.
   compiler-owned hot reload and removal of `.tua`, `.luau` and Dialogue
   artifacts with both source maps. Evidence is under `native-build-cutover`
   in `retired-cli-replay.log` and `retired-cli-verified-replay.log`.
-- CLI source-map unit fixtures still contain direct legacy emitter controls.
-  The LSP and core retirement, current-revision stock Lua shader replay,
+- `41c69cb4` extends the retained shader worker to stock Lua loader facts.
+  It caches the bounded lexical scan by effective VFS source version and
+  uses the existing indexed shader and include bytes with editor overlays.
+  Shader qualification runs on the idle worker and merges references from
+  checked Luau and stock Lua to the same GLSL request. The nine shader
+  editor tests passed, including the mixed importer and stock Lua loader,
+  unsaved error and recovery, unchanged result reuse, inline source maps,
+  trust and hover responsiveness. `stock-shader-editor-replay.log` SHA
+  `eb641c2c7ce8118d4a3637acada00668a48defe9932923d2db2dba15bfdb5721`.
+- The LSP and core retirement, stock Lua hot-reload dependency replay,
   and full release and timing matrix remain open.
+- Native editor admission now rejects unmarked `.tua`, `.luau` and
+  formerly typed `.lua` files before they enter source indexing or
+  semantic work. A loose `.tua` file can explicitly select Luau with its
+  LSP language ID or VS Code’s **Tua (Standalone Luau)** mode. That choice
+  cannot override an owning configuration. All 47 adopted editor protocol
+  tests passed, including mixed workspace isolation, stock Lua formatting,
+  explicit loose selection, and parser/type diagnostics on current overlays.
+  `lsp-adoption-current-replay.log` SHA
+  `4a7c217ad901798bc65be9e3638c091a8d12aab19b6fc73289763799d7ca7f44`.
+  This evidence covers protocol and manifest behavior. Installed VS Code
+  and release requalification still follow the remaining retirement.

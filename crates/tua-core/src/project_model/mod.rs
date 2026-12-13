@@ -18,6 +18,16 @@ pub use luau_output::{LuauOutputConflict, LuauOutputPlan, PlannedLuauOutput};
 pub use source_kind::{classify_source_path, ProjectLanguage, ProjectSourceKind};
 pub use target_capabilities::LuauRuntimeCapabilities;
 
+/// Shared explicit-adoption diagnostic for a project or a loose typed file.
+pub fn luau_adoption_required(path: &Path) -> crate::Diagnostic {
+    crate::Diagnostic::error(
+        path,
+        1,
+        1,
+        "This typed source requires explicit Luau adoption. Convert and verify the project before setting `language = \"luau\"` in tua.toml, or use Tua 0.12.0 with the original sources. See docs/luau-migration.md.",
+    )
+    .with_code(crate::DiagnosticCode::CONFIG_PARSE)
+}
 /// Snapshot-owned static require resolver for an explicitly selected Luau
 /// project. Construct this once per source/module-index revision, not once
 /// for every require site.
@@ -550,15 +560,7 @@ impl ProjectWorkspace {
             classify_source_path(path, ProjectLanguage::Luau, &self.config.extension).is_typed();
         let formerly_typed_lua = self.config.extension == "lua"
             && path.extension().is_some_and(|extension| extension == "lua");
-        (standard_typed || formerly_typed_lua).then(|| {
-            crate::Diagnostic::error(
-                path,
-                1,
-                1,
-                "This typed source requires explicit Luau adoption. Convert and verify the project before setting `language = \"luau\"` in tua.toml, or use Tua 0.12.0 with the original sources. See docs/luau-migration.md.",
-            )
-            .with_code(crate::DiagnosticCode::CONFIG_PARSE)
-        })
+        (standard_typed || formerly_typed_lua).then(|| luau_adoption_required(path))
     }
 
     pub fn is_ignored(&self, path: impl AsRef<Path>) -> bool {

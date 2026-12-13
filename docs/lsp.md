@@ -72,9 +72,12 @@ safe reuse in disjoint scopes.
 ## Everyday Editing
 
 Opening a standalone `.luau` file enables checked hover, completion, diagnostics,
-and formatting for that file. Set `language = "luau"` in `tua.toml` to resolve
-imports across a project. When a project configuration applies, its language
-setting governs the open document.
+and formatting for that file. For a standalone `.tua` file, select **Tua
+(Standalone Luau)** in VS Code’s **Change Language Mode** picker. Set
+`language = "luau"` in `tua.toml` to resolve imports across a project. When a
+project configuration applies, its language setting governs the open document.
+Typed files in unmarked projects report the migration requirement. See the
+[migration guide](luau-migration.md).
 
 ### Diagnostics And Incomplete Code
 
@@ -87,8 +90,8 @@ settings.
 In adopted Luau projects, upstream type errors use `TL1100` and retain the
 upstream explanation and authored source range. Native missing-member,
 assignment and call errors are not translated into the legacy solver's
-diagnostic messages. The legacy `TL1003` contract-path diagnostics still apply
-only to projects explicitly using the old language during the transition.
+diagnostic messages. An unmigrated typed document receives `TL3001` until the
+owning project adopts Luau.
 
 Standard lint rules are published by default. Set `diagnostics.rules = false`
 (or use the `tua.diagnostics.rules` override) to disable them.
