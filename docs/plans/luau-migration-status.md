@@ -5178,3 +5178,28 @@ qualification, and M8 requires a replay using its final HEAD.
   the first bound rather than at `for`. The CLI verifies the messages,
   bound columns and silence for explicit steps. Under `native-for-range`,
   `report.json` SHA `06e10466994d5ab3f243d2e9a87efaafb0575e9f723b8c699b558dd32ab9dfa3`.
+
+### Stock runtime type-name parity
+
+- The pinned `UnknownType` pass accepted `vector`, warned on real LuaJIT
+  `cdata`, and missed LÖVE object checks. Native modules with candidate calls
+  now retain stock name facts from the upstream AST and actual LÖVE object
+  inheritance. One Lua/LÖVE catalog resolves suggestions. Lexical shadows,
+  configured globals and cross-module replacements preserve authored intent.
+  `UnknownType` retains the upstream severity and module/header controls.
+- Six frozen fixtures matched all five original `TL4041` messages and
+  locations. The CLI infers a Canvas from `love.graphics.newCanvas()` and
+  verifies `type`/`typeOf`, local and configured replacements, active
+  `cdata`, and both lint suppression routes. An unsaved `.luau` replacement
+  of the global `type` removed only its own finding in LSP and API. Restoring
+  the overlay returned both findings, and MCP matched the authored ranges.
+  Emitted Lua returned the expected stock types, including actual LuaJIT
+  FFI `cdata`. All 52 canonical projects and the stock string CLI control
+  passed again.
+- Under `runtime-type-lint-inventory`, `upstream-unknown-type.json` SHA
+  `ef94f5f148bfe0f07c9ac9eb728b40cf6b45b619471f1cce4dc3d007a7090d07`,
+  `retained.json` SHA `a8b4a01c64abb726013dc5a85ee2e8ff1d4e78f73b58f36bc07568167ef50315`,
+  and `canonical/report.json` SHA
+  `9dc8fafbc2e2e7193b645e842c68e32b4ed826a7e282efcfae6854a84014d225`.
+  The tested debug executable, built from this change before commit, has
+  SHA `cdd9e7f83ff2add132b975606ef4b5d665a7a98de1ed362f5203cf0af0902fa9`.

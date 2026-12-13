@@ -1612,7 +1612,18 @@ impl LuauSession {
             &result.stock_string_calls,
             result.stock_string_severity,
         ));
-        result.diagnostics.retain(|diagnostic| {
+        result.diagnostics.retain_mut(|diagnostic| {
+            if let Some(code @ ("TuaLuaTypeName" | "TuaLoveTypeName")) = diagnostic.code.as_deref()
+            {
+                let Some(message) = crate::runtime_type::unrecognized_name(
+                    &diagnostic.message,
+                    code == "TuaLoveTypeName",
+                ) else {
+                    return false;
+                };
+                diagnostic.message = message;
+                return true;
+            }
             if diagnostic.code.as_deref() != Some("DuplicateLocal") {
                 return true;
             }

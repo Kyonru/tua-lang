@@ -2566,6 +2566,68 @@ end
     assert_eq!(diagnostics.matches("warning TL4044").count(), 4);
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn check_validates_runtime_type_names_on_stock_values() {
+    let temp = TempDir::new("check-runtime-type-names");
+    let root = temp.path();
+    fs::create_dir_all(root.join("src")).unwrap();
+    let manifest = root.join(CONFIG_FILE);
+    let config = "language = 'luau'\ntarget = 'love11-luajit'\nsource = 'src'\n";
+    fs::write(&manifest, config).unwrap();
+    let main = root.join("src/main.tua");
+    let source = r#"local canvas = love.graphics.newCanvas()
+local function inspect(value)
+    local _ = type(value) == "String"
+    local _ = type(value) == "cdata"
+    local _ = "vector" ~= type(value)
+    local _ = canvas:type() == "Canavs"
+    local _ = canvas:typeOf("Drawable")
+    local _ = canvas:typeOf "image"
+    return canvas:typeOf("Drawble")
+end
+return inspect
+"#;
+    fs::write(&main, source).unwrap();
+    fs::write(
+        root.join("src/custom.luau"),
+        "local function type(_value)\n    return 'String'\nend\nreturn type(1) == 'String'\n",
+    )
+    .unwrap();
+    let check = || {
+        let output = tua().arg("check").current_dir(root).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let diagnostics = check();
+    for expected in [
+        "3:30 warning TL4041: unknown LuaJIT runtime type name `String`; did you mean `string`?",
+        "5:15 warning TL4041: unknown LuaJIT runtime type name `vector`; expected a value returned by the built-in `type(...)`",
+        "6:32 warning TL4041: unknown LOVE object type name `Canavs`; expected a LOVE 11.x object type name",
+        "8:29 warning TL4041: unknown LOVE object type name `image`; did you mean `Image`?",
+        "9:26 warning TL4041: unknown LOVE object type name `Drawble`; expected a LOVE 11.x object type name",
+    ] {
+        assert!(diagnostics.contains(expected), "{expected}\n{diagnostics}");
+    }
+    assert_eq!(diagnostics.matches("warning TL4041").count(), 5);
+
+    fs::write(
+        &manifest,
+        format!("{config}\n[diagnostics]\nglobals = ['type']\n"),
+    )
+    .unwrap();
+    let diagnostics = check();
+    assert!(!diagnostics.contains("unknown LuaJIT runtime type"));
+    assert_eq!(diagnostics.matches("warning TL4041").count(), 3);
+
+    fs::write(&manifest, config).unwrap();
+    fs::write(&main, format!("--!nolint UnknownType\n{source}")).unwrap();
+    assert!(!check().contains("TL4041"));
+    fs::write(&main, source).unwrap();
+    fs::write(root.join(".luaurc"), r#"{"lint":{"UnknownType":false}}"#).unwrap();
+    assert!(!check().contains("TL4041"));
+}
+
 #[test]
 fn check_applies_default_inline_ignores() {
     let temp = TempDir::new("check-inline-ignores");

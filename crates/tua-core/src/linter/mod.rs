@@ -826,24 +826,18 @@ impl LintVisitor<'_> {
             return;
         };
 
-        if self.is_resolved_luajit_type_call(call) {
-            if !runtime_type::is_luajit_type_name(&value) {
-                self.diagnostics.push(unknown_luajit_type_diagnostic(
-                    &self.parsed.path,
-                    position,
-                    &value,
-                ));
-            }
+        let love_object = if self.is_resolved_luajit_type_call(call) {
+            false
+        } else if self.is_love_object_method_call(call, "type") {
+            true
+        } else {
             return;
-        }
-
-        if self.is_love_object_method_call(call, "type")
-            && !lua::love_type_names().contains(&value.as_str())
-        {
-            self.diagnostics.push(unknown_love_type_diagnostic(
+        };
+        if let Some(message) = runtime_type::unrecognized_name(&value, love_object) {
+            self.diagnostics.push(unknown_runtime_type_diagnostic(
                 &self.parsed.path,
                 position,
-                &value,
+                message,
             ));
         }
     }
@@ -855,15 +849,13 @@ impl LintVisitor<'_> {
         let Some((value, position)) = first_call_string_argument(call) else {
             return;
         };
-        if lua::love_type_names().contains(&value.as_str()) {
-            return;
+        if let Some(message) = runtime_type::unrecognized_name(&value, true) {
+            self.diagnostics.push(unknown_runtime_type_diagnostic(
+                &self.parsed.path,
+                position,
+                message,
+            ));
         }
-
-        self.diagnostics.push(unknown_love_type_diagnostic(
-            &self.parsed.path,
-            position,
-            &value,
-        ));
     }
 
     fn is_resolved_luajit_type_call(&self, call: &FunctionCall) -> bool {
@@ -3503,48 +3495,11 @@ fn unscoped_global_write_diagnostic(
     .with_code(DiagnosticCode::LINT_UNSCOPED_GLOBAL_WRITE)
 }
 
-fn unknown_luajit_type_diagnostic(path: &Path, position: SourcePosition, name: &str) -> Diagnostic {
-    let message = runtime_type::LUAJIT_TYPE_NAMES
-        .iter()
-        .find(|candidate| candidate.eq_ignore_ascii_case(name))
-        .map_or_else(
-            || {
-                format!(
-                    "unknown LuaJIT runtime type name `{name}`; expected a value returned by the built-in `type(...)`"
-                )
-            },
-            |candidate| {
-                format!(
-                    "unknown LuaJIT runtime type name `{name}`; did you mean `{candidate}`?"
-                )
-            },
-        );
-
-    Diagnostic::new(
-        path,
-        position.line,
-        position.column,
-        DiagnosticSeverity::Warning,
-        message,
-    )
-    .with_code(DiagnosticCode::LINT_UNKNOWN_RUNTIME_TYPE)
-}
-
-fn unknown_love_type_diagnostic(path: &Path, position: SourcePosition, name: &str) -> Diagnostic {
-    let message = lua::love_type_names()
-        .iter()
-        .find(|candidate| candidate.eq_ignore_ascii_case(name))
-        .map_or_else(
-            || {
-                format!(
-                    "unknown LOVE object type name `{name}`; expected a LOVE 11.x object type name"
-                )
-            },
-            |candidate| {
-                format!("unknown LOVE object type name `{name}`; did you mean `{candidate}`?")
-            },
-        );
-
+fn unknown_runtime_type_diagnostic(
+    path: &Path,
+    position: SourcePosition,
+    message: String,
+) -> Diagnostic {
     Diagnostic::new(
         path,
         position.line,

@@ -105,6 +105,11 @@ literal bytes and locations. The selected host interprets `os.date` formats.
 `FormatString` can be disabled through `.luaurc` or suppressed with
 `tua-ignore-line TL4044`.
 
+`UnknownType` checks literal names compared with the stock `type(...)`,
+including LuaJIT's `cdata`. The check also uses Luau's resolved LÖVE object
+types to validate `object:type()` comparisons and `object:typeOf(...)`
+arguments against the LÖVE catalog.
+
 `TL4035` also warns when a used local or parameter hides a preferred Tua game
 module such as `ECS`, `Tween`, or `Camera`. This can silently replace the
 built-in helper and change which runtime is bundled. An explicit local

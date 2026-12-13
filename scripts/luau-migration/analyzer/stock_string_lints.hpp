@@ -94,14 +94,16 @@ inline std::optional<Call> capture(const AstExprCall& call)
     return Call{std::string(member), true, std::move(argument), std::move(replacement)};
 }
 
+inline bool hasWrite(const Json& writes, const std::string& name)
+{
+    const auto found = std::lower_bound(writes.begin(), writes.end(), name);
+    return found != writes.end() && *found == name;
+}
+
 template<typename Span>
 Json publish(const std::vector<Call>& calls, const Json& writes, Span span)
 {
-    const auto hasWrite = [&](const std::string& name) {
-        const auto found = std::lower_bound(writes.begin(), writes.end(), name);
-        return found != writes.end() && *found == name;
-    };
-    const bool replacedLibrary = hasWrite("string");
+    const bool replacedLibrary = hasWrite(writes, "string");
     const auto encoded = [&](const std::optional<Literal>& literal) -> Json {
         if (!literal)
             return nullptr;
@@ -113,7 +115,7 @@ Json publish(const std::vector<Call>& calls, const Json& writes, Span span)
     Json result = Json::array();
     for (const auto& call : calls)
     {
-        if (call.global && (replacedLibrary || hasWrite("string." + call.member)))
+        if (call.global && (replacedLibrary || hasWrite(writes, "string." + call.member)))
             continue;
         result.push_back({{"format", call.member == "format"}, {"argument", encoded(call.argument)},
             {"replacement", encoded(call.replacement)}});

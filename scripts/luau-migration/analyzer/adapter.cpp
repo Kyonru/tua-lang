@@ -24,6 +24,7 @@
 #include "love_callback_order.hpp"
 #include "host_environment.hpp"
 #include "stock_string_lints.hpp"
+#include "runtime_type_lint.hpp"
 #include "game_magic.hpp"
 #include "pool_magic.hpp"
 #include "save_magic.hpp"
@@ -431,6 +432,7 @@ struct Preflight : AstVisitor
     LibraryAliases libraryAliases;
     std::set<std::string> globalWrites;
     std::vector<tua_stock_string::Call> stockStringCalls;
+    bool runtimeTypeCalls = false;
     std::vector<Location> absentRuntimeAlternatives;
     size_t typeExpressionDepth = 0;
     std::set<std::string> unavailable;
@@ -744,8 +746,11 @@ struct Preflight : AstVisitor
         if (auto require = literalRequire(node); require && !validRequireLiteral(literalValue(*require)))
             diagnostics.push_back(invalidRequireDiagnostic(module, *require));
         if (!environment.is_null() && !typeExpressionDepth)
+        {
             if (auto call = tua_stock_string::capture(*node))
                 stockStringCalls.push_back(std::move(*call));
+            runtimeTypeCalls |= tua_runtime_type::mayInvoke(*node);
+        }
         return true;
     }
 
@@ -784,6 +789,7 @@ struct ValidatedSource
     Json inlineIgnoreComments = Json::array();
     std::set<std::string> globalWrites;
     std::shared_ptr<const std::vector<tua_stock_string::Call>> stockStringCalls;
+    bool runtimeTypeCalls = false;
     std::vector<tua_domain_spike::Edit> stockReadEdits;
 };
 
@@ -821,6 +827,7 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     validated.globalWrites = std::move(visitor.globalWrites);
     if (!visitor.stockStringCalls.empty())
         validated.stockStringCalls = std::make_shared<const std::vector<tua_stock_string::Call>>(std::move(visitor.stockStringCalls));
+    validated.runtimeTypeCalls = visitor.runtimeTypeCalls;
     if (!visitor.absentRuntimeAlternatives.empty())
     {
         const tua_editor::EditorLineIndex index(source);
@@ -1184,13 +1191,16 @@ struct SnapshotConfigResolver : ConfigResolver
     }
 };
 
-void applyDiagnosticPolicy(Config& config, const Json& policy, bool stockStrings)
+void applyDiagnosticPolicy(Config& config, const Json& policy, bool stockRuntime)
 {
     config.enabledLint.warningMask = policy.value("enabled", uint64_t(0));
-    // Stock string validation uses the literal facts from the preflight
-    // above. Skip Luau's own dialect-specific pass for this rule.
-    if (stockStrings)
+    // These two rules have stock-runtime catalogs and source-backed checks.
+    // Skip the Luau VM versions for stock projects.
+    if (stockRuntime)
+    {
         config.enabledLint.disableWarning(LintWarning::Code_FormatString);
+        config.enabledLint.disableWarning(LintWarning::Code_UnknownType);
+    }
     config.fatalLint.warningMask = policy.value("fatal", uint64_t(0));
     config.lintErrors = policy.value("lintErrors", false);
     config.typeErrors = policy.value("typeErrors", true);
@@ -1252,6 +1262,7 @@ struct Session
     std::map<ModuleName, Json> loveCallbackOrder;
     tua_doc::Index documentAnnotations;
     std::map<ModuleName, Json> documentGuidance;
+    std::map<ModuleName, std::vector<tua_runtime_type::Finding>> runtimeTypeFindings;
     std::map<ModuleName, tua_editor::TypeUsageFacts> typeUsage;
     tua_audio::GraphIndex audioGraph;
     tua_game_graph::Index poolGraph{tua_game_graph::Kind::Pool};
@@ -1287,6 +1298,7 @@ struct Session
         loveCallbackOrder.clear();
         documentAnnotations.documents.clear();
         documentGuidance.clear();
+        runtimeTypeFindings.clear();
         typeUsage.clear();
         audioGraph.reset();
         poolGraph.reset();
@@ -1294,6 +1306,22 @@ struct Session
         frontend.reset();
     }
 };
+
+const Json& authoredDiagnosticPolicy(const Session& session, const ModuleName& name)
+{
+    const auto policy = session.moduleDiagnosticPolicies.find(name);
+    return policy == session.moduleDiagnosticPolicies.end() ? session.diagnosticPolicy : *policy;
+}
+
+const char* stockLintSeverity(const Session& session, const SourceModule& source, LintWarning::Code code)
+{
+    const auto mask = uint64_t(1) << code;
+    const auto& policy = authoredDiagnosticPolicy(session, source.name);
+    if (!(policy.value("enabled", uint64_t(0)) & mask) || (LintWarning::parseMask(source.hotcomments) & mask))
+        return nullptr;
+    const auto& config = session.config.getConfig(source.name, {});
+    return config.lintErrors || config.fatalLint.isEnabled(code) ? "error" : "warning";
+}
 
 SnapshotResolver resolverFrom(const Json& request)
 {
@@ -1815,8 +1843,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             session.resetFrontend();
             session.resolver = std::move(resolver);
             session.config.defaultConfig.mode = checkingMode;
-            const bool stockStrings = production && !environment.is_null();
-            applyDiagnosticPolicy(session.config.defaultConfig, diagnosticPolicy, stockStrings);
+            const bool stockRuntime = production && !environment.is_null();
+            applyDiagnosticPolicy(session.config.defaultConfig, diagnosticPolicy, stockRuntime);
             session.diagnosticPolicy = diagnosticPolicy;
             session.moduleDiagnosticPolicies = moduleDiagnosticPolicies;
             session.definitions = definitions;
@@ -1833,7 +1861,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             for (const auto& [name, policy] : moduleDiagnosticPolicies.items())
             {
                 auto [it, _] = session.config.modules.try_emplace(name, session.config.defaultConfig);
-                applyDiagnosticPolicy(it->second, policy, stockStrings);
+                applyDiagnosticPolicy(it->second, policy, stockRuntime);
             }
             session.nativeDomains = nativeDomains;
             session.hostEnvironment = environment;
@@ -2097,12 +2125,26 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             session.vectorFusions.erase(source.name);
             session.vectorLengths.erase(source.name);
             session.documentGuidance.erase(source.name);
+            session.runtimeTypeFindings.erase(source.name);
             session.typeUsage.erase(source.name);
             if (const auto text = session.resolver.sources.find(source.name); text != session.resolver.sources.end())
             {
                 const auto role = roles.value(source.name, "authored");
                 if (role == "authored" || role == "luacats-interface")
                     session.documentAnnotations.update(source, text->second);
+            }
+            if (!session.hostEnvironment.is_null() && roles.value(source.name, "authored") == "authored")
+            {
+                const auto validated = session.validated.find("authored:" + source.name);
+                if (validated != session.validated.end() && validated->second.runtimeTypeCalls &&
+                    stockLintSeverity(session, source, LintWarning::Code_UnknownType))
+                {
+                    const auto object = nativeLove ? frontend.globals.globalScope->lookupType("Object") : std::nullopt;
+                    auto findings = tua_runtime_type::capture(source, module,
+                        object ? get<ExternType>(follow(object->type)) : nullptr);
+                    if (!findings.empty())
+                        session.runtimeTypeFindings.emplace(source.name, std::move(findings));
+                }
             }
         }
         if (audioGraphAvailable)
@@ -2581,21 +2623,35 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             addLint(lint, "warning");
         if (!session.hostEnvironment.is_null() && roles.value(entry, "authored") == "authored")
         {
-            const auto& config = session.config.getConfig(entry, {});
-            const auto code = LintWarning::Code_FormatString;
-            const auto modulePolicy = session.moduleDiagnosticPolicies.find(entry);
-            const auto& policy = modulePolicy == session.moduleDiagnosticPolicies.end() ? session.diagnosticPolicy : *modulePolicy;
-            const auto enabled = policy.value("enabled", uint64_t(0)) & (1ull << code);
             const auto source = frontend.getSourceModule(entry);
-            if (source && enabled && !(LintWarning::parseMask(source->hotcomments) & (1ull << code)))
+            if (source)
             {
                 const auto validated = session.validated.find("authored:" + entry);
                 if (validated != session.validated.end() && validated->second.stockStringCalls)
+                    if (const char* severity = stockLintSeverity(session, *source, LintWarning::Code_FormatString))
+                    {
+                        response["stockStringCalls"] = tua_stock_string::publish(
+                            *validated->second.stockStringCalls, response.at("projectGlobalWrites"),
+                            [](const Location& loc) { return span(loc); });
+                        response["stockStringSeverity"] = severity;
+                    }
+                if (const auto found = session.runtimeTypeFindings.find(entry); found != session.runtimeTypeFindings.end())
                 {
-                    response["stockStringCalls"] = tua_stock_string::publish(
-                        *validated->second.stockStringCalls, response.at("projectGlobalWrites"),
-                        [](const Location& loc) { return span(loc); });
-                    response["stockStringSeverity"] = config.lintErrors || config.fatalLint.isEnabled(code) ? "error" : "warning";
+                    const auto& policy = authoredDiagnosticPolicy(session, entry);
+                    const auto globals = policy.find("globals");
+                    const bool replacedType = tua_stock_string::hasWrite(response.at("projectGlobalWrites"), "type") ||
+                        (globals != policy.end() && std::find(globals->begin(), globals->end(), "type") != globals->end());
+                    const char* severity = stockLintSeverity(session, *source, LintWarning::Code_UnknownType);
+                    for (const auto& finding : found->second)
+                        if (severity && (finding.loveObject || !replacedType))
+                        {
+                            auto item = diagnostic(entry, "lint", finding.location, "");
+                            // The literal may contain arbitrary stock Lua bytes.
+                            item["message"] = Json::parse(Json(finding.name).dump(-1, ' ', false, Json::error_handler_t::replace));
+                            item["code"] = finding.loveObject ? "TuaLoveTypeName" : "TuaLuaTypeName";
+                            item["severity"] = severity;
+                            diagnostics.push_back(std::move(item));
+                        }
                 }
             }
         }

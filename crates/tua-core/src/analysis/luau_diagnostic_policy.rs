@@ -8,6 +8,7 @@ const STANDARD_UPSTREAM_LINTS: u64 = LuauDiagnosticPolicy::DUPLICATE_LOCAL
     | (1 << 3) // GlobalUsedAsLocal
     | (1 << 6) // MultiLineStatement
     | (1 << 11) // PlaceholderRead
+    | (1 << 13) // UnknownType, validated against the stock type names
     | (1 << 14) // ForRange
     | (1 << 18) // FormatString, validated against the stock string library
     | (1 << 21) // DuplicateFunction
@@ -33,6 +34,7 @@ pub(super) fn lint_code(name: &str) -> Code {
         "BuiltinGlobalWrite" => Code::LINT_BUILTIN_GLOBAL_WRITE,
         "PlaceholderRead" => Code::LINT_PLACEHOLDER_READ,
         "UnreachableCode" => Code::LINT_UNREACHABLE_CODE,
+        "TuaLuaTypeName" | "TuaLoveTypeName" => Code::LINT_UNKNOWN_RUNTIME_TYPE,
         "ForRange" => Code::LINT_FOR_RANGE,
         "UnbalancedAssignment" => Code::LINT_ASSIGNMENT_ARITY,
         "ImplicitReturn" => Code::LINT_IMPLICIT_RETURN,
