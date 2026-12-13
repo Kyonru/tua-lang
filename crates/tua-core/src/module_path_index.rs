@@ -241,6 +241,12 @@ impl ModulePathIndex {
             .flatten()
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    pub(crate) fn luau_workspace_root(&self, path: &Path) -> Option<&Path> {
+        self.workspace_for_luau_importer(path)
+            .map(|workspace| workspace.root.as_path())
+    }
+
     /// Explicit source-derived declaration library namespace overlays are
     /// analysis-only and cannot replace an authored typed implementation.
     pub(crate) fn resolve_luau_requirement_with_declarations(

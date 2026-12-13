@@ -218,7 +218,11 @@ impl SourceCatalog {
         let mut files = Vec::new();
         for file in snapshot.files() {
             let path = file.path();
-            if workspace.is_ignored(path) {
+            if workspace.is_ignored(path)
+                || modules
+                    .luau_workspace_root(path)
+                    .is_some_and(|root| root != workspace.root())
+            {
                 continue;
             }
             if library_for(workspace, path).is_some() {

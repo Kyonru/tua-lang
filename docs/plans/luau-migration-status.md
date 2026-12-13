@@ -5805,3 +5805,14 @@ qualification, and M8 requires a replay using its final HEAD.
   The remaining legacy parser and editor paths and final-package gates
   stay open. Preserving the frozen emission controls lets the rest of
   retirement compare against the qualified production entry points.
+- Native localization now scopes authored Dialogue IDs to the same
+  workspace owner that resolves project modules. A nested project using
+  the same ID no longer blocks the parent’s rename or joins its edits.
+  The native source catalog excludes modules owned by the nested project
+  before analysis. All six localization protocol controls passed, including
+  the standalone stock-Lua catalog, the unquoted Dialogue edit, the
+  conflict after an unsaved catalog edit, and a cross-file translation
+  wrapper and checked string return in signature help. The intermediate
+  broad run passed 190 tests and recorded 405 failures. It is stored in
+  `domain-editor-signatures-retry.log` SHA
+  `c62706876dac07dd2d921b760ab82d6568183849991f728b92845aabba8806a0`.

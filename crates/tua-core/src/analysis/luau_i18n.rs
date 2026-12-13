@@ -837,12 +837,13 @@ impl super::AnalysisHost {
     ) -> Result<Option<Arc<LuauI18nCatalog>>, super::luau_spike::LuauError> {
         use super::luau_spike::LuauError;
         let snapshot = self.vfs.snapshot();
+        let modules = self.module_path_index(&snapshot);
         self.luau_projects
             .lock()
             .map_err(|_| LuauError::Transport("Luau project session lock poisoned".into()))?
             .entry(workspace.root().to_path_buf())
             .or_default()
-            .localization_catalog(self.revision, &snapshot, workspace)
+            .localization_catalog(self.revision, &snapshot, workspace, &modules)
     }
 
     pub fn luau_i18n_references(

@@ -575,6 +575,7 @@ impl ProjectSession {
         revision: u64,
         snapshot: &VfsSnapshot,
         workspace: &ProjectWorkspace,
+        modules: &ModulePathIndex,
     ) -> Result<Option<Arc<super::luau_i18n::LuauI18nCatalog>>, LuauError> {
         self.accept_scan_revision(revision)?;
         let dialogue_paths = if workspace.config().i18n.enabled {
@@ -583,6 +584,8 @@ impl ProjectSession {
                 .filter(|file| {
                     file.kind() == crate::VfsSourceKind::Dialogue
                         && file.path().starts_with(workspace.primary_source_root())
+                        && modules.luau_workspace_root(file.path()) == Some(workspace.root())
+                        && !workspace.is_ignored(file.path())
                 })
                 .map(|file| file.path().to_path_buf())
                 .collect::<Vec<_>>()
@@ -893,8 +896,12 @@ impl ProjectSession {
             }) {
                 self.source_requires.clear();
             }
-            let i18n_catalog =
-                self.localization_catalog(request.revision, request.snapshot, request.workspace)?;
+            let i18n_catalog = self.localization_catalog(
+                request.revision,
+                request.snapshot,
+                request.workspace,
+                request.modules,
+            )?;
             let host_catalog = &self
                 .host_catalog
                 .as_ref()

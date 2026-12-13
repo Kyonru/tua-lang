@@ -2363,7 +2363,7 @@ impl AnalysisHost {
         self.indexed_module_paths.contains(path) || self.vfs.file_id(path).is_some()
     }
 
-    fn module_path_index(&self, vfs: &VfsSnapshot) -> Arc<ModulePathIndex> {
+    pub(super) fn module_path_index(&self, vfs: &VfsSnapshot) -> Arc<ModulePathIndex> {
         let mut cache = self
             .module_path_index_cache
             .lock()
