@@ -94,7 +94,7 @@ project format. See [Quickstart](quickstart.md) for a first program and
 
 ## Build The CLI From Source
 
-Building Tua with Luau support from source requires Rust, Cargo, Python
+Building Tua from source requires Rust, Cargo, Python
 3.12+, CMake, Ninja, and a matching C++17 toolchain. Prepare the pinned
 analyzer archives once as a separate development dependency step:
 
@@ -104,21 +104,20 @@ python3 scripts/luau-migration/analyzer/prepare_deps.py --deps "$D" --fetch
 python3 scripts/luau-migration/analyzer/build_native.py --deps "$D" \
   --native-out "$D/native" --native-work "$D/build"
 export TUA_LUAU_SPIKE_NATIVE="$D/native/static"
-cargo build --release --locked --offline -p tua-cli --features luau-migration-spike
+cargo build --release --locked -p tua-cli
 ```
 
 The explicit `--fetch` is only a development-time archive download. For
-offline development, supply the exact pinned archives instead; the
-preparation and build scripts verify hashes. The release binary contains
+offline development, supply the exact pinned archives and cached Cargo
+dependencies, then pass `--offline` to Cargo. The preparation and build
+scripts verify archive hashes. The release binary contains
 the native analyzer statically, so running the CLI or installing the
 matching VSIX requires no network fetch, C++ toolchain, shared Luau
 library, or extra analyzer installation.
 
 Use `target/release/tua` for the CLI or select it as the VS Code server.
-An ordinary Cargo build without the native feature supports legacy
-projects during the transition. Use the native build above for fresh
-projects and follow the [migration guide](luau-migration.md) to adopt
-Luau in an existing project.
+Follow the [migration guide](luau-migration.md) to adopt Luau in an
+existing typed project.
 
 Repository contributors should use the setup and verification workflows in
 [CONTRIBUTING.md](https://github.com/Kyonru/tua-lang/blob/main/CONTRIBUTING.md).

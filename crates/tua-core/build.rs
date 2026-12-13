@@ -3,8 +3,8 @@ fn main() {
     if std::env::var_os("CARGO_FEATURE_LUAU_MIGRATION_SPIKE").is_none() {
         return;
     }
-    // Deliberately no source download or compilation during a normal build.
-    // This optional research build consumes explicitly prepared pinned libs.
+    // Link the explicitly prepared pinned frontend. Cargo does not download
+    // or compile Luau, and the CLI always enables this dependency.
     let directory = std::env::var("TUA_LUAU_SPIKE_NATIVE")
         .expect("prepare the pinned M1 libraries and set TUA_LUAU_SPIKE_NATIVE");
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").expect("Cargo target OS");

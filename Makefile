@@ -15,8 +15,8 @@ LOVE_API_ROOT ?=
 LOVE_API_REVISION := $(shell sed -n '1p' scripts/love-api-revision.txt)
 PROJECT_VERSION := $(shell node scripts/sync-version.js --print)
 
-# Explicitly prepared native archives are required for adopted projects.
-# Normal legacy-only Cargo builds do not fetch or compile upstream sources.
+# CLI builds link the explicitly prepared pinned native archives.
+# These flags also select native fixtures in the standalone library targets.
 ifneq ($(strip $(TUA_LUAU_SPIKE_NATIVE)),)
 TUA_NATIVE_FEATURES := --features luau-migration-spike
 TUA_NATIVE_WORKSPACE_FEATURES := --features tua-cli/luau-migration-spike
