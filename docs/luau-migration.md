@@ -99,6 +99,9 @@ declaration records and recursive groups.
 | Declaration-only type files | No executable Lua output |
 | `.tdialogue` | Existing source-aware dialogue DSL, typed interfaces and ordinary Lua runtime data |
 
+The project language marker applies to typed sources. Projects using ordinary
+Lua and Dialogue can run `tua check` and `tua lint` without a marker.
+
 Compound assignments, supported if-expressions, continue and interpolated
 strings are lowered to the selected target. Type declarations and assertions
 erase. The Luau VM's runtime-only facilities (including unsupported buffer

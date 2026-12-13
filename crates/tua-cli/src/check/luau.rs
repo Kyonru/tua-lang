@@ -6,15 +6,17 @@ use std::path::{Path, PathBuf};
 
 use crate::diagnostics::sorted_diagnostics;
 use crate::error::CliError;
-use crate::source::{discover_project_files, load_type_libraries, read_source_file};
+use crate::source::{discover_project_files, load_type_libraries, read_source_file, SourceFile};
 use tua_core::analysis::luau_definitions::{generate_project_definitions, project_luau_settings};
 use tua_core::analysis::luau_project_config::{effective_luau_config, EffectiveLuauConfig};
 use tua_core::analysis::luau_spike::{LuauError, LuauSettings};
 use tua_core::analysis::luau_standalone::StandaloneLuauDocument;
 use tua_core::{
     format_diagnostics_for_cli, AnalysisHost, AnalysisSourceKind, Diagnostic, DiagnosticSeverity,
-    LoadedConfig, ProjectSourceKind, ProjectWorkspace,
+    ProjectSourceKind, ProjectWorkspace,
 };
+
+use super::ProjectDiagnosticMode;
 
 pub(super) fn check_standalone(path: &Path, deny_warnings: bool) -> Result<String, CliError> {
     let root = path
@@ -89,33 +91,9 @@ fn check_configuration(
     Ok((effective, diagnostics))
 }
 
-pub(crate) fn run_luau_check(
-    cwd: &Path,
-    loaded: LoadedConfig,
-    deny_warnings: bool,
-    lint: bool,
-    strict_lint: bool,
-    love: Option<&Path>,
-) -> Result<String, CliError> {
-    // The explicitly invoked CLI check owns configured asset generation,
-    // as legacy check does. Lint, retained analyzer/LSP/API queries never
-    // enter this generation path or execute project importers.
-    let pipeline_outcome = if lint {
-        Default::default()
-    } else {
-        crate::asset_pipeline::run_asset_pipelines(cwd, &loaded.config)
-    };
-    if pipeline_outcome
-        .diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic.severity == DiagnosticSeverity::Error)
-    {
-        return Err(CliError::from_diagnostics(
-            "asset pipeline failed",
-            sorted_diagnostics(pipeline_outcome.diagnostics),
-        ));
-    }
-    let workspace = ProjectWorkspace::from_loaded(cwd, loaded);
+pub(super) fn discover_check_sources(
+    workspace: &ProjectWorkspace,
+) -> Result<Vec<SourceFile>, CliError> {
     let excluded = workspace
         .output_roots()
         .iter()
@@ -127,11 +105,60 @@ pub(crate) fn run_luau_check(
         })
         .map(|path| path.as_path())
         .collect::<Vec<_>>();
-    let sources = discover_project_files(&workspace, true, &excluded).map_err(|diagnostic| {
+    let mut sources = discover_project_files(workspace, true, &excluded).map_err(|diagnostic| {
         CliError::from_diagnostics("failed to discover Luau project sources", vec![diagnostic])
     })?;
+    sources.retain(|source| !workspace.is_ignored(&source.path));
+    Ok(sources)
+}
+
+pub(super) fn migration_required(
+    workspace: &ProjectWorkspace,
+    sources: &[SourceFile],
+) -> Option<Diagnostic> {
+    sources
+        .iter()
+        .find_map(|source| workspace.luau_adoption_diagnostic(&source.path))
+}
+
+pub(super) fn run_luau_check(
+    workspace: &ProjectWorkspace,
+    prepared_sources: Option<Vec<SourceFile>>,
+    mode: ProjectDiagnosticMode,
+    deny_warnings: bool,
+    strict_lint: bool,
+    love: Option<&Path>,
+) -> Result<String, CliError> {
+    // Explicit CLI check owns configured asset generation. Lint and
+    // read-only analysis queries use the captured sources directly.
+    let lint = mode == ProjectDiagnosticMode::Lint;
+    let pipeline_outcome = if lint {
+        Default::default()
+    } else {
+        crate::asset_pipeline::run_asset_pipelines(workspace.root(), workspace.config())
+    };
+    if pipeline_outcome
+        .diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity == DiagnosticSeverity::Error)
+    {
+        return Err(CliError::from_diagnostics(
+            "asset pipeline failed",
+            sorted_diagnostics(pipeline_outcome.diagnostics),
+        ));
+    }
+    let sources = match prepared_sources {
+        Some(sources) => sources,
+        None => discover_check_sources(workspace)?,
+    };
+    if let Some(diagnostic) = migration_required(workspace, &sources) {
+        return Err(CliError::from_diagnostics(
+            "check requires Luau migration",
+            vec![diagnostic],
+        ));
+    }
     let output_modules =
-        crate::source::authored_output_lua_paths(&workspace).map_err(|diagnostic| {
+        crate::source::authored_output_lua_paths(workspace).map_err(|diagnostic| {
             CliError::from_diagnostics("failed to admit authored output Lua", vec![diagnostic])
         })?;
     let mut host = AnalysisHost::with_config(workspace.config().clone());
@@ -143,7 +170,7 @@ pub(crate) fn run_luau_check(
     host.set_type_libraries(workspace.type_libraries().iter().cloned());
     let mut entries = BTreeMap::new();
     let mut diagnostics = pipeline_outcome.diagnostics;
-    diagnostics.extend(load_type_libraries(&mut host, &workspace));
+    diagnostics.extend(load_type_libraries(&mut host, workspace));
     // Discovery excludes only recorded unchanged generated outputs, even
     // in-place. Authored or edited Lua and sidecars still collide.
     {
@@ -236,8 +263,7 @@ pub(crate) fn run_luau_check(
             !optional_symbols
         };
     }
-    let (effective, config_diagnostics) =
-        check_configuration(&workspace, &source_paths, &settings)?;
+    let (effective, config_diagnostics) = check_configuration(workspace, &source_paths, &settings)?;
     if !config_diagnostics.is_empty() {
         diagnostics.extend(config_diagnostics);
         return Err(CliError::from_diagnostics(
@@ -265,29 +291,24 @@ pub(crate) fn run_luau_check(
     };
     if !lint {
         for request in host
-            .stock_lua_shader_validation_requests(&workspace)
+            .stock_lua_shader_validation_requests(workspace)
             .map_err(CliError::usage)?
         {
             add_shader_request(request);
         }
     }
     for (entry, source) in &entries {
-        let analysis = match host.luau_project_analysis(
-            &workspace,
-            entry,
-            &[],
-            &definitions,
-            &effective,
-            None,
-        ) {
-            Ok(analysis) => analysis,
-            Err(tua_core::analysis::luau_spike::LuauError::DomainRejected(errors)) => {
-                diagnostics.extend(errors);
-                continue;
-            }
-            Err(error) => return Err(CliError::usage(error.to_string())),
-        };
-        diagnostics.extend(host.luau_project_semantic_diagnostics(&analysis, &workspace));
+        let analysis =
+            match host.luau_project_analysis(workspace, entry, &[], &definitions, &effective, None)
+            {
+                Ok(analysis) => analysis,
+                Err(tua_core::analysis::luau_spike::LuauError::DomainRejected(errors)) => {
+                    diagnostics.extend(errors);
+                    continue;
+                }
+                Err(error) => return Err(CliError::usage(error.to_string())),
+            };
+        diagnostics.extend(host.luau_project_semantic_diagnostics(&analysis, workspace));
         if !lint {
             for request in analysis
                 .shader_catalog
@@ -317,7 +338,7 @@ pub(crate) fn run_luau_check(
     }
     for (path, source, analysis) in analyses {
         if let Err(errors) =
-            tua_core::emit::adopted::emit_luau_project_module(path, source, &workspace, &analysis)
+            tua_core::emit::adopted::emit_luau_project_module(path, source, workspace, &analysis)
         {
             diagnostics.extend(errors);
         }

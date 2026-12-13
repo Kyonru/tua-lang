@@ -8,7 +8,7 @@ use tua_core::{format_diagnostics_for_cli, DiagnosticCategory, DiagnosticSeverit
 use tua_core::{profile, AnalysisHost, AnalysisSourceKind, LoadedConfig, ProjectWorkspace};
 
 #[cfg(feature = "luau-migration-spike")]
-pub(crate) mod luau;
+mod luau;
 
 pub(crate) fn check_standalone(
     cwd: &Path,
@@ -51,10 +51,20 @@ pub(crate) fn run_check(
     deny_warnings: bool,
     love: Option<&Path>,
 ) -> Result<String, CliError> {
+    let cwd = cwd.as_ref();
+    #[cfg(feature = "luau-migration-spike")]
+    if let Some(message) = run_retained_project_diagnostics(
+        cwd,
+        &loaded,
+        ProjectDiagnosticMode::Check,
+        deny_warnings,
+        false,
+        love,
+    )? {
+        return Ok(message);
+    }
+    #[cfg(not(feature = "luau-migration-spike"))]
     if loaded.config.language == tua_core::ProjectLanguage::Luau {
-        #[cfg(feature = "luau-migration-spike")]
-        return luau::run_luau_check(cwd.as_ref(), loaded, deny_warnings, false, false, love);
-        #[cfg(not(feature = "luau-migration-spike"))]
         return Err(CliError::usage(
             "This build does not contain the upstream Luau analyzer; the adopted project cannot fall back to legacy Tua",
         ));
@@ -68,6 +78,41 @@ pub(crate) fn run_check(
         deny_warnings,
         love,
     )
+}
+
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) fn run_retained_project_diagnostics(
+    cwd: &Path,
+    loaded: &LoadedConfig,
+    mode: ProjectDiagnosticMode,
+    deny_warnings: bool,
+    strict_lint: bool,
+    love: Option<&Path>,
+) -> Result<Option<String>, CliError> {
+    let workspace = ProjectWorkspace::from_loaded(cwd, loaded.clone());
+    let prepared_sources = if workspace.config().language == tua_core::ProjectLanguage::Luau {
+        None
+    } else {
+        // Unconverted projects can still generate typed sources during
+        // explicit checks until the old CLI route is retired.
+        if mode == ProjectDiagnosticMode::Check && !workspace.config().asset_pipelines.is_empty() {
+            return Ok(None);
+        }
+        let sources = luau::discover_check_sources(&workspace)?;
+        if luau::migration_required(&workspace, &sources).is_some() {
+            return Ok(None);
+        }
+        Some(sources)
+    };
+    luau::run_luau_check(
+        &workspace,
+        prepared_sources,
+        mode,
+        deny_warnings,
+        strict_lint,
+        love,
+    )
+    .map(Some)
 }
 
 pub(crate) fn run_project_diagnostics(

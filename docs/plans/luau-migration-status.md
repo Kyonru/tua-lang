@@ -5337,3 +5337,26 @@ qualification, and M8 requires a replay using its final HEAD.
   stock syntax verification with that dependency diagnostic. Under
   `plain-check-controls`, `canonical-final/report.json` SHA
   `b883fc245a75612d82672c34d31842bf02fc0cd22f753513c8b2d830d5b0a508`.
+
+### CLI diagnostics for unmarked Lua and Dialogue projects
+
+- Unmarked projects with ordinary Lua and Dialogue share the retained
+  checker and linter. The checked inventory honors output exclusions
+  and project ignore rules. Both commands report malformed `.luaurc`
+  without rewriting the source or creating output. The typed and
+  configured importer transition routes remain until their existing
+  fixtures can move to the retained checker.
+- The unmarked and marked routes matched the frozen checker for both
+  shader diagnostics with an injected validator. The mixed source
+  regression also exercises a stock LuaJIT numeric literal and a
+  Dialogue line with a stable ID. The upstream lint fixture now
+  exercises both duplicate definitions, so the default unused-function
+  rule and the duplicate-definition rule are tested independently.
+- Under `unmarked-plain-check`, `shader-parity.json` SHA
+  `999d98b15b7e2395bcc5a459edad3138d9c1db6beab7ad8e0277369129bfa261`.
+  All 27 checker tests passed in `check-retry.log` SHA
+  `eb670755175c224ee04ce5860a906c8e06f4270ad38f3664e5603d7b0ec949ae`.
+  All five importer controls passed in `pipelines.log` SHA
+  `5521ffe4b20e47e7728817b8039befa584d1a3facc107d09fc03ab1cf275ebfc`.
+  The docs site built in `docs.log` SHA
+  `40fb46277eefec57d364688c63435651a4358ec684cd9e3c17f348a56682e4a7`.

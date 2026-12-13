@@ -1353,6 +1353,50 @@ fn check_prints_config_diagnostics() {
     assert!(!stderr.contains("panicked"));
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn unmarked_check_and_lint_support_plain_lua_and_dialogue() {
+    let temp = TempDir::new("check-unmarked-lua-and-dialogue");
+    let root = temp.path();
+    let src = root.join("src");
+    fs::create_dir_all(&src).unwrap();
+    let config = root.join(CONFIG_FILE);
+    let unmarked = "source = 'src'\nmain = 'main.lua'\n";
+    let plain = src.join("main.lua");
+    let lua = "local value = 0x10ULL\nreturn value\n";
+    fs::write(&plain, lua).unwrap();
+    let dialogue = src.join("greeting.tdialogue");
+    let greeting = "@dialogue 1\n@character Guide \"Guide\"\n\n[start]\n// @id greeting.hello\nGuide: Welcome. (end)\n";
+    fs::write(&dialogue, greeting).unwrap();
+    let run = |command: &str| tua().arg(command).current_dir(root).output().unwrap();
+    for manifest in [
+        unmarked.to_owned(),
+        format!("language = 'luau'\n{unmarked}"),
+    ] {
+        fs::write(&config, manifest).unwrap();
+        for (command, expected) in [("check", "checked 1 file(s)"), ("lint", "linted 1 file(s)")] {
+            let output = run(command);
+            assert!(output.status.success(), "{output:?}");
+            assert!(String::from_utf8_lossy(&output.stdout).contains(expected));
+        }
+    }
+
+    fs::write(&config, unmarked).unwrap();
+    fs::write(root.join(".luaurc"), r#"{"languageMode":"invalid"}"#).unwrap();
+    for command in ["check", "lint"] {
+        let output = run(command);
+        assert!(!output.status.success(), "{output:?}");
+        let diagnostics = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            diagnostics.contains(".luaurc:") && diagnostics.contains("TL3001"),
+            "{diagnostics}"
+        );
+    }
+    assert_eq!(fs::read_to_string(plain).unwrap(), lua);
+    assert_eq!(fs::read_to_string(dialogue).unwrap(), greeting);
+    assert!(!root.join("build").exists());
+}
+
 #[test]
 fn check_exits_successfully_for_clean_project() {
     let temp = TempDir::new("check-clean");
@@ -2401,6 +2445,7 @@ local retained = _
 local function repeated()
   return 1
 end
+local previous = repeated()
 local function repeated()
   return 2
 end
@@ -2415,7 +2460,7 @@ local function scratch()
   return Scratch
 end
 
-return extent, retained, repeated(), misleading, negated, huge, scratch()
+return extent, retained, previous, repeated(), misleading, negated, huge, scratch()
 "#,
     )
     .unwrap();
@@ -2428,11 +2473,11 @@ return extent, retained, repeated(), misleading, negated, huge, scratch()
     for expected in [
         "3:1 warning TL4037",
         "6:18 warning TL4039",
-        "11:16 warning TL4046",
-        "16:20 warning TL4048",
-        "17:17 warning TL4051",
-        "18:14 warning TL4050",
-        "21:3 warning TL4052",
+        "12:16 warning TL4046",
+        "17:20 warning TL4048",
+        "18:17 warning TL4051",
+        "19:14 warning TL4050",
+        "22:3 warning TL4052",
     ] {
         assert!(
             diagnostics.contains(&format!("main.luau:{expected}")),
