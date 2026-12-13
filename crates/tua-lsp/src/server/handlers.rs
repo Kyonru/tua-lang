@@ -1960,8 +1960,9 @@ impl LspServer {
         tokens: &super::scheduler::RequestCancellation,
     ) -> Value {
         use tua_core::analysis::luau_spike::{
-            adopted_editor_code_actions, adopted_love_callback_action, LuauEditorOperation,
-            LuauQuery, LuauQueryDetails, LuauStatus,
+            adopted_editor_code_actions, adopted_local_annotation_actions,
+            adopted_love_callback_action, LuauEditorOperation, LuauEditorOptions, LuauQuery,
+            LuauQueryDetails, LuauStatus,
         };
         let id = message.get("id").cloned().unwrap_or(Value::Null);
         let Some(document) = self.document_request(message) else {
@@ -2019,6 +2020,10 @@ impl LspServer {
                     .collect::<Vec<_>>()),
             );
         }
+        let selection = SourceSpan {
+            start: range.start,
+            end: range.end,
+        };
         let analysis = match self.analysis.luau_analysis(
             &document.path,
             &[LuauQuery {
@@ -2026,7 +2031,10 @@ impl LspServer {
                 position: range.start,
                 complete: false,
                 operation: Some(LuauEditorOperation::CodeActions),
-                options: None,
+                options: Some(LuauEditorOptions {
+                    range: Some(selection),
+                    ..Default::default()
+                }),
             }],
             cancellation,
         ) {
@@ -2048,6 +2056,7 @@ impl LspServer {
             omission,
             pool_wraps,
             missing_love_callbacks,
+            local_annotations,
             ..
         }) = analysis
             .analysis
@@ -2061,10 +2070,6 @@ impl LspServer {
             return error_response(id, -32803, reason.clone());
         }
         let diagnostics = self.analysis.adopted_diagnostics_for_analysis(&analysis);
-        let selection = SourceSpan {
-            start: range.start,
-            end: range.end,
-        };
         let default_diagnostics = tua_core::DiagnosticsConfig::default();
         let diagnostics_config = self
             .analysis
@@ -2088,6 +2093,12 @@ impl LspServer {
             &kinds,
         ));
         if kinds.is_empty() || kinds.contains(&tua_core::AssistKind::QuickFix) {
+            actions.extend(adopted_local_annotation_actions(
+                local_annotations,
+                &document.path,
+                document.source,
+                selection,
+            ));
             actions.extend(tua_core::analysis::luau_spike::adopted_pool_wrap_actions(
                 pool_wraps,
                 &document.path,

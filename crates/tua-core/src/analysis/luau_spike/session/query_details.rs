@@ -14,7 +14,9 @@ mod call_hierarchy_details;
 #[path = "code_action_details.rs"]
 mod code_action_details;
 pub use code_action_details::*;
-use code_action_details::{validate_code_actions, validate_missing_love_callbacks};
+use code_action_details::{
+    validate_code_actions, validate_local_annotations, validate_missing_love_callbacks,
+};
 #[path = "type_import_details.rs"]
 mod type_import_details;
 pub use type_import_details::*;
@@ -126,7 +128,7 @@ impl LuauEditorOptions {
                         !name.is_empty() && name.len() <= 1024 && !name.contains('\0')
                     })
             }),
-            Some(InlayHints | SemanticTokens) => options.is_none_or(|options| {
+            Some(InlayHints | SemanticTokens | CodeActions) => options.is_none_or(|options| {
                 options.include_declaration.is_none()
                     && options.new_name.is_none()
                     && options.type_import_candidates.is_empty()
@@ -405,6 +407,8 @@ pub enum LuauQueryDetails {
         pool_wraps: Vec<LuauPoolWrap>,
         #[serde(rename = "missingLoveCallbacks", default)]
         missing_love_callbacks: Vec<LuauMissingLoveCallback>,
+        #[serde(rename = "localAnnotations", default)]
+        local_annotations: Vec<LuauLocalAnnotation>,
     },
     TypeImports {
         contracts: Vec<LuauTypeImportCandidate>,
@@ -1158,6 +1162,7 @@ pub(super) fn validate_and_remap(
                 missing_types,
                 pool_wraps,
                 missing_love_callbacks,
+                local_annotations,
             }) => {
                 validate_code_actions(actions, omission.as_deref(), source)?;
                 validate_missing_types(missing_types, omission.as_deref(), source)?;
@@ -1166,6 +1171,12 @@ pub(super) fn validate_and_remap(
                     missing_love_callbacks,
                     omission.as_deref(),
                     source,
+                )?;
+                validate_local_annotations(
+                    local_annotations,
+                    omission.as_deref(),
+                    source,
+                    editor_query_range(source, expected.options.as_ref())?,
                 )?;
             }
             Some(LuauQueryDetails::TypeImports { contracts }) => {

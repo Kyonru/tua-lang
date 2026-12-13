@@ -4,6 +4,7 @@
 // Preserve runtime require order and side effects. The upstream Luau-LSP
 // CodeAction implementation is the precedent; this narrower stock Lua
 // target deliberately does not sort runtime requires or delete call effects.
+#include "authored_expression.hpp"
 #include "editor_source_index.hpp"
 #include "editor_references.hpp"
 #include "editor_type_imports.hpp"
@@ -12,6 +13,7 @@
 #include "love_callback_order.hpp"
 #include <Luau/LinterConfig.h>
 #include <Luau/Error.h>
+#include <Luau/Parser.h>
 
 namespace tua_editor
 {
@@ -94,6 +96,7 @@ struct CodeActionNames : AstVisitor
     std::set<std::string> names;
     std::map<CodeActionLocationKey, AstLocal*> locals;
     std::map<CodeActionLocationKey, AstStat*> singleStatements;
+    std::vector<const AstStatLocal*> localDeclarations;
     size_t visited = 0;
 
     explicit CodeActionNames(const std::shared_ptr<FrontendCancellationToken>& cancellation)
@@ -123,6 +126,7 @@ struct CodeActionNames : AstVisitor
     }
     bool visit(AstStatLocal* node) override
     {
+        localDeclarations.push_back(node);
         for (auto variable : node->vars)
             local(variable, node->vars.size == 1 ? node : nullptr);
         return step();
@@ -163,6 +167,72 @@ struct CodeActionNames : AstVisitor
         return step();
     }
 };
+
+inline bool spellableAnnotation(const ToStringResult& rendering)
+{
+    if (rendering.invalid || rendering.error || rendering.cycle || rendering.truncated ||
+        rendering.name.empty() || rendering.name.size() > maxLabelBytes ||
+        rendering.name.find(tua_domain_spike::prefix) != std::string::npos)
+        return false;
+    const std::string declaration = "type T = " + rendering.name;
+    Allocator allocator;
+    AstNameTable astNames(allocator);
+    const auto parsed = Parser::parse(declaration.data(), declaration.size(), astNames, allocator);
+    return parsed.errors.empty() && parsed.root->body.size == 1 && parsed.root->body.data[0]->is<AstStatTypeAlias>();
+}
+
+inline Json localAnnotationDetails(const CodeActionNames& names, const Module& module, const IndexedEditorSource& view,
+    const Json& query, FrontendCancellationToken& cancellation)
+{
+    Json result = Json::array();
+    std::optional<Location> selection;
+    if (const auto range = query.find("range"); range != query.end())
+        selection = readEditorSpan(*range);
+    for (const auto declaration : names.localDeclarations)
+    {
+        if (cancellation.requested() || result.size() == maxCodeActions)
+            break;
+        // Reuse the checked scope for all bindings on the same statement.
+        ScopePtr scope;
+        for (size_t index = 0; index < declaration->vars.size && result.size() < maxCodeActions; ++index)
+        {
+            const auto local = declaration->vars.data[index];
+            if (local->annotation || local->name == "_")
+                continue;
+            const auto authored = view.exact(local->location);
+            if (!authored || (selection && !selection->containsClosed(authored->end)))
+                continue;
+            if (index < declaration->values.size)
+            {
+                const auto initializer = tua_source::ungroup(declaration->values.data[index]);
+                if (initializer->is<AstExprFunction>())
+                    continue;
+                // An import creates a type namespace. An annotation at this
+                // binding cannot name types from the namespace it creates.
+                if (const auto call = initializer->as<AstExprCall>())
+                    if (const auto global = tua_source::ungroup(call->func)->as<AstExprGlobal>(); global && global->name == "require")
+                        continue;
+            }
+            if (!scope)
+                scope = findScopeAtPosition(module, declaration->location.begin);
+            const auto binding = scope ? scope->lookup(local) : std::nullopt;
+            if (!binding)
+                continue;
+            const auto type = follow(*binding);
+            if (get<AnyType>(type) || get<UnknownType>(type) || get<ErrorType>(type))
+                continue;
+            ToStringOptions options;
+            options.scope = scope;
+            options.hideTableKind = true;
+            options.ignoreSyntheticName = true;
+            options.maxTypeLength = maxLabelBytes;
+            const auto rendering = toStringDetailed(type, options);
+            if (spellableAnnotation(rendering))
+                result.push_back({{"binding", span(*authored)}, {"type", rendering.name}});
+        }
+    }
+    return result;
+}
 
 inline std::optional<Location> typoPropertyLocation(const SourceModule& source, const IndexedEditorSource& view,
     const Location& error, const Name& key)
@@ -439,9 +509,9 @@ struct CodeActionCollector
 
 inline Json codeActionDetails(const Module& module, const SourceModule& source, const ModuleName& entry,
     const tua_domain_spike::ProjectionMapping& projection, const std::shared_ptr<FrontendCancellationToken>& cancellation,
-    const Json& request, const Json& facts, bool typeErrorsEnabled,
+    const Json& request, const Json& query, const Json& facts, bool typeErrorsEnabled,
     const tua_doc::Index& annotations, const Json* documentWarnings, const std::set<Position>* usedImports,
-    bool includeLoveCallbacks)
+    bool includeLoveCallbacks, bool includeLocalAnnotations)
 {
     if (!source.parseErrors.empty())
         return {{"kind", "code-actions"}, {"actions", Json::array()}, {"omission", "Code edits require a complete authored syntax tree"}};
@@ -468,6 +538,8 @@ inline Json codeActionDetails(const Module& module, const SourceModule& source, 
     Json details{{"kind", "code-actions"}, {"actions", std::move(collector.actions)}, {"missingTypes", std::move(missing)}};
     if (includeLoveCallbacks)
         details["missingLoveCallbacks"] = loveCallbackInsertions(source, view, *cancellation);
+    if (includeLocalAnnotations)
+        details["localAnnotations"] = localAnnotationDetails(collector.names, module, view, query, *cancellation);
     return details;
 }
 } // namespace tua_editor

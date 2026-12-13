@@ -57,13 +57,13 @@ legacy deletion is authorized by a partial spike.
   check, build, watch, dev, test and packaging on the pinned path. The
   latest complete quiet CLI workflow replay passed all 199 cases and the
   complete linked Core replay passed 2,356 tests with one ignored. The
-  latest full editor inventory passed 367 of 624 fixtures. Five subsequent
-  workspace checks and the stock side-effect import replay passed. The
-  ordinary marker-free `.lua` route now uses the retained editor frontend
-  and its 59-fixture Lua interop replay passed. Continue from the evidence
-  at the end of this ledger. Nonstandard file associations, remaining
-  editor fixtures, legacy retirement and exact final host, package and
-  latency qualification are pending. Intel editor qualification stays local.
+  latest full editor inventory passed 382 of 627 fixtures with 245 failures
+  to reconcile. The ordinary marker-free `.lua` route uses the retained
+  editor frontend and passed its 59-fixture Lua interop replay. Continue
+  from the evidence at the end of this ledger. Nonstandard file associations,
+  remaining editor fixtures, legacy retirement and exact final host,
+  package and latency qualification are pending. Intel editor qualification
+  stays local.
 
 ## Baseline and resume point
 
@@ -7059,3 +7059,33 @@ qualification, and M8 requires a replay using its final HEAD.
   `aa5361924e57013e85dd68e001e4d0e2964c5d7cdbd807ae0b29bcc2bca58b77`.
   `native-love-completion-catalog-proof/report.json` SHA
   `115bcdfb4d42b49b8c30e64f1b59347d7cb7761b6763f05b3e56254e446df763`.
+  The workspace Clippy command also passed with `-D warnings`.
+  `native-love-completion-catalog-clippy.log` SHA
+  `0e331c17b4f298c2da04aa9bd067fa9c92c6bb6eba398aeaaa701dba5baa017a`.
+- The complete editor inventory of the marker-free stock routing candidate
+  finished with 382 passing and 245 failing fixtures. Twelve previously
+  failing fixtures and all three new fixtures passed. Every previously
+  passing fixture still passed. The remaining failures include legacy
+  syntax fixtures, scheduler assertions tied to the legacy engine, and
+  editorial parity gaps still under investigation. This snapshot predates
+  checked LuaCATS tag navigation, LÖVE completion and callback source
+  actions. M8 retirement and final verification remain open.
+  `m8-marker-free-stock-revised-routing-inventory.log` SHA
+  `72738cece5210e0413aa98b455caebec990ffe161cb0e1399012329b82e2c510`.
+  `m8-marker-free-stock-revised-routing-inventory.json` SHA
+  `11e0504a15ed35dc99c17ae7bfe99cb0d15e2c4aa5c7438f295e3632bbbe6053`.
+- Restored the optional local annotation quick fix from the checked Luau
+  binding and its authored insertion range. The action respects selection,
+  leaves ordinary Lua alone, and preserves the type namespace created by a
+  require. Six linked editor checks passed, including a qualified alias
+  inferred across `.tua` and `.luau`. A repeated native request checked
+  zero modules. LSP, read-only API and MCP agreed on the exact edit. The
+  updated fixture formatted, checked and built. The annotation erased to
+  one additional space in the emitted statement, and both emitted versions
+  passed the same assertion in stock Lua 5.1 and LuaJIT.
+  `native-local-annotations-linked-final.log` SHA
+  `cbdbd4efc92eed7ad6464bdae49d53b068bbc96599652fdf4e5afbf5b2d2b72f`.
+  `native-local-annotations-native.json` SHA
+  `de975afef5ccb9254b5646986b0a907cb62682f1d05e66bc01ad84f8bacafc8e`.
+  `native-local-annotations-proof/report.json` SHA
+  `d7ca72fe4d744b6e4af3926c7d918f04f802c2067e322383d1c4cd89a1475006`.

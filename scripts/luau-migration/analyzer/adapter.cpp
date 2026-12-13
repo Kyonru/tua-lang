@@ -3478,11 +3478,13 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             {
                 const auto guidance = session.documentGuidance.find(entry);
                 const auto usage = session.typeUsage.find(entry);
+                const bool authored = roles.value(entry, "authored") == "authored";
+                const auto suffix = std::string_view(entry).substr(entry.find_last_of('.') + 1);
                 auto details = tua_editor::codeActionDetails(*module, *source, entry, projection, cancellation,
-                    request, response, session.config.getConfig(entry, {}).typeErrors, session.documentAnnotations,
+                    request, query, response, session.config.getConfig(entry, {}).typeErrors, session.documentAnnotations,
                     guidance == session.documentGuidance.end() ? nullptr : &guidance->second,
                     usage == session.typeUsage.end() ? nullptr : &usage->second.usedImports,
-                    nativeLove && roles.value(entry, "authored") == "authored");
+                    nativeLove && authored, authored && (suffix == "tua" || suffix == "luau"));
                 if (!details.contains("omission"))
                     for (const auto& fact : vectorLengthFacts)
                     {

@@ -112,7 +112,7 @@ inline void validateQueries(const Json& queries)
                 throw std::runtime_error("Unknown editor query operation");
             if (query.contains("range"))
             {
-                if (operation != "inlay-hints" && operation != "semantic-tokens")
+                if (operation != "inlay-hints" && operation != "semantic-tokens" && operation != "code-actions")
                     throw std::runtime_error("Unexpected editor query range");
                 const Json& range = query.at("range");
                 const auto readPosition = [](const Json& value) {

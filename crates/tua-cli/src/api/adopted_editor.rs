@@ -3,8 +3,9 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 use tua_core::analysis::luau_spike::{
-    adopted_editor_code_actions, adopted_love_callback_action, LuauEditorOperation, LuauQuery,
-    LuauQueryDetails, LuauStatus,
+    adopted_editor_code_actions, adopted_local_annotation_actions, adopted_love_callback_action,
+    LuauBytePosition, LuauEditorOperation, LuauEditorOptions, LuauQuery, LuauQueryDetails,
+    LuauStatus,
 };
 use tua_core::{AnalysisHost, AssistKind, ProjectWorkspace, SourcePosition, SourceSpan};
 
@@ -43,6 +44,9 @@ impl AdoptedInputs {
         let source = host
             .source_text(path)
             .ok_or_else(|| ApiError::invalid_params("path is not indexed"))?;
+        let range = (LuauBytePosition::from_source_position(source, selection.start).is_some()
+            && LuauBytePosition::from_source_position(source, selection.end).is_some())
+        .then_some(selection);
         let analysis = self.analyze(
             host,
             workspace,
@@ -52,7 +56,10 @@ impl AdoptedInputs {
                 position: SourcePosition { line: 1, column: 1 },
                 complete: false,
                 operation: Some(LuauEditorOperation::CodeActions),
-                options: None,
+                options: range.map(|range| LuauEditorOptions {
+                    range: Some(range),
+                    ..Default::default()
+                }),
             }],
             true,
         )?;
@@ -67,6 +74,7 @@ impl AdoptedInputs {
             omission,
             pool_wraps,
             missing_love_callbacks,
+            local_annotations,
             ..
         }) = analysis
             .analysis
@@ -105,6 +113,12 @@ impl AdoptedInputs {
         ));
         actions.extend(host.luau_i18n_quick_fixes(&analysis, workspace, selection));
         if role.is_typed() {
+            actions.extend(adopted_local_annotation_actions(
+                local_annotations,
+                path,
+                source,
+                selection,
+            ));
             let definitions = self
                 .definitions
                 .as_ref()

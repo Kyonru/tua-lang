@@ -250,21 +250,73 @@ local player: Player = nil
     assert_eq!(range_text(source, &edits[0]["range"]), "Player");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_adds_missing_local_annotation() {
-    let uri = "file:///tmp/code-action-annotation.tua";
-    let source = "local hp = 10\n";
-    let output = run_messages(vec![
-        did_open(uri, source),
-        code_action_request(2, uri, 0, 0, 0, 20, Vec::new()),
-    ]);
-    let action = code_action_result(&output, 2, 0);
+    let temp = TempProject::new("code-action-annotation");
+    let source = "local hp, name = 10, \"Ada\"\nreturn hp, name\n";
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    let uri = temp.uri_for("src/main.tua");
+    let lua_uri = temp.uri_for("src/stock.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, source));
+    server.send(code_action_request(2, &uri, 0, 6, 0, 8, Vec::new()));
+    let actions = response_with_id(server.output(), 2)["result"]
+        .as_array()
+        .expect("checked local annotation actions");
+    assert_eq!(actions.len(), 1);
+    let action = &actions[0];
 
     assert_eq!(action["title"], "Add type annotation `: number`");
     assert_eq!(action["kind"], "quickfix");
-    assert_eq!(action["edit"]["changes"][uri][0]["newText"], ": number");
+    let edit = &action["edit"]["changes"][&uri][0];
+    assert_eq!(edit["newText"], ": number");
     assert_eq!(
-        range_text(source, &action["edit"]["changes"][uri][0]["range"]),
-        ""
+        edit["range"],
+        json!({"start":{"line":0,"character":8},"end":{"line":0,"character":8}})
+    );
+    server.send(did_change(&uri, "local hp: number = 10\nreturn hp\n", 2));
+    server.send(code_action_request(3, &uri, 0, 6, 0, 8, Vec::new()));
+    server.send(did_open(&lua_uri, source));
+    server.send(code_action_request(4, &lua_uri, 0, 6, 0, 8, Vec::new()));
+    for id in [3, 4] {
+        assert_eq!(response_with_id(server.output(), id)["result"], json!([]));
+    }
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn code_action_uses_imported_local_annotation_type() {
+    let temp = TempProject::new("code-action-imported-annotation");
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    temp.write(
+        "src/world.luau",
+        r#"export type Actor = { hp: number }
+
+local function make(): Actor
+    return { hp = 7 }
+end
+
+return { make = make }
+"#,
+    );
+    let source =
+        "local world = require(\"./world\")\nlocal actor = world.make()\nreturn actor.hp\n";
+    let uri = temp.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, source));
+    server.send(code_action_request(2, &uri, 0, 0, 2, 15, Vec::new()));
+
+    let actions = response_with_id(server.output(), 2)["result"]
+        .as_array()
+        .expect("checked imported annotation actions");
+    assert_eq!(actions.len(), 1);
+    let edit = &actions[0]["edit"]["changes"][&uri][0];
+    assert_eq!(edit["newText"], ": world.Actor");
+    assert_eq!(
+        edit["range"],
+        json!({"start":{"line":1,"character":11},"end":{"line":1,"character":11}})
     );
 }
 

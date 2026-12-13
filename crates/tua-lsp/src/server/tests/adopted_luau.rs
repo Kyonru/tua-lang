@@ -2533,7 +2533,16 @@ return shadow()
         response_with_id(server.output(), 4)["result"]["items"],
         json!([])
     );
-    assert_eq!(response_with_id(server.output(), 5)["result"], json!([]));
+    let reply = response_with_id(server.output(), 5);
+    let actions = reply["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"));
+    assert!(
+        actions.iter().all(|action| action["title"]
+            .as_str()
+            .is_some_and(|title| title.starts_with("Add type annotation "))),
+        "{reply}"
+    );
 }
 
 #[test]

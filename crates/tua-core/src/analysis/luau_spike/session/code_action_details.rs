@@ -187,6 +187,72 @@ pub struct LuauMissingLoveCallback {
     before: Option<LuauBytePosition>,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauLocalAnnotation {
+    binding: LuauSpan,
+    #[serde(rename = "type")]
+    ty: String,
+}
+
+pub(super) fn validate_local_annotations(
+    annotations: &[LuauLocalAnnotation],
+    omission: Option<&str>,
+    source: &str,
+    selection: Option<LuauSpan>,
+) -> Result<(), LuauError> {
+    if annotations.is_empty() {
+        return Ok(());
+    }
+    let lines = AuthoredLines::new(source);
+    if omission.is_some()
+        || annotations.len() > 512
+        || annotations.iter().any(|annotation| {
+            let binding = annotation.binding;
+            binding.start.0 != binding.end.0
+                || !lines
+                    .0
+                    .get(binding.start.0 as usize)
+                    .and_then(|line| line.get(binding.start.1 as usize..binding.end.1 as usize))
+                    .is_some_and(identifier)
+                || selection
+                    .is_some_and(|range| binding.end < range.start || binding.end > range.end)
+                || annotation.ty.is_empty()
+                || annotation.ty.len() > 8192
+                || annotation.ty.contains(['\0', '\x1f'])
+        })
+    {
+        return Err(transport("Invalid native local annotation"));
+    }
+    Ok(())
+}
+
+pub fn adopted_local_annotation_actions<'a>(
+    annotations: &'a [LuauLocalAnnotation],
+    path: &'a Path,
+    source: &'a str,
+    selection: SourceSpan,
+) -> impl Iterator<Item = CodeAction> + 'a {
+    let lines = AuthoredLines::new(source);
+    annotations.iter().filter_map(move |annotation| {
+        let at = lines.position(annotation.binding.end)?;
+        let span = SourceSpan { start: at, end: at };
+        if !overlaps(span, selection) {
+            return None;
+        }
+        let new_text = format!(": {}", annotation.ty);
+        Some(action(
+            format!("Add type annotation `{new_text}`"),
+            AssistKind::QuickFix,
+            path,
+            vec![TextEdit {
+                path: path.to_path_buf(),
+                span,
+                new_text,
+            }],
+        ))
+    })
+}
+
 pub(super) fn validate_missing_love_callbacks(
     callbacks: &[LuauMissingLoveCallback],
     omission: Option<&str>,
