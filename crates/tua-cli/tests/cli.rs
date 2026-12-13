@@ -436,7 +436,11 @@ fn init_does_not_overwrite_existing_main() {
 fn builtin_tween_checks_bundles_and_yields_to_a_project_runtime() {
     let temp = TempDir::new("builtin-tween");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -496,7 +500,13 @@ end
         .output()
         .expect("failed to run tua check");
     assert!(!check.status.success());
-    assert!(String::from_utf8_lossy(&check.stderr).contains("found \"bounce\""));
+    let diagnostics = String::from_utf8(check.stderr).unwrap();
+    let expected = if cfg!(feature = "luau-migration-spike") {
+        r#"main.tua:1:40 error TL1100: Type '"bounce"' could not be converted"#
+    } else {
+        r#"found "bounce""#
+    };
+    assert!(diagnostics.contains(expected), "{diagnostics}");
 }
 
 #[test]
@@ -751,7 +761,11 @@ fn scene3d_box_example_is_typed_and_only_bundled_on_use() {
 fn builtin_camera_checks_and_bundles() {
     let temp = TempDir::new("builtin-camera");
 
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("failed to write config");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("failed to write config");
     fs::create_dir_all(temp.path().join("src")).expect("failed to create source");
     fs::write(
         temp.path().join("src/main.tua"),
@@ -796,8 +810,16 @@ end
         .output()
         .expect("failed to run tua check");
     let stderr = String::from_utf8_lossy(&check.stderr);
-    assert!(stderr.contains("found \"orbit\""), "{stderr}");
-    assert!(stderr.contains("main.tua:2:"), "{stderr}");
+    if cfg!(feature = "luau-migration-spike") {
+        assert!(
+            stderr.contains(r#"main.tua:1:34 error TL1100: Type '"orbit"' could not be converted"#)
+                && stderr.contains("main.tua:2:11 error TL1100: Type 'string' could not be converted into 'number'"),
+            "{stderr}"
+        );
+    } else {
+        assert!(stderr.contains("found \"orbit\""), "{stderr}");
+        assert!(stderr.contains("main.tua:2:"), "{stderr}");
+    }
 }
 
 fn stored_zip_names(bytes: &[u8]) -> Vec<String> {
@@ -1571,7 +1593,28 @@ fn generic_array_invariance_blocks_a_runtime_type_corruption() {
     let Some(lua) = working_lua_runtime() else {
         return;
     };
-    let source = r#"
+    let native = cfg!(feature = "luau-migration-spike");
+    let (source, invalid_write, valid_write) = if native {
+        (
+            r#"type Animal = { name: string }
+type Cat = { name: string, meow: () -> string }
+
+local function overwrite<T>(items: {T}, value: T)
+    items[1] = value
+end
+
+local cats: {Cat} = { { name = "Momo", meow = function() return "meow" end } }
+local animal: Animal = { name = "animal" }
+overwrite(cats, animal)
+local cat: Cat = cats[1]
+assert(cat.meow() == "meow")
+"#,
+            "local animal: Animal = { name = \"animal\" }\noverwrite(cats, animal)",
+            "overwrite(cats, { name = \"Momo\", meow = function() return \"meow\" end })",
+        )
+    } else {
+        (
+            r#"
 open class Animal {
   init() {}
 }
@@ -1588,9 +1631,14 @@ local animal: Animal = Animal.new()
 overwrite(cats, animal)
 local cat: Cat = cats[1]
 assert(cat:meow() == "meow")
-"#;
+"#,
+            "local animal: Animal = Animal.new()\noverwrite(cats, animal)",
+            "local other_cat: Cat = Cat.new()\noverwrite(cats, other_cat)",
+        )
+    };
     let temp = TempDir::new("generic-array-invariance");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("write config");
+    let config = diagnostic_project_config(DEFAULT_CONFIG_TEXT);
+    fs::write(temp.path().join(CONFIG_FILE), &config).expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
     fs::write(temp.path().join("src/main.tua"), source).expect("write source");
 
@@ -1603,19 +1651,37 @@ assert(cat:meow() == "meow")
         !checked.status.success(),
         "unsafe generic write was accepted"
     );
-    assert!(
-        String::from_utf8_lossy(&checked.stderr).contains("TL1015"),
-        "{}",
-        String::from_utf8_lossy(&checked.stderr)
-    );
+    let diagnostics = String::from_utf8(checked.stderr).unwrap();
+    if native {
+        assert!(
+            diagnostics.contains("error TL1100")
+                && diagnostics.contains(
+                    "No valid instantiation could be inferred for generic type parameter T"
+                ),
+            "{diagnostics}"
+        );
+    } else {
+        assert!(diagnostics.contains("TL1015"), "{diagnostics}");
+    }
 
-    // The emitter is deliberately exercised separately from checking to show
-    // the concrete Lua failure the checker prevents. Generic annotations erase;
-    // Lua itself permits the write, then the Cat-only method call fails.
-    let emitted = tua_core::emit::emit_tua_source("src/main.tua", source)
-        .expect("unchecked emission should preserve the ordinary Lua operation");
-    let emitted_path = temp.path().join("unsafe.lua");
-    fs::write(&emitted_path, emitted).expect("write emitted Lua");
+    // Explicit diagnostic emission preserves the runtime operation so both
+    // the unsafe Lua write and the subsequent repair can be exercised.
+    let emitted_path = if native {
+        let output = tua()
+            .args(["build", "--emit-on-error"])
+            .current_dir(temp.path())
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("error TL1100"));
+        temp.path().join("build/main.lua")
+    } else {
+        let emitted = tua_core::emit::emit_tua_source("src/main.tua", source)
+            .expect("unchecked emission should preserve the ordinary Lua operation");
+        let path = temp.path().join("unsafe.lua");
+        fs::write(&path, emitted).expect("write emitted Lua");
+        path
+    };
     let runtime = Command::new(&lua)
         .arg(&emitted_path)
         .output()
@@ -1630,17 +1696,12 @@ assert(cat:meow() == "meow")
         "unexpected runtime failure: {runtime_stderr}"
     );
 
-    let safe_temp = TempDir::new("generic-array-safe-runtime");
-    fs::write(safe_temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("write safe config");
-    fs::create_dir_all(safe_temp.path().join("src")).expect("create safe source directory");
-    let safe_source = source.replace(
-        "local animal: Animal = Animal.new()\noverwrite(cats, animal)",
-        "local other_cat: Cat = Cat.new()\noverwrite(cats, other_cat)",
-    );
-    fs::write(safe_temp.path().join("src/main.tua"), safe_source).expect("write safe source");
+    assert!(source.contains(invalid_write));
+    let safe_source = source.replace(invalid_write, valid_write);
+    fs::write(temp.path().join("src/main.tua"), safe_source).expect("write safe source");
     let built = tua()
         .arg("build")
-        .current_dir(safe_temp.path())
+        .current_dir(temp.path())
         .output()
         .expect("build safe generic write");
     assert!(
@@ -1649,7 +1710,7 @@ assert(cat:meow() == "meow")
         String::from_utf8_lossy(&built.stderr)
     );
     let safe_runtime = Command::new(&lua)
-        .arg(safe_temp.path().join("build/main.lua"))
+        .arg(temp.path().join("build/main.lua"))
         .output()
         .expect("run safe emitted Lua");
     assert!(
@@ -1778,9 +1839,68 @@ fn protocol_polymorphic_dispatch_preserves_runtime_receiver_identity() {
 #[test]
 fn imported_generic_protocol_bounds_keep_project_conformance_diagnostics() {
     let temp = TempDir::new("imported-generic-protocol-bound");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).expect("write config");
+    let native = cfg!(feature = "luau-migration-spike");
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .expect("write config");
     fs::create_dir_all(temp.path().join("src")).expect("create source directory");
-    for (path, source) in [
+    let fixtures = if native {
+        [
+            (
+                "src/contracts.luau",
+                r#"export type Updatable = { kind: "actor", update: (number) -> () }
+return {}
+"#,
+            ),
+            (
+                "src/relay.tua",
+                r#"local Contracts = require("./contracts")
+export type Updatable = Contracts.Updatable
+return {}
+"#,
+            ),
+            (
+                "src/api.tua",
+                r#"local Relay = require("./relay")
+local function tick<T>(value: T & Relay.Updatable): T
+    value.update(1)
+    return value
+end
+return { tick = tick }
+"#,
+            ),
+            (
+                "src/actors.luau",
+                r#"export type Actor = { kind: "actor", update: (number) -> (), value: number }
+local function new(): Actor
+    return { kind = "actor", update = function(_delta) end, value = 7 }
+end
+return { new = new }
+"#,
+            ),
+            (
+                "src/lookalike.tua",
+                r#"local function new()
+    return { update = function(_delta: number) end }
+end
+return { new = new }
+"#,
+            ),
+            (
+                "src/main.tua",
+                r#"local api = require("./api")
+local actors = require("./actors")
+local updated = api.tick(actors.new())
+local value: number = updated.value
+local lookalike = require("./lookalike")
+return value, api.tick(lookalike.new())
+"#,
+            ),
+        ]
+    } else {
+        [
         (
             "src/contracts.d.tua",
             "export protocol Updatable {\n  update(dt: number): nil\n}\n",
@@ -1805,7 +1925,9 @@ fn imported_generic_protocol_bounds_keep_project_conformance_diagnostics() {
             "src/main.tua",
             "local api = require(\"api\")\nlocal actors = require(\"actors\")\nlocal lookalikes = require(\"lookalike\")\nlocal actor = actors.Actor.new()\nlocal _valid = api.tick(actor)\nlocal _invalid = api.tick(lookalikes.Lookalike.new())\n",
         ),
-    ] {
+        ]
+    };
+    for (path, source) in fixtures {
         fs::write(temp.path().join(path), source).expect("write project fixture");
     }
 
@@ -1816,6 +1938,15 @@ fn imported_generic_protocol_bounds_keep_project_conformance_diagnostics() {
         .expect("run project check");
     assert!(!check.status.success(), "the nonconforming class must fail");
     let stderr = String::from_utf8_lossy(&check.stderr);
+    if native {
+        assert!(
+            stderr.contains("main.tua:6:24 error TL1100")
+                && stderr.contains("could not be converted into 'Updatable'"),
+            "{stderr}"
+        );
+        assert_eq!(stderr.matches("error TL").count(), 1, "{stderr}");
+        return;
+    }
     assert!(
         stderr.contains("requires explicit conformance") && stderr.contains("Lookalike"),
         "project checking should retain the real nonconformance error:\n{stderr}"
@@ -8185,7 +8316,7 @@ fn unit_test_dedicated_root_checks_builds_and_excludes_production_specs() {
     fs::rename(temp.path().join("src/spec"), temp.path().join("tests")).unwrap();
     fs::write(
         temp.path().join("tua.toml"),
-        "source='src'\nout='build'\n[test]\nsource='tests'\n",
+        diagnostic_project_config("source='src'\nout='build'\n[test]\nsource='tests'\n"),
     )
     .unwrap();
     fs::write(
@@ -9395,7 +9526,11 @@ return Dialogue.new(document)
 #[test]
 fn dialogue_and_queue_builtins_are_typed_opt_in_and_shadowable() {
     let temp = TempDir::new("dialogue-queue-builtins");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        diagnostic_project_config(DEFAULT_CONFIG_TEXT),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
     let source = r#"local initial: number[] = {}
 local pending = BoundedQueue.new(2, initial)
@@ -9405,8 +9540,13 @@ local player = Dialogue.new({ entry = "done", nodes = { done = { kind = "end" } 
 player:start()
 assert(player:snapshot().state == "completed")
 "#;
+    let source = if cfg!(feature = "luau-migration-spike") {
+        source.replace("number[]", "{ number }")
+    } else {
+        source.to_owned()
+    };
     let main = temp.path().join("src/main.tua");
-    fs::write(&main, source).unwrap();
+    fs::write(&main, &source).unwrap();
     let result = tua()
         .arg("build")
         .current_dir(temp.path())

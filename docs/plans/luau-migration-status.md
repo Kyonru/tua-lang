@@ -5547,3 +5547,32 @@ qualification, and M8 requires a replay using its final HEAD.
   `784e44a339a65ed83dcaf0a413ef5008f489bd0f9b21b6aee7634ffb60d33f4a`.
   The audio control passed in `audio.log` SHA
   `696daa26d4edf1d0270d6406f799ab03789cb8233ac98fd85e3cc6a08f64d3fc`.
+
+### Retained generic, game and test-root fixtures
+
+- The CLI generic array control now checks native invariance and executes
+  the explicit diagnostic output on LuaJIT before repairing the same
+  workspace. The imported protocol uses a standard intersection constraint
+  and discriminator, retains the concrete return type and diagnoses only
+  the nonconforming call. Both fixtures preserve their frozen checks in the
+  featureless test profile until that profile is retired.
+- Tween, Camera, Dialogue and Queue controls now exercise bundled
+  signatures, runtime opt-in, replacements and invalid inputs on the
+  retained route. The dedicated test root verifies ordinary test helpers,
+  detection of their type errors and exclusion from production builds.
+- Under `retained-generic-and-game-fixtures`, seven generic controls
+  passed in `generics.log` SHA
+  `8e429b3ff8b438046d96b7965761e902f827cf0ac7e737f1f2c066379230f5e5`.
+  Five builtin controls passed in `game.log` SHA
+  `586c49c2a2ad3f99f6bdbb4b8e6e38e31fe3b3d307cd4f49916ace9a040972f5`.
+  The Queue and test root passed in `queue.log` SHA
+  `7f42769df9b42541087d384bf17cae444c56113b0324c7ef011fdfc842d4fabe`
+  and `tests-root.log` SHA
+  `6fd07a9b456f3cd6f7bedc40324a5c14acdbfff6b181ef7ad4da17836064c36e`.
+- The frozen checker warns when a used binding hides an available preferred
+  game module. Upstream `LocalShadow` does not warn for the same helper
+  bindings even when explicitly enabled. Keep the domain diagnostic and
+  the exemptions for intentional explicit imports, unused bindings and
+  disabled helpers. Under `retire-cli-check`,
+  `preferred-module-shadow-controls.json` SHA
+  `492c8764bf41ea2e029a00c088bf8f76c447961c775507552bbc4c99e74041b8`.
