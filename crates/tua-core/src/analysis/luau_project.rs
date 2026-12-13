@@ -509,6 +509,7 @@ struct ResolvedRevision {
     rejected_lua: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
     recoverable_lua_syntax: BTreeMap<PathBuf, Vec<crate::Diagnostic>>,
     paired_lua: BTreeSet<PathBuf>,
+    runtime_require_edges: Arc<BTreeSet<(PathBuf, String)>>,
     shader_catalog: Arc<LuauShaderCatalog>,
     shader_assets: Option<Arc<LuauShaderAssets>>,
     i18n_catalog: Option<Arc<super::luau_i18n::LuauI18nCatalog>>,
@@ -1061,6 +1062,7 @@ impl ProjectSession {
             let sources = plan.paths;
             let admitted = sources.iter().collect::<BTreeSet<_>>();
             let mut edges = BTreeSet::new();
+            let mut runtime_require_edges = BTreeSet::new();
             let mut issues = Vec::new();
             let mut requires = Vec::new();
             let mut scan_diagnostics = Vec::new();
@@ -1301,6 +1303,13 @@ impl ProjectSession {
                     .get(&importer)
                     .expect("cached require scan");
                 for require in &cached.requires {
+                    if !require.type_only
+                        && require.origin == LuauRequireOrigin::Authored
+                        && require.module.runtime_path.is_some()
+                    {
+                        runtime_require_edges
+                            .insert((require.importer.clone(), require.literal.clone()));
+                    }
                     edges.insert(LuauModuleEdge {
                         importer: require.importer.clone(),
                         literal: require.literal.clone(),
@@ -1330,6 +1339,7 @@ impl ProjectSession {
                 config: request.config.clone(),
                 workspace_config: request.workspace.config().clone(),
                 module_path_revision: request.module_path_revision,
+                runtime_require_edges: Arc::new(runtime_require_edges),
                 sources,
                 declarations: plan.declarations,
                 overrides: plan.overrides,
@@ -1568,6 +1578,7 @@ impl ProjectSession {
                 })
                 .cloned()
                 .collect();
+            settings.runtime_require_edges = Arc::clone(&resolved.runtime_require_edges);
             settings.i18n_catalog = resolved
                 .i18n_catalog
                 .as_ref()

@@ -17,11 +17,14 @@ struct Require final : MagicFunction
 {
     const Frontend& frontend;
     const std::set<ModuleName>& associatedLuaModules;
+    const std::set<std::pair<ModuleName, std::string>>& runtimeRequireEdges;
     std::shared_ptr<MagicFunction> upstream;
 
     Require(const Frontend& frontend, const std::set<ModuleName>& associatedLuaModules,
+        const std::set<std::pair<ModuleName, std::string>>& runtimeRequireEdges,
         std::shared_ptr<MagicFunction> upstream)
-        : frontend(frontend), associatedLuaModules(associatedLuaModules), upstream(std::move(upstream)) {}
+        : frontend(frontend), associatedLuaModules(associatedLuaModules),
+          runtimeRequireEdges(runtimeRequireEdges), upstream(std::move(upstream)) {}
 
     static bool dynamic(const AstExprCall& call)
     {
@@ -33,10 +36,16 @@ struct Require final : MagicFunction
     {
         const auto& call = *context.callSite;
         auto& solver = *context.solver;
-        if (call.self || call.args.size != 1 || !call.args.data[0]->is<AstExprConstantString>() || !solver.requireCycles.empty())
+        if (call.self || call.args.size != 1 || !solver.requireCycles.empty())
+            return false;
+        const auto literal = call.args.data[0]->as<AstExprConstantString>();
+        if (!literal)
             return false;
         const auto target = solver.moduleResolver->resolveModuleInfo(solver.module->name, call);
-        if (!target || (!tua_source::stockLuaPath(target->name) && !associatedLuaModules.count(target->name)))
+        if (!target)
+            return false;
+        const bool hasRuntime = runtimeRequireEdges.count({solver.module->name, std::string(literal->value.data, literal->value.size)});
+        if (!hasRuntime && !tua_source::stockLuaPath(target->name) && !associatedLuaModules.count(target->name))
             return false;
         const auto loaded = solver.moduleResolver->getModule(target->name);
         if (!loaded || loaded->type != SourceCode::Type::Module || !loaded->returnType || !isEmpty(loaded->returnType))
@@ -44,8 +53,8 @@ struct Require final : MagicFunction
         const auto source = frontend.getSourceModule(solver.module->name);
         if (!source)
             return false;
-        // The stock loader may execute a file without a return value. A
-        // statement discards the loader result, regardless of package.loaded.
+        // A stock module can run without a return value. A statement
+        // discards the loader result, regardless of package.loaded.
         for (const auto node : findAstAncestryOfPosition(*source, call.location.begin, true))
             if (const auto statement = node->as<AstStatExpr>(); statement && statement->expr == &call)
                 return true;
@@ -86,12 +95,13 @@ struct Require final : MagicFunction
     }
 };
 
-inline void registerHook(Frontend& frontend, const std::set<ModuleName>& associatedLuaModules)
+inline void registerHook(Frontend& frontend, const std::set<ModuleName>& associatedLuaModules,
+    const std::set<std::pair<ModuleName, std::string>>& runtimeRequireEdges)
 {
     const auto binding = follow(getGlobalBinding(frontend.globals, "require"));
     const auto function = get<FunctionType>(binding);
     if (!function || !function->magic)
         throw std::runtime_error("Expected upstream stock require magic");
-    attachMagicFunction(binding, std::make_shared<Require>(frontend, associatedLuaModules, function->magic));
+    attachMagicFunction(binding, std::make_shared<Require>(frontend, associatedLuaModules, runtimeRequireEdges, function->magic));
 }
 }

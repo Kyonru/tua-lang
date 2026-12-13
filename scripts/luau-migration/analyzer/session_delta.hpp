@@ -48,6 +48,7 @@ struct DeltaSession
     uint64_t contentGeneration = 0;
     std::map<std::string, Source> sources;
     std::map<std::pair<std::string, std::string>, std::string> edges;
+    std::set<std::pair<std::string, std::string>> runtimeRequireEdges;
     std::string definitions;
     std::string strictness;
     Json moduleStrictness = Json::object();
@@ -385,13 +386,21 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
         if (!seen.insert(key).second)
             throw std::runtime_error("Conflicting edge delta");
         const auto& target = edge.at("to");
+        const bool executesRuntime = edge.value("executesRuntime", false);
         if (target.is_null())
         {
-            if (!next.edges.erase(key))
+            if (executesRuntime || !next.edges.erase(key))
                 throw std::runtime_error("Unknown edge removal");
+            next.runtimeRequireEdges.erase(key);
         }
         else
+        {
+            if (executesRuntime)
+                next.runtimeRequireEdges.insert(key);
+            else
+                next.runtimeRequireEdges.erase(key);
             next.edges.insert_or_assign(std::move(key), identifier(target));
+        }
     }
     updateSettings(next, request, initial);
 
@@ -421,6 +430,8 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
         if (next.sources.at(key.first).role != "authored" && next.sources.at(key.first).role != "dialogue-interface")
             throw std::runtime_error("Generated interface has unqualified require edge");
         bytes += key.first.size() + key.second.size() + target.size();
+        if (next.runtimeRequireEdges.count(key) && next.sources.at(target).role == "host-interface")
+            throw std::runtime_error("Authored runtime require names a virtual host module");
         if (bytes > maxSnapshotBytes)
             throw std::runtime_error("Authored snapshot exceeds bound");
     }
@@ -448,7 +459,12 @@ inline Json materialize(const DeltaSession& session, const Json& request)
     }
     Json edges = Json::array();
     for (const auto& [key, target] : session.edges)
-        edges.push_back({{"from", key.first}, {"literal", key.second}, {"to", target}});
+    {
+        Json edge{{"from", key.first}, {"literal", key.second}, {"to", target}};
+        if (session.runtimeRequireEdges.count(key))
+            edge["executesRuntime"] = true;
+        edges.push_back(std::move(edge));
+    }
     return {{"version", 1}, {"production", true}, {"revision", *session.revision},
         {"entry", request.at("entry")}, {"sources", std::move(sources)}, {"sourceRoles", std::move(sourceRoles)}, {"edges", std::move(edges)},
         {"associatedLuaModules", std::move(associatedLua)},

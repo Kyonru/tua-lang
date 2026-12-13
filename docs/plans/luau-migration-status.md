@@ -7179,3 +7179,19 @@ qualification, and M8 requires a replay using its final HEAD.
   before this can replace legacy side-effect global assistance.
   `native-global-side-effects-feasibility/report.log` SHA
   `e520e06ec650fe08afe5b09b518ab1869e48514b30920da7ac5345f7f0e66158`.
+- Bare requires of checked `.tua` and `.luau` modules can now discard an
+  empty result on stock Lua targets. The shared resolver qualifies the
+  authored runtime edge. Consuming the same result still reports a type
+  error, and a declaration-only target still reports an error. Four
+  linked tests passed. Changing only the runtime edge qualification
+  checked the importer without rebuilding the frontend. The warm query
+  checked zero modules. API and MCP remained read-only and used the
+  same checker. The formatted and emitted game ran its initialization
+  modules in source order under Lua 5.1 and LuaJIT, and both spellings of
+  a require shared one runtime load.
+  `native-typed-side-effects-linked.log` SHA
+  `a753a995224a4bcfda8d3d77c6e8fddc01d95e0c701bd246e4eb78a5c4127131`.
+  `native-typed-side-effects-proof/native.json` SHA
+  `b9cc8ba26c6d397bbaa86ee929e9a9b3e867fc3726e7398f318989a86351252c`.
+  `native-typed-side-effects-proof/report.json` SHA
+  `5f96d0fdd89f9e69ae351c62fb89d733a6518e991fa7729c2966ce8e4c95a5f4`.

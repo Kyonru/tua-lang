@@ -972,6 +972,45 @@ fn adopted_stock_require_runs_side_effect_modules_with_discarded_results() {
 }
 
 #[test]
+fn adopted_require_discards_empty_typed_runtime_module_results() {
+    let project = TempProject::new("adopted-typed-side-effect-require");
+    project.write("tua.toml", CONFIG);
+    project.write("src/startup.tua", "print('starting')\n");
+    project.write("src/setup.luau", "print('setting up')\n");
+    project.write("src/only_types.d.luau", "export type Score = number\n");
+    let source = "require('./startup')\nrequire('./setup')\nreturn true\n";
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, source));
+    server.send(pull(2, &uri));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+
+    let consumed = "return require('./setup')\n";
+    server.send(did_change(&uri, consumed, 2));
+    server.send(pull(3, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 3);
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic["code"] == "TL1100"
+                && range_text(consumed, &diagnostic["range"]) == "require('./setup')"
+                && diagnostic["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("Module does not return"))
+        }),
+        "{diagnostics:?}"
+    );
+
+    let declaration = "require('./only_types')\nreturn true\n";
+    server.send(did_change(&uri, declaration, 3));
+    server.send(pull(4, &uri));
+    assert!(document_diagnostic_items(server.output(), 4)
+        .iter()
+        .any(|diagnostic| diagnostic["severity"] == 1));
+}
+
+#[test]
 fn adopted_stock_lua_recovers_imported_members_without_hiding_syntax_diagnostics() {
     let project = TempProject::new("adopted-stock-lua-member-recovery");
     project.write("tua.toml", CONFIG);

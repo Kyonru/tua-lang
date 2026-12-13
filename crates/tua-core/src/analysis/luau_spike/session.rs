@@ -1039,6 +1039,10 @@ pub struct LuauSettings {
     /// is the requested entry or is reachable from it.
     #[doc(hidden)]
     pub runtime_output_modules: BTreeSet<PathBuf>,
+    /// Statically resolved calls to authored runtime modules. A declaration
+    /// interface alone cannot qualify a discarded stock loader result.
+    #[doc(hidden)]
+    pub runtime_require_edges: Arc<BTreeSet<(PathBuf, String)>>,
     /// Independently revisioned asset metadata; does not rebuild the upstream
     /// Frontend on uniform/include edits.
     pub shader_assets: Option<Arc<LuauShaderAssets>>,
@@ -1175,6 +1179,8 @@ struct WireEdge<'a> {
     from: &'a Path,
     literal: &'a str,
     to: Option<&'a Path>,
+    #[serde(rename = "executesRuntime", skip_serializing_if = "Option::is_none")]
+    executes_runtime: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -2331,6 +2337,14 @@ fn prepare_inputs(
             return Err(invalid("duplicate or ambiguous resolved require edge"));
         }
     }
+    if !input
+        .settings
+        .runtime_require_edges
+        .iter()
+        .all(|edge| edges.contains_key(edge))
+    {
+        return Err(invalid("runtime require references an unresolved edge"));
+    }
     if bytes > MAX_SNAPSHOT_BYTES {
         return Err(invalid("resolved analysis snapshot exceeds 32 MiB"));
     }
@@ -2489,18 +2503,23 @@ fn make_delta<'a>(
                     from: importer,
                     literal,
                     to: None,
+                    executes_runtime: None,
                 });
             }
         }
     }
-    for ((importer, literal), target) in &next.edges {
-        if prior.and_then(|prior| prior.edges.get(&(importer.clone(), literal.clone())))
-            != Some(target)
-        {
+    for (key, target) in &next.edges {
+        let (importer, literal) = key;
+        let executes_runtime = next.settings.runtime_require_edges.contains(key);
+        if prior.is_none_or(|prior| {
+            prior.edges.get(key) != Some(target)
+                || prior.settings.runtime_require_edges.contains(key) != executes_runtime
+        }) {
             edge_changes.push(WireEdge {
                 from: importer,
                 literal,
                 to: Some(target),
+                executes_runtime: executes_runtime.then_some(true),
             });
         }
     }

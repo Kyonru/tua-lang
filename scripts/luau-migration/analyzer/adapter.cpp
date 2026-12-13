@@ -1023,6 +1023,7 @@ class SnapshotResolver : public FileResolver
 public:
     std::map<std::string, std::string> sources;
     std::map<std::pair<std::string, std::string>, std::string> edges;
+    std::set<std::pair<ModuleName, std::string>> runtimeRequireEdges;
     std::set<std::string> testModules;
     std::set<ModuleName> associatedLuaModules;
 
@@ -1497,8 +1498,11 @@ SnapshotResolver resolverFrom(const Json& request)
     }
     for (const auto& edge : request.at("edges"))
     {
-        if (!resolver.edges.emplace(std::make_pair(edge.at("from").get<std::string>(), edge.at("literal").get<std::string>()), edge.at("to").get<std::string>()).second)
+        auto key = std::make_pair(edge.at("from").get<std::string>(), edge.at("literal").get<std::string>());
+        if (!resolver.edges.emplace(key, edge.at("to").get<std::string>()).second)
             throw std::runtime_error("Ambiguous snapshot edge");
+        if (edge.value("executesRuntime", false))
+            resolver.runtimeRequireEdges.insert(std::move(key));
     }
     const auto environment = request.value("hostEnvironment", Json(nullptr));
     if (!environment.is_null())
@@ -1527,15 +1531,16 @@ std::set<std::string> changedModules(const SnapshotResolver& previous, const Sna
             changed.insert(name);
     }
     auto edgesChanged = [&changed](const auto& before, const auto& after) {
-        for (const auto& [key, target] : before)
+        for (const auto& [key, target] : before.edges)
         {
-            auto other = after.find(key);
-            if (other == after.end() || other->second != target)
+            auto other = after.edges.find(key);
+            if (other == after.edges.end() || other->second != target ||
+                before.runtimeRequireEdges.count(key) != after.runtimeRequireEdges.count(key))
                 changed.insert(key.first);
         }
     };
-    edgesChanged(previous.edges, next.edges);
-    edgesChanged(next.edges, previous.edges);
+    edgesChanged(previous, next);
+    edgesChanged(next, previous);
     return changed;
 }
 
@@ -2091,7 +2096,7 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             tua_readonly::registerIteratorHooks(frontend.globals);
             tua_readonly::registerReaderHooks(frontend.globals);
             if (stockRuntime)
-                tua_stock_require::registerHook(frontend, session.resolver.associatedLuaModules);
+                tua_stock_require::registerHook(frontend, session.resolver.associatedLuaModules, session.resolver.runtimeRequireEdges);
             session.loveClearNative = nativeLove && tua_love::registerHooks(frontend.globals, frontend.builtinTypes);
             if (nativeLove && production)
                 tua_assets::registerHooks(frontend.globals);
