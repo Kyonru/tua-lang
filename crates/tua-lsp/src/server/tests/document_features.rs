@@ -84,6 +84,73 @@ fn document_symbol_unknown_document_returns_empty_array() {
 
     assert_eq!(response["result"], json!([]));
 }
+
+#[test]
+fn stock_luajit_document_structure_only_uses_current_parse() {
+    let project = TempProject::new("stock-luajit-document-structure");
+    project.write("tua.toml", "source = 'src'\n");
+    let source = r#"-- Authored Lua module.
+-- LuaJIT integer literal.
+local serial = 1ULL
+local function read(record)
+  return string.format("🧪%s", record.value)
+end
+return { read = read }
+"#;
+    project.write("src/records.lua", source);
+    let uri = project.uri_for("src/records.lua");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(cache_stats_request(2));
+    server.send_without_drain(document_symbol_request(3, &uri));
+    server.send_without_drain(folding_range_request(4, &uri));
+    server.send_without_drain(selection_range_request(5, &uri, source, "value)"));
+    server.send_without_drain(cache_stats_request(6));
+
+    let symbols = response_with_id(server.output(), 3)["result"]
+        .as_array()
+        .unwrap();
+    assert_eq!(symbol_names(symbols), ["read", "exports"]);
+    assert_eq!(range_text(source, &symbols[0]["selectionRange"]), "read");
+    assert_eq!(symbols[0]["children"][0]["name"], "record");
+    assert_eq!(symbols[1]["children"][0]["name"], "read");
+    let folds = response_with_id(server.output(), 4)["result"]
+        .as_array()
+        .unwrap();
+    assert!(folds.iter().any(|fold| {
+        fold["kind"] == "comment" && fold["startLine"] == 0 && fold["endLine"] == 1
+    }));
+    let selection = &response_with_id(server.output(), 5)["result"][0];
+    let end = lsp_position_after(source, "record.value");
+    assert_eq!(
+        selection["range"],
+        json!({"start": lsp_position_of(source, "value)"), "end": end})
+    );
+    assert_eq!(
+        selection["parent"]["range"],
+        json!({"start": lsp_position_of(source, "record.value"), "end": end})
+    );
+    let before = &response_with_id(server.output(), 2)["result"];
+    let after = &response_with_id(server.output(), 6)["result"];
+    assert_eq!(before["typeEnvironment"], after["typeEnvironment"]);
+    assert_eq!(before["requireEdges"], after["requireEdges"]);
+    let hits = after["parse"]["hits"].as_u64().unwrap() - before["parse"]["hits"].as_u64().unwrap();
+    let misses =
+        after["parse"]["misses"].as_u64().unwrap() - before["parse"]["misses"].as_u64().unwrap();
+    assert_eq!(hits + misses, 3);
+    assert!(hits >= 2);
+
+    let edited = source.replace("read", "readRecord");
+    server.send_without_drain(did_change(&uri, &edited, 2));
+    server.send_without_drain(document_symbol_request(7, &uri));
+    let symbols = response_with_id(server.output(), 7)["result"]
+        .as_array()
+        .unwrap();
+    assert_eq!(symbol_names(symbols), ["readRecord", "exports"]);
+    assert_eq!(symbols[1]["children"][0]["name"], "readRecord");
+}
+
 #[test]
 fn selection_range_grows_from_identifier_to_field_chain_statement_and_block() {
     let uri = "file:///tmp/selection-range.luau";

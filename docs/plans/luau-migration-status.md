@@ -6104,3 +6104,12 @@ qualification, and M8 requires a replay using its final HEAD.
   `89a8e0716f2f5d4076e59ba4a2d34ba56cada8fab190a12ae029f264757b3360`.
   Remaining shipping legacy cursor paths for ordinary Lua still need
   equivalent checked body and navigation coverage before removal.
+- Stock Lua outline, folding and selection requests now reuse the current
+  stock parse cache directly. The linked LuaJIT fixture uses a `1ULL`
+  literal and an astral character before the selected field. It preserves
+  exact UTF-16 ranges, export symbols and the unsaved function name. Cache
+  counters confirm three parse lookups with reuse and no new type
+  environment or require-edge work for those requests. All ten linked
+  document feature tests passed in the 15-control replay
+  `stock-structure-and-standard-grammar-lsp.log` SHA
+  `ec762096fc1d413b4ecaa6599eb541b920c3c8105cc7e4132190133d92835b52`.

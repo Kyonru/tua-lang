@@ -2277,7 +2277,14 @@ impl AnalysisHost {
     }
 
     pub fn document_symbols(&self, path: impl AsRef<Path>) -> Vec<DocumentSymbol> {
-        self.current_analysis_file(path.as_ref())
+        let path = path.as_ref();
+        if let Some((_, parsed)) = self.stock_lua_document(path) {
+            return parsed
+                .as_deref()
+                .map(crate::document_symbol::document_symbols_parsed_source)
+                .unwrap_or_default();
+        }
+        self.current_analysis_file(path)
             .and_then(|file| {
                 Some(document_symbols_parsed_source_with_hir(
                     file.parsed.as_ref().ok()?,
@@ -2292,7 +2299,15 @@ impl AnalysisHost {
         path: impl AsRef<Path>,
         positions: &[SourcePosition],
     ) -> Vec<Option<SelectionRange>> {
-        let Some(file) = self.current_analysis_file(path.as_ref()) else {
+        let path = path.as_ref();
+        if let Some((source, parsed)) = self.stock_lua_document(path) {
+            return selection_ranges_source(
+                source,
+                parsed.and_then(|parsed| parsed.span),
+                positions,
+            );
+        }
+        let Some(file) = self.current_analysis_file(path) else {
             return Vec::new();
         };
         let file_span = file.parsed.as_ref().ok().and_then(|parsed| parsed.span);
@@ -2301,7 +2316,14 @@ impl AnalysisHost {
     }
 
     pub fn folding_ranges(&self, path: impl AsRef<Path>) -> Vec<FoldingRange> {
-        let Some(file) = self.current_analysis_file(path.as_ref()) else {
+        let path = path.as_ref();
+        if let Some((source, parsed)) = self.stock_lua_document(path) {
+            return parsed.as_deref().map_or_else(
+                || folding_ranges_source(source, &[]),
+                crate::folding_range::folding_ranges_parsed_source,
+            );
+        }
+        let Some(file) = self.current_analysis_file(path) else {
             return Vec::new();
         };
         let type_alias_spans = file
@@ -2318,6 +2340,18 @@ impl AnalysisHost {
             .unwrap_or_default();
 
         folding_ranges_source(&file.source, &type_alias_spans)
+    }
+
+    /// Authored stock Lua structure is independent of the project type environment.
+    fn stock_lua_document(&self, path: &Path) -> Option<(&str, Option<Arc<ParsedSource>>)> {
+        if self.vfs.kind(path) != Some(crate::VfsSourceKind::Lua) {
+            return None;
+        }
+        let source = self.vfs.source(path)?;
+        let mut cache = self.cache.borrow_mut();
+        let (parsed, hit) = cache.cached_parsed_file(path, source, AnalysisSourceKind::Lua);
+        cache.record_parse_cache_lookup(hit);
+        Some((source, parsed.ok()))
     }
 
     pub fn semantic_tokens(&self, path: impl AsRef<Path>) -> Vec<SemanticToken> {
