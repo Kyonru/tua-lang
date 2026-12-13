@@ -4903,10 +4903,45 @@ qualification, and M8 requires a replay using its final HEAD.
   Busted-dependent test skipped. The VM shut down after the replay.
   Older qualification test binaries were compressed with verified
   decoded hashes, and one unused, rebuildable Cargo incremental cache
-  was cleared. The clean Rust retry and quiet timing replay remain
-  open. `preview-36f1ae5b/broad-exact.log` SHA
+  was cleared. `preview-36f1ae5b/broad-exact.log` SHA
   `f717b8694179124c381208ac03c7cfd10dc3f8407e95f3e82b2b2175ea7a3690`,
   `activation-child-trace.log` SHA
   `8849a5907dcc3416ed0a87c2726a5becae260c0ce4935266b0f696eae662c698`,
   and `m7/docker-host/current-36f1ae5b/extension-exact.log` SHA
   `de0e511c1568fda6ce374b8486521ffe855635df68e8f4765a2db24dd20a70de`.
+
+### Exact preview workspace tests and performance
+
+- The exact workspace retry passed 1,000 active tests with two optional
+  tests ignored. The earlier out-of-space failure had left a truncated
+  Core test executable. Relinking that executable with the same workspace
+  features and running it with the CI stack size passed the remaining
+  2,356 tests with one optional test ignored. Combined result is 3,356
+  active tests passed and three ignored. The original broad command
+  retained its two environmental failures. Under `preview-36f1ae5b`,
+  `rust-exact-repeat.log` SHA
+  `2ca6e93a81d9847d3a0f1ddc62c815b34b00edafef40f919484e823d913154ca`
+  and `workspace-core-rerun.log` SHA
+  `f426afba5f270ab373dc4a8f9bbcc88f02fd17d7507482e8bdda782544abf080`.
+- All three real games cleared the frozen performance comparison. The
+  installed VS Code widget p95 was 116.61 ms for completion (4.18% faster)
+  and 13.95 ms for hover (5.41% faster), with twenty verified samples each.
+  The approved C++ tooling process was resumed immediately and confirmed
+  running. Under `preview-36f1ae5b/quiet`, `real-games/report.json` SHA
+  `28d7a454c415cd676bdffbf202794e9a9a8741133bfc7398c2305a1bf0236919`
+  and `visible/report.json` SHA
+  `c84ae76b7f2edb8bc48446dec63ac348f5e3a57cd179163af82a8e92c106d461`.
+- The first representative profile caught unrelated editor CPU activity
+  after the game profiles and exceeded the 100-module warm thresholds.
+  A separate replay with the same executable, baseline, sample counts,
+  thresholds and isolated temporary fixtures passed both 100 and 1,000
+  modules, with zero stale or invalid responses. Warm p95 in completion,
+  hover, definition and inlay hints was 0.06, 0.52, 0.05 and 0.23 ms at
+  100 modules, and 0.11, 5.19, 0.05 and 10.72 ms at 1,000 modules. The
+  retry did not pause any processes. Under `preview-36f1ae5b`,
+  `quiet/representative-comparison.json` SHA
+  `0f072cb535343a87c57d874a7d4ecc3d7494bd87c918a5ac1d042675e2449246`,
+  `representative-isolated/report.json` SHA
+  `c69cf35fa0269fb97ed1acd635bf081079047afbb46e67bf3d64244404801099`
+  and `representative-isolated/comparison.json` SHA
+  `0496f02efee024d0835ecf5a0afcace09a0c34d090ef1e51114976336b8ee86b`.
