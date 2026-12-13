@@ -4,6 +4,15 @@ use crate::{DiagnosticCode as Code, DiagnosticsConfig};
 
 use super::luau_spike::LuauDiagnosticPolicy;
 
+const STANDARD_UPSTREAM_LINTS: u64 = LuauDiagnosticPolicy::DUPLICATE_LOCAL
+    | (1 << 3) // GlobalUsedAsLocal
+    | (1 << 6) // MultiLineStatement
+    | (1 << 11) // PlaceholderRead
+    | (1 << 21) // DuplicateFunction
+    | (1 << 25) // MisleadingAndOr
+    | (1 << 27) // IntegerParsing
+    | (1 << 28); // ComparisonPrecedence
+
 /// Ordinary equivalent rules keep their public Tua IDs. Distinct upstream
 /// warnings with no legacy equivalent retain their original name in the
 /// owned native result and use the upstream lint category.
@@ -56,7 +65,9 @@ pub(super) fn project_policy(config: &DiagnosticsConfig) -> LuauDiagnosticPolicy
         love_callback_order: config.love_callback_order,
         document_guidance: config.rules,
         unused_type_aliases: config.rules,
-        enabled: if config.rules || config.duplicate_parameters {
+        enabled: if config.rules {
+            STANDARD_UPSTREAM_LINTS
+        } else if config.duplicate_parameters {
             LuauDiagnosticPolicy::DUPLICATE_LOCAL
         } else {
             0

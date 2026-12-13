@@ -5136,3 +5136,13 @@ qualification, and M8 requires a replay using its final HEAD.
   `report.json` SHA `bc3c062907339747eaeb9de2090970aa5197a4ee4b1a61b361c3d1794bd1292d`
   and `upstream-lints-enabled.json` SHA
   `5b6f071365706743fe643afb1be88777566b088143829dc9bf459a2a692a09ec`.
+- The comparison qualified seven default upstream rules at the original
+  source ranges. The replacement preserves `TL4037`, `TL4039`, `TL4046`,
+  `TL4048`, `TL4050`, `TL4051` and `TL4052`. The CLI checks all seven
+  together and verifies that `rules = false` suppresses them. The
+  duplicate-local policy check passed again. All 52 canonical projects
+  formatted, checked and built, with valid output on both stock Lua
+  targets. Under `standard-native-lints`, `canonical/report.json` SHA
+  `be52b893de959a638d83d2f82fd9013c456d120697d46aa7335de4b7c05c3f49`.
+  The tested debug executable, built from this change before commit, has
+  SHA `4d484fb6bfe36ed7413f22c7cf8031f144344b72163d55c64fd8050ad4e792b6`.

@@ -2380,6 +2380,75 @@ return repeated, duplicate(1, 2), object:method("value")
     assert!(!check().contains("TL4043"));
 }
 
+#[cfg(feature = "luau-migration-spike")]
+#[test]
+fn check_reports_qualified_upstream_lints_without_overrides() {
+    let temp = TempDir::new("check-standard-native-lints");
+    let root = temp.path();
+    let manifest = root.join(CONFIG_FILE);
+    let config = "language = \"luau\"\ntarget = \"luajit\"\n";
+    fs::write(&manifest, config).unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(
+        root.join("src/main.luau"),
+        r#"--!nonstrict
+local extent = math.max(1,
+math.min(2, 3))
+
+local _ = 5
+local retained = _
+
+local function repeated()
+  return 1
+end
+local function repeated()
+  return 2
+end
+
+local flag = true
+local misleading = flag and false or 42
+local negated = not flag == flag
+local huge = 9007199254740993
+
+local function scratch()
+  Scratch = 1
+  return Scratch
+end
+
+return extent, retained, repeated(), misleading, negated, huge, scratch()
+"#,
+    )
+    .unwrap();
+    let check = || {
+        let output = tua().arg("check").current_dir(root).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let diagnostics = check();
+    for expected in [
+        "3:1 warning TL4037",
+        "6:18 warning TL4039",
+        "11:16 warning TL4046",
+        "16:20 warning TL4048",
+        "17:17 warning TL4051",
+        "18:14 warning TL4050",
+        "21:3 warning TL4052",
+    ] {
+        assert!(
+            diagnostics.contains(&format!("main.luau:{expected}")),
+            "{diagnostics}"
+        );
+    }
+    assert_eq!(diagnostics.matches("warning TL").count(), 7);
+
+    fs::write(
+        manifest,
+        format!("{config}\n[diagnostics]\nrules = false\n"),
+    )
+    .unwrap();
+    assert!(!check().contains("warning TL"));
+}
+
 #[test]
 fn check_applies_default_inline_ignores() {
     let temp = TempDir::new("check-inline-ignores");
