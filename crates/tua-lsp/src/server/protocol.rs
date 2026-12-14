@@ -1552,9 +1552,7 @@ pub(super) fn lsp_native_completion_item(
             Kind::HotComment | Kind::DocumentationSnippet => 15,
         }
     };
-    let rank = facts.ranking_group();
-    let usage = u32::MAX - facts.usage_score;
-    let distance = facts.local_binding_distance.unwrap_or(u32::MAX);
+    let (rank, usage, distance) = facts.ranking_key();
     let mut item = json!({
         "label": label,
         "kind": kind,

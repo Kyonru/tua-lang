@@ -72,6 +72,15 @@ pub struct LuauCompletionFact {
 }
 
 impl LuauCompletionFact {
+    /// The sort key shared by the suggestion menu and its offline replay.
+    pub fn ranking_key(&self) -> (u8, u32, u32) {
+        (
+            self.ranking_group(),
+            u32::MAX - self.usage_score,
+            self.local_binding_distance.unwrap_or(u32::MAX),
+        )
+    }
+
     pub fn ranking_group(&self) -> u8 {
         if self.deprecated {
             9

@@ -2900,12 +2900,9 @@ impl AnalysisHost {
         index
     }
 
-    /// The cached analysis for `path`, only when it was built from exactly the
-    /// current VFS source and kind. Never parses, builds, or records cache
-    /// statistics, so inline completion can use parsed facts when a warm-up
-    /// already produced them without ever paying for a build itself. Local
-    /// evaluator uses it to measure opportunistically available parse facts.
-    #[cfg(any(test, feature = "test-fixture"))]
+    /// The legacy cache entry for the exact source and kind, used by the
+    /// regression covering opportunistic inline validation.
+    #[cfg(test)]
     fn peek_current_analysis_file(&self, path: &Path) -> Option<AnalysisFile> {
         let path = normalize_path(path);
         let source = self.vfs.source(&path)?;
@@ -2986,40 +2983,10 @@ impl AnalysisHost {
 
     /// Whether the current source parsed, from the cache only. `None` when the
     /// cache has no entry for the current source.
-    #[cfg(any(test, feature = "test-fixture"))]
+    #[cfg(test)]
     pub(crate) fn peek_current_source_parses(&self, path: impl AsRef<Path>) -> Option<bool> {
         self.peek_current_analysis_file(path.as_ref())
             .map(|file| file.parsed.is_ok())
-    }
-
-    /// LÖVE callbacks declared in the current file, from cached parsed facts
-    /// only. `None` means the cache has no entry for the current source, so
-    /// duplicates cannot be ruled out. A file whose current source does not
-    /// parse uses its recovered (degraded) parse when one exists.
-    #[cfg(any(test, feature = "test-fixture"))]
-    pub(crate) fn peek_declared_love_callbacks(
-        &self,
-        path: impl AsRef<Path>,
-    ) -> Option<BTreeSet<String>> {
-        let path = normalize_path(path.as_ref());
-        let source = self.vfs.source(&path)?;
-        let kind = self.vfs.kind(&path).map(analysis_source_kind)?;
-        let cache = self.cache.borrow();
-        let cached = cache.files.get(&path)?;
-        if cached.file.source != source || cached.kind != kind {
-            return None;
-        }
-        let parsed = match &cached.file.parsed {
-            Ok(parsed) => parsed,
-            Err(_) => &cached.file.degraded_semantics.as_ref()?.parsed,
-        };
-
-        Some(
-            crate::love_callback::declared_love_callbacks(parsed)
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        )
     }
 
     /// Capture the immutable, source-local inputs for inline completion. This

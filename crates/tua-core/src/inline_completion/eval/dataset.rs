@@ -317,8 +317,8 @@ pub fn load_project(directory: &Path) -> Result<EvalProject, String> {
 }
 
 fn load_single_file(path: &Path) -> Result<EvalProject, String> {
-    let kind =
-        source_kind(path).ok_or_else(|| format!("{}: not a .tua or .lua file", path.display()))?;
+    let kind = source_kind(path)
+        .ok_or_else(|| format!("{}: not a .tua, .luau, or .lua file", path.display()))?;
     let source = fs::read_to_string(path)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
     let root = path.parent().unwrap_or(Path::new(".")).to_path_buf();
@@ -389,7 +389,7 @@ pub fn display_name(path: &Path) -> String {
 
 fn source_kind(path: &Path) -> Option<AnalysisSourceKind> {
     match path.extension()?.to_str()? {
-        "tua" => Some(AnalysisSourceKind::Tua),
+        "tua" | "luau" => Some(AnalysisSourceKind::Tua),
         "lua" => Some(AnalysisSourceKind::Lua),
         _ => None,
     }

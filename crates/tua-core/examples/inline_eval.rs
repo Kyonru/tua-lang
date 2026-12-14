@@ -852,7 +852,7 @@ fn print_summary(report: &eval::EvalReport) {
             .max_by_key(|(_, memory)| memory.files_delta_bytes + memory.snapshot_delta_bytes);
         if let Some((name, memory)) = largest {
             println!(
-                "largest project load: {name}, +{:.1} MiB requested heap for a full snapshot (counted by the allocator; compare peak RSS)",
+                "largest project load ({name}) added {:.1} MiB of Rust heap on the first retained Luau request. Compare peak RSS for native allocation costs.",
                 (memory.files_delta_bytes + memory.snapshot_delta_bytes) as f64 / 1_048_576.0
             );
         }

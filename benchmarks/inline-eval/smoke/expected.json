@@ -3,14 +3,14 @@
     "current-file": {
       "overall": {
         "eligible": 2415,
-        "suggested": 303,
+        "suggested": 310,
         "exact": 191,
         "template_match": 191,
-        "correct_prefix": 197,
-        "first_token": 256,
+        "correct_prefix": 194,
+        "first_token": 258,
         "first_three_tokens": 153,
-        "chars_saved": 3734,
-        "incorrect_chars": 1242
+        "chars_saved": 3723,
+        "incorrect_chars": 1463
       },
       "abstain": {
         "eligible": 132,
@@ -26,25 +26,25 @@
       "by_language": {
         "lua": {
           "eligible": 1238,
-          "suggested": 193,
+          "suggested": 191,
           "exact": 132,
           "template_match": 132,
-          "correct_prefix": 138,
-          "first_token": 169,
+          "correct_prefix": 135,
+          "first_token": 167,
           "first_three_tokens": 108,
-          "chars_saved": 3351,
-          "incorrect_chars": 441
+          "chars_saved": 3340,
+          "incorrect_chars": 450
         },
         "tua": {
           "eligible": 1177,
-          "suggested": 110,
+          "suggested": 119,
           "exact": 59,
           "template_match": 59,
           "correct_prefix": 59,
-          "first_token": 87,
+          "first_token": 91,
           "first_three_tokens": 45,
           "chars_saved": 383,
-          "incorrect_chars": 801
+          "incorrect_chars": 1013
         }
       },
       "by_scenario": {
@@ -61,60 +61,60 @@
         },
         "cut": {
           "eligible": 1114,
-          "suggested": 108,
-          "exact": 57,
-          "template_match": 57,
-          "correct_prefix": 60,
-          "first_token": 90,
-          "first_three_tokens": 47,
-          "chars_saved": 1210,
-          "incorrect_chars": 484
+          "suggested": 110,
+          "exact": 53,
+          "template_match": 53,
+          "correct_prefix": 53,
+          "first_token": 87,
+          "first_three_tokens": 43,
+          "chars_saved": 1087,
+          "incorrect_chars": 700
         },
         "edit": {
           "eligible": 1114,
-          "suggested": 175,
-          "exact": 114,
-          "template_match": 114,
-          "correct_prefix": 117,
-          "first_token": 146,
-          "first_three_tokens": 92,
-          "chars_saved": 2414,
-          "incorrect_chars": 758
+          "suggested": 180,
+          "exact": 118,
+          "template_match": 118,
+          "correct_prefix": 121,
+          "first_token": 151,
+          "first_three_tokens": 96,
+          "chars_saved": 2526,
+          "incorrect_chars": 763
         }
       },
       "by_prefix": {
         "partial-1": {
           "eligible": 385,
-          "suggested": 24,
-          "exact": 12,
-          "template_match": 12,
-          "correct_prefix": 14,
-          "first_token": 20,
-          "first_three_tokens": 9,
-          "chars_saved": 318,
-          "incorrect_chars": 139
+          "suggested": 37,
+          "exact": 22,
+          "template_match": 22,
+          "correct_prefix": 23,
+          "first_token": 32,
+          "first_three_tokens": 16,
+          "chars_saved": 573,
+          "incorrect_chars": 213
         },
         "partial-2": {
           "eligible": 344,
-          "suggested": 29,
-          "exact": 15,
-          "template_match": 15,
-          "correct_prefix": 17,
-          "first_token": 25,
-          "first_three_tokens": 9,
-          "chars_saved": 310,
-          "incorrect_chars": 183
+          "suggested": 28,
+          "exact": 13,
+          "template_match": 13,
+          "correct_prefix": 14,
+          "first_token": 23,
+          "first_three_tokens": 7,
+          "chars_saved": 253,
+          "incorrect_chars": 213
         },
         "partial-3": {
           "eligible": 286,
-          "suggested": 30,
-          "exact": 15,
-          "template_match": 15,
-          "correct_prefix": 17,
-          "first_token": 26,
-          "first_three_tokens": 9,
-          "chars_saved": 293,
-          "incorrect_chars": 189
+          "suggested": 28,
+          "exact": 13,
+          "template_match": 13,
+          "correct_prefix": 14,
+          "first_token": 23,
+          "first_three_tokens": 7,
+          "chars_saved": 239,
+          "incorrect_chars": 213
         },
         "partial-near": {
           "eligible": 203,
@@ -129,14 +129,14 @@
         },
         "token-end": {
           "eligible": 835,
-          "suggested": 134,
-          "exact": 89,
-          "template_match": 89,
-          "correct_prefix": 89,
-          "first_token": 112,
-          "first_three_tokens": 76,
-          "chars_saved": 1598,
-          "incorrect_chars": 467
+          "suggested": 131,
+          "exact": 83,
+          "template_match": 83,
+          "correct_prefix": 83,
+          "first_token": 107,
+          "first_three_tokens": 73,
+          "chars_saved": 1443,
+          "incorrect_chars": 560
         },
         "whitespace": {
           "eligible": 362,
@@ -154,14 +154,14 @@
     "current-file-prefix": {
       "overall": {
         "eligible": 2415,
-        "suggested": 414,
+        "suggested": 424,
         "exact": 191,
         "template_match": 191,
-        "correct_prefix": 316,
-        "first_token": 367,
+        "correct_prefix": 318,
+        "first_token": 373,
         "first_three_tokens": 157,
-        "chars_saved": 4171,
-        "incorrect_chars": 852
+        "chars_saved": 4191,
+        "incorrect_chars": 1035
       },
       "abstain": {
         "eligible": 132,
@@ -177,25 +177,25 @@
       "by_language": {
         "lua": {
           "eligible": 1238,
-          "suggested": 263,
+          "suggested": 261,
           "exact": 132,
           "template_match": 132,
-          "correct_prefix": 194,
-          "first_token": 236,
+          "correct_prefix": 191,
+          "first_token": 234,
           "first_three_tokens": 108,
-          "chars_saved": 3515,
-          "incorrect_chars": 473
+          "chars_saved": 3504,
+          "incorrect_chars": 484
         },
         "tua": {
           "eligible": 1177,
-          "suggested": 151,
+          "suggested": 163,
           "exact": 59,
           "template_match": 59,
-          "correct_prefix": 122,
-          "first_token": 131,
+          "correct_prefix": 127,
+          "first_token": 139,
           "first_three_tokens": 49,
-          "chars_saved": 656,
-          "incorrect_chars": 379
+          "chars_saved": 687,
+          "incorrect_chars": 551
         }
       },
       "by_scenario": {
@@ -212,60 +212,60 @@
         },
         "cut": {
           "eligible": 1114,
-          "suggested": 143,
-          "exact": 57,
-          "template_match": 57,
-          "correct_prefix": 99,
-          "first_token": 125,
-          "first_three_tokens": 48,
-          "chars_saved": 1344,
-          "incorrect_chars": 404
+          "suggested": 148,
+          "exact": 53,
+          "template_match": 53,
+          "correct_prefix": 97,
+          "first_token": 126,
+          "first_three_tokens": 44,
+          "chars_saved": 1252,
+          "incorrect_chars": 580
         },
         "edit": {
           "eligible": 1114,
-          "suggested": 251,
-          "exact": 114,
-          "template_match": 114,
-          "correct_prefix": 197,
-          "first_token": 222,
-          "first_three_tokens": 95,
-          "chars_saved": 2717,
-          "incorrect_chars": 448
+          "suggested": 256,
+          "exact": 118,
+          "template_match": 118,
+          "correct_prefix": 201,
+          "first_token": 227,
+          "first_three_tokens": 99,
+          "chars_saved": 2829,
+          "incorrect_chars": 455
         }
       },
       "by_prefix": {
         "partial-1": {
           "eligible": 385,
-          "suggested": 41,
-          "exact": 12,
-          "template_match": 12,
-          "correct_prefix": 32,
-          "first_token": 37,
-          "first_three_tokens": 9,
-          "chars_saved": 405,
-          "incorrect_chars": 86
+          "suggested": 56,
+          "exact": 22,
+          "template_match": 22,
+          "correct_prefix": 45,
+          "first_token": 51,
+          "first_three_tokens": 16,
+          "chars_saved": 688,
+          "incorrect_chars": 137
         },
         "partial-2": {
           "eligible": 344,
           "suggested": 48,
-          "exact": 15,
-          "template_match": 15,
-          "correct_prefix": 38,
-          "first_token": 44,
-          "first_three_tokens": 9,
-          "chars_saved": 400,
-          "incorrect_chars": 110
+          "exact": 13,
+          "template_match": 13,
+          "correct_prefix": 36,
+          "first_token": 43,
+          "first_three_tokens": 7,
+          "chars_saved": 346,
+          "incorrect_chars": 140
         },
         "partial-3": {
           "eligible": 286,
-          "suggested": 50,
-          "exact": 15,
-          "template_match": 15,
-          "correct_prefix": 39,
-          "first_token": 46,
-          "first_three_tokens": 9,
-          "chars_saved": 364,
-          "incorrect_chars": 116
+          "suggested": 48,
+          "exact": 13,
+          "template_match": 13,
+          "correct_prefix": 36,
+          "first_token": 43,
+          "first_three_tokens": 7,
+          "chars_saved": 310,
+          "incorrect_chars": 140
         },
         "partial-near": {
           "eligible": 203,
@@ -280,14 +280,14 @@
         },
         "token-end": {
           "eligible": 835,
-          "suggested": 159,
-          "exact": 89,
-          "template_match": 89,
-          "correct_prefix": 116,
-          "first_token": 137,
-          "first_three_tokens": 76,
-          "chars_saved": 1668,
-          "incorrect_chars": 348
+          "suggested": 156,
+          "exact": 83,
+          "template_match": 83,
+          "correct_prefix": 110,
+          "first_token": 133,
+          "first_three_tokens": 73,
+          "chars_saved": 1513,
+          "incorrect_chars": 426
         },
         "whitespace": {
           "eligible": 362,
@@ -456,14 +456,14 @@
     "phase1": {
       "overall": {
         "eligible": 2415,
-        "suggested": 262,
-        "exact": 18,
+        "suggested": 244,
+        "exact": 19,
         "template_match": 42,
-        "correct_prefix": 228,
-        "first_token": 230,
+        "correct_prefix": 212,
+        "first_token": 213,
         "first_three_tokens": 0,
-        "chars_saved": 563,
-        "incorrect_chars": 92
+        "chars_saved": 529,
+        "incorrect_chars": 89
       },
       "abstain": {
         "eligible": 132,
@@ -479,24 +479,24 @@
       "by_language": {
         "lua": {
           "eligible": 1238,
-          "suggested": 174,
-          "exact": 11,
-          "template_match": 29,
-          "correct_prefix": 157,
-          "first_token": 162,
+          "suggested": 167,
+          "exact": 13,
+          "template_match": 31,
+          "correct_prefix": 151,
+          "first_token": 155,
           "first_three_tokens": 0,
-          "chars_saved": 392,
-          "incorrect_chars": 31
+          "chars_saved": 381,
+          "incorrect_chars": 28
         },
         "tua": {
           "eligible": 1177,
-          "suggested": 88,
-          "exact": 7,
-          "template_match": 13,
-          "correct_prefix": 71,
-          "first_token": 68,
+          "suggested": 77,
+          "exact": 6,
+          "template_match": 11,
+          "correct_prefix": 61,
+          "first_token": 58,
           "first_three_tokens": 0,
-          "chars_saved": 171,
+          "chars_saved": 148,
           "incorrect_chars": 61
         }
       },
@@ -514,92 +514,92 @@
         },
         "cut": {
           "eligible": 1114,
-          "suggested": 95,
-          "exact": 1,
-          "template_match": 16,
-          "correct_prefix": 80,
-          "first_token": 80,
+          "suggested": 86,
+          "exact": 0,
+          "template_match": 15,
+          "correct_prefix": 71,
+          "first_token": 71,
           "first_three_tokens": 0,
-          "chars_saved": 204,
+          "chars_saved": 180,
           "incorrect_chars": 14
         },
         "edit": {
           "eligible": 1114,
-          "suggested": 153,
-          "exact": 13,
-          "template_match": 22,
-          "correct_prefix": 134,
-          "first_token": 136,
+          "suggested": 144,
+          "exact": 15,
+          "template_match": 23,
+          "correct_prefix": 127,
+          "first_token": 128,
           "first_three_tokens": 0,
-          "chars_saved": 339,
-          "incorrect_chars": 78
+          "chars_saved": 329,
+          "incorrect_chars": 75
         }
       },
       "by_prefix": {
         "partial-1": {
           "eligible": 385,
-          "suggested": 33,
-          "exact": 1,
-          "template_match": 1,
+          "suggested": 32,
+          "exact": 3,
+          "template_match": 3,
           "correct_prefix": 29,
-          "first_token": 29,
+          "first_token": 28,
           "first_three_tokens": 0,
           "chars_saved": 109,
-          "incorrect_chars": 22
+          "incorrect_chars": 19
         },
         "partial-2": {
           "eligible": 344,
-          "suggested": 36,
+          "suggested": 33,
           "exact": 3,
           "template_match": 3,
-          "correct_prefix": 32,
-          "first_token": 32,
+          "correct_prefix": 29,
+          "first_token": 29,
           "first_three_tokens": 0,
-          "chars_saved": 90,
+          "chars_saved": 80,
           "incorrect_chars": 22
         },
         "partial-3": {
           "eligible": 286,
-          "suggested": 49,
+          "suggested": 45,
           "exact": 3,
           "template_match": 11,
-          "correct_prefix": 45,
-          "first_token": 45,
+          "correct_prefix": 41,
+          "first_token": 41,
           "first_three_tokens": 0,
-          "chars_saved": 131,
+          "chars_saved": 123,
           "incorrect_chars": 22
         },
         "partial-near": {
           "eligible": 203,
-          "suggested": 32,
+          "suggested": 28,
           "exact": 0,
           "template_match": 8,
-          "correct_prefix": 29,
-          "first_token": 30,
+          "correct_prefix": 25,
+          "first_token": 26,
           "first_three_tokens": 0,
-          "chars_saved": 42,
+          "chars_saved": 38,
           "incorrect_chars": 5
         },
         "token-end": {
           "eligible": 835,
-          "suggested": 69,
-          "exact": 7,
-          "template_match": 15,
-          "correct_prefix": 55,
-          "first_token": 55,
+          "suggested": 67,
+          "exact": 6,
+          "template_match": 13,
+          "correct_prefix": 54,
+          "first_token": 54,
           "first_three_tokens": 0,
-          "chars_saved": 117,
+          "chars_saved": 113,
           "incorrect_chars": 9
         },
         "whitespace": {
           "eligible": 362,
-          "suggested": 43,
+          "suggested": 39,
           "exact": 4,
           "template_match": 4,
-          "correct_prefix": 38,
-          "first_token": 39,
+          "correct_prefix": 34,
+          "first_token": 35,
           "first_three_tokens": 0,
-          "chars_saved": 74,
+          "chars_saved": 66,
           "incorrect_chars": 12
         }
       }
@@ -607,14 +607,14 @@
     "phase1-prototype": {
       "overall": {
         "eligible": 2415,
-        "suggested": 379,
-        "exact": 191,
-        "template_match": 231,
-        "correct_prefix": 239,
-        "first_token": 294,
-        "first_three_tokens": 152,
-        "chars_saved": 3944,
-        "incorrect_chars": 1288
+        "suggested": 388,
+        "exact": 195,
+        "template_match": 235,
+        "correct_prefix": 240,
+        "first_token": 310,
+        "first_three_tokens": 164,
+        "chars_saved": 3947,
+        "incorrect_chars": 1507
       },
       "abstain": {
         "eligible": 132,
@@ -630,25 +630,25 @@
       "by_language": {
         "lua": {
           "eligible": 1238,
-          "suggested": 247,
+          "suggested": 233,
           "exact": 132,
           "template_match": 164,
-          "correct_prefix": 162,
-          "first_token": 191,
+          "correct_prefix": 159,
+          "first_token": 189,
           "first_three_tokens": 108,
-          "chars_saved": 3471,
-          "incorrect_chars": 499
+          "chars_saved": 3460,
+          "incorrect_chars": 460
         },
         "tua": {
           "eligible": 1177,
-          "suggested": 132,
-          "exact": 59,
-          "template_match": 67,
-          "correct_prefix": 77,
-          "first_token": 103,
-          "first_three_tokens": 44,
-          "chars_saved": 473,
-          "incorrect_chars": 789
+          "suggested": 155,
+          "exact": 63,
+          "template_match": 71,
+          "correct_prefix": 81,
+          "first_token": 121,
+          "first_three_tokens": 56,
+          "chars_saved": 487,
+          "incorrect_chars": 1047
         }
       },
       "by_scenario": {
@@ -665,82 +665,82 @@
         },
         "cut": {
           "eligible": 1114,
-          "suggested": 144,
-          "exact": 57,
-          "template_match": 77,
-          "correct_prefix": 81,
-          "first_token": 107,
-          "first_three_tokens": 46,
-          "chars_saved": 1315,
-          "incorrect_chars": 482
+          "suggested": 147,
+          "exact": 55,
+          "template_match": 75,
+          "correct_prefix": 76,
+          "first_token": 111,
+          "first_three_tokens": 48,
+          "chars_saved": 1199,
+          "incorrect_chars": 697
         },
         "edit": {
           "eligible": 1114,
-          "suggested": 215,
-          "exact": 114,
-          "template_match": 134,
-          "correct_prefix": 138,
-          "first_token": 167,
-          "first_three_tokens": 92,
-          "chars_saved": 2519,
-          "incorrect_chars": 806
+          "suggested": 221,
+          "exact": 120,
+          "template_match": 140,
+          "correct_prefix": 144,
+          "first_token": 179,
+          "first_three_tokens": 102,
+          "chars_saved": 2638,
+          "incorrect_chars": 810
         }
       },
       "by_prefix": {
         "partial-1": {
           "eligible": 385,
-          "suggested": 36,
-          "exact": 12,
-          "template_match": 12,
-          "correct_prefix": 14,
-          "first_token": 20,
-          "first_three_tokens": 9,
-          "chars_saved": 318,
-          "incorrect_chars": 187
+          "suggested": 39,
+          "exact": 22,
+          "template_match": 22,
+          "correct_prefix": 23,
+          "first_token": 34,
+          "first_three_tokens": 18,
+          "chars_saved": 573,
+          "incorrect_chars": 215
         },
         "partial-2": {
           "eligible": 344,
-          "suggested": 55,
+          "suggested": 58,
           "exact": 15,
           "template_match": 25,
-          "correct_prefix": 31,
-          "first_token": 39,
-          "first_three_tokens": 9,
-          "chars_saved": 408,
-          "incorrect_chars": 231
+          "correct_prefix": 30,
+          "first_token": 41,
+          "first_three_tokens": 11,
+          "chars_saved": 359,
+          "incorrect_chars": 263
         },
         "partial-3": {
           "eligible": 286,
-          "suggested": 44,
+          "suggested": 48,
           "exact": 15,
           "template_match": 25,
-          "correct_prefix": 31,
-          "first_token": 40,
-          "first_three_tokens": 9,
-          "chars_saved": 377,
-          "incorrect_chars": 189
+          "correct_prefix": 30,
+          "first_token": 43,
+          "first_three_tokens": 11,
+          "chars_saved": 329,
+          "incorrect_chars": 253
         },
         "partial-near": {
           "eligible": 203,
-          "suggested": 32,
+          "suggested": 34,
           "exact": 9,
           "template_match": 19,
           "correct_prefix": 23,
-          "first_token": 29,
-          "first_three_tokens": 6,
+          "first_token": 31,
+          "first_three_tokens": 8,
           "chars_saved": 187,
-          "incorrect_chars": 135
+          "incorrect_chars": 137
         },
         "token-end": {
           "eligible": 835,
-          "suggested": 146,
-          "exact": 89,
-          "template_match": 99,
-          "correct_prefix": 89,
-          "first_token": 110,
-          "first_three_tokens": 76,
-          "chars_saved": 1598,
-          "incorrect_chars": 442
+          "suggested": 143,
+          "exact": 83,
+          "template_match": 93,
+          "correct_prefix": 83,
+          "first_token": 105,
+          "first_three_tokens": 73,
+          "chars_saved": 1443,
+          "incorrect_chars": 535
         },
         "whitespace": {
           "eligible": 362,
@@ -758,14 +758,14 @@
     "semantic": {
       "overall": {
         "eligible": 2415,
-        "suggested": 80,
-        "exact": 0,
-        "template_match": 40,
-        "correct_prefix": 42,
-        "first_token": 42,
-        "first_three_tokens": 0,
-        "chars_saved": 210,
-        "incorrect_chars": 96
+        "suggested": 82,
+        "exact": 4,
+        "template_match": 44,
+        "correct_prefix": 46,
+        "first_token": 56,
+        "first_three_tokens": 12,
+        "chars_saved": 224,
+        "incorrect_chars": 94
       },
       "abstain": {
         "eligible": 132,
@@ -781,25 +781,25 @@
       "by_language": {
         "lua": {
           "eligible": 1238,
-          "suggested": 56,
+          "suggested": 44,
           "exact": 0,
           "template_match": 32,
           "correct_prefix": 24,
           "first_token": 24,
           "first_three_tokens": 0,
           "chars_saved": 120,
-          "incorrect_chars": 96
+          "incorrect_chars": 48
         },
         "tua": {
           "eligible": 1177,
-          "suggested": 24,
-          "exact": 0,
-          "template_match": 8,
-          "correct_prefix": 18,
-          "first_token": 18,
-          "first_three_tokens": 0,
-          "chars_saved": 90,
-          "incorrect_chars": 0
+          "suggested": 38,
+          "exact": 4,
+          "template_match": 12,
+          "correct_prefix": 22,
+          "first_token": 32,
+          "first_three_tokens": 12,
+          "chars_saved": 104,
+          "incorrect_chars": 46
         }
       },
       "by_scenario": {
@@ -816,71 +816,71 @@
         },
         "cut": {
           "eligible": 1114,
-          "suggested": 40,
-          "exact": 0,
-          "template_match": 20,
-          "correct_prefix": 21,
-          "first_token": 21,
-          "first_three_tokens": 0,
-          "chars_saved": 105,
-          "incorrect_chars": 48
+          "suggested": 41,
+          "exact": 2,
+          "template_match": 22,
+          "correct_prefix": 23,
+          "first_token": 28,
+          "first_three_tokens": 6,
+          "chars_saved": 112,
+          "incorrect_chars": 47
         },
         "edit": {
           "eligible": 1114,
-          "suggested": 40,
-          "exact": 0,
-          "template_match": 20,
-          "correct_prefix": 21,
-          "first_token": 21,
-          "first_three_tokens": 0,
-          "chars_saved": 105,
-          "incorrect_chars": 48
+          "suggested": 41,
+          "exact": 2,
+          "template_match": 22,
+          "correct_prefix": 23,
+          "first_token": 28,
+          "first_three_tokens": 6,
+          "chars_saved": 112,
+          "incorrect_chars": 47
         }
       },
       "by_prefix": {
         "partial-1": {
           "eligible": 385,
-          "suggested": 12,
+          "suggested": 2,
           "exact": 0,
           "template_match": 0,
           "correct_prefix": 0,
-          "first_token": 0,
-          "first_three_tokens": 0,
+          "first_token": 2,
+          "first_three_tokens": 2,
           "chars_saved": 0,
-          "incorrect_chars": 48
+          "incorrect_chars": 2
         },
         "partial-2": {
           "eligible": 344,
-          "suggested": 26,
-          "exact": 0,
-          "template_match": 10,
-          "correct_prefix": 14,
-          "first_token": 14,
-          "first_three_tokens": 0,
-          "chars_saved": 98,
-          "incorrect_chars": 48
+          "suggested": 30,
+          "exact": 2,
+          "template_match": 12,
+          "correct_prefix": 16,
+          "first_token": 18,
+          "first_three_tokens": 4,
+          "chars_saved": 106,
+          "incorrect_chars": 50
         },
         "partial-3": {
           "eligible": 286,
-          "suggested": 14,
-          "exact": 0,
-          "template_match": 10,
-          "correct_prefix": 14,
-          "first_token": 14,
-          "first_three_tokens": 0,
-          "chars_saved": 84,
-          "incorrect_chars": 0
+          "suggested": 20,
+          "exact": 2,
+          "template_match": 12,
+          "correct_prefix": 16,
+          "first_token": 20,
+          "first_three_tokens": 4,
+          "chars_saved": 90,
+          "incorrect_chars": 40
         },
         "partial-near": {
           "eligible": 203,
-          "suggested": 14,
+          "suggested": 16,
           "exact": 0,
           "template_match": 10,
           "correct_prefix": 14,
-          "first_token": 14,
-          "first_three_tokens": 0,
+          "first_token": 16,
+          "first_three_tokens": 2,
           "chars_saved": 28,
-          "incorrect_chars": 0
+          "incorrect_chars": 2
         },
         "token-end": {
           "eligible": 835,

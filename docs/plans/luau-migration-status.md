@@ -9692,8 +9692,15 @@ qualification, and M8 requires a replay using its final HEAD.
   feature switch. The internal project default represents an unmarked
   manifest. The `language = "luau"` marker and typed conversion diagnostic
   keep their existing contract. The workspace test binaries linked. All
-  200 CLI integration cases and 126 active CLI library cases passed. The
-  remaining workspace suites are running in `retirement/core-cutover-tests.log`.
+  200 CLI integration cases and 126 active CLI library cases passed. All 3,443
+  active workspace unit and integration tests passed, with three ignored.
+  Rustdoc reused a shared artifact that had been rebuilt during the test run.
+  The serialized workspace doc-test retry passed on the evaluator change.
+  Evidence under `retirement`:
+  `core-cutover-tests.log` SHA
+  `dbbb4c5df1770802b9d0edecab8e227c444cf592200aff33d2e61036d8e152f3`.
+  `core-cutover-doc-tests.log` SHA
+  `6530f99473539c77cd70a43623958c4082bfbbd417573a6abe831f2c787249b5`.
   The legacy Core query, parser and emitter internals still require separate
   retirement slices.
 
@@ -9710,5 +9717,40 @@ qualification, and M8 requires a replay using its final HEAD.
   `0034f9969e6587d5318ab359045245efc20e5a812696170c6c9731629466e9a6`.
   `lsp-final-route-clippy.log` SHA
   `f40d0c866dae004bb49082340e3b33b6fc32370b3af7c1fb858c2097e32d7408`.
-  The offline inline evaluator still has legacy parse, warm-up and menu
-  calls and a memory measurement built around the former snapshot.
+
+### Move the inline evaluator onto the retained editor session
+
+- The offline evaluator admits both typed suffixes and uses native syntax,
+  source-backed symbols, dependency facts and the editor's completion rank.
+  A regression checks a `.luau` consumer's inferred completion from a `.tua`
+  provider and the current callback set after an overlay edit. Stock Lua
+  parse timing uses its structural LuaJIT parser. Speculative inline parsing
+  remains independent of the native semantic session's cache. The memory
+  report measures Rust allocations after the first native request and labels
+  that scope explicitly. The former `AnalysisSnapshot` is no longer used.
+- All 72 evaluator tests, both committed smoke gates and shared completion
+  ranking Clippy passed. The controlled sample kept the same eligibility and
+  quality thresholds. The refreshed smoke expectation and its provenance
+  record the changed menu and typed candidate validation. The no-menu
+  control left stock Lua records identical and measured fewer correct typed
+  suggestions with fewer incorrect characters. The fixed 40-position
+  holdout sample fell short of the 100-suggestion gate in both executables
+  (42 before, 38 after). Its four remaining quality and latency gates passed
+  in both. The exhaustive sample and conversion of benchmark fixtures that
+  still use legacy grammar remain open.
+- Evidence under `retirement/inline-eval`:
+  `linked.log` SHA
+  `28f4149d7320fc62b08b5ff37dc70dd1a949f31c66edb51f112b5f61dc7fd62e`.
+  `comparison.json` SHA
+  `f8685d331de7f2fce175d8cc3e8b964ec2a182d13b652af1821a6282227265cb`.
+  `smoke-verified.log` SHA
+  `722a89b4f293799fff910c1aaffaeb50f7efd5c5ea3bd96d3926058fdfba1f55`.
+  `phase3-smoke.log` SHA
+  `cd5b493742b9d956c9a29649f83701d6bd0e5f47c20e023cce487c67c5547f44`.
+  `clippy.log` SHA
+  `d967453daf9856c44713604ff1f53d94481ce079a2b30eb07ce46c603fce8ed5`.
+- To keep qualification builds within local disk capacity, preserved the
+  hashes of eight superseded debug CLI copies before reclaiming their space.
+  Exact source revisions, result logs, native artifacts and rollback packages
+  remain available. `retirement/superseded-debug-cli.sha256` SHA
+  `8822906c527995f974a01a26e9932f327ba73bba2819046105273e38d1c82e74`.
