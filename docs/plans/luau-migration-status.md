@@ -9754,3 +9754,31 @@ qualification, and M8 requires a replay using its final HEAD.
   Exact source revisions, result logs, native artifacts and rollback packages
   remain available. `retirement/superseded-debug-cli.sha256` SHA
   `8822906c527995f974a01a26e9932f327ba73bba2819046105273e38d1c82e74`.
+
+### Migrate the held-out inline fixtures
+
+- Converted the three frozen fixture sources with legacy grammar to standard
+  Luau. The Player prototype keeps its constructor defaults, movement,
+  cooldown and draw behavior. The fixture remains held out. The original
+  version remains available in the prior Git revision. The holdout target
+  uses all eligible positions, since the previous 40 positions per file
+  missed the existing minimum sample in both evaluators. The threshold file,
+  production predictor policy and held-out project split are unchanged.
+- The four fixture modules passed `tua fmt`, `tua fmt --check`, `tua check`,
+  and a clean build. Lua 5.1 and LuaJIT executed the emitted movement, fire
+  cooldown, enemy hit/removal, pause and draw path with identical output.
+  The exhaustive run checked all 15 held-out files with zero parse failures.
+  The typed gate passed with 1,285 suggestions, 0.783 correct-prefix
+  precision, a 0.540 wrong-to-saved ratio, 0.141 characters saved per eligible
+  scenario, and 0.404 ms backend p95 on the debug evaluator.
+- Evidence under `retirement/inline-eval`:
+  `native-holdout-exhaustive.log` before fixture conversion SHA
+  `1f4201087e385a7fa6d6666234a2da47a959431ff69909737012b77d075bc22b`.
+  `standard-holdout.log` SHA
+  `8458ddd633d8f6636a478525a0908ea5be5bdacaa9c1baa9e31832dce8996143`.
+  `standard-holdout.json` SHA
+  `9586211eab0ad0d8723919820128e87b01b2081d0dbd12206fa56dd05890c8bd`.
+  `holdout-format.log` SHA
+  `9a23a791e5741edcc4d7f489aae602ea86cce336d44038381320cdb79bf237a4`.
+  `holdout-stock-lua51.log` and `holdout-stock-luajit.log` SHA
+  `b7f20d5e7226c163897820e1e5e932253fbf91eed144c5018f473373fb2a169f`.

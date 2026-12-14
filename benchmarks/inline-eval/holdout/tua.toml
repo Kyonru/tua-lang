@@ -1,0 +1,4 @@
+language = "luau"
+source = "."
+out = "generated"
+target = "love11-luajit"

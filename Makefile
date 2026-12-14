@@ -384,7 +384,7 @@ inline-eval-phase-gate: representative-phase1-gate ## Refresh performance eviden
 
 .PHONY: inline-eval-holdout
 inline-eval-holdout: ## Gate inline completion on the held-out Tua projects and frozen fixtures against committed thresholds.
-	$(INLINE_EVAL) --manifest $(INLINE_EVAL_MANIFEST) --set holdout --thresholds $(INLINE_EVAL_THRESHOLDS) --out target/tua-speed/inline-eval-holdout.json
+	$(INLINE_EVAL) --manifest $(INLINE_EVAL_MANIFEST) --set holdout --max-positions 0 --thresholds $(INLINE_EVAL_THRESHOLDS) --out target/tua-speed/inline-eval-holdout.json
 
 .PHONY: inline-eval-external
 inline-eval-external: ## Fetch pinned third-party LOVE projects and gate inline completion on them (needs network; not in CI).
