@@ -10,6 +10,23 @@ legacy deletion is authorized by a partial spike.
 
 ## Latest checkpoint
 
+- Continue on `migration/luau` from the [post-retirement host and timing
+  checkpoint](#post-retirement-host-and-timing-checkpoint). Clean `8728067d`
+  passed the Apple silicon, native Linux x64, and native Windows x64
+  package, installed editor and stock-runtime gates. Windows needed
+  the viewport-only test correction now committed as `4599f196`.
+- Intel qualification stays local. The exact x64 archives, stock LÖVE,
+  fused launch and watch/dev passed under Rosetta. The Intel compiler
+  also passed real installed editor checks using the Apple silicon editor
+  host. Full x64 VS Code qualification remains open.
+- Real-game and visible editor timing passed in the isolated repeat.
+  `65a55332` restores the warm inlay budget by admitting ordinary lints
+  to the checked response cache. The 100-module diagnostic p95 remains
+  open. Resume the cancellation investigation before freezing the next
+  clean source revision and repeating the affected package and host gates.
+
+### Earlier checkpoints
+
 - On `migration/luau`, the retained editor now owns standard language queries.
   The legacy snapshot, completion, type index, and editor query implementations
   have been deleted. The standard formatter passed 107 Core tests, all 643
@@ -465,11 +482,11 @@ milestones or switch branches.
 | --- | --- | --- | --- |
 | M0 | none | passed (frozen baseline) | Freeze actual baseline artifacts, full inventory, tests and measurements |
 | M1 | M0 | conditional go (bounded feasibility) | [Decision](luau-migration-architecture.md); retain source-backed lowering and qualified formatter, one upstream engine with trusted domain extensions |
-| M2 | M1 conditional go | qualified in preview | The shared project model, source classifications, marker, resolver, generated host declarations and upstream facts serve the adopted CLI, editor, API and MCP. Replay after cutover. |
-| M3 | M1, M2 | qualified in preview | Source-backed emission, target controls, provenance, output ownership and the shared formatter pass. All 52 canonical projects and 971 emitted Lua files passed on the latest linked candidate. Replay after retirement. |
-| M4 | M1, M2 | in progress (shared native queries and installed preview verified) | Complete editor acceptance evidence and repeat on the final artifact |
-| M5 | M3, M4 | in progress (verified domain slices; full GP gate open) | Game-domain/tool and native parity |
-| M6 | M2–M5 | qualified in preview | All 52 canonical projects, tutorial checks, relevant stock game replays and offline model contract. The independent conversion and rollback path passed on the staged preview. Repeat after retirement. |
+| M2 | M1 conditional go | passed after retirement | The shared project model, source classifications, marker, resolver, generated host declarations and upstream facts serve the adopted CLI, editor, API and MCP. |
+| M3 | M1, M2 | passed after retirement | Source-backed emission, target controls, provenance, output ownership and the shared formatter pass. The canonical replay covered 53 buildable projects and the diagnostic-only lint project. |
+| M4 | M1, M2 | editor surface qualified on three native hosts | Retained upstream queries and installed editor regressions passed on Apple silicon, Linux x64 and Windows x64. Finish the diagnostic timing repair and local Intel qualification. |
+| M5 | M3, M4 | verified game-domain slices and stock runtime | The parity matrix, contextual game authoring, and installed editor assertions are supported by the recorded slices and platform replays. Recheck the bounded diagnostic and inlay changes after timing repair. |
+| M6 | M2–M5 | replayed after retirement | The canonical projects, tutorials, stock replays, offline model contract, independent conversion and rollback passed on `8728067d`. |
 | M7 | M3–M6 | qualified transition baseline | Fresh `tua init` marks Luau, with explicit legacy adoption and converter rollback. The synchronized 0.13.0 candidate and migration notes are prepared locally. Replay the complete native matrix on the retirement HEAD. |
 | M8 | M7 | in progress | Remove the M1 experiment from installed commands, qualify the migration-required fence, then retire the old parser, solver, queries and lowering by ownership. Replay the complete matrix on final HEAD. |
 
@@ -10401,3 +10418,90 @@ qualification, and M8 requires a replay using its final HEAD.
   the same diagnostics, source spans and semantic assertions. Rebuild
   the exact corrected commit, finish the Windows and local Intel replays,
   and repeat the full verification and quiet performance gates.
+
+### Post-retirement host and timing checkpoint
+
+The clean shipping candidate at this checkpoint was
+`8728067d074d99eb06b8bfd00f15c523a5220667`. Evidence is under
+`internal/luau-migration-evidence/m7/github-qualification/native-build-cutover/retirement/final-8728067d/`.
+Subsequent changes to editor caching require their own exact requalification.
+
+- Apple silicon passed `make -k verify ci-check` after reclaiming space
+  from older migration build outputs. The workspace ran 1,708 Rust tests
+  with zero failures and three ignored. The combined command also ran
+  additional verification targets. The twelve installed, runtime and
+  transport gates all passed. They cover the canonical 53 buildable projects
+  and diagnostic-only lint example, stock Lua 5.1 and LuaJIT, shared API
+  and MCP, Dialogue, watch and dev, stock LÖVE standalone and fused,
+  mapped debugger and profiler, and all three real VS Code suites.
+  `verify-ci-check-storage-retry.log` SHA
+  `e4e7ab438f18b904f8d842bf9ab223c394b7da03988983c618a37f6729b90ccb`.
+- [Native Linux x64](https://github.com/Kyonru/tua-lang/actions/runs/49360266109/job/151905117706)
+  passed the offline build and packaged archives, the three installed
+  VS Code suites, canonical examples, watch/dev, debugger, stock LÖVE and
+  all 1,708 active Rust tests. Three were ignored. The public snapshot
+  `dec52aea9b720eee7a05e9ef19d414fd43812d00` added only its qualification
+  workflow to the previously reviewed tracked source. The native job
+  supersedes the translated guest's two missing-executable discrepancies.
+  Temporary deploy key `173219944` was revoked and absence verified.
+  `linux-native/linux-job-151905117706.log` SHA
+  `5b40f07bc67fa04fab2dc3437cae0eafff3755d83a9d947f1628f8b8fb7c5311`.
+- [Native Windows x64](https://github.com/Kyonru/tua-lang/actions/runs/49361392408/job/151909162099)
+  passed the offline MSVC build, archives, stock standalone and fused
+  LÖVE, three installed editor suites, and all 1,669 active Rust tests.
+  One was ignored. Approved public snapshot
+  `5cb7665d599d01dfa793f0045952facddb3360b6` used the same shipping source
+  and the test-only viewport correction later committed as `4599f196`.
+  The test exposes the module group after collapsing Project files and
+  verifies all eight filesystem, module and overlay transitions. The
+  earlier job passed the other gates. The retry reused the approved
+  branch and workflow without creating another deploy key.
+  `windows/sidebar-job-151909162099.log` SHA
+  `11199f8a86ddceac9abdc02fcad61fc0d0c5caa5b8cef7517d7f64c504e320cd`.
+- Apple silicon and Intel CLI archives and VSIX packages carry clean
+  compiler provenance. The Intel x64 executable passed stock standalone,
+  fused LÖVE and the watch/dev assertions under Rosetta. The Apple silicon
+  VS Code host exercised the same extension JavaScript with the exact
+  Intel executable and passed adopted editor checks, including stock Run,
+  Restart, Stop and mapped console. Full x64 VS Code attempts using the
+  installed universal editor and a separately signature-verified x64-only
+  Microsoft build timed out during translated Dialogue startup or stock Run.
+  HOST.02 remains open. No Intel snapshot was uploaded.
+  `intel/installed-arm-editor-with-intel-server.log` SHA
+  `0256ef2860b66d1c7f119780494b6a7f3e8557e6755101753fcf91c9bfd9b009`.
+- Exact stock LÖVE ran 520 Salvage Yard, 2,400 Relay Room and 5,700
+  Windward frames. Offline Firefox reproduced the verified web archive.
+  The pinned independent converter and rollback passed with both stock
+  interpreters. The 600.11-second retained resource soak passed 120 edit
+  cycles. The three fixed-seed AddressSanitizer campaigns ran 11,299
+  source, 54,443 project-config and 6,665 protocol/path inputs in 61 seconds
+  each. `independent-converter/report.json` SHA
+  `ce641aef6d2d022d47a7a21613ec00526887a426c726a1d6e3497aa048e7fc33`
+  and `editor-resource-soak/report.json` SHA
+  `41f8fe40e4167810161e509fef706ad6a39837d3b3766ae20a86e8298dbe8eb3`.
+- The initial local timing run was contended by tooling watching the
+  workspace. The repeat used `/private/tmp` for fixtures and reports, and
+  the identified C++ tooling process was paused with prior permission and
+  resumed by the test trap. All real-game CLI and protocol comparisons,
+  visible completion and hover, and the 1,000-module representative
+  comparison passed. The 100-module case missed the unchanged +5% warm
+  inlay and after-edit diagnostic p95 budgets (1.731 vs 1.297 ms and
+  59.421 vs 24.057 ms). The release `65a55332` fix keeps the inlay response
+  qualified when the only diagnostic origins are lints. It preserves type
+  recovery, domain qualification and version gates. The linked regression
+  verifies the lint still publishes, an exact repeated range hits the
+  cache, and a dependency edit refreshes the inferred hint. The subsequent
+  100-module run gave 0.25 ms inlay and 57.27 ms diagnostic p95.
+  `quiet-retry-external-location.txt` and `timing-checkpoint/` locate the
+  captures. Spans place the remaining delay inside retained requests;
+  diagnostic worker queue delays stayed below 0.02 ms. A native analyzer
+  experiment tests preserving a known clean checked entry when a
+  read-only inlay request is cancelled. It must demonstrate the original
+  cancellation and diagnostics gates before it is committed.
+- The separate fixed-input stock `graphics.present` replay captured
+  1,434 inter-present intervals and 1,437 present calls per engine after
+  warm-up. The inter-present p95 was 9.254 ms on both engines. CPU present
+  p95 was 7.777 ms on the frozen compiler output and 7.781 ms on the
+  candidate output. These are software timestamps.
+  `frame-presentation/report.json` SHA
+  `8a60400b019e2f41d43bcf7d030e57c83593d5f81fcbf004244f69fd4ce84d75`.
