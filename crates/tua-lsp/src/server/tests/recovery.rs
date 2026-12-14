@@ -68,15 +68,21 @@ fn cold_malformed_line_keeps_later_completion_hover_and_signature() {
     ] {
         let uri = project.uri_for(&format!("{name}.luau"));
         let source = format!("{prefix}{middle}{suffix}");
-        let output = run_messages(vec![
-            did_open(&uri, &source),
-            completion_request(2, &uri, &source, "laterActor."),
-            hover_request(3, &uri, &source, "read ="),
-            signature_help_request(4, &uri, &source, "damage(laterActor, "),
-        ]);
-        assert_completion_labels(&output, 2, ["hp", "name"]);
-        assert_hover_contains(&output, 3, "read: number");
-        let signature = &response_with_id(&output, 4)["result"]["signatures"][0]["label"];
+        let mut server = TestServer::new();
+        server.send(initialize_with_root(1, project.uri()));
+        server.send(did_open(&uri, &source));
+        server.send(completion_request(2, &uri, &source, "laterActor."));
+        server.send(hover_request(3, &uri, &source, "read ="));
+        server.send(signature_help_request(
+            4,
+            &uri,
+            &source,
+            "damage(laterActor, ",
+        ));
+        let output = server.output();
+        assert_completion_labels(output, 2, ["hp", "name"]);
+        assert_hover_contains(output, 3, "read: number");
+        let signature = &response_with_id(output, 4)["result"]["signatures"][0]["label"];
         assert!(
             signature
                 .as_str()
@@ -274,7 +280,8 @@ local health = player.hp
 
 #[test]
 fn incomplete_record_member_keeps_hover_and_completion_available() {
-    let uri = "file:///tmp/incomplete-record-member.luau";
+    let project = TempProject::new("incomplete-record-member");
+    let uri = &project.uri_for("main.luau");
     let prefix = r#"local label = "ready"
 local function draw(value: Display): string
   return value:render()
@@ -295,29 +302,31 @@ export type Display = {
         "resize: (value: number) ->",
     ] {
         let source = format!("{prefix}  {partial_member}\n");
-        let output = run_messages(vec![
-            did_open(uri, &source),
-            completion_request(2, uri, &source, "return value:"),
-            hover_request(3, uri, &source, "label ="),
-        ]);
-        let diagnostics = last_published_diagnostics(&output, uri);
+        let mut server = TestServer::new();
+        server.send(initialize_with_root(1, project.uri()));
+        server.send(did_open(uri, &source));
+        server.send(completion_request(2, uri, &source, "return value:"));
+        server.send(hover_request(3, uri, &source, "label ="));
+        let output = server.output();
+        let diagnostics = last_published_diagnostics(output, uri);
 
         assert!(
             diagnostics.iter().any(|diagnostic| diagnostic["code"] == "TL0001"),
             "the original syntax error should remain visible while editor queries recover for `{partial_member}`: {diagnostics:#?}"
         );
         assert_eq!(
-            completion_with_label(&output, 2, "render")["detail"],
+            completion_with_label(output, 2, "render")["detail"],
             "(Display) -> string",
             "{partial_member}",
         );
-        assert_hover_contains(&output, 3, "label: string");
+        assert_hover_contains(output, 3, "label: string");
     }
 }
 
 #[test]
 fn missing_record_closer_keeps_following_alias_and_checked_members() {
-    let uri = "file:///tmp/missing-record-closer-before-next-declaration.luau";
+    let project = TempProject::new("missing-record-closer-before-next-declaration");
+    let uri = &project.uri_for("main.luau");
     let prefix = "export type Updatable = {\n  update: (self: Updatable, dt: number) -> (),\n";
     let suffix = r#"type Drawable = {
   draw: (self: Drawable) -> (),
@@ -329,11 +338,12 @@ end
     for partial_member in ["", "  r\n", "  resize:\n"] {
         for export in ["", "export "] {
             let source = format!("{prefix}{partial_member}{export}{suffix}");
-            let output = run_messages(vec![
-                did_open(uri, &source),
-                completion_request(2, uri, &source, "  value:"),
-            ]);
-            let diagnostics = last_published_diagnostics(&output, uri);
+            let mut server = TestServer::new();
+            server.send(initialize_with_root(1, project.uri()));
+            server.send(did_open(uri, &source));
+            server.send(completion_request(2, uri, &source, "  value:"));
+            let output = server.output();
+            let diagnostics = last_published_diagnostics(output, uri);
 
             assert!(
                 diagnostics
@@ -351,7 +361,7 @@ end
                 "the following declaration must bind its checked type: {diagnostics:#?}"
             );
             assert_eq!(
-                completion_with_label(&output, 2, "draw")["detail"],
+                completion_with_label(output, 2, "draw")["detail"],
                 "(Drawable) -> ()",
                 "{source}"
             );

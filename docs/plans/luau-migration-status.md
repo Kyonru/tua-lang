@@ -7443,3 +7443,15 @@ qualification, and M8 requires a replay using its final HEAD.
   `cd5b417a2187c3db121525191618fc75bfda88491d6b25ed01d395f426e210ce`.
   `native-ordinary-diagnostic-fixtures/linked-replay.log` SHA
   `23a534dfa0f5537cc05eaf5175263abf363c010bef05a0db9cdf851e409b53f7`.
+- Three previously timeboxed editor fixtures now open isolated loose Luau
+  files and exercise the current query and diagnostics paths. The nine-test
+  linked recovery suite passed. A real stdio session preserved diagnostics,
+  completion, hover and signature help across 20 malformed sources.
+  A separate 20-case batched input replay returned every requested response
+  and exited on EOF. The broader scheduler fixture audit remains open.
+  `native-loose-recovery-replay/linked.log` SHA
+  `adb9053cc024db9de8fa0fba3621a77a8fd76accc6e274aa8fc63ef90c030743`.
+  `native-loose-recovery-replay/report.json` SHA
+  `0d4c9ed6280d0a78b8feb0dbdf08bcab354f91db35644ca3df0a9242ad449889`.
+  `native-loose-recovery-replay/batch-eof.json` SHA
+  `16dfa2f438c65ac46a67d85bbd673d408372894f3ae949123205d51c0f3c364b`.
