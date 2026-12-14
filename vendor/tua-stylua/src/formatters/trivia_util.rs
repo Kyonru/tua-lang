@@ -399,9 +399,6 @@ impl GetTrailingTrivia for GenericDeclarationParameter {
             default_type.trailing_trivia()
         } else {
             match self.parameter() {
-                GenericParameterInfo::Bounded { bound, .. } => {
-                    bound.trailing_trivia().cloned().collect()
-                }
                 GenericParameterInfo::Name(token) => token.trailing_trivia().cloned().collect(),
                 GenericParameterInfo::Variadic { ellipsis, .. } => {
                     ellipsis.trailing_trivia().cloned().collect()
@@ -547,7 +544,6 @@ impl GetLeadingTrivia for BinOp {
             | BinOp::Star(token)
             | BinOp::TildeEqual(token)
             | BinOp::TwoDots(token)
-            | BinOp::TuaIs(token)
             | BinOp::TwoEqual(token) => GetLeadingTrivia::leading_trivia(token),
             #[cfg(feature = "lua53")]
             BinOp::Ampersand(token)
@@ -578,7 +574,6 @@ impl GetTrailingTrivia for BinOp {
             | BinOp::Star(token)
             | BinOp::TildeEqual(token)
             | BinOp::TwoDots(token)
-            | BinOp::TuaIs(token)
             | BinOp::TwoEqual(token) => GetTrailingTrivia::trailing_trivia(token),
             #[cfg(feature = "lua53")]
             BinOp::Ampersand(token)
@@ -625,10 +620,6 @@ pub fn take_trailing_comments<T: GetTrailingTrivia + UpdateTrailingTrivia>(
 impl GetTrailingTrivia for Parameter {
     fn trailing_trivia(&self) -> Vec<Token> {
         match self {
-            #[cfg(feature = "luau")]
-            Parameter::TuaOptional { type_specifier, .. } => type_specifier.trailing_trivia(),
-            #[cfg(feature = "luau")]
-            Parameter::TuaDefault { expression, .. } => expression.trailing_trivia(),
             Parameter::Name(token) | Parameter::Ellipsis(token) => {
                 GetTrailingTrivia::trailing_trivia(token)
             }
@@ -701,9 +692,6 @@ impl GetTrailingTrivia for TypeInfo {
             TypeInfo::GenericPack { ellipsis, .. } => GetTrailingTrivia::trailing_trivia(ellipsis),
             TypeInfo::Intersection(intersection) => intersection.trailing_trivia(),
             TypeInfo::Module { type_info, .. } => type_info.trailing_trivia(),
-            TypeInfo::NativeArray { brackets, .. } => {
-                GetTrailingTrivia::trailing_trivia(brackets.tokens().1)
-            }
             TypeInfo::Optional { question_mark, .. } => {
                 GetTrailingTrivia::trailing_trivia(question_mark)
             }
@@ -772,7 +760,6 @@ impl GetLeadingTrivia for TypeInfo {
             TypeInfo::GenericPack { name, .. } => GetLeadingTrivia::leading_trivia(name),
             TypeInfo::Intersection(intersection) => intersection.leading_trivia(),
             TypeInfo::Module { module, .. } => GetLeadingTrivia::leading_trivia(module),
-            TypeInfo::NativeArray { base, .. } => base.leading_trivia(),
             TypeInfo::Optional { base, .. } => base.leading_trivia(),
             TypeInfo::Table { braces, .. } => GetLeadingTrivia::leading_trivia(braces.tokens().0),
             TypeInfo::Typeof { typeof_token, .. } => GetLeadingTrivia::leading_trivia(typeof_token),
@@ -1031,26 +1018,6 @@ pub fn get_stmt_trailing_trivia(stmt: Stmt) -> (Stmt, Vec<Token>) {
                 )),
                 trailing_trivia,
             )
-        }
-        #[cfg(feature = "luau")]
-        Stmt::TuaEnumDeclaration(stmt) => {
-            let (declaration, trivia) = take_trailing_trivia(&stmt);
-            (Stmt::TuaEnumDeclaration(declaration), trivia)
-        }
-        #[cfg(feature = "luau")]
-        Stmt::TuaTypeImport(stmt) => {
-            let (declaration, trivia) = take_trailing_trivia(&stmt);
-            (Stmt::TuaTypeImport(declaration), trivia)
-        }
-        #[cfg(feature = "luau")]
-        Stmt::TuaProtocolDeclaration(stmt) => {
-            let (declaration, trivia) = take_trailing_trivia(&stmt);
-            (Stmt::TuaProtocolDeclaration(declaration), trivia)
-        }
-        #[cfg(feature = "luau")]
-        Stmt::TuaClassDeclaration(stmt) => {
-            let (declaration, trivia) = take_trailing_trivia(&stmt);
-            (Stmt::TuaClassDeclaration(declaration), trivia)
         }
         #[cfg(feature = "luau")]
         Stmt::TypeDeclaration(stmt) => {
@@ -1407,54 +1374,5 @@ mod tests {
             })],
         );
         assert!(!contains_singleline_comments(token))
-    }
-}
-
-/// Preserve a token boundary after a line comment in authored Tua syntax.
-#[cfg(feature = "luau")]
-pub fn after_tua_comment<T: GetLeadingTrivia + UpdateLeadingTrivia>(
-    ctx: &Context,
-    previous: &TokenReference,
-    next: T,
-    shape: Shape,
-) -> T {
-    if previous.has_trailing_comments(CommentSearch::Single) {
-        prepend_newline_indent(ctx, &next, shape.reset())
-    } else {
-        next
-    }
-}
-
-#[cfg(feature = "luau")]
-impl GetTrailingTrivia for full_moon::ast::luau::TuaEnumDeclaration {
-    fn trailing_trivia(&self) -> Vec<Token> {
-        self.end_token.trailing_trivia().cloned().collect()
-    }
-}
-
-#[cfg(feature = "luau")]
-impl GetTrailingTrivia for full_moon::ast::luau::TuaProtocolDeclaration {
-    fn trailing_trivia(&self) -> Vec<Token> {
-        self.braces.tokens().1.trailing_trivia().cloned().collect()
-    }
-}
-#[cfg(feature = "luau")]
-impl GetTrailingTrivia for full_moon::ast::luau::TuaProtocolParameter {
-    fn trailing_trivia(&self) -> Vec<Token> {
-        self.annotation.trailing_trivia()
-    }
-}
-
-#[cfg(feature = "luau")]
-impl GetTrailingTrivia for full_moon::ast::luau::TuaClassDeclaration {
-    fn trailing_trivia(&self) -> Vec<Token> {
-        self.braces.tokens().1.trailing_trivia().cloned().collect()
-    }
-}
-
-#[cfg(feature = "luau")]
-impl GetTrailingTrivia for full_moon::ast::luau::TuaTypeImport {
-    fn trailing_trivia(&self) -> Vec<Token> {
-        self.module.trailing_trivia().cloned().collect()
     }
 }

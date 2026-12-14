@@ -88,12 +88,6 @@ enum ExpressionContext {
 }
 
 pub fn format_binop(ctx: &Context, binop: &BinOp, shape: Shape) -> BinOp {
-    if let BinOp::TuaIs(token) = binop {
-        return BinOp::TuaIs(format_token_reference(ctx, token, shape).update_trivia(
-            FormatTriviaType::Append(vec![Token::new(TokenType::spaces(1))]),
-            FormatTriviaType::Append(vec![Token::new(TokenType::spaces(1))]),
-        ));
-    }
     fmt_op!(ctx, BinOp, binop, shape, {
         And = " and ",
         Caret = " ^ ",

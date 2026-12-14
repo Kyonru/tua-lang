@@ -1,10 +1,6 @@
 #[cfg(feature = "lua54")]
 use full_moon::ast::lua54::Attribute;
 #[cfg(feature = "luau")]
-use full_moon::ast::luau::TuaClassDeclaration;
-#[cfg(feature = "luau")]
-use full_moon::ast::luau::TuaEnumDeclaration;
-#[cfg(feature = "luau")]
 use full_moon::ast::luau::{
     ConstAssignment, ElseIfExpression, GenericDeclaration, GenericDeclarationParameter,
     GenericParameterInfo, IfExpression, IndexedTypeInfo, InterpolatedString,
@@ -12,8 +8,6 @@ use full_moon::ast::luau::{
     TypeField, TypeFieldKey, TypeFunction, TypeInfo, TypeInstantiation, TypeIntersection,
     TypeSpecifier, TypeUnion,
 };
-#[cfg(feature = "luau")]
-use full_moon::ast::luau::{TuaProtocolDeclaration, TuaProtocolParameter, TuaTypeImport};
 use full_moon::ast::{
     punctuated::Punctuated, span::ContainedSpan, AnonymousFunction, BinOp, Call, Expression,
     FunctionArgs, FunctionBody, FunctionCall, FunctionName, Index, LastStmt, MethodCall, Parameter,
@@ -475,30 +469,6 @@ define_update_trivia!(MethodCall, |this, leading, trailing| {
 
 define_update_trivia!(Parameter, |this, leading, trailing| {
     match this {
-        #[cfg(feature = "luau")]
-        Parameter::TuaOptional {
-            name,
-            question,
-            type_specifier,
-        } => Parameter::TuaOptional {
-            name: name.update_leading_trivia(leading),
-            question: question.clone(),
-            type_specifier: type_specifier.update_trailing_trivia(trailing),
-        },
-        #[cfg(feature = "luau")]
-        Parameter::TuaDefault {
-            name,
-            question,
-            type_specifier,
-            equal,
-            expression,
-        } => Parameter::TuaDefault {
-            name: name.update_leading_trivia(leading),
-            question: question.clone(),
-            type_specifier: type_specifier.clone(),
-            equal: equal.clone(),
-            expression: Box::new(expression.update_trailing_trivia(trailing)),
-        },
         Parameter::Ellipsis(token) => Parameter::Ellipsis(token.update_trivia(leading, trailing)),
         Parameter::Name(token) => Parameter::Name(token.update_trivia(leading, trailing)),
         other => panic!("unknown node {:?}", other),
@@ -767,21 +737,7 @@ define_update_trivia!(Stmt, |this, leading, trailing| {
             ))
         }
         #[cfg(feature = "luau")]
-        Stmt::TuaTypeImport(stmt) => Stmt::TuaTypeImport(stmt.update_trivia(leading, trailing)),
-        #[cfg(feature = "luau")]
-        Stmt::TuaProtocolDeclaration(stmt) => {
-            Stmt::TuaProtocolDeclaration(stmt.update_trivia(leading, trailing))
-        }
-        #[cfg(feature = "luau")]
-        Stmt::TuaClassDeclaration(stmt) => {
-            Stmt::TuaClassDeclaration(stmt.update_trivia(leading, trailing))
-        }
-        #[cfg(feature = "luau")]
         Stmt::TypeDeclaration(stmt) => Stmt::TypeDeclaration(stmt.update_trivia(leading, trailing)),
-        #[cfg(feature = "luau")]
-        Stmt::TuaEnumDeclaration(stmt) => {
-            Stmt::TuaEnumDeclaration(stmt.update_trivia(leading, trailing))
-        }
         #[cfg(feature = "luau")]
         Stmt::ExportedTypeFunction(stmt) => {
             let export_token = stmt.export_token().update_leading_trivia(leading);
@@ -990,10 +946,6 @@ define_update_trivia!(TypeInfo, |this, leading, trailing| {
             type_info: Box::new(type_info.update_trailing_trivia(trailing)),
         },
 
-        TypeInfo::NativeArray { base, brackets } => TypeInfo::NativeArray {
-            base: base.update_leading_trivia(leading),
-            brackets: brackets.update_trailing_trivia(trailing),
-        },
         TypeInfo::Optional {
             base,
             question_mark,
@@ -1121,10 +1073,6 @@ define_update_trailing_trivia!(TypeField, |this, trailing| {
 #[cfg(feature = "luau")]
 define_update_leading_trivia!(TypeFieldKey, |this, leading| {
     match this {
-        TypeFieldKey::OptionalName { name, question } => TypeFieldKey::OptionalName {
-            name: name.update_leading_trivia(leading),
-            question: question.clone(),
-        },
         TypeFieldKey::Name(token) => TypeFieldKey::Name(token.update_leading_trivia(leading)),
         TypeFieldKey::IndexSignature { brackets, inner } => TypeFieldKey::IndexSignature {
             brackets: brackets.update_leading_trivia(leading),
@@ -1149,11 +1097,6 @@ define_update_leading_trivia!(GenericDeclaration, |this, leading| {
 #[cfg(feature = "luau")]
 define_update_leading_trivia!(GenericDeclarationParameter, |this, leading| {
     let parameter_info = match this.parameter() {
-        GenericParameterInfo::Bounded { name, colon, bound } => GenericParameterInfo::Bounded {
-            name: name.update_leading_trivia(leading),
-            colon: colon.clone(),
-            bound: bound.clone(),
-        },
         GenericParameterInfo::Name(token) => {
             GenericParameterInfo::Name(token.update_leading_trivia(leading))
         }
@@ -1175,11 +1118,6 @@ define_update_trailing_trivia!(GenericDeclarationParameter, |this, trailing| {
             .with_default(Some((this.equals().unwrap().to_owned(), default_type)))
     } else {
         let parameter_info = match this.parameter() {
-            GenericParameterInfo::Bounded { name, colon, bound } => GenericParameterInfo::Bounded {
-                name: name.clone(),
-                colon: colon.clone(),
-                bound: bound.update_trailing_trivia(trailing),
-            },
             GenericParameterInfo::Name(token) => {
                 GenericParameterInfo::Name(token.update_trailing_trivia(trailing))
             }
@@ -1246,51 +1184,4 @@ define_update_trivia!(LuauAttribute, |this, leading, trailing| {
     this.clone()
         .with_at_sign(this.at_sign().update_leading_trivia(leading))
         .with_name(this.name().update_trailing_trivia(trailing))
-});
-
-#[cfg(feature = "luau")]
-define_update_trivia!(TuaEnumDeclaration, |this, leading, trailing| {
-    let mut result = this.clone();
-    result.enum_token = result.enum_token.update_leading_trivia(leading);
-    result.end_token = result.end_token.update_trailing_trivia(trailing);
-    result
-});
-
-#[cfg(feature = "luau")]
-define_update_trivia!(TuaProtocolDeclaration, |this, leading, trailing| {
-    let mut result = this.clone();
-    if let Some(export) = &result.export {
-        result.export = Some(export.update_leading_trivia(leading));
-    } else {
-        result.protocol_token = result.protocol_token.update_leading_trivia(leading);
-    }
-    result.braces = result.braces.update_trailing_trivia(trailing);
-    result
-});
-#[cfg(feature = "luau")]
-define_update_trivia!(TuaProtocolParameter, |this, leading, trailing| {
-    let mut result = this.clone();
-    result.name = result.name.update_leading_trivia(leading);
-    result.annotation = result.annotation.update_trailing_trivia(trailing);
-    result
-});
-
-#[cfg(feature = "luau")]
-define_update_trivia!(TuaClassDeclaration, |this, leading, trailing| {
-    let mut result = this.clone();
-    if let Some(token) = &result.qualifier {
-        result.qualifier = Some(token.update_leading_trivia(leading));
-    } else {
-        result.class_token = result.class_token.update_leading_trivia(leading);
-    }
-    result.braces = result.braces.update_trailing_trivia(trailing);
-    result
-});
-
-#[cfg(feature = "luau")]
-define_update_trivia!(TuaTypeImport, |this, leading, trailing| {
-    let mut result = this.clone();
-    result.keyword = result.keyword.update_leading_trivia(leading);
-    result.module = result.module.update_trailing_trivia(trailing);
-    result
 });

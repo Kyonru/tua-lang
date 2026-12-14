@@ -17,10 +17,9 @@ use crate::{
             UpdateLeadingTrivia, UpdateTrailingTrivia, UpdateTrivia,
         },
         trivia_util::{
-            after_tua_comment, comments, contains_comments, contains_singleline_comments,
-            space_prefixed_comments, spans_multiple_lines, token_contains_comments,
-            trivia_is_comment, trivia_is_newline, CommentSearch, GetLeadingTrivia,
-            GetTrailingTrivia,
+            comments, contains_comments, contains_singleline_comments, space_prefixed_comments,
+            spans_multiple_lines, token_contains_comments, trivia_is_comment, trivia_is_newline,
+            CommentSearch, GetLeadingTrivia, GetTrailingTrivia,
         },
     },
     shape::Shape,
@@ -160,8 +159,6 @@ struct TypeInfoContext {
     // A TypeInfo within an optional type
     // we should NOT remove parentheses in a type (A | B)?
     within_optional: bool,
-    // Array suffixes must preserve grouping around composite element types.
-    within_array: bool,
     // A TypeInfo within a variadic type
     // we should NOT remove parentheses in a type ...(A | B)
     within_variadic: bool,
@@ -189,7 +186,6 @@ impl TypeInfoContext {
     fn new() -> Self {
         Self {
             within_optional: false,
-            within_array: false,
             within_variadic: false,
             within_generic: false,
             within_table_indexer: false,
@@ -242,9 +238,6 @@ impl TypeInfoContext {
 }
 
 fn keep_parentheses(internal_type: &TypeInfo, context: TypeInfoContext) -> bool {
-    if context.within_array {
-        return true;
-    }
     match internal_type {
         TypeInfo::Callback { .. }
             if context.within_optional
@@ -551,23 +544,6 @@ fn format_type_info_internal(
             }
         }
 
-        TypeInfo::NativeArray { base, brackets } => {
-            let base = Box::new(format_type_info_internal(
-                ctx,
-                base,
-                TypeInfoContext {
-                    within_array: true,
-                    ..context
-                },
-                shape,
-            ));
-            let left = fmt_symbol!(ctx, brackets.tokens().0, "[", shape);
-            let right = fmt_symbol!(ctx, brackets.tokens().1, "]", shape);
-            TypeInfo::NativeArray {
-                base,
-                brackets: ContainedSpan::new(left, right),
-            }
-        }
         TypeInfo::Optional {
             base,
             question_mark,
@@ -1034,12 +1010,6 @@ pub fn format_type_field(
         shape,
     );
     let colon_token = fmt_symbol!(ctx, type_field.colon_token(), ": ", shape);
-    let colon_token = match &key {
-        TypeFieldKey::OptionalName { question, .. } => {
-            after_tua_comment(ctx, question, colon_token, shape)
-        }
-        _ => colon_token,
-    };
     let shape = shape + access_shape_increment + (strip_leading_trivia(&key).to_string().len() + 2);
 
     let mut value = format_type_info(ctx, type_field.value(), shape);
@@ -1061,10 +1031,6 @@ pub fn format_type_field(
         value = value.update_trailing_trivia(FormatTriviaType::Replace(multiline_comments))
     }
 
-    if matches!(key, TypeFieldKey::OptionalName { .. }) {
-        value = after_tua_comment(ctx, &colon_token, value, shape);
-    }
-
     (
         type_field
             .to_owned()
@@ -1083,13 +1049,6 @@ pub fn format_type_field_key(
     shape: Shape,
 ) -> TypeFieldKey {
     match type_field_key {
-        TypeFieldKey::OptionalName { name, question } => {
-            let name =
-                format_token_reference(ctx, name, shape).update_leading_trivia(leading_trivia);
-            let question =
-                after_tua_comment(ctx, &name, fmt_symbol!(ctx, question, "?", shape), shape);
-            TypeFieldKey::OptionalName { name, question }
-        }
         TypeFieldKey::Name(token) => TypeFieldKey::Name(
             format_token_reference(ctx, token, shape).update_leading_trivia(leading_trivia),
         ),
@@ -1465,17 +1424,6 @@ fn format_generic_parameter(
     shape: Shape,
 ) -> GenericDeclarationParameter {
     let parameter_info = match generic_parameter.parameter() {
-        GenericParameterInfo::Bounded { name, colon, bound } => {
-            let name = format_token_reference(ctx, name, shape);
-            let colon = after_tua_comment(ctx, &name, fmt_symbol!(ctx, colon, ": ", shape), shape);
-            let bound = after_tua_comment(
-                ctx,
-                &colon,
-                format_token_reference(ctx, bound, shape + name.to_string().len() + 2),
-                shape,
-            );
-            GenericParameterInfo::Bounded { name, colon, bound }
-        }
         GenericParameterInfo::Name(token_reference) => {
             GenericParameterInfo::Name(format_token_reference(ctx, token_reference, shape))
         }
@@ -1730,547 +1678,4 @@ pub fn format_luau_attribute(
     let name = format_token_reference(ctx, attribute.name(), shape);
 
     attribute.clone().with_at_sign(at_sign).with_name(name)
-}
-
-/// Format an authored enum without converting it into a type alias.
-pub fn format_tua_enum(
-    ctx: &Context,
-    declaration: &full_moon::ast::luau::TuaEnumDeclaration,
-    shape: Shape,
-) -> full_moon::ast::luau::TuaEnumDeclaration {
-    use crate::formatters::general::{format_end_token, EndTokenType};
-    let leading = FormatTriviaType::Append(vec![create_indent_trivia(ctx, shape)]);
-    let newline = FormatTriviaType::Append(vec![create_newline_trivia(ctx)]);
-    let enum_token = format_token_reference(ctx, &declaration.enum_token, shape)
-        .update_leading_trivia(leading.clone())
-        .update_trailing_trivia(FormatTriviaType::Append(vec![Token::new(
-            TokenType::spaces(1),
-        )]));
-    let name = format_token_reference(ctx, &declaration.name, shape + 5)
-        .update_trailing_trivia(newline.clone());
-    let inner = shape.reset().increment_block_indent();
-    let mut members = Punctuated::new();
-    for pair in declaration.members.pairs() {
-        let member = format_token_reference(ctx, pair.value(), inner).update_leading_trivia(
-            FormatTriviaType::Append(vec![create_indent_trivia(ctx, inner)]),
-        );
-        let pair = match pair.punctuation() {
-            Some(comma) => Pair::Punctuated(
-                member,
-                fmt_symbol!(ctx, comma, ",", inner).update_trailing_trivia(newline.clone()),
-            ),
-            None => Pair::End(member.update_trailing_trivia(newline.clone())),
-        };
-        members.push(pair);
-    }
-    let end_token = format_end_token(
-        ctx,
-        &declaration.end_token,
-        EndTokenType::IndentComments,
-        shape,
-    )
-    .update_trivia(leading, newline);
-    full_moon::ast::luau::TuaEnumDeclaration {
-        enum_token,
-        name,
-        members,
-        end_token,
-    }
-}
-
-fn format_protocol_parameter(
-    ctx: &Context,
-    parameter: &full_moon::ast::luau::TuaProtocolParameter,
-    shape: Shape,
-) -> full_moon::ast::luau::TuaProtocolParameter {
-    let name = format_token_reference(ctx, &parameter.name, shape);
-    let question = parameter
-        .question
-        .as_ref()
-        .map(|token| after_tua_comment(ctx, &name, fmt_symbol!(ctx, token, "?", shape), shape));
-    let annotation = format_type_specifier(
-        ctx,
-        &parameter.annotation,
-        shape + name.to_string().len() + usize::from(question.is_some()),
-    );
-    let colon = after_tua_comment(
-        ctx,
-        question.as_ref().unwrap_or(&name),
-        annotation.punctuation().clone(),
-        shape,
-    );
-    let info = after_tua_comment(ctx, &colon, annotation.type_info().clone(), shape);
-    full_moon::ast::luau::TuaProtocolParameter {
-        name,
-        question,
-        annotation: annotation.with_punctuation(colon).with_type_info(info),
-    }
-}
-
-/// Format bodyless method contracts using the shared type/parameter layout.
-pub fn format_tua_protocol(
-    ctx: &Context,
-    declaration: &full_moon::ast::luau::TuaProtocolDeclaration,
-    shape: Shape,
-) -> full_moon::ast::luau::TuaProtocolDeclaration {
-    use crate::formatters::general::{format_end_token, EndTokenType};
-    let indent = FormatTriviaType::Append(vec![create_indent_trivia(ctx, shape)]);
-    let newline = FormatTriviaType::Append(vec![create_newline_trivia(ctx)]);
-    let keyword = |token: &TokenReference| {
-        format_symbol(
-            ctx,
-            token,
-            &TokenReference::new(
-                vec![],
-                token.token().clone(),
-                vec![Token::new(TokenType::spaces(1))],
-            ),
-            shape,
-        )
-    };
-    let export = declaration
-        .export
-        .as_ref()
-        .map(|token| keyword(token).update_leading_trivia(indent.clone()));
-    let protocol_token = keyword(&declaration.protocol_token);
-    let protocol_token = match &export {
-        Some(export) => after_tua_comment(ctx, export, protocol_token, shape),
-        None => protocol_token.update_leading_trivia(indent.clone()),
-    };
-    let name = after_tua_comment(
-        ctx,
-        &protocol_token,
-        format_token_reference(ctx, &declaration.name, shape),
-        shape,
-    );
-    let left = after_tua_comment(
-        ctx,
-        &name,
-        fmt_symbol!(ctx, declaration.braces.tokens().0, " {", shape),
-        shape,
-    )
-    .update_trailing_trivia(newline.clone());
-    let inner = shape.reset().increment_block_indent();
-    let mut methods = Vec::new();
-    for method in &declaration.methods {
-        let name = format_token_reference(ctx, &method.name, inner).update_leading_trivia(
-            FormatTriviaType::Append(vec![create_indent_trivia(ctx, inner)]),
-        );
-        let parameter_shape = inner + strip_trivia(&name).to_string().len();
-        let single = format_punctuated(
-            ctx,
-            &method.parameters,
-            parameter_shape + 1,
-            format_protocol_parameter,
-        );
-        let returns = format_type_specifier(
-            ctx,
-            &method.returns,
-            parameter_shape + single.to_string().len() + 2,
-        );
-        let multiline = contains_comments(&method.parameters)
-            || contains_comments(&method.parentheses)
-            || (parameter_shape + single.to_string().len() + returns.to_string().len() + 2)
-                .over_budget();
-        let (parentheses, parameters) = if multiline && !method.parameters.is_empty() {
-            format_contained_punctuated_multiline(
-                ctx,
-                &method.parentheses,
-                &method.parameters,
-                format_protocol_parameter,
-                inner,
-            )
-        } else {
-            (
-                format_contained_span(ctx, &method.parentheses, parameter_shape),
-                single,
-            )
-        };
-        let left = after_tua_comment(ctx, &name, parentheses.tokens().0.clone(), inner);
-        let right = parentheses.tokens().1.clone();
-        let colon = after_tua_comment(ctx, &right, returns.punctuation().clone(), inner);
-        let info = after_tua_comment(ctx, &colon, returns.type_info().clone(), inner);
-        let mut returns = returns.with_punctuation(colon).with_type_info(info);
-        let comma = method.comma.as_ref().map(|token| {
-            fmt_symbol!(ctx, token, ",", inner).update_trailing_trivia(newline.clone())
-        });
-        if comma.is_none() {
-            returns = returns.update_trailing_trivia(newline.clone());
-        }
-        methods.push(full_moon::ast::luau::TuaProtocolMethod {
-            name,
-            parentheses: ContainedSpan::new(left, right),
-            parameters,
-            returns,
-            comma,
-        });
-    }
-    let right = format_end_token(
-        ctx,
-        declaration.braces.tokens().1,
-        EndTokenType::IndentComments,
-        shape,
-    )
-    .update_trivia(indent, newline);
-    full_moon::ast::luau::TuaProtocolDeclaration {
-        export,
-        protocol_token,
-        name,
-        braces: ContainedSpan::new(left, right),
-        methods,
-    }
-}
-
-/// Format an authored class while sharing ordinary function and expression layout.
-pub fn format_tua_class(
-    ctx: &Context,
-    declaration: &full_moon::ast::luau::TuaClassDeclaration,
-    shape: Shape,
-) -> full_moon::ast::luau::TuaClassDeclaration {
-    use crate::formatters::general::{format_end_token, EndTokenType};
-    use full_moon::{ast::luau::*, node::Node};
-    let indent = FormatTriviaType::Append(vec![create_indent_trivia(ctx, shape)]);
-    let newline = FormatTriviaType::Append(vec![create_newline_trivia(ctx)]);
-    let word = |token: &TokenReference, leading_space: bool| {
-        format_symbol(
-            ctx,
-            token,
-            &TokenReference::new(
-                if leading_space {
-                    vec![Token::new(TokenType::spaces(1))]
-                } else {
-                    vec![]
-                },
-                token.token().clone(),
-                vec![Token::new(TokenType::spaces(1))],
-            ),
-            shape,
-        )
-    };
-    let qualifier = declaration
-        .qualifier
-        .as_ref()
-        .map(|token| word(token, false).update_leading_trivia(indent.clone()));
-    let class_token = word(&declaration.class_token, false);
-    let class_token = match &qualifier {
-        Some(token) => after_tua_comment(ctx, token, class_token, shape),
-        None => class_token.update_leading_trivia(indent.clone()),
-    };
-    let name = after_tua_comment(
-        ctx,
-        &class_token,
-        format_token_reference(ctx, &declaration.name, shape),
-        shape,
-    );
-    let generics = declaration
-        .generics
-        .as_ref()
-        .map(|g| format_generic_declaration(ctx, g, shape + name.token().to_string().len()));
-    let mut previous = generics
-        .as_ref()
-        .and_then(|g| g.tokens().next_back())
-        .unwrap_or(&name)
-        .clone();
-    let extends = declaration
-        .extends
-        .as_ref()
-        .map(|token| after_tua_comment(ctx, &previous, word(token, true), shape));
-    let base = declaration.base.as_ref().map(|base| {
-        let base = format_type_info(ctx, base, shape);
-        let base = after_tua_comment(ctx, extends.as_ref().unwrap(), base, shape);
-        previous = base.tokens().next_back().unwrap().clone();
-        base
-    });
-    let implements = declaration
-        .implements
-        .as_ref()
-        .map(|token| after_tua_comment(ctx, &previous, word(token, true), shape));
-    let mut contracts = format_punctuated(ctx, &declaration.contracts, shape, format_type_info);
-    if let Some(token) = &implements {
-        let first = contracts.pairs().next().cloned();
-        if let Some(first) = first {
-            let mut updated = Punctuated::new();
-            updated.push(first.map(|ty| after_tua_comment(ctx, token, ty, shape)));
-            for pair in contracts.pairs().skip(1) {
-                updated.push(pair.clone());
-            }
-            contracts = updated;
-        }
-        if let Some(last) = contracts.tokens().next_back() {
-            previous = last.clone();
-        }
-    }
-    let left = after_tua_comment(
-        ctx,
-        &previous,
-        fmt_symbol!(ctx, declaration.braces.tokens().0, " {", shape),
-        shape,
-    )
-    .update_trailing_trivia(newline.clone());
-    let inner = shape.reset().increment_block_indent();
-    let mut members = Vec::new();
-    for member in &declaration.members {
-        members.push(match member {
-            TuaClassMember::Field(field) => {
-                let name = format_token_reference(ctx, &field.name, inner).update_leading_trivia(
-                    FormatTriviaType::Append(vec![create_indent_trivia(ctx, inner)]),
-                );
-                let question = field.question.as_ref().map(|token| {
-                    after_tua_comment(ctx, &name, fmt_symbol!(ctx, token, "?", inner), inner)
-                });
-                let annotation = format_type_specifier(
-                    ctx,
-                    &field.annotation,
-                    inner + name.token().to_string().len(),
-                );
-                let colon = after_tua_comment(
-                    ctx,
-                    question.as_ref().unwrap_or(&name),
-                    annotation.punctuation().clone(),
-                    inner,
-                );
-                let ty = after_tua_comment(ctx, &colon, annotation.type_info().clone(), inner);
-                let mut annotation = annotation.with_punctuation(colon).with_type_info(ty);
-                let (equal, value) = match (&field.equal, &field.value) {
-                    (Some(equal), Some(value)) => {
-                        let previous = annotation.tokens().next_back().unwrap();
-                        let equal = after_tua_comment(
-                            ctx,
-                            previous,
-                            fmt_symbol!(ctx, equal, " = ", inner),
-                            inner,
-                        );
-                        let (equal, value) = if equal.has_trailing_comments(CommentSearch::Single)
-                            || value.has_leading_comments(CommentSearch::All)
-                        {
-                            crate::formatters::assignment::hang_at_equals_due_to_comments(
-                                ctx, &equal, value, inner,
-                            )
-                        } else {
-                            (
-                                equal,
-                                format_expression(
-                                    ctx,
-                                    value,
-                                    inner
-                                        + strip_trivia(&name).to_string().len()
-                                        + annotation.to_string().len()
-                                        + 3,
-                                ),
-                            )
-                        };
-                        (
-                            Some(equal),
-                            Some(Box::new(value.update_trailing_trivia(newline.clone()))),
-                        )
-                    }
-                    (None, None) => {
-                        annotation = annotation.update_trailing_trivia(newline.clone());
-                        (None, None)
-                    }
-                    _ => unreachable!("class default token/expression must occur together"),
-                };
-                TuaClassMember::Field(TuaClassField {
-                    name,
-                    question,
-                    annotation,
-                    equal,
-                    value,
-                })
-            }
-            TuaClassMember::Method(method) => {
-                let mut modifiers = Vec::new();
-                for token in &method.modifiers {
-                    let token = word(token, false);
-                    let token = if let Some(previous) = modifiers.last() {
-                        after_tua_comment(ctx, previous, token, inner)
-                    } else {
-                        token.update_leading_trivia(FormatTriviaType::Append(vec![
-                            create_indent_trivia(ctx, inner),
-                        ]))
-                    };
-                    modifiers.push(token);
-                }
-                let name = format_token_reference(ctx, &method.name, inner);
-                let name = if let Some(previous) = modifiers.last() {
-                    after_tua_comment(ctx, previous, name, inner)
-                } else {
-                    name.update_leading_trivia(FormatTriviaType::Append(vec![
-                        create_indent_trivia(ctx, inner),
-                    ]))
-                };
-                let width = modifiers
-                    .iter()
-                    .map(|token| token.token().to_string().len() + 1)
-                    .sum::<usize>()
-                    + name.token().to_string().len();
-                let body = format_function_body(ctx, &method.body, inner + width);
-                let parameters = body.parameters_parentheses();
-                let left = after_tua_comment(ctx, &name, parameters.tokens().0.clone(), inner);
-                let parentheses = ContainedSpan::new(left, parameters.tokens().1.clone());
-                let end_token = body.end_token().update_trailing_trivia(newline.clone());
-                let body = body
-                    .with_parameters_parentheses(parentheses)
-                    .with_end_token(end_token);
-                TuaClassMember::Method(TuaClassMethod {
-                    modifiers,
-                    name,
-                    body,
-                })
-            }
-        });
-    }
-    let right = format_end_token(
-        ctx,
-        declaration.braces.tokens().1,
-        EndTokenType::IndentComments,
-        shape,
-    )
-    .update_trivia(indent, newline);
-    TuaClassDeclaration {
-        qualifier,
-        class_token,
-        name,
-        generics,
-        extends,
-        base,
-        implements,
-        contracts,
-        braces: ContainedSpan::new(left, right),
-        members,
-    }
-}
-
-/// Format authored imports without loading modules or lowering their syntax.
-pub fn format_tua_type_import(
-    ctx: &Context,
-    declaration: &full_moon::ast::luau::TuaTypeImport,
-    shape: Shape,
-) -> full_moon::ast::luau::TuaTypeImport {
-    use full_moon::ast::luau::TuaImportName;
-    let space = FormatTriviaType::Append(vec![Token::new(TokenType::spaces(1))]);
-    let newline = FormatTriviaType::Append(vec![create_newline_trivia(ctx)]);
-    let word = |token: &TokenReference| {
-        format_token_reference(ctx, token, shape).update_trailing_trivia(space.clone())
-    };
-    let keyword = word(&declaration.keyword).update_leading_trivia(FormatTriviaType::Append(vec![
-        create_indent_trivia(ctx, shape),
-    ]));
-    let type_token = after_tua_comment(ctx, &keyword, word(&declaration.type_token), shape);
-    let multiline = declaration.open.is_some()
-        && (declaration.names.to_string().contains('\n')
-            || declaration
-                .open
-                .as_ref()
-                .is_some_and(|token| token.trailing_trivia().any(trivia_is_newline))
-            || declaration
-                .close
-                .as_ref()
-                .is_some_and(|token| token.leading_trivia().any(trivia_is_newline))
-            || shape.test_over_budget(declaration));
-    let inner = if multiline {
-        shape.reset().increment_block_indent()
-    } else {
-        shape
-    };
-    let open = declaration.open.as_ref().map(|token| {
-        let token = fmt_symbol!(ctx, token, "{", shape).update_trailing_trivia(if multiline {
-            newline.clone()
-        } else {
-            space.clone()
-        });
-        after_tua_comment(ctx, &type_token, token, shape)
-    });
-    let mut names = Punctuated::new();
-    for (index, pair) in declaration.names.pairs().enumerate() {
-        let binding = pair.value();
-        let mut name = format_token_reference(ctx, &binding.name, inner);
-        if multiline {
-            name =
-                name.update_leading_trivia(FormatTriviaType::Append(vec![create_indent_trivia(
-                    ctx, inner,
-                )]));
-        } else if index == 0 {
-            name = after_tua_comment(ctx, open.as_ref().unwrap_or(&type_token), name, inner);
-        }
-        let as_token = binding.as_token.as_ref().map(|token| {
-            name = name.update_trailing_trivia(space.clone());
-            after_tua_comment(ctx, &name, word(token), inner)
-        });
-        let alias = binding.alias.as_ref().map(|token| {
-            after_tua_comment(
-                ctx,
-                as_token.as_ref().unwrap(),
-                format_token_reference(ctx, token, inner),
-                inner,
-            )
-        });
-        let mut binding = TuaImportName {
-            name,
-            as_token,
-            alias,
-        };
-        let mut comma = if pair.punctuation().is_some() || (multiline && declaration.open.is_some())
-        {
-            let original = pair
-                .punctuation()
-                .cloned()
-                .unwrap_or_else(|| TokenReference::symbol(",").unwrap());
-            Some(
-                fmt_symbol!(ctx, &original, ",", inner).update_trailing_trivia(if multiline {
-                    newline.clone()
-                } else {
-                    space.clone()
-                }),
-            )
-        } else {
-            None
-        };
-        if let Some(punctuation) = &mut comma {
-            let last = binding.alias.as_mut().unwrap_or(&mut binding.name);
-            let mut trailing = last.trailing_trivia().cloned().collect::<Vec<_>>();
-            *last = last.update_trailing_trivia(FormatTriviaType::Replace(Vec::new()));
-            trailing.extend(punctuation.trailing_trivia().cloned());
-            *punctuation = punctuation.update_trailing_trivia(FormatTriviaType::Replace(trailing));
-        }
-        if comma.is_none() {
-            if let Some(alias) = &mut binding.alias {
-                *alias = alias.update_trailing_trivia(space.clone());
-            } else {
-                binding.name = binding.name.update_trailing_trivia(space.clone());
-            }
-        }
-        names.push(Pair::new(binding, comma));
-    }
-    let close = declaration.close.as_ref().map(|token| {
-        let token = fmt_symbol!(ctx, token, "}", shape).update_trailing_trivia(space.clone());
-        if multiline {
-            token.update_leading_trivia(FormatTriviaType::Append(vec![create_indent_trivia(
-                ctx, shape,
-            )]))
-        } else {
-            token
-        }
-    });
-    let previous = close.as_ref().unwrap_or_else(|| {
-        let binding = names.last().expect("an import has a binding").value();
-        binding.alias.as_ref().unwrap_or(&binding.name)
-    });
-    let from = after_tua_comment(ctx, previous, word(&declaration.from), shape);
-    let module = after_tua_comment(
-        ctx,
-        &from,
-        format_token_reference(ctx, &declaration.module, shape),
-        shape,
-    )
-    .update_trailing_trivia(newline);
-    full_moon::ast::luau::TuaTypeImport {
-        keyword,
-        type_token,
-        open,
-        names,
-        close,
-        from,
-        module,
-    }
 }

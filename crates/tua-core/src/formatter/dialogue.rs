@@ -56,10 +56,16 @@ pub(super) fn format(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formatter::{
-        format_tua_source, format_tua_source_on_type, format_tua_source_range, QuoteStyle,
-    };
-    use crate::{SourcePosition, SourceSpan};
+    use crate::formatter::{format_source, format_source_on_type, format_source_range, QuoteStyle};
+    use crate::{ParsedLanguage, SourcePosition, SourceSpan};
+
+    fn format_dialogue(
+        path: impl AsRef<Path>,
+        source: &str,
+        options: &FormatOptions,
+    ) -> Result<String, Vec<Diagnostic>> {
+        format_source(path, source, options, ParsedLanguage::Tua)
+    }
 
     #[test]
     fn dialogue_layout_preserves_text_and_metadata_attachment() {
@@ -70,10 +76,10 @@ mod tests {
             quote_style: QuoteStyle::Single,
             ..FormatOptions::default()
         };
-        let result = format_tua_source("scene.tdialogue", source, &options).unwrap();
+        let result = format_dialogue("scene.tdialogue", source, &options).unwrap();
         assert_eq!(result, expected);
         assert_eq!(
-            format_tua_source("scene.tdialogue", &result, &options).unwrap(),
+            format_dialogue("scene.tdialogue", &result, &options).unwrap(),
             result
         );
         let crlf = FormatOptions {
@@ -82,10 +88,10 @@ mod tests {
             ..options
         };
         assert_eq!(
-            format_tua_source("scene.tdialogue", source, &crlf).unwrap(),
+            format_dialogue("scene.tdialogue", source, &crlf).unwrap(),
             expected.trim_end_matches('\n').replace('\n', "\r\n")
         );
-        assert!(format_tua_source(
+        assert!(format_dialogue(
             "bad.tdialogue",
             "@dialogue 1\n[start]\n// @id unfinished",
             &FormatOptions::default()
@@ -95,20 +101,22 @@ mod tests {
             start: SourcePosition { line: 1, column: 1 },
             end: SourcePosition { line: 3, column: 1 },
         };
-        assert!(format_tua_source_range(
+        assert!(format_source_range(
             "scene.tdialogue",
             source,
             &FormatOptions::default(),
-            range
+            range,
+            ParsedLanguage::Tua,
         )
         .unwrap()
         .is_empty());
-        assert!(format_tua_source_on_type(
+        assert!(format_source_on_type(
             "scene.tdialogue",
             source,
             &FormatOptions::default(),
             range.start,
-            "\n"
+            "\n",
+            ParsedLanguage::Tua,
         )
         .unwrap()
         .is_empty());
@@ -155,9 +163,9 @@ mod tests {
                     .lines()
                     .map(|line| format!("  {line}\r\n"))
                     .collect::<String>();
-            let formatted = format_tua_source(&path, &indented, &FormatOptions::default()).unwrap();
+            let formatted = format_dialogue(&path, &indented, &FormatOptions::default()).unwrap();
             assert_eq!(
-                format_tua_source(&path, &formatted, &FormatOptions::default()).unwrap(),
+                format_dialogue(&path, &formatted, &FormatOptions::default()).unwrap(),
                 formatted,
                 "{}",
                 path.display()

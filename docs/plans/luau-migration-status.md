@@ -9990,3 +9990,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `8595be18eae9a2478f66a7cde359aee144305019a96b7644f1ee9f3a2936fdc0`.
   `fixture-inventory.json` SHA
   `c2f35a02ab71f348f19411263046a9a625146d9b458f86776a5879c06868d288`.
+
+### Retire the formatter's custom Tua dialect
+
+- The standard Luau formatter owns whole-file, range, and on-type formatting
+  for typed source. Stock Lua uses structural LuaJIT parsing, with no typed
+  source model in its formatting route. Full Luau formatting removes a leading
+  byte order mark. Local edits leave it in the document and use its original
+  coordinates. Both typed suffixes exercise the editor edit path.
+- The 135-case formatter corpus now checks standard Luau, including its
+  optional types, records, prototype methods, callable fields, and explicit
+  default-value guards. It checks idempotence, the active layout lints and
+  emitted Lua AST equivalence. Iterator cases resolve through the native
+  project session before applying the stock target's lowering operations.
+- The vendored full_moon and StyLua builds no longer contain the old Tua
+  dialect. They retain the documented lexer fixes, portable layout,
+  stock LuaJIT formatting, and output equivalence checks. The fork gate
+  passed 75 tests across its three configurations. The linked formatter
+  suite passed 107 tests and the editor suite passed all 643 tests.
+- Evidence under `retirement/formatter-corpus-draft`:
+  `linked-final.log` SHA
+  `6a87d56b1f43d4ab10cb09d315ec19bbcb969da1838eb4b22b24821c8ef8268c`.
+  `editor.log` SHA
+  `a19757eb3b1bf31ce1f2dacc5786cd3ef7b2a58d1e5812d6401ceb831d0608d9`.
+  `retirement/formatter-fork-draft/actual.log` SHA
+  `58f5e3672e6c5dba566fc5a93852244d522b7df0bb5329536b7a0ae021207379`.

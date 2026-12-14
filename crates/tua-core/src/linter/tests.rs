@@ -5216,9 +5216,9 @@ print(y * 2)
 }
 
 #[test]
-fn formatted_class_call_has_no_continuation_warning() {
-    let source = r#"open class Renderer {
-  draw() {
+fn formatted_prototype_call_has_no_continuation_warning() {
+    let source = r#"local Renderer = {}
+function Renderer:draw()
     do
       love.graphics.rectangle(
         "fill",
@@ -5230,11 +5230,14 @@ fn formatted_class_call_has_no_continuation_warning() {
         8
       )
     end
-  }
-}
+end
 "#;
-    let formatted =
-        crate::format_tua_source("src/main.tua", source, &crate::FormatOptions::default()).unwrap();
+    let formatted = crate::formatter::format_luau_source(
+        "src/main.tua",
+        source,
+        &crate::FormatOptions::default(),
+    )
+    .unwrap();
     let diagnostics = check_standard_rules_source(&formatted);
     assert!(
         !diagnostics

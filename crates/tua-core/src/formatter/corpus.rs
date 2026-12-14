@@ -9,7 +9,7 @@ use full_moon::{
 };
 
 use super::*;
-use crate::{emit_tua_source, DiagnosticCode};
+use crate::emit::luau::{apply_luau_plan, extract_luau_operation_plan};
 
 struct Case {
     name: &'static str,
@@ -57,7 +57,7 @@ fn formatter_corpus_holds_every_guarantee() {
             .map(|case| {
                 (
                     case.name,
-                    format_tua_source("src/main.tua", case.source, &case.options)
+                    format_luau_source("src/main.tua", case.source, &case.options)
                         .map_err(|errors| format!("{errors:?}")),
                 )
             })
@@ -82,7 +82,7 @@ fn formatter_corpus_holds_every_guarantee() {
 }
 
 fn check(case: &Case) -> Vec<String> {
-    let format = |source: &str| format_tua_source("src/main.tua", source, &case.options);
+    let format = |source: &str| format_luau_source("src/main.tua", source, &case.options);
     let expected = case.expected.unwrap_or(case.source);
     let mut problems = Vec::new();
 
@@ -203,9 +203,14 @@ pub(super) fn same_program(source: &str, output: &str) -> Result<(), String> {
         }
     }
     let ast = |source: &str| {
-        let lua =
-            emit_tua_source("src/main.tua", source).map_err(|errors| format!("{errors:?}"))?;
-        let ast = full_moon::parse_fallible(&lua, LuaVersion::lua51().with_luajit())
+        let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+        let plan = extract_luau_operation_plan(source).map_err(|error| error.to_string())?;
+        let lua = if plan.requirements.is_empty() {
+            apply_luau_plan(source, &plan, &[]).map_err(|error| error.to_string())?
+        } else {
+            emit_checked(source)?
+        };
+        let ast = full_moon::parse_fallible(&lua.lua.code, LuaVersion::lua51().with_luajit())
             .into_result()
             .map_err(|errors| format!("{errors:?}"))?;
         Ok::<_, String>(Normalize.visit_ast(ast))
@@ -217,33 +222,103 @@ pub(super) fn same_program(source: &str, output: &str) -> Result<(), String> {
     }
 }
 
-fn layout_lints(output: &str) -> Vec<Diagnostic> {
-    let Ok(parsed) = parse_tua_source("src/main.tua", output.to_owned()) else {
-        return Vec::new();
-    };
-    let Ok(environment) = crate::types::build_type_environment(&parsed) else {
-        return Vec::new();
-    };
+fn emit_checked(source: &str) -> Result<crate::emit::luau::LuauEmission, String> {
+    use crate::analysis::luau_definitions::{generate_project_definitions, project_luau_settings};
+    use crate::analysis::luau_project_config::effective_luau_config;
+    use crate::analysis::luau_spike::LuauStrictness;
+    use crate::{AnalysisHost, LoadedConfig, ProjectConfig, ProjectLanguage, ProjectWorkspace};
 
-    crate::linter::lint_parsed_source(
-        &parsed,
-        &crate::DiagnosticsConfig::default(),
-        &crate::config::JitConfig::default(),
-        &environment,
+    let root = Path::new("formatter-corpus");
+    let config = ProjectConfig {
+        language: ProjectLanguage::Luau,
+        ..Default::default()
+    };
+    let workspace = ProjectWorkspace::from_loaded(
+        root,
+        LoadedConfig {
+            path: root.join("tua.toml"),
+            config: config.clone(),
+            found: true,
+        },
+    );
+    let path = workspace.primary_source_root().join("main.luau");
+    let mut host = AnalysisHost::new();
+    host.set_config(config);
+    host.set_module_path_workspaces([workspace.module_path_workspace()]);
+    host.set_file(&path, source);
+    let definitions = generate_project_definitions(workspace.config())?;
+    let mut settings = project_luau_settings(workspace.config());
+    settings.strictness = LuauStrictness::Nocheck;
+    let effective = effective_luau_config(
+        &workspace,
+        &Default::default(),
+        &host.file_paths(),
+        &settings,
     )
-    .into_iter()
-    .filter(|diagnostic| {
-        matches!(
-            diagnostic.code,
-            Some(
-                DiagnosticCode::LINT_SAME_LINE_STATEMENT
-                    | DiagnosticCode::LINT_MULTI_LINE_STATEMENT
-                    | DiagnosticCode::LINT_NEWLINE_CALL
-                    | DiagnosticCode::LINT_NEWFIELD_CALL
-            )
+    .map_err(|error| error.to_string())?;
+    let analysis = host
+        .luau_project_analysis(&workspace, &path, &[], &definitions, &effective, None)
+        .map_err(|error| error.to_string())?;
+    crate::emit::adopted::emit_luau_project_module(&path, source, &workspace, &analysis)
+        .map_err(|diagnostics| format!("{diagnostics:?}"))
+}
+
+pub(super) fn layout_lints(output: &str) -> Vec<crate::analysis::luau_spike::LuauDiagnostic> {
+    use crate::analysis::luau_spike::{
+        parse_config, LuauDiagnosticOrigin, LuauProjectInput, LuauSession, LuauSettings,
+        LuauStatus, LuauStrictness,
+    };
+    use crate::{VfsSourceKind, VirtualFileSystem};
+    let entry = Path::new("src/main.luau");
+    let mut vfs = VirtualFileSystem::default();
+    vfs.set_disk_file(entry, output, VfsSourceKind::Tua);
+    let mut settings = LuauSettings {
+        strictness: LuauStrictness::Nocheck,
+        ..Default::default()
+    };
+    let config = parse_config(
+        r#"{"lint":{"SameLineStatement":true,"MultiLineStatement":true,"NewlineCall":true,"NewfieldCall":true}}"#,
+    )
+    .expect("read layout lint rules");
+    settings.diagnostic_policy.apply(&config.policy);
+    let analysis = LuauSession::new()
+        .analyze(
+            LuauProjectInput {
+                revision: 1,
+                snapshot: &vfs.snapshot(),
+                source_paths: &[entry.to_owned()],
+                source_overrides: &[],
+                host_modules: &[],
+                allow_incomplete: false,
+                edges: &[],
+                unresolved_requires: &[],
+                definitions: "",
+                settings: &settings,
+                entry,
+                queries: &[],
+            },
+            None,
         )
-    })
-    .collect()
+        .expect("analyze formatter output");
+    assert_eq!(
+        analysis.status,
+        LuauStatus::Checked,
+        "{:?}",
+        analysis.diagnostics
+    );
+    analysis
+        .diagnostics
+        .into_iter()
+        .filter(|diagnostic| {
+            diagnostic.origin == LuauDiagnosticOrigin::Lint
+                && matches!(
+                    diagnostic.code.as_deref(),
+                    Some(
+                        "SameLineStatement" | "MultiLineStatement" | "NewlineCall" | "NewfieldCall"
+                    )
+                )
+        })
+        .collect()
 }
 
 fn cases() -> Vec<Case> {
@@ -1378,13 +1453,13 @@ print(f())
             "tua_annotations",
             r#"local score: number = 0
 local title: string = "Arena"
-local values: (number | string)[] = {}
+local values: { number | string } = {}
 print(score, title, values)
 "#,
         )
         .formats_to(r##"local score: number = 0
 local title: string = "Arena"
-local values: (number | string)[] = {}
+local values: { number | string } = {}
 print(score, title, values)
 "##),
         Case::new(
@@ -1442,101 +1517,52 @@ end
 print(p(1))
 "##),
         Case::new(
-            "tua_enum",
-            r#"enum MovementState
-  "idle"
-  "run"
-end
+            "luau_string_union",
+            r#"type MovementState = "idle" | "run"
 local m: MovementState = "idle"
 print(m)
 "#,
-        )
-        .formats_to(r##"enum MovementState
-  "idle"
-  "run"
-end
-local m: MovementState = "idle"
-print(m)
-"##),
+        ),
         Case::new(
-            "tua_class",
-            r#"open class Entity {
-  x: number
+            "luau_prototype",
+            r#"local Entity = {}
+Entity.__index = Entity
 
-  init(x: number) {
-    self.x = x
-  }
+function Entity.new(x: number)
+  return setmetatable({ x = x }, Entity)
+end
 
-  update(dt: number) {
-    self.x += dt
-  }
-}
+function Entity:update(dt: number)
+  self.x += dt
+end
 
 local e = Entity.new(1)
 e:update(0.5)
 "#,
-        )
-        .formats_to(r##"open class Entity {
-  x: number
-
-  init(x: number) {
-    self.x = x
-  }
-
-  update(dt: number) {
-    self.x += dt
-  }
-}
-
-local e = Entity.new(1)
-e:update(0.5)
-"##),
+        ),
         Case::new(
-            "tua_class_extends",
-            r#"open class Base {
-  init() {
-  }
-}
+            "luau_inherited_prototype",
+            r#"local Base = {}
 
-final class Child extends Base {
-  speed: number = 120
+function Base.new()
+  return { speed = 120 }
+end
 
-  init() {
-    super()
-  }
-}
-
+local Child = setmetatable({}, { __index = Base })
 print(Child.new())
 "#,
-        )
-        .formats_to(r##"open class Base {
-  init() {
-  }
-}
-
-final class Child extends Base {
-  speed: number = 120
-
-  init() {
-    super()
-  }
-}
-
-print(Child.new())
-"##),
+        ),
         Case::new(
-            "tua_default_param",
-            r#"local function heal(amount: number = 5)
+            "luau_default_guard",
+            r#"local function heal(amount: number?)
+  if amount == nil then
+    amount = 5
+  end
   return amount
 end
 print(heal())
 "#,
-        )
-        .formats_to(r##"local function heal(amount: number = 5)
-  return amount
-end
-print(heal())
-"##),
+        ),
         Case::new(
             "tua_multiline_params",
             r#"local function move(
@@ -1893,63 +1919,37 @@ end
 print(f(1, 2))
 "##),
         Case::new(
-            "mixed_class_method_body",
-            r#"class Counter {
-  count: number = 0
+            "mixed_prototype_method_body",
+            r#"local Counter = {}
+Counter.__index = Counter
 
-  init() {
-  }
+function Counter.new()
+  return setmetatable({ count = 0 }, Counter)
+end
 
-  bump(by: number) {
-    if by > 0 then
-      self.count += by
-    end
-  }
-}
+function Counter:bump(by: number)
+  if by > 0 then
+    self.count += by
+  end
+end
 
 local c = Counter.new()
 c:bump(1)
 "#,
-        )
-        .formats_to(r##"class Counter {
-  count: number = 0
-
-  init() {
-  }
-
-  bump(by: number) {
-    if by > 0 then
-      self.count += by
-    end
-  }
-}
-
-local c = Counter.new()
-c:bump(1)
-"##),
+        ),
         Case::new(
-            "mixed_class_table_field",
-            r#"class Bag {
-  items: number[] = {}
+            "mixed_prototype_table_field",
+            r#"local Bag = {}
+Bag.__index = Bag
 
-  init() {
-    self.items = { 1, 2 }
-  }
-}
+function Bag.new()
+  local items: { number } = { 1, 2 }
+  return setmetatable({ items = items }, Bag)
+end
 
 print(Bag.new())
 "#,
-        )
-        .formats_to(r##"class Bag {
-  items: number[] = {}
-
-  init() {
-    self.items = { 1, 2 }
-  }
-}
-
-print(Bag.new())
-"##),
+        ),
         Case::new("mixed_byte_order_mark", "\u{feff}local a = 1\nprint(a)\n")
         .formats_to(r##"local a = 1
 print(a)

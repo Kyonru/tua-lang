@@ -71,3 +71,36 @@ fn recovered_type_suffix_does_not_panic_at_lexer_end() {
         }
     }
 }
+
+#[cfg(feature = "luau")]
+mod stock_word_boundaries {
+    use full_moon::{ast::LuaVersion, parse_fallible};
+
+    #[test]
+    fn contextual_words_remain_ordinary_identifiers() {
+        let source = "local is, class, protocol, enum, import = 1, 2, 3, 4, 5\nreturn is + class + protocol + enum + import\n";
+        for version in [LuaVersion::lua51(), LuaVersion::luau()] {
+            assert_eq!(
+                parse_fallible(source, version)
+                    .into_result()
+                    .unwrap()
+                    .to_string(),
+                source
+            );
+        }
+    }
+
+    #[test]
+    fn ordinary_ascii_word_separators_round_trip() {
+        let source = "local\x0bvalue =\x0c 1\nreturn value\n";
+        for version in [LuaVersion::lua51(), LuaVersion::luau()] {
+            assert_eq!(
+                parse_fallible(source, version)
+                    .into_result()
+                    .unwrap()
+                    .to_string(),
+                source
+            );
+        }
+    }
+}

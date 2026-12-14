@@ -125,9 +125,9 @@ clippy: ## Run clippy with warnings denied.
 	$(CARGO) clippy --workspace --all-targets -- -D warnings
 
 .PHONY: formatter-fork-check
-formatter-fork-check: ## Check plain Lua and Tua-enabled formatter fork builds.
+formatter-fork-check: ## Check the pinned formatter builds for stock Lua and standard Luau.
 	$(CARGO) check --manifest-path vendor/tua-full-moon/Cargo.toml --no-default-features
-	$(CARGO) test --manifest-path vendor/tua-full-moon/Cargo.toml --test node
+	$(CARGO) test --manifest-path vendor/tua-full-moon/Cargo.toml --features luau --test node
 	$(CARGO) test --manifest-path vendor/tua-stylua/Cargo.toml --lib
 	$(CARGO) test --manifest-path vendor/tua-stylua/Cargo.toml --lib --features luau,luajit
 

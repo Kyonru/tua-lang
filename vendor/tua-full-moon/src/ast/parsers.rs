@@ -339,126 +339,9 @@ fn parse_stmt(state: &mut ParserState) -> ParserResult<StmtVariant> {
                         if let ast::Var::Name(token) = var {
                             match token.token_type() {
                                 TokenType::Identifier { identifier }
-                                    if state.lua_version().has_tua()
-                                        && matches!(
-                                            identifier.as_str(),
-                                            "class" | "open" | "final"
-                                        ) =>
-                                {
-                                    let (qualifier, class_token) = if identifier.as_str() == "class"
-                                    {
-                                        (None, token)
-                                    } else {
-                                        let ParserResult::Value(class) = parse_name(state) else {
-                                            return ParserResult::LexerMoved;
-                                        };
-                                        if class.name.token().to_string() != "class" {
-                                            state.token_error(class.name, "expected class keyword");
-                                            return ParserResult::LexerMoved;
-                                        }
-                                        (Some(token), class.name)
-                                    };
-                                    return match expect_tua_class(state, qualifier, class_token) {
-                                        Ok(declaration) => ParserResult::Value(StmtVariant::Stmt(
-                                            ast::Stmt::TuaClassDeclaration(Box::new(declaration)),
-                                        )),
-                                        Err(()) => ParserResult::LexerMoved,
-                                    };
-                                }
-                                TokenType::Identifier { identifier }
-                                    if state.lua_version().has_tua()
-                                        && identifier.as_str() == "protocol" =>
-                                {
-                                    return match expect_tua_protocol(state, None, token) {
-                                        Ok(declaration) => ParserResult::Value(StmtVariant::Stmt(
-                                            ast::Stmt::TuaProtocolDeclaration(Box::new(
-                                                declaration,
-                                            )),
-                                        )),
-                                        Err(()) => ParserResult::LexerMoved,
-                                    };
-                                }
-                                TokenType::Identifier { identifier }
-                                    if state.lua_version().has_tua()
-                                        && identifier.as_str() == "enum" =>
-                                {
-                                    let enum_token = token;
-                                    let ParserResult::Value(name) = parse_name(state) else {
-                                        return ParserResult::LexerMoved;
-                                    };
-                                    let mut members = Punctuated::new();
-                                    loop {
-                                        match state.current() {
-                                            Ok(token) if token.is_symbol(Symbol::End) => break,
-                                            Ok(token)
-                                                if matches!(
-                                                    token.token_type(),
-                                                    TokenType::StringLiteral { .. }
-                                                ) =>
-                                            {
-                                                let value = state.consume().unwrap();
-                                                let comma = state.consume_if(Symbol::Comma);
-                                                members.push(Pair::new(value, comma));
-                                            }
-                                            Ok(token) => {
-                                                state.token_error(
-                                                    token.clone(),
-                                                    "expected enum string member or `end`",
-                                                );
-                                                return ParserResult::LexerMoved;
-                                            }
-                                            Err(()) => return ParserResult::LexerMoved,
-                                        }
-                                    }
-                                    let Some(end_token) =
-                                        state.require(Symbol::End, "expected enum `end`")
-                                    else {
-                                        return ParserResult::LexerMoved;
-                                    };
-                                    return ParserResult::Value(StmtVariant::Stmt(
-                                        ast::Stmt::TuaEnumDeclaration(Box::new(
-                                            ast::TuaEnumDeclaration {
-                                                enum_token,
-                                                name: name.name,
-                                                members,
-                                                end_token,
-                                            },
-                                        )),
-                                    ));
-                                }
-                                TokenType::Identifier { identifier }
-                                    if state.lua_version().has_tua()
-                                        && identifier.as_str() == "import" =>
-                                {
-                                    let Some(type_token) = consume_tua_word(state, "type") else {
-                                        state.token_error(token, "expected type-only import");
-                                        return ParserResult::LexerMoved;
-                                    };
-                                    return expect_tua_import(state, token, type_token);
-                                }
-                                TokenType::Identifier { identifier }
                                     if identifier.as_str() == "export" =>
                                 {
                                     let export_token = token;
-                                    if state.lua_version().has_tua()
-                                        && matches!(state.current(), Ok(token) if matches!(token.token_type(), TokenType::Identifier { identifier } if identifier.as_str() == "protocol"))
-                                    {
-                                        let protocol_token = state.consume().unwrap();
-                                        return match expect_tua_protocol(
-                                            state,
-                                            Some(export_token),
-                                            protocol_token,
-                                        ) {
-                                            Ok(declaration) => {
-                                                ParserResult::Value(StmtVariant::Stmt(
-                                                    ast::Stmt::TuaProtocolDeclaration(Box::new(
-                                                        declaration,
-                                                    )),
-                                                ))
-                                            }
-                                            Err(()) => ParserResult::LexerMoved,
-                                        };
-                                    }
 
                                     let type_token = match state.current() {
                                         Ok(token) if matches!(token.token_type(), TokenType::Identifier { identifier } if identifier.as_str() == "type") => {
@@ -478,12 +361,6 @@ fn parse_stmt(state: &mut ParserState) -> ParserResult<StmtVariant> {
 
                                         Err(()) => return ParserResult::LexerMoved,
                                     };
-
-                                    if state.lua_version().has_tua()
-                                        && matches!(state.current(), Ok(token) if token.is_symbol(Symbol::LeftBrace))
-                                    {
-                                        return expect_tua_import(state, export_token, type_token);
-                                    }
 
                                     if let Some(function_token) = state.consume_if(Symbol::Function)
                                     {
@@ -2464,11 +2341,6 @@ fn parse_expression_with_precedence(
     precedence: u8,
 ) -> ParserResult<Expression> {
     loop {
-        if !state.lua_version().has_tua()
-            && matches!(state.current(), Ok(token) if matches!(token.token_type(), TokenType::Identifier { identifier } if identifier.as_str() == "is"))
-        {
-            return ParserResult::Value(lhs);
-        }
         let Some(bin_op_precedence) = ast::BinOp::precedence_of_token(match state.current() {
             Ok(token) => token,
             Err(()) => return ParserResult::Value(lhs),
@@ -2593,13 +2465,6 @@ fn parse_unary_expression(
 }
 
 fn parse_function_body(state: &mut ParserState) -> ParserResult<FunctionBody> {
-    parse_function_body_delimited(state, false)
-}
-
-fn parse_function_body_delimited(
-    state: &mut ParserState,
-    tua_braces: bool,
-) -> ParserResult<FunctionBody> {
     const NO_TRAILING_COMMAS_ERROR: &str = "trailing commas in arguments are not allowed";
 
     #[cfg(feature = "luau")]
@@ -2639,7 +2504,6 @@ fn parse_function_body_delimited(
                 type_specifiers: Vec::new(), // rewrite todo: fix
                 #[cfg(feature = "luau")]
                 return_type: None,
-                tua_open_brace: None,
                 block: ast::Block::new(),
                 end_token: TokenReference::basic_symbol("end"),
             })
@@ -2708,49 +2572,14 @@ fn parse_function_body_delimited(
                     },
                 ..
             }) => {
-                let ParserResult::Value(name) = parse_name(state) else {
-                    unreachable!()
-                };
-                #[cfg(feature = "luau")]
-                let optional = if state.lua_version().has_tua() {
-                    state.consume_if(Symbol::QuestionMark)
-                } else {
-                    None
-                };
-                let name = force_name_with_type_specifiers(state, name.name);
-                #[cfg(feature = "luau")]
-                let name_parameter = if let Some(equal) = consume_tua_symbol(state, Symbol::Equal) {
-                    let ParserResult::Value(expression) = parse_expression(state) else {
-                        return unfinished_function_body(left_parenthesis, parameters);
-                    };
-                    type_specifiers.push(None);
-                    ast::Parameter::TuaDefault {
-                        name: name.name,
-                        question: optional,
-                        type_specifier: name.type_specifier,
-                        equal,
-                        expression: Box::new(expression),
+                let name_parameter = match parse_name_with_type_specifiers(state) {
+                    ParserResult::Value(name) => {
+                        #[cfg(feature = "luau")]
+                        type_specifiers.push(name.type_specifier);
+                        ast::Parameter::Name(name.name)
                     }
-                } else if let Some(question) = optional {
-                    let Some(type_specifier) = name.type_specifier else {
-                        state.token_error(
-                            question.clone(),
-                            "expected type annotation after optional parameter",
-                        );
-                        return unfinished_function_body(left_parenthesis, parameters);
-                    };
-                    type_specifiers.push(None);
-                    ast::Parameter::TuaOptional {
-                        name: name.name,
-                        question,
-                        type_specifier,
-                    }
-                } else {
-                    type_specifiers.push(name.type_specifier);
-                    ast::Parameter::Name(name.name)
+                    _ => unreachable!(),
                 };
-                #[cfg(not(feature = "luau"))]
-                let name_parameter = ast::Parameter::Name(name.name);
 
                 let Some(comma) = state.consume_if(Symbol::Comma) else {
                     parameters.push(Pair::End(name_parameter));
@@ -2820,28 +2649,9 @@ fn parse_function_body_delimited(
         None
     };
 
-    let tua_open_brace = if tua_braces {
-        let Some(token) = state.require(Symbol::LeftBrace, "expected Tua method body") else {
-            return ParserResult::LexerMoved;
-        };
-        Some(token)
-    } else {
-        None
-    };
-    let (block, end) = if tua_braces {
-        let ParserResult::Value(block) = parse_block(state) else {
-            return ParserResult::LexerMoved;
-        };
-        let Some(end) = state.require(Symbol::RightBrace, "expected Tua method closing brace")
-        else {
-            return ParserResult::LexerMoved;
-        };
-        (block, end)
-    } else {
-        match expect_block_with_end(state, "function body", &right_parenthesis) {
-            Ok(result) => result,
-            Err(()) => return ParserResult::LexerMoved,
-        }
+    let (block, end) = match expect_block_with_end(state, "function body", &right_parenthesis) {
+        Ok((block, end)) => (block, end),
+        Err(()) => return ParserResult::LexerMoved,
     };
 
     ParserResult::Value(FunctionBody {
@@ -2853,7 +2663,6 @@ fn parse_function_body_delimited(
         type_specifiers,
         #[cfg(feature = "luau")]
         return_type,
-        tua_open_brace,
         block,
         end_token: end,
     })
@@ -3317,19 +3126,6 @@ fn parse_type_suffix(
 
         match current_token.token_type() {
             TokenType::Symbol {
-                symbol: Symbol::LeftBracket,
-            } if state.lua_version().has_tua() => {
-                let left = state.consume().unwrap();
-                let Some(right) = state.require(Symbol::RightBracket, "expected `]` in array type")
-                else {
-                    return ParserResult::LexerMoved;
-                };
-                current_type = Some(ast::TypeInfo::NativeArray {
-                    base: Box::new(type_info),
-                    brackets: ContainedSpan::new(left, right),
-                });
-            }
-            TokenType::Symbol {
                 symbol: Symbol::QuestionMark,
             } => {
                 if is_intersection {
@@ -3526,7 +3322,7 @@ fn expect_type_table(
         } else if fields.is_empty()
             && !has_indexer
             && !(current_token.token_kind() == TokenKind::Identifier
-                && matches!(state.peek(), Ok(token) if token.is_symbol(Symbol::Colon) || token.is_symbol(Symbol::QuestionMark)))
+                && matches!(state.peek(), Ok(token) if token.is_symbol(Symbol::Colon)))
         {
             array_type = Some((
                 access,
@@ -3546,7 +3342,6 @@ fn expect_type_table(
         } else {
             match parse_name(state) {
                 ParserResult::Value(name) => {
-                    let question = consume_tua_symbol(state, Symbol::QuestionMark);
                     let Some(colon) =
                         state.require(Symbol::Colon, "expected `:` after type field key")
                     else {
@@ -3566,13 +3361,7 @@ fn expect_type_table(
 
                     ast::TypeField {
                         access,
-                        key: match question {
-                            Some(question) => ast::TypeFieldKey::OptionalName {
-                                name: name.name,
-                                question,
-                            },
-                            None => ast::TypeFieldKey::Name(name.name),
-                        },
+                        key: ast::TypeFieldKey::Name(name.name),
                         colon,
                         value: Box::new(value),
                     }
@@ -3890,23 +3679,7 @@ fn parse_generic_type_list(
                 None
             };
 
-            let parameter = if let Some(colon) = consume_tua_symbol(state, Symbol::Colon) {
-                let ParserResult::Value(bound) = parse_name(state) else {
-                    state.token_error(
-                        colon.clone(),
-                        "expected protocol name after generic bound separator",
-                    );
-                    return ParserResult::LexerMoved;
-                };
-                ast::GenericParameterInfo::Bounded {
-                    name,
-                    colon,
-                    bound: bound.name,
-                }
-            } else {
-                ast::GenericParameterInfo::Name(name)
-            };
-            (parameter, default)
+            (ast::GenericParameterInfo::Name(name), default)
         };
 
         match state.current() {
@@ -4038,6 +3811,7 @@ struct Name {
     type_specifier: Option<ast::TypeSpecifier>,
 }
 
+#[cfg(feature = "luau")]
 fn parse_name(state: &mut ParserState) -> ParserResult<Name> {
     let Ok(current_token) = state.current() else {
         return ParserResult::NotFound;
@@ -4284,287 +4058,4 @@ fn parse_name_list(state: &mut ParserState) -> ParserResult<Punctuated<Name>> {
 
 fn parse_expression_list(state: &mut ParserState) -> ParserResult<Punctuated<Expression>> {
     one_or_more(state, parse_expression, Symbol::Comma)
-}
-
-#[cfg(feature = "luau")]
-fn expect_tua_protocol(
-    state: &mut ParserState,
-    export: Option<TokenReference>,
-    protocol_token: TokenReference,
-) -> Result<ast::TuaProtocolDeclaration, ()> {
-    let ParserResult::Value(name) = parse_name(state) else {
-        return Err(());
-    };
-    let left = state
-        .require(Symbol::LeftBrace, "expected protocol body")
-        .ok_or(())?;
-    let mut methods = Vec::new();
-    while !matches!(state.current(), Ok(token) if token.is_symbol(Symbol::RightBrace)) {
-        let ParserResult::Value(method) = parse_name(state) else {
-            state.token_error(protocol_token.clone(), "expected protocol method name");
-            return Err(());
-        };
-        let open = state
-            .require(Symbol::LeftParen, "expected method parameters")
-            .ok_or(())?;
-        let mut parameters = Punctuated::new();
-        while !matches!(state.current(), Ok(token) if token.is_symbol(Symbol::RightParen)) {
-            let name = if let Some(vararg) = state.consume_if(Symbol::Ellipsis) {
-                vararg
-            } else {
-                let ParserResult::Value(name) = parse_name(state) else {
-                    return Err(());
-                };
-                name.name
-            };
-            let question = consume_tua_symbol(state, Symbol::QuestionMark);
-            let colon = state
-                .require(Symbol::Colon, "expected protocol parameter annotation")
-                .ok_or(())?;
-            let annotation = expect_type_specifier(state, colon)?;
-            let comma = state.consume_if(Symbol::Comma);
-            let finished = comma.is_none();
-            parameters.push(Pair::new(
-                ast::TuaProtocolParameter {
-                    name,
-                    question,
-                    annotation,
-                },
-                comma,
-            ));
-            if finished {
-                break;
-            }
-        }
-        let close = state
-            .require(Symbol::RightParen, "expected method closing parenthesis")
-            .ok_or(())?;
-        let punctuation = state
-            .require(Symbol::Colon, "expected protocol return annotation")
-            .ok_or(())?;
-        let ParserResult::Value(type_info) = parse_return_type(state) else {
-            return Err(());
-        };
-        let returns = ast::TypeSpecifier {
-            punctuation,
-            type_info: Box::new(type_info),
-        };
-        let comma = state.consume_if(Symbol::Comma);
-        methods.push(ast::TuaProtocolMethod {
-            name: method.name,
-            parentheses: ContainedSpan::new(open, close),
-            parameters,
-            returns,
-            comma,
-        });
-    }
-    let right = state
-        .require(Symbol::RightBrace, "expected protocol closing brace")
-        .ok_or(())?;
-    Ok(ast::TuaProtocolDeclaration {
-        export,
-        protocol_token,
-        name: name.name,
-        braces: ContainedSpan::new(left, right),
-        methods,
-    })
-}
-
-#[cfg(feature = "luau")]
-fn consume_tua_word(state: &mut ParserState, word: &str) -> Option<TokenReference> {
-    if matches!(state.current(), Ok(token) if matches!(token.token_type(), TokenType::Identifier { identifier } if identifier.as_str() == word))
-    {
-        Some(state.consume().unwrap())
-    } else {
-        None
-    }
-}
-
-#[cfg(feature = "luau")]
-fn expect_tua_class(
-    state: &mut ParserState,
-    qualifier: Option<TokenReference>,
-    class_token: TokenReference,
-) -> Result<ast::TuaClassDeclaration, ()> {
-    let ParserResult::Value(name) = parse_name(state) else {
-        return Err(());
-    };
-    let generics = match parse_generic_type_list(state, TypeListStyle::Plain) {
-        ParserResult::Value(value) => Some(value),
-        ParserResult::NotFound => None,
-        ParserResult::LexerMoved => return Err(()),
-    };
-    let extends = consume_tua_word(state, "extends");
-    let base = if extends.is_some() {
-        let ParserResult::Value(base) = parse_type(state) else {
-            return Err(());
-        };
-        Some(base)
-    } else {
-        None
-    };
-    let implements = consume_tua_word(state, "implements");
-    let mut contracts = Punctuated::new();
-    if implements.is_some() {
-        loop {
-            let ParserResult::Value(contract) = parse_type(state) else {
-                return Err(());
-            };
-            let comma = state.consume_if(Symbol::Comma);
-            let done = comma.is_none();
-            contracts.push(Pair::new(contract, comma));
-            if done {
-                break;
-            }
-        }
-    }
-    let left = state
-        .require(Symbol::LeftBrace, "expected class body")
-        .ok_or(())?;
-    let mut members = Vec::new();
-    while !matches!(state.current(), Ok(token) if token.is_symbol(Symbol::RightBrace)) {
-        let mut modifiers = Vec::new();
-        let member_name = loop {
-            let ParserResult::Value(name) = parse_name(state) else {
-                state.token_error(class_token.clone(), "expected class member");
-                return Err(());
-            };
-            if matches!(name.name.token().to_string().as_str(), "override" | "final")
-                && matches!(state.current(), Ok(token) if token.token_kind() == TokenKind::Identifier)
-            {
-                modifiers.push(name.name);
-            } else {
-                break name.name;
-            }
-        };
-        if matches!(state.current(), Ok(token) if token.is_symbol(Symbol::LeftParen) || token.is_symbol(Symbol::LessThan))
-        {
-            let ParserResult::Value(body) = parse_function_body_delimited(state, true) else {
-                return Err(());
-            };
-            members.push(ast::TuaClassMember::Method(ast::TuaClassMethod {
-                modifiers,
-                name: member_name,
-                body,
-            }));
-        } else {
-            if !modifiers.is_empty() {
-                state.token_error(member_name, "field modifiers unsupported");
-                return Err(());
-            }
-            let question = consume_tua_symbol(state, Symbol::QuestionMark);
-            let colon = state
-                .require(Symbol::Colon, "expected class field annotation")
-                .ok_or(())?;
-            let annotation = expect_type_specifier(state, colon)?;
-            let equal = state.consume_if(Symbol::Equal);
-            let value = if equal.is_some() {
-                let ParserResult::Value(value) = parse_expression(state) else {
-                    return Err(());
-                };
-                Some(Box::new(value))
-            } else {
-                None
-            };
-            members.push(ast::TuaClassMember::Field(ast::TuaClassField {
-                name: member_name,
-                question,
-                annotation,
-                equal,
-                value,
-            }));
-        }
-    }
-    let right = state
-        .require(Symbol::RightBrace, "expected class closing brace")
-        .ok_or(())?;
-    Ok(ast::TuaClassDeclaration {
-        qualifier,
-        class_token,
-        name: name.name,
-        generics,
-        extends,
-        base,
-        implements,
-        contracts,
-        braces: ContainedSpan::new(left, right),
-        members,
-    })
-}
-
-#[cfg(feature = "luau")]
-fn expect_tua_import(
-    state: &mut ParserState,
-    keyword: TokenReference,
-    type_token: TokenReference,
-) -> ParserResult<StmtVariant> {
-    let open = state.consume_if(Symbol::LeftBrace);
-    let mut names = Punctuated::new();
-    loop {
-        let ParserResult::Value(name) = parse_name(state) else {
-            return ParserResult::LexerMoved;
-        };
-        let as_token = consume_tua_word(state, "as");
-        let alias = if as_token.is_some() {
-            let ParserResult::Value(alias) = parse_name(state) else {
-                return ParserResult::LexerMoved;
-            };
-            Some(alias.name)
-        } else {
-            None
-        };
-        let comma = if open.is_some() {
-            state.consume_if(Symbol::Comma)
-        } else {
-            None
-        };
-        let more = comma.is_some();
-        names.push(Pair::new(
-            ast::TuaImportName {
-                name: name.name,
-                as_token,
-                alias,
-            },
-            comma,
-        ));
-        if !more || matches!(state.current(), Ok(token) if token.is_symbol(Symbol::RightBrace)) {
-            break;
-        }
-    }
-    let close = if open.is_some() {
-        let Some(close) = state.require(Symbol::RightBrace, "expected closing import brace") else {
-            return ParserResult::LexerMoved;
-        };
-        Some(close)
-    } else {
-        None
-    };
-    let Some(from) = consume_tua_word(state, "from") else {
-        return ParserResult::LexerMoved;
-    };
-    if !matches!(state.current(), Ok(token) if matches!(token.token_type(), TokenType::StringLiteral { .. }))
-    {
-        return ParserResult::LexerMoved;
-    }
-    let module = state.consume().unwrap();
-    ParserResult::Value(StmtVariant::Stmt(ast::Stmt::TuaTypeImport(Box::new(
-        ast::TuaTypeImport {
-            keyword,
-            type_token,
-            open,
-            names,
-            close,
-            from,
-            module,
-        },
-    ))))
-}
-
-#[cfg(feature = "luau")]
-fn consume_tua_symbol(state: &mut ParserState, symbol: Symbol) -> Option<TokenReference> {
-    if state.lua_version().has_tua() {
-        state.consume_if(symbol)
-    } else {
-        None
-    }
 }

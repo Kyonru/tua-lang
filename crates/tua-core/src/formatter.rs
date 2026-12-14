@@ -5,10 +5,8 @@ pub use adopted_luau::{format_luau_source, format_luau_source_on_type, format_lu
 
 use std::path::Path;
 
-#[cfg(test)]
-use crate::parse_tua_source;
 use crate::{
-    parse_lua_source, Diagnostic, ParsedLanguage, ParsedSource, SourcePosition, SourceSpan,
+    parse_raw_lua_source, Diagnostic, ParsedLanguage, RawParsedSource, SourcePosition, SourceSpan,
     TextEdit,
 };
 
@@ -86,15 +84,6 @@ impl Default for FormatOptions {
     }
 }
 
-#[cfg(test)]
-pub fn format_tua_source(
-    path: impl AsRef<Path>,
-    source: impl Into<String>,
-    options: &FormatOptions,
-) -> Result<String, Vec<Diagnostic>> {
-    format_source(path, source, options, ParsedLanguage::Tua)
-}
-
 /// Format authored source using the language selected by the project model.
 pub fn format_source(
     path: impl AsRef<Path>,
@@ -114,16 +103,6 @@ pub fn format_source(
     let parsed = parse_source(path, source, language)?;
 
     stylua::format(&parsed, options, None)
-}
-
-#[cfg(test)]
-pub fn format_tua_source_range(
-    path: impl AsRef<Path>,
-    source: impl Into<String>,
-    options: &FormatOptions,
-    range: SourceSpan,
-) -> Result<Vec<TextEdit>, Vec<Diagnostic>> {
-    format_source_range(path, source, options, range, ParsedLanguage::Tua)
 }
 
 pub fn format_source_range(
@@ -152,26 +131,8 @@ pub fn format_source_range(
     )?;
 
     Ok(validated_local_format_edits(
-        path, &source, &formatted, range, true, language,
+        path, &source, &formatted, range, true,
     ))
-}
-
-#[cfg(test)]
-pub fn format_tua_source_on_type(
-    path: impl AsRef<Path>,
-    source: impl Into<String>,
-    options: &FormatOptions,
-    position: SourcePosition,
-    trigger: &str,
-) -> Result<Vec<TextEdit>, Vec<Diagnostic>> {
-    format_source_on_type(
-        path,
-        source,
-        options,
-        position,
-        trigger,
-        ParsedLanguage::Tua,
-    )
 }
 
 pub fn format_source_on_type(
@@ -206,25 +167,17 @@ pub fn format_source_on_type(
     };
 
     Ok(validated_local_format_edits(
-        path, &source, &formatted, range, false, language,
+        path, &source, &formatted, range, false,
     ))
-}
-
-#[cfg(test)]
-pub fn format_parsed_source(parsed: &ParsedSource, options: &FormatOptions) -> String {
-    stylua::format(parsed, options, None).unwrap_or_else(|_| parsed.source.clone())
 }
 
 fn parse_source(
     path: &Path,
     source: impl Into<String>,
     language: ParsedLanguage,
-) -> Result<ParsedSource, Vec<Diagnostic>> {
+) -> Result<RawParsedSource, Vec<Diagnostic>> {
     match language {
-        ParsedLanguage::Lua => parse_lua_source(path, source),
-        #[cfg(test)]
-        ParsedLanguage::Tua => parse_tua_source(path, source),
-        #[cfg(not(test))]
+        ParsedLanguage::Lua => parse_raw_lua_source(path, source),
         ParsedLanguage::Tua => Err(vec![crate::project_model::luau_adoption_required(path)]),
     }
 }
@@ -235,7 +188,6 @@ fn validated_local_format_edits(
     formatted: &str,
     range: SourceSpan,
     allow_line_count_change: bool,
-    language: ParsedLanguage,
 ) -> Vec<TextEdit> {
     let path_for_validation = path.clone();
     validated_local_format_edits_with(
@@ -245,8 +197,8 @@ fn validated_local_format_edits(
         range,
         allow_line_count_change,
         |edited| {
-            parse_source(&path_for_validation, edited, language).is_ok()
-                && stylua::equivalent_sources(source, edited, language)
+            parse_raw_lua_source(&path_for_validation, edited).is_ok()
+                && stylua::equivalent_lua_sources(source, edited)
         },
     )
 }

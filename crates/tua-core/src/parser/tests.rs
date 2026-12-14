@@ -2910,13 +2910,13 @@ proptest! {
         // untrusted editor and CLI input remains a recoverable parser result.
         let parsed = parse_raw_tua_source("fuzz/input.tua", source.clone());
         let _ = parse_raw_lua_source("fuzz/input.lua", source);
+        let _ = crate::formatter::format_luau_source(
+            "fuzz/input.tua",
+            &normalized.original,
+            &crate::FormatOptions::default(),
+        );
         if parsed.is_ok() {
             let _ = crate::check_tua_source("fuzz/input.tua", normalized.original.clone());
-            let _ = crate::format_tua_source(
-                "fuzz/input.tua",
-                normalized.original.clone(),
-                &crate::FormatOptions::default(),
-            );
             let _ = crate::emit_tua_source("fuzz/input.tua", &normalized.original);
         }
     }

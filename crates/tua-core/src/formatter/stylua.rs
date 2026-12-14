@@ -1,12 +1,12 @@
 //! Authored-source formatting. The isolated parser fork never supplies compiler
 //! semantics: the matching compiler parser validates both sides of every edit.
 use super::{FormatOptions, IndentStyle, LineEnding, QuoteStyle};
-use crate::{Diagnostic, DiagnosticCode, ParsedLanguage, ParsedSource};
+use crate::{Diagnostic, DiagnosticCode, RawParsedSource};
 use std::path::Path;
 use stylua_lib::{CallParenType, Config, IndentType, OutputVerification};
 
 pub(super) fn format(
-    parsed: &ParsedSource,
+    parsed: &RawParsedSource,
     options: &FormatOptions,
     range: Option<stylua_lib::Range>,
 ) -> Result<String, Vec<Diagnostic>> {
@@ -14,10 +14,10 @@ pub(super) fn format(
         &parsed.path,
         &parsed.source,
         options,
-        syntax(parsed.raw.language),
+        stylua_lib::LuaVersion::LuaJIT,
         range,
     )?;
-    super::parse_source(&parsed.path, &output, parsed.raw.language).map_err(|_| {
+    crate::parse_raw_lua_source(&parsed.path, &output).map_err(|_| {
         vec![Diagnostic::error(
             &parsed.path,
             1,
@@ -26,11 +26,7 @@ pub(super) fn format(
         )
         .with_code(DiagnosticCode::SYNTAX_PARSE)]
     })?;
-    if !preserves_payloads(
-        &parsed.source,
-        &output,
-        payload_version(parsed.raw.language),
-    ) {
+    if !preserves_payloads(&parsed.source, &output, crate::parser::lua_source_version()) {
         return Err(vec![Diagnostic::error(
             &parsed.path,
             1,
@@ -42,7 +38,7 @@ pub(super) fn format(
     Ok(output)
 }
 
-/// One layout profile for both the legacy and the adopted project grammar.
+/// Shared layout for standard Luau and stock Lua.
 /// The caller owns authoritative input/output syntax validation.
 pub(super) fn format_layout(
     path: &Path,
@@ -101,27 +97,12 @@ pub(super) fn format_layout(
 
 /// Partial editor edits must preserve the same program and payloads as a full
 /// format, even when line wrapping elsewhere happens to keep the line count.
-pub(super) fn equivalent_sources(source: &str, edited: &str, language: ParsedLanguage) -> bool {
-    preserves_payloads(source, edited, payload_version(language))
+pub(super) fn equivalent_lua_sources(source: &str, edited: &str) -> bool {
+    preserves_payloads(source, edited, crate::parser::lua_source_version())
         && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            stylua_lib::verify_code(source, edited, syntax(language)).is_ok()
+            stylua_lib::verify_code(source, edited, stylua_lib::LuaVersion::LuaJIT).is_ok()
         }))
         .unwrap_or(false)
-}
-
-fn syntax(language: ParsedLanguage) -> stylua_lib::LuaVersion {
-    match language {
-        ParsedLanguage::Lua => stylua_lib::LuaVersion::LuaJIT,
-        ParsedLanguage::Tua => stylua_lib::LuaVersion::Tua,
-    }
-}
-
-fn payload_version(language: ParsedLanguage) -> full_moon::ast::LuaVersion {
-    use full_moon::ast::LuaVersion;
-    match language {
-        ParsedLanguage::Lua => crate::parser::lua_source_version(),
-        ParsedLanguage::Tua => LuaVersion::luau(),
-    }
 }
 
 #[derive(Debug, Eq, PartialEq)]

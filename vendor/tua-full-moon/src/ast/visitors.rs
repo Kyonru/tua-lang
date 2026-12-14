@@ -365,7 +365,6 @@ impl Visit for FunctionBody {
         #[cfg(feature = "luau")]
         self.return_type.visit(visitor);
 
-        self.tua_open_brace.visit(visitor);
         self.block.visit(visitor);
         self.end_token.visit(visitor);
         visitor.visit_function_body_end(self);
@@ -429,7 +428,6 @@ impl VisitMut for FunctionBody {
             self.return_type = self.return_type.visit_mut(visitor);
         }
 
-        self.tua_open_brace = self.tua_open_brace.visit_mut(visitor);
         self.block = self.block.visit_mut(visitor);
         self.end_token = self.end_token.visit_mut(visitor);
         self = visitor.visit_function_body_end(self);

@@ -9,7 +9,6 @@ use crate::formatters::goto::{format_goto, format_goto_no_trivia, format_label};
 #[cfg(feature = "luau")]
 use crate::formatters::luau::{
     format_exported_type_declaration, format_exported_type_function, format_if_condition_binding,
-    format_tua_class, format_tua_enum, format_tua_protocol, format_tua_type_import,
     format_type_declaration_stmt, format_type_function_stmt, format_type_specifier,
     if_condition_binding_width,
 };
@@ -1270,35 +1269,6 @@ pub(crate) mod stmt_block {
             #[cfg(feature = "luau")]
             Stmt::TypeDeclaration(node) => Stmt::TypeDeclaration(node.to_owned()),
             #[cfg(feature = "luau")]
-            Stmt::TuaEnumDeclaration(node) => Stmt::TuaEnumDeclaration(node.to_owned()),
-            #[cfg(feature = "luau")]
-            Stmt::TuaProtocolDeclaration(node) => Stmt::TuaProtocolDeclaration(node.to_owned()),
-            #[cfg(feature = "luau")]
-            Stmt::TuaTypeImport(node) => Stmt::TuaTypeImport(node.to_owned()),
-            #[cfg(feature = "luau")]
-            Stmt::TuaClassDeclaration(node) => {
-                let mut declaration = node.clone();
-                let formatted = crate::formatters::luau::format_tua_class(ctx, node, shape);
-                for (member, formatted_member) in
-                    declaration.members.iter_mut().zip(formatted.members)
-                {
-                    if matches!(
-                        ctx.should_format_node(member),
-                        crate::context::FormatNode::Normal
-                    ) {
-                        *member = formatted_member;
-                    } else if let full_moon::ast::luau::TuaClassMember::Method(method) = member {
-                        let block = format_block(
-                            ctx,
-                            method.body.block(),
-                            block_shape.reset().increment_block_indent(),
-                        );
-                        method.body = method.body.clone().with_block(block);
-                    }
-                }
-                Stmt::TuaClassDeclaration(declaration)
-            }
-            #[cfg(feature = "luau")]
             Stmt::ExportedTypeFunction(exported_type_function) => {
                 let type_function = format_type_function_block(
                     ctx,
@@ -1350,10 +1320,6 @@ pub fn format_stmt(ctx: &Context, stmt: &Stmt, shape: Shape) -> Stmt {
         #[cfg(feature = "luau")] ConstFunction = format_const_function,
         #[cfg(feature = "luau")] ExportedTypeDeclaration = format_exported_type_declaration,
         #[cfg(feature = "luau")] TypeDeclaration = format_type_declaration_stmt,
-        #[cfg(feature = "luau")] TuaEnumDeclaration = format_tua_enum,
-        #[cfg(feature = "luau")] TuaProtocolDeclaration = format_tua_protocol,
-        #[cfg(feature = "luau")] TuaTypeImport = format_tua_type_import,
-        #[cfg(feature = "luau")] TuaClassDeclaration = format_tua_class,
         #[cfg(feature = "luau")] ExportedTypeFunction = format_exported_type_function,
         #[cfg(feature = "luau")] TypeFunction = format_type_function_stmt,
         #[cfg(any(feature = "lua52", feature = "luajit"))] Goto = format_goto,

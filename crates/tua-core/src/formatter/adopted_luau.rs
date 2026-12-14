@@ -37,8 +37,9 @@ pub fn format_luau_source_range(
 ) -> Result<Vec<TextEdit>, Vec<Diagnostic>> {
     let path = path.as_ref();
     let source = source.as_ref();
-    let start = source_byte_offset(source, range.start);
-    let end = source_byte_offset(source, range.end);
+    let bom_len = source.len() - without_bom(source).len();
+    let start = source_byte_offset(source, range.start).saturating_sub(bom_len);
+    let end = source_byte_offset(source, range.end).saturating_sub(bom_len);
     if start >= end {
         return Ok(Vec::new());
     }
@@ -88,6 +89,7 @@ fn format(
     options: &FormatOptions,
     range: Option<stylua_lib::Range>,
 ) -> Result<String, Vec<Diagnostic>> {
+    let source = without_bom(source);
     validate_syntax(path, source)?;
     let output =
         stylua::format_layout(path, source, options, SYNTAX, range).map_err(|mut errors| {
@@ -121,6 +123,10 @@ fn same_payloads(source: &str, output: &str) -> bool {
     stylua::preserves_luau_payloads(source, output)
 }
 
+fn without_bom(source: &str) -> &str {
+    source.strip_prefix('\u{feff}').unwrap_or(source)
+}
+
 fn local_edits(
     path: &Path,
     source: &str,
@@ -128,6 +134,15 @@ fn local_edits(
     range: SourceSpan,
     allow_line_count_change: bool,
 ) -> Vec<TextEdit> {
+    // Local formatting preserves the document prefix and edits only the
+    // selected body. The formatter and syntax verifier read it without a BOM.
+    let with_bom;
+    let formatted = if source.starts_with('\u{feff}') {
+        with_bom = format!("\u{feff}{formatted}");
+        &with_bom
+    } else {
+        formatted
+    };
     validated_local_format_edits_with(
         path.to_owned(),
         source,
@@ -137,6 +152,8 @@ fn local_edits(
         |edited| {
             // Recheck the actual partial result. Do not reconstruct a type
             // engine, and do not require a valid type check to format code.
+            let source = without_bom(source);
+            let edited = without_bom(edited);
             validate_syntax(path, edited).is_ok()
                 && same_payloads(source, edited)
                 && stylua_lib::verify_code(source, edited, SYNTAX).is_ok()
@@ -402,6 +419,23 @@ local c="\{text\}"
             output.replace_range(start..end, &edit.new_text);
         }
         output
+    }
+
+    #[test]
+    fn local_luau_edits_preserve_the_byte_order_mark() {
+        let source = "\u{feff}local before=1\nlocal after=2\n";
+        let range = SourceSpan {
+            start: SourcePosition { line: 2, column: 1 },
+            end: SourcePosition { line: 3, column: 1 },
+        };
+        let options = FormatOptions::default();
+        let expected = "\u{feff}local before=1\nlocal after = 2\n";
+        for edits in [
+            format_luau_source_range("main.tua", source, &options, range).unwrap(),
+            format_luau_source_on_type("main.luau", source, &options, range.end, "\n").unwrap(),
+        ] {
+            assert_eq!(apply(source, &edits), expected);
+        }
     }
 
     #[test]
