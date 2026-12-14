@@ -56,16 +56,15 @@ legacy deletion is authorized by a partial spike.
 - M8 now keeps legacy lowering in historical Core tests, with shipping
   check, build, watch, dev, test and packaging on the pinned path. The
   latest complete quiet CLI workflow replay passed all 199 cases and the
-  complete linked Core replay passed 2,356 tests with one ignored. The
-  latest full editor inventory passed 382 of 627 fixtures with 245 failures
-  to reconcile. The ordinary marker-free `.lua` route uses the retained
-  editor frontend and passed its 59-fixture Lua interop replay. Editor
-  file associations and the initial checked side-effect global scope are
-  qualified below. The older 632-fixture inventory was interrupted after
-  136 outcomes. Focused checks for the current candidate are running.
-  Remaining editor fixtures, legacy retirement and exact final host,
-  package and latency qualification are pending. Intel editor
-  qualification stays local.
+  complete linked Core replay passed 2,360 tests with one ignored. The
+  later 636-case editor inventory recorded 364 passes, 169 failures and
+  103 cases that reached its 15-second cutoff. A lower-concurrency retry
+  recovered 35 of the 49 earlier passes that reached that cutoff. No
+  completed earlier pass failed in the initial replay. The native editor wire
+  now carries checked type-import and namespace suggestions, and the
+  current compiler passed all 52 canonical projects. Editor fixture
+  reconciliation, legacy retirement and exact final host, package and
+  latency qualification are pending. Intel editor qualification stays local.
 
 ## Baseline and resume point
 
@@ -7388,12 +7387,15 @@ qualification, and M8 requires a replay using its final HEAD.
   process failures and 103 timeouts. Compared with the earlier serial
   inventory, 22 prior failures and all nine new fixtures passed. Every
   prior pass that completed passed again, and 49 prior passes reached
-  the cutoff. Those 49 are in a lower-concurrency replay with a longer
-  limit. The broad editor gate remains open.
+  the cutoff. At lower concurrency with a 35-second limit, 35 of those
+  49 passed and 14 reached the cutoff again. The broad editor gate remains
+  open.
   `native-checked-global-navigation/isolated-lsp.jsonl` SHA
   `360eed30524f0468c8f42b5854ed082363cfc6d7fdef5bc081e8cdc2797a2ba3`.
   `native-checked-global-navigation/isolated-lsp-summary.json` SHA
   `f68f03edf75297c4a5f73a452ddb25aaa4b056524167deb028590b3712f55d2c`.
+  `native-checked-global-navigation/prior-passes-retry.jsonl` SHA
+  `543816aab6ffa73ab205d7babbd7ff9fe1c84959b7ba01f37dcd07b7d5936432`.
 - The stdio baseline returned `Player` after `Shared.Pla`, while the
   unqualified prefix and unknown-type quick fix omitted the already
   checked namespace. The pinned upstream probe found the exact exported
@@ -7419,3 +7421,25 @@ qualification, and M8 requires a replay using its final HEAD.
   `f3d54db9b2d8dd1640048a2ef2353c886046413fcf28b34c8d2efe7ce07bcd97`.
   `native-existing-type-namespace/static-checks.log` SHA
   `1978e02831c9b4d814d1e26af7fbfca50dcb803a2146ee743649851fedefb3ac`.
+- Workspace Clippy passed with warnings denied. The extension suite passed
+  all 331 tests, its grammar scopes and theme contrast in the local
+  loopback replay. The first extension attempt could not bind loopback
+  under the filesystem sandbox. Feature guide validation passed 20 guides
+  against 22 feature-tour source files.
+  `native-existing-type-namespace/clippy.log` SHA
+  `7d4f6cae75b02a0ae6fbaa52481886a4a1ba5ab5f24a64d7d7bd28f6e4aef072`.
+  `native-existing-type-namespace/extension-loopback.log` SHA
+  `113736ebc169eb43d274678b2d4355f900650bf403e3b1b100faed61bb94f4d4`.
+- Five editor fixtures now exercise the adopted identifier, initial
+  diagnostic, incremental edit, save and diagnostic-clear routes. The
+  adopted test harness drains each published version, and the real
+  stdio replay waited for each publication before applying the next
+  edit. The original tokens, type severity and clean revision were
+  preserved in both push and pull modes. The source copies passed format
+  and format check.
+  `native-ordinary-diagnostic-fixtures/push.json` SHA
+  `b602f3dfce5a8071cce494ce0cab73780ccede5dbf96446b6dfb2472e1df9c47`.
+  `native-ordinary-diagnostic-fixtures/operations.json` SHA
+  `cd5b417a2187c3db121525191618fc75bfda88491d6b25ed01d395f426e210ce`.
+  `native-ordinary-diagnostic-fixtures/linked-replay.log` SHA
+  `23a534dfa0f5537cc05eaf5175263abf363c010bef05a0db9cdf851e409b53f7`.

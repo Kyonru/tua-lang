@@ -209,65 +209,66 @@ fn related_diagnostic_ranges_use_utf16_columns() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_diagnostics_underline_complete_identifier_tokens() {
-    let uri = "file:///tmp/full-diagnostic-range.tua";
+    let project = TempProject::new("full-diagnostic-range");
     let source = "local unusedPlayer = 1\nprint(missingPlayer)\n";
-    let mut server = TestServer::new();
-
-    server.send(did_open(uri, source));
-
-    let diagnostics = last_published_diagnostics(server.output(), uri);
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n[diagnostics]\nunused_locals = true\n");
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let output = run_messages(vec![
+        initialize_with_root(1, project.uri()),
+        did_open(&uri, source),
+    ]);
+    let diagnostics = last_published_diagnostics(&output, &uri);
     let unused = diagnostics
         .iter()
         .find(|diagnostic| diagnostic["code"] == "TL4005")
         .expect("unused local warning should be published");
     let undefined = diagnostics
         .iter()
-        .find(|diagnostic| diagnostic["code"] == "TL4004")
+        .find(|diagnostic| diagnostic["code"] == "TL1100")
         .expect("undefined variable error should be published");
 
-    assert_eq!(unused["range"]["start"]["character"], 6);
-    assert_eq!(unused["range"]["end"]["character"], 18);
-    assert_eq!(undefined["range"]["start"]["character"], 6);
-    assert_eq!(undefined["range"]["end"]["character"], 19);
+    assert_eq!(unused["severity"], 2);
+    assert_eq!(range_text(source, &unused["range"]), "unusedPlayer");
+    assert_eq!(undefined["severity"], 1);
+    assert_eq!(range_text(source, &undefined["range"]), "missingPlayer");
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn adopted_diagnostic_project(name: &str, source: &str) -> (TempProject, String) {
+    let project = TempProject::new(name);
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    (project, uri)
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_matching_core_diagnostics() {
-    let uri = "file:///tmp/player.tua";
+    let source = "local hp: number = \"full\"\nprint(hp)\n";
+    let (project, uri) = adopted_diagnostic_project("core-diagnostics", source);
     let output = run_messages(vec![
-        json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {}
-        }),
-        json!({
-            "jsonrpc": "2.0",
-            "method": "textDocument/didOpen",
-            "params": {
-                "textDocument": {
-                    "uri": uri,
-                    "languageId": "tua",
-                    "version": 1,
-                    "text": "local hp: number = \"full\"\n"
-                }
-            }
-        }),
+        initialize_with_root(1, project.uri()),
+        did_open(&uri, source),
     ]);
 
-    let diagnostics = published_diagnostics(&output, uri);
+    let diagnostics = last_published_diagnostics(&output, &uri);
 
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0]["severity"], 1);
-    assert_eq!(diagnostics[0]["code"], "TL1003");
+    assert_eq!(diagnostics[0]["code"], "TL1100");
     assert_eq!(diagnostics[0]["source"], "tua");
-    assert_eq!(diagnostics[0]["range"]["start"]["line"], 0);
-    assert_eq!(diagnostics[0]["range"]["start"]["character"], 19);
+    assert_eq!(range_text(source, &diagnostics[0]["range"]), "\"full\"");
     assert!(diagnostics[0]["message"]
         .as_str()
         .expect("diagnostic message should be a string")
-        .contains("type mismatch at hp: expected number, found string"));
+        .contains("Type 'string' could not be converted into 'number'"));
 }
 
 #[test]
@@ -2415,44 +2416,21 @@ end
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_republishes_empty_diagnostics_for_clean_document() {
-    let uri = "file:///tmp/player.tua";
-    let output = run_messages(vec![
-        json!({
-            "jsonrpc": "2.0",
-            "method": "textDocument/didOpen",
-            "params": {
-                "textDocument": {
-                    "uri": uri,
-                    "languageId": "tua",
-                    "version": 1,
-                    "text": "local hp: number = \"full\"\nprint(hp)\n"
-                }
-            }
-        }),
-        json!({
-            "jsonrpc": "2.0",
-            "method": "textDocument/didChange",
-            "params": {
-                "textDocument": {
-                    "uri": uri,
-                    "version": 2
-                },
-                "contentChanges": [
-                    {
-                        "text": "local hp: number = 10\nprint(hp)\n"
-                    }
-                ]
-            }
-        }),
-    ]);
-
-    let publications = output
-        .iter()
-        .filter(|message| message["method"] == "textDocument/publishDiagnostics")
-        .collect::<Vec<_>>();
+    let source = "local hp: number = \"full\"\nprint(hp)\n";
+    let (project, uri) = adopted_diagnostic_project("cleared-edit-diagnostics", source);
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+    server.send(did_change(&uri, "local hp: number = 10\nprint(hp)\n", 2));
+    let publications = diagnostics_publications(server.output(), &uri);
 
     assert_eq!(publications.len(), 2);
+    assert_eq!(
+        publications[0]["params"]["diagnostics"][0]["code"],
+        "TL1100"
+    );
     assert_eq!(
         publications[1]["params"]["diagnostics"]
             .as_array()
@@ -2563,12 +2541,14 @@ fn pull_diagnostics_after_refresh_are_complete_during_input_backlog() {
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_applies_incremental_edits_and_republishes_diagnostics() {
-    let uri = "file:///tmp/incremental-change.tua";
     let source = "local hp: number = 10\nprint(hp)\n";
-    let output = run_messages(vec![
-        did_open(uri, source),
-        json!({
+    let (project, uri) = adopted_diagnostic_project("incremental-diagnostics", source);
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+    server.send(json!({
             "jsonrpc": "2.0",
             "method": "textDocument/didChange",
             "params": {
@@ -2593,16 +2573,20 @@ fn did_change_applies_incremental_edits_and_republishes_diagnostics() {
                     }
                 ]
             }
-        }),
-    ]);
-    let publications = diagnostics_publications(&output, uri);
+    }));
+    let publications = diagnostics_publications(server.output(), &uri);
+    assert_eq!(publications.len(), 2);
     let change_diagnostics = publications[1]["params"]["diagnostics"]
         .as_array()
         .expect("change diagnostics should be an array");
 
-    assert_eq!(publications.len(), 2);
     assert_eq!(change_diagnostics.len(), 1);
-    assert_eq!(change_diagnostics[0]["code"], "TL1003");
+    assert_eq!(change_diagnostics[0]["code"], "TL1100");
+    let edited = source.replace("10", "\"full\"");
+    assert_eq!(
+        range_text(&edited, &change_diagnostics[0]["range"]),
+        "\"full\""
+    );
 }
 #[test]
 fn did_change_publishes_fast_diagnostics_before_slow_diagnostics() {
@@ -2742,29 +2726,36 @@ fn did_change_cancels_stale_slow_diagnostics_for_newer_versions() {
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_save_accepts_text_and_republishes_diagnostics() {
-    let uri = "file:///tmp/save.tua";
-    let output = run_messages(vec![
-        did_open(uri, "local hp: number = 10\nprint(hp)\n"),
-        json!({
+    let source = "local hp: number = 10\nprint(hp)\n";
+    let edited = "local hp: number = \"full\"\nprint(hp)\n";
+    let (project, uri) = adopted_diagnostic_project("save-diagnostics", source);
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, source));
+    server.send(json!({
             "jsonrpc": "2.0",
             "method": "textDocument/didSave",
             "params": {
                 "textDocument": {
                     "uri": uri
                 },
-                "text": "local hp: number = \"full\"\nprint(hp)\n"
+                "text": edited
             }
-        }),
-    ]);
-    let publications = diagnostics_publications(&output, uri);
+    }));
+    let publications = diagnostics_publications(server.output(), &uri);
+    assert_eq!(publications.len(), 2);
     let save_diagnostics = publications[1]["params"]["diagnostics"]
         .as_array()
         .expect("save diagnostics should be an array");
 
-    assert_eq!(publications.len(), 2);
     assert_eq!(save_diagnostics.len(), 1);
-    assert_eq!(save_diagnostics[0]["code"], "TL1003");
+    assert_eq!(save_diagnostics[0]["code"], "TL1100");
+    assert_eq!(
+        range_text(edited, &save_diagnostics[0]["range"]),
+        "\"full\""
+    );
 }
 #[test]
 fn did_close_removes_document_and_clears_diagnostics() {
