@@ -94,23 +94,25 @@ project format. See [Quickstart](quickstart.md) for a first program and
 
 ## Build The CLI From Source
 
-Building Tua from source requires Rust, Cargo, Python
-3.12+, CMake, Ninja, and a matching C++17 toolchain. Prepare the pinned
-analyzer archives once as a separate development dependency step:
+Building Tua from source requires Rust, Cargo, Python 3.12+, Make, CMake,
+Ninja, and a matching C++17 toolchain. Prepare the pinned analyzer, then
+build the CLI:
 
 ```sh
-D="$PWD/internal/luau-deps"
-python3 scripts/luau-migration/analyzer/prepare_deps.py --deps "$D" --fetch
-python3 scripts/luau-migration/analyzer/build_native.py --deps "$D" \
-  --native-out "$D/native" --native-work "$D/build"
-export TUA_LUAU_SPIKE_NATIVE="$D/native/static"
+make luau-native
+export TUA_LUAU_SPIKE_NATIVE="$PWD/internal/luau-deps/native/static"
 cargo build --release --locked -p tua-cli
 ```
 
-The explicit `--fetch` is only a development-time archive download. For
-offline development, supply the exact pinned archives and cached Cargo
-dependencies, then pass `--offline` to Cargo. The preparation and build
-scripts verify archive hashes. The release binary contains
+`make extension-package` prepares the native libraries automatically and
+bundles the executable, native notices and SBOM in the local VSIX. It also
+requires Node.js and npm. Set `TUA_LUAU_SPIKE_NATIVE` to reuse a prepared
+static library directory.
+
+For offline native preparation, supply the exact pinned archives and run
+`make luau-native LUAU_PREPARE_FLAGS=`. Use cached Cargo dependencies and
+`--offline` for the Rust build. The preparation and build scripts verify
+archive hashes. The release binary contains
 the native analyzer statically, so running the CLI or installing the
 matching VSIX requires no network fetch, C++ toolchain, shared Luau
 library, or extra analyzer installation.

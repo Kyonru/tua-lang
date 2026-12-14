@@ -57,6 +57,8 @@ switching your project.
 
 ### Editor and examples
 
+- Prepare the pinned Luau libraries automatically for local VSIX packaging,
+  and include the native notices and SBOM with the bundled compiler.
 - Show an interactive stack sample heatmap in LÖVE performance captures, with
   full stack details and links to Tua source.
 - Show per-frame LÖVE presentation timing in the performance profiler.

@@ -10,6 +10,8 @@ CODE ?= code
 LOVE ?= love
 LUA ?= lua
 VSCE ?= $(NPX) --no-install vsce
+LUAU_DEPS_DIR ?= $(CURDIR)/internal/luau-deps
+LUAU_PREPARE_FLAGS ?= --fetch
 RSVG_CONVERT ?= rsvg-convert
 LOVE_API_ROOT ?=
 LOVE_API_REVISION := $(shell sed -n '1p' scripts/love-api-revision.txt)
@@ -510,9 +512,21 @@ smoke-love-tua: build-love-tua ## Run the bullet-hell showcase for a short smoke
 extension-deps: ## Install VS Code extension npm dependencies.
 	$(NPM) install --prefix $(VSCODE_DIR)
 
+.PHONY: luau-deps luau-native
+luau-deps: ## Prepare the pinned Luau source archives.
+	python3 scripts/luau-migration/analyzer/prepare_deps.py --deps "$(LUAU_DEPS_DIR)" $(LUAU_PREPARE_FLAGS)
+
+luau-native: luau-deps ## Build the pinned Luau libraries for the local toolchain.
+	python3 scripts/luau-migration/analyzer/build_native.py --deps "$(LUAU_DEPS_DIR)" \
+		--native-out "$(LUAU_DEPS_DIR)/native" --native-work "$(LUAU_DEPS_DIR)/build"
+
 .PHONY: extension-server
+ifeq ($(strip $(TUA_LUAU_SPIKE_NATIVE)),)
+extension-server: luau-native
+extension-server: TUA_LUAU_SPIKE_NATIVE = $(LUAU_DEPS_DIR)/native/static
+endif
 extension-server: ## Build and stage the tua server binary for the VS Code extension.
-	$(CARGO) build --release --package tua-cli
+	TUA_LUAU_SPIKE_NATIVE="$(TUA_LUAU_SPIKE_NATIVE)" $(CARGO) build --release --locked --package tua-cli
 	mkdir -p $(VSCODE_DIR)/bin
 	cp $(RELEASE_TUA) $(VSCODE_TUA)
 	python3 scripts/formatter_sources.py $(VSCODE_DIR)
@@ -546,7 +560,10 @@ extension-screenshots-check: ## Verify README screenshot links, PNG dimensions, 
 	$(NPM) --prefix $(VSCODE_DIR) run screenshots:readme:check
 
 .PHONY: extension-package
-extension-package: extension-deps extension-server json-check extension-check ## Build a VSIX with the bundled tua server.
+extension-package: extension-deps extension-server luau-deps json-check extension-check ## Build a VSIX with the bundled tua server.
+	target=$$("$(VSCODE_TUA)" --version --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["target"])') && \
+		python3 scripts/native_distribution.py --deps "$(LUAU_DEPS_DIR)" \
+			--destination "$(VSCODE_DIR)" --target "$$target"
 	cd $(VSCODE_DIR) && $(VSCE) package --out tua-$(PROJECT_VERSION).vsix $(VSCE_README_URLS)
 	rm -rf $(VSCODE_DIR)/bin
 
