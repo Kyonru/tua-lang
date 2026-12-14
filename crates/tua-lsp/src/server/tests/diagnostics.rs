@@ -116,9 +116,14 @@ fn diagnostic_severities_round_trip_through_lsp() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn closed_audio_snapshot_field_error_reaches_pull_diagnostics() {
     let temp = TempProject::new("closed-audio-snapshot-field");
     let source = "local audio = audioSystem({})\nlocal snapshot = audio:snapshot()\nprint(snapshot.musicState)\n";
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
     temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let output = run_messages(vec![
@@ -131,10 +136,11 @@ fn closed_audio_snapshot_field_error_reaches_pull_diagnostics() {
         .expect("pull diagnostics should return items");
     assert!(
         diagnostics.iter().any(|diagnostic| {
-            diagnostic["code"] == "TL1016"
+            diagnostic["code"] == "TL1100"
                 && diagnostic["message"]
                     .as_str()
                     .is_some_and(|message| message.contains("musicState"))
+                && range_text(source, &diagnostic["range"]) == "snapshot.musicState"
         }),
         "{diagnostics:#?}"
     );
@@ -1979,27 +1985,45 @@ score = "high"
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_conflicting_signal_event_schemas() {
-    let uri = "file:///tmp/signal-schema-diagnostics.tua";
+    let project = TempProject::new("signal-schema-diagnostics");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
     let source = r#"local events = signal()
-events:declare("player.hit", function(player: string, damage: number) end)
-events:on("player.hit", function(player: string, damage: string) end)
+events:declare("player.hit", function(_player: string, _damage: number) end)
+events:on("player.hit", function(_player: string, _damage: string) end)
 "#;
-    let output = run_messages(vec![did_open(uri, source)]);
-    let diagnostics = published_diagnostics(&output, uri)
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let output = run_messages(vec![
+        initialize_with_root(1, project.uri()),
+        did_open(&uri, source),
+    ]);
+    let diagnostics = last_published_diagnostics(&output, &uri)
         .into_iter()
         .filter(|diagnostic| diagnostic["code"] == "TL5005")
         .collect::<Vec<_>>();
 
     assert_eq!(diagnostics.len(), 2);
-    assert!(diagnostics.iter().all(|diagnostic| diagnostic["message"]
-        .as_str()
-        .is_some_and(|message| message.contains("player.hit"))));
+    assert!(diagnostics.iter().all(|diagnostic| {
+        range_text(source, &diagnostic["range"]) == r#""player.hit""#
+            && diagnostic["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("player.hit"))
+    }));
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_object_pool_unreleased_acquire_diagnostic() {
-    let uri = "file:///tmp/object-pool-lifecycle.tua";
+    let project = TempProject::new("object-pool-lifecycle-diagnostics");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
     let source = r#"local bullets = objectPool({
   create = function()
     return {}
@@ -2008,50 +2032,68 @@ fn did_open_publishes_object_pool_unreleased_acquire_diagnostic() {
 
 local leaked = bullets:acquire()
 "#;
-    let mut server = TestServer::new();
-
-    server.send(did_open(uri, source));
-
-    let diagnostics = last_published_diagnostics(server.output(), uri)
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let output = run_messages(vec![
+        initialize_with_root(1, project.uri()),
+        did_open(&uri, source),
+    ]);
+    let diagnostics = last_published_diagnostics(&output, &uri)
         .into_iter()
         .filter(|diagnostic| diagnostic["code"] == "TL5007")
         .collect::<Vec<_>>();
 
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0]["severity"], 2);
+    assert_eq!(range_text(source, &diagnostics[0]["range"]), "leaked");
     assert!(diagnostics[0]["message"]
         .as_str()
         .is_some_and(|message| message.contains("leaked")));
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_keeps_ecs_handoff_pool_warning_actionable() {
-    let uri = "file:///tmp/object-pool-ecs-handoff.tua";
-    let source = r#"local world = ecs.world()
-local Effect = ecs.component("Effect", { x = "number" })
+    let project = TempProject::new("object-pool-ecs-handoff-diagnostics");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    let source = r#"local world = ECS.world()
+local Effect = ECS.component("Effect", { x = "number" })
 local entity = world:create()
-local effects = objectPool({ create = function(): { x: number } return { x = 0 } end })
+local effects = objectPool({
+  create = function()
+    return { x = 0 }
+  end,
+})
 local transferred = effects:acquire()
 world:add(entity, Effect, transferred)
 local forgotten = effects:acquire()
 "#;
-    let mut server = TestServer::new();
-    server.send(did_open(uri, source));
-    let warnings = last_published_diagnostics(server.output(), uri)
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let output = run_messages(vec![
+        initialize_with_root(1, project.uri()),
+        did_open(&uri, source),
+    ]);
+    let warnings = last_published_diagnostics(&output, &uri)
         .into_iter()
         .filter(|diagnostic| diagnostic["code"] == "TL5007")
         .collect::<Vec<_>>();
     assert_eq!(warnings.len(), 2, "{warnings:#?}");
-    assert!(warnings.iter().any(|warning| warning["message"]
-        .as_str()
-        .is_some_and(|message| message.contains("ECS component `Effect`"))));
-    assert!(warnings
-        .iter()
-        .any(
-            |warning| warning["message"].as_str().is_some_and(|message| message
-                .contains("forgotten")
-                && !message.contains("ECS component"))
-        ));
+    assert!(warnings.iter().any(|warning| {
+        range_text(source, &warning["range"]) == "transferred"
+            && warning["message"]
+                .as_str()
+                .is_some_and(|message| message.contains(r#"ECS component "Effect""#))
+    }));
+    assert!(warnings.iter().any(|warning| {
+        range_text(source, &warning["range"]) == "forgotten"
+            && warning["message"].as_str().is_some_and(|message| {
+                message.contains("forgotten") && !message.contains("ECS component")
+            })
+    }));
 }
 
 #[test]

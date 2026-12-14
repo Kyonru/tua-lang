@@ -7365,3 +7365,14 @@ qualification, and M8 requires a replay using its final HEAD.
   `75dd610997ed538db5a9d96318d3de99df4e9b2c27dea6ced7a302a26ad4cbbf`.
   `native-editor-completion-candidate/stdio-report.json` SHA
   `3d63ba746b3d8a28e21483f711717868f080e771c2aecc8c8dd9fa65ca0fbd7b`.
+- Four existing editor diagnostic fixtures now use adopted projects.
+  Stdio and linked checks cover the closed AudioSnapshot field, the two
+  conflicting Signal declarations, the unreleased pool acquisition and
+  the annotation-free ECS handoff. The domain findings preserved their
+  codes and authored ranges. The closed AudioSnapshot field used the
+  upstream `TL1100`, which is documented. All four fixture copies passed
+  Tua format and format check, and the documentation build passed.
+  `native-domain-diagnostic-fixtures/report.json` SHA
+  `2ee7f73ee24041a6a5ec1278a2188e2761c1574dee36413d5d8a55d14233690f`.
+  `native-domain-diagnostic-fixtures/linked.log` SHA
+  `f940f5207b7c8d3965bfba21ee9fd00314ed532825e0ff96b7dfcb775e917649`.
