@@ -627,16 +627,6 @@ mod tests {
                 "{call}: {errors:?}"
             );
         }
-        let completions = crate::complete_tua_source(
-            "src/main.tua",
-            "local t = tween.to({x=0}, 1, {x=1}):ease(\"linear\")\nt:",
-            crate::SourcePosition { line: 2, column: 3 },
-        )
-        .expect("completion");
-        assert!(
-            completions.iter().any(|item| item.label == "delay"),
-            "{completions:?}"
-        );
         let shadowed_type = "type Tween = number\nlocal t = tween.to({x=0}, 1, {x=1}):ease(\"linear\")\nt:delay(0.1)\n";
         let diagnostics = crate::check_tua_source("src/main.tua", shadowed_type)
             .err()
@@ -785,16 +775,6 @@ return hit
                 "{invalid}"
             );
         }
-        let completions = crate::complete_tua_source(
-            "src/main.tua",
-            "local combat = Log.scope(\"combat\")\ncombat.",
-            crate::SourcePosition { line: 2, column: 8 },
-        )
-        .expect("scoped logger completion");
-        assert!(
-            completions.iter().any(|item| item.label == "warn"),
-            "{completions:?}"
-        );
         let emitted = crate::emit_tua_source("src/main.tua", source).expect("emit logging");
         assert!(
             emitted.contains("local Log = require(\"tualog\")"),
@@ -926,42 +906,6 @@ tween.update(0.016)
             "{diagnostics:#?}"
         );
     }
-
-    #[test]
-    fn modules_have_hover_and_completion() {
-        let hover = crate::hover_tua_source(
-            "src/main.tua",
-            "local cam = Camera.new()\nprint(cam)\n",
-            crate::SourcePosition {
-                line: 1,
-                column: 14,
-            },
-        )
-        .expect("hover")
-        .expect("a hover for Camera");
-        assert!(
-            hover.contents.contains("(built-in module) Camera"),
-            "{}",
-            hover.contents
-        );
-
-        let completions = crate::complete_tua_source(
-            "src/main.tua",
-            "local cam = Camera.new()\ntw",
-            crate::SourcePosition { line: 2, column: 3 },
-        )
-        .expect("completions");
-        assert!(
-            completions
-                .iter()
-                .any(|completion| completion.label == "tween"),
-            "{:?}",
-            completions
-                .iter()
-                .map(|completion| &completion.label)
-                .collect::<Vec<_>>()
-        );
-    }
 }
 
 #[cfg(test)]
@@ -973,53 +917,6 @@ mod rng_collection_tests {
             let source = format!("local rng = Rot.Rng.new(42)\nlocal _value = rng:{method}(12)\n");
             assert!(crate::check_tua_source("src/main.tua", &source).is_err());
         }
-    }
-
-    #[test]
-    fn rng_collections_editor_queries_preserve_elements() {
-        let source = "type Item = { id: string }\nlocal items: Item[] = { { id = \"rifle\" } }\nlocal rng = Rot.Rng.new(42)\nlocal chosen = rng:choice(items)\nprint(chosen.id)\n";
-        let hover = crate::hover_tua_source(
-            "src/main.tua",
-            source,
-            crate::SourcePosition {
-                line: 5,
-                column: 14,
-            },
-        )
-        .unwrap()
-        .unwrap();
-        assert!(hover.contents.contains("string"), "{}", hover.contents);
-        let completion = crate::complete_tua_source(
-            "src/main.tua",
-            source,
-            crate::SourcePosition {
-                line: 5,
-                column: 14,
-            },
-        )
-        .unwrap();
-        assert!(
-            completion.iter().any(|item| item.label == "id"),
-            "{completion:?}"
-        );
-        let signatures = crate::signature_help_tua_source(
-            "src/main.tua",
-            source,
-            crate::SourcePosition {
-                line: 4,
-                column: 32,
-            },
-        )
-        .unwrap()
-        .unwrap();
-        assert!(
-            signatures
-                .signatures
-                .iter()
-                .any(|signature| signature.label.contains("Item")
-                    || signature.label.contains("string")),
-            "{signatures:?}"
-        );
     }
 
     #[test]

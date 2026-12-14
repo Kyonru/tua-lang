@@ -196,7 +196,7 @@ impl TypeContext {
         let module_path = crate::vfs::normalize_path(module_path);
         let protocol_name = protocol_name.into();
         self.protocol_nominal_identities.insert(
-            crate::type_database::protocol_nominal_identity(&module_path, &protocol_name),
+            crate::types::protocol_nominal_identity(&module_path, &protocol_name),
             (module_path.clone(), protocol_name.clone()),
         );
         self.protocol_identities

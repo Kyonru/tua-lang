@@ -83,10 +83,7 @@ mod stock_string_lints;
 mod store;
 pub mod testing;
 mod text_match;
-pub mod type_database;
-pub mod type_explanation;
 pub mod types;
-mod usage_index;
 mod vector;
 pub mod vfs;
 pub mod workspace_symbol;
@@ -124,9 +121,8 @@ pub use code_action::{
 };
 pub use code_lens::{CodeLens, CodeLensReferenceKind, CodeLensReferenceTarget, CodeLensTarget};
 pub use completion::{
-    complete_lossy_identifier_source, complete_parsed_source, complete_tua_source, Completion,
-    CompletionAdaptiveKey, CompletionAdaptiveMemberStats, CompletionAdaptiveStats, CompletionKind,
-    CompletionMultiTokenConfig, CompletionSequenceRankingConfig,
+    Completion, CompletionAdaptiveKey, CompletionAdaptiveMemberStats, CompletionAdaptiveStats,
+    CompletionKind, CompletionMultiTokenConfig, CompletionSequenceRankingConfig,
 };
 pub use config::{
     init_project, load_config_from_dir, parse_config, AnnotationMode, AssetPipelineConfig,
@@ -284,11 +280,6 @@ pub use signature_help::{
     signature_help_parsed_source, signature_help_tua_source, ParameterInformation, SignatureHelp,
     SignatureInformation,
 };
-pub use type_database::{
-    ProjectTypeBinding, ProjectTypeDatabase, ProjectTypeDatabaseInput, ProjectTypeExport,
-    ProjectTypeModule, ProjectTypeOrigin,
-};
-pub use type_explanation::{TypeExplanation, TypeExplanationStep, TypeExplanationStepKind};
 pub use types::{
     build_type_environment, is_assignable, AssignabilityFailure, AssignabilityFailureKind,
     AssignabilityPathSegment, FunctionParameter, FunctionType, PrimitiveType, TableField,

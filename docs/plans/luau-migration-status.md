@@ -9943,3 +9943,29 @@ qualification, and M8 requires a replay using its final HEAD.
   `e3ef054d5561664652e32f4e62b64e695952c2b6c129879778161ba012574125`.
   `docs.log` SHA
   `48925bbf854159eb05b8561a5254148d14b6396660dd98a2553373e6d072b682`.
+
+### Retire the old completion engine and project type index
+
+- Removed the legacy completion query, domain ranking adapters, require
+  completion and symbol reconstruction, the parallel project type and usage
+  indexes, and their obsolete public Rust query types. Native completion
+  still supplies checked candidates, import resolution and usage ranking.
+  Core keeps source-only snippets, LuaCATS metadata, string edit boundaries,
+  generated catalog call snippets and protocol result types. Removed the
+  old class templates from shared source snippet generation.
+- Reused the annotation catalog coverage in the surviving source query.
+  The inventory records 121 legacy completion fixtures, including the
+  retained catalog test. The full current LSP suite covers the qualified
+  native and stock editor routes, including matching imports, typed field
+  and signature assistance, incomplete source, layout recovery, checked
+  ranking, native snippets and incremental corpus refresh.
+- The linked suite passed 1,829 Core tests with one ignored and all 643
+  editor tests. Both Make inline smoke gates passed with the committed
+  expectations and thresholds. `cargo fmt` and `git diff --check` passed.
+- Evidence under `retirement/completion-draft`:
+  `linked-fixed.log` SHA
+  `f8748f21d5c76b508f568b188df0350424ae3864bc9f61941595acf76ae2a88b`.
+  `smoke.log` SHA
+  `408b76b76bab363e91801391c9f513ff6d26309dd7a2155c7f129e7dacb49c3f`.
+  `obsolete-completion-tests.json` SHA
+  `e939d17fbe6bf539e31539c23e7c66a8501698e7460ef47611e6c2f18d69a3b9`.

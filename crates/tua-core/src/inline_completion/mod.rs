@@ -350,7 +350,6 @@ pub(crate) fn complete(
             context,
             input.include_ecs,
             policy::SNIPPET_MIN_PREFIX_CHARS,
-            input.adopted,
         )
         .map(|text| (text, true))
         .map(|(text, is_snippet)| InlineCompletionCandidate {

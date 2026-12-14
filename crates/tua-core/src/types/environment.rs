@@ -1939,7 +1939,7 @@ pub(crate) fn build_type_environment_with_domain_registry(
         });
         let mut table = super::TableShape::from_fields(fields);
         table.mark_nominal(
-            crate::type_database::protocol_nominal_identity(&parsed.path, &protocol.name),
+            crate::types::protocol_nominal_identity(&parsed.path, &protocol.name),
             protocol.name.clone(),
             std::iter::empty(),
         );

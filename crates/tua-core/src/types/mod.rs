@@ -25,11 +25,17 @@ pub(crate) use inference::{
     instantiate_generic_function, instantiate_generic_function_from_context,
     GenericInferenceFailure, GenericInferenceFailureKind, MAX_GENERIC_CALL_INSTANTIATIONS_PER_FILE,
 };
-pub(crate) use model::GenericClassDefinition;
 pub use model::{
     FunctionParameter, FunctionType, GenericAliasDefinition, GenericAliasReference, IndexFallback,
     MetatableFacts, NewIndexRule, PrimitiveType, TableField, TableShape, Type, TypeAlias,
 };
+
+pub(crate) fn protocol_nominal_identity(module_path: &std::path::Path, name: &str) -> String {
+    format!(
+        "{}::protocol::{name}",
+        crate::normalize_path(module_path).to_string_lossy()
+    )
+}
 
 /// Lua's `or` returns the left value when it is truthy, otherwise the right
 /// value. Keep a possible `false` (modeled as boolean), but discard `nil` from

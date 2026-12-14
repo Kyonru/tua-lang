@@ -8,7 +8,6 @@ pub(crate) fn statement_snippet(
     context: CursorContext,
     include_ecs: bool,
     min_prefix_chars: usize,
-    adopted: bool,
 ) -> Option<String> {
     if context != CursorContext::StatementPrefix {
         return None;
@@ -19,13 +18,6 @@ pub(crate) fn statement_snippet(
     }
     let matches = crate::completion::syntax_snippet_completions(typed, include_ecs)
         .into_iter()
-        .filter(|completion| {
-            !adopted
-                || !matches!(
-                    completion.label.as_str(),
-                    "class" | "open class" | "final class"
-                )
-        })
         .filter_map(|completion| {
             let text = completion.insert_text?;
             text.strip_prefix(typed)
@@ -70,16 +62,14 @@ mod tests {
     #[test]
     fn needs_three_typed_characters_and_a_unique_match() {
         assert_eq!(
-            statement_snippet("whi", 3, CursorContext::StatementPrefix, false, 3, false).as_deref(),
+            statement_snippet("whi", 3, CursorContext::StatementPrefix, false, 3).as_deref(),
             Some("le ${1:condition} do\n  ${0}\nend")
         );
         assert_eq!(
-            statement_snippet("lo", 2, CursorContext::StatementPrefix, false, 3, false),
+            statement_snippet("lo", 2, CursorContext::StatementPrefix, false, 3),
             None
         );
-        assert!(
-            statement_snippet("loc", 3, CursorContext::StatementPrefix, false, 3, false).is_none()
-        );
+        assert!(statement_snippet("loc", 3, CursorContext::StatementPrefix, false, 3).is_none());
     }
 
     #[test]

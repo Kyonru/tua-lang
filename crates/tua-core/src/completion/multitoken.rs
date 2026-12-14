@@ -1,7 +1,5 @@
-use std::path::Path;
-
 use crate::source_text::{byte_for_column, is_identifier_continue, is_identifier_start, line_at};
-use crate::{parse_tua_source, Completion, CompletionKind, SourcePosition};
+use crate::{Completion, CompletionKind, SourcePosition};
 
 const DEFAULT_MAX_SUGGESTIONS: usize = 2;
 
@@ -51,23 +49,6 @@ pub struct CompletionMultiTokenSuggestion {
     pub label: String,
     pub insert_text: String,
     pub rationale_tokens: Vec<String>,
-}
-
-pub(crate) fn complete_multi_token_source(
-    path: &Path,
-    source: &str,
-    position: SourcePosition,
-    primary_candidate_count: usize,
-    config: &CompletionMultiTokenConfig,
-) -> Vec<Completion> {
-    complete_multi_token_source_with(
-        source,
-        position,
-        primary_candidate_count,
-        config,
-        true,
-        |edited| parse_tua_source(path, edited).is_ok(),
-    )
 }
 
 /// Offer local multi-token edits after validating the edited source with Luau.
