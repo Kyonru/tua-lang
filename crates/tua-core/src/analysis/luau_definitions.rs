@@ -930,7 +930,7 @@ const INPUT_JOYSTICK_DEFINITION: &str =
 // The native extension derives configured names from actual upstream facts.
 const AUDIO_DEFINITION: &str = include_str!("../../../../vendor/runtime/tuaaudio.contract.d.luau");
 
-const SPRITE_DEFINITION: &str =
+pub(super) const SPRITE_DEFINITION: &str =
     include_str!("../../../../vendor/runtime/tuaspritesheet.contract.d.luau");
 
 fn generate_input_enum_definitions() -> Result<String, String> {

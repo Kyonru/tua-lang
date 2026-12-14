@@ -609,6 +609,16 @@ pub fn builtin_definition_document(uri: &str) -> Option<String> {
         return crate::analysis::luau_definitions::luau_object_pool_field_document(field)
             .map(|(source, _)| source);
     }
+    #[cfg(feature = "luau-migration-spike")]
+    if let Some((owner, field)) = id
+        .strip_suffix(".luau")
+        .and_then(|name| name.split_once('.'))
+    {
+        if let Some((source, _)) = crate::analysis::luau_sprite_schema::field_document(owner, field)
+        {
+            return Some(source.to_owned());
+        }
+    }
     let id = id.strip_suffix(".tua").unwrap_or(id);
 
     all_builtin_items()

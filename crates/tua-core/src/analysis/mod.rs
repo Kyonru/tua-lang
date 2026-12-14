@@ -149,6 +149,8 @@ pub mod luau_spike;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_sprite;
 #[cfg(feature = "luau-migration-spike")]
+pub(crate) mod luau_sprite_schema;
+#[cfg(feature = "luau-migration-spike")]
 pub mod luau_standalone;
 #[cfg(feature = "luau-migration-spike")]
 pub mod luau_test_discovery;

@@ -72,10 +72,11 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  all 638 cases with 516 passes, 122 failures and zero timeouts. It
+  all 638 cases with 518 passes, 120 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
-  and navigation behavior. The remaining editor fixtures, legacy
+  and navigation behavior, and recovered asset and Sprite navigation.
+  The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
 
@@ -8565,3 +8566,27 @@ qualification, and M8 requires a replay using its final HEAD.
   `4ff9ad26a2a51a6990729b30abd144b6d22f01273dda0f24f5c3b08bd58c39a9`.
   `luajit-asset-navigation-open.json` SHA
   `4942f6002b2422b86756f4547e0a97329e90e8cc0c644f14579b548bdd3214e6`.
+- Sprite field hover and Go to Definition now follow the retained
+  constructor's actual source keys and the checked types in the bundled
+  Luau declaration. The native replay verifies an independently declared
+  frame, compact origin declaration, nested marker and unannotated
+  `onLoop` callback, and excludes an unrelated table. The repeated
+  native queries checked zero modules. Stdio LSP, API and MCP agree on
+  exact field types and their schema links. The fixture formatted,
+  checked and built, its emitted Lua parsed in both stock interpreters,
+  and stock LÖVE printed `SPRITE_SCHEMA_STOCK_OK` with dimensions
+  `16` and `16`. Docs and 102 selected linked tests passed. The
+  isolated editor inventory completed 638 cases with 518 passes and
+  120 failures, with zero new failures or timeouts. The remaining stock
+  LuaJIT asset navigation control is still open.
+  Evidence under `native-sprite-schema-navigation`:
+  `native-schema.json` SHA
+  `7f36b91d4a2ed5db4e0f6f024aa0dabe04b55d066938aee89be4d6f8782fdd67`.
+  `schema-report.json` SHA
+  `95ee4da97c0f4ce0821882cff0c219fca85cc4a1f6b6d8f384f1d7bb9ac27c1e`.
+  `linked-tests.log` SHA
+  `a2f6233d988c566d23d1fbc93d814a3386f0813af227d34ec975f4eb0ab5ffba`.
+  `stock-love.log` SHA
+  `b38940567b62e983a475d7a1b8b0e0a58cec3c4d74f5e3f6c3cb5acb4d9a15c6`.
+  `inventory-summary.json` SHA
+  `fb8c6cbf8191a6f2c3323ea2c7da453368ac7645717c157f5fa772c6da662204`.

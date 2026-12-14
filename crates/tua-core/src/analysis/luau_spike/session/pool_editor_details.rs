@@ -17,13 +17,15 @@ pub struct LuauSchemaField {
 impl LuauSchemaField {
     /// Exact generated standard Luau catalog page, not an inferred legacy type.
     pub fn document(&self) -> Option<(String, String, SourceSpan)> {
-        if self.owner != "ObjectPoolOptions" {
-            return None;
-        }
-        let (source, span) =
-            crate::analysis::luau_definitions::luau_object_pool_field_document(&self.field)?;
+        let (source, span) = if self.owner == "ObjectPoolOptions" {
+            crate::analysis::luau_definitions::luau_object_pool_field_document(&self.field)?
+        } else {
+            let (source, span) =
+                crate::analysis::luau_sprite_schema::field_document(&self.owner, &self.field)?;
+            (source.to_owned(), span)
+        };
         Some((
-            format!("tua:/builtins/ObjectPoolOptions.{}.luau", self.field),
+            format!("tua:/builtins/{}.{}.luau", self.owner, self.field),
             source,
             span,
         ))

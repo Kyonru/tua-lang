@@ -3517,13 +3517,18 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                     }
                 }
             }
-            if (poolGraphAvailable && roles.value(entry, "authored") == "authored" &&
+            if ((poolGraphAvailable || spriteAvailable) && roles.value(entry, "authored") == "authored" &&
                 !query.value("complete", false) && !cancellation->requested() &&
                 (!query.contains("operation") || query.value("operation", "") == "definition"))
             {
                 const auto mapped = projection.modules.find(entry);
                 const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
-                auto schema = tua_pool::schemaField(*source, *module, position, session.resolver.sources.at(entry), mapping, cancellation);
+                auto schema = poolGraphAvailable ?
+                    tua_pool::schemaField(*source, *module, position, session.resolver.sources.at(entry), mapping, cancellation) :
+                    Json(nullptr);
+                if (schema.is_null() && spriteAvailable)
+                    if (auto previews = session.spritePreviews.find(entry); previews != session.spritePreviews.end())
+                        schema = tua_sprite::configSchemaField(previews->second, frontend.globals, position, mapping, cancellation);
                 if (!schema.is_null())
                 {
                     result["type"] = schema.at("type");

@@ -302,7 +302,8 @@ leaf players that share an image.
   origin, metadata, and marker fields, inserts their value shapes, and offers
   common `onLoop` method names.
 - Hover explains each field, including the `loops` parameter of an `onLoop`
-  callback. Fixed fields navigate to their schema definitions.
+  callback. Go to Definition on a fixed configuration key opens its
+  declaration in the bundled Luau schema.
 - `background.animations.green` is typed as `SpriteAnimation`, completes known
   animation names, and navigates to the `green` entry in the configuration.
 - The VS Code preview renders the sheet's frames and animations. Frames whose

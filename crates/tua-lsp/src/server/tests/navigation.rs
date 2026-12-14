@@ -1192,10 +1192,11 @@ fake.setFilter("nearest")
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn helper_configuration_hover_and_definition_share_semantic_schema_targets() {
-    let uri = "file:///tmp/helper-navigation.tua";
+    let project = TempProject::new("helper-configuration-navigation");
     let source = r#"local game = store({ score = 0 })
-game:watch("score", function(score: number)
+game:watch("score", function(score)
   print(score)
 end)
 
@@ -1213,9 +1214,21 @@ local Player = spriteSheet({
     },
   },
 })
+
+local other = { width = "wide" }
+return { Player, other }
 "#;
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    project.write("src/main.tua", source);
+    project.write("src/assets/player.png", "");
+    let main_uri = project.uri_for("src/main.tua");
+    let uri = main_uri.as_str();
     let mut server = TestServer::new();
 
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
     server.send(did_open(uri, source));
     server.send(hover_request(2, uri, source, "image ="));
     server.send(hover_request(3, uri, source, "width ="));
@@ -1223,26 +1236,32 @@ local Player = spriteSheet({
     server.send(hover_request(5, uri, source, "\"score\", function"));
     server.send(definition_request(6, uri, source, "image =", 0));
     server.send(definition_request(7, uri, source, "\"score\", function", 0));
-    server.send(builtin_document_request(
-        8,
-        "tua:/builtins/SpriteSheetConfig.image.tua",
-    ));
+    let image_schema = "tua:/builtins/SpriteSheetConfig.image.luau";
+    let frame_schema = "tua:/builtins/SpriteFrameConfig.width.luau";
+    let fps_schema = "tua:/builtins/SpriteAnimationConfig.fps.luau";
+    server.send(builtin_document_request(8, image_schema));
+    server.send(definition_request(9, uri, source, "width = 16", 0));
+    server.send(definition_request(10, uri, source, "fps = 8", 0));
+    server.send(definition_request(11, uri, source, "width = \"wide\"", 0));
 
     assert_hover_contains(server.output(), 2, "(field) image: string");
     assert_hover_contains(server.output(), 3, "(field) width: number");
-    assert_hover_contains(server.output(), 4, "parameter loops: number");
-    assert_hover_contains(server.output(), 5, "(field) score: number");
-    assert_eq!(
-        response_with_id(server.output(), 6)["result"]["uri"],
-        "tua:/builtins/SpriteSheetConfig.image.tua"
-    );
+    assert_hover_contains(server.output(), 4, "loops: number");
+    assert_hover_contains(server.output(), 5, "\"score\": number");
     assert_definition_text(server.output(), 7, uri, source, "score");
 
     let document = response_with_id(server.output(), 8)["result"]
         .as_str()
         .expect("builtin schema document should be returned");
     assert!(document.contains("type SpriteSheetConfig"));
-    assert!(document.contains("image: string"));
+    assert!(document.contains("read image: string"));
+    assert_definition_text(server.output(), 6, image_schema, document, "image");
+    assert_definition_text(server.output(), 9, frame_schema, document, "width");
+    assert_definition_text(server.output(), 10, fps_schema, document, "fps");
+    assert_ne!(
+        response_with_id(server.output(), 11)["result"]["uri"],
+        frame_schema
+    );
 }
 
 #[test]
