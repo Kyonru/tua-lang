@@ -13,27 +13,28 @@ use tua_core::{
 use tua_core::{AssetInventory, RenameEdit};
 
 use super::configuration::WorkspaceSettings;
-use super::protocol::{
-    call_hierarchy_identity_from_lsp, completion_for_client, error_response,
-    lsp_call_hierarchy_incoming_call, lsp_call_hierarchy_item, lsp_call_hierarchy_outgoing_call,
-    lsp_completion_from_core, lsp_diagnostic_from_core, lsp_document_link_from_core,
-    lsp_document_symbol_from_core, lsp_folding_range_from_core, lsp_full_document_text_edit,
-    lsp_hover_from_core, lsp_inlay_hint_from_core, lsp_inline_completion_from_core,
-    lsp_inspector_items_from_core, lsp_position_for_source, lsp_prepare_rename_from_core,
-    lsp_range_for_source, lsp_resolved_completion_item, lsp_selection_range_from_core,
-    lsp_semantic_token_data_from_core, lsp_semantic_token_delta, lsp_semantic_tokens,
-    lsp_semantic_tokens_from_core, lsp_text_edit, lsp_type_explanation_from_core,
-    publish_diagnostics, response, source_position_for_source, source_position_from_lsp,
-    source_range_for_source, workspace_diagnostic_refresh_request, SourceRange,
-};
 #[cfg(not(feature = "luau-migration-spike"))]
 use super::protocol::{
-    code_lens_resolve_data, completion_resolve_data, core_diagnostic_from_lsp_with_snapshot,
-    lsp_asset_inventory_from_core, lsp_code_action_from_core, lsp_code_lens_from_core,
-    lsp_document_highlight_from_core, lsp_ecs_graph_from_core, lsp_location_from_core,
-    lsp_module_dependency_graph_from_core, lsp_object_pool_graph_from_core, lsp_reference_location,
-    lsp_resolved_reference_code_lens, lsp_signal_graph_from_core, lsp_signature_help_from_core,
-    lsp_workspace_edit, lsp_workspace_symbol_from_core,
+    call_hierarchy_identity_from_lsp, code_lens_resolve_data, completion_resolve_data,
+    core_diagnostic_from_lsp_with_snapshot, lsp_asset_inventory_from_core,
+    lsp_call_hierarchy_incoming_call, lsp_call_hierarchy_item, lsp_call_hierarchy_outgoing_call,
+    lsp_code_action_from_core, lsp_code_lens_from_core, lsp_document_highlight_from_core,
+    lsp_ecs_graph_from_core, lsp_location_from_core, lsp_module_dependency_graph_from_core,
+    lsp_object_pool_graph_from_core, lsp_reference_location, lsp_resolved_reference_code_lens,
+    lsp_signal_graph_from_core, lsp_signature_help_from_core, lsp_workspace_edit,
+    lsp_workspace_symbol_from_core,
+};
+use super::protocol::{
+    completion_for_client, error_response, lsp_completion_from_core, lsp_diagnostic_from_core,
+    lsp_document_link_from_core, lsp_document_symbol_from_core, lsp_folding_range_from_core,
+    lsp_full_document_text_edit, lsp_hover_from_core, lsp_inlay_hint_from_core,
+    lsp_inline_completion_from_core, lsp_inspector_items_from_core, lsp_position_for_source,
+    lsp_prepare_rename_from_core, lsp_range_for_source, lsp_resolved_completion_item,
+    lsp_selection_range_from_core, lsp_semantic_token_data_from_core, lsp_semantic_token_delta,
+    lsp_semantic_tokens, lsp_semantic_tokens_from_core, lsp_text_edit,
+    lsp_type_explanation_from_core, publish_diagnostics, response, source_position_for_source,
+    source_position_from_lsp, source_range_for_source, workspace_diagnostic_refresh_request,
+    SourceRange,
 };
 use super::request_registry::{NotificationKind, RequestKind};
 use super::uri::{
@@ -454,8 +455,12 @@ impl LspServer {
             self.analysis.is_luau_path(&path)
         });
         if adopted_uri.is_none()
-            && ((request == RequestKind::CodeLensResolve
-                && message.pointer("/params/data/nativeLens").is_some())
+            && ((matches!(
+                request,
+                RequestKind::IncomingCalls | RequestKind::OutgoingCalls
+            ) && message.pointer("/params/item/data/nativeItem").is_some())
+                || (request == RequestKind::CodeLensResolve
+                    && message.pointer("/params/data/nativeLens").is_some())
                 || (request == RequestKind::CompletionResolve
                     && message
                         .pointer("/params/data/tuaNativeCompletion")
@@ -714,12 +719,19 @@ impl LspServer {
             RequestKind::AudioGraph => response(id, self.audio_graph_response()),
             #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::SignalGraph => response(id, self.signal_graph_response()),
+            #[cfg(feature = "luau-migration-spike")]
+            RequestKind::PrepareCallHierarchy
+            | RequestKind::IncomingCalls
+            | RequestKind::OutgoingCalls => response(id, json!([])),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::PrepareCallHierarchy => {
                 response(id, self.prepare_call_hierarchy_response(&message))
             }
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::IncomingCalls => {
                 response(id, self.call_hierarchy_incoming_response(&message))
             }
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::OutgoingCalls => {
                 response(id, self.call_hierarchy_outgoing_response(&message))
             }
@@ -5760,6 +5772,7 @@ impl LspServer {
         })
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn prepare_call_hierarchy_response(&self, message: &Value) -> Value {
         let Some(request) = self.document_request(message) else {
             return json!([]);
@@ -5780,6 +5793,7 @@ impl LspServer {
         )
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn call_hierarchy_incoming_response(&self, message: &Value) -> Value {
         let Some(item) = message.get("params").and_then(|params| params.get("item")) else {
             return json!([]);
@@ -5800,6 +5814,7 @@ impl LspServer {
         )
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn call_hierarchy_outgoing_response(&self, message: &Value) -> Value {
         let Some(item) = message.get("params").and_then(|params| params.get("item")) else {
             return json!([]);

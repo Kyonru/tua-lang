@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(not(feature = "luau-migration-spike"))]
+use std::path::PathBuf;
 
 use serde_json::{json, Value};
 #[cfg(any(test, not(feature = "luau-migration-spike")))]
@@ -22,9 +24,11 @@ use tua_core::{
     SignatureHelp, SignatureInformation,
 };
 
+use super::analysis::AnalysisSnapshot;
+#[cfg(not(feature = "luau-migration-spike"))]
 use super::analysis::{
-    AnalysisSnapshot, CallHierarchyIdentity, CallHierarchyIncomingCall, CallHierarchyItem,
-    CallHierarchyItemKind, CallHierarchyOutgoingCall,
+    CallHierarchyIdentity, CallHierarchyIncomingCall, CallHierarchyItem, CallHierarchyItemKind,
+    CallHierarchyOutgoingCall,
 };
 #[cfg(any(test, not(feature = "luau-migration-spike")))]
 use super::uri::path_from_uri;
@@ -1191,6 +1195,7 @@ pub(super) fn lsp_location_from_core(definition: Definition, sources: &AnalysisS
     )
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_call_hierarchy_item(
     item: CallHierarchyItem,
     sources: &AnalysisSnapshot,
@@ -1208,6 +1213,7 @@ pub(super) fn lsp_call_hierarchy_item(
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn call_hierarchy_identity_from_lsp(item: &Value) -> Option<CallHierarchyIdentity> {
     let data = item.get("data")?;
     let range = lsp_source_range(data.get("selectionRange")?)?;
@@ -1221,6 +1227,7 @@ pub(super) fn call_hierarchy_identity_from_lsp(item: &Value) -> Option<CallHiera
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_call_hierarchy_incoming_call(
     call: CallHierarchyIncomingCall,
     sources: &AnalysisSnapshot,
@@ -1236,6 +1243,7 @@ pub(super) fn lsp_call_hierarchy_incoming_call(
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_call_hierarchy_outgoing_call(
     call: CallHierarchyOutgoingCall,
     sources: &AnalysisSnapshot,
@@ -1251,6 +1259,7 @@ pub(super) fn lsp_call_hierarchy_outgoing_call(
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn lsp_call_hierarchy_kind(kind: CallHierarchyItemKind) -> u8 {
     match kind {
         CallHierarchyItemKind::Function => 12,
@@ -1965,6 +1974,7 @@ pub(super) fn source_range_for_source(source: &str, range: &Value) -> Option<Sou
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_range(span: SourceSpan) -> Value {
     json!({
         "start": {
@@ -2012,6 +2022,7 @@ impl SourceRange {
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_source_range(range: &Value) -> Option<SourceRange> {
     Some(SourceRange {
         start: source_position_from_lsp(range.get("start")?)?,

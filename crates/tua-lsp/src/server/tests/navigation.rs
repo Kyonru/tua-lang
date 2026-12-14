@@ -2135,16 +2135,19 @@ end
     assert_call_hierarchy_outgoing_range_text(outgoing, "makePlayer", main, "makePlayer");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn call_hierarchy_resolves_known_receiver_methods_and_ignores_any() {
-    let uri = "file:///tmp/call-hierarchy-method.tua";
-    let source = r#"type Player = { hp: number }
+    let uri = "file:///tmp/call-hierarchy-method.luau";
+    let source = r#"--!strict
+local Player = {}
 
-function Player:heal()
+function Player:heal(): number
+    return 7
 end
 
-local function healPlayer(player: Player, payload: any)
-  player:heal()
-  payload:heal()
+local function healPlayer(player: typeof(Player), payload: any): number
+    payload:heal()
+    return player:heal()
 end
 "#;
     let mut server = TestServer::new();
@@ -2157,7 +2160,7 @@ end
     assert_eq!(method["name"], "Player:heal");
     assert_eq!(method["kind"], 6);
 
-    server.send(call_hierarchy_incoming_request(3, method));
+    server.send(call_hierarchy_incoming_request(3, method.clone()));
 
     let incoming = response_with_id(server.output(), 3)["result"]
         .as_array()
@@ -2183,10 +2186,16 @@ end
 
     assert_eq!(call_hierarchy_to_names(outgoing), vec!["Player:heal"]);
     assert_call_hierarchy_outgoing_range_text(outgoing, "Player:heal", source, "heal");
+
+    server.send(did_close(uri));
+    server.send(call_hierarchy_incoming_request(6, method));
+    let stale = response_with_id(server.output(), 6);
+    assert_eq!(stale["error"]["code"], -32801, "{stale}");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn call_hierarchy_unknown_symbol_returns_empty_array() {
-    let uri = "file:///tmp/missing-call-hierarchy.tua";
+    let uri = "file:///tmp/missing-call-hierarchy.luau";
     let source = "missing()\n";
     let output = run_messages(vec![
         did_open(uri, source),

@@ -9,22 +9,22 @@ use std::sync::Arc;
 use tua_core::ProjectConfig;
 #[cfg(not(feature = "luau-migration-spike"))]
 use tua_core::{
-    require_bindings_for_parsed_source, AnalysisWarmPriority, CodeAction, CodeActionRange,
-    CodeLens, DocumentHighlight, ModuleDependencyGraph, ModuleSpecifierKind, ParsedSource,
-    Reference, RenameEdit, RenameTarget, SignatureHelp,
+    require_bindings_for_parsed_source, AnalysisWarmPriority,
+    CallHierarchyIncomingCall as CoreCallHierarchyIncomingCall,
+    CallHierarchyOutgoingCall as CoreCallHierarchyOutgoingCall, CallHierarchySymbol,
+    CallHierarchySymbolKind, CodeAction, CodeActionRange, CodeLens, DocumentHighlight,
+    ModuleDependencyGraph, ModuleSpecifierKind, ParsedSource, Reference, RenameEdit, RenameTarget,
+    SignatureHelp,
 };
 use tua_core::{
     AnalysisCacheStats, AnalysisHost as CoreAnalysisHost, AnalysisSnapshot as CoreAnalysisSnapshot,
-    AnalysisSourceKind, AssetInventory, AssetLoaderKind,
-    CallHierarchyIncomingCall as CoreCallHierarchyIncomingCall,
-    CallHierarchyOutgoingCall as CoreCallHierarchyOutgoingCall, CallHierarchySymbol,
-    CallHierarchySymbolKind, Completion, CompletionAdaptiveStats, Diagnostic, DocumentSymbol,
-    FoldingRange, FormatOptions, InlayHint, InspectorItem, ModelCompletionContext,
-    ModelCompletionValidation, ModelCompletionValidationRequest, ModuleLink,
-    PatternCorpusBatchEntry, PatternCorpusBuildInput, PatternCorpusStats, PreparedInlineCompletion,
-    ProjectModel, ProjectModelOptions, ProjectWorkspace, RetrievalLimits, SelectionRange,
-    SemanticToken, SourcePosition, SourceSpan, TextEdit, TypeExplanation, VfsSourceKind,
-    WorkspaceSymbol,
+    AnalysisSourceKind, AssetInventory, AssetLoaderKind, Completion, CompletionAdaptiveStats,
+    Diagnostic, DocumentSymbol, FoldingRange, FormatOptions, InlayHint, InspectorItem,
+    ModelCompletionContext, ModelCompletionValidation, ModelCompletionValidationRequest,
+    ModuleLink, PatternCorpusBatchEntry, PatternCorpusBuildInput, PatternCorpusStats,
+    PreparedInlineCompletion, ProjectModel, ProjectModelOptions, ProjectWorkspace, RetrievalLimits,
+    SelectionRange, SemanticToken, SourcePosition, SourceSpan, TextEdit, TypeExplanation,
+    VfsSourceKind, WorkspaceSymbol,
 };
 
 use tua_core::project_model::output_ownership::{
@@ -182,6 +182,7 @@ pub(super) struct AnalysisSnapshot {
     project_model: Option<ProjectModel>,
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct CallHierarchyItem {
     pub(super) name: String,
@@ -191,24 +192,28 @@ pub(super) struct CallHierarchyItem {
     pub(super) selection_range: SourceSpan,
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum CallHierarchyItemKind {
     Function,
     Method,
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct CallHierarchyIdentity {
     pub(super) path: PathBuf,
     pub(super) selection_range: SourceSpan,
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct CallHierarchyIncomingCall {
     pub(super) from: CallHierarchyItem,
     pub(super) from_ranges: Vec<SourceSpan>,
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct CallHierarchyOutgoingCall {
     pub(super) to: CallHierarchyItem,
@@ -3873,6 +3878,7 @@ impl AnalysisSnapshot {
         self.core.implementation(path, position)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn prepare_call_hierarchy(
         &self,
         path: &Path,
@@ -3885,6 +3891,7 @@ impl AnalysisSnapshot {
             .collect()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn incoming_calls(
         &self,
         identity: &CallHierarchyIdentity,
@@ -3896,6 +3903,7 @@ impl AnalysisSnapshot {
             .collect()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn outgoing_calls(
         &self,
         identity: &CallHierarchyIdentity,
@@ -4100,6 +4108,7 @@ impl AnalysisSnapshot {
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn call_hierarchy_item_from_symbol(symbol: &CallHierarchySymbol) -> CallHierarchyItem {
     CallHierarchyItem {
         name: symbol.name.clone(),
@@ -4113,6 +4122,7 @@ fn call_hierarchy_item_from_symbol(symbol: &CallHierarchySymbol) -> CallHierarch
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn call_hierarchy_incoming_from_core(
     call: CoreCallHierarchyIncomingCall,
 ) -> CallHierarchyIncomingCall {
@@ -4122,6 +4132,7 @@ fn call_hierarchy_incoming_from_core(
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn call_hierarchy_outgoing_from_core(
     call: CoreCallHierarchyOutgoingCall,
 ) -> CallHierarchyOutgoingCall {

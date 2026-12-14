@@ -71,11 +71,12 @@ legacy deletion is authorized by a partial spike.
   watched asset refresh, mixed Lua declaration facades, and workspace
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
-  inline completion and LuaCATS. A new isolated inventory from the LSP
-  crate directory completed all 638 cases with 497 passes and 141 failures.
-  Remaining editor fixtures, legacy retirement and exact final host,
-  package and latency qualification are pending. Intel editor
-  qualification stays local.
+  inline completion and LuaCATS. The latest isolated editor inventory ran
+  all 640 cases with 515 passes, 125 failures and zero timeouts. The four
+  recovered fixture intents cover deep type reexports, parser recovery,
+  receiver method calls and unresolved symbols. The remaining editor
+  fixtures, legacy retirement and exact final host, package and latency
+  qualification are pending. Intel editor qualification stays local.
 
 ## Baseline and resume point
 
@@ -8463,3 +8464,26 @@ qualification, and M8 requires a replay using its final HEAD.
   `deff9aee1f8515376a746372018379d0f6fb18d5d45fdb036d18c13d370f6800`.
   `historical-check.log` SHA
   `dd614b49fb60065d0e3c582421afb91e63deba927fe7e5fc90c66a6805db1d5c`.
+- The shipping editor now uses checked Luau function identities for
+  call hierarchy. An item from a closed standalone buffer returns the
+  stale-item error. The migrated fixtures keep exact known-receiver
+  method ranges, exclude the deliberately dynamic receiver from the
+  call graph, and return an empty list for an unresolved symbol.
+  All 104 selected tests passed. Stdio call hierarchy matched the
+  baseline byte for byte for adopted, stock Lua, standalone Luau,
+  unresolved-symbol and non-code cases. The prototype replay formatted,
+  checked and built, and both stock interpreters printed `8`.
+  The historical profile type-checked. The full editor inventory ran
+  640 cases with 515 passes and 125 failures, with zero new failures
+  or timeouts compared with the navigation-retirement inventory.
+  Evidence under `native-call-hierarchy-retirement`:
+  `baseline.json` and `retained.json` SHA
+  `985205ee7af2e221bdcb03c8aef416bc42bae12791a1523512586f8317a5ac24`.
+  `linked-tests.log` SHA
+  `3d3d4a057cb5304f4e8c425674b853450b408c549d2b839e7dca2257d823ee2d`.
+  `inventory-summary.json` SHA
+  `58230b01ee1b9f0f43bb2205a56775c65f94bef22f6217331120f5c4b74e1556`.
+  `inventory-comparison.json` SHA
+  `e160af35eec1103abd841b61088e0260fff16955310363b5c4ba2e69643c4b80`.
+  `runtime.log` SHA
+  `c70c3ebf169a55a4fb60121d3aae8002dc819e73ed3a742dd6e77abc3feab147`.
