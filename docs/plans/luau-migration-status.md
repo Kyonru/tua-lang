@@ -8251,3 +8251,23 @@ qualification, and M8 requires a replay using its final HEAD.
   `eb8f1cf5368a2e76a8278b3a2147d486c636df9c96c11757f8dbf32fe3cfa4c8`.
   `native-generic-signature-instantiation/inventory-summary.json` SHA
   `0ae29f1f0bc4baf8a12ef43c69c2ece7129ff740c902f87694ef050b13e9ca89`.
+- Six hover and signature fixtures now exercise standard syntax across
+  `.tua`, `.luau`, declaration-only, and stock Lua modules. All 95 selected
+  tests passed. The fixtures check the exact Signal payload, contextual
+  ObjectPool callback, nullable State Machine union, generic instantiation,
+  and LuaCATS field types. Stdio followed the State Machine's unsaved
+  provider edit and targeted the original state literal for navigation.
+  The imported LuaCATS union produced `TL1100` at the incompatible
+  operand in an unsaved edit and cleared on restore. All six projects
+  formatted, checked, built and ran under Lua 5.1 and LuaJIT. Plain Lua
+  fixture files passed explicit formatting checks. The configuration
+  guide describes `require` for declaration overlays and the docs build
+  passed. Evidence under `native-checked-domain-export-fixtures`:
+  `linked-final.log` SHA
+  `d98d4d8afc29136241fb42583216ec07fc9c4e2f1d7d0b200aba77e4b5336b70`.
+  `state-overlays.json` SHA
+  `1a223a5210369dd519e8c17931e906c19806b6eb4339a2e26c3f5a93641cd93b`.
+  `declared-types-diagnostics.json` SHA
+  `4f2811ab483eed95849b23a5f841afff435c2ab1ebb366a9f39747455dea675a`.
+  `mixed-fixture-runtime.json` SHA
+  `659d7624ddb4b77e62ef9cdf221d235815d84f79b0dff00a3384cfa44b493189`.

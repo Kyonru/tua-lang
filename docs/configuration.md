@@ -248,9 +248,9 @@ Each entry has three required fields:
   `---@meta feel.love` to `require("lib.feel.love")`.
 
 Declaration libraries are analysis-only. Tua never copies, emits, executes, or
-packages their files, and the editor performs no network fetching. A static
-`import(...)` still resolves a real project module because it represents
-runtime/build code; only `require(...)` receives the declaration overlay.
+packages their files, and the editor performs no network fetching. Luau uses
+the declarations to check `require(...)`, and the emitted Lua keeps the
+runtime module import.
 Changes under configured roots are watched by `tua watch`. The language server
 indexes them during workspace reindexing and refreshes changes reported by the
 editor.

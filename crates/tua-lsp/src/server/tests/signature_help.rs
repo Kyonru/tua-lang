@@ -484,9 +484,10 @@ fn signature_help_returns_love_overloads_and_parameter_docs() {
     assert!(signature["documentation"].is_null());
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn signature_help_returns_lua_and_required_module_signatures() {
     let temp = TempProject::new("signature-help-modules");
-    let source = r#"local Player = require("player")
+    let source = r#"local Player = require("./player")
 
 local value = math.sin(1)
 local player = Player.makePlayer(
@@ -495,7 +496,7 @@ local player = Player.makePlayer(
 
 ---@param name string player name
 ---@return Player created player
-local function makePlayer(name)
+local function makePlayer(name: string): Player
   return { name = name, hp = 10 }
 end
 
@@ -504,28 +505,25 @@ return {
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
-    temp.write("src/player.tua", player);
+    temp.write("src/player.luau", player);
 
     let uri = temp.uri_for("src/main.tua");
     let output = run_messages(vec![
+        initialize_with_root(1, temp.uri()),
         did_open(&uri, source),
         signature_help_request(2, &uri, source, "math.sin("),
         signature_help_request(3, &uri, source, "Player.makePlayer("),
     ]);
 
-    assert_signature_label(&output, 2, "function math.sin(x: number): number");
-    assert_signature_label(
-        &output,
-        3,
-        "function Player.makePlayer(name: string): Player",
-    );
+    assert_signature_label(&output, 2, "@checked (n: number) -> number");
+    assert_signature_label(&output, 3, "(name: string) -> Player");
 
     let lua_response = response_with_id(&output, 2);
     assert_eq!(
         lua_response["result"]["signatures"][0]["parameters"][0]["label"],
-        "x: number"
+        "n: number"
     );
     assert!(lua_response["result"]["signatures"][0]["parameters"][0]["documentation"].is_null());
 

@@ -470,15 +470,20 @@ love.graphics.print("shadow")
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn hover_returns_typed_signal_event_schema() {
-    let uri = "file:///tmp/signal-hover.tua";
+    let temp = TempProject::new("adopted-signal-schema-hover");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     let source = r#"local events = signal()
 events:declare("player.hit", function(player: string, damage: number) end)
 events:emit("player.hit", "Ada", 12)
 "#;
+    temp.write("src/main.tua", source);
+    let uri = temp.uri_for("src/main.tua");
     let output = run_messages(vec![
-        did_open(uri, source),
-        hover_request(2, uri, source, "\"player.hit\", \"Ada\""),
+        initialize_with_root(1, temp.uri()),
+        did_open(&uri, source),
+        hover_request(2, &uri, source, "player.hit\", \"Ada\""),
     ]);
     let contents = hover_contents(&output, 2);
     let response = response_with_id(&output, 2);
@@ -523,6 +528,7 @@ return Ship
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn hover_returns_required_module_bindings_and_exports() {
     let temp = TempProject::new("required-module-hover");
     let source = r#"local Player = require("player")
@@ -531,6 +537,7 @@ local Legacy = require("legacy")
 local player = Player.makePlayer("Ada")
 local hp = Player.defaultHp
 local label = Legacy.describe("hp", hp)
+print(player.hp, hp, label)
 "#;
     let player = r#"type Player = { name: string, hp: number }
 
@@ -550,9 +557,9 @@ return {
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
-    temp.write("src/player.tua", player);
+    temp.write("src/player.luau", player);
     temp.write("src/legacy.lua", legacy);
 
     let uri = temp.uri_for("src/main.tua");
@@ -564,51 +571,40 @@ return {
         hover_request(4, &uri, source, "makePlayer("),
         hover_request(5, &uri, source, "defaultHp"),
         hover_request(6, &uri, source, "describe("),
+        hover_request(7, &uri, source, "label = Legacy"),
     ]);
 
-    assert_hover_contains(&output, 2, "(module) player ->");
-    assert_hover_contains(&output, 3, "(module) Player = require(\"player\") ->");
+    assert_hover_contains(&output, 2, "(module) player -> src/player.luau");
     assert_hover_contains(
         &output,
-        4,
-        "function Player.makePlayer(name: string): Player",
+        3,
+        "Player: { defaultHp: number, makePlayer: (string) -> Player }",
     );
-    assert_hover_contains(&output, 5, "(field) Player.defaultHp: number");
-    assert_hover_contains(
-        &output,
-        6,
-        "function Legacy.describe(label: any, value: any): any",
-    );
+    assert_hover_contains(&output, 4, "makePlayer: (string) -> Player");
+    assert_hover_contains(&output, 4, "src/player.luau");
+    assert_hover_contains(&output, 5, "defaultHp: number");
+    assert_hover_contains(&output, 6, "describe: <a>(a, unknown) -> a");
+    assert_hover_contains(&output, 6, "src/legacy.lua");
+    assert_hover_contains(&output, 7, "label: string");
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn imported_generic_function_hover_and_signature_keep_the_scheme() {
     let temp = TempProject::new("imported-generic-function-editor");
-    let source = r#"local Generic = require("generic")
+    let source = r#"local Generic = require("./generic")
 local generic_text = Generic.identity("ready")
+return generic_text
 "#;
     let generic = r#"local function identity<T>(value: T): T
   return value
 end
+
 return { identity = identity }
 "#;
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
-    temp.write("src/generic.tua", generic);
-
-    let parsed_generic = tua_core::parse_tua_source("src/generic.tua", generic).unwrap();
-    let exports = tua_core::module_index::infer_module_exports(&parsed_generic)
-        .expect("generic module should export its returned table");
-    let Some(tua_core::Type::Function(exported_identity)) =
-        exports.fields.get("identity").map(|field| &field.ty)
-    else {
-        panic!("identity export should retain its function type: {exports:#?}");
-    };
-    assert_eq!(
-        exported_identity.generic_parameters.len(),
-        1,
-        "{exports:#?}"
-    );
+    temp.write("src/generic.luau", generic);
 
     let uri = temp.uri_for("src/main.tua");
     let output = run_messages(vec![
@@ -618,12 +614,8 @@ return { identity = identity }
         signature_help_request(3, &uri, source, "identity(\"ready\""),
     ]);
 
-    assert_hover_contains(&output, 2, "function Generic.identity<T>(value: T): T");
-    assert_signature_label(
-        &output,
-        3,
-        "function Generic.identity(value: string): string",
-    );
+    assert_hover_contains(&output, 2, "identity: <T>(T) -> T");
+    assert_signature_label(&output, 3, "(value: string) -> string");
 }
 
 #[test]
@@ -725,19 +717,23 @@ return {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn hover_preserves_project_inference_for_locals_copied_from_module_exports() {
     let temp = TempProject::new("required-state-machine-local-hover");
-    let source = r#"local Globals = require("global")
+    let source = r#"local Globals = require("./global")
 local flow = Globals.flow
-flow:pause()
+assert(flow:pause())
+local current = flow.current
+print(current)
+return current
 "#;
-    let global = r#"import type Shared from "./types"
+    let global = r#"type Bullet = index<typeof(require("./types")), "Bullet">
 
 local bullets = objectPool({
-  create = function(): Shared.Bullet
+  create = function(): Bullet
     return { x = 0, y = 0, dx = 0, dy = 0, active = false }
   end,
-  reset = function(bullet: Shared.Bullet)
+  reset = function(bullet)
     bullet.x = 0
     bullet.y = 0
     bullet.dx = 0
@@ -746,7 +742,7 @@ local bullets = objectPool({
   end,
   initial = 48,
 })
-local activeBullets: Shared.Bullet[] = {}
+local activeBullets: { Bullet } = {}
 local game = store({ score = 0, shots = 0, wave = 1 })
 local flow = stateMachine({
   initial = "playing",
@@ -772,29 +768,47 @@ return {
   dy: number,
   active: boolean,
 }
+
+type TypeExports = { Bullet: Bullet }
+local function declarations(): TypeExports
+  error("type-only module")
+end
+return declarations()
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
-    temp.write("src/global.tua", global);
-    temp.write("src/types.tua", types);
+    temp.write("src/global.luau", global);
+    temp.write("src/types.d.luau", types);
 
     let uri = temp.uri_for("src/main.tua");
     let output = run_messages(vec![
         initialize_with_root(1, temp.uri()),
         did_open(&uri, source),
         hover_request(2, &uri, source, "flow ="),
-        hover_request(3, &uri, source, "flow\nflow:pause"),
+        hover_request(3, &uri, source, "flow\nassert(flow:pause"),
+        hover_request(4, &uri, source, "current ="),
+        definition_request(5, &uri, source, "pause())", 1),
     ]);
 
-    assert_hover_contains(&output, 3, "(field) Globals.flow: {");
-    assert_hover_contains(&output, 2, "local flow:");
+    for request in [2, 3] {
+        let contents = hover_contents(&output, request);
+        for event in ["finish", "pause", "restart", "resume"] {
+            assert!(contents.contains(event), "{contents}");
+        }
+    }
     assert_hover_contains(
         &output,
-        2,
-        "Events: `\"finish\" | \"pause\" | \"restart\" | \"resume\"`",
+        4,
+        "current: \"gameover\" | \"paused\" | \"playing\"",
     );
-    assert!(!hover_contents(&output, 2).contains("local flow: any"));
+    assert_definition_text(
+        &output,
+        5,
+        &temp.uri_for("src/global.luau"),
+        global,
+        "\"pause\"",
+    );
 }
 
 #[test]
@@ -884,16 +898,26 @@ fn hover_on_local_derived_from_two_hop_module_field_uses_project_type() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn hover_and_diagnostics_use_project_type_database_after_edit() {
     let temp = TempProject::new("project-type-hover-after-edit");
     let source = r#"local Types = require("types")
 local LuaDocTypes = require("lua_doc_types")
 
 -- Feature: project-aware type database resolves aliases through require aliases.
-local playerFromTuaModule: Types.Player = nil
+local playerFromTuaModule: Types.Player? = nil
 
 -- Feature: Lua files with LuaDoc annotations can provide types to Tua files.
-local enemyFromLuaDocModule: LuaDocTypes.Enemy = nil
+local enemyFromLuaDocModule: LuaDocTypes.Enemy? = nil
+
+local function readEnemy(enemy: LuaDocTypes.Enemy)
+  local hp = enemy.hp
+  local name = enemy.name
+  local kind = enemy.type
+  return hp, name, kind
+end
+
+return playerFromTuaModule, enemyFromLuaDocModule, readEnemy
 "#;
     let edited = source.replace(
         "nil\n\n-- Feature",
@@ -914,9 +938,9 @@ return {
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
-    temp.write("src/types.tua", types);
+    temp.write("src/types.luau", types);
     temp.write("src/lua_doc_types.lua", lua_doc_types);
 
     let uri = temp.uri_for("src/main.tua");
@@ -925,27 +949,40 @@ return {
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&uri, source));
     server.send(did_change(&uri, &edited, 2));
-    server.send(hover_request(3, &uri, &edited, "Player = nil"));
-    server.send(hover_request(4, &uri, &edited, "Enemy = nil"));
+    server.send(hover_request(3, &uri, &edited, "Player? = nil"));
+    server.send(hover_request(4, &uri, &edited, "Enemy? = nil"));
     server.send(hover_request(
         5,
         &uri,
         &edited,
         "enemyFromLuaDocModule: LuaDocTypes",
     ));
+    server.send(hover_request(6, &uri, &edited, "hp = enemy.hp"));
+    server.send(hover_request(7, &uri, &edited, "name = enemy.name"));
+    server.send(hover_request(8, &uri, &edited, "kind = enemy.type"));
 
     assert_eq!(last_published_diagnostics(server.output(), &uri).len(), 0);
-    assert_hover_contains(server.output(), 3, "type Types.Player = { hp: number }");
-    assert_hover_contains(
-        server.output(),
-        4,
-        "type LuaDocTypes.Enemy = { hp: number, name: string, type: \"friendly\" | \"mad\" }",
+    assert_hover_contains(server.output(), 3, "export type Player = { hp: number }");
+    assert_hover_contains(server.output(), 4, "Enemy: Enemy");
+    assert_hover_contains(server.output(), 5, "enemyFromLuaDocModule: Enemy?");
+    assert_hover_contains(server.output(), 6, "hp: number");
+    assert_hover_contains(server.output(), 7, "name: string");
+    assert_hover_contains(server.output(), 8, "kind: \"friendly\" | \"mad\"");
+
+    let invalid = edited.replace(
+        "return hp, name, kind",
+        "local numeric: number = kind\n  return numeric, name, kind",
     );
-    assert_hover_contains(
-        server.output(),
-        5,
-        "local enemyFromLuaDocModule: {\n  hp: number,\n  name: string,\n  type: \"friendly\" | \"mad\"\n}",
-    );
+    server.send(did_change(&uri, &invalid, 3));
+    let diagnostics = last_published_diagnostics(server.output(), &uri);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    assert_eq!(range_text(&invalid, &diagnostics[0]["range"]), "kind");
+    assert!(diagnostics[0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("'\"friendly\" | \"mad\"' could not be converted into 'number'"));
+    server.send(did_change(&uri, &edited, 4));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
 }
 
 #[test]
