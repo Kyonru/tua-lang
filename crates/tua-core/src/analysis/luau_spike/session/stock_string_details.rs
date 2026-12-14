@@ -53,6 +53,7 @@ pub(super) fn diagnostics(
             message: format!("invalid {label}: {message}"),
             code: Some("FormatString".to_owned()),
             severity,
+            related: Vec::new(),
         });
     };
     for call in calls {

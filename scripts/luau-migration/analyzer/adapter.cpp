@@ -72,6 +72,7 @@
 #include "editor_call_hierarchy.hpp"
 #include "editor_function_references.hpp"
 #include "editor_implementation.hpp"
+#include "structural_diagnostic_origins.hpp"
 #include "editor_completion.hpp"
 #include "editor_require_completion.hpp"
 #include "editor_code_actions.hpp"
@@ -3211,6 +3212,12 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             continue;
         if (production && get<ExtraInformation>(error))
             item["severity"] = "info";
+        if (production && (get<TypeMismatch>(error) || get<MissingProperties>(error)))
+        {
+            auto related = tua_editor::structuralDiagnosticOrigins(frontend, error, projection, request);
+            if (!related.empty())
+                item["related"] = std::move(related);
+        }
         diagnostics.push_back(std::move(item));
     }
     if (production)

@@ -1,69 +1,5 @@
 use super::*;
 
-struct ProtocolSignatureMismatchCase {
-    protocol: &'static str,
-    class: &'static str,
-    method: &'static str,
-    required_params: &'static str,
-    required_return: &'static str,
-    actual_params: &'static str,
-    actual_return: &'static str,
-    detail: &'static str,
-}
-
-const PROTOCOL_SIGNATURE_MISMATCH_CASES: &[ProtocolSignatureMismatchCase] = &[
-    ProtocolSignatureMismatchCase {
-        protocol: "InputContract",
-        class: "NarrowInput",
-        method: "visit",
-        required_params: "value: number",
-        required_return: "nil",
-        actual_params: "value: string",
-        actual_return: "nil",
-        detail: "incompatible parameter `value` 1",
-    },
-    ProtocolSignatureMismatchCase {
-        protocol: "ReturnContract",
-        class: "BroadReturn",
-        method: "read",
-        required_params: "",
-        required_return: "number",
-        actual_params: "",
-        actual_return: "number | string",
-        detail: "incompatible return value 1",
-    },
-    ProtocolSignatureMismatchCase {
-        protocol: "ArityContract",
-        class: "ExtraRequired",
-        method: "apply",
-        required_params: "value: number",
-        required_return: "nil",
-        actual_params: "value: number, extra: string",
-        actual_return: "nil",
-        detail: "implementation requires 2 required arguments",
-    },
-    ProtocolSignatureMismatchCase {
-        protocol: "VarargContract",
-        class: "NoVarargs",
-        method: "write",
-        required_params: "...: string",
-        required_return: "nil",
-        actual_params: "",
-        actual_return: "nil",
-        detail: "protocol requires variadic arguments",
-    },
-    ProtocolSignatureMismatchCase {
-        protocol: "ReturnCountContract",
-        class: "ShortReturn",
-        method: "decode",
-        required_params: "",
-        required_return: "(number, string)",
-        actual_params: "",
-        actual_return: "number",
-        detail: "protocol declares 2 return values",
-    },
-];
-
 #[test]
 #[cfg(feature = "luau-migration-spike")]
 fn parse_error_after_a_prototype_points_to_the_original_document_line() {
@@ -328,73 +264,61 @@ return valid
 }
 
 #[test]
-fn imported_protocol_conformance_diagnostics_are_published_in_implementing_file() {
-    let temp = TempProject::new("cross-file-protocol-conformance");
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write(
-        "src/contracts.tua",
-        "export protocol Updatable {\n  update(dt: number): nil\n}\n",
-    );
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Valid implements Updatable {
-  update(dt: number): nil {
-  }
+#[cfg(feature = "luau-migration-spike")]
+fn imported_structural_contract_errors_are_published_in_the_implementing_file() {
+    let project = structural_contract_project("cross-file-structural-conformance");
+    project.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
+    let actors = r#"local contracts = require("./contracts")
+local valid: contracts.Updatable = {
+  update = function(dt)
+    print(math.sin(dt))
+  end,
 }
-final class Missing implements Updatable {
+local missing: contracts.Updatable = {}
+local bad: contracts.Updatable = {
+  update = function(dt: string)
+    print(dt)
+  end,
 }
-final class Bad implements Updatable {
-  update(dt: string): nil {
-  }
-}
+return valid, missing, bad
 "#;
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
+    project.write("src/particles.tua", actors);
+    let contracts_uri = project.uri_for("src/contracts.luau");
+    let actors_uri = project.uri_for("src/particles.tua");
     let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(
-            &contracts_uri,
-            "export protocol Updatable {\n  update(dt: number): nil\n}\n",
-        ),
+        initialize_with_root(1, project.uri()),
+        did_open(&contracts_uri, NUMBER_UPDATE_CONTRACT),
         did_open(&actors_uri, actors),
     ]);
+    assert!(last_published_diagnostics(&output, &contracts_uri).is_empty());
     let diagnostics = last_published_diagnostics(&output, &actors_uri);
-
-    assert!(
-        diagnostics.iter().any(|diagnostic| {
-            diagnostic["message"].as_str().is_some_and(|message| {
-                message.contains("Missing") && message.contains("missing method `update`")
-            })
-        }),
-        "missing protocol method should be published on the implementing file: {diagnostics:#?}"
-    );
-    let bad = diagnostics
-        .iter()
-        .find(|diagnostic| {
-            diagnostic["message"].as_str().is_some_and(|message| {
-                message.contains("Bad.update") && message.contains("does not satisfy protocol")
-            })
-        })
-        .expect("incompatible protocol signature should be published on the implementing file");
-    let related = bad["relatedInformation"]
-        .as_array()
-        .expect("protocol diagnostics should link to the contract requirement");
-    assert_eq!(related.len(), 1, "{related:#?}");
-    assert_eq!(related[0]["location"]["uri"], contracts_uri);
-    assert_eq!(related[0]["location"]["range"]["start"]["line"], 1);
-    assert_eq!(related[0]["location"]["range"]["start"]["character"], 2);
-    assert_eq!(related[0]["location"]["range"]["end"]["line"], 1);
-    assert_eq!(related[0]["location"]["range"]["end"]["character"], 8);
-    assert!(related[0]["message"]
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100", "TL1100"]);
+    let missing = &diagnostics[0];
+    assert_eq!(diagnostic_range_text(actors, &missing["range"]), "{}");
+    assert!(missing["message"]
         .as_str()
-        .is_some_and(|message| message.contains("Updatable.update")));
-    assert!(
-        !diagnostics.iter().any(|diagnostic| {
-            diagnostic["message"].as_str().is_some_and(|message| {
-                message.contains("Valid") && message.contains("does not satisfy protocol")
-            })
-        }),
-        "valid protocol conformance should remain accepted: {diagnostics:#?}"
+        .unwrap()
+        .contains("missing field 'update'"));
+    let invalid = &diagnostics[1];
+    assert_eq!(
+        diagnostic_range_text(actors, &invalid["range"]),
+        "function(dt: string)\n    print(dt)\n  end"
     );
+    assert!(invalid["message"]
+        .as_str()
+        .unwrap()
+        .contains("(string) -> ()"));
+    for diagnostic in &diagnostics {
+        assert_eq!(structural_requirement_links(diagnostic).len(), 1);
+        assert_structural_requirement(
+            diagnostic,
+            &contracts_uri,
+            NUMBER_UPDATE_CONTRACT,
+            "Updatable",
+            "update",
+            0,
+        );
+    }
 }
 
 #[test]
@@ -446,7 +370,10 @@ return hp, invalid
     ]);
     let diagnostics = document_diagnostic_items(&output, 2);
     assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
-    assert_eq!(range_text(main, &diagnostics[0]["range"]), "lookalike");
+    assert_eq!(
+        diagnostic_range_text(main, &diagnostics[0]["range"]),
+        "lookalike"
+    );
     assert_eq!(
         diagnostics[0]["message"],
         "Type 'string' could not be converted into 'number' in an invariant context"
@@ -454,356 +381,292 @@ return hp, invalid
     assert_hover_contains(&output, 3, "hp: number");
 }
 
+#[cfg(feature = "luau-migration-spike")]
+fn diagnostic_range_text<'a>(source: &'a str, range: &Value) -> &'a str {
+    use tua_core::analysis::luau_spike::{LuauBytePosition, LuauSpan};
+    let byte_position = |point: &Value| {
+        let position = protocol::source_position_for_source(source, point).unwrap();
+        LuauBytePosition::from_source_position(source, position).unwrap()
+    };
+    LuauSpan {
+        start: byte_position(&range["start"]),
+        end: byte_position(&range["end"]),
+    }
+    .source_slice(source)
+    .unwrap()
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn structural_requirement_links(diagnostic: &Value) -> &[Value] {
+    diagnostic["relatedInformation"]
+        .as_array()
+        .unwrap_or_else(|| panic!("missing structural requirements: {diagnostic:#?}"))
+}
+
+#[cfg(feature = "luau-migration-spike")]
+fn assert_structural_requirement(
+    diagnostic: &Value,
+    uri: &str,
+    source: &str,
+    alias: &str,
+    field: &str,
+    line: usize,
+) {
+    let message = format!("Required field `{alias}.{field}` is declared here");
+    let requirement = structural_requirement_links(diagnostic)
+        .iter()
+        .find(|link| link["message"] == message)
+        .unwrap_or_else(|| panic!("expected {message:?} in {diagnostic:#?}"));
+    let location = &requirement["location"];
+    assert_eq!(location["uri"], uri);
+    assert_eq!(location["range"]["start"]["line"], line);
+    assert_eq!(diagnostic_range_text(source, &location["range"]), field);
+}
+
 #[test]
-fn inherited_protocol_override_diagnostics_link_to_the_requirement() {
-    let temp = TempProject::new("inherited-protocol-override-related-info");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let source = r#"protocol Updatable {
-  update(dt: number): nil
+#[cfg(feature = "luau-migration-spike")]
+fn structural_callback_replacement_links_to_the_local_requirement() {
+    let project = structural_contract_project("local-structural-replacement");
+    let source = r#"type Updatable = {
+  update: (number) -> (),
 }
-open class Actor implements Updatable {
-  update(dt: number): nil {}
+local actor: Updatable = {
+  update = function(dt)
+    print(math.sin(dt))
+  end,
 }
-final class Panel extends Actor {
-  override update(dt: string): nil {}
-}
+actor["update"] = function(dt: string)
+  print(dt)
+end
+return actor
 "#;
-    let uri = temp.uri_for("src/main.tua");
+    project.write("src/particles.tua", source);
+    let uri = project.uri_for("src/particles.tua");
     let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
+        initialize_with_root(1, project.uri()),
         did_open(&uri, source),
     ]);
     let diagnostics = last_published_diagnostics(&output, &uri);
-    let diagnostic = diagnostics
-        .iter()
-        .find(|diagnostic| {
-            diagnostic["message"].as_str().is_some_and(|message| {
-                message.contains("inherited protocol requirement `Updatable.update`")
-            })
-        })
-        .expect("the broken inherited conformance should be diagnosed");
-
-    assert_eq!(diagnostic["range"]["start"]["line"], 7);
-    assert_eq!(diagnostic["range"]["start"]["character"], 11);
-    let related = diagnostic["relatedInformation"]
-        .as_array()
-        .expect("the override error should link to the inherited requirement");
-    assert_eq!(related.len(), 1);
-    assert_eq!(related[0]["location"]["uri"], uri);
-    assert_eq!(related[0]["location"]["range"]["start"]["line"], 1);
-    assert_eq!(related[0]["location"]["range"]["start"]["character"], 2);
-    assert_eq!(related[0]["location"]["range"]["end"]["character"], 8);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    assert_eq!(
+        diagnostic_range_text(source, &diagnostics[0]["range"]),
+        "function(dt: string)\n  print(dt)\nend"
+    );
+    assert_eq!(structural_requirement_links(&diagnostics[0]).len(), 1);
+    assert_structural_requirement(&diagnostics[0], &uri, source, "Updatable", "update", 1);
 }
 
-#[test]
-fn protocol_signature_mismatch_matrix_preserves_lsp_ranges_and_requirement_links() {
-    let temp = TempProject::new("protocol-signature-mismatch-ranges");
-    temp.write("tua.toml", "source = \"src\"\n");
+#[cfg(feature = "luau-migration-spike")]
+fn check_structural_callable_mismatch_matrix(replacement: bool) {
+    let project = structural_contract_project("structural-signature-mismatches");
+    let cases = [
+        (
+            "visit",
+            "(number) -> ()",
+            "function(_value) end",
+            "function(_value: string) end",
+            "string",
+        ),
+        (
+            "read",
+            "() -> number",
+            "function() return 1 end",
+            "function(): number | string return 1 end",
+            "number | string",
+        ),
+        (
+            "apply",
+            "(number) -> ()",
+            "function(_value) end",
+            "function(_value: number, _extra: string) end",
+            "number, string",
+        ),
+        (
+            "write",
+            "(...string) -> ()",
+            "function(...: string) end",
+            "function(...: number) end",
+            "...number",
+        ),
+        (
+            "decode",
+            "() -> (number, string)",
+            "function() return 1, \"ok\" end",
+            "function(): number return 1 end",
+            "number, string",
+        ),
+    ];
     let mut lines = Vec::new();
-    let mut expected_ranges = Vec::new();
-    for case in PROTOCOL_SIGNATURE_MISMATCH_CASES {
-        let ProtocolSignatureMismatchCase {
-            protocol,
-            class,
-            method,
-            required_params,
-            required_return,
-            actual_params,
-            actual_return,
-            detail,
-        } = *case;
-        lines.push(format!("protocol {protocol} {{"));
-        let requirement_line = lines.len();
-        lines.push(format!("  {method}({required_params}): {required_return}"));
+    let mut expected = Vec::new();
+    let mut actors = Vec::new();
+    for (index, (field, required_type, good, bad, mismatch)) in cases.into_iter().enumerate() {
+        let contract = format!("Contract{index}");
+        let actor = format!("actor{index}");
+        let requirement_line = lines.len() + 1;
+        lines.push(format!("type {contract} = {{"));
+        lines.push(format!("  {field}: {required_type},"));
         lines.push("}".to_owned());
-        lines.push(format!("final class {class} implements {protocol} {{"));
-        let implementation_line = lines.len();
-        let body = if actual_return == "nil" {
-            ""
-        } else {
-            " return 1 "
-        };
-        lines.push(format!(
-            "  {method}({actual_params}): {actual_return} {{{body}}}"
-        ));
+        lines.push(format!("local {actor}: {contract} = {{"));
+        let implementation = if replacement { good } else { bad };
+        let assignment_line = lines.len() + if replacement { 2 } else { 0 };
+        lines.push(format!("  {field} = {implementation},"));
         lines.push("}".to_owned());
+        if replacement {
+            lines.push(format!("{actor}.{field} = {bad}"));
+        }
         lines.push(String::new());
-        expected_ranges.push((
-            protocol,
-            class,
-            method,
-            detail,
+        expected.push((
+            contract,
+            field,
             requirement_line,
-            implementation_line,
+            assignment_line,
+            bad,
+            mismatch,
         ));
+        actors.push(actor);
     }
-
-    let source = lines.join("\n");
-    let uri = temp.uri_for("src/main.tua");
+    lines.push(format!("return {}", actors.join(", ")));
+    let source = lines.join("\n") + "\n";
+    project.write("src/particles.tua", &source);
+    let uri = project.uri_for("src/particles.tua");
     let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
+        initialize_with_root(1, project.uri()),
         did_open(&uri, &source),
     ]);
     let diagnostics = last_published_diagnostics(&output, &uri);
-
-    assert_eq!(
-        diagnostics.len(),
-        expected_ranges.len(),
-        "every malformed implementation should have one actionable diagnostic: {diagnostics:#?}"
-    );
-    for (protocol, class, method, detail, requirement_line, implementation_line) in expected_ranges
-    {
+    assert_eq!(diagnostics.len(), expected.len(), "{diagnostics:#?}");
+    for (contract, field, declaration, assignment, callback, message) in expected {
         let diagnostic = diagnostics
             .iter()
-            .find(|diagnostic| {
-                diagnostic["message"].as_str().is_some_and(|message| {
-                    message.contains(&format!("{class}.{method}"))
-                        && message.contains(&format!("{protocol}.{method}"))
-                })
-            })
-            .unwrap_or_else(|| panic!("missing {class}.{method} diagnostic: {diagnostics:#?}"));
-        let message = diagnostic["message"]
-            .as_str()
-            .expect("protocol conformance diagnostic should have a message");
-        assert_eq!(diagnostic["code"], "TL1008", "{diagnostic:#?}");
-        assert!(message.contains(detail), "{message}");
-        assert_eq!(diagnostic["range"]["start"]["line"], implementation_line);
-        assert_eq!(diagnostic["range"]["start"]["character"], 2);
-        assert_eq!(diagnostic["range"]["end"]["line"], implementation_line);
+            .find(|diagnostic| diagnostic["range"]["start"]["line"] == assignment)
+            .unwrap_or_else(|| panic!("missing {contract}.{field} mismatch: {diagnostics:#?}"));
+        assert_eq!(diagnostic["code"], "TL1100");
         assert_eq!(
-            diagnostic["range"]["end"]["character"],
-            2 + method.encode_utf16().count()
+            diagnostic_range_text(&source, &diagnostic["range"]),
+            callback
         );
-
-        let related = diagnostic["relatedInformation"]
-            .as_array()
-            .expect("protocol mismatch should link to its requirement");
-        assert_eq!(related.len(), 1, "{diagnostic:#?}");
-        assert_eq!(related[0]["location"]["uri"], uri);
-        assert_eq!(
-            related[0]["location"]["range"]["start"]["line"],
-            requirement_line
-        );
-        assert_eq!(related[0]["location"]["range"]["start"]["character"], 2);
-        assert_eq!(
-            related[0]["location"]["range"]["end"]["line"],
-            requirement_line
-        );
-        assert_eq!(
-            related[0]["location"]["range"]["end"]["character"],
-            2 + method.encode_utf16().count()
-        );
+        assert!(diagnostic["message"].as_str().unwrap().contains(message));
+        assert_eq!(structural_requirement_links(diagnostic).len(), 1);
+        assert_structural_requirement(diagnostic, &uri, &source, &contract, field, declaration);
     }
 }
 
 #[test]
-fn inherited_override_signature_matrix_preserves_lsp_ranges_and_requirement_links() {
-    let temp = TempProject::new("inherited-override-signature-ranges");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let mut lines = Vec::new();
-    let mut expected_ranges = Vec::new();
-    for case in PROTOCOL_SIGNATURE_MISMATCH_CASES {
-        let ProtocolSignatureMismatchCase {
-            protocol,
-            class,
-            method,
-            required_params,
-            required_return,
-            actual_params,
-            actual_return,
-            ..
-        } = *case;
-        lines.push(format!("protocol {protocol} {{"));
-        let requirement_line = lines.len();
-        lines.push(format!("  {method}({required_params}): {required_return}"));
-        lines.push("}".to_owned());
-        lines.push(format!("open class {class}Base implements {protocol} {{"));
-        let required_body = match required_return {
-            "nil" => "",
-            "(number, string)" => " return 1, \"done\" ",
-            _ => " return 1 ",
-        };
-        lines.push(format!(
-            "  {method}({required_params}): {required_return} {{{required_body}}}"
-        ));
-        lines.push("}".to_owned());
-        lines.push(format!("final class {class} extends {class}Base {{"));
-        let override_line = lines.len();
-        let actual_body = if actual_return == "nil" {
-            ""
-        } else {
-            " return 1 "
-        };
-        lines.push(format!(
-            "  override {method}({actual_params}): {actual_return} {{{actual_body}}}"
-        ));
-        lines.push("}".to_owned());
-        lines.push(String::new());
-        expected_ranges.push((protocol, class, method, requirement_line, override_line));
-    }
-
-    let source = lines.join("\n");
-    let uri = temp.uri_for("src/main.tua");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&uri, &source),
-    ]);
-    let diagnostics = last_published_diagnostics(&output, &uri);
-
-    assert_eq!(
-        diagnostics.len(),
-        expected_ranges.len(),
-        "each invalid inherited override should produce one linked diagnostic: {diagnostics:#?}"
-    );
-    for (protocol, class, method, requirement_line, override_line) in expected_ranges {
-        let diagnostic = diagnostics
-            .iter()
-            .find(|diagnostic| {
-                diagnostic["message"].as_str().is_some_and(|message| {
-                    message.contains(&format!("method `{method}`"))
-                        && message.contains("signature incompatible with its parent method")
-                        && message.contains(&format!("`{protocol}.{method}`"))
-                })
-            })
-            .unwrap_or_else(|| {
-                panic!("missing inherited override diagnostic for {class}: {diagnostics:#?}")
-            });
-        assert_eq!(diagnostic["code"], "TL1008", "{diagnostic:#?}");
-        assert_eq!(diagnostic["range"]["start"]["line"], override_line);
-        assert_eq!(diagnostic["range"]["start"]["character"], 11);
-        assert_eq!(diagnostic["range"]["end"]["line"], override_line);
-        assert_eq!(
-            diagnostic["range"]["end"]["character"],
-            11 + method.encode_utf16().count()
-        );
-
-        let related = diagnostic["relatedInformation"]
-            .as_array()
-            .expect("inherited protocol override should link to its requirement");
-        assert_eq!(related.len(), 1, "{diagnostic:#?}");
-        assert_eq!(related[0]["location"]["uri"], uri);
-        assert_eq!(
-            related[0]["location"]["range"]["start"]["line"],
-            requirement_line
-        );
-        assert_eq!(related[0]["location"]["range"]["start"]["character"], 2);
-        assert_eq!(
-            related[0]["location"]["range"]["end"]["line"],
-            requirement_line
-        );
-        assert_eq!(
-            related[0]["location"]["range"]["end"]["character"],
-            2 + method.encode_utf16().count()
-        );
-    }
+#[cfg(feature = "luau-migration-spike")]
+fn structural_callback_mismatches_preserve_ranges_and_requirement_links() {
+    check_structural_callable_mismatch_matrix(false);
 }
 
 #[test]
-fn inherited_override_diagnostics_link_to_imported_protocol_requirements() {
-    let temp = TempProject::new("inherited-imported-protocol-override-related-info");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let contracts = "export protocol Updatable {\n  update(dt: string): nil\n}\nexport protocol Steppable {\n  update(dt: string): nil\n}\n";
-    let source = r#"import type { Updatable, Steppable } from "./contracts"
-open class Parent implements Updatable, Steppable {
-  update(dt: string): nil {}
+#[cfg(feature = "luau-migration-spike")]
+fn structural_callback_replacements_preserve_ranges_and_requirement_links() {
+    check_structural_callable_mismatch_matrix(true);
 }
-final class Child extends Parent {
-  override update(dt: number): nil {}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn structural_intersection_errors_link_to_both_requirements_in_one_import() {
+    let project = structural_contract_project("same-file-imported-structural-requirements");
+    let contracts = r#"export type Updatable = {
+  update: (number) -> (),
 }
+export type Steppable = {
+  update: (number) -> (),
+}
+return {}
 "#;
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
+    let source = r#"local contracts = require("./contracts")
+local actor: contracts.Updatable & contracts.Steppable = {
+  update = function(dt: string)
+    print(dt)
+  end,
+}
+return actor
+"#;
+    project.write("src/contracts.luau", contracts);
+    project.write("src/particles.tua", source);
+    let contracts_uri = project.uri_for("src/contracts.luau");
+    let uri = project.uri_for("src/particles.tua");
     let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&contracts_uri, contracts),
-        did_open(&actors_uri, source),
+        initialize_with_root(1, project.uri()),
+        did_open(&uri, source),
     ]);
-    let diagnostics = last_published_diagnostics(&output, &actors_uri);
-    let diagnostic = diagnostics
-        .iter()
-        .find(|diagnostic| {
-            diagnostic["message"].as_str().is_some_and(|message| {
-                message.contains("inherited protocol requirements `Updatable.update`")
-            })
-        })
-        .unwrap_or_else(|| {
-            panic!("an imported inherited protocol violation should be diagnosed: {diagnostics:#?}")
-        });
-
-    assert_eq!(diagnostic["range"]["start"]["line"], 5);
-    assert_eq!(diagnostic["range"]["start"]["character"], 11);
-    let related = diagnostic["relatedInformation"]
-        .as_array()
-        .expect("the override error should link to the imported requirement");
-    assert_eq!(related.len(), 2);
-    assert_eq!(related[0]["location"]["uri"], contracts_uri);
-    assert_eq!(related[0]["location"]["range"]["start"]["line"], 1);
-    assert_eq!(related[0]["location"]["range"]["start"]["character"], 2);
-    assert_eq!(related[0]["location"]["range"]["end"]["character"], 8);
-    assert_eq!(related[1]["location"]["uri"], contracts_uri);
-    assert_eq!(related[1]["location"]["range"]["start"]["line"], 4);
-    assert_eq!(related[1]["location"]["range"]["start"]["character"], 2);
-    assert_eq!(related[1]["location"]["range"]["end"]["character"], 8);
+    let diagnostics = last_published_diagnostics(&output, &uri);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    let diagnostic = &diagnostics[0];
+    assert_eq!(
+        diagnostic_range_text(source, &diagnostic["range"]),
+        "{\n  update = function(dt: string)\n    print(dt)\n  end,\n}"
+    );
+    assert_eq!(structural_requirement_links(diagnostic).len(), 2);
+    assert_structural_requirement(
+        diagnostic,
+        &contracts_uri,
+        contracts,
+        "Updatable",
+        "update",
+        1,
+    );
+    assert_structural_requirement(
+        diagnostic,
+        &contracts_uri,
+        contracts,
+        "Steppable",
+        "update",
+        4,
+    );
 }
 
 #[test]
-fn inherited_override_diagnostics_link_to_requirements_in_each_imported_file() {
-    let temp = TempProject::new("inherited-override-multiple-imported-requirements");
-    temp.write("tua.toml", "source = \"src\"\n");
+#[cfg(feature = "luau-migration-spike")]
+fn structural_intersection_errors_link_to_requirements_in_each_import() {
+    let project = structural_contract_project("cross-file-structural-requirements");
     let updatable =
-        "-- 😀 first contract\nexport protocol Updatable {\n  update(dt: string): nil\n}\n";
+        "-- 😀 first contract\nexport type Updatable = { update: (number) -> () }\nreturn {}\n";
     let steppable =
-        "-- 🧪 second contract\nexport protocol Steppable {\n  update(dt: string): nil\n}\n";
-    let source = r#"import type { Updatable } from "./updatable"
-import type { Steppable } from "./steppable"
--- 🧙‍♂️ consumer
-open class Parent implements Updatable, Steppable {
-  update(dt: string): nil {}
+        "-- 🧪 second contract\nexport type Steppable = { update: (number) -> () }\nreturn {}\n";
+    let source = r#"local first = require("./updatable")
+local second = require("./steppable")
+local actor: first.Updatable & second.Steppable = {
+  update = function(dt: string)
+    print(dt)
+  end,
 }
-final class Child extends Parent {
-  override update(dt: number): nil {}
-}
+return actor
 "#;
-    let updatable_uri = temp.uri_for("src/updatable.tua");
-    let steppable_uri = temp.uri_for("src/steppable.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
+    project.write("src/updatable.luau", updatable);
+    project.write("src/steppable.tua", steppable);
+    project.write("src/particles.tua", source);
+    let uri = project.uri_for("src/particles.tua");
     let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&updatable_uri, updatable),
-        did_open(&steppable_uri, steppable),
-        did_open(&actors_uri, source),
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        text_document_diagnostic_request(2, &uri),
     ]);
-    let diagnostics = last_published_diagnostics(&output, &actors_uri);
-    let diagnostic = diagnostics
-        .iter()
-        .find(|diagnostic| {
-            diagnostic["message"].as_str().is_some_and(|message| {
-                message.contains("inherited protocol requirements `Updatable.update`")
-                    && message.contains("`Steppable.update`")
-            })
-        })
-        .unwrap_or_else(|| {
-            panic!("the override should identify every inherited protocol: {diagnostics:#?}")
-        });
-
-    assert_eq!(diagnostic["range"]["start"]["line"], 7);
-    assert_eq!(diagnostic["range"]["start"]["character"], 11);
-    assert_eq!(diagnostic["range"]["end"]["line"], 7);
-    assert_eq!(diagnostic["range"]["end"]["character"], 17);
-    let related = diagnostic["relatedInformation"]
-        .as_array()
-        .expect("each imported contract should be navigable");
-    assert_eq!(related.len(), 2, "{diagnostic:#?}");
-    assert_eq!(related[0]["location"]["uri"], updatable_uri);
-    assert_eq!(related[0]["location"]["range"]["start"]["line"], 2);
-    assert_eq!(related[0]["location"]["range"]["start"]["character"], 2);
-    assert_eq!(related[0]["location"]["range"]["end"]["line"], 2);
-    assert_eq!(related[0]["location"]["range"]["end"]["character"], 8);
-    assert_eq!(related[1]["location"]["uri"], steppable_uri);
-    assert_eq!(related[1]["location"]["range"]["start"]["line"], 2);
-    assert_eq!(related[1]["location"]["range"]["start"]["character"], 2);
-    assert_eq!(related[1]["location"]["range"]["end"]["line"], 2);
-    assert_eq!(related[1]["location"]["range"]["end"]["character"], 8);
+    let diagnostics = document_diagnostic_items(&output, 2);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    let diagnostic = &diagnostics[0];
+    assert_eq!(
+        diagnostic_range_text(source, &diagnostic["range"]),
+        "{\n  update = function(dt: string)\n    print(dt)\n  end,\n}"
+    );
+    assert_eq!(structural_requirement_links(diagnostic).len(), 2);
+    assert_structural_requirement(
+        diagnostic,
+        &project.uri_for("src/updatable.luau"),
+        updatable,
+        "Updatable",
+        "update",
+        1,
+    );
+    assert_structural_requirement(
+        diagnostic,
+        &project.uri_for("src/steppable.tua"),
+        steppable,
+        "Steppable",
+        "update",
+        1,
+    );
 }
 
 #[test]
@@ -1152,52 +1015,58 @@ return a, b, result
 }
 
 #[test]
-fn inherited_protocol_override_related_ranges_survive_unicode_file_prefixes() {
-    let temp = TempProject::new("inherited-protocol-override-utf16-ranges");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let contracts = "-- 😀 contract\nexport protocol Updatable {\n  update(dt: string): nil\n}\n";
-    let actors = r#"import type { Updatable } from "./contracts"
--- 😀 consumer
-open class Parent implements Updatable {
-  update(dt: string): nil {}
-}
-final class Child extends Parent {
-  override update(dt: number): nil {}
-}
+#[cfg(feature = "luau-migration-spike")]
+fn structural_requirement_locations_preserve_same_line_utf16_columns() {
+    let project = structural_contract_project("structural-requirement-utf16");
+    let contracts = "export type Updatable = { --[[😀]] update: (number) -> () }\nreturn {}\n";
+    let source = r#"local contracts = require("./contracts")
+local actor: contracts.Updatable = { --[[🧪]] update = function(dt: string)
+  print(dt)
+end }
+return actor
 "#;
-    temp.write("src/contracts.tua", contracts);
-    temp.write("src/actors.tua", actors);
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
-    let mut server = TestServer::new();
-
-    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
-    server.send(did_open(&contracts_uri, contracts));
-    server.send(did_open(&actors_uri, actors));
-    server.send(text_document_diagnostic_request(2, &actors_uri));
-    let diagnostics = document_diagnostic_items(server.output(), 2);
-    let diagnostic = diagnostics
-        .iter()
-        .find(|diagnostic| {
-            diagnostic["message"]
-                .as_str()
-                .is_some_and(|message| message.contains("method `update` has a signature"))
-        })
-        .expect("the incompatible inherited override should be diagnosed");
-
-    assert_eq!(diagnostic["range"]["start"]["line"], 6);
-    assert_eq!(diagnostic["range"]["start"]["character"], 11);
-    assert_eq!(diagnostic["range"]["end"]["line"], 6);
-    assert_eq!(diagnostic["range"]["end"]["character"], 17);
-    let related = diagnostic["relatedInformation"]
-        .as_array()
-        .expect("the related protocol declaration should be preserved");
-    assert_eq!(related.len(), 1, "{diagnostic:#?}");
-    assert_eq!(related[0]["location"]["uri"], contracts_uri);
-    assert_eq!(related[0]["location"]["range"]["start"]["line"], 2);
-    assert_eq!(related[0]["location"]["range"]["start"]["character"], 2);
-    assert_eq!(related[0]["location"]["range"]["end"]["line"], 2);
-    assert_eq!(related[0]["location"]["range"]["end"]["character"], 8);
+    project.write("src/contracts.luau", contracts);
+    project.write("src/particles.tua", source);
+    let uri = project.uri_for("src/particles.tua");
+    let contracts_uri = project.uri_for("src/contracts.luau");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&uri, source),
+        text_document_diagnostic_request(2, &uri),
+    ]);
+    let diagnostics = document_diagnostic_items(&output, 2);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    let diagnostic = &diagnostics[0];
+    assert_eq!(
+        diagnostic_range_text(source, &diagnostic["range"]),
+        "function(dt: string)\n  print(dt)\nend"
+    );
+    let primary = source
+        .lines()
+        .nth(1)
+        .unwrap()
+        .split("function")
+        .next()
+        .unwrap();
+    assert_eq!(
+        diagnostic["range"]["start"]["character"],
+        primary.encode_utf16().count()
+    );
+    let related = structural_requirement_links(diagnostic);
+    assert_eq!(related.len(), 1);
+    assert_structural_requirement(
+        diagnostic,
+        &contracts_uri,
+        contracts,
+        "Updatable",
+        "update",
+        0,
+    );
+    let prefix = contracts.split("update").next().unwrap();
+    assert_eq!(
+        related[0]["location"]["range"]["start"]["character"],
+        prefix.encode_utf16().count()
+    );
 }
 
 #[test]

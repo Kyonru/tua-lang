@@ -82,6 +82,7 @@ pub(super) fn diagnostics(
             message,
             code: Some(code.to_owned()),
             severity,
+            related: Vec::new(),
         });
     }
     result

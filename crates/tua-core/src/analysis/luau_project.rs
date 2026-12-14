@@ -260,22 +260,34 @@ impl LuauProjectAnalysis {
                 .source(&diagnostic.module)
                 .and_then(|source| diagnostic.span.to_source_span(source))
             {
-                result.push(
-                    Diagnostic::new(
-                        &diagnostic.module,
-                        span.start.line,
-                        span.start.column,
-                        severity,
-                        message.as_ref(),
-                    )
-                    .with_range(
-                        span.start.line,
-                        span.start.column,
-                        span.end.line,
-                        span.end.column,
-                    )
-                    .with_code(code),
-                );
+                let mut finding = Diagnostic::new(
+                    &diagnostic.module,
+                    span.start.line,
+                    span.start.column,
+                    severity,
+                    message.as_ref(),
+                )
+                .with_range(
+                    span.start.line,
+                    span.start.column,
+                    span.end.line,
+                    span.end.column,
+                )
+                .with_code(code);
+                for related in &diagnostic.related {
+                    if let Some(span) = snapshot
+                        .source(&related.module)
+                        .and_then(|source| related.span.to_source_span(source))
+                    {
+                        finding =
+                            finding.with_related_information(crate::DiagnosticRelatedInformation {
+                                file: related.module.clone(),
+                                span,
+                                message: related.message.clone(),
+                            });
+                    }
+                }
+                result.push(finding);
             } else {
                 // Generated host definitions have no authored file range.
                 // Report their failure on the project config, with the

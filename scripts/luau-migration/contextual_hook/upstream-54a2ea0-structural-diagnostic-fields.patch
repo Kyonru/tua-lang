@@ -1,0 +1,32 @@
+--- a/Analysis/include/Luau/Error.h
++++ b/Analysis/include/Luau/Error.h
+@@ -42,0 +43,3 @@
++
++    // Top-level named fields from the failed upstream subtype reasoning.
++    std::vector<Name> incompatibleFields;
+--- a/Analysis/src/TypeChecker2.cpp
++++ b/Analysis/src/TypeChecker2.cpp
+@@ -3194 +3194,22 @@
+-        reportError(TypeMismatch{superTy, subTy, reasonings.toString()}, location);
++    {
++        TypeMismatch mismatch{superTy, subTy, reasonings.toString()};
++        for (const SubtypingReasoning& reasoning : result.reasoning)
++        {
++            for (const TypePath::Component& component : reasoning.superPath.components)
++            {
++                if (const auto* property = get_if<TypePath::Property>(&component))
++                {
++                    if (std::find(mismatch.incompatibleFields.begin(), mismatch.incompatibleFields.end(), property->name) ==
++                        mismatch.incompatibleFields.end())
++                        mismatch.incompatibleFields.push_back(property->name);
++                    break;
++                }
++                const auto* index = get_if<TypePath::Index>(&component);
++                if (!index || index->variant == TypePath::Index::Variant::Pack)
++                    break;
++            }
++            if (mismatch.incompatibleFields.size() == 64)
++                break;
++        }
++        reportError(std::move(mismatch), location);
++    }

@@ -44,6 +44,8 @@ file(SHA256 "${TUA_PINNED_LUAU}/Analysis/include/Luau/Frontend.h" original_front
 file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/Frontend.h" context_frontend_header_sha)
 file(SHA256 "${TUA_PINNED_LUAU}/Analysis/include/Luau/Module.h" original_module_header_sha)
 file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/Module.h" context_module_header_sha)
+file(SHA256 "${TUA_PINNED_LUAU}/Analysis/include/Luau/Error.h" original_error_header_sha)
+file(SHA256 "${TUA_CONTEXT_DIR}/Analysis/include/Luau/Error.h" context_error_header_sha)
 if(NOT original_frontend_sha STREQUAL "40f524be83bb3c150262cf2e137c795e326bd399dfc0015e75d57ca37bcdde9f" OR
    NOT context_frontend_sha STREQUAL "606caaabf30c69bf0fc860c815f1f7fc9bed483259f59ddf1728dc604a41c6bd" OR
    NOT original_frontend_header_sha STREQUAL "621e4146c33d2ed0ff5b18cdd47f3c4514be37a9e9d9d27d9cc6b3aa46f6f50c" OR
@@ -65,10 +67,12 @@ if(NOT original_unifier_sha STREQUAL "2c4daf2695580ee26f79072b7255fbd266bc8a1874
     message(FATAL_ERROR "Pinned late generic-bound unifier source differs; use verified preparation")
 endif()
 if(NOT original_checker_sha STREQUAL "819df578e4eed68cc013c997baa5ae57bacd0701f53b8671d85fa8b94e577ff5" OR
-   NOT context_checker_sha STREQUAL "92603e6d29b8e346b944f0d8f13925d397090cbbf4127515575ebc858ceb727e" OR
+   NOT context_checker_sha STREQUAL "310629e31347eb44b197dbca1069b06afca1431d5142623271a63379e0ec2af5" OR
+   NOT original_error_header_sha STREQUAL "54a07e3789bf36e3ad5062e64729037f170b2dccaed434c53f52c5d148f5c7b8" OR
+   NOT context_error_header_sha STREQUAL "c2284c087d2ffe9b09d19fcf581972839583475f60441c25aba90855602732b4" OR
    NOT original_type_functions_sha STREQUAL "2821921d07efd9b5c688109791de9d0862699032495c97c100a39b5581bb7710" OR
    NOT context_type_functions_sha STREQUAL "f60f207df0e30addb46e27d096201733d23a99b6993d313495f136421dddee34")
-    message(FATAL_ERROR "Pinned checker and literal index recovery sources differ; use verified preparation")
+    message(FATAL_ERROR "Pinned checker sources differ; use verified preparation")
 endif()
 if(NOT original_sha STREQUAL "c6b70dc949e2172b27724f04c5d9c5df3d5d1e6c4f5c442e970260ef64167fbe" OR
    NOT context_sha STREQUAL "bc1e1036e85bf824db2d87329fdbde9af24ebc61f314af91418df48801f0ad04" OR
@@ -192,7 +196,8 @@ foreach(source IN LISTS analysis_sources)
         endif()
         set_property(SOURCE "${source}" DIRECTORY "${TUA_PINNED_LUAU}" APPEND PROPERTY OBJECT_DEPENDS
             "${TUA_CONTEXT_DIR}/Analysis/include/Luau/Frontend.h"
-            "${TUA_CONTEXT_DIR}/Analysis/include/Luau/Module.h")
+            "${TUA_CONTEXT_DIR}/Analysis/include/Luau/Module.h"
+            "${TUA_CONTEXT_DIR}/Analysis/include/Luau/Error.h")
     endif()
 endforeach()
 

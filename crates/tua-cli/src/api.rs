@@ -752,7 +752,7 @@ fn format_preview_json(
 }
 
 fn diagnostic_json(diagnostic: Diagnostic) -> Value {
-    json!({
+    let mut result = json!({
         "path": display_path(&diagnostic.file),
         "range": {
             "start": {"line": diagnostic.line.saturating_sub(1), "character": diagnostic.column.saturating_sub(1)},
@@ -761,7 +761,23 @@ fn diagnostic_json(diagnostic: Diagnostic) -> Value {
         "severity": diagnostic.severity.to_string(),
         "code": diagnostic.code.map(|code| code.to_string()),
         "message": diagnostic.message
-    })
+    });
+    if !diagnostic.related_information.is_empty() {
+        result["relatedInformation"] = Value::Array(
+            diagnostic
+                .related_information
+                .into_iter()
+                .map(|related| {
+                    json!({
+                        "path": display_path(&related.file),
+                        "range": span_json(related.span),
+                        "message": related.message,
+                    })
+                })
+                .collect(),
+        );
+    }
+    result
 }
 
 fn reference_json(reference: Reference) -> Value {

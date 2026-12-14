@@ -81,6 +81,8 @@ and otherwise reads only the selected file. Project manifests remain authoritati
 
 `diagnostics` returns `coverage: "upstream-typed"` for native analysis,
 including source and target diagnostics available from the captured inputs.
+Structural contract errors can include `relatedInformation` with the
+authored requirement's `path`, `range`, and `message`.
 An unsaved Lua syntax error is reported on the authored file and its direct
 typed importer when the checker reads the Lua body. For a Lua runtime with a
 paired declaration, select the runtime file for its syntax diagnostics and

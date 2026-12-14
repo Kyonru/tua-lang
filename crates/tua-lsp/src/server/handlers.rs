@@ -3201,10 +3201,12 @@ impl LspServer {
                 } else {
                     super::uri::uri_from_path(&diagnostic.file)
                 };
-                by_uri
-                    .entry(location)
-                    .or_default()
-                    .push(lsp_diagnostic_from_core(diagnostic, source));
+                let diagnostic = super::protocol::lsp_diagnostic_from_core_with_sources(
+                    diagnostic,
+                    source,
+                    |related| self.analysis.luau_source_text(related),
+                );
+                by_uri.entry(location).or_default().push(diagnostic);
             }
             let mut own = by_uri.remove(uri).unwrap_or_default();
             own.extend(self.shader_diagnostics(uri));

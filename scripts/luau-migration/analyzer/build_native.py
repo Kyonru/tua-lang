@@ -28,6 +28,7 @@ from prepare_literal_index_recovery import prepare_literal_index_recovery  # noq
 from prepare_readonly import prepare_readonly  # noqa: E402
 from prepare_sequence_literal_context import prepare_sequence_literal_context  # noqa: E402
 from prepare_single_binding_iteration import prepare_single_binding_iteration  # noqa: E402
+from prepare_structural_diagnostic_fields import prepare_structural_diagnostic_fields  # noqa: E402
 from prepare_table_type_recovery import prepare_table_type_recovery  # noqa: E402
 
 
@@ -97,7 +98,9 @@ def main():
         prepare_single_binding_iteration(luau, iteration)
         assignments = work / "checker-assignment-packs"
         prepare_assignment_packs(iteration, assignments)
-        prepare_literal_index_recovery(luau, assignments, context)
+        index_recovery = work / "checker-literal-index-recovery"
+        prepare_literal_index_recovery(luau, assignments, index_recovery)
+        prepare_structural_diagnostic_fields(luau, index_recovery, context)
         observed = work / "dataflow-observer"
         prepare_dataflow_observer(luau, observed)
         prepare_checked_import_interface(luau, observed, context)

@@ -302,6 +302,15 @@ pub struct LuauDiagnostic {
     pub code: Option<String>,
     #[serde(default)]
     pub severity: LuauDiagnosticSeverity,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related: Vec<LuauRelatedDiagnostic>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauRelatedDiagnostic {
+    pub module: PathBuf,
+    pub span: LuauSpan,
+    pub message: String,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -3158,6 +3167,20 @@ fn validate_result(
         validate_span(binding.statement)?;
     }
     for diagnostic in &result.diagnostics {
+        if diagnostic.related.len() > 64
+            || diagnostic.related.iter().any(|related| {
+                related.message.is_empty()
+                    || related.message.len() > 1024
+                    || related.span.start >= related.span.end
+                    || stamp.source_version(&related.module).is_none()
+                    || input
+                        .snapshot
+                        .source(&related.module)
+                        .is_none_or(|source| related.span.to_source_span(source).is_none())
+            })
+        {
+            return Err(transport("invalid native diagnostic requirement origin"));
+        }
         // Generated definition diagnostics have a reserved synthetic identity.
         if let Some(source) = hosts.get(&diagnostic.module) {
             if diagnostic.span.to_source_span(source).is_none() {

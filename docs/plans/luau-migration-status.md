@@ -9619,3 +9619,26 @@ qualification, and M8 requires a replay using its final HEAD.
   `061fb9864aa4d600ba2a5c948ca1949e0af8823ed7dcbda3080d8bbac361213d`.
   `comparison.json` SHA
   `915935aede04b808611cc20f6106a40110669e9840588b37f64779217fb3b065`.
+- Native structural diagnostics now link to exact authored required fields.
+  The pinned checker retains the top-level field identities from its existing
+  subtype reasoning. Core combines them with checked field locations and
+  contextual callback assignments. The raw before-and-after probe preserved
+  upstream messages and primary ranges. The editor fixtures cover parameter,
+  arity, variadic, return and multi-return mismatches, two-part intersections,
+  and authored UTF-16 ranges with same-line Unicode. A mixed-suffix fixture
+  verified both links through LSP, API and MCP and revalidated the exact source
+  range after a provider overlay and close. The positive version passed stock
+  Lua 5.1 and LuaJIT. All 134 selected diagnostic and navigation cases and all
+  52 canonical projects passed. The full inventory recovered seven cases,
+  leaving 640 passes and three code-action cases open with zero timeouts.
+  Evidence under `structural-diagnostic-origins`:
+  `linked-final.log` SHA
+  `48b0586cb5ea7afa48dfab6bc6fba9a33d686a1e81446fa060f166152b198cb0`.
+  `native-related-origins.json` SHA
+  `1ce5b52ad6d7bcd2965d2906437da96e67b6f8600458686ae6804ddc00d2f5bb`.
+  `qualified-related-origins.json` SHA
+  `41e36ad662f0a5e56ca30b49712aea6112ede618b2de6baa34ea44998cae1675`.
+  `canonical/report.json` SHA
+  `8f3f35438e6015703b7fbfdb9faa9e35f9ee9c2d4597eb2cb3c84671157e7b29`.
+  `comparison.json` SHA
+  `2918a880030b6f6ebff76cc2a6687ffc6661760c712538c3ebac66d0ade6d9ba`.

@@ -242,6 +242,15 @@ expression. Consumers of a declaration re-export see the recovered type and
 the original diagnostic stays on the source that caused it. The preparation
 verifies both the checker and the built-in type function sources.
 
+The production build applies `upstream-54a2ea0-structural-diagnostic-fields.patch`
+after literal index recovery. It retains the top-level named fields from
+Luau's existing subtype reasoning on each mismatch. The analyzer combines
+those fields with checked property locations, including each authored
+requirement of an intersection. This preserves the upstream diagnostic
+text and adds related source locations without another subtype check.
+Preparation verifies the exact checker and error header. The native build
+tracks the prepared header as an ABI dependency of the analysis objects.
+
 The production build applies `upstream-54a2ea0-dataflow-observer.patch`
 to expose Luau's existing dirty-module dataflow graph to a trusted
 read-only observer. Tua uses it to report a first read that can still

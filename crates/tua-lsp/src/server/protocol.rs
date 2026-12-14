@@ -109,6 +109,14 @@ pub(super) fn lsp_diagnostic_from_core_with_snapshot(
     source: &str,
     snapshot: Option<&AnalysisSnapshot>,
 ) -> Value {
+    lsp_diagnostic_from_core_with_sources(diagnostic, source, |path| snapshot?.source(path))
+}
+
+pub(super) fn lsp_diagnostic_from_core_with_sources<'a>(
+    diagnostic: Diagnostic,
+    source: &'a str,
+    related_source: impl Fn(&Path) -> Option<&'a str>,
+) -> Value {
     let source = if diagnostic
         .file
         .file_name()
@@ -130,7 +138,7 @@ pub(super) fn lsp_diagnostic_from_core_with_snapshot(
             let related_source = if information.file == diagnostic.file {
                 Some(source)
             } else {
-                snapshot?.source(&information.file)
+                related_source(&information.file)
             }?;
             Some(json!({
                 "location": {
