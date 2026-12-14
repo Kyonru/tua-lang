@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -14,6 +14,7 @@ const STATS_DIR: &str = ".tua";
 const STATS_FILE: &str = "completion-stats.json";
 const STATS_VERSION: u32 = 1;
 const STATS_ENV: &str = "TUA_COMPLETION_STATS";
+const MAX_STATS_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 struct StoredCompletionStats {
@@ -69,10 +70,15 @@ pub(super) fn load_completion_stats(workspace_root: &Path) -> CompletionAdaptive
     if reject_symlink_path(workspace_root, &path).is_err() {
         return CompletionAdaptiveStats::default();
     }
-    let Ok(contents) = fs::read_to_string(path) else {
+    let Ok(file) = fs::File::open(path) else {
         return CompletionAdaptiveStats::default();
     };
-    let Ok(stored) = serde_json::from_str::<StoredCompletionStats>(&contents) else {
+    let mut contents = Vec::new();
+    if !matches!(file.take(MAX_STATS_BYTES + 1).read_to_end(&mut contents), Ok(size) if size as u64 <= MAX_STATS_BYTES)
+    {
+        return CompletionAdaptiveStats::default();
+    }
+    let Ok(stored) = serde_json::from_slice::<StoredCompletionStats>(&contents) else {
         return CompletionAdaptiveStats::default();
     };
 

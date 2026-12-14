@@ -37,8 +37,8 @@ use super::auto_import::{
     AutoImportCandidate,
 };
 use super::completion_stats::{
-    current_epoch, file_scope_hash, load_completion_stats, remove_completion_stats,
-    retain_observed_file_scopes, save_completion_stats,
+    completion_stats_enabled, current_epoch, file_scope_hash, load_completion_stats,
+    remove_completion_stats, retain_observed_file_scopes, save_completion_stats,
 };
 use super::configuration::{SourceKind, WorkspaceSettings};
 use super::uri::{is_untitled_uri, path_from_uri};
@@ -2623,6 +2623,9 @@ impl AnalysisHost {
                     return;
                 }
                 let effective_roots = self.effective_workspace_folders(roots);
+                if open_text.is_none() {
+                    self.persist_completion_adaptive_source(&path, &source);
+                }
                 self.cache_source_after_sync(path, source, &effective_roots, settings);
             }
             self.refresh_luau_inputs(false);
@@ -2730,11 +2733,7 @@ impl AnalysisHost {
 
         for workspace in model.workspaces() {
             let adopted = workspace.config().language == tua_core::ProjectLanguage::Luau;
-            let mut workspace_stats = if adopted {
-                CompletionAdaptiveStats::default()
-            } else {
-                load_completion_stats(workspace.root())
-            };
+            let mut workspace_stats = load_completion_stats(workspace.root());
             let mut observed_file_scopes = BTreeSet::new();
 
             for source_dir in workspace.source_roots() {
@@ -2847,6 +2846,7 @@ impl AnalysisHost {
                             indexed_module_paths.remove(&path);
                             continue;
                         }
+                        observed_file_scopes.insert(file_scope_hash(workspace.root(), &path));
                         self.cache_source_with_kind_after_sync(
                             path,
                             source,
@@ -2932,7 +2932,7 @@ impl AnalysisHost {
                 observed_file_scopes.insert(file_scope);
             }
 
-            if !adopted {
+            if !workspace_stats.is_empty() {
                 retain_observed_file_scopes(&mut workspace_stats, &observed_file_scopes);
                 workspace_stats.evict(now);
                 let _ = save_completion_stats(workspace.root(), &workspace_stats);
@@ -2961,11 +2961,27 @@ impl AnalysisHost {
     }
 
     fn persist_completion_adaptive_source(&mut self, path: &Path, source: &str) {
+        if !completion_stats_enabled() {
+            return;
+        }
         let Some(root) = self.completion_stats_workspace_root(path) else {
             return;
         };
         let file_scope = file_scope_hash(&root, path);
         let now = current_epoch();
+
+        #[cfg(feature = "luau-migration-spike")]
+        if self.is_luau_path(path) {
+            if let Some(observations) = self
+                .core
+                .record_luau_completion_observations(&root, path, source, now)
+            {
+                let mut stats = load_completion_stats(&root);
+                stats.replace_file_statistics(file_scope, observations, now);
+                let _ = save_completion_stats(&root, &stats);
+            }
+            return;
+        }
 
         self.core
             .replace_completion_adaptive_file_observations(file_scope, source, now);
@@ -2993,7 +3009,12 @@ impl AnalysisHost {
 
     fn completion_stats_workspace_root(&self, path: &Path) -> Option<PathBuf> {
         if self.is_luau_path(path) {
-            return None;
+            let workspace = self.luau_workspace_for_path(path)?;
+            return matches!(
+                admitted_workspace_source_kind(workspace, path),
+                Some(SourceKind::Tua | SourceKind::Lua)
+            )
+            .then(|| workspace.root().to_path_buf());
         }
         self.project_model
             .as_ref()?

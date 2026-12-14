@@ -143,6 +143,39 @@ impl CompletionAdaptiveStats {
             .retain(|key, _| key.file_scope_hash != file_scope_hash);
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    pub(crate) fn from_authored_member_uses(
+        file_scope_hash: u64,
+        uses: &crate::analysis::luau_spike::LuauMemberUses,
+        now_epoch: u64,
+    ) -> Self {
+        let mut statistics = Self::default();
+        for usage in uses.iter() {
+            if let Some(receiver) = &usage.receiver {
+                let key = CompletionAdaptiveKey::new(
+                    file_scope_hash,
+                    receiver_identifier_hash(&receiver.name),
+                );
+                statistics.record_member(
+                    key,
+                    &usage.member.name,
+                    usage.call,
+                    usage.assignment_value,
+                    now_epoch,
+                );
+            }
+        }
+        statistics.evict(now_epoch);
+        statistics
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn replace_file_statistics(&mut self, file_scope_hash: u64, observations: Self, now: u64) {
+        self.remove_file_observations(file_scope_hash);
+        self.merge(observations);
+        self.evict(now);
+    }
+
     pub fn retain_file_scopes(&mut self, file_scope_hashes: &BTreeSet<u64>) {
         self.entries
             .retain(|key, _| file_scope_hashes.contains(&key.file_scope_hash));

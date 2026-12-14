@@ -324,6 +324,7 @@ struct RequireScanner : AstVisitor
     Json diagnostics = Json::array();
     size_t typeExpressionDepth = 0;
     bool requireWrite = false;
+    bool assignmentValue = false;
     tua_editor::MemberUsageScan memberUsage;
 
     explicit RequireScanner(const std::string& source) : memberUsage(source) {}
@@ -331,16 +332,39 @@ struct RequireScanner : AstVisitor
     bool visit(AstExprIndexName* node) override
     {
         if (!typeExpressionDepth)
-            memberUsage.noteMember(node);
+            memberUsage.noteMember(node, assignmentValue);
         return true;
+    }
+
+    void visitAssignmentValue(AstExpr* expression)
+    {
+        const bool previous = assignmentValue;
+        assignmentValue = true;
+        expression->visit(this);
+        assignmentValue = previous;
+    }
+
+    bool visit(AstStatLocal* node) override
+    {
+        for (auto variable : node->vars)
+            if (variable->annotation)
+                variable->annotation->visit(this);
+        for (auto value : node->values)
+            visitAssignmentValue(value);
+        return false;
     }
 
     bool visit(AstStatAssign* node) override
     {
-        if (!typeExpressionDepth)
-            for (auto variable : node->vars)
+        for (auto variable : node->vars)
+        {
+            if (!typeExpressionDepth)
                 requireWrite |= writesStaticRequire(variable);
-        return true;
+            variable->visit(this);
+        }
+        for (auto value : node->values)
+            visitAssignmentValue(value);
+        return false;
     }
     bool visit(AstStatFunction* node) override
     {
@@ -352,7 +376,9 @@ struct RequireScanner : AstVisitor
     {
         if (!typeExpressionDepth)
             requireWrite |= writesStaticRequire(node->var);
-        return true;
+        node->var->visit(this);
+        visitAssignmentValue(node->value);
+        return false;
     }
 
     bool visit(AstType*) override { return true; }

@@ -4,7 +4,7 @@
 use crate::analysis::luau_spike::{
     LuauCompletionEntryKind, LuauMemberUses, LuauQueryResult, LuauRequireScan,
 };
-use crate::SourcePosition;
+use crate::{CompletionAdaptiveStats, SourcePosition};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -108,7 +108,13 @@ impl MemberUsageIndex {
         }
     }
 
-    pub(super) fn rank(&self, query: &mut LuauQueryResult, entry: &Path, position: SourcePosition) {
+    pub(super) fn rank(
+        &self,
+        query: &mut LuauQueryResult,
+        entry: &Path,
+        position: SourcePosition,
+        statistics: &CompletionAdaptiveStats,
+    ) {
         let Some(context) = query.member_context.as_ref() else {
             return;
         };
@@ -117,9 +123,18 @@ impl MemberUsageIndex {
             // identities/types remain the actual upstream result and the
             // resource omission is explicit, not a fake complete ranking.
             query.usage_ranking_limited = true;
-            return;
         }
         let receiver = context.receiver.as_ref().map(|token| token.name.as_str());
+        let adaptive_key = context
+            .receiver
+            .as_ref()
+            .filter(|_| !statistics.is_empty())
+            .map(|token| {
+                (
+                    CompletionAdaptiveStats::file_scope_hash(entry),
+                    std::slice::from_ref(&token.name),
+                )
+            });
         let mut proximity = BTreeMap::<&str, u32>::new();
         if let Some(uses) = self.files.get(entry) {
             for usage in uses.iter() {
@@ -150,7 +165,11 @@ impl MemberUsageIndex {
                 + call * 200
                 + member * 50
                 + proximity.get(label.as_str()).copied().unwrap_or_default();
-            if contextual == 0 {
+            let adaptive = adaptive_key.map_or(0, |(file, receiver)| {
+                u32::try_from(statistics.score(file, receiver, label)).unwrap_or(u32::MAX)
+            });
+            let usage = contextual.saturating_add(adaptive);
+            if usage == 0 {
                 continue;
             }
             let documentation =
@@ -163,8 +182,8 @@ impl MemberUsageIndex {
                     let lower = detail.to_ascii_lowercase();
                     !lower.contains("any") && !lower.contains("unknown")
                 });
-            fact.usage_score =
-                contextual + documentation + u32::from(precise) * 2 + u32::from(fact.callable);
+            fact.usage_score = usage
+                .saturating_add(documentation + u32::from(precise) * 2 + u32::from(fact.callable));
         }
     }
 }

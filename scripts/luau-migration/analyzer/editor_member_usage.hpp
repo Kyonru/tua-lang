@@ -100,7 +100,7 @@ struct MemberUsageScan
         }
     }
 
-    void noteMember(const AstExprIndexName* index)
+    void noteMember(const AstExprIndexName* index, bool assignmentValue)
     {
         if (limited)
             return;
@@ -116,6 +116,8 @@ struct MemberUsageScan
             return;
         }
         Json use{{"member", memberUsageTokenJson(*token)}, {"call", call}};
+        if (assignmentValue)
+            use["assignmentValue"] = true;
         if (auto receiver = memberUsageReceiver(index->expr); receiver && exact(*receiver))
             use["receiver"] = memberUsageTokenJson(*receiver);
         uses.push_back(std::move(use));

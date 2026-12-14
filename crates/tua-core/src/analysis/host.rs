@@ -366,6 +366,43 @@ impl AnalysisHost {
         self.bump_revision();
     }
 
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn record_luau_completion_observations(
+        &mut self,
+        workspace_root: &Path,
+        path: &Path,
+        source: &str,
+        now: u64,
+    ) -> Option<CompletionAdaptiveStats> {
+        let path = normalize_path(path);
+        let cached = self.vfs.source_version(&path).and_then(|version| {
+            if self.vfs.source(&path)? != source {
+                return None;
+            }
+            self.luau_projects
+                .try_lock()
+                .ok()?
+                .get(workspace_root)?
+                .cached_authored_member_uses(&path, version)
+        });
+        let uses = cached.or_else(|| {
+            super::luau_spike::scan_adaptive_member_uses(source)
+                .ok()
+                .flatten()
+        })?;
+        let file_scope_hash = CompletionAdaptiveStats::file_scope_hash(&path);
+        let observations =
+            CompletionAdaptiveStats::from_authored_member_uses(file_scope_hash, &uses, now);
+        self.completion_adaptive_stats.replace_file_statistics(
+            file_scope_hash,
+            observations.clone(),
+            now,
+        );
+        self.clear_completion_cache();
+        self.bump_revision();
+        Some(observations)
+    }
+
     pub fn reset_completion_adaptive_stats(&mut self) {
         if self.completion_adaptive_stats == CompletionAdaptiveStats::default() {
             return;
@@ -1274,6 +1311,7 @@ impl AnalysisHost {
                     config,
                     jit: &self.config_for_path(path).jit,
                     completion_sequence_ranking: &self.completion_sequence_ranking,
+                    completion_adaptive_stats: &self.completion_adaptive_stats,
                     allow_incomplete,
                     include_usage_facts,
                 },

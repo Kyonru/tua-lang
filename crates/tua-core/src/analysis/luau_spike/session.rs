@@ -1341,6 +1341,19 @@ impl LuauSession {
         Self::default()
     }
 
+    pub(crate) fn cached_authored_member_uses(
+        &self,
+        path: &Path,
+        version: VfsSourceVersion,
+    ) -> Option<LuauMemberUses> {
+        let cached = self.require_cache.get(path)?;
+        (cached.version == version
+            && cached.projection.is_none()
+            && cached.scan.status == LuauRequireScanStatus::Checked
+            && !cached.scan.member_usage_limited)
+            .then(|| Arc::clone(&cached.scan.member_uses))
+    }
+
     /// Drop native arenas and accepted delta baseline. A subsequent call
     /// reconstructs them from the next immutable input snapshot.
     pub fn reset(&mut self) {
@@ -1996,6 +2009,26 @@ pub(crate) struct InlineLexicalScope {
     pub complete: bool,
     pub valid_through: usize,
     pub locals: Vec<[usize; 2]>,
+}
+
+pub(crate) fn scan_adaptive_member_uses(source: &str) -> Result<Option<LuauMemberUses>, LuauError> {
+    if source.len() > MAX_SOURCE_BYTES {
+        return Ok(None);
+    }
+    let response = unsafe { tua_luau_scan_requires(source.as_ptr().cast(), source.len()) };
+    let scan: LuauRequireScan = decode_response(response)?;
+    if scan.version != VERSION {
+        return Err(transport("Adaptive member scan response version mismatch"));
+    }
+    if scan.status != LuauRequireScanStatus::Checked || scan.member_usage_limited {
+        return Ok(None);
+    }
+    member_usage_details::validate_member_uses(
+        &scan.member_uses,
+        false,
+        &AuthoredLines::new(source),
+    )?;
+    Ok(Some(scan.member_uses))
 }
 
 pub(crate) fn scan_inline_scope(source: &str) -> Option<InlineLexicalScope> {

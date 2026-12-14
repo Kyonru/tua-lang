@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  642 cases with 564 passes, 78 failures and zero timeouts. It
+  642 cases with 565 passes, 77 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -84,7 +84,8 @@ legacy deletion is authorized by a partial spike.
   source documentation refresh and standard completion during incomplete
   typing. Assignment result-pack checks and authored parser recovery
   diagnostics passed their focused replays. The optional sequence
-  ranker now reorders checked Luau completions in the retained session.
+  ranker and saved adaptive statistics now reorder checked Luau completions
+  in the retained session.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9140,3 +9141,36 @@ qualification, and M8 requires a replay using its final HEAD.
   `93df44ef6551cfcafacf805bc1b03510d40e234670222db19c211423090310e4`.
   `inventory-comparison.json` SHA
   `c3009c6b7c61e38610c63bc019e5d4784d03b77362f8a083334a0620b67764a0`.
+- Adopted workspaces again load file-scoped adaptive completion counts
+  and apply them within Luau's checked candidate groups. Saving a file
+  records receiver, access, call and assignment counts from upstream AST
+  facts. It uses the matching retained scan when available and can parse
+  the single saved source on a cache miss. An unsaved edit writes no
+  statistics. The existing statistics file and reset command retain
+  their formats. The reader has a two-MiB input bound, and existing
+  expiration, workspace ownership and entry limits still apply.
+  The native comparison found byte-identical ordinary scan facts after
+  removing the new assignment flags. Its CRLF and Unicode fixture
+  distinguishes authored accesses from comments, strings and type-only
+  uses. Stdio confirmed seeded ranking and reset. An actual save,
+  restart and watched deletion preserved then removed the expected
+  statistics, and the formatted runtime printed `7 true` under Lua
+  5.1 and LuaJIT. All 108 selected LSP tests, the medium ranking smoke
+  and shipping Clippy passed. The 642-case inventory recovered the
+  adaptive completion case, with no other changes or timeouts.
+  All 52 canonical projects passed formatting, checking, building and
+  stock target syntax validation with candidate CLI SHA
+  `1cb1a6e3821fcbe3ce9fd3743eb95b5d0328f4d46f90f0ac1e7d6e5b5b825b40`.
+  Evidence under `native-adaptive-usage-ranking`:
+  `native-usage-replay.json` SHA
+  `8d6d459ba1b6f1cba7813906d9cc5a0be908bb6437584bee92fbdb1a29f73f1d`.
+  `candidate.json` SHA
+  `a962776085c216f73fdfdae9bc7ff3f87fbc1fd6cd9eadf9df2b9a87c2c2b798`.
+  `saved-observations.json` SHA
+  `d6fad1b58c718238ebbe38ba2b3f9dc8e2628f5397156d4b2351a5d5830e2d85`.
+  `canonical/report.json` SHA
+  `463e27a3863f272cdd8cefa99d2e3e0d89c574a1d75b3245259a772ee8ac04df`.
+  `linked-adaptive.log` SHA
+  `cf06d83da9e10d57ddb01a39e3b6dbcf4c33ecf358d5291b1e8d11061768004e`.
+  `inventory-comparison.json` SHA
+  `382f6f5f2d2e8b927068d1f3e48597fceb719ab6c20cf6253649b8ee5e64beb3`.

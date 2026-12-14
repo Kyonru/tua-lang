@@ -373,11 +373,13 @@ fn completion_preserves_fields_from_a_thousand_field_table() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_uses_persisted_adaptive_stats_and_can_reset_them() {
     let temp = TempProject::new("adaptive-completion-stats");
-    let source = r#"type Sprite = { pause: number, play: number, stop: number }
-local sprite: Sprite = {}
+    let source = r#"type Playback = { pause: number, play: number, stop: number }
+local sprite: Playback = { pause = 0, play = 0, stop = 0 }
 local current = sprite.pause
+print(current)
 "#;
     let uri = temp.uri_for("src/main.tua");
     let path = temp.path.join("src/main.tua");
@@ -390,7 +392,7 @@ local current = sprite.pause
         .as_secs();
     let mut server = TestServer::new();
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
     temp.write(
         ".tua/completion-stats.json",
@@ -443,6 +445,29 @@ local current = sprite.pause
     server.send(completion_request(4, &uri, source, "sprite."));
 
     assert_completion_labels(server.output(), 4, ["pause", "play", "stop"]);
+
+    let saved = r#"local sprite = { play = 10, pause = 0 }
+local selected = sprite.play
+local description = [[sprite.fake()]]
+print(selected, description)
+"#;
+    temp.write("src/main.tua", saved);
+    server.send(did_change(&uri, saved, 2));
+    server.send(json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/didSave",
+        "params": { "textDocument": { "uri": uri }, "text": saved }
+    }));
+    let persisted: Value = serde_json::from_str(
+        &std::fs::read_to_string(&stats_path).expect("adaptive stats were saved"),
+    )
+    .expect("adaptive stats use JSON");
+    let entries = persisted["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{entries:#?}");
+    assert_eq!(entries[0]["member"], "play");
+    assert_eq!(entries[0]["access_count"], 1);
+    assert_eq!(entries[0]["assignment_rhs_count"], 1);
+    assert_eq!(entries[0]["call_count"], 0);
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]

@@ -21,6 +21,8 @@ pub struct LuauMemberUse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub receiver: Option<LuauMemberToken>,
     pub call: bool,
+    #[serde(default, rename = "assignmentValue")]
+    pub assignment_value: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -154,6 +156,7 @@ mod tests {
             member: token("stats", 17, 22),
             receiver: Some(token("player", 10, 16)),
             call: false,
+            assignment_value: true,
         };
         assert!(validate_member_uses(
             &Arc::new(vec![usage.clone()]),

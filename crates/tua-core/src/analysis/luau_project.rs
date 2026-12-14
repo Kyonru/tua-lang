@@ -601,11 +601,20 @@ pub(super) struct ProjectRequest<'a> {
     pub config: &'a EffectiveLuauConfig,
     pub jit: &'a crate::JitConfig,
     pub completion_sequence_ranking: &'a crate::completion::CompletionSequenceRankingConfig,
+    pub completion_adaptive_stats: &'a crate::CompletionAdaptiveStats,
     pub allow_incomplete: bool,
     pub include_usage_facts: bool,
 }
 
 impl ProjectSession {
+    pub(super) fn cached_authored_member_uses(
+        &self,
+        path: &Path,
+        version: crate::vfs::VfsSourceVersion,
+    ) -> Option<super::luau_spike::LuauMemberUses> {
+        self.native.cached_authored_member_uses(path, version)
+    }
+
     fn sync_host_catalog(&mut self, target: &crate::ProjectTarget) -> Result<(), LuauError> {
         if self
             .host_catalog
@@ -1806,8 +1815,12 @@ impl ProjectSession {
                     .iter()
                     .find(|expected| expected.id == query.id)
                 {
-                    self.member_usage
-                        .rank(query, request.entry, expected.position);
+                    self.member_usage.rank(
+                        query,
+                        request.entry,
+                        expected.position,
+                        request.completion_adaptive_stats,
+                    );
                     if request.completion_sequence_ranking.enabled && !query.completions.is_empty()
                     {
                         if let Some(source) = request.snapshot.source(request.entry) {
