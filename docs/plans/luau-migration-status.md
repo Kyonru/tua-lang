@@ -8358,3 +8358,28 @@ qualification, and M8 requires a replay using its final HEAD.
   warm reuse, cancellation, Signal and Store controls passed as well.
   `native-untitled-editor/native-editor-boundaries.json` SHA
   `c76ac91da14126870ad07334756b00acc9cc4a1b9cfd50d09733bfd91b1f85c3`.
+- Untitled Tua buffers use isolated retained Luau sessions. Reversible
+  virtual source identities preserve original LSP URIs and skip disk
+  configuration discovery. Stdio confirmed exact UTF-16 hover, definition
+  and rename, independent types in two open buffers, and an unsaved type
+  refresh. All 94 selected LSP tests passed. The complete editor inventory
+  ran 640 tests with 511 passes, the same 129 named failures, and zero
+  timeouts. Docs built and all 331 extension tests passed with loopback
+  available. The isolated Apple silicon installed VSIX passed untitled
+  hover and definition, the adopted editor and game preview controls, and
+  stock LÖVE Run, Restart, Stop and mapped console output. This VSIX uses
+  the local debug server for behavior qualification. The final release
+  package, performance and host matrix remain open. Evidence under
+  `native-untitled-editor`:
+  `linked-boundaries.log` SHA
+  `d6dcd1afde816371f64350e20f82e0623531599a9c9b6b3088f68758bf881e48`.
+  `retained.json` SHA
+  `9c7b64f8b283537208072632233663b02276559367521b244e30eb84289b3bb3`.
+  `inventory-summary.json` SHA
+  `d00ced59f801bbb9417014c36798476bf34bf53a097fc0ae252d59e57a44323c`.
+  `inventory-comparison.json` SHA
+  `cc369b3fe9f30a5eb0dce27430fd92fde13951794e39361c969e0a76d14ab3d9`.
+  `installed.log` SHA
+  `7cae14f4641c3db7fe0d3ac6ea9a4035f5dd7b0577dac6030d5a8267bf55e6bf`.
+  The installed VSIX SHA is
+  `4e18490a09bd2f49e1344cbc979d51bacc22d553208a48d492ebb14568c6fa32`.

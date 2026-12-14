@@ -72,7 +72,8 @@ alias. LuaCATS generic rename checks the authored function contract.
 ## Everyday Editing
 
 Opening a standalone `.luau` file enables checked hover, completion, diagnostics,
-and formatting for that file. For a standalone `.tua` file, select **Tua
+and formatting for that file. New untitled Tua buffers also use single-file
+Luau analysis. For a standalone `.tua` file, select **Tua
 (Standalone Luau)** in VS Code’s **Change Language Mode** picker. Set
 `language = "luau"` in `tua.toml` to resolve imports across a project. When a
 project configuration applies, its language setting governs the open document.

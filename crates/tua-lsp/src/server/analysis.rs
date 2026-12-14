@@ -39,10 +39,13 @@ use super::completion_stats::{
     retain_observed_file_scopes, save_completion_stats,
 };
 use super::configuration::{SourceKind, WorkspaceSettings};
-use super::uri::path_from_uri;
+use super::uri::{is_untitled_uri, path_from_uri};
 
 #[cfg(feature = "luau-migration-spike")]
-use tua_core::analysis::{luau_spike::LuauError, luau_standalone::StandaloneLuauDocument};
+use tua_core::analysis::{
+    luau_spike::LuauError,
+    luau_standalone::{StandaloneLuauDocument, UNTITLED_SOURCE_ROOT},
+};
 
 #[cfg(feature = "luau-migration-spike")]
 #[path = "analysis_file_rename.rs"]
@@ -1171,15 +1174,15 @@ impl AnalysisHost {
         tua_core::analysis::luau_spike::LuauError,
     > {
         use tua_core::analysis::luau_spike::LuauError;
-        if let Some(error) = self.project_model_error.as_ref() {
-            return Err(LuauError::InvalidInput(error.message.clone()));
-        }
         if let Some(document) = self.standalone_luau.get(path) {
             return document.as_ref().map_err(Clone::clone)?.analyze(
                 queries,
                 Some(cancellation),
                 true,
             );
+        }
+        if let Some(error) = self.project_model_error.as_ref() {
+            return Err(LuauError::InvalidInput(error.message.clone()));
         }
         let workspace = self.luau_workspace_for_path(path).ok_or_else(|| {
             LuauError::InvalidInput("document is not in an adopted workspace".into())
@@ -1635,9 +1638,6 @@ impl AnalysisHost {
         cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
     ) -> Result<Vec<Diagnostic>, tua_core::analysis::luau_spike::LuauError> {
         use tua_core::analysis::luau_spike::LuauError;
-        if let Some(error) = self.project_model_error.as_ref() {
-            return Ok(vec![error.clone()]);
-        }
         if self.is_standalone_luau(path) {
             return match self.luau_analysis(path, &[], cancellation) {
                 Ok(analysis) => Ok(self.adopted_diagnostics_for_analysis(&analysis)),
@@ -1647,6 +1647,9 @@ impl AnalysisHost {
                 ) => Ok(diagnostics),
                 Err(error) => Err(error),
             };
+        }
+        if let Some(error) = self.project_model_error.as_ref() {
+            return Ok(vec![error.clone()]);
         }
         let workspace = self.luau_workspace_for_path(path).ok_or_else(|| {
             LuauError::InvalidInput("document is not in an adopted workspace".into())
@@ -2170,11 +2173,14 @@ impl AnalysisHost {
         let path = path_from_uri(&uri);
         let source = source.into();
         let previous_roots = self.effective_workspace_folders(roots);
-        let config_root = self
-            .documents
-            .get(&uri)
-            .and_then(|document| document.config_root.clone())
-            .or_else(|| tua_core::config::nearest_config_root(&path).map(Path::to_path_buf));
+        let config_root = if is_untitled_uri(&uri) {
+            None
+        } else {
+            self.documents
+                .get(&uri)
+                .and_then(|document| document.config_root.clone())
+                .or_else(|| tua_core::config::nearest_config_root(&path).map(Path::to_path_buf))
+        };
 
         {
             let _trace = tua_core::profile::diagnostics_span(
@@ -3114,6 +3120,10 @@ impl AnalysisHost {
 
     fn selects_standalone_luau(&self, document: &OpenDocument) -> bool {
         let path = &document.path;
+        #[cfg(feature = "luau-migration-spike")]
+        if path.starts_with(UNTITLED_SOURCE_ROOT) {
+            return true;
+        }
         self.project_model_error.is_none()
             && path.is_absolute()
             && tua_core::config::is_explicit_loose_luau(path, document.explicit_luau)

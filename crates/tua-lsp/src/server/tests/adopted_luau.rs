@@ -36,6 +36,65 @@ fn native_items(output: &[Value], id: u64) -> &[Value] {
 }
 
 #[test]
+fn untitled_luau_uses_the_original_uri_and_current_buffer_ranges() {
+    let project = TempProject::new("untitled-luau");
+    project.write("tua.toml", CONFIG);
+    project.write(
+        "src/main.tua",
+        "local utf_target = true\nreturn utf_target\n",
+    );
+    let uri = "untitled:/drafts/Space%20Draft.tua";
+    let sibling = "untitled:Untitled-2";
+    let source = "local face = \"😀\"; local utf_target = 1\nlocal use = utf_target\n";
+    let replacement = source.replace("utf_target = 1", "utf_target = 'ready'");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(uri, source));
+    server.send(did_open(sibling, &replacement));
+    server.send(hover_after(2, uri, source, "local utf_target"));
+    server.send(hover_after(3, sibling, &replacement, "local utf_target"));
+    assert_native_hover(server.output(), 2, "utf_target: number");
+    assert_native_hover(server.output(), 3, "utf_target: string");
+
+    let usage = "use = utf_target";
+    server.send(definition_request(4, uri, source, usage, "use = ".len()));
+    let definition = &response_with_id(server.output(), 4)["result"];
+    let expected = json!({
+        "start": lsp_position_of(source, "utf_target"),
+        "end": lsp_position_after(source, "utf_target"),
+    });
+    assert_eq!(definition, &json!({"uri": uri, "range": expected}));
+
+    server.send(rename_request(
+        5,
+        uri,
+        source,
+        usage,
+        "use = ".len(),
+        "score",
+    ));
+    let first = source.find("utf_target").unwrap();
+    let last = source.rfind("utf_target").unwrap();
+    let changes = &response_with_id(server.output(), 5)["result"]["changes"];
+    let edits = [first, last].map(|start| {
+        json!({
+            "range": {
+                "start": lsp_position_at_byte(source, start),
+                "end": lsp_position_at_byte(source, start + "utf_target".len()),
+            },
+            "newText": "score",
+        })
+    });
+    assert_eq!(changes, &json!({(uri): edits}));
+
+    server.send(did_change(uri, &replacement, 2));
+    server.send(hover_after(6, uri, &replacement, "use = utf_target"));
+    server.send(pull(7, uri));
+    assert_native_hover(server.output(), 6, "utf_target: string");
+    assert!(document_diagnostic_items(server.output(), 7).is_empty());
+}
+
+#[test]
 fn unmarked_configured_typed_documents_publish_migration_required_even_with_a_luau_id() {
     let project = TempProject::new("native-editor-adoption-required");
     project.write(

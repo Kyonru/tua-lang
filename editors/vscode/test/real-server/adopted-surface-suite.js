@@ -387,6 +387,29 @@ async function verifyLooseLuauEditing(root) {
   console.log("REAL_ADOPTED_LOOSE_EDIT standalone checked hover, unsaved diagnostics and formatting passed");
 }
 
+async function verifyUntitledLuauEditing() {
+  const document = await vscode.workspace.openTextDocument({
+    language: "tua",
+    content: 'local face = "😀"; local utf_target = 1\nlocal use = utf_target\n',
+  });
+  await vscode.window.showTextDocument(document, { preview: false });
+  assert.equal(document.uri.scheme, "untitled");
+
+  const declaration = position(document, "utf_target =", "utf_target");
+  await eventually(() => vscode.commands.executeCommand("vscode.executeHoverProvider", document.uri, declaration),
+    result => result?.some(hover => hover.contents.some(content => /utf_target: number/.test(content.value))),
+    "checked untitled hover after a UTF-16 surrogate pair");
+  const usage = position(document, "use = utf_target", "use = ");
+  await eventually(() => vscode.commands.executeCommand("vscode.executeDefinitionProvider", document.uri, usage),
+    result => result?.some(location => {
+      const target = location.targetUri || location.uri;
+      const range = location.targetSelectionRange || location.range;
+      return target?.toString() === document.uri.toString() && document.getText(range) === "utf_target";
+    }), "untitled definition returns the original buffer and symbol range");
+  await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  console.log("REAL_ADOPTED_UNTITLED checked UTF-16 hover and definition passed");
+}
+
 async function verifyAssetInventory(root) {
   const textures = await vscode.workspace.openTextDocument(path.join(root, "src/textures.luau"));
   const imagePath = "assets/player.png";
@@ -893,6 +916,7 @@ async function run() {
   await verifyShaderUniforms(root);
   await verifyStoreSave(root);
   await verifyLooseLuauEditing(root);
+  await verifyUntitledLuauEditing();
   if (fs.existsSync(path.join(root, "runtime-proof/tua.toml"))) await verifyNativeRun(root);
   console.log("Installed VSIX native .tua/.luau completion, ECS context, definitions, overlay diagnostics and format passed");
 }

@@ -20,6 +20,9 @@ use crate::{
     SourcePosition, SourceSpan,
 };
 
+/// In-memory source identities for unsaved editor buffers.
+pub const UNTITLED_SOURCE_ROOT: &str = "tua:/untitled";
+
 /// The usual project query path with an immutable scope containing one
 /// explicitly selected file. An editor can keep it for that buffer's lifetime.
 #[derive(Clone)]
@@ -53,7 +56,11 @@ impl StandaloneLuauDocument {
                 "standalone source needs a directory and a file name".into(),
             ));
         };
-        crate::path_security::reject_symlink_path(root, path).map_err(LuauError::InvalidInput)?;
+        let untitled = path.starts_with(UNTITLED_SOURCE_ROOT);
+        if !untitled {
+            crate::path_security::reject_symlink_path(root, path)
+                .map_err(LuauError::InvalidInput)?;
+        }
         config.language = ProjectLanguage::Luau;
         config.source = ".".into();
         config.main = name.into();
@@ -67,13 +74,17 @@ impl StandaloneLuauDocument {
         );
         let definitions = generate_project_definitions(&config).map_err(LuauError::InvalidInput)?;
         let paths = [path.to_path_buf()];
-        let overlays = config_overlay
-            .map(|text| (root.join(".luaurc"), text.to_owned()))
-            .into_iter()
-            .collect();
-        let config_sources = workspace
-            .luau_config_sources(&paths, &overlays)
-            .map_err(|error| LuauError::DomainRejected(vec![error]))?;
+        let config_sources = if untitled {
+            BTreeMap::new()
+        } else {
+            let overlays = config_overlay
+                .map(|text| (root.join(".luaurc"), text.to_owned()))
+                .into_iter()
+                .collect();
+            workspace
+                .luau_config_sources(&paths, &overlays)
+                .map_err(|error| LuauError::DomainRejected(vec![error]))?
+        };
         let effective = effective_luau_config(
             &workspace,
             &config_sources,
