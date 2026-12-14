@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::luau_definitions::{generate_project_definitions, project_luau_settings};
+use super::luau_dialogue_contracts::LuauDialogueEditorFacts;
 use super::luau_project::LuauProjectAnalysis;
 use super::luau_project_config::{effective_luau_config, EffectiveLuauConfig};
 use super::luau_spike::{LuauCancellation, LuauError, LuauQuery};
@@ -74,10 +75,10 @@ impl StandaloneLuauDocument {
             &paths,
             &project_luau_settings(&config),
         )?;
-        let kind = if path.extension().is_some_and(|extension| extension == "lua") {
-            AnalysisSourceKind::Lua
-        } else {
-            AnalysisSourceKind::Tua
+        let kind = match path.extension().and_then(|extension| extension.to_str()) {
+            Some("lua") => AnalysisSourceKind::Lua,
+            Some("tdialogue") => AnalysisSourceKind::Dialogue,
+            _ => AnalysisSourceKind::Tua,
         };
         let mut host = AnalysisHost::with_config(config);
         host.set_source_roots(workspace.source_roots().iter().cloned());
@@ -109,6 +110,22 @@ impl StandaloneLuauDocument {
 
     pub fn config_source(&self, path: &Path) -> Option<&str> {
         self.config_sources.get(path).map(String::as_str)
+    }
+
+    pub fn dialogue_editor_facts(
+        &self,
+        position: Option<SourcePosition>,
+        cancellation: &LuauCancellation,
+    ) -> Result<LuauDialogueEditorFacts, LuauError> {
+        self.validate_config()?;
+        self.host.luau_dialogue_editor_facts(
+            &self.workspace,
+            &self.path,
+            position,
+            &self.definitions,
+            &self.effective,
+            Some(cancellation),
+        )
     }
 
     pub fn analyze(

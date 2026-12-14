@@ -145,6 +145,93 @@ fn adopted_dialogue_document_structure_uses_authored_prose() {
 }
 
 #[test]
+fn loose_dialogue_uses_authored_flow_without_legacy_warming() {
+    let workspace = TempProject::new("loose-dialogue-unrelated-workspace");
+    let project = TempProject::new("loose-dialogue");
+    let source = "@dialogue 1\n@text rich\n[start]\n// @id scene.hello\n: 🐸 café\n\
+        // @id scene.continue\n-> Continue [target:finish]\n\n[finish]\n\
+        // @id scene.goodbye\n: All done. (end)\n";
+    project.write("scene.tdialogue", source);
+    let uri = project.uri_for("scene.tdialogue");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, workspace.uri(), false));
+    let mut open = did_open(&uri, source);
+    open["params"]["textDocument"]["languageId"] = json!("tdialogue");
+    server.send(open);
+    assert!(server.server.take_next_workspace_warm_work().is_none());
+    server.send(definition_request(2, &uri, source, "target:finish", 8));
+    assert_definition_text(server.output(), 2, &uri, source, "finish");
+    server.send(rename_request(
+        3,
+        &uri,
+        source,
+        "target:finish",
+        8,
+        "ending",
+    ));
+    let changes = &response_with_id(server.output(), 3)["result"]["changes"][&uri];
+    let changes = changes.as_array().unwrap();
+    assert_eq!(changes.len(), 2);
+    assert!(changes.iter().all(|edit| {
+        range_text(source, &edit["range"]) == "finish" && edit["newText"] == "ending"
+    }));
+
+    let mut actions = code_action_request(4, &uri, 4, 5, 4, 9, Vec::new());
+    actions["params"]["context"]["only"] = json!(["refactor.rewrite.dialogueText"]);
+    server.send(actions);
+    let actions = &response_with_id(server.output(), 4)["result"];
+    let emphasis = actions
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|action| action["title"] == "Emphasis")
+        .unwrap();
+    let edit = &emphasis["edit"]["changes"][&uri][0];
+    assert_eq!(edit["newText"], "[em]café[/em]");
+    assert_eq!(
+        edit["range"],
+        json!({"start":{"line":4,"character":5}, "end":{"line":4,"character":9}})
+    );
+
+    let preview = |id| {
+        json!({"jsonrpc":"2.0", "id":id, "method":"tua/dialoguePreview",
+        "params":{"textDocument":{"uri":uri}}})
+    };
+    server.send(preview(5));
+    let result = &response_with_id(server.output(), 5)["result"];
+    assert_eq!(result["documentVersion"], 1);
+    assert_eq!(result["preview"]["routes"][0]["target"], "finish");
+    server.send(pull(6, &uri));
+    assert_eq!(
+        response_with_id(server.output(), 6)["result"]["items"],
+        json!([])
+    );
+
+    let invalid = source.replace("target:finish", "target:unknown");
+    server.send(did_change(&uri, &invalid, 2));
+    server.send(pull(7, &uri));
+    let finding = &response_with_id(server.output(), 7)["result"]["items"][0];
+    assert_eq!(finding["code"], "TL5012");
+    assert_eq!(range_text(&invalid, &finding["range"]), "unknown");
+    let revised = source.replace("finish", "ending");
+    server.send(did_change(&uri, &revised, 3));
+    server.send(preview(8));
+    let result = &response_with_id(server.output(), 8)["result"];
+    assert_eq!(result["documentVersion"], 3);
+    assert_eq!(result["preview"]["routes"][0]["target"], "ending");
+    server.send(pull(9, &uri));
+    assert_eq!(
+        response_with_id(server.output(), 9)["result"]["items"],
+        json!([])
+    );
+    assert!(server.server.take_next_workspace_warm_work().is_none());
+    assert_eq!(
+        fs::read_to_string(project.path.join("scene.tdialogue")).unwrap(),
+        source
+    );
+}
+
+#[test]
 fn adopted_luau_standard_protocol_uses_actual_imported_types_and_formatter() {
     let project = TempProject::new("adopted-native-editor");
     project.write("tua.toml", CONFIG);
@@ -1430,6 +1517,35 @@ return result
     );
     server.send(did_change_configuration(json!({})));
     assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+}
+
+#[test]
+fn shared_external_type_library_has_no_standalone_owner() {
+    let first = TempProject::new("shared-library-first");
+    let second = TempProject::new("shared-library-second");
+    let library = TempProject::new("shared-library-source");
+    let config = format!(
+        "{CONFIG}\n[[type_libraries]]\npath = {}\ndeclaration_prefix = 'stats'\nruntime_prefix = 'stats'\n",
+        json!(library.path)
+    );
+    first.write("tua.toml", &config);
+    second.write("tua.toml", &config);
+    let source = "---@meta stats\n---@type number\nlocal points = 7\nreturn points\n";
+    library.write("stats.lua", source);
+    let mut initialize = initialize_with_root(1, first.uri());
+    initialize["params"]["workspaceFolders"] = json!([
+        {"uri":first.uri(), "name":"first"},
+        {"uri":second.uri(), "name":"second"}
+    ]);
+    let mut server = TestServer::new();
+    server.send(initialize);
+    let path = library.path.join("stats.lua");
+    assert!(server.server.analysis.project_model_error().is_none());
+    assert!(server.server.analysis.owning_workspace(&path).is_none());
+    server.send(did_open(&library.uri_for("stats.lua"), source));
+    assert!(!server.server.analysis.is_standalone_luau(&path));
+    assert!(!server.server.analysis.is_luau_path(&path));
+    assert!(server.server.take_next_workspace_warm_work().is_none());
 }
 
 #[test]

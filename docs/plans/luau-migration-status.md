@@ -8147,3 +8147,23 @@ qualification, and M8 requires a replay using its final HEAD.
   instantiation, which needs a separate qualification.
   `native-imported-luacats-generic/baseline.json` SHA
   `ee1eb30c5cf59d092eaa622edf07e85eedb735526cba284264644e079a082752`.
+- Standalone Dialogue now uses the same Core authored flow and preview
+  facts as configured projects. The previous stdio binary warmed a legacy
+  file and semantic snapshot. The retained replay scheduled neither and
+  kept the exact definition and reference ranges, two rename edits,
+  UTF-16 rich-text selection, authored preview and `TL5012` target range.
+  The next unsaved revision cleared the diagnostic and refreshed the route
+  and preview text without changing the source on disk. An external
+  declaration library claimed by two adopted workspaces remains unowned
+  and cannot enter the standalone Lua route. All 89 selected editor tests
+  passed. A configured copy formatted, checked and built, and its generated
+  player displayed `All done.` after choosing the route on both Lua 5.1
+  and LuaJIT.
+  `native-loose-dialogue/baseline-qualified.json` SHA
+  `69b85aca00f133ae6226d435556cf5a4bcd27056da9d19e9e75dd59df12b4628`.
+  `native-loose-dialogue/retained.json` SHA
+  `35c02772162cda3f9dfcc5b90864b94c8df5ed69fe222c2f187ea806f71b43c7`.
+  `native-loose-dialogue/linked-final.log` SHA
+  `6d913564397458ddb44fe22457bdb18b371b32b38c12da72734bc9f28e5089e5`.
+  `native-loose-dialogue/runtime.log` SHA
+  `67db5e16bc820d7905d952bd3a89a3d5323b73c39fddfca1b38257fb9ba15dd9`.

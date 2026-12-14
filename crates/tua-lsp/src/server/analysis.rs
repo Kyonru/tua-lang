@@ -484,7 +484,7 @@ impl AnalysisHost {
             };
             let path = &document.path;
             if !self.selects_standalone_luau(document)
-                && !self.selects_standalone_stock_lua(document, _settings)
+                && !self.selects_standalone_stock_source(document, _settings)
             {
                 if self.standalone_luau.remove(path).is_some() {
                     self.core.invalidate_luau_project_inputs();
@@ -1127,6 +1127,12 @@ impl AnalysisHost {
         tua_core::analysis::luau_spike::LuauError,
     > {
         use tua_core::analysis::luau_spike::LuauError;
+        if let Some(document) = self.standalone_luau.get(path) {
+            return document
+                .as_ref()
+                .map_err(Clone::clone)?
+                .dialogue_editor_facts(position, cancellation);
+        }
         let workspace = self.luau_workspace_for_path(path).ok_or_else(|| {
             LuauError::InvalidInput("Dialogue document is outside the captured workspace".into())
         })?;
@@ -3062,17 +3068,19 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
-    fn selects_standalone_stock_lua(
+    fn selects_standalone_stock_source(
         &self,
         document: &OpenDocument,
         settings: &WorkspaceSettings,
     ) -> bool {
         let path = &document.path;
+        let kind = source_kind_from_extension(path);
         self.project_model_error.is_none()
             && path.is_absolute()
-            && path.extension().is_some_and(|extension| extension == "lua")
+            && matches!(kind, Some(SourceKind::Lua | SourceKind::Dialogue))
             && document.config_root.is_none()
             && self.owning_workspace(path).is_none()
+            && source_kind_for_path(path, self.project_model.as_ref()) == kind
             && !settings.is_ignored(path, &[])
     }
 
