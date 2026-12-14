@@ -422,8 +422,9 @@ return { make = make }
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_generates_type_from_table_literal() {
-    let uri = "file:///tmp/code-action-table-type.tua";
+    let uri = "file:///tmp/code-action-table-type.luau";
     let source = r#"local player = {
   name = "Ada",
   hp = 100,
@@ -433,7 +434,15 @@ fn code_action_generates_type_from_table_literal() {
 "#;
     let output = run_messages(vec![
         did_open(uri, source),
-        code_action_request(2, uri, 0, 0, 0, 20, Vec::new()),
+        code_action_request(
+            2,
+            uri,
+            0,
+            0,
+            0,
+            source.lines().next().unwrap().len(),
+            Vec::new(),
+        ),
     ]);
     let action = response_with_id(&output, 2)["result"]
         .as_array()
@@ -463,6 +472,47 @@ fn code_action_generates_type_from_table_literal() {
     );
     assert_eq!(edits[1]["newText"], ": Player");
     assert_eq!(range_text(source, &edits[1]["range"]), "");
+
+    let collision = format!("export type Player = string\n\n{source}");
+    let with_dynamic = format!("{collision}\nlocal dynamic = {{ [tostring(1)] = 7 }}\n");
+    let dynamic_line = with_dynamic
+        .lines()
+        .position(|line| line.starts_with("local dynamic"))
+        .unwrap();
+    let output = run_messages(vec![
+        did_open(uri, &with_dynamic),
+        code_action_request(
+            3,
+            uri,
+            2,
+            0,
+            2,
+            source.lines().next().unwrap().len(),
+            Vec::new(),
+        ),
+        code_action_request(
+            4,
+            uri,
+            dynamic_line,
+            0,
+            dynamic_line,
+            "local dynamic".len(),
+            Vec::new(),
+        ),
+    ]);
+    let title = |id| {
+        response_with_id(&output, id)["result"]
+            .as_array()
+            .expect("code actions should be an array")
+            .iter()
+            .find_map(|action| {
+                action["title"]
+                    .as_str()
+                    .filter(|title| title.starts_with("Generate type"))
+            })
+    };
+    assert_eq!(title(3), Some("Generate type `Player2` from table literal"));
+    assert_eq!(title(4), None);
 }
 
 #[test]

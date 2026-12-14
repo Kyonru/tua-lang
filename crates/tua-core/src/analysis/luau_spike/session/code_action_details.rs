@@ -281,6 +281,84 @@ pub(super) fn validate_asset_helper_rewrites(
     Ok(())
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauNamedTableAlias {
+    name: String,
+    binding: LuauSpan,
+    before: LuauBytePosition,
+    definition: String,
+}
+
+pub(super) fn validate_named_table_aliases(
+    aliases: &[LuauNamedTableAlias],
+    omission: Option<&str>,
+    source: &str,
+) -> Result<(), LuauError> {
+    if aliases.is_empty() {
+        return Ok(());
+    }
+    let lines = AuthoredLines::new(source);
+    if omission.is_some()
+        || aliases.len() > 512
+        || aliases.iter().any(|alias| {
+            let before = alias.before;
+            let binding = alias.binding;
+            !identifier(&alias.name)
+                || before.1 != 0
+                || before >= binding.start
+                || lines.position(before).is_none()
+                || binding.start.0 != binding.end.0
+                || !lines
+                    .0
+                    .get(binding.start.0 as usize)
+                    .and_then(|line| line.get(binding.start.1 as usize..binding.end.1 as usize))
+                    .is_some_and(identifier)
+                || alias.definition.len() > 8192
+                || alias.definition.contains(['\0', '\x1f'])
+                || !alias
+                    .definition
+                    .trim_start()
+                    .starts_with(&format!("type {} = {{", alias.name))
+                || !alias.definition.trim_end().ends_with('}')
+        })
+    {
+        return Err(transport("Invalid native named table type edit"));
+    }
+    Ok(())
+}
+
+fn named_table_alias_action(
+    alias: &LuauNamedTableAlias,
+    path: &Path,
+    lines: &AuthoredLines<'_>,
+) -> Option<CodeAction> {
+    let before = lines.position(alias.before)?;
+    let binding = lines.position(alias.binding.end)?;
+    Some(action(
+        format!("Generate type `{}` from table literal", alias.name),
+        AssistKind::QuickFix,
+        path,
+        vec![
+            TextEdit {
+                path: path.to_path_buf(),
+                span: SourceSpan {
+                    start: before,
+                    end: before,
+                },
+                new_text: alias.definition.clone(),
+            },
+            TextEdit {
+                path: path.to_path_buf(),
+                span: SourceSpan {
+                    start: binding,
+                    end: binding,
+                },
+                new_text: format!(": {}", alias.name),
+            },
+        ],
+    ))
+}
+
 pub(super) fn validate_local_annotations(
     annotations: &[LuauLocalAnnotation],
     omission: Option<&str>,
@@ -480,6 +558,7 @@ pub fn adopted_editor_code_actions(
     let Some(LuauQueryDetails::CodeActions {
         actions,
         asset_helper_rewrites,
+        named_table_aliases,
         ..
     }) = analysis
         .queries
@@ -490,6 +569,11 @@ pub fn adopted_editor_code_actions(
     };
     let wants = |kind| requested_kinds.is_empty() || requested_kinds.contains(&kind);
     if wants(AssistKind::QuickFix) {
+        result.extend(
+            named_table_aliases
+                .iter()
+                .filter_map(|alias| named_table_alias_action(alias, path, &lines)),
+        );
         result.extend(asset_helper_rewrites.iter().filter_map(|rewrite| {
             let span = lines.span(rewrite.call)?;
             if !overlaps(span, selection) {

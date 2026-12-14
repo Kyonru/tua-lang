@@ -12,6 +12,7 @@
 #include "document_annotations.hpp"
 #include "editor_semantic.hpp"
 #include "love_callback_order.hpp"
+#include "named_table_type_actions.hpp"
 #include <Luau/LinterConfig.h>
 #include <Luau/Error.h>
 #include <Luau/Parser.h>
@@ -651,6 +652,8 @@ inline Json codeActionDetails(Frontend& frontend, const Module& module, const So
     if (includeLocalAnnotations)
     {
         details["localAnnotations"] = localAnnotationDetails(collector.names, module, view, query, *cancellation);
+        details["namedTableAliases"] = namedTableTypeActions(collector.names.localDeclarations, module,
+            view, query, *cancellation, maxCodeActions);
         if (includeLoveCallbacks && !collector.names.assetCalls.empty())
         {
             std::set<std::string_view> shadowed;

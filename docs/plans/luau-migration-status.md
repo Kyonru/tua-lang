@@ -72,13 +72,14 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  all 640 cases with 537 passes, 103 failures and zero timeouts. It
+  all 640 cases with 538 passes, 102 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
   navigation, authored LuaCATS highlighting, checked import source actions
   and LÖVE constructor assists. The latest navigation cases cover exact
-  cross-module references and rename, plus the Object Pool constructor assist.
+  cross-module references and rename, the Object Pool constructor assist
+  and named table type generation.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -8820,3 +8821,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `07136dd32879476de646a1f6dcb3f07798f3f857706b38bc18d5683a6b33918c`.
   `inventory-comparison.json` SHA
   `e4d02594514b16e02da84ad865d351f018c33b14a72149c660e236d56130258f`.
+- Generate Type from Table Literal now takes primitive and nested record
+  fields from the checked Luau binding in authored order. It chooses an
+  available type name in the checked scope. The overlay control changed
+  `Player` to `Player2` after adding a visible alias and reported no assist
+  for a computed key. A repeat native request checked zero modules. Actual
+  LSP, API and MCP returned the same two edits, and each fixture formatted,
+  checked and built. Both stock Lua interpreters printed `Ada`, `100`,
+  `true`, `4` and `6` for each fixture. The emitted Lua differed only by
+  whitespace at the erased alias and annotation sites. All 115 selected
+  LSP tests and Clippy passed. The isolated inventory recovered one case
+  with zero new failures or timeouts. After the debug link ran out of disk
+  space, the two superseded `discarded-stock-require-tua` and
+  `marker-free-stock-editor-routing-trial-tua` executables were reclaimed
+  after recording their hashes. The debug build then linked. Evidence under
+  `native-named-table-type-actions`:
+  `named-table-result.json` SHA
+  `9b6aa5c2bbcde5af5bf4e6570f4989f2cab23db44f13c2752175502a557c31b8`.
+  `native-record.json` SHA
+  `6fbbc180678aef4be1a9c80d7ca7e938e9af614bb4394d13717fc97b752ad260`.
+  `linked-tests.log` SHA
+  `62fe80e34a6ee93e47189393b20b0f5770bdcb0921eaff24f4324a5b31b812a8`.
+  `inventory-comparison.json` SHA
+  `7603d0afed8d83138043a1865ad4cd0eb3af7ec8904ae865a7a46b2ff25a93bc`.
+  `reclaimed-trial-binaries.sha256` SHA
+  `6d2b397149734d2260039f0b88688839d1d70ff5938bb126b53a05a5508cbc08`.
