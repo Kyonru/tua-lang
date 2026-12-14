@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  643 cases with 583 passes, 60 failures and zero timeouts. It
+  643 cases with 589 passes, 54 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -94,7 +94,8 @@ legacy deletion is authorized by a partial spike.
   edits update consumer types immediately, and definition links use
   verified current ranges. The project pattern corpus lifecycle ran in
   adopted workspaces, including background merge, stale result rejection
-  and deletion tombstones.
+  and deletion tombstones. Structural callback diagnostics also passed
+  consumer edits, watched dependency replacement and rapid re-export edits.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9270,9 +9271,9 @@ qualification, and M8 requires a replay using its final HEAD.
   642-case inventory with zero other changes or timeouts. The actual
   stdio lifecycle replay matched the prior native artifact. The mixed
   fixture formatted, checked, built and printed `0` under Lua 5.1 and
-  LuaJIT. The type-only require erased from the entry. Strict CLI
-  checking and building rejected an incomplete provider, and the
-  prior emitted entry kept its bytes.
+  LuaJIT. Its ordinary require emitted under the canonical runtime key.
+  Strict CLI checking and building rejected an incomplete provider,
+  and the prior emitted entry kept its bytes.
   An independent pinned-resolver probe supplied the provider's last
   checked module to both value and type imports. The consumer retained
   its `number` return with zero diagnostics, while the current provider
@@ -9320,9 +9321,9 @@ qualification, and M8 requires a replay using its final HEAD.
   through an unrelated trailing parser error. Closing the provider
   restored its saved schema. The formatted and emitted ECS fixture
   printed `3` under Lua 5.1 and LuaJIT. The structural callback fixture
-  printed `0` under both interpreters, erased its type-only require and
-  preserved the previous build when strict checking rejected incomplete
-  source. All 52 canonical projects formatted, checked, built and passed
+  printed `0` under both interpreters and preserved the previous build
+  when strict checking rejected incomplete source. All 52 canonical
+  projects formatted, checked, built and passed
   stock target syntax validation with CLI SHA
   `01f1bd813b68a7e72c95af1397b02e87b8b538e4bea4fac79ba57844a44ccb53`.
   Evidence under `native-structural-contract-refresh`:
@@ -9364,3 +9365,25 @@ qualification, and M8 requires a replay using its final HEAD.
   `457fc3fd31551df17ddb132089b685d8eef3efd7561beca179b82b061fcbcfc6`.
   `comparison.json` SHA
   `befe87b78038f1b4c5a9ac68423d0fc9c9cf8d01878d34ce82fc8aba74689728`.
+- Six former protocol diagnostic fixtures now verify mixed-suffix
+  structural callbacks, including annotation-free inference, a missing
+  method at its authored table, watched dependency replacement and
+  queued generations that replace a contract or rename its re-export.
+  The actual stdio server discarded superseded edits, reported the newest
+  callback mismatch on the function range and reported the missing method
+  on the empty table. The earlier runtime replay checked for the absence
+  of the original relative require spelling and recorded it as erasure.
+  The emitted Lua retained the ordinary require under its canonical key.
+  The corrected runtime control verifies that load and its side effect
+  under Lua 5.1 and LuaJIT. A separate `index<typeof(require(...)), ...>`
+  re-export over both declaration suffixes emitted no require and no
+  declaration Lua. Its callback ran under both interpreters. All 11
+  selected editor tests and focused Clippy passed. The full inventory
+  recovered the six cases with zero other changes or timeouts.
+  Evidence under `structural-diagnostic-generations`:
+  `linked.log` SHA
+  `ccb8bb851b4cc945de6a8345df4c314c8168343a5906c01d4e8d05a7ed9d0b06`.
+  `stdio-generations.json` SHA
+  `bdea376722c2fbc8cf37338b2b6041349f6ddf8b8b91957d31efb0c6b06e0918`.
+  `comparison.json` SHA
+  `65b798bd060a2e76e2ab91ab9b812ba989cc81fd51adf92e102c00736386c366`.
