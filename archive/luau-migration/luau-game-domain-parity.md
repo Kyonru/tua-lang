@@ -11,7 +11,7 @@ owns game-domain knowledge, the LÖVE/LuaJIT target, and game development
 tooling. Do not retire specialized capabilities merely because their
 implementation currently lives in the Tua checker.
 
-Use the [current model contract](../llms.txt),
+Use the [current model contract](../../docs/llms.txt),
 [Features coverage inventory](../../examples/features/coverage.json), and
 runnable [Features sources](../../examples/features/src/) as the baseline.
 The focused feature pages describe supported behavior. Track each supported
@@ -47,7 +47,7 @@ casts, or mandatory repetitive annotations.
 
 ### ECS — P0
 
-[Feature contract](../ecs.md) ·
+[Feature contract](../../docs/ecs.md) ·
 [Runnable fixture](../../examples/features/src/ecs.tua)
 
 - [ ] Derive component payloads from literal field schemas, including strings
@@ -93,7 +93,7 @@ relationship. Do not assume generic type packs alone solve that relationship.
 
 ### Signals — P0
 
-[Feature contract](../signals.md) ·
+[Feature contract](../../docs/signals.md) ·
 [Runnable fixture](../../examples/features/src/signals.tua)
 
 - [ ] Infer known event names from handlers, declarations and emitters.
@@ -113,7 +113,7 @@ This is bidirectional project-aware domain inference, not just a generic
 
 ### Stores — P1
 
-[Feature contract](../stores.md) ·
+[Feature contract](../../docs/stores.md) ·
 [Runnable fixture](../../examples/features/src/store.tua)
 
 - [ ] Infer the entire state shape from the initial table.
@@ -130,7 +130,7 @@ relationships must be qualified rather than assumed.
 
 ### State machines — P1
 
-[Feature contract](../state-machines.md) ·
+[Feature contract](../../docs/state-machines.md) ·
 [Runnable fixture](../../examples/features/src/state_machine.tua)
 
 - [ ] Derive exact state and event unions from static initial/event definitions.
@@ -143,7 +143,7 @@ relationships must be qualified rather than assumed.
 
 ### Sprite sheets — P1
 
-[Feature contract](../sprites.md) ·
+[Feature contract](../../docs/sprites.md) ·
 [Runnable fixture](../../examples/features/src/sprites.tua)
 
 - [ ] Derive exact animation keys and typed animation collections.
@@ -158,7 +158,7 @@ relationships must be qualified rather than assumed.
 
 ### Save contracts — P1
 
-[Feature contract](../save-contracts.md) ·
+[Feature contract](../../docs/save-contracts.md) ·
 [Runnable fixture](../../examples/features/src/save_contracts.tua)
 
 - [ ] Infer snapshot shapes from Save.record, Save.array, scalar and optional
@@ -176,7 +176,7 @@ Do not make developers maintain duplicate runtime and static record schemas.
 
 ### Behavior trees — P1
 
-[Feature contract](../behavior-trees.md) ·
+[Feature contract](../../docs/behavior-trees.md) ·
 [Runnable fixture](../../examples/features/src/behavior_tree.tua) ·
 [ECS composition fixture](../../examples/features/src/behavior_tree_ecs.tua)
 
@@ -191,7 +191,7 @@ Do not make developers maintain duplicate runtime and static record schemas.
 
 ### Input — P2
 
-[Feature contract](../input.md) ·
+[Feature contract](../../docs/input.md) ·
 [Runnable fixture](../../examples/features/src/input.tua)
 
 - [ ] Derive valid control and directional-pair names from configuration.
@@ -202,7 +202,7 @@ Do not make developers maintain duplicate runtime and static record schemas.
 
 ### Audio — P1
 
-[Feature contract](../audio.md) ·
+[Feature contract](../../docs/audio.md) ·
 [Runnable fixture](../../examples/features/src/audio.tua) ·
 [AudioDesign fixture](../../examples/features/src/audio_design.tua)
 
@@ -216,7 +216,7 @@ Do not make developers maintain duplicate runtime and static record schemas.
 
 ### Shaders — P0
 
-[Feature contract](../shaders.md) ·
+[Feature contract](../../docs/shaders.md) ·
 [Asset/uniform fixture](../../examples/features/src/assets.tua) ·
 [ShaderScan fixture](../../examples/features/src/shaders.tua) ·
 [Preload fixture](../../examples/features/src/shader_preload.tua)
@@ -236,7 +236,7 @@ and shader analysis independent of the general-purpose type solver.
 
 ### Localization — P1
 
-[Feature contract](../localization.md) ·
+[Feature contract](../../docs/localization.md) ·
 [Runnable fixture](../../examples/features/src/localization.tua)
 
 - [ ] Complete actual keys and configured locale names from catalog data.
@@ -251,9 +251,9 @@ and shader analysis independent of the general-purpose type solver.
 
 ### Dialogue — P1
 
-[Feature editor contract](../dialogue/editor.md) ·
-[Runtime overview](../dialogue/index.md) ·
-[Context/action/event contracts](../dialogue/events-and-actions.md) ·
+[Feature editor contract](../../docs/dialogue/editor.md) ·
+[Runtime overview](../../docs/dialogue/index.md) ·
+[Context/action/event contracts](../../docs/dialogue/events-and-actions.md) ·
 [Runnable fixture](../../examples/features/src/dialogue.tua)
 
 - [ ] Preserve the .tdialogue grammar, generated typed data modules and
@@ -274,7 +274,7 @@ and shader analysis independent of the general-purpose type solver.
 
 ### Object pools — P2
 
-[Feature contract](../object-pooling.md) ·
+[Feature contract](../../docs/object-pooling.md) ·
 [Runnable fixture](../../examples/features/src/object_pool.tua)
 
 - [ ] Infer the factory payload type and flow it to acquire, release, reset
@@ -288,7 +288,7 @@ and shader analysis independent of the general-purpose type solver.
 
 ### Readonly — P1
 
-[Feature contract](../typing.md#read-only-borrowed-views) ·
+[Feature contract](../../docs/typing.md#read-only-borrowed-views) ·
 [Runnable fixture](../../examples/features/src/readonly.tua)
 
 - [ ] Preserve deep read-only borrowed records, arrays and nested payload
@@ -312,18 +312,18 @@ presence. All remain required at cutover.
 
 | Feature / source | Required advantage |
 | --- | --- |
-| [Vec2](../vectors.md) | Inferred vector types, numeric fields, operator results, normalized vectors, methods and typed arithmetic fusion |
-| [Camera](../camera.md) | Constructor options, enum/follow modes, typed camera handles, zoom/rotation and coordinate conversion |
-| [Tween](../tweening.md) | Numeric tween values, easing names, fluent chain inference, groups and callbacks |
-| [Rot](../roguelike.md) | Typed procedural structures, map/path/FOV callbacks and generic choice/shuffle; preserve deterministic seeded/named streams |
-| [Scene3D](../experimental-3d/reference.md) | Typed world/character/collider/camera/mesh/pose/material/particle/motion/query APIs, signed/nullable/multiple query results as documented; preserve named annotation types |
-| [Object pools](../object-pooling.md) | Generic factory/payload types and contextual ownership callbacks |
-| [BoundedQueue](../bounded-queues.md) | Generic initial payload, nullable pops, typed drain callbacks; false is valid, nil is not |
-| [Shove](../shove.md) | Viewport configuration, coordinate conversions and correct multiple-return types |
-| [PGM and authored levels](../asset-pipelines.md) | Typed raster decoder/access and generated modules |
+| [Vec2](../../docs/vectors.md) | Inferred vector types, numeric fields, operator results, normalized vectors, methods and typed arithmetic fusion |
+| [Camera](../../docs/camera.md) | Constructor options, enum/follow modes, typed camera handles, zoom/rotation and coordinate conversion |
+| [Tween](../../docs/tweening.md) | Numeric tween values, easing names, fluent chain inference, groups and callbacks |
+| [Rot](../../docs/roguelike.md) | Typed procedural structures, map/path/FOV callbacks and generic choice/shuffle; preserve deterministic seeded/named streams |
+| [Scene3D](../../docs/experimental-3d/reference.md) | Typed world/character/collider/camera/mesh/pose/material/particle/motion/query APIs, signed/nullable/multiple query results as documented; preserve named annotation types |
+| [Object pools](../../docs/object-pooling.md) | Generic factory/payload types and contextual ownership callbacks |
+| [BoundedQueue](../../docs/bounded-queues.md) | Generic initial payload, nullable pops, typed drain callbacks; false is valid, nil is not |
+| [Shove](../../docs/shove.md) | Viewport configuration, coordinate conversions and correct multiple-return types |
+| [PGM and authored levels](../../docs/asset-pipelines.md) | Typed raster decoder/access and generated modules |
 | [Log](../../examples/features/src/logging.tua) | Typed scope, level/configuration and logging methods |
 | [AudioDesign](../../examples/features/src/audio_design.tua) | Typed waveform/envelope/filter options and returned LÖVE Source |
-| [ShaderScan](../shaders.md) | Typed shader handles, nullable lookup, preload and hot-reload callbacks |
+| [ShaderScan](../../docs/shaders.md) | Typed shader handles, nullable lookup, preload and hot-reload callbacks |
 | [Game math](../../examples/features/src/game_math.tua) | Existing math/love.math helpers, colors, optional argument signatures |
 
 Prove, for example, inferred Vec2 arithmetic:
@@ -382,8 +382,8 @@ framework requirement should be introduced to achieve these contracts.
   standard library assumptions.
 - [ ] Preserve ordinary dynamic Lua interoperability and optional helpers.
 
-See [LÖVE authoring and project tools](../lsp.md#love-and-project-tools),
-[Lua interoperability](../lua-interop.md) and [asset pipelines](../asset-pipelines.md).
+See [LÖVE authoring and project tools](../../docs/lsp.md#love-and-project-tools),
+[Lua interoperability](../../docs/lua-interop.md) and [asset pipelines](../../docs/asset-pipelines.md).
 
 ## 5. Game-specific editor and runtime tools
 

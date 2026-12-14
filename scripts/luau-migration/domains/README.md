@@ -1,7 +1,7 @@
 # M1: P0 domain signature projection
 
 This inert analyzer probe addresses the supplementary
-[game-domain parity checklist](../../../docs/plans/luau-game-domain-parity.md).
+[game-domain parity checklist](../../../archive/luau-migration/luau-game-domain-parity.md).
 It does **not** enable game APIs in the production Luau frontend. It tests
 which relationships the pinned upstream Luau solver can express once Tua
 supplies exact domain facts. No user-defined type functions, project
@@ -224,7 +224,7 @@ below.
 
 ## Second experiment: native, source-backed contextual projection
 
-The supplemental [extension strategy](../../../docs/plans/luau-extension-strategy.md)
+The supplemental [extension strategy](../../../archive/luau-migration/luau-extension-strategy.md)
 permits trusted Tua-owned domain extensions before upstream contextual
 inference. `projection.hpp` tests that approach with the exact original
 Luau pin and the same owned native frontend as the

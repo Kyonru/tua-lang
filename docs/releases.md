@@ -48,8 +48,8 @@ target-filtered compiled-component SBOM under `third-party/luau/`. The
 analyzer is available immediately after installation. New projects created
 by `tua init` select Luau. See the [migration guide](luau-migration.md) to
 adopt Luau in an existing project and the
-[execution ledger](plans/luau-migration-status.md) for qualification on the
-four supported development platforms.
+[migration status](plans/luau-migration-status.md) for qualification
+results and the Intel editor exception.
 
 ## Verify A Download
 

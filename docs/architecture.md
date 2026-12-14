@@ -52,9 +52,9 @@ A normal edit rechecks only dirty modules and their actual dependent
 closure. Explicit project graph requests have bounded, incremental
 candidate qualification and cancellation. Executable authored type
 functions and analysis-time execution of project code remain disallowed.
-See the [pinned architecture decision](plans/luau-migration-architecture.md)
-and [qualification ledger](plans/luau-migration-status.md) for exact
-extension/patch evidence.
+See the [migration status](plans/luau-migration-status.md) for the qualified
+revisions. The original extension and patch evidence is retained in
+`archive/luau-migration/` in the source repository.
 
 ## At A Glance
 

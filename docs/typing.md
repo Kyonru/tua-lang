@@ -286,8 +286,7 @@ A shallow record view alone is not a replacement for deep borrowed
 collections.
 
 See the [read-only feature example](../examples/features/src/readonly.tua)
-and the [migration qualification ledger](plans/luau-migration-status.md)
-for the current transition gate.
+for supported uses.
 
 ## Imported values and callback results
 

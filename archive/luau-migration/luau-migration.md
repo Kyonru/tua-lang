@@ -6,9 +6,9 @@ This is a decision-gated migration, not a commitment to replace working tooling
 before the alternative is qualified. The companion [execution prompt](luau-migration-prompt.md)
 authorizes the complete M0–M8 sequence when invoked. Candidates and estimates
 below are hypotheses, not verified dependency integrations or release promises.
-See [architecture](../architecture.md), [language](../language.md),
-[configuration](../configuration.md), and
-[formatter](../formatter.md) for the current implementation.
+See [architecture](../../docs/architecture.md), [language](../../docs/language.md),
+[configuration](../../docs/configuration.md), and
+[formatter](../../docs/formatter.md) for the current implementation.
 
 ## 1. Product decision
 

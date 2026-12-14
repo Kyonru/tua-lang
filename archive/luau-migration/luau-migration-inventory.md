@@ -113,7 +113,7 @@ examples to repair by weakening checks:
 - fuzz/seeds/source_pipeline/protocol_nested_declaration.tua: TL1008 — unrecognized class member; expected a typed field or method declaration.
 
 The five configless examples/linter files parse, but their lints intentionally
-fail as documented in [Linter](../linter.md).
+fail as documented in [Linter](../../docs/linter.md).
 
 ### I-01-P — Every tracked project
 
@@ -349,8 +349,8 @@ explicit import flags. Inclusion/override must match emitted code.
 ## I-06 — Exact diagnostic IDs and candidate owners
 
 All 122 constants in crates/tua-core/src/diagnostic/mod.rs are inventoried.
-Current meanings and controls are in [Diagnostics](../luahelper-code-matrix.md)
-and [Linter](../linter.md). Full source references are in static-inventory.json.
+Current meanings and controls are in [Diagnostics](../../docs/luahelper-code-matrix.md)
+and [Linter](../../docs/linter.md). Full source references are in static-inventory.json.
 The candidate owner flags below are not claims of one-to-one upstream equivalents:
 
 - U: upstream parser/analyzer/lint, with documented intentional changes.
