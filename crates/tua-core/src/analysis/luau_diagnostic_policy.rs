@@ -2,7 +2,7 @@
 //! diagnostics are produced by Luau, never by the legacy semantic engine.
 use crate::{DiagnosticCode as Code, DiagnosticsConfig};
 
-use super::luau_spike::LuauDiagnosticPolicy;
+use super::luau_spike::{LuauDiagnosticPolicy, LuauSourceLintOptions};
 
 const STANDARD_UPSTREAM_LINTS: u64 = LuauDiagnosticPolicy::DUPLICATE_LOCAL
     | (1 << 3) // GlobalUsedAsLocal
@@ -38,6 +38,10 @@ pub(super) fn lint_code(name: &str) -> Code {
         "BuiltinGlobalWrite" => Code::LINT_BUILTIN_GLOBAL_WRITE,
         "TuaUnscopedGlobalWrite" => Code::LINT_UNSCOPED_GLOBAL_WRITE,
         "TuaSelfAssignment" => Code::LINT_SELF_ASSIGNMENT,
+        "TuaHighCyclomaticComplexity" => Code::LINT_HIGH_CYCLOMATIC_COMPLEXITY,
+        "TuaDivideByZero" => Code::LINT_DIVIDE_BY_ZERO,
+        "TuaAlmostSwapped" => Code::LINT_ALMOST_SWAPPED,
+        "TuaMixedTable" => Code::LINT_MIXED_TABLE,
         "PlaceholderRead" => Code::LINT_PLACEHOLDER_READ,
         "UnreachableCode" => Code::LINT_UNREACHABLE_CODE,
         "TuaLuaTypeName" | "TuaLoveTypeName" => Code::LINT_UNKNOWN_RUNTIME_TYPE,
@@ -78,6 +82,16 @@ pub(super) fn project_policy(config: &DiagnosticsConfig) -> LuauDiagnosticPolicy
         unscoped_global_writes: config.rules,
         preferred_module_shadows: config.rules,
         self_assignments: config.self_assignments,
+        source_lints: (config.max_cyclomatic_complexity > 0
+            || config.divide_by_zero
+            || config.almost_swapped
+            || config.mixed_tables)
+            .then_some(LuauSourceLintOptions {
+                max_cyclomatic_complexity: config.max_cyclomatic_complexity,
+                divide_by_zero: config.divide_by_zero,
+                almost_swapped: config.almost_swapped,
+                mixed_tables: config.mixed_tables,
+            }),
         enabled: if config.rules {
             STANDARD_UPSTREAM_LINTS
         } else if config.duplicate_parameters {

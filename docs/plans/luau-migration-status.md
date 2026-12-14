@@ -7658,3 +7658,19 @@ qualification, and M8 requires a replay using its final HEAD.
   rules on the cached upstream AST and keep the existing upstream types.
   `native-optional-lint-parity/probe.json` SHA
   `f4716415b886c19017b81a519591067efcdb972624df320661b5cf6bf4000b8c`.
+- Optional complexity, literal-zero division, failed swap and mixed-table
+  diagnostics now derive from the retained preflight AST of changed
+  authored modules. The actual native replay passed the disabled,
+  enabled, exact range, single-module edit, warm zero-check and explicit
+  per-file limit controls. Three linked editor fixtures passed. The same
+  four diagnostic IDs appeared through CLI, stdio LSP, API and MCP.
+  Format, format check and build passed. Both stock interpreters printed
+  `true 2 2 10` for the fixture.
+  `native-optional-lint-parity/native-cases.json` SHA
+  `8921202b79eada4d531504d4ee659e31dadee3b63fa1aa1c4b887d3d961f2730`.
+  `native-optional-lint-parity/linked.log` SHA
+  `4a9e1caa5976661d2a5ff28912ef8a5b85c06148f36271755301fd869ff576b8`.
+  `native-optional-lint-parity/report.json` SHA
+  `6c7c8a91b09b02e4993e9b8fde071c68be1a3c7edb0b5ea3144a4648aa365363`.
+  Continue with independent local declaration and assignment warning
+  selection and the remaining editor fixture inventory.

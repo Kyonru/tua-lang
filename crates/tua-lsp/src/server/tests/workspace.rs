@@ -1469,6 +1469,84 @@ print(complex(true, false), divided, left, right, mixed)
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]
+fn did_change_configuration_can_enable_optional_source_lints() {
+    let temp = TempProject::new("configuration-optional-source-lints");
+    let source = r#"local function choose(first: boolean, second: boolean)
+    local function nested(flag: boolean)
+        return flag and true
+    end
+
+    if first and second then
+        return nested(second)
+    end
+    return false
+end
+
+local divided = 1 / -0
+local intentional = 0 / 0
+local denominator = 1
+local dynamic = 1 / denominator
+local left, right = 1, 2
+left = right
+right = left
+local mixed = { "player", hp = 10 }
+local keyed = { hp = 10 }
+print(choose(true, true), divided, intentional, dynamic, left, right, mixed.hp, keyed.hp)
+"#;
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\n\n[diagnostics]\nrules = false\n",
+    );
+    temp.write("src/main.tua", source);
+
+    let uri = temp.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
+    server.send(did_open(&uri, source));
+    server.send(text_document_diagnostic_request(2, &uri));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+
+    server.send(did_change_configuration(json!({
+        "diagnostics": {
+            "maxCyclomaticComplexity": 2,
+            "divideByZero": true,
+            "almostSwapped": true,
+            "mixedTables": true
+        }
+    })));
+    server.send(text_document_diagnostic_request(3, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 3);
+    let codes = diagnostic_codes(&diagnostics)
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        codes,
+        ["TL4070", "TL4071", "TL4072", "TL4073"]
+            .map(str::to_owned)
+            .into_iter()
+            .collect()
+    );
+    assert_eq!(diagnostics.len(), 4);
+    let complexity = diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic["code"] == "TL4070")
+        .unwrap();
+    assert!(complexity["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("complexity is 3")));
+    let division = diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic["code"] == "TL4071")
+        .unwrap();
+    assert_eq!(range_text(source, &division["range"]), "1 / -0");
+
+    server.send(did_change_configuration(json!({ "diagnostics": {} })));
+    server.send(text_document_diagnostic_request(4, &uri));
+    assert!(document_diagnostic_items(server.output(), 4).is_empty());
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_enable_jit_guidance() {
     let temp = TempProject::new("configuration-jit-guidance");
     let source = r#"

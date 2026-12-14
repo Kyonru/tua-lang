@@ -956,6 +956,8 @@ pub struct LuauDiagnosticPolicy {
     pub duplicate_parameters_only: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jit_hints: Option<LuauJitHints>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_lints: Option<LuauSourceLintOptions>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -963,6 +965,15 @@ pub struct LuauDiagnosticPolicy {
 pub struct LuauJitHints {
     pub table_shape_drift: bool,
     pub hot_loop_hints: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LuauSourceLintOptions {
+    pub max_cyclomatic_complexity: usize,
+    pub divide_by_zero: bool,
+    pub almost_swapped: bool,
+    pub mixed_tables: bool,
 }
 
 impl Default for LuauDiagnosticPolicy {
@@ -981,6 +992,7 @@ impl Default for LuauDiagnosticPolicy {
             self_assignments: false,
             duplicate_parameters_only: false,
             jit_hints: None,
+            source_lints: None,
         }
     }
 }

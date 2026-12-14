@@ -118,7 +118,9 @@ warning follows the standard `rules` switch and can be adjusted through
 `[diagnostics.severity]`.
 
 The following opinionated rules are available only through their explicit
-project or editor settings:
+project or editor settings. In adopted projects, the complexity,
+literal-zero division, failed swap and mixed-table rules use the upstream
+Luau syntax tree for their source locations.
 
 | Rule | Tua diagnostic |
 | --- | --- |

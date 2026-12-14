@@ -29,6 +29,7 @@
 #include "stock_numeric_strings.hpp"
 #include "stock_string_lints.hpp"
 #include "table_operations_lints.hpp"
+#include "optional_source_lints.hpp"
 #include "runtime_type_lint.hpp"
 #include "game_magic.hpp"
 #include "pool_magic.hpp"
@@ -983,14 +984,28 @@ struct ValidatedSource
     std::shared_ptr<const std::vector<tua_editor::AuthoredSelfAssignment>> selfAssignments;
     std::shared_ptr<const std::vector<tua_stock_string::Call>> stockStringCalls;
     std::shared_ptr<const std::vector<tua_table_operations::Finding>> tableOperations;
+    tua_optional_lints::Options optionalLintOptions;
+    std::shared_ptr<const std::vector<tua_optional_lints::Finding>> optionalLints;
+    bool optionalLintsLimited = false;
     bool runtimeTypeCalls = false;
     std::vector<tua_domain_spike::Edit> stockReadEdits;
     bool stockLua = false;
     std::shared_ptr<const tua_runtime_globals::SourceFacts> runtimeGlobals;
 };
 
+tua_optional_lints::Options optionalLintOptions(const Json& policy)
+{
+    const auto lints = policy.find("sourceLints");
+    if (lints == policy.end())
+        return {};
+    return {lints->value("maxCyclomaticComplexity", uint64_t(0)),
+        lints->value("divideByZero", false), lints->value("almostSwapped", false),
+        lints->value("mixedTables", false)};
+}
+
 ValidatedSource validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics,
-    const Json& environment, bool stockLua, bool trackRuntimeGlobals)
+    const Json& environment, bool stockLua, bool trackRuntimeGlobals,
+    const tua_optional_lints::Options& lintOptions, FrontendCancellationToken& cancellation)
 {
     if (auto where = tua_source_text::rawZero(source))
     {
@@ -1042,6 +1057,16 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
         auto findings = tua_table_operations::collect(*result.root);
         if (!findings.empty())
             validated.tableOperations = std::make_shared<const std::vector<tua_table_operations::Finding>>(std::move(findings));
+    }
+    validated.optionalLintOptions = lintOptions;
+    if (lintOptions && result.errors.empty() && !cancellation.requested())
+    {
+        tua_optional_lints::Visitor optional{lintOptions, cancellation};
+        result.root->visit(&optional);
+        if (!optional.findings.empty())
+            validated.optionalLints =
+                std::make_shared<const std::vector<tua_optional_lints::Finding>>(std::move(optional.findings));
+        validated.optionalLintsLimited = optional.limited;
     }
     validated.runtimeTypeCalls = visitor.runtimeTypeCalls;
     if (!visitor.absentRuntimeAlternatives.empty() || !visitor.stockNumericStrings.empty())
@@ -1941,14 +1966,21 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             return blocked;
         };
         std::map<std::string, ValidatedSource> validated;
+        const auto diagnosticPolicy = request.value("diagnosticPolicy", Json::object());
+        const auto moduleDiagnosticPolicies = request.value("moduleDiagnosticPolicies", Json::object());
         auto validateInput = [&](const std::string& key, const std::string& module, const std::string& text, bool definition) {
             auto old = session.validated.find(key);
             const bool stockLua = !definition && resolver.isStockLua(module);
             const auto role = roles.value(module, "authored");
+            const auto modulePolicy = moduleDiagnosticPolicies.find(module);
+            const auto lintOptions = production && !definition && role == "authored"
+                ? optionalLintOptions(modulePolicy == moduleDiagnosticPolicies.end() ? diagnosticPolicy : *modulePolicy)
+                : tua_optional_lints::Options{};
             const bool runtimeGlobals = !definition && !environment.is_null() &&
                 (role == "authored" || role == "dialogue-interface") && resolver.runtimeRequireParticipants.count(module);
             if (old != session.validated.end() && old->second.text == text && old->second.stockLua == stockLua &&
                 bool(old->second.runtimeGlobals) == runtimeGlobals &&
+                old->second.optionalLintOptions == lintOptions &&
                 session.hostEnvironment == environment)
             {
                 for (const auto& item : old->second.syntaxDiagnostics)
@@ -1957,7 +1989,8 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 return;
             }
             const auto before = diagnostics.size();
-            auto facts = validate(module, text, definition, diagnostics, environment, stockLua, runtimeGlobals);
+            auto facts = validate(module, text, definition, diagnostics, environment, stockLua, runtimeGlobals,
+                lintOptions, *cancellation);
             facts.stockLua = stockLua;
             metrics["validatedModules"] = metrics["validatedModules"].get<size_t>() + 1;
             // Recovered facts are required by the trusted domain index. Keep
@@ -1987,8 +2020,6 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
             (void)name;
             parseMode(mode);
         }
-        const auto diagnosticPolicy = request.value("diagnosticPolicy", Json::object());
-        const auto moduleDiagnosticPolicies = request.value("moduleDiagnosticPolicies", Json::object());
         request["definitions"] = definitions;
         validateInput("authored:@host", "@host", definitions, true);
         const auto testEnvironment = environment.is_null() ? Json(nullptr) : environment.value("testEnvironment", Json(nullptr));
@@ -3845,6 +3876,21 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 item["severity"] = "warning";
                 response.at("diagnostics").push_back(std::move(item));
             }
+    if (production && roles.value(entry, "authored") == "authored")
+        if (const auto validated = session.validated.find("authored:" + entry); validated != session.validated.end())
+        {
+            const auto add = [&](const Location& location, const char* code, const std::string& message) {
+                auto item = diagnostic(entry, "lint", location, message);
+                item["code"] = code;
+                item["severity"] = "warning";
+                response.at("diagnostics").push_back(std::move(item));
+            };
+            if (validated->second.optionalLints)
+                for (const auto& finding : *validated->second.optionalLints)
+                    add(finding.location, finding.code, finding.message);
+            if (validated->second.optionalLintsLimited)
+                add(Location{}, "TuaSourceLintLimit", "Optional source lint diagnostics exceeded the per-file limit");
+        }
     if (production && roles.value(entry, "authored") == "authored" &&
         authoredDiagnosticPolicy(session, entry).value("preferredModuleShadows", false))
         if (const auto validated = session.validated.find("authored:" + entry);
