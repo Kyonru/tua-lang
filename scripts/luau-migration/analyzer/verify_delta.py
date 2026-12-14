@@ -6,6 +6,7 @@ import copy
 import ctypes
 import json
 from pathlib import Path
+from threading import Timer
 
 
 class Session:
@@ -37,13 +38,17 @@ class Session:
     def __exit__(self, *_):
         self.release(self.handle)
 
-    def __call__(self, request, pre_cancel=False):
+    def __call__(self, request, pre_cancel=False, *, cancel_after=None):
         data = json.dumps(request).encode()
         token = self.cancel_new()
         assert token
+        timer = None
         try:
             if pre_cancel:
                 self.cancel(token)
+            elif cancel_after is not None:
+                timer = Timer(cancel_after, self.cancel, (token,))
+                timer.start()
             result = self.apply(self.handle, data, len(data), token)
             assert result
             try:
@@ -51,6 +56,9 @@ class Session:
             finally:
                 self.free(result)
         finally:
+            if timer is not None:
+                timer.cancel()
+                timer.join()
             self.cancel_free(token)
         assert response["version"] == 2
         assert response["revision"] == request["revision"]

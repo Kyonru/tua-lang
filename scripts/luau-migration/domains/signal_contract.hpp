@@ -961,6 +961,11 @@ public:
         };
     }
 
+    bool hasEvents() const
+    {
+        return !events.empty();
+    }
+
     CheckResult check(Frontend& frontend, const ModuleName& entry, FrontendOptions options,
         ProjectionMapping& responseProjection, Json& metrics)
     {

@@ -1844,11 +1844,15 @@ impl LspServer {
                 }
                 Some(details) => {
                     if matches!(details, LuauQueryDetails::InlayHints { .. })
-                        && analysis.analysis.diagnostics.is_empty()
+                        && analysis.analysis.diagnostics.iter().all(|diagnostic| {
+                            diagnostic.origin
+                                == tua_core::analysis::luau_spike::LuauDiagnosticOrigin::Lint
+                        })
                         && analysis.analysis.projection_diagnostics.is_empty()
                         && analysis.analysis.unresolved_requires.is_empty()
                         && analysis.analysis.unqualified_domains.is_empty()
                     {
+                        // Lints such as unused imports do not invalidate checked hint types.
                         tokens.qualify_native_presentation_memo();
                     }
                     self.adopted_details_response(id, details, document.source)
