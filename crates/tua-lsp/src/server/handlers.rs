@@ -15,26 +15,25 @@ use tua_core::{AssetInventory, RenameEdit};
 use super::configuration::WorkspaceSettings;
 use super::protocol::{
     call_hierarchy_identity_from_lsp, code_lens_resolve_data, completion_for_client,
-    completion_resolve_data, core_diagnostic_from_lsp_with_snapshot, error_response,
-    lsp_call_hierarchy_incoming_call, lsp_call_hierarchy_item, lsp_call_hierarchy_outgoing_call,
-    lsp_code_action_from_core, lsp_code_lens_from_core, lsp_completion_from_core,
-    lsp_diagnostic_from_core, lsp_document_highlight_from_core, lsp_document_link_from_core,
-    lsp_document_symbol_from_core, lsp_ecs_graph_from_core, lsp_folding_range_from_core,
-    lsp_full_document_text_edit, lsp_hover_from_core, lsp_inlay_hint_from_core,
-    lsp_inline_completion_from_core, lsp_inspector_items_from_core, lsp_location_from_core,
-    lsp_object_pool_graph_from_core, lsp_position_for_source, lsp_prepare_rename_from_core,
-    lsp_range_for_source, lsp_reference_location, lsp_resolved_completion_item,
-    lsp_resolved_reference_code_lens, lsp_selection_range_from_core,
-    lsp_semantic_token_data_from_core, lsp_semantic_token_delta, lsp_semantic_tokens,
-    lsp_semantic_tokens_from_core, lsp_signal_graph_from_core, lsp_signature_help_from_core,
-    lsp_text_edit, lsp_type_explanation_from_core, lsp_workspace_edit, publish_diagnostics,
-    response, source_position_for_source, source_position_from_lsp, source_range_for_source,
+    core_diagnostic_from_lsp_with_snapshot, error_response, lsp_call_hierarchy_incoming_call,
+    lsp_call_hierarchy_item, lsp_call_hierarchy_outgoing_call, lsp_code_action_from_core,
+    lsp_code_lens_from_core, lsp_completion_from_core, lsp_diagnostic_from_core,
+    lsp_document_highlight_from_core, lsp_document_link_from_core, lsp_document_symbol_from_core,
+    lsp_ecs_graph_from_core, lsp_folding_range_from_core, lsp_full_document_text_edit,
+    lsp_hover_from_core, lsp_inlay_hint_from_core, lsp_inline_completion_from_core,
+    lsp_inspector_items_from_core, lsp_location_from_core, lsp_object_pool_graph_from_core,
+    lsp_position_for_source, lsp_prepare_rename_from_core, lsp_range_for_source,
+    lsp_reference_location, lsp_resolved_completion_item, lsp_resolved_reference_code_lens,
+    lsp_selection_range_from_core, lsp_semantic_token_data_from_core, lsp_semantic_token_delta,
+    lsp_semantic_tokens, lsp_semantic_tokens_from_core, lsp_signal_graph_from_core, lsp_text_edit,
+    lsp_type_explanation_from_core, lsp_workspace_edit, publish_diagnostics, response,
+    source_position_for_source, source_position_from_lsp, source_range_for_source,
     workspace_diagnostic_refresh_request, SourceRange,
 };
 #[cfg(not(feature = "luau-migration-spike"))]
 use super::protocol::{
-    lsp_asset_inventory_from_core, lsp_module_dependency_graph_from_core,
-    lsp_workspace_symbol_from_core,
+    completion_resolve_data, lsp_asset_inventory_from_core, lsp_module_dependency_graph_from_core,
+    lsp_signature_help_from_core, lsp_workspace_symbol_from_core,
 };
 use super::request_registry::{NotificationKind, RequestKind};
 use super::uri::{
@@ -645,11 +644,14 @@ impl LspServer {
             RequestKind::CompletionResolve => {
                 response(id, self.completion_resolve_response(message))
             }
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::SignatureHelp => response(
                 id,
                 self.signature_help_response(&message)
                     .unwrap_or(Value::Null),
             ),
+            #[cfg(feature = "luau-migration-spike")]
+            RequestKind::SignatureHelp => response(id, Value::Null),
             RequestKind::Definition => response(
                 id,
                 self.definition_response(&message).unwrap_or(Value::Null),
@@ -4328,23 +4330,30 @@ impl LspServer {
             return super::config::hover_response(source, position);
         }
 
-        if let Some(hover) = self.analysis.fast_hover_for_uri(request.uri, position) {
-            return Some(lsp_hover_from_core(hover, request.source));
+        #[cfg(feature = "luau-migration-spike")]
+        {
+            None
         }
+        #[cfg(not(feature = "luau-migration-spike"))]
+        {
+            if let Some(hover) = self.analysis.fast_hover_for_uri(request.uri, position) {
+                return Some(lsp_hover_from_core(hover, request.source));
+            }
 
-        let snapshot = {
-            let _profile = tua_core::profile::span("lsp.hover.snapshot");
+            let snapshot = {
+                let _profile = tua_core::profile::span("lsp.hover.snapshot");
 
-            self.analysis
-                .snapshot(&self.workspace_folders, &self.settings)
-        };
-        let hover = {
-            let _profile = tua_core::profile::span("lsp.hover.query");
+                self.analysis
+                    .snapshot(&self.workspace_folders, &self.settings)
+            };
+            let hover = {
+                let _profile = tua_core::profile::span("lsp.hover.query");
 
-            snapshot.hover(&request.path, position)?
-        };
+                snapshot.hover(&request.path, position)?
+            };
 
-        Some(lsp_hover_from_core(hover, request.source))
+            Some(lsp_hover_from_core(hover, request.source))
+        }
     }
 
     fn completion_response(&self, message: &Value) -> Value {
@@ -4361,111 +4370,129 @@ impl LspServer {
             return super::config::completion_response(source, position, &request.path);
         }
 
-        if let Some(completions) = self
-            .analysis
-            .fast_field_completion_for_uri(request.uri, position)
+        #[cfg(feature = "luau-migration-spike")]
         {
-            if !completions.is_empty() {
-                return lsp_completion_array(
-                    request.uri,
-                    position,
-                    source,
-                    completions,
-                    self.client_completion_label_details,
-                    self.client_completion_snippets,
-                );
-            }
+            json!([])
         }
         #[cfg(not(feature = "luau-migration-spike"))]
-        if completion_request_is_invoked(message) {
-            if let Some((position, mut completions)) = self
+        {
+            if let Some(completions) = self
                 .analysis
-                .fast_identifier_completion_for_uri(request.uri, position)
+                .fast_field_completion_for_uri(request.uri, position)
             {
-                let snapshot = self
-                    .analysis
-                    .snapshot(&self.workspace_folders, &self.settings);
-                snapshot.augment_auto_import_completions(&request.path, position, &mut completions);
-                return lsp_completion_array(
-                    request.uri,
-                    position,
-                    source,
-                    completions,
-                    self.client_completion_label_details,
-                    self.client_completion_snippets,
-                );
+                if !completions.is_empty() {
+                    return lsp_completion_array(
+                        request.uri,
+                        position,
+                        source,
+                        completions,
+                        self.client_completion_label_details,
+                        self.client_completion_snippets,
+                    );
+                }
             }
+            if completion_request_is_invoked(message) {
+                if let Some((position, mut completions)) = self
+                    .analysis
+                    .fast_identifier_completion_for_uri(request.uri, position)
+                {
+                    let snapshot = self
+                        .analysis
+                        .snapshot(&self.workspace_folders, &self.settings);
+                    snapshot.augment_auto_import_completions(
+                        &request.path,
+                        position,
+                        &mut completions,
+                    );
+                    return lsp_completion_array(
+                        request.uri,
+                        position,
+                        source,
+                        completions,
+                        self.client_completion_label_details,
+                        self.client_completion_snippets,
+                    );
+                }
+            }
+
+            let snapshot = {
+                let _profile = tua_core::profile::span("lsp.completion.snapshot");
+
+                self.analysis
+                    .snapshot(&self.workspace_folders, &self.settings)
+            };
+            let mut completions = {
+                let _profile = tua_core::profile::span("lsp.completion.query");
+
+                snapshot.completion(&request.path, position)
+            };
+            let primary_candidate_count = completions.len();
+
+            completions.extend(snapshot.multi_token_completion(
+                &request.path,
+                position,
+                primary_candidate_count,
+            ));
+
+            lsp_completion_array(
+                request.uri,
+                position,
+                source,
+                completions,
+                self.client_completion_label_details,
+                self.client_completion_snippets,
+            )
         }
-
-        let snapshot = {
-            let _profile = tua_core::profile::span("lsp.completion.snapshot");
-
-            self.analysis
-                .snapshot(&self.workspace_folders, &self.settings)
-        };
-        let mut completions = {
-            let _profile = tua_core::profile::span("lsp.completion.query");
-
-            snapshot.completion(&request.path, position)
-        };
-        let primary_candidate_count = completions.len();
-
-        completions.extend(snapshot.multi_token_completion(
-            &request.path,
-            position,
-            primary_candidate_count,
-        ));
-
-        lsp_completion_array(
-            request.uri,
-            position,
-            source,
-            completions,
-            self.client_completion_label_details,
-            self.client_completion_snippets,
-        )
     }
 
     fn completion_resolve_response(&self, message: Value) -> Value {
         let Some(item) = message.get("params").cloned() else {
             return Value::Null;
         };
-        let Some(data) = completion_resolve_data(&item) else {
-            return item;
-        };
-
-        let path = path_from_uri(&data.uri);
-        if self.analysis.is_luau_path(&path) {
-            return item;
+        #[cfg(feature = "luau-migration-spike")]
+        {
+            item
         }
-        let snapshot = {
-            let _profile = tua_core::profile::span("lsp.completion.resolve.snapshot");
+        #[cfg(not(feature = "luau-migration-spike"))]
+        {
+            let Some(data) = completion_resolve_data(&item) else {
+                return item;
+            };
 
-            self.analysis
-                .snapshot(&self.workspace_folders, &self.settings)
-        };
-        let completion = {
-            let _profile = tua_core::profile::span("lsp.completion.resolve.query");
+            let path = path_from_uri(&data.uri);
+            if self.analysis.is_luau_path(&path) {
+                return item;
+            }
+            let snapshot = {
+                let _profile = tua_core::profile::span("lsp.completion.resolve.snapshot");
 
-            snapshot.resolve_completion(
-                &path,
-                data.position,
-                &data.label,
-                data.kind,
-                data.module_path.as_deref(),
-                data.source_module.as_deref(),
+                self.analysis
+                    .snapshot(&self.workspace_folders, &self.settings)
+            };
+            let completion = {
+                let _profile = tua_core::profile::span("lsp.completion.resolve.query");
+
+                snapshot.resolve_completion(
+                    &path,
+                    data.position,
+                    &data.label,
+                    data.kind,
+                    data.module_path.as_deref(),
+                    data.source_module.as_deref(),
+                )
+            };
+
+            lsp_resolved_completion_item(
+                item,
+                completion.and_then(|completion| {
+                    completion_for_client(completion, self.client_completion_snippets)
+                }),
+                snapshot.source(&path).unwrap_or(""),
             )
-        };
-
-        lsp_resolved_completion_item(
-            item,
-            completion.and_then(|completion| {
-                completion_for_client(completion, self.client_completion_snippets)
-            }),
-            snapshot.source(&path).unwrap_or(""),
-        )
+        }
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn signature_help_response(&self, message: &Value) -> Option<Value> {
         let request = self.document_request(message)?;
         let position = request.position()?;

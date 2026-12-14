@@ -1107,19 +1107,27 @@ end
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_signal_event_names_in_string_arguments() {
-    let uri = "file:///tmp/signal-event-completion.tua";
+    let project = TempProject::new("adopted-signal-event-completion");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     let source = r#"
 local events = signal()
 events:on("player.hit", function() end)
 events:emit("pla")
 "#;
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
     let output = run_messages(vec![
-        did_open(uri, source),
-        completion_request(2, uri, source, "events:emit(\"pla"),
+        initialize_with_root(1, project.uri()),
+        did_open(&uri, source),
+        completion_request(2, &uri, source, "events:emit(\"pla"),
     ]);
 
     assert_completion_labels(&output, 2, ["player.hit"]);
+    let edit = &completion_with_label(&output, 2, "player.hit")["textEdit"];
+    assert_eq!(range_text(source, &edit["range"]), "pla");
+    assert_eq!(edit["newText"], "player.hit");
 }
 #[test]
 fn completion_returns_generated_love_api_enum_and_type_items() {
@@ -2529,14 +2537,25 @@ fn port_audit_class_parameter_completion_survives_unsaved_partial_access() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_recovers_indexed_record_receivers_in_unsaved_buffers() {
-    let uri = "file:///tmp/indexed-record-completion.tua";
-    let source = "local items: { speed: number }[] = {}\nprint(items[1].)\n";
+    let project = TempProject::new("standalone-indexed-record-completion");
+    let workspace = TempProject::new("standalone-indexed-record-unrelated-workspace");
+    let initial = "local items = { { speed = 7 } }\nprint(items[1].speed)\n";
+    let source = initial.replace(".speed", ".");
+    project.write("main.luau", initial);
+    let uri = project.uri_for("main.luau");
     let output = run_messages(vec![
-        did_open(uri, source),
-        completion_request(2, uri, source, "items[1]."),
+        initialize_with_root(1, workspace.uri()),
+        did_open(&uri, initial),
+        did_change(&uri, &source, 2),
+        completion_request(2, &uri, &source, "items[1]."),
     ]);
     assert_completion_labels(&output, 2, ["speed"]);
+    assert_eq!(
+        completion_with_label(&output, 2, "speed")["detail"],
+        "number"
+    );
 }
 
 #[test]

@@ -9,7 +9,7 @@ use tua_core::ProjectConfig;
 #[cfg(not(feature = "luau-migration-spike"))]
 use tua_core::{
     require_bindings_for_parsed_source, AnalysisWarmPriority, ModuleDependencyGraph,
-    ModuleSpecifierKind, ParsedSource,
+    ModuleSpecifierKind, ParsedSource, SignatureHelp,
 };
 use tua_core::{
     AnalysisCacheStats, AnalysisHost as CoreAnalysisHost, AnalysisSnapshot as CoreAnalysisSnapshot,
@@ -22,8 +22,8 @@ use tua_core::{
     ModelCompletionValidationRequest, ModuleLink, PatternCorpusBatchEntry, PatternCorpusBuildInput,
     PatternCorpusStats, PreparedInlineCompletion, ProjectModel, ProjectModelOptions,
     ProjectWorkspace, Reference, RenameEdit, RenameTarget, RetrievalLimits, SelectionRange,
-    SemanticToken, SignalGraph, SignatureHelp, SourcePosition, SourceSpan, TextEdit,
-    TypeExplanation, VfsSourceKind, WorkspaceSymbol,
+    SemanticToken, SignalGraph, SourcePosition, SourceSpan, TextEdit, TypeExplanation,
+    VfsSourceKind, WorkspaceSymbol,
 };
 
 use tua_core::project_model::output_ownership::{
@@ -1916,6 +1916,7 @@ impl AnalysisHost {
         Some((position, completions))
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn fast_field_completion_for_uri(
         &self,
         uri: &str,
@@ -1930,6 +1931,7 @@ impl AnalysisHost {
             .current_file_field_completion(&document.path, position)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn fast_hover_for_uri(
         &self,
         uri: &str,
@@ -3500,6 +3502,7 @@ impl AnalysisSnapshot {
         self.core.audio_graph()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn hover(&self, path: &Path, position: SourcePosition) -> Option<tua_core::Hover> {
         self.core.hover(path, position)
     }
@@ -3527,18 +3530,14 @@ impl AnalysisSnapshot {
         self.core.explain_type(path, position)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn completion(&self, path: &Path, position: SourcePosition) -> Vec<Completion> {
         if self.core.source(path).is_none() {
             return Vec::new();
         }
 
-        let completions = self.core.completion(path, position);
-        #[cfg(not(feature = "luau-migration-spike"))]
-        let completions = {
-            let mut completions = completions;
-            self.augment_auto_import_completions(path, position, &mut completions);
-            completions
-        };
+        let mut completions = self.core.completion(path, position);
+        self.augment_auto_import_completions(path, position, &mut completions);
         completions
     }
 
@@ -3637,6 +3636,7 @@ impl AnalysisSnapshot {
             .collect()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn multi_token_completion(
         &self,
         path: &Path,
@@ -3651,6 +3651,7 @@ impl AnalysisSnapshot {
             .multi_token_completion(path, position, primary_candidate_count)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn resolve_completion(
         &self,
         path: &Path,
@@ -3776,6 +3777,7 @@ impl AnalysisSnapshot {
         completions
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn signature_help(
         &self,
         path: &Path,

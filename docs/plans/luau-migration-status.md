@@ -8189,3 +8189,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `5b29f9ab7b2e4a00ec3d50ae4ca73a7f97c33c843c10bcf5bee126686d483e04`.
   `native-workspace-warm-retirement/dialogue-standalone/retained.json` SHA
   `acf46a530f27b4ea2ed824dadfcf06aee5d8c87cf1171c0e4b1285a2ef7e3c69`.
+- The shipping server now handles hover, completion, completion resolve,
+  and signature help through the retained language route and the separate
+  TOML editor. The obsolete general-purpose cursor handlers stay in the
+  historical reference build. All 97 selected native cases passed,
+  including the migrated Signal event edit, an unsaved incomplete nested
+  record receiver with `speed: number`, and configured file associations.
+  Stdio responses matched byte for byte before and after the removal for
+  checked callback hover, signature help, Signal string completion,
+  configuration hover and configuration completion. The native query
+  controls and API/MCP replay passed. The Signal fixture formatted,
+  checked and built, and printed `7` on both stock interpreters. The
+  historical test profile type-checked. The local debug executable
+  decreased from 164,358,056 to 159,126,952 bytes.
+  `native-cursor-fallback-retirement/linked-final.log` SHA
+  `7c5b2e60a21862103fe85e2797e69ced3b4ad705c171d842cf0b2c526ee70758`.
+  `native-cursor-fallback-retirement/after.json` SHA
+  `78dd3162a208ecff6c815a16f78818d92e11b7bfaff141248095ae7223d64ae8`.
+  `native-cursor-fallback-retirement/native-editor.json` SHA
+  `4729a44a30e94a1b306a2da98adc54e1e71980cd997c47df121c023dfa501b42`.
+  `native-cursor-fallback-retirement/transports/report.json` SHA
+  `da7d665959273462e86dab4fbce193c2d8e444d6fc48c19304b309f39c205452`.
+  `native-cursor-fallback-retirement/runtime.log` SHA
+  `4c36f1a0da3581a735970c949e83c04bda2eb420b555298713dd78de6ea58ba3`.
+  `native-cursor-fallback-retirement/historical-check.log` SHA
+  `6db0ffa561a7676381a1a2aebf4903b301e9c54081fae1e8aa5b8d0d1e7239e6`.

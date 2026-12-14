@@ -10,12 +10,15 @@ use tua_core::{
     FoldingRange, FoldingRangeKind, Hover, InlayHint, InlayHintKind, InlineCompletionCandidate,
     InspectorItem, ModuleLink, ObjectPoolGraph, ObjectPoolInsightKind, ObjectPoolOperationKind,
     Reference, RenameEdit, RenameTarget, SelectionRange, SemanticToken, SemanticTokenKind,
-    SemanticTokenModifier, SignalGraph, SignalGraphCallRole, SignalGraphParameter, SignatureHelp,
-    SignatureInformation, SourcePosition, SourceSpan, TextEdit, TypeExplanation,
-    TypeExplanationStepKind, WorkspaceSymbol, WorkspaceSymbolKind,
+    SemanticTokenModifier, SignalGraph, SignalGraphCallRole, SignalGraphParameter, SourcePosition,
+    SourceSpan, TextEdit, TypeExplanation, TypeExplanationStepKind, WorkspaceSymbol,
+    WorkspaceSymbolKind,
 };
 #[cfg(not(feature = "luau-migration-spike"))]
-use tua_core::{ModuleDependencyGraph, ModuleExportOrigin, ModuleSpecifierKind, RequireResolution};
+use tua_core::{
+    ModuleDependencyGraph, ModuleExportOrigin, ModuleSpecifierKind, RequireResolution,
+    SignatureHelp, SignatureInformation,
+};
 
 use super::analysis::{
     AnalysisSnapshot, CallHierarchyIdentity, CallHierarchyIncomingCall, CallHierarchyItem,
@@ -897,6 +900,7 @@ pub(super) fn lsp_type_explanation_from_core(
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) struct CompletionResolveData {
     pub(super) uri: String,
     pub(super) position: SourcePosition,
@@ -1000,6 +1004,7 @@ pub(super) fn lsp_completion_from_core(
     item
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn completion_resolve_data(item: &Value) -> Option<CompletionResolveData> {
     let data = item.get("data")?;
     let uri = data.get("uri")?.as_str()?.to_owned();
@@ -1103,6 +1108,7 @@ pub(super) fn lsp_resolved_completion_item(
     item
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_signature_help_from_core(help: SignatureHelp) -> Value {
     json!({
         "signatures": help
@@ -1115,6 +1121,7 @@ pub(super) fn lsp_signature_help_from_core(help: SignatureHelp) -> Value {
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn lsp_signature_information_from_core(signature: SignatureInformation) -> Value {
     let mut item = json!({
         "label": signature.label,
@@ -1135,6 +1142,7 @@ fn lsp_signature_information_from_core(signature: SignatureInformation) -> Value
     item
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn lsp_parameter_information_from_core(parameter: tua_core::ParameterInformation) -> Value {
     let mut item = json!({
         "label": parameter.label
