@@ -26,12 +26,12 @@ async function run() {
   const browser = await BrowserSession.connect(page.webSocketDebuggerUrl);
   const rows = () => browser.evaluate("[...document.querySelectorAll('.monaco-list-row')].map(row => row.innerText.trim())");
   const rowExists = async predicate => (await rows()).some(predicate);
-  const expand = async label => {
+  const setExpanded = async (label, shouldExpand = true) => {
     const expanded = await browser.evaluate(`(() => {
       const row=[...document.querySelectorAll('.monaco-list-row')]
         .find(item => item.innerText.trim() === ${JSON.stringify(label)});
       if (!row) return false;
-      if (row.getAttribute('aria-expanded') !== 'true') row.querySelector('.monaco-tl-twistie')?.click();
+      if ((row.getAttribute('aria-expanded') === 'true') !== ${shouldExpand}) row.querySelector('.monaco-tl-twistie')?.click();
       return true;
     })()`);
     assert(expanded, `sidebar row missing: ${label}; rows: ${JSON.stringify(await rows())}`);
@@ -44,11 +44,11 @@ async function run() {
     await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
     await vscode.commands.executeCommand("tua.workspace.focus");
     await waitFor(() => rowExists(row => row === "Project files"), "Project files group", 10000);
-    await expand("Project files");
+    await setExpanded("Project files");
     await waitFor(() => rowExists(row => row === folder.name), "workspace folder");
-    await expand(folder.name);
+    await setExpanded(folder.name);
     await waitFor(() => rowExists(row => row === "src"), "source directory");
-    await expand("src");
+    await setExpanded("src");
     await waitFor(() => rowExists(row => row === "helper.lua"), "Lua source in Project files");
     record("initial-project-files", await rows());
 
@@ -59,7 +59,9 @@ async function run() {
     await waitFor(async () => !(await rowExists(row => row === "added.lua")), "external Lua file delete in Project files", 10000);
     record("deleted-lua", await rows());
 
-    await expand("Modules");
+    await setExpanded("Project files", false);
+    await waitFor(async () => !(await rowExists(row => row === "helper.lua")), "Project files collapsed");
+    await setExpanded("Modules");
     await waitFor(() => rowExists(row => row.includes("main.tua") && row.includes("1 dependencies")),
       "initial module dependency count", 10000);
     record("initial-modules", await rows());
@@ -111,6 +113,7 @@ async function run() {
   } catch (error) {
     evidence.error = error.message;
     evidence.finalRows = await rows().catch(() => []);
+    error.message += `\nSidebar rows: ${JSON.stringify(evidence.finalRows)}`;
     throw error;
   } finally {
     fs.writeFileSync(process.env.TUA_SIDEBAR_EVIDENCE, JSON.stringify(evidence, null, 2) + "\n");
