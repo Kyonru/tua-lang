@@ -87,43 +87,37 @@ tua check
 tua build
 ```
 
+The fresh project uses standard Luau with `language = "luau"` in `tua.toml`.
 Run `love build` if LOVE is installed. The extension and CLI use the same
-project format; see [Quickstart](quickstart.md) for a first program and
+project format. See [Quickstart](quickstart.md) for a first program and
 [CLI](cli.md) for the command reference.
 
 ## Build The CLI From Source
 
-Building from source requires Rust and Cargo. From the repository root:
+Building Tua from source requires Rust, Cargo, Python
+3.12+, CMake, Ninja, and a matching C++17 toolchain. Prepare the pinned
+analyzer archives once as a separate development dependency step:
 
-```bash
-cargo build -p tua-cli
+```sh
+D="$PWD/internal/luau-deps"
+python3 scripts/luau-migration/analyzer/prepare_deps.py --deps "$D" --fetch
+python3 scripts/luau-migration/analyzer/build_native.py --deps "$D" \
+  --native-out "$D/native" --native-work "$D/build"
+export TUA_LUAU_SPIKE_NATIVE="$D/native/static"
+cargo build --release --locked -p tua-cli
 ```
 
-The debug binary is written to:
+The explicit `--fetch` is only a development-time archive download. For
+offline development, supply the exact pinned archives and cached Cargo
+dependencies, then pass `--offline` to Cargo. The preparation and build
+scripts verify archive hashes. The release binary contains
+the native analyzer statically, so running the CLI or installing the
+matching VSIX requires no network fetch, C++ toolchain, shared Luau
+library, or extra analyzer installation.
 
-```text
-target/debug/tua
-```
-
-For a release build:
-
-```bash
-cargo build --release -p tua-cli
-```
-
-During development, commands can run directly through Cargo:
-
-```bash
-cargo run -p tua-cli -- --help
-```
-
-For example:
-
-```bash
-cargo run -p tua-cli -- init
-cargo run -p tua-cli -- check
-cargo run -p tua-cli -- build
-```
+Use `target/release/tua` for the CLI or select it as the VS Code server.
+Follow the [migration guide](luau-migration.md) to adopt Luau in an
+existing typed project.
 
 Repository contributors should use the setup and verification workflows in
 [CONTRIBUTING.md](https://github.com/Kyonru/tua-lang/blob/main/CONTRIBUTING.md).

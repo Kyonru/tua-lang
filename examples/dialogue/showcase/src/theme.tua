@@ -1,4 +1,4 @@
-export type Color = number[]
+export type Color = { number }
 export type Palette = {
   stage: Color,
   panel: Color,

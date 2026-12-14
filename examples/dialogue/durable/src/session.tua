@@ -1,16 +1,17 @@
-import type { Backend } from "./types"
+type Types = typeof(require("./types"))
+type Backend = index<Types, "Backend">
 local journals = require("journal")
 local actions = require("actions")
 local scene = require("scene")
 
 -- A typed structural view lets the guard read common optional metadata safely.
-type ActionIdentity = {
-  kind?: string,
-  name?: string,
-  id?: string,
-  success?: string,
-  failure?: string,
-}
+type ActionIdentity = Readonly<{
+  kind: string?,
+  name: string?,
+  id: string?,
+  success: string?,
+  failure: string?,
+}>
 local function checkScene()
   local raw = scene.nodes.buy
   assert(raw ~= nil, "authored action missing")
@@ -26,7 +27,7 @@ local function checkScene()
   )
 end
 
-local function new(backend?: Backend)
+local function new(backend: Backend?)
   local journal = journals.new(backend)
   local function attach(operationKey: string)
     checkScene()
@@ -70,10 +71,7 @@ local function new(backend?: Backend)
   end
   local function recover()
     local intent = journal.load().intent
-    if intent then
-      return attach(intent.key)
-    end
-    return nil
+    return if intent then attach(intent.key) else nil
   end
   return { begin = begin, recover = recover }
 end

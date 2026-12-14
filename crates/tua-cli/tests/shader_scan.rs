@@ -50,8 +50,77 @@ fn lua_runtime() -> Option<&'static str> {
         })
 }
 
+#[test]
+fn adopted_shader_uniforms_accept_stock_numeric_strings_and_transforms() {
+    let temp = TempProject::new();
+    fs::write(
+        temp.path().join("tua.toml"),
+        "language = \"luau\"\nsource = \"src\"\n[shaders]\nvalidate = \"off\"\n",
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("src/effect.glsl"),
+        "extern float weights[2];\nextern mat4 pose;\nextern mat2 basis;\n\
+         vec4 effect(vec4 color, Image tex, vec2 uv, vec2 screen) {\n\
+           return pose * color * (weights[0] + weights[1] + basis[0][0]);\n\
+         }\n",
+    )
+    .unwrap();
+    let main = temp.path().join("src/main.tua");
+    let source = r#"local effect = love.graphics.newShader("effect.glsl")
+local pose = love.math.newTransform()
+effect:send("weights", 1, "0x10")
+effect:send("pose", pose)
+effect:send("pose", "column", pose)
+local function update(value: number | string)
+  effect:send("weights", value, 2)
+end
+return update
+"#;
+    fs::write(&main, source).unwrap();
+
+    let check = || {
+        support::tua()
+            .arg("check")
+            .current_dir(temp.path())
+            .output()
+            .unwrap()
+    };
+    let positive = check();
+    assert!(positive.status.success(), "{positive:?}");
+
+    fs::write(
+        main,
+        source.replace(
+            "return update",
+            "effect:send(\"basis\", love.math.newTransform())\n\
+             effect:send(\"pose\", \"diagonal\", pose)\n\
+             local function unknownShader(shader: Shader)\n  shader:send(\"pose\", \"diagonal\", pose)\nend\n\
+             return update",
+        ),
+    )
+    .unwrap();
+    let negative = check();
+    let diagnostics = String::from_utf8_lossy(&negative.stderr);
+    assert!(!negative.status.success(), "{negative:?}");
+    assert!(
+        diagnostics.contains("TL2015: Invalid value for shader uniform 'basis' (mat2)"),
+        "{diagnostics}"
+    );
+    assert!(
+        diagnostics
+            .contains("TL2015: Expected 'row' or 'column' matrix layout for shader uniform 'pose'"),
+        "{diagnostics}"
+    );
+    assert!(
+        diagnostics.contains("TL2015: Expected 'row' or 'column' shader matrix layout"),
+        "{diagnostics}"
+    );
+    assert!(!diagnostics.contains("TL1100"), "{diagnostics}");
+}
+
 fn build_and_run(temp: &TempProject, lua: &str) -> (String, String) {
-    let build = Command::new(env!("CARGO_BIN_EXE_tua"))
+    let build = support::tua()
         .arg("build")
         .current_dir(temp.path())
         .output()
@@ -102,10 +171,11 @@ fn safe_send_skips_missing_uniforms_and_warns_once() {
 
     let temp = TempProject::new();
     fs::write(
-        temp.path().join("src/main.tua"),
-        r#"
+        temp.path().join("src/main.lua"),
+        r#"local ShaderScan = require("tuashaderscan")
+
 local sent = {}
-local shader: any = {
+local shader = {
   hasUniform = function(self, name) return name == "active" end,
   send = function(self, name, ...) table.insert(sent, { name, ... }) end,
 }
@@ -140,8 +210,9 @@ fn shader_scan_suggests_the_built_game_path_for_a_source_root_prefix() {
 
     let temp = TempProject::new();
     fs::write(
-        temp.path().join("src/main.tua"),
-        r#"
+        temp.path().join("src/main.lua"),
+        r#"local ShaderScan = require("tuashaderscan")
+
 local files = {
   ["assets/effect.glsl"] = "vec4 effect(vec4 color, Image image, vec2 uv, vec2 pixel) { return color; }",
 }
@@ -178,8 +249,9 @@ fn includes_expand_once_and_compiler_errors_map_to_the_included_file() {
 
     let temp = TempProject::new();
     fs::write(
-        temp.path().join("src/main.tua"),
-        r##"
+        temp.path().join("src/main.lua"),
+        r##"local ShaderScan = require("tuashaderscan")
+
 local files = {
   ["shaders/root.glsl"] = '#include "shaders/lib/a.glsl"\nvec4 effect() { return vec4(helper()); }',
   ["shaders/lib/a.glsl"] = '#include "shaders/lib/b.glsl"\nfloat helper() { return nested(); }',
@@ -275,8 +347,9 @@ fn compiled_callback_precedes_publication_and_failed_setup_keeps_last_shader() {
     };
     let temp = TempProject::new();
     fs::write(
-        temp.path().join("src/main.tua"),
-        r#"
+        temp.path().join("src/main.lua"),
+        r#"local ShaderScan = require("tuashaderscan")
+
 local files = { ["shaders/effect.glsl"] = "FIRST" }
 local messages = {}
 print = function(message) messages[#messages + 1] = message end
@@ -295,7 +368,7 @@ _G.love = {
 local scanner = ShaderScan.new()
 local fail_setup = true
 local callbacks = 0
-scanner.on_compiled = function(name: string, path: string, shader: Shader, previous: Shader | nil)
+scanner.on_compiled = function(name, path, shader, previous)
   callbacks = callbacks + 1
   assert(name == "effect" and path == "shaders/effect.glsl")
   assert(scanner.s.effect == previous)
@@ -351,8 +424,9 @@ fn preload_reports_each_result_and_cancel_keeps_completed_shaders() {
     };
     let temp = TempProject::new();
     fs::write(
-        temp.path().join("src/main.tua"),
-        r##"
+        temp.path().join("src/main.lua"),
+        r##"local ShaderScan = require("tuashaderscan")
+
 local files = {
   ["shaders/shared.glsl"] = "float helper() { return 1.0; }",
   ["shaders/one.glsl"] = '#include "shaders/shared.glsl"\nvec4 effect() { return vec4(helper()); }',
@@ -374,7 +448,7 @@ _G.love = {
 
 local scanner = ShaderScan.new()
 local activated = 0
-scanner.on_compiled = function(name: string, path: string, shader: Shader, previous: Shader | nil)
+scanner.on_compiled = function(name, path, shader, previous)
   activated = activated + 1
 end
 local progress = {}
@@ -444,7 +518,7 @@ end)
 assert(empty.done and empty.total == 0 and empty_completions == 1)
 
 local cancel_during_compile = function() end
-scanner.on_compiled = function(name: string, path: string, shader: Shader, previous: Shader | nil)
+scanner.on_compiled = function(name, path, shader, previous)
   if name == "during" then cancel_during_compile() end
 end
 local during_completions = 0
@@ -484,6 +558,11 @@ fn shader_scan_preloads_with_real_love() {
         return;
     };
     let temp = TempProject::new();
+    fs::write(
+        temp.path().join("tua.toml"),
+        "language = \"luau\"\nsource = \"src\"\n",
+    )
+    .unwrap();
     let assets = temp.path().join("src/assets");
     fs::create_dir_all(&assets).expect("create shader assets");
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/features/src/assets");
@@ -532,7 +611,7 @@ end
 "#,
     )
     .expect("write LÖVE preload source");
-    let build = Command::new(env!("CARGO_BIN_EXE_tua"))
+    let build = support::tua()
         .arg("build")
         .current_dir(temp.path())
         .output()

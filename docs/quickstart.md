@@ -25,7 +25,9 @@ src/
 src/main.tua
 ```
 
-`tua.toml` maps `src/**/*.tua` to `build/**/*.lua`. Its `main = "main.tua"`
+For a fresh project, `tua.toml` selects `language = "luau"` and maps typed
+`.tua` and `.luau` sources under `src/` to
+ordinary `.lua` under `build/`. Its `main = "main.tua"`
 setting also emits `src/main.tua` as `build/main.lua`, which is the entrypoint
 LOVE expects. Initialization creates or extends `.gitignore` with Tua's
 generated `build/`, `dist/`, and `.tua/` directories while preserving existing
@@ -41,7 +43,7 @@ Replace `src/main.tua` with this small LOVE program:
     local x: number = 80
     local speed: number = 120
 
-    function love.update(dt: number)
+    function love.update(dt)
       x += speed * dt
     end
 
@@ -87,7 +89,8 @@ inspection, and launch guidance.
 
 Normal VS Code editing is the primary Tua workflow. The extension provides
 diagnostics, formatting, completion, hover, signature help, navigation,
-rename, semantic highlighting, and inlay hints for `.tua` files.
+rename, semantic highlighting, and inlay hints for both typed suffixes,
+`.tua` and `.luau`, in adopted projects.
 
 These commands are useful immediately:
 

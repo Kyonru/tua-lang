@@ -39,7 +39,7 @@ Lua uses tables for records, sequences, and dictionaries:
 
 ```tua
 local player = { name = "Mina", health = 100 }
-local names: string[] = { "Mina", "Rin" }
+local names: { string } = { "Mina", "Rin" }
 local scores: { [string]: number } = { Mina = 10, Rin = 20 }
 
 print(player.name, names[1], scores["Rin"])
@@ -144,8 +144,8 @@ end
 | Logical operators | `and`, `or`, `not` |
 | Join strings | `"Score: " .. tostring(score)` |
 | Optional value type | `string \| nil` |
-| Optional record field | `{ nickname?: string }` |
-| Array type | `number[]` |
+| Optional record field | `{ nickname: string? }` |
+| Array type | `{ number }` |
 | Function type | `(value: number) -> number` |
 | Return a module API | `return { update = update }` |
 | Import a runtime module | `local Game = require("game")` |

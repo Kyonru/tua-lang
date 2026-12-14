@@ -1,0 +1,11 @@
+--- a/Analysis/include/Luau/Frontend.h
++++ b/Analysis/include/Luau/Frontend.h
+@@ -121,0 +122,3 @@
++
++    // Observe the existing module dataflow graph during analysis.
++    std::function<void(const SourceModule&, const DataFlowGraph&)> dataFlowGraphObserver;
+--- a/Analysis/src/Frontend.cpp
++++ b/Analysis/src/Frontend.cpp
+@@ -1482,0 +1483,2 @@
++    if (options.dataFlowGraphObserver)
++        options.dataFlowGraphObserver(sourceModule, dfg);

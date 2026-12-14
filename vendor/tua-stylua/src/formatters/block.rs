@@ -449,54 +449,6 @@ fn stmt_remove_leading_newlines(stmt: Stmt) -> Stmt {
             with_export_token
         ),
         #[cfg(feature = "luau")]
-        Stmt::TuaClassDeclaration(mut declaration) => {
-            let token = declaration
-                .qualifier
-                .as_ref()
-                .unwrap_or(&declaration.class_token);
-            let leading = trivia_remove_leading_newlines(token.leading_trivia().collect());
-            let token = token.update_leading_trivia(FormatTriviaType::Replace(leading));
-            if declaration.qualifier.is_some() {
-                declaration.qualifier = Some(token);
-            } else {
-                declaration.class_token = token;
-            }
-            Stmt::TuaClassDeclaration(declaration)
-        }
-        #[cfg(feature = "luau")]
-        Stmt::TuaTypeImport(mut declaration) => {
-            let leading =
-                trivia_remove_leading_newlines(declaration.keyword.leading_trivia().collect());
-            declaration.keyword = declaration
-                .keyword
-                .update_leading_trivia(FormatTriviaType::Replace(leading));
-            Stmt::TuaTypeImport(declaration)
-        }
-        #[cfg(feature = "luau")]
-        Stmt::TuaProtocolDeclaration(mut declaration) => {
-            let token = declaration
-                .export
-                .as_ref()
-                .unwrap_or(&declaration.protocol_token);
-            let leading = trivia_remove_leading_newlines(token.leading_trivia().collect());
-            let token = token.update_leading_trivia(FormatTriviaType::Replace(leading));
-            if declaration.export.is_some() {
-                declaration.export = Some(token);
-            } else {
-                declaration.protocol_token = token;
-            }
-            Stmt::TuaProtocolDeclaration(declaration)
-        }
-        #[cfg(feature = "luau")]
-        Stmt::TuaEnumDeclaration(mut declaration) => {
-            let leading =
-                trivia_remove_leading_newlines(declaration.enum_token.leading_trivia().collect());
-            declaration.enum_token = declaration
-                .enum_token
-                .update_leading_trivia(FormatTriviaType::Replace(leading));
-            Stmt::TuaEnumDeclaration(declaration)
-        }
-        #[cfg(feature = "luau")]
         Stmt::TypeDeclaration(type_declaration) => update_first_token!(
             TypeDeclaration,
             type_declaration,

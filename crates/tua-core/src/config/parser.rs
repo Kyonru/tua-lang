@@ -70,8 +70,33 @@ fn parse_config_inner(input: &str) -> Result<ProjectConfig, ConfigParseError> {
         return Err(error);
     }
 
+    if let Some(language) = document
+        .get("language")
+        .filter(|language| language.as_str() == Some("legacy"))
+    {
+        return Err(parse_error(
+            input,
+            language.span(),
+            "The legacy language selector was retired. Convert and verify your project before setting `language = \"luau\"`, or use Tua 0.12.0 with your original sources. See docs/luau-migration.md.",
+        ));
+    }
+
     let config: ProjectConfig =
         toml::from_str(input).map_err(|error| parse_error(input, error.span(), error.message()))?;
+    if config.language == crate::ProjectLanguage::Luau
+        && (config.extension.is_empty()
+            || matches!(config.extension.as_str(), "lua" | "tdialogue")
+            || !config
+                .extension
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'))
+    {
+        return Err(parse_error(
+            input,
+            document.get("extension").and_then(|item| item.span()),
+            "Luau typed extensions must be nonempty ASCII names other than lua or tdialogue; rename formerly typed .lua sources before migration",
+        ));
+    }
     if config.package_pipelines.len() > 64 {
         return Err(parse_error(
             input,
@@ -727,11 +752,22 @@ mod tests {
     }
 
     #[test]
-    fn default_template_matches_default_config_text() {
+    fn generated_project_templates_select_luau() {
         const DEFAULT_TEMPLATE: &str = include_str!("../../../../config/templates/default.toml");
+        const MINIMAL_TEMPLATE: &str = include_str!("../../../../config/templates/minimal.toml");
 
-        assert_eq!(DEFAULT_TEMPLATE, DEFAULT_CONFIG_TEXT);
-        parse_config(DEFAULT_TEMPLATE).expect("generated default template must be usable");
+        assert_eq!(
+            DEFAULT_TEMPLATE.strip_prefix("language = \"luau\"\n"),
+            Some(DEFAULT_CONFIG_TEXT)
+        );
+        for template in [DEFAULT_TEMPLATE, MINIMAL_TEMPLATE] {
+            assert_eq!(
+                parse_config(template)
+                    .expect("generated project template")
+                    .language,
+                crate::ProjectLanguage::Luau
+            );
+        }
     }
 
     #[test]

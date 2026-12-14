@@ -83,6 +83,10 @@ pub enum LexicalRegion {
 /// The region at `offset`, lexing `source` from its start. An unterminated
 /// short string ends at the newline, as Lua reports it.
 pub fn lexical_region_at(source: &str, offset: usize) -> LexicalRegion {
+    lexical_region_at_with_luau(source, offset, false)
+}
+
+fn lexical_region_at_with_luau(source: &str, offset: usize, luau: bool) -> LexicalRegion {
     let bytes = source.as_bytes();
     let end = offset.min(bytes.len());
     let mut index = 0;
@@ -112,6 +116,10 @@ pub fn lexical_region_at(source: &str, offset: usize) -> LexicalRegion {
                     index += 1;
                 }
             }
+            b'`' if luau => match interpolated_string_end(bytes, index, end) {
+                Some(close) => index = close,
+                None => return LexicalRegion::String,
+            },
             quote @ (b'"' | b'\'') => {
                 let mut cursor = index + 1;
                 loop {
@@ -134,12 +142,98 @@ pub fn lexical_region_at(source: &str, offset: usize) -> LexicalRegion {
     LexicalRegion::Code
 }
 
+// Ghost text is intentionally excluded from a whole interpolated string,
+// including its embedded expressions. Native menu completion still owns
+// those expressions. Match nested braces, comments, strings and nested
+// interpolations so a quote inside an expression cannot end the outer token.
+fn interpolated_string_end(bytes: &[u8], start: usize, end: usize) -> Option<usize> {
+    let mut cursor = start + 1;
+    // Zero is a string segment, positive depth is its embedded expression.
+    let mut frames = vec![0usize];
+    while cursor < end {
+        let depth = frames.last_mut()?;
+        let byte = bytes[cursor];
+        if *depth == 0 {
+            match byte {
+                b'\\' => cursor += 2,
+                b'`' => {
+                    frames.pop();
+                    cursor += 1;
+                    if frames.is_empty() {
+                        return Some(cursor);
+                    }
+                }
+                b'{' => {
+                    *depth = 1;
+                    cursor += 1;
+                }
+                _ => cursor += 1,
+            }
+        } else {
+            match byte {
+                b'{' => {
+                    *depth += 1;
+                    cursor += 1;
+                }
+                b'}' => {
+                    *depth -= 1;
+                    cursor += 1;
+                }
+                b'`' => {
+                    frames.push(0);
+                    cursor += 1;
+                }
+                quote @ (b'"' | b'\'') => {
+                    cursor += 1;
+                    loop {
+                        if cursor >= end {
+                            return None;
+                        }
+                        match bytes[cursor] {
+                            b'\\' => cursor += 2,
+                            byte if byte == quote || byte == b'\n' => {
+                                cursor += 1;
+                                break;
+                            }
+                            _ => cursor += 1,
+                        }
+                    }
+                }
+                b'-' if bytes.get(cursor + 1) == Some(&b'-') => {
+                    cursor = if let Some(level) = long_bracket_level(bytes, cursor + 2) {
+                        find_long_bracket_close(bytes, cursor + 2 + level + 2, level)?
+                    } else {
+                        memchr_newline(bytes, cursor)? + 1
+                    };
+                }
+                b'[' => {
+                    cursor = if let Some(level) = long_bracket_level(bytes, cursor) {
+                        find_long_bracket_close(bytes, cursor + level + 2, level)?
+                    } else {
+                        cursor + 1
+                    };
+                }
+                _ => cursor += 1,
+            }
+        }
+    }
+    None
+}
+
 /// The cursor context for `offset`, or `None` when inline completion must not
 /// run: inside a string or comment, or with nothing but indentation before
 /// the cursor on its line.
 pub fn cursor_context(source: &str, offset: usize) -> Option<CursorContext> {
+    cursor_context_with_luau(source, offset, false)
+}
+
+pub(crate) fn cursor_context_with_luau(
+    source: &str,
+    offset: usize,
+    luau: bool,
+) -> Option<CursorContext> {
     let offset = offset.min(source.len());
-    if lexical_region_at(source, offset) != LexicalRegion::Code {
+    if lexical_region_at_with_luau(source, offset, luau) != LexicalRegion::Code {
         return None;
     }
 

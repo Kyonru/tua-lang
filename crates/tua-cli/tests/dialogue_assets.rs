@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
+
+mod support;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -28,7 +30,10 @@ impl Project {
             "tua-dialogue-assets-{}-{nonce}-{sequence}",
             std::process::id()
         )));
-        project.write("tua.toml", "source = \"src\"\nout = \"build\"\n");
+        project.write(
+            "tua.toml",
+            "language = \"luau\"\nsource = \"src\"\nout = \"build\"\n",
+        );
         project.write("src/main.tua", HOST);
         project.write("src/scenes/intro.tdialogue", SCENE);
         project
@@ -39,7 +44,7 @@ impl Project {
         fs::write(path, source).unwrap();
     }
     fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_tua"))
+        support::tua()
             .args(args)
             .current_dir(&self.0)
             .output()
@@ -148,7 +153,10 @@ fn duplicate_text_ids_are_project_errors_and_in_place_builds_still_work() {
     assert!(!invalid.status.success());
     assert!(String::from_utf8_lossy(&invalid.stderr).contains("duplicated across project"));
     fs::remove_file(project.0.join("src/other.tdialogue")).unwrap();
-    project.write("tua.toml", "source = \"src\"\nout = \"src\"\n");
+    project.write(
+        "tua.toml",
+        "language = \"luau\"\nsource = \"src\"\nout = \"src\"\n",
+    );
     project.success(&["build"]);
     project.success(&["build"]);
     assert!(project.0.join("src/scenes/intro.lua").is_file());
@@ -190,7 +198,15 @@ fn shared_character_modules_build_once_and_validate_each_dialogue_reference() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(errors.contains("required string `name`"), "{errors}");
+    for file in ["again.tdialogue", "intro.tdialogue"] {
+        let expected = format!("{file}:5:1 error TL1100");
+        assert!(errors.contains(&expected), "{errors}");
+    }
+    assert!(
+        errors.contains("accessing `name` results in `number`")
+            && errors.contains("`number` is not a subtype of `string`"),
+        "{errors}"
+    );
     assert!(!project.run(&["build"]).status.success());
     assert_eq!(
         fs::read_to_string(project.0.join("build/scenes/intro.lua")).unwrap(),
@@ -219,5 +235,11 @@ fn conditional_dialogue_builds_and_extracts_disabled_reasons() {
     project.write("src/context.tua", "return Dialogue.context({facts = Save.shape(Save.record({coins = Save.string(''), unlocked = Save.boolean(false), bonus = Save.optional(Save.number(0))})), locals = Save.shape(Save.record({visits = Save.number(0)}))})\n");
     let output = project.run(&["check"]);
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("invalid condition operands"));
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    for position in ["6:45", "13:24"] {
+        let expected = format!(
+            "intro.tdialogue:{position} error TL5012: Invalid dialogue condition operands for '>='"
+        );
+        assert!(diagnostics.contains(&expected), "{diagnostics}");
+    }
 }

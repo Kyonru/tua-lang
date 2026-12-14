@@ -9,7 +9,7 @@ use super::dataset::{self, ManifestSet, SetRole};
 use super::metrics::{precision_coverage_curve, score, snippet_literal_prefix, tokens};
 use super::*;
 use crate::inline_completion::eligibility::cursor_context;
-use crate::{AnalysisHost, AnalysisSourceKind, AnalysisWarmPriority};
+use crate::{AnalysisHost, AnalysisSourceKind};
 
 fn request<'a>(document: &'a str, declared: Option<&'a BTreeSet<String>>) -> Request<'a> {
     let offset = document.find('|').expect("cursor marker");
@@ -69,8 +69,8 @@ fn production_phase2_host(continuation: &str) -> (TempDir, AnalysisHost, PathBuf
     static NEXT_FIXTURE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let fixture = NEXT_FIXTURE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let temp = TempDir::new(&format!("phase2-required-module-{fixture}"));
-    let active = temp.path().join("main.tua");
-    let support = temp.path().join("helper.tua");
+    let active = temp.path().join("main.lua");
+    let support = temp.path().join("helper.lua");
     let source = "local Helper = require('helper')\ndraw(player,".to_owned();
     let support_source = format!("draw(player,{continuation}\ndraw(player,{continuation}");
     std::fs::write(&active, &source).expect("write active fixture");
@@ -106,7 +106,7 @@ fn production_phase2_candidate(
         declared_callbacks: None,
         include_ecs: false,
         path,
-        language: "tua",
+        language: "lua",
         retrieval_index: None,
         ngram_index: None,
         allow_target_file_other_lines: false,
@@ -1405,40 +1405,56 @@ fn phase3_reports_model_costs_and_both_experimental_backends() {
 }
 
 #[test]
-fn peeking_never_builds_and_matches_only_the_current_source() {
-    let path = PathBuf::from("src/main.tua");
-    let mut host = AnalysisHost::new();
-    host.set_file_with_kind(
-        &path,
-        "function love.update(dt: number)\nend\n",
-        AnalysisSourceKind::Tua,
+fn native_menu_and_warmup_follow_the_current_mixed_suffix_source() {
+    let temp = TempDir::new("native-facts");
+    let document = "local engine = require(\"./engine\")\nlocal sample = engine.sp\nfunction love.update(dt)\nend\n";
+    let path = temp.path().join("main.luau");
+    std::fs::write(&path, document).expect("write main");
+    std::fs::write(temp.path().join("engine.tua"), "return { speed = 10 }\n")
+        .expect("write engine");
+    let project = dataset::load_project(temp.path()).expect("load project");
+    let luau = EvalLuauProject::load(&project);
+    let mut host = source_host(&project, &luau.workspace);
+    let file = project
+        .files
+        .iter()
+        .find(|file| file.path == path)
+        .expect("load .luau file");
+    let offset = document.find("engine.sp").expect("member use") + "engine.sp".len();
+    let position = SourcePosition {
+        line: 2,
+        column: 25,
+    };
+    let context = cursor_context(document, offset).expect("member cursor");
+    let options = EvalOptions::default();
+    let mut warmup = WarmupAccumulator::default();
+    let original = document_facts(
+        &host,
+        &luau,
+        file,
+        document,
+        position,
+        offset,
+        context,
+        &options,
+        Some(&mut warmup),
     );
-
-    let before = host.cache_stats();
+    assert_eq!(original.parses, Some(true));
+    assert_eq!(original.selected.expect("native menu").text, "speed");
     assert_eq!(
-        host.peek_declared_love_callbacks(&path),
-        None,
-        "nothing is cached yet"
+        original.declared_callbacks,
+        Some(BTreeSet::from(["update".to_owned()]))
     );
-    assert_eq!(host.cache_stats(), before, "a miss builds nothing");
+    assert_eq!(warmup.with_facts, 1);
 
-    host.warm_file(&path, AnalysisWarmPriority::High);
-    let warmed = host.cache_stats();
-    let declared = host
-        .peek_declared_love_callbacks(&path)
-        .expect("cached facts");
-    assert_eq!(declared, BTreeSet::from(["update".to_owned()]));
-    assert_eq!(host.cache_stats(), warmed, "a hit records nothing");
-
-    host.open_document_with_kind(
-        &path,
-        "function love.draw()\nend\n",
-        AnalysisSourceKind::Tua,
+    let edited = document.replace("update(dt)", "draw()");
+    host.open_document_with_kind(&path, edited.clone(), file.kind);
+    let current = document_facts(
+        &host, &luau, file, &edited, position, offset, context, &options, None,
     );
     assert_eq!(
-        host.peek_declared_love_callbacks(&path),
-        None,
-        "a stale entry is never returned"
+        current.declared_callbacks,
+        Some(BTreeSet::from(["draw".to_owned()]))
     );
 }
 

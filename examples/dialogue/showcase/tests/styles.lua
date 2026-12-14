@@ -31,7 +31,9 @@ local function beforeFrame(context)
     love.keypressed("down")
     assert(host.settings.selected == 4)
   end
-  if frame == 473 then love.keypressed("h") end
+  if frame == 473 then
+    love.keypressed("h")
+  end
   if frame == 485 then
     love.keypressed("h")
     host.settings.mode = "bubble"
@@ -40,11 +42,17 @@ local function beforeFrame(context)
     host.locale()
     assert(host.enqueue("radio"))
   end
-  if frame == 497 then love.keypressed("tab") end
-  if frame == 509 then love.keypressed("tab") end
+  if frame == 497 then
+    love.keypressed("tab")
+  end
+  if frame == 509 then
+    love.keypressed("tab")
+  end
 end
 local function verify(context)
   assert(host.player():snapshot().state ~= "faulted")
-  print("SHOWCASE_STYLES_OK 56 style/portrait/size combinations; choices, French, radio, transcript")
+  print(
+    "SHOWCASE_STYLES_OK 56 style/portrait/size combinations; choices, French, radio, transcript"
+  )
 end
 return { setup = setup, beforeFrame = beforeFrame, verify = verify }

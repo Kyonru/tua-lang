@@ -105,7 +105,10 @@ mod tests {
     fn bundled_sources_remain_parseable_examples() {
         crate::parse_lua_source("bundled/lua_idioms.lua", LUA_IDIOMS)
             .expect("bundled Lua idioms should parse as Lua");
-        crate::parse_tua_source("bundled/love_patterns.tua", LOVE_PATTERNS)
-            .expect("bundled LOVE patterns should parse as Tua");
+        let syntax = crate::analysis::luau_spike::scan_authored_syntax(LOVE_PATTERNS).unwrap();
+        assert_eq!(
+            syntax,
+            crate::analysis::luau_spike::LuauRequireScanStatus::Checked
+        );
     }
 }

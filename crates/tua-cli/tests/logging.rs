@@ -9,7 +9,7 @@ fn referenced_log_is_bundled_and_emitted_lua_reports_its_call_site() {
     fs::create_dir(project.path().join("src")).unwrap();
     fs::write(
         project.path().join("tua.toml"),
-        "source = \"src\"\nemit_maps = true\n",
+        "language = \"luau\"\nsource = \"src\"\nemit_maps = true\n",
     )
     .unwrap();
     fs::write(
@@ -58,7 +58,11 @@ fn referenced_log_is_bundled_and_emitted_lua_reports_its_call_site() {
 fn unused_log_is_absent_from_a_build() {
     let project = support::TempDir::new("logging-unused");
     fs::create_dir(project.path().join("src")).unwrap();
-    fs::write(project.path().join("tua.toml"), "source = \"src\"\n").unwrap();
+    fs::write(
+        project.path().join("tua.toml"),
+        "language = \"luau\"\nsource = \"src\"\n",
+    )
+    .unwrap();
     fs::write(project.path().join("src/main.tua"), "print(\"hello\")\n").unwrap();
     let build = support::tua()
         .arg("build")

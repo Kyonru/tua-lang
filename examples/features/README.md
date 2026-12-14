@@ -1,10 +1,14 @@
 # features
 
-Buildable feature tour for tua language and editor behavior.
+Buildable feature tour for standard Luau authoring and Tua game/editor behavior.
+Use a Luau-enabled migration build; this project already selects the adopted
+mode in `tua.toml`. The WAV, OGG and font fixtures are intentionally metadata
+placeholders, so replace those with playable assets before running the entire
+tour in LÖVE. The headless modules can run without LÖVE after building.
 
 ```sh
-cargo run -p tua-cli -- check
-cargo run -p tua-cli -- build
+tua check
+tua build
 ```
 
 From the repository root:
@@ -22,6 +26,10 @@ guides cannot silently omit an example.
 
 ## Files
 
+- `src/level_authoring.tua` samples a world-space corner from a generated level.
+  The level importer reads the small PGM height map and manifest under `maps/`.
+  See the [Level Authoring guide](../../docs/levels/index.md).
+
 - `src/dialogue.tua` constructs a typed, renderer-independent dialogue player and
   demonstrates bounded history, accepted replies, owned snapshots and redaction.
   The separate `examples/dialogue` project demonstrates authored `.tdialogue`
@@ -36,9 +44,9 @@ guides cannot silently omit an example.
   locale selected explicitly at runtime.
 
 - `src/types.tua` covers primitive types, `any`, aliases, table shapes,
-  optional fields, unions, literal string unions, erased enum sugar, and
+  optional fields, unions, literal string unions, and
   annotated locals.
-- `src/functions.tua` covers annotated function parameters and returns, default
+- `src/functions.tua` covers annotated function parameters and returns, explicit nil defaults
   and optional parameters, inferred return hovers, call checking, and
   table-field mutation.
 - `src/compound.tua` covers `+=`, `-=`, `*=`, `/=`, and `%=` lowering for
@@ -52,9 +60,8 @@ guides cannot silently omit an example.
   inference, optional typed `table.remove` results, and the permissive `any` boundary.
 - `src/modules.tua` covers normal Lua `require(...)` usage, plain Lua module
   interop, and cross-file go to definition for required module exports.
-- `src/imports.tua` covers static `import(...)` module bindings that resolve
-  child-relative and project-module paths, participate in module-aware editor
-  features, and emit plain Lua `require(...)` calls.
+- `src/imports.tua` covers standard `require(...)` module bindings that resolve
+  child-relative and project-module paths and emit canonical plain Lua requires.
 - `src/require_graph.tua` covers snapshot-indexed require edges and export
   lookup for `.tua` and `.lua` modules.
 - `src/scopes.tua` covers lexical scope maps, shadowed locals, and module
@@ -62,16 +69,12 @@ guides cannot silently omit an example.
 - `src/project_types.tua` covers the project-aware type database: aliases
   resolved through `require` aliases and LuaDoc-provided types from `.lua`
   files, including LuaDoc overload and typed-vararg examples.
-- `src/classes.tua` covers optimized class syntax, open/final inheritance,
-  `super`, `Self`, typed array fields initialized with `{}`, constructor
-  lowering, exact method contracts, final-method devirtualization, and class
-  runtime `is` checks.
-- `src/protocols.tua` covers method-only protocols, explicit class conformance,
-  bounded generic helpers, heterogeneous protocol-typed arrays, and checked
-  method dispatch. Go to Definition on a protocol name in an `implements`
-  clause opens its declaration. Its assertions can run with Lua without LOVE.
+- `src/classes.tua` covers ordinary Lua prototype tables and metatables,
+  structural instance data, shared methods, and explicit typed construction.
+- `src/protocols.tua` covers structural function contracts, heterogeneous
+  arrays, and checked dispatch. Its assertions can run with Lua without LÖVE.
 - `src/generics.tua` covers generic aliases, inferred generic function calls,
-  and generic class constructor inference with concrete member types.
+  and generic factory inference with concrete member types.
 - `src/polymorphism.tua` and `src/polymorphism/actors.tua` demonstrate imported
   instance types, base-typed collections, virtual dispatch, and explicit typed
   adapters for unrelated objects. After building, run their assertions without
@@ -79,8 +82,8 @@ guides cannot silently omit an example.
 - `src/lua_cheatsheet.tua` is an extensive Lua-in-Tua cheatsheet based on the
   referenced Lua cheatsheet. It covers comments, primitives, tables, operators,
   shorthand function calls, lookups, control flow, functions, closures,
-  varargs, modules, metatables, prototype inheritance, typed iterator hooks,
-  runtime `is` checks, OOP-style methods, scoped `Self` annotations, error
+  varargs, modules, metatables, prototype inheritance, portable explicit iterators,
+  runtime tag checks, OOP-style methods, typed receivers, error
   handling, standard libraries, coroutines, environments, debug/GC APIs, LuaJIT
   boundaries, and LÖVE helper surfaces, with comments describing how Tua should
   interpret each feature.
@@ -93,14 +96,14 @@ guides cannot silently omit an example.
   arrays, LuaCATS tuples, dictionaries, function types, shallow metadata tags, and
   resolved deprecation metadata.
 - `src/comments.tua` demonstrates documentation comments on a function and a
-  class method, including parameter and return descriptions for editor hover.
+  prototype method, including parameter and return descriptions for editor hover.
 - `src/inline_ignores.tua` and `src/inline_ignores_file.tua` demonstrate
   default exact-code suppression on the same line, next line, or an entire
   file from its first nonblank line.
 - `src/luahelper_lints.tua` demonstrates opt-in LuaHelper parity diagnostics
   for assignment/local declaration arity, unused assignments, and local
   functions that are referenced but never directly called. Its commented
-  primitive-operator example explains the unconditional TL1003 error.
+  primitive-operator example explains the upstream TL1100 type error.
 - `src/luajit.tua` demonstrates stable inferred locals alongside opt-in
   LuaJIT guidance for table-shape drift, hot-loop dynamic writes, and the
   `any` escape hatch. The feature is disabled by default, so the example

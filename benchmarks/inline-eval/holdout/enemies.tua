@@ -9,7 +9,7 @@ type Enemy = {
   alive: boolean,
 }
 
-local enemies: Enemy[] = {}
+local enemies: { Enemy } = {}
 local spawnTimer = 0
 local spawnInterval = 1.2
 

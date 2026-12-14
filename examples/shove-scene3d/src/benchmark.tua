@@ -1,0 +1,44 @@
+-- Measure presentation intervals on the normal draw path. Read pixels only during warmup.
+local function start(resolution: (number) -> (), verify: () -> ())
+  local modes = { 1, 2, 2, 1 }
+  local pass, frame = 1, 0
+  local samples = {}
+  local startTime, previous = 0, 0
+  local function step()
+    local now = love.timer.getTime()
+    if frame == 1 then
+      verify()
+    end
+    if frame == 24 then
+      startTime, previous = now, now
+    elseif frame > 24 then
+      samples[#samples + 1] = (now - previous) * 1000
+      previous = now
+    end
+    if #samples == 120 then
+      table.sort(samples)
+      print(
+        string.format(
+          "SHOVE %dx%d: %d frames, %.2f FPS, median %.2f ms, p90 %.2f ms",
+          modes[pass] * 320,
+          modes[pass] * 240,
+          #samples,
+          #samples / (now - startTime),
+          samples[60],
+          samples[108]
+        )
+      )
+      pass += 1
+      if pass > #modes then
+        love.event.quit()
+        return
+      end
+      resolution(modes[pass])
+      frame, samples = 0, {}
+    end
+    frame += 1
+  end
+  return { step = step }
+end
+
+return { start = start }

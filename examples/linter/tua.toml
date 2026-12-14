@@ -1,0 +1,6 @@
+language = "luau"
+source = "src"
+
+[diagnostics]
+undefined_variables = true
+unused_locals = true

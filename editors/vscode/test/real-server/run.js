@@ -4,9 +4,9 @@ const fs = require("fs");
 const net = require("net");
 const os = require("os");
 const path = require("path");
-const { runTests, downloadAndUnzipVSCode } = require("@vscode/test-electron");
+const { runTests } = require("@vscode/test-electron");
 const { spawnSync } = require("child_process");
-const { localVSCodeExecutable, localVSCodeCliArgs } = require("../vscode-executable");
+const { downloadVSCodeExecutable, localVSCodeExecutable, localVSCodeCliArgs } = require("../vscode-executable");
 
 async function main() {
   const portServer = net.createServer();
@@ -30,7 +30,7 @@ async function main() {
   try {
     let vscodeExecutablePath = localVSCodeExecutable();
     if (vsix) {
-      vscodeExecutablePath ||= await downloadAndUnzipVSCode();
+      vscodeExecutablePath ||= await downloadVSCodeExecutable();
       const [cli, ...cliArgs] = localVSCodeCliArgs(vscodeExecutablePath);
       const installed = path.join(tempRoot, "extensions");
       const result = spawnSync(cli, [...cliArgs, "--user-data-dir", path.join(tempRoot, "user-data"),
@@ -58,7 +58,6 @@ async function main() {
       },
       launchArgs: [
         workspacePath,
-        "--disable-extensions",
         "--disable-workspace-trust",
         `--user-data-dir=${path.join(tempRoot, "user-data")}`,
         `--extensions-dir=${path.join(tempRoot, "extensions")}`,
@@ -115,7 +114,7 @@ function createProject(workspacePath) {
   fs.copyFileSync(path.resolve(__dirname, "../../../../examples/love-full/game/assets/sniglet.otf"), fontPath);
   fs.writeFileSync(
     configPath,
-    ['source = "src"', 'out = "build"', 'main = "main.tua"', ""].join("\n"),
+    ['language = "luau"', 'source = "src"', 'out = "build"', 'main = "main.tua"', ""].join("\n"),
   );
   fs.writeFileSync(
     helperPath,
@@ -141,8 +140,12 @@ function createProject(workspacePath) {
     '  position.x += dt',
     'end)',
     'local bullets = objectPool({',
-    '  create = function() return { x = 0 } end,',
-    '  reset = function(item) item.x = 0 end,',
+    '  create = function()',
+    '    return { x = 0 }',
+    '  end,',
+    '  reset = function(item)',
+    '    item.x = 0',
+    '  end,',
     '  initial = 1,',
     '})',
     'local bullet = bullets:acquire()',
@@ -154,7 +157,7 @@ function createProject(workspacePath) {
     'return { movement = movement, bullets = bullets, events = EnemyEvents }',
     '',
   ].join("\n"));
-  fs.writeFileSync(hoverGlobalsPath, "function loadAssets() return true end\n");
+  fs.writeFileSync(hoverGlobalsPath, "function loadAssets()\n  return true\nend\n");
   fs.writeFileSync(hoverBridgePath, 'require("hover_globals")\n');
   fs.writeFileSync(hoverActionsPath, [
     'require("hover_bridge")',
@@ -166,40 +169,30 @@ function createProject(workspacePath) {
     "loadAssets()",
     "",
   ].join("\n"));
-  fs.writeFileSync(
-    contractsPath,
-    [
-      "export type Box<T> = { value: T }",
-      "",
-      "export protocol Updatable {",
-      "  --- advances the actor by one frame",
-      "  update(dt: number): nil",
-      "  draw(): nil",
-      "}",
-      "",
-    ].join("\n"),
-  );
-  fs.writeFileSync(
-    actorsPath,
-    [
-      'import type { Box, Updatable } from "./contracts"',
-      "final class Particle implements Updatable {",
-      "  update(dt: number): nil {}",
-      "  draw(): nil {}",
-      "}",
-      "",
-    ].join("\n"),
-  );
-  fs.writeFileSync(
-    headerCompletionPath,
-    [
-      'import type { Updatable } from "./contracts"',
-      "final class HeaderProbe<",
-      "  T: Up",
-      "> implements Up",
-      "",
-    ].join("\n"),
-  );
+  fs.writeFileSync(contractsPath, `export type Box<T> = { value: T }
+
+export type Updatable = {
+  --- advances the actor by one frame
+  update: (self: Updatable, dt: number) -> (),
+  draw: (self: Updatable) -> (),
+}
+
+return {}
+`);
+  fs.writeFileSync(actorsPath, `local Contracts = require("./contracts")
+local Particle: Contracts.Updatable = {
+  update = function(self, dt) end,
+  draw = function(self) end,
+}
+
+return Particle
+`);
+  fs.writeFileSync(headerCompletionPath, `local Contracts = require("./contracts")
+type GenericArgument = Contracts.Box<Contracts.Updatable>
+type MethodOwner = Contracts.Updatable
+
+return {}
+`);
   fs.writeFileSync(
     genericPath,
     [
@@ -211,103 +204,111 @@ function createProject(workspacePath) {
       "",
     ].join("\n"),
   );
-  fs.writeFileSync(
-    genericClassPath,
-    [
-      "open class Box<T> {",
-      "  value: T",
-      "",
-      "  init(value: T) {",
-      "    self.value = value",
-      "  }",
-      "",
-      "  get(): T {",
-      "    return self.value",
-      "  }",
-      "}",
-      "",
-      "final class NumberBox extends Box<number> {",
-      "  init(value: number) {",
-      "    super(value)",
-      "  }",
-      "}",
-      "",
-      "export type BoxInstance<T> = Box<T>",
-      "export type NumberBoxInstance = NumberBox",
-      "return { Box = Box, NumberBox = NumberBox }",
-      "",
-    ].join("\n"),
-  );
-  fs.writeFileSync(
-    protocolStubsPath,
-    [
-      'import type { Updatable } from "./contracts"',
-      "open class Base {",
-      "  update(dt: number): nil {}",
-      "}",
-      "final class Actor extends Base implements Updatable {",
-      "}",
-      "",
-    ].join("\n"),
-  );
-  fs.writeFileSync(
-    cyclicProtocolAPath,
-    [
-      'import type { B } from "./cyclic_b"',
-      "export protocol A {",
-      "  f(value: B): nil",
-      "  next(): B",
-      "}",
-      "",
-    ].join("\n"),
-  );
-  fs.writeFileSync(
-    cyclicProtocolBPath,
-    [
-      'import type { A } from "./cyclic_a"',
-      "export protocol B {",
-      "  --- accepts the paired A protocol",
-      "  g(value: A): nil",
-      "  previous(): A",
-      "}",
-      "",
-    ].join("\n"),
-  );
-  fs.writeFileSync(
-    cyclicProtocolValuePath,
-    [
-      'import type { A } from "./cyclic_a"',
-      'import type { B } from "./cyclic_b"',
-      "final class Value implements A, B {",
-      "  f(value: B): nil {}",
-      "  next(): B { return self }",
-      "  g(value: A): nil {}",
-      "  previous(): A { return self }",
-      "}",
-      "return { Value = Value }",
-      "",
-    ].join("\n"),
-  );
-  fs.writeFileSync(
-    cyclicProtocolUsePath,
-    [
-      'import type { B } from "./cyclic_b"',
-      'import type { A } from "./cyclic_a"',
-      'local ValueModule = require("cyclic_value")',
-      "local a: A = ValueModule.Value.new()",
-      "local target: B = a:next()",
-      "local returned_a: A = target:previous()",
-      "local function consume(value: B, paired: A)",
-      "  value:g(paired)",
-      "end",
-      "",
-    ].join("\n"),
-  );
+  fs.writeFileSync(genericClassPath, `export type BoxInstance<T> = {
+  value: T,
+  get: (self: BoxInstance<T>) -> T,
+}
+
+local function get<T>(self: BoxInstance<T>): T
+  return self.value
+end
+
+local Box = {}
+
+function Box.new<T>(value: T): BoxInstance<T>
+  return { value = value, get = get }
+end
+
+export type NumberBoxInstance = BoxInstance<number>
+
+local NumberBox = {}
+
+function NumberBox.new(value: number): NumberBoxInstance
+  return Box.new(value)
+end
+
+return {
+  Box = Box,
+  NumberBox = NumberBox,
+}
+`);
+  fs.writeFileSync(protocolStubsPath, `local Contracts = require("./contracts")
+local Actor: Contracts.Updatable = {
+  update = function(self, dt) end,
+}
+
+return Actor
+`);
+  fs.writeFileSync(cyclicProtocolAPath, `export type A = {
+  f: (self: A, value: B) -> (),
+  next: (self: A) -> B,
+}
+
+export type B = {
+  --- accepts the paired A record
+  g: (self: B, value: A) -> (),
+  previous: (self: B) -> A,
+}
+
+type Exports = { A: A, B: B }
+
+local function types(): Exports
+  error("declaration-only module")
+end
+
+return types()
+`);
+  fs.writeFileSync(cyclicProtocolBPath, `export type B = index<typeof(require("./cyclic_a")), "B">
+
+type Exports = { B: B }
+
+local function types(): Exports
+  error("declaration-only module")
+end
+
+return types()
+`);
+  fs.writeFileSync(cyclicProtocolValuePath, `type A = index<typeof(require("./cyclic_a")), "A">
+type B = index<typeof(require("./cyclic_b")), "B">
+
+local function new(): A
+  local a: A
+  local b: B
+
+  a = {
+    f = function() end,
+    next = function()
+      return b
+    end,
+  }
+
+  b = {
+    g = function() end,
+    previous = function()
+      return a
+    end,
+  }
+
+  return a
+end
+
+return { Value = { new = new } }
+`);
+  fs.writeFileSync(cyclicProtocolUsePath, `type B = index<typeof(require("./cyclic_b")), "B">
+type A = index<typeof(require("./cyclic_a")), "A">
+local ValueModule = require("./cyclic_value")
+local a: A = ValueModule.Value.new()
+local target: B = a:next()
+local returned_a: A = target:previous()
+
+local function consume(value: B, paired: A)
+  value:g(paired)
+end
+`);
   fs.writeFileSync(
     mainPath,
     [
-      'import type { Box, Updatable } from "./contracts"',
-      'import type { BoxInstance, NumberBoxInstance } from "./generic_class"',
+      'local Contracts = require("./contracts")',
       'local Generic = require("generic")',
       'local BoxModule = require("generic_class")',
       "type Player = {",
@@ -321,19 +322,19 @@ function createProject(workspacePath) {
       "local uppercase_name = string.upper(player.name)",
       "local greeting = helper.greet(player.name)",
       "local screen_width = love.graphics.getWidth()",
-      "local score: Box<number> = { value = 4 }",
+      "local score: Contracts.Box<number> = { value = 4 }",
       "local score_value = score.value",
       'local generic_text = Generic.identity("ready")',
       "local imported_box = BoxModule.Box.new(42)",
-      "local typed_box: BoxInstance<number> = imported_box",
+      "local typed_box: BoxModule.BoxInstance<number> = imported_box",
       "local specialized_box = BoxModule.NumberBox.new(42)",
-      "local typed_specialized_box: NumberBoxInstance = specialized_box",
+      "local typed_specialized_box: BoxModule.NumberBoxInstance = specialized_box",
       "local imported_box_value: number = typed_box.value",
       "local imported_box_method: number = typed_box:get()",
       "local specialized_parent_value: number = typed_specialized_box.value",
       "local specialized_parent_method: number = typed_specialized_box:get()",
       "",
-      "local function tick(value: Updatable, dt: number)",
+      "local function tick(value: Contracts.Updatable, dt: number)",
       "  value:update(dt)",
       "end",
       "",

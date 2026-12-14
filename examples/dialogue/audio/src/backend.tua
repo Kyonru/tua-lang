@@ -1,9 +1,9 @@
 -- Own a fixed set of native Sources per conversation. No allocation during play.
 local function new()
-  local sources: Source[] = {}
-  local paused: Source[] = {}
-  local pools: { [string]: Source[] } = {}
-  local recordings: { [string]: Source } = {}
+  local sources: { Source } = {}
+  local paused: { Source } = {}
+  local pools: { [string]: { Source }? } = {}
+  local recordings: { [string]: Source? } = {}
   local current: Source | nil = nil
   local voiceVolume = 1
   local chatterVolume = 1
@@ -13,7 +13,7 @@ local function new()
     return source
   end
   for _, name in ipairs({ "guide", "robot" }) do
-    local pool: Source[] = {}
+    local pool: { Source } = {}
     for index = 1, 2 do
       pool[index] = load("assets/" .. name .. ".wav")
     end
@@ -78,6 +78,7 @@ local function new()
     voiceVolume = voiceGain
     chatterVolume = chatterGain
     for _, pool in pairs(pools) do
+      assert(pool ~= nil)
       for _, source in ipairs(pool) do
         if chatterGain == 0 then
           source:stop()

@@ -2,8 +2,7 @@ local image = love.graphics.newImage("assets/player.png")
 local position = vec2(0, 0)
 local velocity = vec2(0, 0)
 
-function love.load()
-end
+function love.load() end
 
 function love.update(dt: number)
   position.x += velocity.x * dt
@@ -17,13 +16,13 @@ function love.draw()
   love.graphics.pop()
 end
 
-function love.keypressed(key: string)
-end
+function love.keypressed(key: string) end
 
-final class Player {
-  x: number = 0
-  y: number = 0
-}
+local Player = {}
+
+function Player.new()
+  return { x = 0, y = 0 }
+end
 
 local flow = stateMachine({
   initial = "playing",

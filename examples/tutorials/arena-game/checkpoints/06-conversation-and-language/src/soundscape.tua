@@ -1,14 +1,14 @@
 export type Backend = {
-  update: (dt: number) -> nil,
-  scene: (active: boolean) -> nil,
-  pauseMusic: (paused: boolean) -> nil,
-  stopEffects: () -> nil,
-  shot: () -> nil,
-  hit: () -> nil,
-  hurt: () -> nil,
-  defeat: () -> nil,
-  volumes: (musicGain: number, effectsGain: number, muted: boolean) -> nil,
-  dispose: () -> nil,
+  update: (dt: number) -> (),
+  scene: (active: boolean) -> (),
+  pauseMusic: (paused: boolean) -> (),
+  stopEffects: () -> (),
+  shot: () -> (),
+  hit: () -> (),
+  hurt: () -> (),
+  defeat: () -> (),
+  volumes: (musicGain: number, effectsGain: number, muted: boolean) -> (),
+  dispose: () -> (),
 }
 local function new(backend: Backend)
   local options = { music = 0.35, effects = 0.6, muted = false }

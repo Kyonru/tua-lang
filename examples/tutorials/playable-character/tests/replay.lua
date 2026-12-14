@@ -8,8 +8,10 @@ local function setup(context)
   love.graphics.print = function(text, x, y, ...)
     if text == "A walk around the harbor" then
       local sx, sy = love.graphics.transformPoint(x, y)
-      assert(math.abs(sx - 24) < 0.000001 and math.abs(sy - 19) < 0.000001,
-        "world transform does not leak into HUD")
+      assert(
+        math.abs(sx - 24) < 0.000001 and math.abs(sy - 19) < 0.000001,
+        "world transform does not leak into HUD"
+      )
       hudDraws = hudDraws + 1
     end
     return originalPrint(text, x, y, ...)
@@ -29,7 +31,9 @@ local function setup(context)
 end
 local function beforeFrame(context)
   local frame = context.frame
-  if frame == 1 then context.key("d", true) end
+  if frame == 1 then
+    context.key("d", true)
+  end
   if frame == 6 then
     assert(host.hero.animation.position == 2, "repeated play preserves walk progress")
   end

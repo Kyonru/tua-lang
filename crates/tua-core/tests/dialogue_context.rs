@@ -1,27 +1,13 @@
+#[path = "support/dialogue_example.rs"]
+mod dialogue_example;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
 #[test]
 fn dialogue_context_runtime_lifecycle() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let emitted = dialogue_example::emit_example("context", &[]);
+    let root = &emitted.root;
     let source = include_str!("fixtures/dialogue-context/lifecycle.lua");
-    let context = tua_core::emit::emit_tua_source(
-        "context.tua",
-        include_str!("../../../examples/dialogue/context/src/context.tua"),
-    )
-    .unwrap();
-    let scene = tua_core::emit::emit_dialogue_source(
-        "scene.tdialogue",
-        include_str!("../../../examples/dialogue/context/src/scene.tdialogue"),
-    )
-    .unwrap()
-    .code;
-    let main = tua_core::emit::emit_tua_source(
-        "main.tua",
-        include_str!("../../../examples/dialogue/context/src/main.tua"),
-    )
-    .unwrap();
-    let emitted = format!("package.preload.story = function()\n{context}\nend\npackage.preload.scene = function()\n{scene}\nend\n{main}");
     let mut ran = false;
     for interpreter in ["lua", "lua5.1", "luajit"] {
         if Command::new(interpreter).arg("-v").output().is_err() {
@@ -30,14 +16,13 @@ fn dialogue_context_runtime_lifecycle() {
         ran = true;
         let mut child = Command::new(interpreter)
             .arg("-")
-            .current_dir(&root)
+            .current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let script =
-            format!("package.path = 'vendor/runtime/?.lua;' .. package.path\n{source}\n{emitted}");
+        let script = format!("{}\n{source}\n{}", emitted.preloads, emitted.main);
         child
             .stdin
             .take()

@@ -20,7 +20,9 @@ local function beforeFrame(context)
     host.player():start("@line:rich.motion")
     host.update(0)
   end
-  if frame == 180 then host.advance() end
+  if frame == 180 then
+    host.advance()
+  end
   if frame == 201 then
     love.keypressed("m")
     assert(host.view().complete)

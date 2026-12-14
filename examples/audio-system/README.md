@@ -1,6 +1,6 @@
 # Audio System Example
 
-This self-contained LOVE project demonstrates Tua's compiler-aware audio
+This self-contained LÖVE project uses standard Luau syntax in `.tua` sources and demonstrates Tua's compiler-aware audio
 workflow:
 
 - `audioSystem({...})` derives typed bus, cue, effect, and music-scene names;
@@ -10,7 +10,7 @@ workflow:
 - music scenes consume generated tempo and beat-grid metadata;
 - beat and bar events use the same typed signal API as other Tua events;
 - the built-in `audio-analysis` asset pipeline caches waveform, envelope, and
-  tempo analysis under `.tua/cache` and materializes a typed catalog under
+  tempo analysis under `.tua/cache` and materializes a standard Luau typed catalog under
   `src/generated/audio`;
 - `tua build` emits `tuaaudio.lua`, `tua/audio/design.lua`, and the signal/store
   runtime dependencies only because this project references those helpers.
@@ -31,3 +31,7 @@ Generated Lua is written to the ignored `build/` directory. The generated
 catalog sources are tracked so type checking and the VS Code Audio Explorer
 work immediately after checkout; rerunning the build refreshes them when the
 audio inputs or pipeline options change.
+
+The generated Lua data module retains the same runtime table and exposes its
+producer-owned LuaCATS return contract to the upstream analyzer. Missing catalog
+keys are nullable.

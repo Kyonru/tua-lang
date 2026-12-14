@@ -152,10 +152,10 @@ function moduleGraphHtml(webview, viewModel) {
       renderGraph(visible);
       renderInspector();
       const unresolved = graphData.edges.filter((edge) =>
-        edge.resolution.status === "missing" || edge.resolution.status === "invalid"
+        ["missing", "invalid", "duplicate"].includes(edge.resolution.status)
       ).length;
       summary.textContent = graphData.modules.length + " modules / " + graphData.edges.length +
-        " dependencies / " + unresolved + " unresolved / " + graphData.cycles.length + " cycles";
+        " dependencies / " + unresolved + " unresolved / " + graphData.cycles.length + " cycles" + (graphData.inclusionLimited ? " / inclusion paths limited" : "");
       requestAnimationFrame(drawConnections);
       persistState();
     }
@@ -247,12 +247,13 @@ function moduleGraphHtml(webview, viewModel) {
     }
 
     function unresolvedNode(edge) {
-      const button = element("button", "module-node unresolved-node");
+      const external = edge.resolution.status === "external";
+      const button = element("button", external ? "module-node" : "module-node unresolved-node");
       button.type = "button";
       button.dataset.unresolvedEdge = edge.id;
       button.dataset.nodeUri = "unresolved:" + edge.id;
       button.append(label(edge.specifier || "Invalid module", "node-file"));
-      button.append(badge(edge.resolution.status, "unresolved"));
+      button.append(badge(edge.resolution.status, external ? "kind" : "unresolved"));
       button.append(label(edge.kind + " from " + edge.sourceFile, "node-meta"));
       button.addEventListener("click", () => {
         selectedUri = edge.sourceUri;
@@ -361,7 +362,7 @@ function moduleGraphHtml(webview, viewModel) {
       content.append(metrics);
 
       const unresolved = outgoingEdges(module).filter((edge) =>
-        edge.resolution.status === "missing" || edge.resolution.status === "invalid"
+        ["missing", "invalid", "duplicate"].includes(edge.resolution.status)
       );
       if (unresolved.length > 0) {
         content.append(sectionHeading("Unresolved modules"));
@@ -416,17 +417,22 @@ function moduleGraphHtml(webview, viewModel) {
 
     function renderExports(content, module) {
       if (module.exports.length === 0) {
-        content.append(emptyState("No exported surface was inferred for this module."));
+        const detail = module.coverage === "value"
+          ? "This module returns a value rather than an exported record."
+          : "No exported surface was available for this module.";
+        content.append(emptyState(detail));
         return;
       }
       const list = element("div", "rows");
       for (const item of module.exports) {
-        const row = element("button", "row export-row");
-        row.type = "button";
+        const navigable = Boolean(item.uri && item.range);
+        const row = element(navigable ? "button" : "div", "row export-row");
+        if (navigable) row.type = "button";
         row.append(label(item.name, "row-title"), label(item.type, "type"));
-        const meta = item.documentation ? item.origin + " / " + item.documentation : item.origin;
-        row.append(label(meta, "row-meta"));
-        row.addEventListener("click", () => openLocation(module.uri, item.range));
+        const facets = [item.origin, item.typeOnly && "type export", item.truncated && "truncated type",
+          item.invalid && "unqualified type", !navigable && "no authored location", item.documentation].filter(Boolean);
+        row.append(label(facets.join(" / "), "row-meta"));
+        if (navigable) row.addEventListener("click", () => openLocation(item.uri, item.range));
         list.append(row);
       }
       content.append(list);
@@ -445,9 +451,11 @@ function moduleGraphHtml(webview, viewModel) {
           const callout = element("div", "callout warning");
           callout.append(sectionHeading("No root path"));
           callout.append(label(
-            module.inCycle
-              ? "This module is only reachable inside a dependency cycle with no resolved root importer."
-              : "No resolved path from a project root candidate reaches this module.",
+            graphData.inclusionLimited
+              ? "The bounded inclusion-path inventory is incomplete. This does not imply an unresolved dependency."
+              : module.inCycle
+                ? "This module is only reachable inside a dependency cycle with no resolved root importer."
+                : "No resolved path from a project root candidate reaches this module.",
             "body-copy",
           ));
           content.append(callout);
@@ -504,6 +512,7 @@ function moduleGraphHtml(webview, viewModel) {
     }
 
     function resolutionDetail(edge) {
+      if (edge.resolution.status === "external") return " / external runtime: " + edge.resolution.reason;
       if (edge.resolution.status === "missing") {
         return edge.resolution.searchRoots.length > 0
           ? " / searched " + edge.resolution.searchRoots.join(", ")

@@ -127,7 +127,7 @@ local Profile = Save.contract({
     [1] = Save.record({ points = Save.number(0) }),
   },
   migrations = {
-    [1] = function(old: { points: number }): { score: number }
+    [1] = function(old)
       return { score = old.points }
     end,
   },
@@ -136,7 +136,8 @@ local Profile = Save.contract({
 
 Each historical schema must be a record and have a matching direct migration for
 an integer version below the current version. Historical descriptors are copied
-when the contract is created.
+when the contract is created. The historical record supplies the inline
+callback's `old` type, and the current record checks its result.
 
 Validation rejects missing/unknown fields, invalid
 values and mismatched JSON arrays/objects; defaults do not repair old data.
@@ -153,6 +154,10 @@ completion and hover. Computed schema maps retain runtime validation but may hav
 less precise static checks. Entries without a historical schema keep the existing
 `old: any` callback behavior, including their original decoded payload. Migrations
 still convert directly to the current version, never through an automatic chain.
+
+Static Save configuration and schema validation findings use `TL5011`.
+Ordinary checked type mismatches, such as passing a string for a numeric
+snapshot field, use the adopted Luau type diagnostic `TL1100`.
 
 Use `Profile:save(snapshot)` for an explicit checkpoint.
 `persistence:update(dt)` polls the store revision and writes after the quiet

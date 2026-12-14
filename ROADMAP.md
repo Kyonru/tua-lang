@@ -10,6 +10,18 @@ workflow pages under `docs/`. Completed work belongs in
 
 ## Now
 
+### Complete The Luau Migration
+
+- Follow the gated M0–M8 upstream Luau migration in
+  [the migration plan](docs/plans/luau-migration.md) and its
+  [execution ledger](docs/plans/luau-migration-status.md).
+- Require the game-domain and extension-strategy acceptance criteria before
+  default cutover, including contextual inference, actual editor interaction,
+  portable generated Lua and stock LÖVE runtime behavior.
+- Keep the recorded legacy workloads as regression evidence during the explicit
+  project-mode transition. Do not add new general-language grammar or solver
+  features to the legacy engine.
+
 ### Qualify The Next Coordinated Release
 
 - Prepare the next CLI, server and extension release together, with current

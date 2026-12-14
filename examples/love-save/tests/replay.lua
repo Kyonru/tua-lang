@@ -5,9 +5,15 @@ local function setup(context)
 end
 local function beforeFrame(context)
   local frame = context.frame
-  if frame >= 10 and frame <= 15 then love.keypressed("space") end
-  if frame == 31 then love.keypressed("s") end
-  if frame == 61 then love.keypressed("d") end
+  if frame >= 10 and frame <= 15 then
+    love.keypressed("space")
+  end
+  if frame == 31 then
+    love.keypressed("s")
+  end
+  if frame == 61 then
+    love.keypressed("d")
+  end
   if frame == 76 then
     assert(session.ui.confirmReset)
     love.keypressed("space")
@@ -15,7 +21,9 @@ local function beforeFrame(context)
     love.keypressed("escape")
     assert(not session.ui.confirmReset and session.snapshot().score == 6)
   end
-  if frame == 91 then love.keypressed("d") end
+  if frame == 91 then
+    love.keypressed("d")
+  end
   if frame == 106 then
     love.keypressed("return")
     assert(session.snapshot().score == 0 and session.issue() == nil)

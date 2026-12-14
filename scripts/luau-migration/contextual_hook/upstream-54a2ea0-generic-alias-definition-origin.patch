@@ -1,0 +1,13 @@
+--- a/Analysis/src/ConstraintSolver.cpp
++++ b/Analysis/src/ConstraintSolver.cpp
+@@ -1584,3 +1584,7 @@
+-        // This is a new type - redefine the location.
+-        ttv->definitionLocation = constraint->location;
+-        ttv->definitionModuleName = module->name;
++        // Instantiated property locations still refer to their declaration.
++        // Keep a foreign table's module and location together.
++        if (ttv->definitionModuleName.empty() || ttv->definitionModuleName == module->name)
++        {
++            ttv->definitionLocation = constraint->location;
++            ttv->definitionModuleName = module->name;
++        }

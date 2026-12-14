@@ -1,10 +1,10 @@
 -- A reading surface for the player's bounded, plain-text history.
-export type Entry = { speaker?: string, kind?: string, text: string }
+export type Entry = { speaker: string?, kind: string?, text: string }
 local function new()
   local heading = love.graphics.newFont("assets/fonts/lora.ttf", 24)
   local body = love.graphics.newFont("assets/fonts/manrope.ttf", 18)
   local label = love.graphics.newFont("assets/fonts/manrope.ttf", 13)
-  local function draw(entries: Entry[], scroll: number): (number, number)
+  local function draw(entries: Readonly<{ Entry }>, scroll: number): (number, number)
     local width, height = love.graphics.getDimensions()
     local x = 32
     local y = 118
@@ -13,7 +13,7 @@ local function new()
     local top = y + 76
     local viewport = h - 140
     local textWidth = w - 80
-    local rows: { entry: Entry, height: number }[] = {}
+    local rows: { { entry: Readonly<Entry>, height: number } } = {}
     local total = 0
     for _, entry in ipairs(entries) do
       local _, lines = body:getWrap(entry.text, textWidth)

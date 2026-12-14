@@ -13,18 +13,24 @@ already built, rather than replacing its renderer with a dialogue framework.
 
 ## Play the checkpoint
 
+From the [Tua checkout root](index.md#follow-the-series), run:
+
 ```sh
-cd examples/tutorials/arena-game/checkpoints/06-conversation-and-language
-tua check --deny-warnings
-tua build
-love build
+(
+  cd examples/tutorials/arena-game/checkpoints/06-conversation-and-language &&
+  tua check --deny-warnings &&
+  tua build &&
+  love build
+)
 ```
 
 **Tab** switches language. Clear the wave and let remaining shots expire, then press
-**N** to talk. **Enter** advances or chooses; **Up/Down** selects a reply. Readiness
-starts the next wave only after its final line completes. Rest or **Escape** closes
-without spawning. **R/Backspace** cancel and restart/return to title. Existing audio
-and visual settings still work. Movement and firing are blocked during conversation.
+**N** to talk. **Enter** advances or chooses, and **Up/Down** selects a reply.
+After choosing Readiness or Rest, press **Enter** once more to acknowledge the
+final line. Readiness starts the next wave and Rest returns you to the cleared arena.
+**Escape** closes the conversation immediately without spawning a wave. **R/Backspace**
+cancel and restart or return to title. Existing audio and visual settings still work.
+Movement and firing are blocked during conversation.
 
 ## Extend chapter 5
 

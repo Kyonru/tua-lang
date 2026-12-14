@@ -14,18 +14,32 @@ const { loadSourceMapsFromDirectory } = require("../src/editor/source-maps");
 Module._load = originalLoad;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function writeMappedFixture(build, source, text) {
+  fs.writeFileSync(source, text);
+  fs.writeFileSync(path.join(build, "main.lua"), text);
+  fs.writeFileSync(path.join(build, "main.lua.map.json"), JSON.stringify({
+    version: 1,
+    source: path.relative(build, source),
+    generated: "main.lua",
+    lineMappings: text.split("\n").map((_, index) => ({
+      generatedLine: index + 1,
+      sourceLine: index + 1,
+    })),
+  }));
+}
+
 async function main() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "tua-profiler-native-"));
   const build = path.join(root, "build");
   const source = path.join(root, "src", "main.tua");
   fs.mkdirSync(build);
   fs.mkdirSync(path.dirname(source));
-  fs.writeFileSync(source, "function love.update(dt)\n  local x = 0\n  for i = 1, 1000000 do x = x + i end\nend\n");
   fs.writeFileSync(path.join(build, "conf.lua"), "io.stdout:setvbuf('no')\nfunction love.conf(t) t.window.visible = false; t.window.width = 64; t.window.height = 64; t.modules.audio = false; t.modules.joystick = false end\n");
   for (const name of ["tuaecs", "tuasignal", "tuabehavior", "tuastore", "tuaaudio"]) {
     fs.copyFileSync(path.resolve(__dirname, "../../../vendor/runtime", `${name}.lua`), path.join(build, `${name}.lua`));
   }
-  fs.writeFileSync(path.join(build, "main.lua"), `local started = love.timer.getTime()
+  writeMappedFixture(build, source, `local started = love.timer.getTime()
 local ecs = require("tuaecs")
 local world = ecs.world()
 local marker = ecs.component("Marker", {})
@@ -38,6 +52,7 @@ local treeApi = require("tuabehavior")
 local runner = treeApi.new(treeApi.action(function() return "success" end)):instance({})
 local audio = require("tuaaudio")({ buses = { master = { volume = 1 } } })
 local tracedRequire, tracedSystem, tracedSignal, tracedRunner, tracedAudio = require, system.update, bus.emit, runner.update, audio.update
+local originalPresent = love.graphics.present
 local checked = false
 function love.load()
   local pixels = love.image.newImageData(1, 1)
@@ -52,6 +67,7 @@ function love.update(dt)
   audio:update(dt)
   if not checked and love.timer.getTime() - started > 1.0 then
     assert(require ~= tracedRequire and system.update ~= tracedSystem and bus.emit ~= tracedSignal and runner.update ~= tracedRunner and audio.update ~= tracedAudio)
+    assert(love.graphics.present == originalPresent)
     print("TRACE_RESTORED")
     checked = true
   end
@@ -59,10 +75,6 @@ function love.update(dt)
 end
 jit.off(love.update, true)
 `);
-  fs.writeFileSync(path.join(build, "main.lua.map.json"), JSON.stringify({ version: 1, source: "../src/main.tua", generated: "main.lua", lineMappings: [
-    { generatedLine: 7, sourceLine: 1 }, { generatedLine: 8, sourceLine: 2 },
-    { generatedLine: 11, sourceLine: 3 }, { generatedLine: 21, sourceLine: 4 },
-  ] }));
   const original = fs.readFileSync(path.join(build, "main.lua"));
   const launcher = createProfileLauncher(build, path.resolve(__dirname, "../assets/profiler/shim.lua"), 0.5,
     ["ecs", "signals", "behaviors", "audio", "assets"]);
@@ -81,6 +93,7 @@ jit.off(love.update, true)
     assert.equal(report.metadata.gcPolicy, "unknown");
     assert.equal(report.metadata.mode, "profiled");
     assert(report.frameCount > 0);
+    assert(report.frames.some(frame => frame.presentMs > 0), "LÖVE did not report presentation timing");
     assert(report.sampleCount > 0, "LuaJIT profiler did not provide CPU samples");
     assert(report.sampleEvents.length > 0, "LuaJIT profiler did not retain timed sample callbacks");
     const model = buildProfileModel(report, loadSourceMapsFromDirectory(build), build);
@@ -105,9 +118,8 @@ jit.off(love.update, true)
     fs.mkdirSync(failedBuild);
     fs.copyFileSync(path.join(build, "conf.lua"), path.join(failedBuild, "conf.lua"));
     fs.copyFileSync(path.join(build, "tuasignal.lua"), path.join(failedBuild, "tuasignal.lua"));
-    fs.writeFileSync(path.join(failedBuild, "main.lua"), 'local bus = require("tuasignal").new()\nfunction love.update()\n  bus:emit("before_error")\n  error("profile boom")\nend\n');
-    fs.writeFileSync(path.join(failedBuild, "main.lua.map.json"), JSON.stringify({ version: 1,
-      source: "../src/main.tua", generated: "main.lua", lineMappings: [{ generatedLine: 4, sourceLine: 4 }] }));
+    const failureSource = path.join(root, "src", "failure.tua");
+    writeMappedFixture(failedBuild, failureSource, 'local bus = require("tuasignal").new()\nfunction love.update()\n  bus:emit("before_error")\n  error("profile boom")\nend\n');
     errorLauncher = createProfileLauncher(failedBuild, path.resolve(__dirname, "../assets/profiler/shim.lua"), 0, ["signals"]);
     errorChild = spawn(process.env.TUA_LOVE || "/Applications/LOVE.app/Contents/MacOS/love", [errorLauncher.directory], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
     errorChild.on("error", error => { output += error.message; });
@@ -117,7 +129,8 @@ jit.off(love.update, true)
     const failureModel = buildProfileModel(failed, loadSourceMapsFromDirectory(failedBuild), failedBuild);
     assert.equal(failed.reason, "error");
     assert.match(failed.errorMessage, /profile boom/u);
-    assert.equal(failureModel.failureLocation?.sourcePath, source);
+    assert.equal(failureModel.failureLocation?.sourcePath, failureSource);
+    assert.equal(failureModel.failureLocation?.sourceLine, 4);
     assert(failureModel.recentTraces.some(trace => trace.name === "before_error"));
     const inputBuild = path.join(root, "input-build");
     fs.mkdirSync(inputBuild);

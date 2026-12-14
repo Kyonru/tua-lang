@@ -1,4 +1,5 @@
--- This file intentionally breaks symbol-related standard lint rules.
+--!nocheck
+-- This file demonstrates lint diagnostics with Luau type checking disabled.
 
 -- LocalUnused (TL4005)
 local unusedLocal = 1

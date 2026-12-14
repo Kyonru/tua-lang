@@ -1,6 +1,61 @@
 use super::*;
 
 #[test]
+fn stock_runtime_modules_in_output_root_use_authored_snapshots() {
+    use tua_core::project_model::output_ownership::{fingerprint, MANIFEST};
+
+    let temp = TempProject::new("stock-runtime-output-module");
+    let source = "local runtime = require('runtime')\nreturn runtime.health\n";
+    let provider = "return { health = 10 }\n";
+    temp.write("tua.toml", "source = 'src'\nout = 'build'\n");
+    temp.write("src/main.lua", source);
+    temp.write("build/runtime.lua", provider);
+    temp.write("build/generated.lua", "return { generated = true }\n");
+    let generated = fingerprint(&temp.path.join("build/generated.lua")).unwrap();
+    temp.write(
+        &format!("build/{MANIFEST}"),
+        &json!({"generated.lua": generated}).to_string(),
+    );
+    let uri = temp.uri_for("src/main.lua");
+    let provider_uri = temp.uri_for("build/runtime.lua");
+    let generated_uri = temp.uri_for("build/generated.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, source));
+    server.send(completion_request(2, &uri, source, "runtime."));
+    assert_eq!(
+        completion_with_label(server.output(), 2, "health")["detail"],
+        "number"
+    );
+    server.send(definition_request(3, &uri, source, "runtime.health", 8));
+    assert_definition_text(server.output(), 3, &provider_uri, provider, "health");
+
+    let edited = "return { health = 'full' }\n";
+    server.send(did_open(&provider_uri, edited));
+    server.send(completion_request(4, &uri, source, "runtime."));
+    assert_eq!(
+        completion_with_label(server.output(), 4, "health")["detail"],
+        "string"
+    );
+    server.send(did_close(&provider_uri));
+    server.send(completion_request(5, &uri, source, "runtime."));
+    assert_eq!(
+        completion_with_label(server.output(), 5, "health")["detail"],
+        "number"
+    );
+
+    let missing = "return require('gen')\n";
+    server.send(did_change(&uri, missing, 2));
+    server.send(completion_request(6, &uri, missing, "gen"));
+    assert_completion_labels(server.output(), 6, []);
+
+    temp.write("build/generated.lua", "return { authored = true }\n");
+    server.send(watched_files_changed([(&generated_uri, 2)]));
+    server.send(completion_request(7, &uri, missing, "gen"));
+    assert_completion_labels(server.output(), 7, ["generated"]);
+}
+
+#[test]
 fn initialized_registers_watched_files_when_client_supports_dynamic_registration() {
     let output = run_messages(vec![
         json!({
@@ -53,21 +108,24 @@ fn initialized_registers_watched_files_when_client_supports_dynamic_registration
 fn workspace_symbol_returns_project_modules_aliases_and_functions() {
     let temp = TempProject::new("workspace-symbols");
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write(
         "src/player.tua",
-        r#"type Player = { hp: number }
+        r#"export type Player = { hp: number }
 
 local function makePlayer(): Player
   return { hp = 10 }
 end
+
+return { new = makePlayer }
 "#,
     );
     temp.write(
         "src/systems/combat.tua",
-        r#"type CombatEvent = { amount: number }
+        r#"local players = require("player")
+type CombatEvent = { amount: number }
 
-local function damage(player: Player, amount: number): Player
+local function damage(player: players.Player, amount: number): players.Player
   return player
 end
 "#,
@@ -85,29 +143,47 @@ end
         .as_array()
         .expect("workspace symbols should be an array");
 
-    assert_eq!(
-        workspace_symbol_names(player_symbols),
-        vec!["player", "Player", "makePlayer"]
-    );
-    assert_eq!(player_symbols[0]["kind"], 2);
-    assert_eq!(player_symbols[1]["kind"], 23);
-    assert_eq!(player_symbols[2]["kind"], 12);
-    assert_eq!(player_symbols[1]["containerName"], "player");
-    assert_eq!(player_symbols[2]["containerName"], "player");
-    assert_eq!(
-        player_symbols[1]["location"]["uri"],
-        temp.uri_for("src/player.tua")
-    );
+    for (symbols, module, path, alias, function) in [
+        (
+            player_symbols,
+            "player",
+            "src/player.tua",
+            "Player",
+            "makePlayer",
+        ),
+        (
+            combat_symbols,
+            "systems.combat",
+            "src/systems/combat.tua",
+            "CombatEvent",
+            "damage",
+        ),
+    ] {
+        assert_eq!(symbols[0]["name"], module);
+        assert_eq!(symbols[0]["kind"], 2);
+        for (name, kind) in [(alias, 23), (function, 12)] {
+            let symbol = symbols
+                .iter()
+                .find(|symbol| symbol["name"] == name)
+                .unwrap_or_else(|| panic!("missing {name} in {symbols:?}"));
+            assert_eq!(symbol["kind"], kind);
+            assert_eq!(symbol["containerName"], module);
+            assert_eq!(symbol["location"]["uri"], temp.uri_for(path));
+        }
+    }
+}
 
-    assert_eq!(
-        workspace_symbol_names(combat_symbols),
-        vec!["systems.combat", "CombatEvent", "damage"]
-    );
-    assert_eq!(combat_symbols[0]["kind"], 2);
-    assert_eq!(combat_symbols[1]["kind"], 23);
-    assert_eq!(combat_symbols[2]["kind"], 12);
-    assert_eq!(combat_symbols[1]["containerName"], "systems.combat");
-    assert_eq!(combat_symbols[2]["containerName"], "systems.combat");
+fn workspace_completion_fields(output: &[Value], id: u64) -> Vec<&Value> {
+    let result = &response_with_id(output, id)["result"];
+    let mut fields = result
+        .as_array()
+        .or_else(|| result["items"].as_array())
+        .expect("completion result should contain items")
+        .iter()
+        .filter(|item| item["kind"] == 5)
+        .collect::<Vec<_>>();
+    fields.sort_unstable_by_key(|field| field["label"].as_str().unwrap());
+    fields
 }
 
 #[test]
@@ -122,7 +198,8 @@ feel.define("button.press", {
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [[type_libraries]]
 path = "lib/feel/types"
@@ -147,15 +224,56 @@ local function define(name, steps) end
 return { define = define }
 "#,
     );
+    temp.write(
+        "src/lib/feel.lua",
+        "local function define(name, steps)\n  return steps\nend\nreturn { define = define }\n",
+    );
 
     let uri = temp.uri_for("src/main.tua");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&uri, main),
-        completion_request(2, &uri, main, "  { "),
-    ]);
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
+    server.send(did_open(&uri, main));
+    server.send(completion_request(2, &uri, main, "  { "));
+    let fields = workspace_completion_fields(server.output(), 2);
+    let choices = fields
+        .iter()
+        .map(|field| {
+            (
+                field["label"].as_str().unwrap(),
+                field["detail"].as_str().unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        choices,
+        [
+            ("duration", "number"),
+            ("event", "string"),
+            ("kind", "\"animate\" | \"emit\"")
+        ]
+    );
 
-    assert_completion_labels(&output, 2, ["duration", "event", "kind"]);
+    let selected = main.replace("{ dummy }", "{ kind = \"animate\", dur }");
+    server.send(did_change(&uri, &selected, 2));
+    server.send(completion_request(
+        3,
+        &uri,
+        &selected,
+        "kind = \"animate\", dur",
+    ));
+    let fields = workspace_completion_fields(server.output(), 3);
+    assert_eq!(fields.len(), 1, "{fields:?}");
+    assert_eq!(fields[0]["label"], "duration");
+    assert_eq!(
+        range_text(&selected, &fields[0]["textEdit"]["range"]),
+        "dur"
+    );
+    assert_eq!(fields[0]["textEdit"]["newText"], "duration");
+
+    let completed = selected.replace("dur }", "duration = 0.1 }");
+    server.send(did_change(&uri, &completed, 3));
+    server.send(text_document_diagnostic_request(4, &uri));
+    assert!(document_diagnostic_items(server.output(), 4).is_empty());
 }
 
 #[test]
@@ -170,13 +288,18 @@ local sequence = feel.define("button.press", {
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [[type_libraries]]
 path = "lib/feel/types"
 declaration_prefix = "feel"
 runtime_prefix = "lib.feel"
 "#,
+    );
+    temp.write(
+        "src/lib/feel.lua",
+        "local function define(name, steps)\n  return steps\nend\nreturn { define = define }\n",
     );
     temp.write("src/main.tua", main);
     temp.write(
@@ -199,51 +322,100 @@ return { define = define }
     );
 
     let uri = temp.uri_for("src/main.tua");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&uri, main),
-        completion_request(2, &uri, main, "  { "),
-        inlay_hint_request(3, &uri, 0, 0, 20, 0),
-        hover_request(4, &uri, main, "sequence ="),
-    ]);
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
+    server.send(did_open(&uri, main));
+    server.send(completion_request(2, &uri, main, "  { "));
+    server.send(inlay_hint_request(3, &uri, 0, 0, 20, 0));
+    server.send(hover_request(4, &uri, main, "sequence ="));
 
-    assert_completion_labels(&output, 2, ["duration", "kind", "steps"]);
-    assert!(response_with_id(&output, 3)["result"].is_array());
-    assert!(response_with_id(&output, 4)["result"].is_object());
+    let fields = workspace_completion_fields(server.output(), 2);
+    let labels = fields
+        .iter()
+        .map(|field| field["label"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(labels, ["duration", "kind", "steps"]);
+    assert_eq!(fields[0]["detail"], "number");
+    assert!(fields[2]["detail"]
+        .as_str()
+        .is_some_and(|text| text.contains("FeelAnimateStep")));
+    assert!(response_with_id(server.output(), 3)["result"].is_array());
+    assert!(response_with_id(server.output(), 4)["result"].is_object());
+
+    let completed = main.replace(
+        "dummy",
+        "kind = \"parallel\", steps = { { kind = \"animate\", duration = 0.25 } }",
+    );
+    server.send(did_change(&uri, &completed, 2));
+    server.send(text_document_diagnostic_request(5, &uri));
+    assert!(document_diagnostic_items(server.output(), 5).is_empty());
+
+    let invalid = completed.replace("0.25", "\"slow\"");
+    server.send(did_change(&uri, &invalid, 3));
+    server.send(text_document_diagnostic_request(6, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 6);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    assert!(diagnostics[0]["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("'string'") && message.contains("'number'")));
 }
 
 #[test]
-fn growing_recursive_generic_alias_keeps_editor_types_finite_and_usable() {
-    let temp = TempProject::new("growing-recursive-generic-alias");
-    let main = r#"import type { Grow } from "./aliases"
+fn recursive_generic_alias_keeps_editor_types_finite_and_usable() {
+    let temp = TempProject::new("recursive-generic-alias");
+    let main = r#"local Contracts = require("./aliases")
 
-local function child(node: Grow<number>): Grow<number[]>
+local function child(node: Contracts.Node<number>)
   return node.next
 end
 
-local node: Grow<number>
-node.next.
+local function value(node: Contracts.Node<number>)
+  return node.next.value
+end
+
+return { child = child, value = value }
 "#;
-    let aliases = "export type Grow<T> = { next: Grow<T[]> }\n";
+    let aliases = "export type Node<T> = { value: T, next: Node<T> }\nreturn {}\n";
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main);
-    temp.write("src/aliases.tua", aliases);
+    temp.write("src/aliases.luau", aliases);
 
     let main_uri = temp.uri_for("src/main.tua");
-    let aliases_uri = temp.uri_for("src/aliases.tua");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&main_uri, main),
-        did_open(&aliases_uri, aliases),
-        completion_request(2, &main_uri, main, "node.next."),
-        hover_request(3, &main_uri, main, "next"),
-    ]);
+    let aliases_uri = temp.uri_for("src/aliases.luau");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
+    server.send(did_open(&main_uri, main));
+    server.send(did_open(&aliases_uri, aliases));
+    server.send(completion_request(2, &main_uri, main, "node.next."));
+    server.send(hover_request(3, &main_uri, main, "next"));
+    server.send(hover_request(4, &main_uri, main, "value\n"));
+    server.send(text_document_diagnostic_request(5, &main_uri));
 
-    assert_completion_labels(&output, 2, ["next"]);
-    assert_hover_contains(&output, 3, "Grow<number[]>");
+    let mut labels = completion_labels(server.output(), 2);
+    labels.sort_unstable();
+    assert_eq!(labels, ["next", "value"]);
+    assert_hover_contains(server.output(), 3, "Node<number>");
+    assert_hover_contains(server.output(), 4, "value: number");
+    assert!(document_diagnostic_items(server.output(), 5).is_empty());
     assert!(
-        hover_contents(&output, 3).len() < 200,
-        "hover should keep a growing recursive alias symbolic"
+        hover_contents(server.output(), 3).len() < 200,
+        "hover should keep a recursive alias symbolic"
     );
+
+    let growing = aliases.replace("next: Node<T>", "next: Node<{ T }>");
+    server.send(did_change(&aliases_uri, &growing, 2));
+    server.send(text_document_diagnostic_request(6, &aliases_uri));
+    let diagnostics = document_diagnostic_items(server.output(), 6);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    assert!(diagnostics[0]["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("different parameters")));
+
+    server.send(did_change(&aliases_uri, aliases, 3));
+    server.send(text_document_diagnostic_request(7, &aliases_uri));
+    server.send(hover_request(8, &main_uri, main, "value\n"));
+    assert!(document_diagnostic_items(server.output(), 7).is_empty());
+    assert_hover_contains(server.output(), 8, "value: number");
 }
 
 #[test]
@@ -251,7 +423,7 @@ fn workspace_symbol_searches_all_workspace_folders() {
     let game = TempProject::new("workspace-folder-game");
     let tools = TempProject::new("workspace-folder-tools");
 
-    game.write("tua.toml", "source = \"src\"\n");
+    game.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     game.write(
         "src/player.tua",
         r#"type Player = { hp: number }
@@ -263,12 +435,14 @@ end
     );
     tools.write("tua.toml", "source = \"src\"\n");
     tools.write(
-        "src/enemy.tua",
-        r#"type Enemy = { hp: number }
+        "src/enemy.lua",
+        r#"local flags = 1ULL
 
-local function makeEnemy(): Enemy
-  return { hp = 5 }
-end
+---@class Enemy
+---@field hp number
+local Enemy = { hp = 5 }
+
+return Enemy
 "#,
     );
 
@@ -288,7 +462,7 @@ end
     assert!(workspace_symbol_names(enemy_symbols).contains(&"Enemy"));
     assert_eq!(
         enemy_symbols[0]["location"]["uri"],
-        tools.uri_for("src/enemy.tua")
+        tools.uri_for("src/enemy.lua")
     );
 }
 #[test]
@@ -296,178 +470,171 @@ fn workspace_folder_changes_update_workspace_symbol_roots() {
     let game = TempProject::new("workspace-folder-change-game");
     let tools = TempProject::new("workspace-folder-change-tools");
 
-    game.write("tua.toml", "source = \"src\"\n");
+    game.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     game.write("src/player.tua", "type Player = { hp: number }\n");
-    tools.write("tua.toml", "source = \"src\"\n");
+    tools.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     tools.write("src/enemy.tua", "type Enemy = { hp: number }\n");
 
-    let output = run_messages(vec![
+    let mut server = TestServer::new();
+    for message in [
         initialize_with_workspace_folders(1, [game.uri()]),
         workspace_symbol_request(2, "Enemy"),
         workspace_folders_changed([tools.uri()], []),
         workspace_symbol_request(3, "Enemy"),
         workspace_folders_changed([], [tools.uri()]),
         workspace_symbol_request(4, "Enemy"),
-    ]);
+    ] {
+        server.send(message);
+    }
+    let output = server.output();
 
-    assert_eq!(response_with_id(&output, 2)["result"], json!([]));
+    assert_eq!(response_with_id(output, 2)["result"], json!([]));
     assert!(workspace_symbol_names(
-        response_with_id(&output, 3)["result"]
+        response_with_id(output, 3)["result"]
             .as_array()
             .expect("added folder symbols should be an array")
     )
     .contains(&"Enemy"));
-    assert_eq!(response_with_id(&output, 4)["result"], json!([]));
+    assert_eq!(response_with_id(output, 4)["result"], json!([]));
+}
+
+const UPDATABLE_ACTOR: &str = r#"local Contracts = require("./contracts")
+local implementation: Contracts.Updatable = {
+    update = function(dt: string)
+        return #dt
+    end,
+}
+return implementation
+"#;
+
+fn write_updatable_project(project: &TempProject, parameter: &str) {
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    write_updatable_contract(project, parameter);
+    project.write("src/actor.tua", UPDATABLE_ACTOR);
+}
+
+fn write_updatable_contract(project: &TempProject, parameter: &str) {
+    project.write(
+        "src/contracts.luau",
+        &format!("export type Updatable = {{ update: ({parameter}) -> number }}\nreturn {{}}\n"),
+    );
 }
 
 #[test]
 fn removing_a_workspace_root_republishes_diagnostics_for_open_documents() {
     let removed = TempProject::new("workspace-folder-diagnostics-removed");
     let remaining = TempProject::new("workspace-folder-diagnostics-remaining");
-    for project in [&removed, &remaining] {
-        project.write("tua.toml", "source = \"src\"\n");
-    }
-    let contract = "export protocol Updatable {\n  update(dt: number): nil\n}\n";
-    let source = r#"import type { Updatable } from "./contracts"
-final class Actor implements Updatable {
-  update(dt: string): nil {}
-}
-"#;
-    removed.write("src/contracts.tua", contract);
-    let contract_uri = removed.uri_for("src/contracts.tua");
-    let actor_uri = removed.uri_for("src/actor.tua");
-    let output = run_messages(vec![
-        initialize_with_workspace_folders(1, [removed.uri(), remaining.uri()]),
-        did_open(&contract_uri, contract),
-        did_open(&actor_uri, source),
-        workspace_folders_changed([], [removed.uri()]),
-    ]);
+    write_updatable_project(&removed, "number");
+    write_updatable_project(&remaining, "string");
 
-    let publications = output
-        .iter()
-        .filter(|message| {
-            message["method"] == "textDocument/publishDiagnostics"
-                && message["params"]["uri"] == actor_uri
-        })
-        .collect::<Vec<_>>();
+    let uri = removed.uri_for("src/actor.tua");
+    let remaining_uri = remaining.uri_for("src/actor.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_workspace_folders(
+        1,
+        [removed.uri(), remaining.uri()],
+    ));
+    server.send(did_open(&uri, UPDATABLE_ACTOR));
+    server.send(did_open(&remaining_uri, UPDATABLE_ACTOR));
     assert_eq!(
-        publications.len(),
-        3,
-        "the open document must receive fresh diagnostics after its project root is removed: {output:#?}"
+        diagnostic_codes(&last_published_diagnostics(server.output(), &uri)),
+        ["TL1100"]
     );
-    assert!(
-        publications[1]["params"]["diagnostics"]
-            .as_array()
-            .is_some_and(|diagnostics| diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic["code"] == "TL1008")),
-        "initial conformance diagnostics should be present: {publications:#?}"
-    );
+    assert!(last_published_diagnostics(server.output(), &remaining_uri).is_empty());
+
+    write_updatable_contract(&removed, "string");
+    server.send(workspace_folders_changed([], [removed.uri()]));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    assert!(last_published_diagnostics(server.output(), &remaining_uri).is_empty());
+
+    write_updatable_contract(&removed, "number");
+    server.send(workspace_folders_changed([removed.uri()], []));
     assert_eq!(
-        publications[2]["params"]["diagnostics"],
-        publications[1]["params"]["diagnostics"],
-        "the post-reindex result should replace the initial fast diagnostics with the current project result"
+        diagnostic_codes(&last_published_diagnostics(server.output(), &uri)),
+        ["TL1100"]
     );
+    assert!(last_published_diagnostics(server.output(), &remaining_uri).is_empty());
 }
 
 #[test]
 fn pull_diagnostics_refresh_after_workspace_folder_change() {
     let temp = TempProject::new("pull-workspace-folder-refresh");
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write(
-        "src/contracts.tua",
-        "export protocol Updatable {\n  update(dt: number): nil\n}\n",
-    );
-    let source = r#"import type { Updatable } from "./contracts"
-final class Actor implements Updatable {
-  update(dt: string): nil {}
-}
-"#;
+    write_updatable_project(&temp, "number");
     let uri = temp.uri_for("src/actor.tua");
     let mut server = TestServer::new();
 
     server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
-    server.send(did_open(&uri, source));
+    server.send(did_open(&uri, UPDATABLE_ACTOR));
     server.send(text_document_diagnostic_request(2, &uri));
-    assert!(
-        diagnostic_codes(&document_diagnostic_items(server.output(), 2))
-            .iter()
-            .any(|code| code == "TL1008")
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 2)),
+        ["TL1100"]
     );
 
+    let refreshes = diagnostic_refresh_requests(server.output()).len();
+    write_updatable_contract(&temp, "string");
     server.send(workspace_folders_changed([], [temp.uri()]));
-
-    assert_eq!(diagnostic_refresh_requests(server.output()).len(), 1);
+    assert_eq!(
+        diagnostic_refresh_requests(server.output()).len(),
+        refreshes + 1
+    );
     assert!(server
         .output()
         .iter()
         .all(|message| message["method"] != "textDocument/publishDiagnostics"));
     server.send(text_document_diagnostic_request(3, &uri));
-    assert!(
-        diagnostic_codes(&document_diagnostic_items(server.output(), 3))
-            .iter()
-            .any(|code| code == "TL1008")
+    assert!(document_diagnostic_items(server.output(), 3).is_empty());
+
+    write_updatable_contract(&temp, "number");
+    server.send(workspace_folders_changed([temp.uri()], []));
+    server.send(text_document_diagnostic_request(4, &uri));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 4)),
+        ["TL1100"]
     );
 }
 
 #[test]
-fn same_named_protocols_and_conformance_stay_project_local() {
-    let first = TempProject::new("protocol-project-local-first");
-    let second = TempProject::new("protocol-project-local-second");
-    for project in [&first, &second] {
-        project.write("tua.toml", "source = \"src\"\n");
+fn same_named_contract_types_and_implementations_stay_project_local() {
+    let first = TempProject::new("contract-project-local-first");
+    let second = TempProject::new("contract-project-local-second");
+    write_updatable_project(&first, "number");
+    write_updatable_project(&second, "string");
+
+    let first_uri = first.uri_for("src/actor.tua");
+    let second_uri = second.uri_for("src/actor.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_workspace_folders(
+        1,
+        [first.uri(), second.uri()],
+    ));
+    server.send(did_open(&first_uri, UPDATABLE_ACTOR));
+    server.send(did_open(&second_uri, UPDATABLE_ACTOR));
+    let diagnostics = last_published_diagnostics(server.output(), &first_uri);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    let mismatch = diagnostics[0]["message"].as_str().unwrap();
+    assert!(
+        mismatch.contains("(string) -> number") && mismatch.contains("(number) -> number"),
+        "{mismatch}"
+    );
+    assert!(last_published_diagnostics(server.output(), &second_uri).is_empty());
+
+    for (id, uri, root) in [(2, &first_uri, first), (3, &second_uri, second)] {
+        server.send(definition_request(
+            id,
+            uri,
+            UPDATABLE_ACTOR,
+            "Contracts.Updatable",
+            "Contracts.".len() + 1,
+        ));
+        let definition = &response_with_id(server.output(), id)["result"];
+        assert_eq!(definition["uri"], root.uri_for("src/contracts.luau"));
+        assert_eq!(
+            definition["range"]["start"],
+            json!({"line":0,"character":12})
+        );
+        assert_eq!(definition["range"]["end"], json!({"line":0,"character":21}));
     }
-    let first_contract = "export protocol Updatable {\n  update(dt: number): nil\n}\n";
-    let second_contract = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    let first_actors = r#"import type { Updatable } from "./contracts"
-final class Actor implements Updatable {
-  update(dt: string): nil {
-  }
-}
-"#;
-    let second_actors = r#"import type { Updatable } from "./contracts"
-final class Actor implements Updatable {
-  update(dt: string): nil {
-  }
-}
-"#;
-    first.write("src/contracts.tua", first_contract);
-    first.write("src/actors.tua", first_actors);
-    second.write("src/contracts.tua", second_contract);
-    second.write("src/actors.tua", second_actors);
-
-    let first_contract_uri = first.uri_for("src/contracts.tua");
-    let first_actors_uri = first.uri_for("src/actors.tua");
-    let second_contract_uri = second.uri_for("src/contracts.tua");
-    let second_actors_uri = second.uri_for("src/actors.tua");
-    let output = run_messages(vec![
-        initialize_with_workspace_folders(1, [first.uri(), second.uri()]),
-        did_open(&first_contract_uri, first_contract),
-        did_open(&first_actors_uri, first_actors),
-        did_open(&second_contract_uri, second_contract),
-        did_open(&second_actors_uri, second_actors),
-    ]);
-    let first_diagnostics = last_published_diagnostics(&output, &first_actors_uri);
-    let second_diagnostics = last_published_diagnostics(&output, &second_actors_uri);
-
-    let mismatch = first_diagnostics
-        .iter()
-        .find(|diagnostic| diagnostic["code"] == "TL1008")
-        .expect("the first project's number contract should reject its string implementation");
-    assert!(
-        mismatch["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("Updatable.update")),
-        "the mismatch should name the first project's protocol requirement: {mismatch:#?}"
-    );
-    assert_eq!(
-        mismatch["relatedInformation"][0]["location"]["uri"],
-        first_contract_uri
-    );
-    assert!(
-        second_diagnostics.is_empty(),
-        "the second project's string contract should remain independent: {second_diagnostics:#?}"
-    );
 }
 
 #[test]
@@ -481,36 +648,45 @@ fn workspace_symbol_empty_or_unavailable_workspace_returns_empty_array() {
 
     assert_eq!(response["result"], json!([]));
 }
+const WORKSPACE_ASSET_SOURCE: &str = "local player = image \"assets/player.png\"\nreturn player\n";
+
+fn write_workspace_player(project: &TempProject, relative: &str) {
+    let path = project.path.join(relative);
+    fs::create_dir_all(path.parent().unwrap()).expect("asset directory should be created");
+    fs::write(
+        path,
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/features/src/assets/player.png"
+        )),
+    )
+    .expect("valid PNG should be written");
+}
+
 #[test]
 fn did_open_accepts_love_assets_from_configured_output_root() {
     let temp = TempProject::new("configured-output-asset");
-    let source = r#"
-local player = image "assets/player.png"
-return player
-"#;
-
-    temp.write("tua.toml", "source = \"src\"\nout = \"game\"\n");
+    let source = WORKSPACE_ASSET_SOURCE;
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\nout = 'game'\n",
+    );
     temp.write("src/assets.tua", source);
-    temp.write("game/assets/player.png", "");
+    write_workspace_player(&temp, "game/assets/player.png");
 
     let uri = temp.uri_for("src/assets.tua");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&uri, source),
-    ]);
-    let diagnostics = last_published_diagnostics(&output, &uri);
-
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, source));
+    let diagnostics = last_published_diagnostics(server.output(), &uri);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
 }
 #[test]
 fn watched_asset_changes_refresh_asset_index_and_republish_open_diagnostics() {
     let temp = TempProject::new("watched-asset-index");
-    let source = r#"
-local player = image "assets/player.png"
-return player
-"#;
+    let source = WORKSPACE_ASSET_SOURCE;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
 
     let uri = temp.uri_for("src/main.tua");
@@ -524,7 +700,7 @@ return player
         "TL2004"
     );
 
-    temp.write("assets/player.png", "placeholder");
+    write_workspace_player(&temp, "assets/player.png");
     server.send(watched_files_changed([(&asset_uri, 1)]));
     server.send(completion_request(2, &uri, source, "assets/p"));
     let diagnostics = last_published_diagnostics(server.output(), &uri);
@@ -538,16 +714,13 @@ return player
 #[test]
 fn did_change_uses_warmed_asset_index_until_watched_asset_refresh() {
     let temp = TempProject::new("asset-index-no-request-scan");
-    let source = r#"
-local player = image "assets/player.png"
-return player
-"#;
+    let source = WORKSPACE_ASSET_SOURCE;
 
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/main.tua", source);
-    temp.write("assets/player.png", "placeholder");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/main.luau", source);
+    write_workspace_player(&temp, "assets/player.png");
 
-    let uri = temp.uri_for("src/main.tua");
+    let uri = temp.uri_for("src/main.luau");
     let asset_uri = temp.uri_for("assets/player.png");
     let mut server = TestServer::new();
 
@@ -585,94 +758,71 @@ return player
 #[test]
 fn did_open_resolves_imports_from_nested_project_config() {
     let temp = TempProject::new("nested-import-config");
-
+    let source = "local functions = require(\"./functions\")\nreturn functions.hp\n";
     temp.write(
         "examples/features/tua.toml",
-        r#"source = "src"
-
-[diagnostics]
-missing_requires = true
-"#,
+        "language = 'luau'\nsource = 'src'\n",
     );
+    temp.write("examples/features/src/imports.tua", source);
     temp.write(
-        "examples/features/src/imports.tua",
-        "local Functions = import(\"./functions\")\nreturn Functions\n",
+        "examples/features/src/functions.luau",
+        "return { hp = 10 }\n",
     );
-    temp.write("examples/features/src/functions.tua", "return {}\n");
 
     let uri = temp.uri_for("examples/features/src/imports.tua");
-    let source = fs::read_to_string(temp.path.join("examples/features/src/imports.tua"))
-        .expect("fixture source should exist");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
-    server.send(did_open(&uri, &source));
-    let diagnostics = last_published_diagnostics(server.output(), &uri);
-
-    assert_eq!(diagnostics, Vec::<Value>::new());
+    server.send(did_open(&uri, source));
+    server.send(hover_request(2, &uri, source, "hp"));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    assert_hover_contains(server.output(), 2, "hp: number");
 }
 #[test]
 fn did_open_resolves_imports_from_nearest_config_without_workspace_root() {
     let temp = TempProject::new("open-file-import-config");
-
+    let source = "local functions = require(\"./functions\")\nreturn functions.enabled\n";
     temp.write(
         "examples/features/tua.toml",
-        r#"source = "src"
-
-[diagnostics]
-missing_requires = true
-"#,
+        "language = 'luau'\nsource = 'src'\n",
     );
+    temp.write("examples/features/src/imports.tua", source);
     temp.write(
-        "examples/features/src/imports.tua",
-        "local Functions = import(\"./functions\")\nreturn Functions\n",
+        "examples/features/src/functions.lua",
+        "return { enabled = true }\n",
     );
-    temp.write("examples/features/src/functions.tua", "return {}\n");
 
     let uri = temp.uri_for("examples/features/src/imports.tua");
-    let source = fs::read_to_string(temp.path.join("examples/features/src/imports.tua"))
-        .expect("fixture source should exist");
     let mut server = TestServer::new();
 
-    server.send(did_open(&uri, &source));
-    let diagnostics = last_published_diagnostics(server.output(), &uri);
-
-    assert_eq!(diagnostics, Vec::<Value>::new());
+    server.send(did_open(&uri, source));
+    server.send(hover_request(2, &uri, source, "enabled"));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    assert_hover_contains(server.output(), 2, "enabled: boolean");
 }
 #[test]
 fn watched_child_import_create_clears_missing_import_diagnostic() {
     let temp = TempProject::new("watched-child-import-create");
-    let main = "local Functions = import(\"./functions\")\nreturn Functions\n";
+    let main = "local functions = require(\"./functions\")\nreturn functions.label\n";
 
-    temp.write(
-        "tua.toml",
-        r#"source = "src"
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/menu/imports.tua", main);
 
-[diagnostics]
-missing_requires = true
-"#,
-    );
-    temp.write("src/imports.tua", main);
-
-    let imports_uri = temp.uri_for("src/imports.tua");
-    let functions_uri = temp.uri_for("src/functions.tua");
+    let imports_uri = temp.uri_for("src/menu/imports.tua");
+    let functions_uri = temp.uri_for("src/menu/functions.luau");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&imports_uri, main));
 
     let initial = last_published_diagnostics(server.output(), &imports_uri);
-    assert!(initial
-        .iter()
-        .any(|diagnostic| diagnostic["code"] == "TL4002"));
+    assert_eq!(diagnostic_codes(&initial), ["TL4002"]);
 
-    temp.write("src/functions.tua", "return {}\n");
+    temp.write("src/menu/functions.luau", "return { label = 'Play' }\n");
     server.send(watched_files_changed([(&functions_uri, 1)]));
-
-    assert_eq!(
-        last_published_diagnostics(server.output(), &imports_uri),
-        Vec::<Value>::new()
-    );
+    server.send(hover_request(2, &imports_uri, main, "label"));
+    assert!(last_published_diagnostics(server.output(), &imports_uri).is_empty());
+    assert_hover_contains(server.output(), 2, "label: string");
 }
 #[test]
 fn pull_diagnostics_refresh_after_configuration_change() {
@@ -681,7 +831,8 @@ fn pull_diagnostics_refresh_after_configuration_change() {
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 rules = false
@@ -721,7 +872,7 @@ fn pull_diagnostics_refresh_after_watched_dependency_change() {
 local made = Player.makePlayer("Ada")
 return made
 "#;
-    let player = r#"local function makePlayer(name)
+    let player = r#"local function makePlayer(name: string)
   return { name = name }
 end
 
@@ -732,7 +883,8 @@ return {
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 missing_requires = true
@@ -741,7 +893,7 @@ missing_requires = true
     temp.write("src/main.tua", main);
 
     let main_uri = temp.uri_for("src/main.tua");
-    let player_uri = temp.uri_for("src/player.tua");
+    let player_uri = temp.uri_for("src/player.luau");
     let mut server = TestServer::new();
 
     server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
@@ -753,7 +905,7 @@ missing_requires = true
         vec!["TL4002"]
     );
 
-    temp.write("src/player.tua", player);
+    temp.write("src/player.luau", player);
     server.send(watched_files_changed([(&player_uri, 1)]));
 
     assert_eq!(diagnostic_refresh_requests(server.output()).len(), 1);
@@ -761,70 +913,138 @@ missing_requires = true
     server.send(text_document_diagnostic_request(3, &main_uri));
 
     assert!(document_diagnostic_items(server.output(), 3).is_empty());
+
+    temp.write(
+        "src/player.luau",
+        &player.replace("name: string", "name: number"),
+    );
+    server.send(watched_files_changed([(&player_uri, 2)]));
+    server.send(text_document_diagnostic_request(4, &main_uri));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 4)),
+        ["TL1100"]
+    );
 }
 #[test]
 fn watched_file_changes_republish_open_document_diagnostics() {
-    let uri = "file:///tmp/watched.tua";
-    let output = run_messages(vec![
-        did_open(uri, "local hp: number = \"full\"\n"),
-        json!({
-            "jsonrpc": "2.0",
-            "method": "workspace/didChangeWatchedFiles",
-            "params": {
-                "changes": [
-                    {
-                        "uri": uri,
-                        "type": 2
-                    }
-                ]
-            }
-        }),
-    ]);
-    let publications = diagnostics_publications(&output, uri);
+    let temp = TempProject::new("watched-provider-open-consumer");
+    let source = "local stats = require('./stats')\nlocal hp: number = stats.hp\nreturn hp\n";
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/main.tua", "return 'disk version'\n");
+    temp.write("src/stats.luau", "return { hp = 100 }\n");
+    let uri = temp.uri_for("src/main.tua");
+    let provider_uri = temp.uri_for("src/stats.luau");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, source));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
 
-    assert_eq!(publications.len(), 2);
+    temp.write("src/stats.luau", "return { hp = 'full' }\n");
+    server.send(watched_files_changed([(&provider_uri, 2)]));
+    server.send(hover_request(2, &uri, source, "hp\n"));
     assert_eq!(
-        publications[1]["params"]["diagnostics"][0]["code"],
-        "TL1003"
+        diagnostic_codes(&last_published_diagnostics(server.output(), &uri)),
+        ["TL1100"]
     );
+    assert_hover_contains(server.output(), 2, "hp: string");
+
+    temp.write("src/stats.luau", "return { hp = 50 }\n");
+    server.send(watched_files_changed([(&provider_uri, 2)]));
+    server.send(hover_request(3, &uri, source, "hp\n"));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    assert_hover_contains(server.output(), 3, "hp: number");
 }
 #[test]
 fn watched_file_changes_publish_closed_tua_file_diagnostics() {
     let temp = TempProject::new("watched-closed-file");
-
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/new_module.tua", "local hp: number = \"full\"\n");
-
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    std::fs::create_dir(temp.path.join("src")).unwrap();
     let uri = temp.uri_for("src/new_module.tua");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        watched_files_changed([(&uri, 1)]),
-    ]);
+    let mut server = LspServer::default();
+    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
+    server.handle_message(initialize_with_root(1, temp.uri()));
+    temp.write(
+        "src/new_module.tua",
+        "local hp: number = \"full\"\nreturn hp\n",
+    );
+    server.handle_message(watched_files_changed([(&uri, 1)]));
+    assert!(scheduler
+        .dispatch_due_slow_diagnostic(&mut server, Instant::now() + Duration::from_secs(1),));
+    let ServerEvent::RequestFinished(result) = event_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("closed document diagnostics should reach the coordinator")
+    else {
+        panic!("expected the native diagnostic job result");
+    };
+    let output = scheduler.finish(&mut server, *result);
     let publications = diagnostics_publications(&output, &uri);
 
     assert_eq!(publications.len(), 1);
     assert_eq!(
         publications[0]["params"]["diagnostics"][0]["code"],
-        "TL1003"
+        "TL1100"
     );
+
+    temp.remove("src/new_module.tua");
+    let output = server
+        .handle_message(watched_files_changed([(&uri, 3)]))
+        .unwrap_or_default();
+    assert!(last_published_diagnostics(&output, &uri).is_empty());
+}
+
+#[test]
+fn watched_closed_file_rejects_results_for_an_older_disk_revision() {
+    let temp = TempProject::new("watched-closed-file-replacement");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    std::fs::create_dir(temp.path.join("src")).unwrap();
+    let path = "src/stats.luau";
+    let uri = temp.uri_for(path);
+    let mut server = LspServer::default();
+    server.handle_message(initialize_with_root(1, temp.uri()));
+    temp.write(path, "local hp: number = \"full\"\nreturn hp\n");
+    server.handle_message(watched_files_changed([(&uri, 1)]));
+    let (queued, first) = server
+        .take_next_due_slow_diagnostic(Instant::now() + Duration::from_secs(1))
+        .expect("closed source should queue native diagnostics");
+    assert_eq!(queued, uri);
+    assert_eq!(first.generation, None);
+
+    temp.write(path, "local hp: number = 10\nreturn hp\n");
+    server.handle_message(watched_files_changed([(&uri, 2)]));
+    assert!(server
+        .finish_slow_diagnostics(
+            &uri,
+            first,
+            vec![json!({"code":"TL1100","message":"obsolete disk diagnostic"})],
+        )
+        .is_none());
+    let output = server.drain_all_pending_slow_diagnostics();
+    assert_eq!(diagnostics_publications(&output, &uri).len(), 1);
+    assert!(last_published_diagnostics(&output, &uri).is_empty());
 }
 #[test]
 fn watched_file_delete_preserves_open_document_and_diagnostics() {
-    let uri = "file:///tmp/deleted-watched.tua";
-    let source = "local hp: number = \"full\"\n";
-    let output = run_messages(vec![
-        did_open(uri, source),
-        watched_files_changed([(uri, 3)]),
-        hover_request(2, uri, source, "hp"),
-    ]);
-    let publications = diagnostics_publications(&output, uri);
+    let temp = TempProject::new("watched-open-file-delete");
+    let path = "src/stats.tua";
+    let uri = temp.uri_for(path);
+    let overlay = "local hp: number = \"full\"\nreturn hp\n";
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write(path, "return 100\n");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, overlay));
+    let before = last_published_diagnostics(server.output(), &uri);
+    assert_eq!(diagnostic_codes(&before), ["TL1100"]);
 
-    assert_eq!(publications.len(), 2);
-    assert!(!publications[1]["params"]["diagnostics"]
-        .as_array()
-        .expect("open overlay diagnostics should remain available")
-        .is_empty());
-    assert!(!response_with_id(&output, 2)["result"].is_null());
+    temp.remove(path);
+    server.send(watched_files_changed([(&uri, 3)]));
+    server.send(text_document_diagnostic_request(2, &uri));
+    server.send(hover_request(3, &uri, overlay, "hp"));
+
+    let after = &response_with_id(server.output(), 2)["result"]["items"];
+    assert_eq!(after.as_array().unwrap(), &before);
+    assert_hover_contains(server.output(), 3, "hp: number");
 }
 #[test]
 fn watched_required_module_create_updates_intelligence_and_diagnostics() {
@@ -835,7 +1055,7 @@ local made = Player.makePlayer("Ada")
 local hp = Player.defaultHp
 return { made = made, hp = hp }
 "#;
-    let player = r#"type Player = { name: string, hp: number }
+    let player = r#"export type Player = { name: string, hp: number }
 
 local function makePlayer(name: string): Player
   return { name = name, hp = 10 }
@@ -849,7 +1069,8 @@ return {
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 missing_requires = true
@@ -858,17 +1079,17 @@ missing_requires = true
     temp.write("src/main.tua", main);
 
     let main_uri = temp.uri_for("src/main.tua");
-    let player_uri = temp.uri_for("src/player.tua");
+    let player_uri = temp.uri_for("src/player.luau");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&main_uri, main));
     assert_eq!(
-        last_published_diagnostics(server.output(), &main_uri)[0]["code"],
-        "TL4002"
+        diagnostic_codes(&last_published_diagnostics(server.output(), &main_uri)),
+        ["TL4002"]
     );
 
-    temp.write("src/player.tua", player);
+    temp.write("src/player.luau", player);
     server.send(watched_files_changed([(&player_uri, 1)]));
     assert_eq!(
         last_published_diagnostics(server.output(), &main_uri).len(),
@@ -885,12 +1106,10 @@ missing_requires = true
         "Player.".len(),
     ));
 
-    assert_completion_labels(server.output(), 2, ["defaultHp", "makePlayer"]);
-    assert_hover_contains(
-        server.output(),
-        3,
-        "function Player.makePlayer(name: string): Player",
-    );
+    let mut labels = completion_labels(server.output(), 2);
+    labels.sort_unstable();
+    assert_eq!(labels, ["defaultHp", "makePlayer"]);
+    assert_hover_contains(server.output(), 3, "makePlayer: (string) -> Player");
     assert_definition_text(server.output(), 4, &player_uri, player, "makePlayer");
 }
 #[test]
@@ -905,7 +1124,7 @@ local function spawn(name: string)
 end
 
 local again = spawn("Bea")
-local pending = Player.make
+local pending = Player.makePlayer
 
 return {
   spawn = spawn,
@@ -921,7 +1140,7 @@ end
 
 local again = spawn("Bea")
 local edited = Player.makePlayer("Cal")
-local pending = Player.make
+local pending = Player.makePlayer
 
 return {
   spawn = spawn,
@@ -953,22 +1172,27 @@ return {
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main);
-    temp.write("src/player.tua", player);
+    temp.write("src/player.luau", player);
 
     let main_uri = temp.uri_for("src/main.tua");
-    let player_uri = temp.uri_for("src/player.tua");
+    let player_uri = temp.uri_for("src/player.luau");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&main_uri, main));
     server.send(did_change(&main_uri, edited, 2));
-    temp.write("src/player.tua", changed_player);
+    temp.write("src/player.luau", changed_player);
     server.send(watched_files_changed([(&player_uri, 2)]));
 
     server.send(hover_request(3, &main_uri, edited, "makePlayer(\"Cal\")"));
-    server.send(completion_request(4, &main_uri, edited, "Player.make"));
+    server.send(completion_request(
+        4,
+        &main_uri,
+        edited,
+        "pending = Player.make",
+    ));
     let completion = completion_with_label(server.output(), 4, "makeEnemy");
     server.send(completion_resolve_request(5, completion));
     server.send(signature_help_request(
@@ -1020,12 +1244,12 @@ return {
     server.send(semantic_tokens_request(15, &main_uri));
     server.send(workspace_symbol_request(16, "makeEnemy"));
 
-    assert_hover_contains(
-        server.output(),
-        3,
-        "function Player.makePlayer(name: string): Player",
-    );
-    assert_completion_labels(server.output(), 4, ["makeEnemy", "makePlayer"]);
+    for expected in ["makePlayer", "string", "Player"] {
+        assert_hover_contains(server.output(), 3, expected);
+    }
+    let mut labels = completion_labels(server.output(), 4);
+    labels.sort_unstable();
+    assert_eq!(labels, ["makeEnemy", "makePlayer"]);
     assert_eq!(
         response_with_id(server.output(), 5)["result"]["label"],
         "makeEnemy"
@@ -1085,7 +1309,11 @@ fn watched_required_module_delete_clears_exports_and_reports_missing_require() {
     let main = r#"local Player = require("player")
 
 local made = Player.makePlayer("Ada")
-return made
+local function authoredDynamic(value: any)
+  return value.authoredMember
+end
+
+return { made = made, authoredDynamic = authoredDynamic }
 "#;
     let player = r#"local function makePlayer(name)
   return { name = name }
@@ -1098,17 +1326,18 @@ return {
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 missing_requires = true
 "#,
     );
     temp.write("src/main.tua", main);
-    temp.write("src/player.tua", player);
+    temp.write("src/player.luau", player);
 
     let main_uri = temp.uri_for("src/main.tua");
-    let player_uri = temp.uri_for("src/player.tua");
+    let player_uri = temp.uri_for("src/player.luau");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
@@ -1118,7 +1347,7 @@ missing_requires = true
         0
     );
 
-    temp.remove("src/player.tua");
+    temp.remove("src/player.luau");
     server.send(watched_files_changed([(&player_uri, 3)]));
     let diagnostics = last_published_diagnostics(server.output(), &main_uri);
     assert_eq!(diagnostics.len(), 1);
@@ -1133,22 +1362,22 @@ missing_requires = true
         "Player.makePlayer",
         "Player.".len(),
     ));
+    server.send(hover_request(5, &main_uri, main, "authoredMember"));
 
     assert_completion_labels(server.output(), 2, []);
     assert!(response_with_id(server.output(), 3)["result"].is_null());
     assert!(response_with_id(server.output(), 4)["result"].is_null());
+    assert_hover_contains(server.output(), 5, "authoredMember: any");
 }
 #[test]
 fn watched_config_change_republishes_open_diagnostics_with_new_settings() {
     let temp = TempProject::new("watched-config-change");
-    let main = r#"local Missing = require("missing")
-return Missing
+    let main = r#"local addon = require("runtime_plugin")
+return addon
 "#;
+    let optional = "language = 'luau'\nsource = 'src'\n\n[diagnostics]\nmissing_requires = false\n";
 
-    temp.write(
-        "tua.toml",
-        "source = \"src\"\n\n[diagnostics]\nmissing_requires = false\n",
-    );
+    temp.write("tua.toml", optional);
     temp.write("src/main.tua", main);
 
     let config_uri = temp.uri_for("tua.toml");
@@ -1158,21 +1387,50 @@ return Missing
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&main_uri, main));
     let initial_diagnostics = last_published_diagnostics(server.output(), &main_uri);
-    assert_eq!(initial_diagnostics.len(), 0, "{initial_diagnostics:#?}");
+    assert!(initial_diagnostics.is_empty(), "{initial_diagnostics:#?}");
+    server.send(hover_request(2, &main_uri, main, "addon ="));
+    assert_hover_contains(server.output(), 2, "addon: unknown");
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
-
-[diagnostics]
-missing_requires = true
-"#,
+        &optional.replace("missing_requires = false", "missing_requires = true"),
     );
     server.send(watched_files_changed([(&config_uri, 2)]));
 
     let diagnostics = last_published_diagnostics(server.output(), &main_uri);
-    assert_eq!(diagnostics.len(), 1);
-    assert_eq!(diagnostics[0]["code"], "TL4002");
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL4002"]);
+
+    temp.write("tua.toml", optional);
+    server.send(watched_files_changed([(&config_uri, 2)]));
+    assert!(last_published_diagnostics(server.output(), &main_uri).is_empty());
+
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "missingRequires": true }
+    })));
+    assert_eq!(
+        diagnostic_codes(&last_published_diagnostics(server.output(), &main_uri)),
+        ["TL4002"]
+    );
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "missingRequires": false }
+    })));
+    assert!(last_published_diagnostics(server.output(), &main_uri).is_empty());
+
+    let outside = main.replace("runtime_plugin", "../../outside");
+    server.send(did_change(&main_uri, &outside, 2));
+    let diagnostics = last_published_diagnostics(server.output(), &main_uri);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL4002"]);
+    assert!(diagnostics[0]["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("escapes the configured require roots")));
+
+    server.send(did_change(&main_uri, main, 3));
+    let provider_uri = temp.uri_for("src/runtime_plugin.luau");
+    temp.write("src/runtime_plugin.luau", "return { score = 100 }\n");
+    server.send(watched_files_changed([(&provider_uri, 1)]));
+    server.send(hover_request(3, &main_uri, main, "addon ="));
+    assert!(last_published_diagnostics(server.output(), &main_uri).is_empty());
+    assert_hover_contains(server.output(), 3, "addon: { score: number }");
 }
 #[test]
 fn did_change_configuration_republishes_diagnostic_overrides() {
@@ -1181,7 +1439,8 @@ fn did_change_configuration_republishes_diagnostic_overrides() {
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 rules = false
@@ -1189,6 +1448,7 @@ unused_locals = false
 "#,
     );
 
+    temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
@@ -1218,8 +1478,9 @@ fn did_change_configuration_can_disable_default_rules() {
     let temp = TempProject::new("configuration-lint-rules");
     let source = "local first, first = 1, 2\nreturn first\n";
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
+    temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
@@ -1240,9 +1501,9 @@ fn did_change_configuration_can_disable_default_rules() {
 }
 
 #[test]
-fn did_change_configuration_can_enable_luahelper_parity_lints() {
-    let temp = TempProject::new("configuration-luahelper-parity-lints");
-    let source = r#"
+fn did_change_configuration_enables_lints_alongside_luau_type_errors() {
+    let temp = TempProject::new("configuration-lints-and-luau-types");
+    let source = r#"--!strict
 local a, b = 1
 a = 1, 2
 
@@ -1275,17 +1536,31 @@ print(complex(true, false), divided, left, right, mixed)
 
     temp.write(
         "tua.toml",
-        "source = \"src\"\n\n[diagnostics]\nrules = false\n",
+        "language = 'luau'\nsource = 'src'\n\n[diagnostics]\nrules = false\n",
     );
 
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
-    server.send(initialize_with_root(1, temp.uri()));
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
     server.send(did_open(&uri, source));
-    let initial = last_published_diagnostics(server.output(), &uri);
-    assert_eq!(initial.len(), 1);
-    assert_eq!(initial[0]["code"], "TL1003");
+    server.send(text_document_diagnostic_request(2, &uri));
+    let initial = document_diagnostic_items(server.output(), 2);
+    assert_eq!(
+        diagnostic_codes(&initial),
+        ["TL1100", "TL1100"],
+        "{initial:?}"
+    );
+    let messages = initial
+        .iter()
+        .map(|item| item["message"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert!(messages
+        .iter()
+        .any(|message| message.contains("operand") && message.contains("number and string")));
+    assert!(messages
+        .iter()
+        .any(|message| message.contains("socre") && message.contains("score: number")));
 
     server.send(did_change_configuration(json!({
         "diagnostics": {
@@ -1302,23 +1577,399 @@ print(complex(true, false), divided, left, right, mixed)
         }
     })));
 
-    let diagnostics = last_published_diagnostics(server.output(), &uri);
-    let codes = diagnostics
+    server.send(text_document_diagnostic_request(3, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 3);
+    let errors = diagnostics
         .iter()
-        .map(|diagnostic| diagnostic["code"].as_str().unwrap_or_default())
+        .filter(|diagnostic| diagnostic["severity"] == 1)
+        .cloned()
         .collect::<Vec<_>>();
+    assert_eq!(errors, initial);
 
-    assert!(codes.contains(&"TL4027"));
-    assert!(codes.contains(&"TL4028"));
-    assert!(codes.contains(&"TL4029"));
-    assert!(codes.contains(&"TL4030"));
-    assert!(codes.contains(&"TL4031"));
-    assert!(codes.contains(&"TL4070"));
-    assert!(codes.contains(&"TL4071"));
-    assert!(codes.contains(&"TL4072"));
-    assert!(codes.contains(&"TL4073"));
-    assert!(codes.contains(&"TL4074"));
+    let codes = diagnostic_codes(&diagnostics);
+    for expected in [
+        "TL4027", "TL4028", "TL4029", "TL4031", "TL4070", "TL4071", "TL4072", "TL4073",
+    ] {
+        assert!(
+            codes.iter().any(|code| code == expected),
+            "{expected}: {codes:?}"
+        );
+    }
 }
+#[test]
+fn unused_assignments_are_local_and_conservative_in_adopted_projects() {
+    let temp = TempProject::new("configuration-unused-assignment-flow");
+    let source = r#"local unused = 1
+unused = 2
+
+local used = 1
+used = 2
+print(used)
+
+local overwritten = 1
+overwritten = 2
+overwritten = 3
+print(overwritten)
+
+local function replaceParameter(value)
+    value = 4
+    print(value)
+end
+replaceParameter(1)
+
+local function controls(condition)
+    local first = 1
+    if condition then
+        first = 2
+    end
+    print(first)
+
+    local second = 1
+    if condition then
+        print(second)
+    end
+    second = 2
+    print(second)
+
+    local captured = 1
+    local function updateLater()
+        captured = 2
+    end
+    print(captured, type(updateLater))
+
+    local incremented = 1
+    incremented += 1
+    print(incremented)
+
+    local checkpoint = 0
+    repeat
+        checkpoint += 1
+        local nextStep = 2
+        if checkpoint == 1 then
+            continue
+        end
+        nextStep = 3
+    until nextStep == 3
+
+    local left, right = 1, 2
+    left, right = right, left
+    local pointers = {}
+    pointers[left], left = right, right
+    print(left, right, pointers[2])
+end
+controls(false)
+"#;
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\n\n[diagnostics]\nrules = false\n",
+    );
+    temp.write("src/main.luau", source);
+    let uri = temp.uri_for("src/main.luau");
+    let mut server = TestServer::new();
+
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
+    server.send(did_open(&uri, source));
+    server.send(text_document_diagnostic_request(2, &uri));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "unusedAssignments": true }
+    })));
+    server.send(text_document_diagnostic_request(3, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 3);
+    assert_eq!(
+        diagnostic_codes(&diagnostics),
+        ["TL4029"; 6],
+        "{diagnostics:?}"
+    );
+    assert!(diagnostics
+        .iter()
+        .all(|diagnostic| diagnostic["severity"] == 2));
+
+    let mut locations = diagnostics
+        .iter()
+        .map(|diagnostic| {
+            let range = &diagnostic["range"];
+            (
+                range["start"]["line"].as_u64().unwrap(),
+                range_text(source, range),
+            )
+        })
+        .collect::<Vec<_>>();
+    locations.sort_unstable();
+    assert_eq!(
+        locations,
+        [
+            (0, "unused"),
+            (1, "unused"),
+            (3, "used"),
+            (7, "overwritten"),
+            (8, "overwritten"),
+            (12, "value"),
+        ]
+    );
+
+    let ignored = format!("-- tua-ignore-next-line TL4029\n{source}");
+    server.send(did_change(&uri, &ignored, 2));
+    server.send(text_document_diagnostic_request(4, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 4);
+    assert_eq!(
+        diagnostic_codes(&diagnostics),
+        ["TL4029"; 5],
+        "{diagnostics:?}"
+    );
+
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "unusedAssignments": false }
+    })));
+    server.send(did_change(&uri, source, 3));
+    server.send(text_document_diagnostic_request(5, &uri));
+    assert!(document_diagnostic_items(server.output(), 5).is_empty());
+}
+
+#[test]
+fn uncalled_local_function_lints_respect_checked_module_exports() {
+    let temp = TempProject::new("configuration-uncalled-function-exports");
+    let source = r#"local function direct()
+    return 1
+end
+
+local function nested()
+    return 2
+end
+
+local function assigned()
+    return 3
+end
+
+local function called()
+    return 4
+end
+
+local function privateCallback()
+    return 5
+end
+
+local function unreferenced()
+    return 6
+end
+
+local internal = { callback = privateCallback }
+print(internal, called())
+
+local exports = {
+    direct = direct,
+    nested = { nested },
+}
+exports.assigned = assigned
+if os.time() == 0 then
+    return {
+        direct = direct,
+        nested = { nested },
+        assigned = assigned,
+    }
+end
+return exports
+"#;
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\n\n[diagnostics]\nrules = false\n",
+    );
+    temp.write("src/main.luau", source);
+
+    let uri = temp.uri_for("src/main.luau");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
+    server.send(did_open(&uri, source));
+    server.send(text_document_diagnostic_request(2, &uri));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "uncalledLocalFunctions": true }
+    })));
+    server.send(text_document_diagnostic_request(3, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 3);
+    assert_eq!(
+        diagnostic_codes(&diagnostics),
+        ["TL4031"],
+        "{diagnostics:?}"
+    );
+    assert_eq!(
+        range_text(source, &diagnostics[0]["range"]),
+        "privateCallback"
+    );
+
+    let alternative = source.replace("        assigned = assigned,\n", "");
+    server.send(did_change(&uri, &alternative, 2));
+    server.send(text_document_diagnostic_request(4, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 4);
+    assert_eq!(
+        diagnostic_codes(&diagnostics),
+        ["TL4031"],
+        "{diagnostics:?}"
+    );
+    assert_eq!(
+        range_text(&alternative, &diagnostics[0]["range"]),
+        "privateCallback"
+    );
+
+    let rejected = source.replace(
+        "return exports\n",
+        "return if true + 1 then exports else exports\n",
+    );
+    server.send(did_change(&uri, &rejected, 3));
+    server.send(text_document_diagnostic_request(5, &uri));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 5)),
+        ["TL1100"]
+    );
+
+    server.send(did_change(&uri, source, 4));
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "uncalledLocalFunctions": false }
+    })));
+    server.send(text_document_diagnostic_request(6, &uri));
+    assert!(document_diagnostic_items(server.output(), 6).is_empty());
+}
+
+#[test]
+fn did_change_configuration_can_select_assignment_lints_independently() {
+    let temp = TempProject::new("configuration-assignment-lint-selection");
+    let source = r#"local function pair()
+    return 1, 2
+end
+
+local first, second = 1
+first = 1, 2
+local left, right = pair()
+return first, second, left, right
+"#;
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\n\n[diagnostics]\nrules = false\n",
+    );
+    temp.write("src/main.luau", source);
+
+    let uri = temp.uri_for("src/main.luau");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
+    server.send(did_open(&uri, source));
+    server.send(text_document_diagnostic_request(2, &uri));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+
+    for (id, settings, expected, statement) in [
+        (
+            3,
+            json!({ "localDeclarationArity": true }),
+            "TL4028",
+            "local first, second = 1",
+        ),
+        (
+            4,
+            json!({ "assignmentArity": true }),
+            "TL4027",
+            "first = 1, 2",
+        ),
+    ] {
+        server.send(did_change_configuration(json!({ "diagnostics": settings })));
+        server.send(text_document_diagnostic_request(id, &uri));
+        let diagnostics = document_diagnostic_items(server.output(), id);
+        assert_eq!(diagnostic_codes(&diagnostics), [expected]);
+        assert_eq!(range_text(source, &diagnostics[0]["range"]), statement);
+    }
+
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "assignmentArity": true, "localDeclarationArity": true }
+    })));
+    server.send(text_document_diagnostic_request(5, &uri));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 5)),
+        ["TL4028", "TL4027"]
+    );
+
+    let ignored = format!("--!nolint UnbalancedAssignment\n{source}");
+    server.send(did_change(&uri, &ignored, 2));
+    server.send(text_document_diagnostic_request(6, &uri));
+    assert!(document_diagnostic_items(server.output(), 6).is_empty());
+}
+
+#[test]
+fn did_change_configuration_can_enable_optional_source_lints() {
+    let temp = TempProject::new("configuration-optional-source-lints");
+    let source = r#"local function choose(first: boolean, second: boolean)
+    local function nested(flag: boolean)
+        return flag and true
+    end
+
+    if first and second then
+        return nested(second)
+    end
+    return false
+end
+
+local divided = 1 / -0
+local intentional = 0 / 0
+local denominator = 1
+local dynamic = 1 / denominator
+local left, right = 1, 2
+left = right
+right = left
+local mixed = { "player", hp = 10 }
+local keyed = { hp = 10 }
+print(choose(true, true), divided, intentional, dynamic, left, right, mixed.hp, keyed.hp)
+"#;
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\n\n[diagnostics]\nrules = false\n",
+    );
+    temp.write("src/main.tua", source);
+
+    let uri = temp.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
+    server.send(did_open(&uri, source));
+    server.send(text_document_diagnostic_request(2, &uri));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+
+    server.send(did_change_configuration(json!({
+        "diagnostics": {
+            "maxCyclomaticComplexity": 2,
+            "divideByZero": true,
+            "almostSwapped": true,
+            "mixedTables": true
+        }
+    })));
+    server.send(text_document_diagnostic_request(3, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 3);
+    let codes = diagnostic_codes(&diagnostics)
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        codes,
+        ["TL4070", "TL4071", "TL4072", "TL4073"]
+            .map(str::to_owned)
+            .into_iter()
+            .collect()
+    );
+    assert_eq!(diagnostics.len(), 4);
+    let complexity = diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic["code"] == "TL4070")
+        .unwrap();
+    assert!(complexity["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("complexity is 3")));
+    let division = diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic["code"] == "TL4071")
+        .unwrap();
+    assert_eq!(range_text(source, &division["range"]), "1 / -0");
+
+    server.send(did_change_configuration(json!({ "diagnostics": {} })));
+    server.send(text_document_diagnostic_request(4, &uri));
+    assert!(document_diagnostic_items(server.output(), 4).is_empty());
+}
+
 #[test]
 fn did_change_configuration_can_enable_jit_guidance() {
     let temp = TempProject::new("configuration-jit-guidance");
@@ -1327,8 +1978,9 @@ local player = { hp = 10 }
 player.name = "late"
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
+    temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
@@ -1350,14 +2002,15 @@ player.name = "late"
 #[test]
 fn did_change_configuration_can_disable_ecs_domain_support() {
     let temp = TempProject::new("configuration-ecs-domain");
-    let source = r#"local Position = ecs.component("Position", { x = "number", y = "number" })
-local world = ecs.world()
+    let source = r#"local Position = ECS.component("Position", { x = "number", y = "number" })
+local world = ECS.world()
 local entity = world:create()
 world:add(entity, Position, { x = 1 })
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
+    temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
@@ -1376,18 +2029,54 @@ world:add(entity, Position, { x = 1 })
 
     let diagnostics = last_published_diagnostics(server.output(), &uri);
 
-    assert_eq!(diagnostics.len(), 0);
+    assert!(diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic["code"] == "TL2010"));
+    assert!(diagnostics
+        .iter()
+        .all(|diagnostic| diagnostic["code"] != "TL5002"));
+
+    let explicit = r#"local ECS = require("./custom_ecs")
+local world = ECS.world()
+return world.count
+"#;
+    temp.write(
+        "src/custom_ecs.luau",
+        r#"local function world()
+    return { count = 0 }
+end
+
+return {
+    world = world,
+}
+"#,
+    );
+    let custom_uri = temp.uri_for("src/custom_ecs.luau");
+    server.send(watched_files_changed([(&custom_uri, 1)]));
+    server.send(did_change(&uri, explicit, 2));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    server.send(hover_request(2, &uri, explicit, "world.count"));
+    assert_hover_contains(server.output(), 2, "number");
+
+    server.send(did_change(&uri, source, 3));
+    server.send(did_change_configuration(
+        json!({ "ecs": { "enabled": true } }),
+    ));
+    let diagnostics = last_published_diagnostics(server.output(), &uri);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0]["code"], "TL5002");
 }
 #[test]
 fn did_change_configuration_can_disable_inline_ignores() {
     let temp = TempProject::new("configuration-inline-ignores");
-    let source = r#"-- tua-ignore-next-line TL1003
+    let source = r#"-- tua-ignore-next-line TL1100
 local value: number = "legacy"
 print(value)
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
+    temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
@@ -1404,7 +2093,7 @@ print(value)
     let diagnostics = last_published_diagnostics(server.output(), &uri);
 
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-    assert_eq!(diagnostics[0]["code"], "TL1003");
+    assert_eq!(diagnostics[0]["code"], "TL1100");
 }
 #[test]
 fn did_change_configuration_null_diagnostics_defer_to_project_config() {
@@ -1413,7 +2102,8 @@ fn did_change_configuration_null_diagnostics_defer_to_project_config() {
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 rules = false
@@ -1421,6 +2111,7 @@ unused_locals = true
 "#,
     );
 
+    temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
@@ -1450,9 +2141,11 @@ unused_locals = true
 #[test]
 fn did_change_configuration_file_associations_index_lua_interop_sources() {
     let temp = TempProject::new("configuration-file-associations");
-    let main = "local value = cla\nlocal Legacy = import(\"leg\")\n";
-    let legacy = r#"local function clamp(value)
-  return value
+    let main = "local Legacy = require(\"legacy\")\nreturn Legacy.cl\n";
+    let checked =
+        "local Legacy = require(\"legacy\")\nlocal hp = Legacy.clamp(12, 0, 10)\nreturn hp\n";
+    let legacy = r#"local function clamp(value, low, high)
+  return math.min(high, math.max(low, value))
 end
 
 return {
@@ -1460,42 +2153,74 @@ return {
 }
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write(
+        "tua.toml",
+        "language = \"luau\"\nsource = \"src\"\ntarget = \"luajit\"\n",
+    );
     temp.write("src/main.tua", main);
     temp.write("src/legacy.script", legacy);
 
     let main_uri = temp.uri_for("src/main.tua");
+    let legacy_uri = temp.uri_for("src/legacy.script");
     let mut server = TestServer::new();
 
     server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(&main_uri, main));
-    server.send(completion_request(2, &main_uri, main, "cla"));
-    let initial_labels = response_with_id(server.output(), 2)["result"]
-        .as_array()
-        .expect("completion result should be an array")
-        .iter()
-        .filter_map(|item| item["label"].as_str())
-        .collect::<Vec<_>>();
-
-    assert!(initial_labels.contains(&"class"), "{initial_labels:?}");
-    assert!(!initial_labels.contains(&"clamp"), "{initial_labels:?}");
+    server.send(completion_request(2, &main_uri, main, "Legacy.cl"));
+    assert!(!completion_labels(server.output(), 2).contains(&"clamp"));
 
     server.send(did_change_configuration(json!({
         "fileAssociations": {
             "*.script": "lua"
         }
     })));
-    server.send(completion_request(3, &main_uri, main, "cla"));
+    server.send(completion_request(3, &main_uri, main, "Legacy.cl"));
 
     let completion = completion_with_label(server.output(), 3, "clamp");
+    assert_eq!(range_text(main, &completion["textEdit"]["range"]), "cl");
+    assert_eq!(completion["textEdit"]["newText"], "clamp($0)");
 
-    assert_eq!(completion["insertText"], "Legacy.clamp");
-    assert_eq!(completion["data"]["sourceModule"], "legacy");
+    server.send(did_change(&main_uri, checked, 2));
+    server.send(hover_request(4, &main_uri, checked, "hp\n"));
+    assert_hover_contains(server.output(), 4, "number");
+    server.send(definition_request(5, &main_uri, checked, "Legacy.clamp", 9));
+    assert_definition_text(server.output(), 5, &legacy_uri, legacy, "clamp");
 
-    server.send(completion_request(4, &main_uri, main, "import(\"leg"));
+    server.send(completion_request(6, &main_uri, checked, "require(\"leg"));
+    assert!(completion_labels(server.output(), 6).contains(&"legacy"));
 
-    assert_completion_labels(server.output(), 4, ["legacy"]);
+    server.send(did_open(&legacy_uri, legacy));
+    server.send(hover_request(7, &legacy_uri, legacy, "min(high"));
+    assert_hover_contains(server.output(), 7, "number");
+    server.send(did_change_configuration(json!({"fileAssociations": {}})));
+    server.send(did_change(&main_uri, main, 3));
+    server.send(completion_request(8, &main_uri, main, "Legacy.cl"));
+    assert!(!completion_labels(server.output(), 8).contains(&"clamp"));
 }
+
+#[test]
+fn associated_typed_files_use_checked_signal_callback_types() {
+    let temp = TempProject::new("configuration-typed-association");
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    let source = r#"local bus = signal()
+bus:emit("damage", 5)
+bus:on("damage", function(damage)
+  print(damage * 2)
+end)
+return bus
+"#;
+    let uri = temp.uri_for("src/main.logic");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_change_configuration(json!({
+        "fileAssociations": {"*.logic": "tua"}
+    })));
+    server.send(did_open(&uri, source));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    server.send(hover_request(2, &uri, source, "damage *"));
+    assert_hover_contains(server.output(), 2, "damage: number");
+}
+
 #[test]
 fn did_change_configuration_ignored_paths_skip_indexing_and_diagnostics() {
     let temp = TempProject::new("configuration-ignored-paths");
@@ -1509,65 +2234,87 @@ return {
   makeIgnored = makeIgnored,
 }
 "#;
-    let main = "local value = make\n";
+    let main = "local generated = require(\"generated.ignored\")\nreturn generated.makeIgnored\n";
 
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/generated/ignored.tua", ignored);
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\n\n[diagnostics]\nunused_locals = true\n",
+    );
+    temp.write("src/generated/ignored.luau", ignored);
     temp.write("src/main.tua", main);
 
-    let ignored_uri = temp.uri_for("src/generated/ignored.tua");
+    let ignored_uri = temp.uri_for("src/generated/ignored.luau");
     let main_uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
-    server.send(initialize_with_root(1, temp.uri()));
-    server.send(did_change_configuration(json!({
-        "diagnostics": {
-            "unusedLocals": true
-        },
-        "ignoredPaths": [
-            "src/generated/**"
-        ]
-    })));
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
     server.send(did_open(&ignored_uri, ignored));
     server.send(did_open(&main_uri, main));
-    server.send(completion_request(2, &main_uri, main, "make"));
-
+    server.send(text_document_diagnostic_request(2, &ignored_uri));
     assert_eq!(
-        last_published_diagnostics(server.output(), &ignored_uri).len(),
-        0
+        diagnostic_codes(&document_diagnostic_items(server.output(), 2)),
+        ["TL4005"]
     );
-    assert_completion_labels(server.output(), 2, []);
+    server.send(completion_request(3, &main_uri, main, "generated.igno"));
+    assert_completion_labels(server.output(), 3, ["generated.ignored"]);
+
+    server.send(did_change_configuration(json!({
+        "ignoredPaths": ["src/generated/**"]
+    })));
+    assert_eq!(diagnostic_refresh_requests(server.output()).len(), 1);
+    server.send(text_document_diagnostic_request(4, &ignored_uri));
+    server.send(completion_request(5, &main_uri, main, "generated.igno"));
+    assert!(document_diagnostic_items(server.output(), 4).is_empty());
+    assert_completion_labels(server.output(), 5, []);
+
+    server.send(did_change_configuration(json!({ "ignoredPaths": [] })));
+    server.send(text_document_diagnostic_request(6, &ignored_uri));
+    server.send(completion_request(7, &main_uri, main, "generated.igno"));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 6)),
+        ["TL4005"]
+    );
+    assert_completion_labels(server.output(), 7, ["generated.ignored"]);
 }
 #[test]
 fn nested_project_type_aliases_resolve_when_outer_workspace_is_open() {
     let temp = TempProject::new("nested-project-type-aliases");
     let source = r#"local Types = require("types")
 
-local playerFromTuaModule: Types.Player = nil
+local playerFromTuaModule: Types.Player = { hp = 10 }
+return playerFromTuaModule.hp
 "#;
     let types = r#"export type Player = { hp: number }
 
 return {}
 "#;
 
-    temp.write("examples/features/tua.toml", "source = \"src\"\n");
+    temp.write(
+        "examples/features/tua.toml",
+        "language = 'luau'\nsource = 'src'\n",
+    );
     temp.write("examples/features/src/main.tua", source);
-    temp.write("examples/features/src/types.tua", types);
+    temp.write("examples/features/src/types.luau", types);
 
     let uri = temp.uri_for("examples/features/src/main.tua");
+    let types_uri = temp.uri_for("examples/features/src/types.luau");
     let mut server = TestServer::new();
 
-    server.send(initialize_with_root(1, temp.uri()));
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
     server.send(did_open(&uri, source));
-    server.send(hover_request(2, &uri, source, "Player = nil"));
+    server.send(hover_request(2, &uri, source, "hp\n"));
+    server.send(definition_request(
+        3,
+        &uri,
+        source,
+        "playerFromTuaModule.hp",
+        "playerFromTuaModule.".len(),
+    ));
+    server.send(text_document_diagnostic_request(4, &uri));
 
-    let diagnostics = last_published_diagnostics(server.output(), &uri);
-
-    assert!(
-        diagnostics.is_empty(),
-        "unexpected diagnostics: {diagnostics:#?}"
-    );
-    assert_hover_contains(server.output(), 2, "type Types.Player = { hp: number }");
+    assert!(document_diagnostic_items(server.output(), 4).is_empty());
+    assert_hover_contains(server.output(), 2, "hp: number");
+    assert_definition_text(server.output(), 3, &types_uri, types, "hp");
 }
 
 #[test]
@@ -1575,7 +2322,7 @@ fn same_name_modules_stay_in_the_importing_workspace() {
     let a = TempProject::new("module-ownership-a");
     let b = TempProject::new("module-ownership-b");
     for project in [&a, &b] {
-        project.write("tua.toml", "source = \"src\"\n");
+        project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     }
     a.write("src/shared.tua", "return { amount = 7 }\n");
     b.write("src/shared.lua", "return { amount = 'seven' }\n");
@@ -1606,6 +2353,10 @@ fn same_name_modules_stay_in_the_importing_workspace() {
             definitions_b.contains(&b.uri_for("src/shared.lua")),
             "{definitions_b}"
         );
+        server.send(text_document_diagnostic_request(6, &uri_a));
+        server.send(text_document_diagnostic_request(7, &uri_b));
+        assert!(document_diagnostic_items(server.output(), 6).is_empty());
+        assert!(document_diagnostic_items(server.output(), 7).is_empty());
     }
 }
 
@@ -1614,12 +2365,19 @@ fn same_named_generic_aliases_stay_in_their_workspace() {
     let first = TempProject::new("generic-alias-workspace-first");
     let second = TempProject::new("generic-alias-workspace-second");
     for project in [&first, &second] {
-        project.write("tua.toml", "source = \"src\"\n");
+        project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     }
-    first.write("src/box.tua", "export type Box<T> = { value: T }\n");
-    second.write("src/box.tua", "export type Box<T> = { value: T | nil }\n");
-    let source = r#"import type { Box } from "./box"
-local box: Box<number> = { value = 1 }
+    first.write(
+        "src/box.tua",
+        "export type Box<T> = { value: T }\nreturn {}\n",
+    );
+    second.write(
+        "src/box.luau",
+        "export type Box<T> = { value: T? }\nreturn {}\n",
+    );
+    let source = r#"--!strict
+local Types = require("./box")
+local box: Types.Box<number> = { value = 1 }
 local _observed = box.value
 "#;
     let first_uri = first.uri_for("src/main.tua");
@@ -1632,25 +2390,27 @@ local _observed = box.value
             did_open(&second_uri, source),
             hover_request(2, &first_uri, source, "observed = box.value"),
             hover_request(3, &second_uri, source, "observed = box.value"),
+            text_document_diagnostic_request(4, &first_uri),
+            text_document_diagnostic_request(5, &second_uri),
         ]);
         let first_hover = hover_contents(&output, 2);
         let second_hover = hover_contents(&output, 3);
         assert!(first_hover.contains("number"), "{first_hover}");
         assert!(
-            !first_hover.contains("nil"),
+            !first_hover.contains("nil") && !first_hover.contains("number?"),
             "the first workspace must keep its non-null Box contract: {first_hover}"
         );
         assert!(second_hover.contains("number"), "{second_hover}");
         assert!(
-            second_hover.contains("nil"),
+            second_hover.contains("nil") || second_hover.contains("number?"),
             "the second workspace must keep its nullable Box contract: {second_hover}"
         );
         assert!(
-            last_published_diagnostics(&output, &first_uri).is_empty(),
+            document_diagnostic_items(&output, 4).is_empty(),
             "the first workspace should use its own generic alias: {output:#?}"
         );
         assert!(
-            last_published_diagnostics(&output, &second_uri).is_empty(),
+            document_diagnostic_items(&output, 5).is_empty(),
             "the second workspace should use its own generic alias: {output:#?}"
         );
     }
@@ -1660,115 +2420,215 @@ local _observed = box.value
 fn multi_workspace_type_library_overlays_are_project_local() {
     let first = TempProject::new("type-overlay-first");
     let second = TempProject::new("type-overlay-second");
-    let config = "source = 'src'\n[[type_libraries]]\npath = 'types'\ndeclaration_prefix = 'api'\nruntime_prefix = 'engine'\n";
-    let number_source = "local api = require('engine')\nlocal value: number = api.value\n";
-    let string_source = "local api = require('engine')\nlocal value: string = api.value\n";
+    let config = "language = 'luau'\nsource = 'src'\n[[type_libraries]]\npath = 'types'\ndeclaration_prefix = 'api'\nruntime_prefix = 'engine'\n";
+    let source = "local api = require('engine')\nlocal observed = api.value\nreturn observed\n";
+    let number_interface = "---@meta api\nreturn { value = 1 }\n";
+    let string_interface = "---@meta api\nreturn { value = 'second' }\n";
     for project in [&first, &second] {
         project.write("tua.toml", config);
     }
-    first.write("types/api.lua", "---@meta api\nreturn {value = 1}\n");
-    second.write("types/api.lua", "---@meta api\nreturn {value = 'second'}\n");
-    first.write("src/main.tua", number_source);
-    second.write("src/main.tua", string_source);
+    first.write("types/api.lua", number_interface);
+    second.write("types/api.lua", string_interface);
+    first.write("src/engine.lua", "return { value = 1 }\n");
+    second.write("src/engine.lua", "return { value = 'second' }\n");
+    first.write("src/main.tua", source);
+    second.write("src/main.luau", source);
     let first_uri = first.uri_for("src/main.tua");
-    let second_uri = second.uri_for("src/main.tua");
+    let second_uri = second.uri_for("src/main.luau");
     let output = run_messages(vec![
         initialize_with_workspace_folders(1, [first.uri(), second.uri()]),
-        did_open(&first_uri, number_source),
-        did_open(&second_uri, string_source),
-        hover_request(2, &first_uri, number_source, "value\n"),
-        hover_request(3, &second_uri, string_source, "value\n"),
+        did_open(&first_uri, source),
+        did_open(&second_uri, source),
+        hover_request(2, &first_uri, source, "observed ="),
+        hover_request(3, &second_uri, source, "observed ="),
+        definition_request(4, &first_uri, source, "api.value", "api.".len() + 1),
+        definition_request(5, &second_uri, source, "api.value", "api.".len() + 1),
+        text_document_diagnostic_request(6, &first_uri),
+        text_document_diagnostic_request(7, &second_uri),
     ]);
-    let first_hover = response_with_id(&output, 2)["result"]["contents"]["value"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let second_hover = response_with_id(&output, 3)["result"]["contents"]["value"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert!(first_hover.contains("number"), "{first_hover}");
-    assert!(second_hover.contains("string"), "{second_hover}");
+    assert_hover_contains(&output, 2, "observed: number");
+    assert_hover_contains(&output, 3, "observed: string");
+    assert_definition_text(
+        &output,
+        4,
+        &first.uri_for("types/api.lua"),
+        number_interface,
+        "value",
+    );
+    assert_definition_text(
+        &output,
+        5,
+        &second.uri_for("types/api.lua"),
+        string_interface,
+        "value",
+    );
+    assert!(document_diagnostic_items(&output, 6).is_empty());
+    assert!(document_diagnostic_items(&output, 7).is_empty());
 }
 
 #[test]
-fn warm_malformed_provider_uses_current_class_members_across_factory_and_service() {
-    let temp = TempProject::new("warm-malformed-provider-class");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let provider = "final class Agent {\n  health: number = 100\n  takeDamage(amount: number): nil { self.health -= amount }\n}\nexport type AgentInstance = Agent\nreturn { Agent = Agent }\n";
-    let edited_provider = "final class Agent {\n  shield: number = 50\n  takeDamage(amount: number): nil { self.shield -= amount }\n  guard(): nil { self.shield += 1 }\n}\nexport type AgentInstance = Agent\nreturn { Agent = Agent }\nlocal broken = (\n";
-    let factory = "import type { AgentInstance } from \"./agent\"\nlocal Agent = require(\"agent\").Agent\nlocal function spawn(): AgentInstance\n  return Agent.new()\nend\nreturn { spawn = spawn }\n";
-    let service = "local factory = require \"factory\"\nlocal function current()\n  return factory.spawn()\nend\nreturn { current = current }\n";
-    let main = "local service = require \"service\"\nlocal agent = service.current()\nlocal hp = agent.health\nagent:takeDamage(1)\n";
-    let edited_main = "local service = require \"service\"\nlocal agent = service.current()\nlocal shield = agent.shield\nagent:guard()\n";
-    temp.write("src/agent.tua", provider);
+fn warm_malformed_provider_uses_current_members_across_factory_and_service() {
+    let temp = TempProject::new("warm-malformed-provider");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let provider = r#"local function new()
+  local agent = { health = 100 }
+
+  function agent.takeDamage(amount: number)
+    agent.health -= amount
+  end
+
+  return agent
+end
+
+return { Agent = { new = new } }
+"#;
+    let edited_provider = provider
+        .replace("health", "shield")
+        .replace("100", "50")
+        .replace(
+            "  return agent",
+            "  function agent.guard()\n    agent.shield += 1\n  end\n\n  return agent",
+        )
+        + "local broken = (\n";
+    let factory = r#"local Agent = require("agent").Agent
+
+local function spawn()
+  return Agent.new()
+end
+
+return { spawn = spawn }
+"#;
+    let service = r#"local factory = require("factory")
+
+local function current()
+  return factory.spawn()
+end
+
+return { current = current }
+"#;
+    let main = r#"local service = require("service")
+local agent = service.current()
+agent.takeDamage(2)
+print(agent.health)
+"#;
+    let edited_main = main
+        .replace("health", "shield")
+        .replace("print", "agent.guard()\nprint");
+    temp.write("src/agent.luau", provider);
     temp.write("src/factory.tua", factory);
-    temp.write("src/service.tua", service);
+    temp.write("src/service.luau", service);
     temp.write("src/main.tua", main);
-    let provider_uri = temp.uri_for("src/agent.tua");
+    let provider_uri = temp.uri_for("src/agent.luau");
     let main_uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
-    server.send(initialize_with_root(1, temp.uri()));
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
     server.send(did_open(&provider_uri, provider));
     server.send(did_open(&main_uri, main));
-    server.send(completion_request(2, &main_uri, main, "agent."));
-    assert_completion_labels(server.output(), 2, ["takeDamage", "health"]);
+    server.send(completion_request(2, &main_uri, main, "print(agent."));
+    let mut members = completion_labels(server.output(), 2);
+    members.sort_unstable();
+    assert_eq!(members, ["health", "takeDamage"]);
+    assert_eq!(
+        completion_with_label(server.output(), 2, "health")["detail"],
+        "number"
+    );
+    server.send(text_document_diagnostic_request(3, &main_uri));
+    assert!(document_diagnostic_items(server.output(), 3).is_empty());
 
-    server.send(did_change(&provider_uri, edited_provider, 2));
-    server.send(did_change(&main_uri, edited_main, 2));
-    server.send(completion_request(3, &main_uri, edited_main, "agent."));
-    assert_completion_labels(server.output(), 3, ["guard", "shield", "takeDamage"]);
-    server.send(definition_request(
+    server.send(did_change(&provider_uri, &edited_provider, 2));
+    server.send(did_change(&main_uri, &edited_main, 2));
+    server.send(completion_request(
         4,
         &main_uri,
-        edited_main,
+        &edited_main,
+        "print(agent.",
+    ));
+    let mut members = completion_labels(server.output(), 4);
+    members.sort_unstable();
+    assert_eq!(members, ["guard", "shield", "takeDamage"]);
+    assert_eq!(
+        completion_with_label(server.output(), 4, "shield")["detail"],
+        "number"
+    );
+    server.send(text_document_diagnostic_request(5, &provider_uri));
+    assert_eq!(
+        diagnostic_codes(&document_diagnostic_items(server.output(), 5)),
+        ["TL0001"]
+    );
+    server.send(definition_request(
+        6,
+        &main_uri,
+        &edited_main,
         "agent.shield",
         "agent.".len(),
     ));
-    assert_definition_text(server.output(), 4, &provider_uri, edited_provider, "shield");
+    assert_definition_text(
+        server.output(),
+        6,
+        &provider_uri,
+        &edited_provider,
+        "shield",
+    );
     server.send(definition_request(
-        5,
+        7,
         &main_uri,
-        edited_main,
-        "agent:guard()",
-        "agent:".len(),
+        &edited_main,
+        "agent.guard()",
+        "agent.".len(),
     ));
-    assert_definition_text(server.output(), 5, &provider_uri, edited_provider, "guard");
+    assert_definition_text(server.output(), 7, &provider_uri, &edited_provider, "guard");
 
     server.send(did_change(&provider_uri, provider, 3));
     server.send(did_change(&main_uri, main, 3));
-    server.send(completion_request(6, &main_uri, main, "agent."));
-    assert_completion_labels(server.output(), 6, ["takeDamage", "health"]);
+    server.send(completion_request(8, &main_uri, main, "print(agent."));
+    let mut members = completion_labels(server.output(), 8);
+    members.sort_unstable();
+    assert_eq!(members, ["health", "takeDamage"]);
+    server.send(text_document_diagnostic_request(9, &provider_uri));
+    assert!(document_diagnostic_items(server.output(), 9).is_empty());
+}
+
+fn workspace_stats_contract(fields: &str) -> String {
+    format!(
+        r#"export type Stats = {{ {fields} }}
+local function interface(): {{ Stats: Stats }}
+  error("analysis-only")
+end
+return interface()
+"#
+    )
 }
 
 #[test]
 fn imported_declaration_alias_fields_navigate_through_tua_and_lua_facades() {
     let temp = TempProject::new("declaration-alias-field-provenance");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let contract = "export type Stats = { score: number, lives: number }\n";
-    let provider = "import type { Stats } from \"./contract\"\nlocal function make(): Stats\n  return { score = 3, lives = 2 }\nend\nreturn { make = make }\n";
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let contract = workspace_stats_contract("score: number, lives: number");
+    let provider = "type Stats = index<typeof(require(\"./contract\")), \"Stats\">\nlocal function make(): Stats\n  return { score = 3, lives = 2 }\nend\nreturn { make = make }\n";
     let facade = "local Provider = require(\"provider\")\nreturn { make = Provider.make }\n";
     let bridge = "local Facade = require(\"facade\")\nreturn { make = Facade.make }\n";
-    let main = "import type { Stats } from \"./contract\"\nfinal class Marker { init() {} }\nlocal F = require \"bridge\"\nlocal typed: Stats = F.make()\nlocal inferred = F.make()\nprint(typed.score, inferred.score)\n";
-    temp.write("src/contract.d.tua", contract);
+    let main = "type Stats = index<typeof(require(\"./contract\")), \"Stats\">\nlocal F = require \"bridge\"\nlocal typed: Stats = F.make()\nlocal inferred = F.make()\nprint(typed.score, inferred.score)\n";
+    temp.write("src/contract.d.luau", &contract);
     temp.write("src/provider.tua", provider);
     temp.write("src/facade.lua", facade);
     temp.write("src/bridge.lua", bridge);
     temp.write("src/main.tua", main);
-    let contract_uri = temp.uri_for("src/contract.d.tua");
+    let contract_uri = temp.uri_for("src/contract.d.luau");
     let main_uri = temp.uri_for("src/main.tua");
     let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
+        initialize_with_pull_diagnostics(1, temp.uri(), false),
         did_open(&main_uri, main),
         completion_request(2, &main_uri, main, "typed."),
         completion_request(3, &main_uri, main, "inferred."),
         definition_request(4, &main_uri, main, "typed.score", "typed.".len()),
         definition_request(5, &main_uri, main, "inferred.score", "inferred.".len()),
+        text_document_diagnostic_request(6, &main_uri),
     ]);
     assert_completion_labels(&output, 2, ["score", "lives"]);
     assert_completion_labels(&output, 3, ["score", "lives"]);
-    assert_definition_text(&output, 4, &contract_uri, contract, "score");
-    assert_definition_text(&output, 5, &contract_uri, contract, "score");
+    assert_definition_text(&output, 4, &contract_uri, &contract, "score");
+    assert_definition_text(&output, 5, &contract_uri, &contract, "score");
+    assert!(document_diagnostic_items(&output, 6).is_empty());
 }
 
 #[test]
@@ -1776,14 +2636,14 @@ fn imported_declaration_alias_field_definition_stays_in_own_workspace() {
     let first = TempProject::new("declaration-alias-first");
     let second = TempProject::new("declaration-alias-second");
     for project in [&first, &second] {
-        project.write("tua.toml", "source = \"src\"\n");
+        project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     }
-    let first_contract = "export type Stats = { score: number }\n";
-    let second_contract = "export type Stats = { mana: number }\n";
-    let first_main = "import type { Stats } from \"./contract\"\nlocal stats: Stats = { score = 1 }\nprint(stats.score)\n";
-    let second_main = "import type { Stats } from \"./contract\"\nlocal stats: Stats = { mana = 1 }\nprint(stats.mana)\n";
-    first.write("src/contract.d.tua", first_contract);
-    second.write("src/contract.d.tua", second_contract);
+    let first_contract = workspace_stats_contract("score: number");
+    let second_contract = workspace_stats_contract("mana: number");
+    let first_main = "type Stats = index<typeof(require(\"./contract\")), \"Stats\">\nlocal stats: Stats = { score = 1 }\nprint(stats.score)\n";
+    let second_main = "type Stats = index<typeof(require(\"./contract\")), \"Stats\">\nlocal stats: Stats = { mana = 1 }\nprint(stats.mana)\n";
+    first.write("src/contract.d.tua", &first_contract);
+    second.write("src/contract.d.luau", &second_contract);
     first.write("src/main.tua", first_main);
     second.write("src/main.tua", second_main);
     let first_main_uri = first.uri_for("src/main.tua");
@@ -1806,39 +2666,43 @@ fn imported_declaration_alias_field_definition_stays_in_own_workspace() {
             "stats.mana",
             "stats.".len(),
         ),
+        text_document_diagnostic_request(4, &first_main_uri),
+        text_document_diagnostic_request(5, &second_main_uri),
     ]);
     assert_definition_text(
         &output,
         2,
         &first.uri_for("src/contract.d.tua"),
-        first_contract,
+        &first_contract,
         "score",
     );
     assert_definition_text(
         &output,
         3,
-        &second.uri_for("src/contract.d.tua"),
-        second_contract,
+        &second.uri_for("src/contract.d.luau"),
+        &second_contract,
         "mana",
     );
+    assert!(document_diagnostic_items(&output, 4).is_empty());
+    assert!(document_diagnostic_items(&output, 5).is_empty());
 }
 
 #[test]
 fn forwarded_alias_field_definition_follows_facade_overlay_edits() {
     let temp = TempProject::new("forwarded-alias-overlay");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let score_contract = "export type Stats = { score: number }\n";
-    let mana_contract = "export type Stats = { mana: number }\n";
-    let score_provider = "import type { Stats } from \"./score_contract\"\nlocal function make(): Stats\n  return { score = 1 }\nend\nreturn { make = make }\n";
-    let mana_provider = "import type { Stats } from \"./mana_contract\"\nlocal function make(): Stats\n  return { mana = 2 }\nend\nreturn { make = make }\n";
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let score_contract = workspace_stats_contract("score: number");
+    let mana_contract = workspace_stats_contract("mana: number");
+    let score_provider = "type Stats = index<typeof(require(\"./score_contract\")), \"Stats\">\nlocal function make(): Stats\n  return { score = 1 }\nend\nreturn { make = make }\n";
+    let mana_provider = "type Stats = index<typeof(require(\"./mana_contract\")), \"Stats\">\nlocal function make(): Stats\n  return { mana = 2 }\nend\nreturn { make = make }\n";
     let facade = "local A = require(\"score_provider\")\nlocal B = require(\"mana_provider\")\nreturn { make = A.make }\n";
     let edited_facade = "local A = require(\"score_provider\")\nlocal B = require(\"mana_provider\")\nreturn { make = B.make }\n";
     let main = "local F = require \"facade\"\nlocal stats = F.make()\nprint(stats.score)\n";
     let edited_main = "local F = require \"facade\"\nlocal stats = F.make()\nprint(stats.mana)\n";
-    temp.write("src/score_contract.d.tua", score_contract);
-    temp.write("src/mana_contract.d.tua", mana_contract);
+    temp.write("src/score_contract.d.tua", &score_contract);
+    temp.write("src/mana_contract.d.luau", &mana_contract);
     temp.write("src/score_provider.tua", score_provider);
-    temp.write("src/mana_provider.tua", mana_provider);
+    temp.write("src/mana_provider.luau", mana_provider);
     temp.write("src/facade.lua", facade);
     temp.write("src/main.tua", main);
     let facade_uri = temp.uri_for("src/facade.lua");
@@ -1858,9 +2722,10 @@ fn forwarded_alias_field_definition_follows_facade_overlay_edits() {
         server.output(),
         2,
         &temp.uri_for("src/score_contract.d.tua"),
-        score_contract,
+        &score_contract,
         "score",
     );
+    assert!(last_published_diagnostics(server.output(), &main_uri).is_empty());
 
     server.send(did_change(&facade_uri, edited_facade, 2));
     server.send(did_change(&main_uri, edited_main, 2));
@@ -1876,37 +2741,40 @@ fn forwarded_alias_field_definition_follows_facade_overlay_edits() {
     assert_definition_text(
         server.output(),
         4,
-        &temp.uri_for("src/mana_contract.d.tua"),
-        mana_contract,
+        &temp.uri_for("src/mana_contract.d.luau"),
+        &mana_contract,
         "mana",
     );
+    assert!(last_published_diagnostics(server.output(), &main_uri).is_empty());
 }
 
 #[test]
 fn same_named_local_alias_export_does_not_inherit_forwarded_type_source() {
     let temp = TempProject::new("local-alias-not-forwarded");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let provider_contract = "export type Stats = { score: number }\n";
-    let local_contract = "export type Stats = { mana: number }\n";
-    let provider = "import type { Stats } from \"./provider_contract\"\nlocal function make(): Stats\n  return { score = 1 }\nend\nreturn { make = make }\n";
-    let facade = "import type { Stats } from \"./local_contract\"\nlocal Provider = require \"provider\"\nlocal function make(): Stats\n  return { mana = 1 }\nend\nreturn { make = make }\n";
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let provider_contract = workspace_stats_contract("score: number");
+    let local_contract = workspace_stats_contract("mana: number");
+    let provider = "type Stats = index<typeof(require(\"./provider_contract\")), \"Stats\">\nlocal function make(): Stats\n  return { score = 1 }\nend\nreturn { make = make }\n";
+    let facade = "type Stats = index<typeof(require(\"./local_contract\")), \"Stats\">\nlocal Provider = require \"provider\"\nlocal function make(): Stats\n  return { mana = 1 }\nend\nreturn { make = make }\n";
     let main = "local F = require \"facade\"\nlocal stats = F.make()\nprint(stats.mana)\n";
-    temp.write("src/provider_contract.d.tua", provider_contract);
-    temp.write("src/local_contract.d.tua", local_contract);
+    temp.write("src/provider_contract.d.tua", &provider_contract);
+    temp.write("src/local_contract.d.tua", &local_contract);
     temp.write("src/provider.tua", provider);
     temp.write("src/facade.tua", facade);
     temp.write("src/main.tua", main);
     let main_uri = temp.uri_for("src/main.tua");
     let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
+        initialize_with_pull_diagnostics(1, temp.uri(), false),
         did_open(&main_uri, main),
         definition_request(2, &main_uri, main, "stats.mana", "stats.".len()),
+        text_document_diagnostic_request(3, &main_uri),
     ]);
     assert_definition_text(
         &output,
         2,
         &temp.uri_for("src/local_contract.d.tua"),
-        local_contract,
+        &local_contract,
         "mana",
     );
+    assert!(document_diagnostic_items(&output, 3).is_empty());
 }

@@ -1,0 +1,8 @@
+-- Feature: import a painted height map and sample a corner in world coordinates.
+local terrace = require("generated.terrace.level")
+
+local function sampleCorner(): { x: number, y: number, z: number }
+  return terrace:corner(1, 1)
+end
+
+return { sampleCorner = sampleCorner }

@@ -2,6 +2,14 @@
   "schemaVersion": 1,
   "settings": [
     {
+      "path": "language",
+      "type": "string",
+      "default": null,
+      "enum": ["luau"],
+      "template": false,
+      "description": "Project-wide Luau adoption marker. New projects receive it at initialization. Existing typed projects should add it after verifying their migration."
+    },
+    {
       "path": "source",
       "type": "string",
       "default": "src",
@@ -207,6 +215,13 @@
       "description": "Report dynamic table-key writes in loops."
     },
     {
+      "path": "scene3d.enabled",
+      "type": "boolean",
+      "default": false,
+      "template": false,
+      "description": "Allow the build to bundle the experimental Scene3D runtime when referenced."
+    },
+    {
       "path": "ecs.enabled",
       "type": "boolean",
       "default": true,
@@ -384,7 +399,7 @@
       "path": "diagnostics.binary_operator_type_mismatches",
       "type": "boolean",
       "default": false,
-      "description": "Report binary operators with statically incompatible operand types.",
+      "description": "Compatibility setting for older projects. Luau checks operands according to the active type-checking mode.",
       "editor": "tua.diagnostics.binaryOperatorTypeMismatches"
     },
     {

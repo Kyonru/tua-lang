@@ -1,5 +1,5 @@
 type Friend = {
-  asset: any,
+  asset: Image,
   width: number,
   height: number,
   x: number,
@@ -8,27 +8,26 @@ type Friend = {
   points: number,
 }
 
-type FriendsModule = {
-  list: Friend[],
-  spawn_timer: number,
-  types: any,
-}
+type FriendKind = { asset: Image, speed: number, points: number }
 
-local utils: any = require("utils")
-local player: any = require("player")
-local sound: any = require("sound")
-local particles: any = require("particles")
-local score: any = require("score")
+local Screen = require("screen")
+local utils = require("utils")
+local player = require("player")
+local sound = require("sound")
+local particles = require("particles")
+local score = require("score")
 
-local friends: FriendsModule = { list = {}, spawn_timer = 2, types = {} }
+local initialList: { Friend } = {}
+local initialTypes: { FriendKind } = {}
+local friends = { list = initialList, spawn_timer = 2, types = initialTypes }
 
-local fish_asset: any = love.graphics.newImage("assets/friends/fish.png")
-local fly_asset: any = love.graphics.newImage("assets/friends/fly.png")
-local frog_asset: any = love.graphics.newImage("assets/friends/frog.png")
-local ladybug_asset: any = love.graphics.newImage("assets/friends/ladybug.png")
-local mouse_asset: any = love.graphics.newImage("assets/friends/mouse.png")
+local fish_asset: Image = love.graphics.newImage("assets/friends/fish.png")
+local fly_asset: Image = love.graphics.newImage("assets/friends/fly.png")
+local frog_asset: Image = love.graphics.newImage("assets/friends/frog.png")
+local ladybug_asset: Image = love.graphics.newImage("assets/friends/ladybug.png")
+local mouse_asset: Image = love.graphics.newImage("assets/friends/mouse.png")
 
-function friends.create(asset: any, speed: number, points: number): Friend
+function friends.create(asset: Image, speed: number, points: number): Friend
   local friend: Friend = {
     asset = asset,
     width = 64,
@@ -62,10 +61,10 @@ function friends.update(dt: number)
 
     local friend_type_index: number = math.random(1, 5)
 
-    local friend_type: any = friends.types[friend_type_index]
+    local friend_type = friends.types[friend_type_index]
     local friend: Friend = friends.create(friend_type.asset, friend_type.speed, friend_type.points)
-    friend.y = screen_height
-    friend.x = math.random(0, screen_width - friend.width)
+    friend.y = Screen.height
+    friend.x = math.random(0, Screen.width - friend.width)
     table.insert(friends.list, friend)
   end
 

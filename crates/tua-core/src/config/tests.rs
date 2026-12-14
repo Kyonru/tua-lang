@@ -8,6 +8,27 @@ struct TempDir {
     path: PathBuf,
 }
 
+#[test]
+fn luau_marker_is_explicit_and_rejects_typed_plain_lua() {
+    assert_eq!(
+        parse_config("").unwrap().language,
+        ProjectLanguage::Unmarked
+    );
+    let retired = parse_config("language = \"legacy\"").unwrap_err();
+    assert_eq!((retired.line, retired.column), (1, 12));
+    assert!(retired.message.contains("Tua 0.12.0"));
+    let adopted = parse_config("language = \"luau\"\nmain = \"main.luau\"").unwrap();
+    assert_eq!(adopted.language, ProjectLanguage::Luau);
+    assert_eq!(adopted.main, Path::new("main.luau"));
+    for extension in ["lua", "tdialogue", "", "bad/path"] {
+        let error =
+            parse_config(&format!("language = \"luau\"\nextension = \"{extension}\"")).unwrap_err();
+        assert!(error.message.contains("Luau typed extensions"));
+    }
+    assert!(parse_config("extension = \"lua\"").is_ok());
+    assert!(parse_config("language = \"unknown\"").is_err());
+}
+
 impl TempDir {
     fn new(name: &str) -> Self {
         let unique = SystemTime::now()
@@ -37,6 +58,7 @@ fn default_config_matches_spec() {
     assert_eq!(
         ProjectConfig::default(),
         ProjectConfig {
+            language: ProjectLanguage::Unmarked,
             source: PathBuf::from("src"),
             out: PathBuf::from("build"),
             main: PathBuf::from("main.tua"),
@@ -52,6 +74,7 @@ fn default_config_matches_spec() {
             },
             format: FormatConfig::default(),
             jit: JitConfig::default(),
+            scene3d: Scene3dConfig { enabled: false },
             ecs: EcsConfig::default(),
             i18n: I18nConfig::default(),
             shaders: ShadersConfig::default(),
@@ -293,6 +316,7 @@ severity = { TL1003 = "warning", TL4035 = "allow" }
     assert_eq!(
         config,
         ProjectConfig {
+            language: ProjectLanguage::Unmarked,
             source: PathBuf::from("game"),
             out: PathBuf::from("dist"),
             main: PathBuf::from("love/boot.tua"),
@@ -320,6 +344,7 @@ severity = { TL1003 = "warning", TL4035 = "allow" }
                 table_shape_drift: true,
                 hot_loop_hints: false,
             },
+            scene3d: Scene3dConfig { enabled: false },
             ecs: EcsConfig {
                 enabled: true,
                 backend: "tiny-ecs".to_owned(),
@@ -768,7 +793,7 @@ fn init_creates_default_config_and_src_directory() {
     assert!(!result.gitignore_updated);
     assert_eq!(
         fs::read_to_string(temp.path().join(CONFIG_FILE)).expect("failed to read config"),
-        DEFAULT_CONFIG_TEXT
+        format!("language = \"luau\"\n{DEFAULT_CONFIG_TEXT}")
     );
     assert!(temp.path().join("src").is_dir());
     assert_eq!(
@@ -779,6 +804,25 @@ fn init_creates_default_config_and_src_directory() {
         fs::read_to_string(temp.path().join(".gitignore")).expect("failed to read gitignore"),
         "# Tua generated files\n/build/\n/dist/\n/.tua/\n"
     );
+}
+
+#[test]
+fn init_keeps_an_unmarked_source_tree_on_its_existing_language() {
+    let temp = TempDir::new("init-existing-nested-source");
+    let nested = temp.path().join("src/nested");
+    fs::create_dir_all(&nested).unwrap();
+    let existing = nested.join("existing.tua");
+    let source = "return 1\n";
+    fs::write(&existing, source).unwrap();
+
+    let result = init_project(temp.path()).unwrap();
+
+    assert!(result.config_created);
+    assert_eq!(
+        fs::read_to_string(result.config_path).unwrap(),
+        DEFAULT_CONFIG_TEXT
+    );
+    assert_eq!(fs::read_to_string(existing).unwrap(), source);
 }
 
 #[test]

@@ -1,0 +1,41 @@
+--- a/Analysis/src/ConstraintSolver.cpp
++++ b/Analysis/src/ConstraintSolver.cpp
+@@ -2,0 +3 @@
++#include "Luau/MagicFunctionExpectedArguments.h"
+@@ -1793 +1794,6 @@
+-    const std::vector<TypeId> expectedArgs = flatten(ftv->argTypes).first;
++    std::vector<TypeId> expectedArgs = flatten(ftv->argTypes).first;
++    if (ftv->magic)
++    {
++        if (const auto* extension = dynamic_cast<const MagicFunctionExpectedArguments*>(ftv->magic.get()))
++            extension->expectedArguments(NotNull{this}, constraint, c, expectedArgs);
++    }
+--- /dev/null
++++ b/Analysis/include/Luau/MagicFunctionExpectedArguments.h
+@@ -0,0 +1,26 @@
++#pragma once
++
++#include "Luau/Constraint.h"
++#include <vector>
++
++namespace Luau
++{
++
++struct ConstraintSolver;
++
++// Optional early contextual specialization of a resolved magic function.
++// Does not alter the existing MagicFunction ABI. The argument vector is local
++// to dispatch; hooks may supply expected argument types from resolved domain
++// facts. The existing solver propagates them to literals and lambda bodies.
++struct MagicFunctionExpectedArguments
++{
++    virtual ~MagicFunctionExpectedArguments() = default;
++    virtual void expectedArguments(
++        NotNull<ConstraintSolver> solver,
++        NotNull<const Constraint> constraint,
++        const FunctionCheckConstraint& call,
++        std::vector<TypeId>& expected
++    ) const = 0;
++};
++
++} // namespace Luau

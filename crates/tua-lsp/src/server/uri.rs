@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use tua_core::analysis::luau_standalone::UNTITLED_SOURCE_ROOT;
 use tua_core::{file_uri_from_path, path_from_file_uri};
 
 pub(super) fn workspace_folders_from_initialize(message: &Value) -> Vec<PathBuf> {
@@ -54,9 +55,47 @@ fn workspace_folders_from_value(value: &Value) -> Option<Vec<PathBuf>> {
 }
 
 pub(super) fn uri_from_path(path: &Path) -> String {
+    if let Some(uri) = untitled_uri_from_path(path) {
+        return uri;
+    }
     file_uri_from_path(path)
 }
 
 pub(super) fn path_from_uri(uri: &str) -> PathBuf {
+    if is_untitled_uri(uri) {
+        use std::fmt::Write as _;
+
+        // Encode the complete URI as one virtual filename so URI paths and
+        // percent escapes cannot be treated as filesystem components.
+        let mut path = format!("{UNTITLED_SOURCE_ROOT}/");
+        for byte in uri.as_bytes() {
+            write!(path, "{byte:02x}").expect("writing into a String cannot fail");
+        }
+        path.push_str(".luau");
+        return PathBuf::from(path);
+    }
     path_from_file_uri(uri)
+}
+
+pub(super) fn is_untitled_uri(uri: &str) -> bool {
+    uri.starts_with("untitled:")
+}
+
+fn untitled_uri_from_path(path: &Path) -> Option<String> {
+    if path.parent()? != Path::new(UNTITLED_SOURCE_ROOT) || path.extension()? != "luau" {
+        return None;
+    }
+    let encoded = path.file_stem()?.to_str()?.as_bytes().chunks_exact(2);
+    if !encoded.remainder().is_empty() {
+        return None;
+    }
+    let bytes = encoded
+        .map(|pair| {
+            let pair = std::str::from_utf8(pair).ok()?;
+            u8::from_str_radix(pair, 16).ok()
+        })
+        .collect::<Option<Vec<_>>>()?;
+    String::from_utf8(bytes)
+        .ok()
+        .filter(|uri| is_untitled_uri(uri))
 }

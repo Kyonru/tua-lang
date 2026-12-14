@@ -2,7 +2,7 @@
   "Local Function": {
     "prefix": "lfn",
     "body": [
-      "local function ${1:name}(${2})${3:: ${4:any}}",
+      "local function ${1:name}(${2})",
       "  ${0}",
       "end"
     ],
@@ -11,7 +11,7 @@
   "Function": {
     "prefix": "fn",
     "body": [
-      "function ${1:name}(${2})${3:: ${4:any}}",
+      "function ${1:name}(${2})",
       "  ${0}",
       "end"
     ],
@@ -20,7 +20,7 @@
   "Method": {
     "prefix": "method",
     "body": [
-      "function ${1:Table}:${2:name}(${3})${4:: ${5:any}}",
+      "function ${1:Table}:${2:name}(${3})",
       "  ${0}",
       "end"
     ],
@@ -30,36 +30,10 @@
     "prefix": "type",
     "body": [
       "type ${1:Name} = {",
-      "  ${2:field}: ${3:any}",
+      "  ${2:field}: ${3:number}",
       "}"
     ],
-    "description": "Create a Tua table type alias."
-  },
-  "Open Class": {
-    "prefix": "openclass",
-    "body": [
-      "open class ${1:Name}${2: extends ${3:Base}} {",
-      "  ${4:field}: ${5:any}",
-      "",
-      "  init(${6}) {",
-      "    ${0}",
-      "  }",
-      "}"
-    ],
-    "description": "Create an inheritable Tua class."
-  },
-  "Final Class": {
-    "prefix": "finalclass",
-    "body": [
-      "final class ${1:Name}${2: extends ${3:Base}} {",
-      "  ${4:field}: ${5:any}",
-      "",
-      "  final update(${6:dt}: number) {",
-      "    ${0}",
-      "  }",
-      "}"
-    ],
-    "description": "Create a final Tua class with a final method."
+    "description": "Create a structural Luau type alias."
   },
   "If": {
     "prefix": "if",

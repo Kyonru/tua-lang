@@ -1,52 +1,37 @@
 -- Per-conversation controller. Backends own assets; this module owns cue timing.
-type Profile = {
-  sampleSet: string,
-  pitchMin: number,
-  pitchMax: number,
-  variation: number,
-  gain: number,
-  minCueInterval: number,
-  cadence: "character" | "word",
-}
-type Voice = {
-  cue: string,
-  locale: string,
-  sourceLocale: string,
-  fallback: string,
-  mixSpeech: boolean,
-}
-type Node = { kind: string, text: string, speech?: Profile | "off", voice?: Voice }
-type DialogueInput = {
-  restored?: boolean,
-  generation: number,
-  visit: number,
-  presentationRevision: number,
-  revealComplete: boolean,
-  suspended?: boolean,
-  state: "idle"
-    | "awaiting_advance"
-    | "awaiting_choice"
-    | "completed"
-    | "cancelled"
-    | "disposed"
-    | "faulted"
-    | "awaiting_action"
-    | "waiting",
-  node?: Node,
-}
+type Profile = DialogueSpeechProfile
+-- Only these presentation fields are borrowed; registry-specific event
+-- payloads remain available on the caller's own full snapshot.
+type DialogueInput =
+  Readonly<{
+    restored: boolean?,
+    generation: number,
+    visit: number,
+    presentationRevision: number,
+    revealComplete: boolean,
+    suspended: boolean?,
+    state: "idle" | "awaiting_advance" | "awaiting_choice" | "completed" | "cancelled" | "disposed" | "faulted" | "awaiting_action" | "waiting",
+    node: {
+      kind: string,
+      text: string,
+      speech: (Profile | "off")?,
+      voice: DialogueVoiceView?,
+      presentation: DialogueRichPresentation?,
+    }?,
+  }>
 export type Backend = {
-  stop: () -> nil,
-  pause: () -> nil,
-  resume: () -> nil,
-  dispose: () -> nil,
+  stop: () -> (),
+  pause: () -> (),
+  resume: () -> (),
+  dispose: () -> (),
   voice: (cue: string, locale: string) -> boolean,
   speaking: () -> boolean,
   chatter: (sampleSet: string, pitch: number, gain: number) -> boolean,
-  volume: (chatter: number, voice: number) -> nil,
+  volume: (chatter: number, voice: number) -> (),
   wordStart: (text: string, startByte: number) -> boolean,
 }
-local function selectedSpeech(value: Profile | "off" | nil): Profile | nil
-  if value is table then
+local function selectedSpeech(value: Readonly<Profile> | "off" | nil): Readonly<Profile> | nil
+  if type(value) == "table" then
     return value
   end
   return nil

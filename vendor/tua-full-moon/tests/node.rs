@@ -56,3 +56,51 @@ fn surrounding_trivia_of_single_token_preserves_both_sides() {
     assert_eq!(leading, token.leading_trivia().collect::<Vec<_>>());
     assert_eq!(trailing, token.trailing_trivia().collect::<Vec<_>>());
 }
+
+#[cfg(feature = "luau")]
+#[test]
+fn recovered_type_suffix_does_not_panic_at_lexer_end() {
+    use full_moon::{parse_fallible, LuaVersion};
+
+    for source in ["local value: number", "local value: number\u{a7}"] {
+        let result = parse_fallible(source, LuaVersion::luau()).into_result();
+        if source.ends_with('\u{a7}') {
+            assert!(result.is_err());
+        } else {
+            assert!(result.is_ok());
+        }
+    }
+}
+
+#[cfg(feature = "luau")]
+mod stock_word_boundaries {
+    use full_moon::{ast::LuaVersion, parse_fallible};
+
+    #[test]
+    fn contextual_words_remain_ordinary_identifiers() {
+        let source = "local is, class, protocol, enum, import = 1, 2, 3, 4, 5\nreturn is + class + protocol + enum + import\n";
+        for version in [LuaVersion::lua51(), LuaVersion::luau()] {
+            assert_eq!(
+                parse_fallible(source, version)
+                    .into_result()
+                    .unwrap()
+                    .to_string(),
+                source
+            );
+        }
+    }
+
+    #[test]
+    fn ordinary_ascii_word_separators_round_trip() {
+        let source = "local\x0bvalue =\x0c 1\nreturn value\n";
+        for version in [LuaVersion::lua51(), LuaVersion::luau()] {
+            assert_eq!(
+                parse_fallible(source, version)
+                    .into_result()
+                    .unwrap()
+                    .to_string(),
+                source
+            );
+        }
+    }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "tua-core"
-description = "Compiler, semantic analysis, and editor intelligence for the Tua typed Lua language"
+description = "Luau analysis, editor intelligence, and Lua emission for Tua"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -25,7 +25,7 @@ required-features = ["test-fixture"]
 tua-stylua = { path = "../../vendor/tua-stylua", default-features = false, features = ["luau", "luajit"] }
 full_moon = { version = "3.0.0", features = ["luau", "luajit", "lua52"] }
 serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.149"
+serde_json = "1.0.157"
 sha2 = { version = "0.10.9", optional = true }
 toml = "0.9.12"
 toml_edit = "0.23.10"

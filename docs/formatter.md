@@ -4,14 +4,17 @@ icon: lucide/wand-sparkles
 
 # Formatter
 
-Tua includes a Rust-native, StyLua-based formatter with support for authored Tua
-syntax. The CLI and language server share the same implementation and project
-settings. You do not need to install StyLua separately.
+Tua includes a pinned Rust-native StyLua formatter for standard Luau in
+adopted projects. The CLI and language server use the same implementation,
+source classification and project settings. You do not need to install
+StyLua separately.
 
 The defaults use **two spaces**, a **preferred width of 100**, and
-**double-preferred quotes**. Formatting preserves type annotations, defaults,
-classes, protocols, enums, type-only imports and `is` tests. It never formats
-lowered Lua and reconstructs your declarations afterward.
+**double-preferred quotes**. Formatting preserves standard Luau annotations, generics, type expressions,
+conditional expressions, interpolated strings and compound assignments.
+It never reconstructs declarations from lowered Lua. Authored plain Lua
+and the independent dialogue asset language have their own source-aware
+formatting paths.
 
 ## Format In VS Code
 
@@ -44,7 +47,7 @@ tua fmt src/main.tua tests/collision.lua
 tua fmt --stdin-filepath tests/collision.lua < tests/collision.lua
 ```
 
-Without paths, `tua fmt` rewrites project `.tua` and `.tdialogue` files, including
+Without paths, `tua fmt` rewrites project `.tua`, `.luau`, and `.tdialogue` files, including
 the configured typed test root. Plain `.lua` assets are excluded from that scan;
 pass their paths explicitly to format them. Plain Lua formatting accepts LuaJIT
 syntax, including integer suffixes, hexadecimal floats, `goto` and labels. These
@@ -52,10 +55,18 @@ forms remain subject to the stricter language rules in `.tua` files. If the
 project configures `.lua` as its typed source extension, formatting respects
 that classification and uses Tua syntax.
 
-Explicit paths accept `.tua`, `.lua`, `.tdialogue` and configured-extension files,
+Explicit paths accept `.tua`, `.luau`, `.lua`, `.tdialogue` and configured-extension files,
 including files outside the source root but within the project. Directories,
 symlinks and non-source files are rejected. Duplicate paths are processed once.
 Use `--` before a filename that starts with a dash.
+
+To format a standalone file as standard Luau, pass its `.luau` filename
+explicitly. The same rule applies to `--stdin-filepath`. When `tua.toml`
+applies to that file, run the formatter from the project root to use the
+project's language and formatting settings. An editor connected to the Tua
+language server also formats an open standalone `.luau` file as standard Luau.
+Adding or removing a nearby project configuration updates the formatter for
+that open file.
 
 `--check` writes nothing and exits unsuccessfully when formatting would change a
 file. Use it as a separate CI step: formatting differences are not lint errors.

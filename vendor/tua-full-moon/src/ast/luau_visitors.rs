@@ -61,11 +61,6 @@ impl Visit for TypeInfo {
     fn visit<V: Visitor>(&self, visitor: &mut V) {
         visitor.visit_type_info(self);
         match self {
-            TypeInfo::NativeArray { base, brackets } => {
-                base.visit(visitor);
-                brackets.tokens.0.visit(visitor);
-                brackets.tokens.1.visit(visitor);
-            }
             TypeInfo::Array {
                 braces,
                 access,
@@ -171,13 +166,6 @@ impl VisitMut for TypeInfo {
     fn visit_mut<V: VisitorMut>(mut self, visitor: &mut V) -> Self {
         self = visitor.visit_type_info(self);
         self = match self {
-            TypeInfo::NativeArray { base, brackets } => TypeInfo::NativeArray {
-                base: base.visit_mut(visitor),
-                brackets: ContainedSpan::new(
-                    brackets.tokens.0.visit_mut(visitor),
-                    brackets.tokens.1.visit_mut(visitor),
-                ),
-            },
             TypeInfo::Array {
                 mut braces,
                 mut access,
@@ -432,10 +420,6 @@ impl Visit for TypeFieldKey {
     fn visit<V: Visitor>(&self, visitor: &mut V) {
         visitor.visit_type_field_key(self);
         match self {
-            TypeFieldKey::OptionalName { name, question } => {
-                name.visit(visitor);
-                question.visit(visitor);
-            }
             TypeFieldKey::Name(__self_0) => {
                 __self_0.visit(visitor);
             }
@@ -453,10 +437,6 @@ impl VisitMut for TypeFieldKey {
     fn visit_mut<V: VisitorMut>(mut self, visitor: &mut V) -> Self {
         self = visitor.visit_type_field_key(self);
         self = match self {
-            TypeFieldKey::OptionalName { name, question } => TypeFieldKey::OptionalName {
-                name: name.visit_mut(visitor),
-                question: question.visit_mut(visitor),
-            },
             TypeFieldKey::Name(__self_0) => TypeFieldKey::Name(__self_0.visit_mut(visitor)),
             TypeFieldKey::IndexSignature {
                 mut brackets,

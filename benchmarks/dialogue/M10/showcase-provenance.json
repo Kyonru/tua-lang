@@ -1,6 +1,6 @@
 {
   "status": "passed",
-  "compiler": "/Users/kyonru/Documents/projects/Experiments/tlua/target/release/tua",
+  "compiler": "./target/release/tua",
   "compiler_sha256": "7dd6fbd75c0f0ebe9405a7a40e3bd3ce1486f4d7ea4f19e179cc5afba665e6d8",
   "seed": 71,
   "frames": 180,
@@ -10,7 +10,7 @@
   "timing": "fixed-step functional replay; not a CPU, FPS or latency benchmark",
   "audio_captured": false,
   "identity": "tua-replay-bce0a40fca3e4fe3a88cbd248dbf65d0",
-  "scenario": "/Users/kyonru/Documents/projects/Experiments/tlua/examples/dialogue/showcase/tests/replay.lua",
+  "scenario": "./examples/dialogue/showcase/tests/replay.lua",
   "runner_sha256": "f781cf0dd0fad11a60e779dc50771c7b22f0fda3913dab4e16b43693780eb9bb",
   "runtime_wrapper_sha256": "d5716b475587b7bfb1f39ab982130dc1d4201df73f8276810d78615826273646",
   "love_executable": "/Applications/love.app/Contents/MacOS/love",

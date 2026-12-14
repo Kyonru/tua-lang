@@ -1,21 +1,15 @@
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use full_moon::ast::{self, Expression, Field, FunctionArgs, LastStmt, Prefix};
 use full_moon::node::Node;
 
-use crate::{classes::ClassMethod, parser::parse_tua_type_text};
-use crate::{
-    require_bindings_for_parsed_source, ParsedSource, SourcePosition, SourceSpan, TableFieldType,
-    TuaType,
-};
+use crate::{ParsedSource, SourcePosition, SourceSpan};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HirModule {
     pub path: PathBuf,
     pub symbols: Vec<HirSymbol>,
     pub declarations: Vec<HirDeclaration>,
-    pub require_bindings: Vec<HirRequireBinding>,
     pub exports: Vec<HirModuleExport>,
 }
 
@@ -30,7 +24,6 @@ pub struct HirSymbol {
     pub name_span: SourceSpan,
     pub origin_span: SourceSpan,
     pub parent: Option<HirSymbolId>,
-    pub ty: Option<TuaType>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -57,15 +50,6 @@ pub enum HirDeclarationKind {
     Local,
     Function,
     Parameter,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct HirRequireBinding {
-    pub alias: String,
-    pub module: String,
-    pub kind: crate::ModuleSpecifierKind,
-    pub alias_span: SourceSpan,
-    pub module_span: Option<SourceSpan>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -120,138 +104,25 @@ impl HirModule {
 }
 
 pub fn lower_parsed_source(parsed: &ParsedSource) -> HirModule {
-    let class_generated_lines = parsed
-        .raw
-        .parser_provenance
-        .iter()
-        .enumerate()
-        .filter_map(|(index, provenance)| provenance.class_generated.then_some(index + 1))
-        .collect();
     let mut lower = HirLowerer {
         module: HirModule {
             path: parsed.path.clone(),
             symbols: Vec::new(),
             declarations: Vec::new(),
-            require_bindings: Vec::new(),
             exports: Vec::new(),
         },
-        class_generated_lines,
     };
 
-    lower.collect_classes(parsed);
-    lower.collect_type_aliases(parsed);
     lower.collect_block(parsed.ast.nodes(), None);
-    lower.collect_require_bindings(parsed);
     lower.collect_exports(parsed);
     lower.module
 }
 
 struct HirLowerer {
     module: HirModule,
-    class_generated_lines: BTreeSet<usize>,
 }
 
 impl HirLowerer {
-    fn collect_classes(&mut self, parsed: &ParsedSource) {
-        for class in &parsed.class_declarations {
-            let class_id = self.push_symbol(HirSymbolInput {
-                name: class.name.clone(),
-                kind: HirSymbolKind::Class,
-                name_span: class.name_span,
-                origin_span: class.span,
-                parent: None,
-                ty: Some(TuaType::Named(class.name.clone())),
-            });
-            self.push_declaration(class_id, HirDeclarationKind::Class);
-
-            for field in &class.fields {
-                let field_id = self.push_symbol(HirSymbolInput {
-                    name: field.name.clone(),
-                    kind: HirSymbolKind::TableField,
-                    name_span: field.name_span,
-                    origin_span: field.span,
-                    parent: Some(class_id),
-                    ty: Some(field.parsed_ty.clone()),
-                });
-                self.push_declaration(field_id, HirDeclarationKind::TableField);
-            }
-
-            for method in class.init.iter().chain(class.methods.iter()) {
-                let method_id = self.push_symbol(HirSymbolInput {
-                    name: method.name.clone(),
-                    kind: HirSymbolKind::Function,
-                    name_span: method.name_span,
-                    origin_span: method.span,
-                    parent: Some(class_id),
-                    ty: Some(class_method_type(method)),
-                });
-                self.push_declaration(method_id, HirDeclarationKind::Function);
-            }
-        }
-    }
-
-    fn collect_type_aliases(&mut self, parsed: &ParsedSource) {
-        for alias in &parsed.type_aliases {
-            if parsed
-                .class_declarations
-                .iter()
-                .any(|class| class.name == alias.name)
-            {
-                continue;
-            }
-
-            let Some(name_span) = alias.name_span.or(alias.span) else {
-                continue;
-            };
-            let origin_span = alias.span.unwrap_or(name_span);
-            let alias_id = self.push_symbol(HirSymbolInput {
-                name: alias.name.clone(),
-                kind: HirSymbolKind::TypeAlias,
-                name_span,
-                origin_span,
-                parent: None,
-                ty: Some(alias.ty.clone()),
-            });
-
-            self.push_declaration(alias_id, HirDeclarationKind::TypeAlias);
-            self.collect_table_fields(alias_id, &alias.ty);
-        }
-    }
-
-    fn collect_table_fields(&mut self, parent: HirSymbolId, ty: &TuaType) {
-        let TuaType::Table(fields) = ty else {
-            return;
-        };
-
-        for field in fields {
-            let Some(name_span) = field.name_span.or(field.span) else {
-                continue;
-            };
-            let origin_span = field.span.unwrap_or(name_span);
-            let field_id = self.push_table_field(parent, field, name_span, origin_span);
-
-            self.push_declaration(field_id, HirDeclarationKind::TableField);
-            self.collect_table_fields(field_id, &field.ty);
-        }
-    }
-
-    fn push_table_field(
-        &mut self,
-        parent: HirSymbolId,
-        field: &TableFieldType,
-        name_span: SourceSpan,
-        origin_span: SourceSpan,
-    ) -> HirSymbolId {
-        self.push_symbol(HirSymbolInput {
-            name: field.name.clone(),
-            kind: HirSymbolKind::TableField,
-            name_span,
-            origin_span,
-            parent: Some(parent),
-            ty: Some(field.ty.clone()),
-        })
-    }
-
     fn collect_block(&mut self, block: &ast::Block, parent: Option<HirSymbolId>) {
         for stmt in block.stmts() {
             self.collect_stmt(stmt, parent);
@@ -262,9 +133,6 @@ impl HirLowerer {
         match stmt {
             ast::Stmt::LocalAssignment(local) => self.collect_local_assignment(local, parent),
             ast::Stmt::LocalFunction(function) => {
-                if self.is_class_generated(function.name()) {
-                    return;
-                }
                 let function_id = self.collect_local_function(function, parent);
                 self.collect_function_body(function.body(), function_id.or(parent));
             }
@@ -298,10 +166,6 @@ impl HirLowerer {
         parent: Option<HirSymbolId>,
     ) {
         for name in local.names() {
-            if self.is_class_generated(name) {
-                continue;
-            }
-
             let Some(name_span) = node_span(name) else {
                 continue;
             };
@@ -311,7 +175,6 @@ impl HirLowerer {
                 name_span,
                 origin_span: node_span(local).unwrap_or(name_span),
                 parent,
-                ty: None,
             });
 
             self.push_declaration(symbol_id, HirDeclarationKind::Local);
@@ -330,7 +193,6 @@ impl HirLowerer {
             name_span,
             origin_span: node_span(function).unwrap_or(name_span),
             parent,
-            ty: None,
         });
 
         self.push_declaration(symbol_id, HirDeclarationKind::Function);
@@ -350,7 +212,6 @@ impl HirLowerer {
             name_span,
             origin_span: node_span(function).unwrap_or(name_span),
             parent,
-            ty: None,
         });
 
         self.push_declaration(symbol_id, HirDeclarationKind::Function);
@@ -371,35 +232,12 @@ impl HirLowerer {
                 name_span,
                 origin_span: node_span(body).unwrap_or(name_span),
                 parent,
-                ty: None,
             });
 
             self.push_declaration(symbol_id, HirDeclarationKind::Parameter);
         }
 
         self.collect_block(body.block(), parent);
-    }
-
-    fn collect_require_bindings(&mut self, parsed: &ParsedSource) {
-        for binding in require_bindings_for_parsed_source(parsed) {
-            let alias_span = self
-                .module
-                .symbols
-                .iter()
-                .find(|symbol| symbol.name == binding.alias)
-                .map(|symbol| symbol.name_span);
-            let Some(alias_span) = alias_span else {
-                continue;
-            };
-
-            self.module.require_bindings.push(HirRequireBinding {
-                alias: binding.alias,
-                module: binding.module,
-                kind: binding.kind,
-                alias_span,
-                module_span: None,
-            });
-        }
     }
 
     fn collect_exports(&mut self, parsed: &ParsedSource) {
@@ -458,7 +296,6 @@ impl HirLowerer {
             name_span: input.name_span,
             origin_span: input.origin_span,
             parent: input.parent,
-            ty: input.ty,
         });
 
         id
@@ -469,19 +306,6 @@ impl HirLowerer {
             .declarations
             .push(HirDeclaration { symbol, kind });
     }
-
-    fn is_class_generated(&self, node: &impl Node) -> bool {
-        node.start_position()
-            .is_some_and(|position| self.class_generated_lines.contains(&position.line()))
-    }
-}
-
-fn class_method_type(method: &ClassMethod) -> TuaType {
-    parse_tua_type_text(&format!(
-        "({}) -> {}",
-        method.parameters,
-        method.return_type.as_deref().unwrap_or("any")
-    ))
 }
 
 struct HirSymbolInput {
@@ -490,7 +314,6 @@ struct HirSymbolInput {
     name_span: SourceSpan,
     origin_span: SourceSpan,
     parent: Option<HirSymbolId>,
-    ty: Option<TuaType>,
 }
 
 fn simple_expression_name(expression: &Expression) -> Option<String> {

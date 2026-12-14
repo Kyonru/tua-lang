@@ -34,15 +34,6 @@ pub(crate) enum CompletionContext {
     RequirePath {
         prefix: String,
     },
-    ImportPath {
-        prefix: String,
-    },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CompletionPrefix {
-    pub prefix: String,
-    pub base_position: SourcePosition,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -65,146 +56,7 @@ pub(crate) fn completion_context(
         .or_else(|| string_argument_context(source, line, cursor, position))
         .or_else(|| field_access_context(line, cursor, position))
         .or_else(|| type_annotation_context(line, cursor, position))
-        .or_else(|| class_implements_type_context(source, position))
-        .or_else(|| class_generic_bound_type_context(source, position))
         .or_else(|| identifier_context(line, cursor, position))
-}
-
-pub(super) fn class_implements_type_context(
-    source: &str,
-    position: SourcePosition,
-) -> Option<CompletionContext> {
-    if !looks_like_class_type_header_context(source, position) {
-        return None;
-    }
-    let header = crate::classes::editor_incomplete_class_header_prefix(source, position)?;
-    let class_keyword_end = header.find("class ")? + "class ".len();
-    let after_class_name = &header[class_keyword_end..];
-    let implements_start = after_class_name.rfind("implements")?;
-    let before_implements = &after_class_name[..implements_start];
-    if before_implements.trim().is_empty()
-        || before_implements
-            .chars()
-            .last()
-            .is_some_and(crate::source_text::is_identifier_continue_char)
-    {
-        return None;
-    }
-    let implements_end = implements_start + "implements".len();
-    let protocol_prefix = &after_class_name[implements_end..];
-    if protocol_prefix
-        .chars()
-        .next()
-        .is_some_and(crate::source_text::is_identifier_continue_char)
-        || protocol_prefix.contains("--")
-        || after_class_name[..implements_start]
-            .rsplit('\n')
-            .next()
-            .is_some_and(|line| line.contains("--"))
-        || protocol_prefix.chars().any(|character| {
-            !(character.is_ascii_alphanumeric()
-                || character == '_'
-                || character == '.'
-                || character == ','
-                || character.is_whitespace())
-        })
-    {
-        return None;
-    }
-
-    let prefix_start = reverse_identifier_start(protocol_prefix, protocol_prefix.len());
-    Some(CompletionContext::TypeAnnotation {
-        prefix: protocol_prefix[prefix_start..].to_owned(),
-        position,
-    })
-}
-
-pub(super) fn class_generic_bound_type_context(
-    source: &str,
-    position: SourcePosition,
-) -> Option<CompletionContext> {
-    if !looks_like_class_type_header_context(source, position) {
-        return None;
-    }
-    let header = crate::classes::editor_incomplete_class_header_prefix(source, position)?;
-    let generic_start = header.find('<')?;
-    if header[generic_start..].contains('>') {
-        return None;
-    }
-    let bound_colon = header.rfind(':')?;
-    if bound_colon <= generic_start || header[generic_start..].contains("--") {
-        return None;
-    }
-    let typed_prefix = &header[bound_colon + 1..];
-    if !typed_prefix.chars().all(|character| {
-        character.is_ascii_alphanumeric()
-            || character == '_'
-            || character == '.'
-            || character.is_whitespace()
-    }) {
-        return None;
-    }
-    let prefix_start = reverse_identifier_start(typed_prefix, typed_prefix.len());
-    Some(CompletionContext::TypeAnnotation {
-        prefix: typed_prefix[prefix_start..].to_owned(),
-        position,
-    })
-}
-
-fn looks_like_class_type_header_context(source: &str, position: SourcePosition) -> bool {
-    let Some(cursor) = crate::source_text::byte_for_position(source, position) else {
-        return false;
-    };
-    let mut saw_class = false;
-    let mut saw_type_marker = false;
-    for line in source[..cursor].rsplit('\n').take(64) {
-        saw_class |= line.contains("class ");
-        saw_type_marker |= line.contains("implements") || line.contains(':');
-        if saw_class && saw_type_marker {
-            return true;
-        }
-        if line.trim().is_empty() && saw_class {
-            return false;
-        }
-    }
-    false
-}
-
-pub(crate) fn string_argument_is_method(source: &str, position: SourcePosition) -> bool {
-    let Some(cursor) = byte_offset_for_position(source, position) else {
-        return false;
-    };
-    let Some(open) = active_call_open(source, cursor) else {
-        return false;
-    };
-    let prefix = source[..open].trim_end();
-    prefix
-        .trim_end_matches(|c: char| c.is_ascii() && is_identifier_continue(c as u8))
-        .trim_end()
-        .ends_with(':')
-}
-
-pub(crate) fn completion_prefix(
-    source: &str,
-    position: SourcePosition,
-) -> Option<CompletionPrefix> {
-    let context = completion_context(source, position)?;
-    let prefix = context.reusable_prefix()?;
-
-    if prefix.is_empty() {
-        return None;
-    }
-
-    Some(CompletionPrefix {
-        prefix: prefix.to_owned(),
-        base_position: SourcePosition {
-            line: position.line,
-            column: position
-                .column
-                .saturating_sub(prefix.chars().count())
-                .max(1),
-        },
-    })
 }
 
 impl CompletionContext {
@@ -215,22 +67,8 @@ impl CompletionContext {
             | CompletionContext::FieldAccess { prefix, .. }
             | CompletionContext::StringArgument { prefix, .. }
             | CompletionContext::RequirePath { prefix }
-            | CompletionContext::ImportPath { prefix }
             | CompletionContext::Identifier { prefix, .. } => Some(prefix),
             CompletionContext::DocumentationSnippet { .. } => None,
-        }
-    }
-
-    fn reusable_prefix(&self) -> Option<&str> {
-        match self {
-            CompletionContext::AnnotationTag { prefix }
-            | CompletionContext::TypeAnnotation { prefix, .. }
-            | CompletionContext::FieldAccess { prefix, .. }
-            | CompletionContext::Identifier { prefix, .. } => Some(prefix),
-            CompletionContext::DocumentationSnippet { .. }
-            | CompletionContext::StringArgument { .. }
-            | CompletionContext::RequirePath { .. }
-            | CompletionContext::ImportPath { .. } => None,
         }
     }
 }
@@ -259,6 +97,21 @@ fn annotation_tag_context(line: &str, cursor: usize) -> Option<CompletionContext
     })
 }
 
+pub(crate) fn documentation_annotation_context(
+    source: &str,
+    position: SourcePosition,
+    include_stock_types: bool,
+) -> Option<CompletionContext> {
+    let line = line_at(source, position.line)?;
+    let cursor = byte_for_column(line, position.column);
+    let tag = annotation_tag_context(line, cursor);
+    if include_stock_types {
+        tag.or_else(|| lua_doc_type_annotation_context(line, cursor, position))
+    } else {
+        tag
+    }
+}
+
 fn documentation_snippet_context(
     line: &str,
     cursor: usize,
@@ -283,15 +136,14 @@ fn lua_doc_type_annotation_context(
     position: SourcePosition,
 ) -> Option<CompletionContext> {
     let cursor = cursor.min(line.len());
-    let prefix = &line[..cursor];
-    let leading = prefix.len() - prefix.trim_start().len();
-    let trimmed = &prefix[leading..];
+    Some(CompletionContext::TypeAnnotation {
+        prefix: lua_doc_type_prefix(&line[..cursor])?.to_owned(),
+        position,
+    })
+}
 
-    if !trimmed.starts_with("---@") {
-        return None;
-    }
-
-    let after_marker = &trimmed[4..];
+pub(crate) fn lua_doc_type_prefix(before_cursor: &str) -> Option<&str> {
+    let after_marker = before_cursor.trim_start().strip_prefix("---@")?;
     let mut parts = after_marker.split_whitespace();
     let tag = parts.next()?;
     let rest_start = after_marker.find(tag)? + tag.len();
@@ -315,10 +167,7 @@ fn lua_doc_type_annotation_context(
         return None;
     }
 
-    Some(CompletionContext::TypeAnnotation {
-        prefix: prefix.to_owned(),
-        position,
-    })
+    Some(prefix)
 }
 
 fn current_type_prefix(type_text: &str) -> &str {
@@ -401,15 +250,6 @@ fn module_path_context(line: &str, cursor: usize) -> Option<CompletionContext> {
 
     if before_quote.ends_with("require(") || before_quote.ends_with("require") {
         return Some(CompletionContext::RequirePath {
-            prefix: prefix[quote_start + 1..].to_owned(),
-        });
-    }
-
-    if before_quote.ends_with("import(")
-        || (before_quote.starts_with("import type ") || before_quote.starts_with("export type "))
-            && before_quote.split_whitespace().next_back() == Some("from")
-    {
-        return Some(CompletionContext::ImportPath {
             prefix: prefix[quote_start + 1..].to_owned(),
         });
     }

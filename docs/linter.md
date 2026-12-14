@@ -46,8 +46,13 @@ silently doing nothing.
 
 ## Rules
 
-Tua's standard rules cover portable Lua/Tua code-quality checks. Several rules
-share an existing Tua code because they are the same analysis.
+The standard rules cover portable Lua and Luau code quality. General type
+errors use `TL1100` with the upstream Luau message. See the
+[migration guide](luau-migration.md) for projects with old diagnostic suppressions.
+
+In checked Luau source, reading an unknown global reports `TL1100`. With
+`--!nocheck` and `undefined_variables = true`, the upstream lint still reports
+the same identifier as `TL4004`.
 
 | Rule | Tua diagnostic |
 | --- | --- |
@@ -60,10 +65,6 @@ share an existing Tua code because they are the same analysis.
 | `ParameterUnused` | `TL4006` (named parameters and varargs) |
 | `FunctionUnused` | `TL4055` |
 | `DeprecatedApi` | `TL4056` |
-| `ParentConstructorPath` | `TL4057` |
-| `VirtualCallInInit` | `TL4058` |
-| `RedundantInheritedField` | `TL4059` |
-| `ClassDefaultAfterInit` | `TL4077` |
 | `ImportUnused` | `TL4054` (runtime and type-only imports) |
 | `TypeUnused` | `TL4075` |
 | `LoveCallbackOrder` | `TL4076` (its own `love_callback_order` switch) |
@@ -96,15 +97,28 @@ share an existing Tua code because they are the same analysis.
 | `MustUseResult` | `TL4068` |
 | `CanonicalModuleSpelling` | `TL4069` |
 
+`FormatString` validates literal formats, patterns and replacements against
+the stock string library. In adopted projects, native Luau supplies the
+literal bytes and locations. The selected host interprets `os.date` formats.
+`FormatString` can be disabled through `.luaurc` or suppressed with
+`tua-ignore-line TL4044`.
+
+`UnknownType` checks literal names compared with the stock `type(...)`,
+including LuaJIT's `cdata`. The check also uses Luau's resolved LÖVE object
+types to validate `object:type()` comparisons and `object:typeOf(...)`
+arguments against the LÖVE catalog.
+
 `TL4035` also warns when a used local or parameter hides a preferred Tua game
 module such as `ECS`, `Tween`, or `Camera`. This can silently replace the
 built-in helper and change which runtime is bundled. An explicit local
-`require(...)` or `import(...)` is treated as an intentional replacement. The
+`require(...)` is treated as an intentional replacement. The
 warning follows the standard `rules` switch and can be adjusted through
 `[diagnostics.severity]`.
 
 The following opinionated rules are available only through their explicit
-project or editor settings:
+project or editor settings. In adopted projects, the complexity,
+literal-zero division, failed swap and mixed-table rules use the upstream
+Luau syntax tree for their source locations.
 
 | Rule | Tua diagnostic |
 | --- | --- |
@@ -112,7 +126,6 @@ project or editor settings:
 | `DivideByZero` | `TL4071` |
 | `AlmostSwapped` | `TL4072` |
 | `MixedTable` | `TL4073` |
-| `UnknownRecordField` | `TL4074` |
 
 `UnknownGlobal` considers plain global assignments and simple global function
 declarations anywhere in the current Tua file to be definitions, regardless of
@@ -126,10 +139,10 @@ exempt. Ordinary `.lua` files remain permissive, and an explicit `_G.name`
 write continues to communicate deliberate global state.
 
 `CanonicalModuleSpelling` compares the final keys passed to Lua's runtime
-`require`, after static `import` calls have been resolved and lowered. It warns
+`require` after the authored module paths have been resolved. It warns
 when two spellings resolve to the same file but would occupy different
 `package.loaded` entries, which can initialize stateful modules twice. It does
-not compare raw import text, so a child-relative `import("./shared")` and its
+not compare raw import text, so a child-relative `require("./shared")` and its
 lowered `require("shared")` key agree.
 
 `NewlineCall` reports a call whose argument opener begins on a later line than
@@ -152,7 +165,7 @@ linter can compare their complete control flow without misleading advice.
 `EmptyBlock` reports empty `if`, `elseif`, `else`, and loop bodies, plus empty
 named functions. A comment anywhere in the construct records that the empty
 body is deliberate. Anonymous callbacks, LOVE callbacks, underscore-prefixed
-functions, class methods, and functions named `noop` or `no_op` are also
+functions and functions named `noop` or `no_op` are also
 treated as deliberate stubs.
 
 `SingleIterationLoop` reports a non-empty loop whose body unconditionally
@@ -179,11 +192,9 @@ assignments.
 and keyed fields. Mixed tables are valid and common Lua, so this is a
 project-policy warning rather than a standard rule.
 
-`UnknownRecordField` reports writes such as `game.socre = 10` when the
-receiver has a known non-empty record shape without that field. Empty tables,
-dictionaries, dynamic `__index` tables, classes, and exact module exports keep
-their existing semantics. Enable `unknown_record_fields` when a project treats
-record-shaped tables as closed for mutation.
+Luau checks field writes against the receiver's type. The write
+`game.socre = 10` reports `TL1100` when `game` has the closed record type
+`{ score: number }`.
 
 `LoveCallbackOrder` reports a top-level `love.load`, `love.update`, or
 `love.draw` defined after a callback that LÖVE runs later. `love.run` calls
@@ -222,9 +233,8 @@ such as `vector` and `buffer` are not part of Tua's target. Tua does not invent 
 global `typeof`, and lexically shadowed, configured, or assigned `type` functions
 remain ordinary calls. For a statically known LOVE object, the same rule checks
 `object:type()` comparisons and literal `object:typeOf(...)` arguments against
-Tua's generated LOVE 11.x type catalog. Use Tua's `value is Type` syntax for
-named metatable, class, and alias checks; unsupported `is` targets are reported
-separately as `TL1007`.
+Tua's generated LÖVE 11.x type catalog. Use standard Luau guards such as
+`type(value) == "number"` to narrow runtime value types.
 
 `ForRange` checks numeric `for` loops that use Lua's implicit `1` step. It
 reports constant bounds that count downward or cannot land exactly on the limit,
@@ -382,12 +392,10 @@ lexical scope, while `_`-prefixed names remain intentionally unused. The editor
 can remove the complete unused declaration, including a multiline body.
 
 `ImportUnused` reports unused bindings initialized by a direct call to the
-global `require`, including computed module names, or by Tua's static
-`import(...)` form. Calls to a lexically shadowed `require` remain ordinary
-local initializers. Qualified type references and nested value references count
-as uses, while `_`-prefixed bindings remain intentionally unused. Import source
-actions only rewrite compiler-resolved static bindings; dynamic `require`
-calls and shadowed functions are preserved.
+global `require`, including computed module names. Calls to a lexically shadowed
+`require` remain ordinary local initializers. Qualified type references and
+nested value references count as uses. The `_` prefix marks intentionally unused
+bindings. Import source actions rewrite compiler-resolved static bindings.
 
 `DeprecatedApi` reports resolved uses of functions and fields explicitly marked
 with `---@deprecated`. Optional text after the tag becomes replacement guidance:
@@ -405,43 +413,13 @@ warning. Hover presents the guidance, completion marks deprecated candidates,
 and semantic tokens mark resolved declarations and uses. Tua does not infer
 LOVE deprecations from prose in the generated API catalog.
 
-Class correctness and class style are separate. Invalid inheritance, missing or
-spurious `override`, incompatible override signatures, unknown members, and
-uninitialized required fields remain always-on `TL1008` errors. The following
-class lints are suppressible standard rules and disappear when
-`diagnostics.rules = false`:
-
-- `ParentConstructorPath` (`TL4057`) reports an explicit child `init` that can
-  return without calling `super(...)`. A child with no explicit constructor
-  inherits the parent initializer automatically and remains quiet.
-- `VirtualCallInInit` (`TL4058`) reports a direct `self` call to an overridable
-  method from an open class's `init`, because a subclass override can observe
-  incomplete subclass state. Final methods, final classes, and calls inside
-  deferred function bodies remain quiet.
-- `RedundantInheritedField` (`TL4059`) reports a type-only child field
-  declaration that repeats an inherited field's resolved type without providing
-  a new default.
-
-- `ClassDefaultAfterInit` (`TL4077`) reports a field default that executes after
-  a direct source-written assignment to that field in the same `init`. Remove
-  the default to preserve the computed value. The rule does not infer writes
-  through aliases, branches, parent initializers or deferred callbacks, and
-  respects a shadowed `self` binding.
-
-These rules analyze source class declarations, resolved inheritance, lexical
-bindings, and constructor flow. They do not inspect emitted Lua. Tua does not
-warn merely because an override omits its parent method, has an empty body, is
-exported but unused locally, or belongs to an open class with no known local
-subclass.
-
 `DeprecatedGlobal` still depends on a host-provided deprecated-global catalog,
-which Tua does not invent. Likewise, dialect-specific table APIs are ignored on
-Tua's LuaJIT target. Tua does report unsupported `--!` directives so foreign
-configuration comments never silently appear to affect Tua. In particular,
-Luau's `--!nolint` reports `TL4049` and points to Tua's header-only
-`-- tua-ignore-file TLxxxx` syntax. Same-line and next-line forms use
-`tua-ignore-line` and `tua-ignore-next-line`; every suppression requires an
-exact diagnostic code.
+which Tua does not currently provide. Luau checks `--!`
+directives. An unknown lint name in `--!nolint` reports `TL4049`. Use a valid
+Luau rule name to suppress that rule for the file, or use Tua's
+`-- tua-ignore-file TLxxxx` syntax to target a diagnostic code. The Tua
+same-line and next-line forms are `tua-ignore-line` and
+`tua-ignore-next-line`.
 
 In editors, diagnostics with eligible exact codes offer quick fixes to
 suppress that code for the current line or the whole file. Tua preserves an
@@ -450,9 +428,9 @@ existing file header instead of adding a second `tua-ignore-file` comment.
 Suppression quick fixes respect `inline_ignores`, `inline_ignore_scopes`, and
 `inline_ignore_max_per_file`, and are never included in safe fix-all.
 
-The repository's `examples/linter` fixture contains an intentionally broken
-case for every rule Tua can currently emit in the standard set. Running
-`tua lint` there is expected to exit with status `1`.
+The repository's `examples/linter` project demonstrates common standard rules
+with intentionally suspicious Luau source. Running `tua lint` there is
+expected to exit with status `1`.
 
 ## Formatter Boundary
 

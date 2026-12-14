@@ -7,8 +7,6 @@
 use crate::lua::{LuaItem, LuaItemKind};
 use crate::types::{FunctionParameter, FunctionType, MetatableFacts, TableField, TableShape};
 use crate::Type;
-use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
 
 pub(crate) const GLOBAL_NAMES: &[&str] = &[
     "after_each",
@@ -64,6 +62,9 @@ fn items() -> Vec<LuaItem> {
     item("assert.is_nil", "function assert.is_nil(value: any, message?: string): nil", "Assert that a value is nil."),
     item("assert.is_not_nil", "function assert.is_not_nil(value: any, message?: string): nil", "Assert that a value is not nil."),
     item("assert.are.equal", "function assert.are.equal(expected: any, actual: any, message?: string): nil", "Assert that two values are equal."),
+    item("assert.equal", "function assert.equal(expected: any, actual: any, message?: string): nil", "Assert equality (alias of assert.are.equal)."),
+    item("assert.equals", "function assert.equals(expected: any, actual: any, message?: string): nil", "Assert equality (alias of assert.are.equal)."),
+    item("assert.same", "function assert.same(expected: any, actual: any, message?: string): nil", "Assert deep equality (alias of assert.are.same)."),
     item("assert.are.same", "function assert.are.same(expected: any, actual: any, message?: string): nil", "Assert that two values are deeply equal."),
     item("assert.are_not.equal", "function assert.are_not.equal(expected: any, actual: any, message?: string): nil", "Assert that two values are not equal."),
     item("assert.has_error", "function assert.has_error(callback: function, message?: string): nil", "Assert that a callback raises an error."),
@@ -75,34 +76,8 @@ fn items() -> Vec<LuaItem> {
     ]
 }
 
-pub(crate) fn top_level_items(prefix: &str) -> impl Iterator<Item = LuaItem> {
-    let prefix = prefix.to_owned();
-    items()
-        .into_iter()
-        .filter(move |item| !item.label.contains('.') && item.label.starts_with(&prefix))
-}
-
 pub(crate) fn all_items() -> impl Iterator<Item = LuaItem> + 'static {
     items().into_iter()
-}
-
-pub(crate) fn hover_item(parts: &[String]) -> Option<LuaItem> {
-    let name = parts.join(".");
-    items().into_iter().find(|item| item.label == name)
-}
-
-pub(crate) fn global_types() -> Arc<BTreeMap<String, Type>> {
-    static GLOBAL_TYPES: OnceLock<Arc<BTreeMap<String, Type>>> = OnceLock::new();
-    GLOBAL_TYPES
-        .get_or_init(|| {
-            Arc::new(
-                GLOBAL_NAMES
-                    .iter()
-                    .filter_map(|name| global_type(name).map(|ty| ((*name).to_owned(), ty)))
-                    .collect(),
-            )
-        })
-        .clone()
 }
 
 pub(crate) fn global_type(name: &str) -> Option<Type> {
@@ -183,7 +158,21 @@ fn assert_type() -> Type {
         ..MetatableFacts::default()
     };
     let message = Type::string();
+    // LuaAssert accepts both the documented nested modifiers and their
+    // ordinary direct assertion aliases.
+    let comparison = named_function(
+        [
+            ("expected", Type::Any),
+            ("actual", Type::Any),
+            ("message", message.clone()),
+        ],
+        Type::nil(),
+        2,
+    );
     let assertion = table([
+        ("equal", comparison.clone()),
+        ("equals", comparison.clone()),
+        ("same", comparison.clone()),
         (
             "is_true",
             named_function(

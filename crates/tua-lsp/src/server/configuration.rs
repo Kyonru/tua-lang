@@ -164,23 +164,26 @@ impl WorkspaceSettings {
         }
     }
 
-    pub(super) fn diagnostics_config(&self, mut project: DiagnosticsConfig) -> DiagnosticsConfig {
-        self.diagnostics.apply(&mut project);
-        project
-    }
-
     pub(super) fn format_options(&self, mut project: FormatConfig) -> FormatOptions {
         self.format.apply(&mut project);
         project.options()
     }
 
     pub(super) fn apply_project_config(&self, mut project: ProjectConfig) -> ProjectConfig {
-        project.diagnostics = self.diagnostics_config(project.diagnostics);
+        self.apply_analysis_preferences(&mut project.diagnostics, &mut project.ecs);
         self.format.apply(&mut project.format);
         self.jit.apply(&mut project.jit);
-        self.ecs.apply(&mut project.ecs);
 
         project
+    }
+
+    pub(super) fn apply_analysis_preferences(
+        &self,
+        diagnostics: &mut DiagnosticsConfig,
+        ecs: &mut EcsConfig,
+    ) {
+        self.diagnostics.apply(diagnostics);
+        self.ecs.apply(ecs);
     }
 
     pub(super) fn is_ignored(&self, path: &Path, roots: &[PathBuf]) -> bool {

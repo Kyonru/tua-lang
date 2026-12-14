@@ -4,43 +4,50 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vscode = require("vscode");
-const { waitFor } = require("../../webview/cdp");
+const { BrowserSession, waitFor } = require("../../webview/cdp");
 
 async function verifySourceFormatting(mainPath) {
   const file = path.join(path.dirname(mainPath), "source-formatting.tua");
-  const source = "protocol Reader {\nread(): number\n}\nclass Counter implements Reader {\nvalue:number=1\nread():number { return self.value }\n}\nlocal label='ready'\n";
+  const source = [
+    "type Reader={read:()->number}",
+    "local counter={value=1}",
+    "function counter.read():number",
+    "return counter.value",
+    "end",
+    "local label='ready'",
+    "",
+  ].join("\n");
   fs.writeFileSync(file, source);
   const document = await vscode.workspace.openTextDocument(file);
   const editor = await vscode.window.showTextDocument(document, { preview: false });
+  assert.equal(document.languageId, "tua");
+  const extension = vscode.extensions.getExtension("SolenodonteLabs.tua");
+  assert(extension);
   const settings = vscode.workspace.getConfiguration("editor", document.uri);
   const previousFormatter = settings.inspect("defaultFormatter").workspaceValue;
   const previousFormatOnSave = settings.inspect("formatOnSave").workspaceValue;
-  await settings.update("defaultFormatter", "SolenodonteLabs.tua", vscode.ConfigurationTarget.Workspace);
+  await settings.update("defaultFormatter", extension.id, vscode.ConfigurationTarget.Workspace);
   await settings.update("formatOnSave", true, vscode.ConfigurationTarget.Workspace);
   await waitFor(() => {
     const current = vscode.workspace.getConfiguration("editor", document.uri);
-    return current.get("defaultFormatter") === "SolenodonteLabs.tua" && current.get("formatOnSave") === true;
+    return current.get("defaultFormatter") === extension.id && current.get("formatOnSave") === true;
   }, "formatter settings to reach the editor", 10000);
-  await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
-  await vscode.commands.executeCommand("editor.action.formatDocument");
+  await formatInEditor("editor.action.formatDocument");
   await waitFor(() => document.getText() !== source, "format document edits", 10000);
   const formatted = document.getText();
   assert.notEqual(formatted, source, "format document must apply the bundled server's edits");
   assert(formatted.includes('local label = "ready"'), "shared quote default");
-  assert(formatted.includes("  read(): number {\n    return self.value\n  }"), "authored class method layout");
-  await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
-  await vscode.commands.executeCommand("editor.action.formatDocument");
+  assert(formatted.includes("function counter.read(): number\n  return counter.value\nend"), "authored typed method layout");
+  await formatInEditor("editor.action.formatDocument");
   assert.equal(document.getText(), formatted, "second pass must be stable");
 
   const nestedSource = "package.loaded['demo.state'] = { state = { update = function(_, callback) callback(value) end } }\n";
   await editor.edit(edit => edit.replace(new vscode.Range(0, 0, document.lineCount, 0), nestedSource));
-  await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
-  await vscode.commands.executeCommand("editor.action.formatDocument");
+  await formatInEditor("editor.action.formatDocument");
   await waitFor(() => document.getText() !== nestedSource, "nested table format edits", 10000);
   const nestedFormatted = document.getText();
   assert(nestedFormatted.includes('package.loaded["demo.state"] = {\n  state = {\n'), "nested callback expands its parent table");
-  await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
-  await vscode.commands.executeCommand("editor.action.formatDocument");
+  await formatInEditor("editor.action.formatDocument");
   assert.equal(document.getText(), nestedFormatted, "nested table stabilizes in one pass");
 
   const safeSource = "local safe=call(1,2)\n";
@@ -66,8 +73,7 @@ async function verifySourceFormatting(mainPath) {
   const rangeSource = 'local prefix="🐸"\nlocal selected={a=1,b=2}\nlocal untouched={x=3}\n';
   await editor.edit(edit => edit.replace(new vscode.Range(0, 0, document.lineCount, 0), rangeSource));
   editor.selection = new vscode.Selection(1, 0, 2, 0);
-  await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
-  await vscode.commands.executeCommand("editor.action.formatSelection");
+  await formatInEditor("editor.action.formatSelection");
   await waitFor(() => document.getText() !== rangeSource, "range format edits", 10000);
   assert.equal(document.getText(), 'local prefix="🐸"\nlocal selected = { a = 1, b = 2 }\nlocal untouched={x=3}\n', "range formatting leaves surrounding source unchanged");
 
@@ -97,6 +103,19 @@ async function verifySourceFormatting(mainPath) {
   await settings.update("defaultFormatter", previousFormatter, vscode.ConfigurationTarget.Workspace);
   await settings.update("formatOnSave", previousFormatOnSave, vscode.ConfigurationTarget.Workspace);
   console.log(JSON.stringify({ sourceFormatting: { document: true, stable: true, nestedTables: true, onTypeSafety: true, save: true, range: true, host: vscode.version } }));
+}
+
+async function formatInEditor(command) {
+  const targets = await (await fetch(`http://127.0.0.1:${process.env.TUA_REAL_SERVER_CDP_PORT}/json/list`)).json();
+  const page = targets.find(target => target.type === "page");
+  assert(page, "native editor debugger target");
+  const browser = await BrowserSession.connect(page.webSocketDebuggerUrl);
+  try {
+    await browser.focusActiveTextEditor();
+    await vscode.commands.executeCommand(command);
+  } finally {
+    browser.dispose();
+  }
 }
 
 module.exports = { verifySourceFormatting };

@@ -42,9 +42,16 @@ use super::eligibility::{
     auto_close_suffix, cursor_context, is_identifier_char, lexical_region_at,
     strip_trailing_comment, suffix_allows_inline, word_before, CursorContext, LexicalRegion,
 };
+use crate::analysis::luau_definitions::{generate_project_definitions, project_luau_settings};
+use crate::analysis::luau_project_config::{effective_luau_config, EffectiveLuauConfig};
+use crate::analysis::luau_spike::{
+    scan_authored_syntax, LuauDiagnosticOrigin, LuauDocumentSymbolKind, LuauEditorOperation,
+    LuauQuery, LuauQueryDetails, LuauQueryResult, LuauRequireScanStatus, LuauStatus,
+};
+use crate::config::LoadedConfig;
 use crate::{
-    AnalysisHost, AnalysisWarmPriority, InlineCompletionSource, PatternCorpusBatchEntry,
-    RetrievalLimits, SourcePosition,
+    AnalysisHost, AnalysisSourceKind, InlineCompletionSource, PatternCorpusBatchEntry,
+    ProjectLanguage, ProjectWorkspace, RetrievalLimits, SourcePosition,
 };
 
 const PRODUCTION_EVAL_CORPUS_GENERATION: u64 = 1;
@@ -304,14 +311,14 @@ pub struct MemoryReport {
     pub before_load_bytes: usize,
     /// Added by setting the project's files.
     pub files_delta_bytes: usize,
-    /// Added by a full snapshot, the representative project load.
+    /// Rust allocations added by the first retained Luau project request.
     pub snapshot_delta_bytes: usize,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct InlineValidationReport {
-    /// `cold` means menu simulation and evaluator warm-up cannot populate the
-    /// production host's current-source analysis cache.
+    /// `cold` means speculative inline syntax validation uses no answers from
+    /// the retained semantic session used for warm-up and menu replay.
     pub cache_state: String,
     pub requests: usize,
     /// Requests refused before generation because the document exceeds the
@@ -870,12 +877,12 @@ fn evaluate_set(set: &EvalSet, backends: &[Box<dyn Backend>], options: &EvalOpti
             ));
         }
 
-        let (mut host, memory) = load_host(project, options);
+        let luau = EvalLuauProject::load(project);
+        let (mut host, memory) = load_host(project, &luau, options);
         if options.phase2_retrieval || options.phase3_ngram {
             host.set_project_pattern_eligibility_generation(PRODUCTION_EVAL_CORPUS_GENERATION);
             refresh_production_project_corpus(&mut host, &project.model, &project.files);
         }
-        let mut facts_host = source_host(project);
         report.memory.push((project.name.clone(), memory));
         let retrieval_index = options.phase2_retrieval.then(|| {
             let (index, index_report) = EvalProjectRetrievalIndex::build(project);
@@ -898,7 +905,7 @@ fn evaluate_set(set: &EvalSet, backends: &[Box<dyn Backend>], options: &EvalOpti
         for file in &project.files {
             evaluate_file(
                 &mut host,
-                &mut facts_host,
+                &luau,
                 project,
                 file,
                 backends,
@@ -992,22 +999,105 @@ fn refresh_production_project_corpus(
     );
 }
 
-fn load_host(project: &EvalProject, options: &EvalOptions) -> (AnalysisHost, MemoryReport) {
+struct EvalLuauProject {
+    workspace: ProjectWorkspace,
+    definitions: String,
+    effective: EffectiveLuauConfig,
+}
+
+impl EvalLuauProject {
+    fn load(project: &EvalProject) -> Self {
+        let workspace = project
+            .model
+            .primary_workspace()
+            .filter(|workspace| workspace.config_found() && workspace.config() == &project.config)
+            .cloned()
+            .unwrap_or_else(|| {
+                let root = project
+                    .source_roots
+                    .first()
+                    .map(|path| path.as_path())
+                    .or_else(|| project.files.first()?.path.parent())
+                    .unwrap_or(Path::new("."));
+                ProjectWorkspace::from_loaded(
+                    root,
+                    LoadedConfig {
+                        path: root.join(crate::CONFIG_FILE),
+                        config: crate::ProjectConfig {
+                            language: ProjectLanguage::Luau,
+                            source: ".".into(),
+                            ..project.config.clone()
+                        },
+                        found: false,
+                    },
+                )
+            });
+        let config = workspace.config();
+        let paths = project
+            .files
+            .iter()
+            .map(|file| file.path.clone())
+            .collect::<Vec<_>>();
+        let result = workspace
+            .luau_config_sources(&paths, &BTreeMap::new())
+            .map_err(|error| error.message)
+            .and_then(|sources| {
+                effective_luau_config(&workspace, &sources, &paths, &project_luau_settings(config))
+                    .map_err(|error| error.to_string())
+            });
+        let effective = result.unwrap_or_else(|error| panic!("{}: {error}", project.name));
+        let definitions = generate_project_definitions(config)
+            .unwrap_or_else(|error| panic!("{}: {error}", project.name));
+        Self {
+            workspace,
+            definitions,
+            effective,
+        }
+    }
+
+    fn analyze(
+        &self,
+        host: &AnalysisHost,
+        path: &Path,
+        queries: &[LuauQuery],
+    ) -> Option<crate::analysis::luau_spike::LuauAnalysis> {
+        host.luau_editor_cursor_analysis(
+            &self.workspace,
+            path,
+            queries,
+            &self.definitions,
+            &self.effective,
+            None,
+        )
+        .ok()
+        .map(|project| project.analysis)
+    }
+}
+
+fn load_host(
+    project: &EvalProject,
+    luau: &EvalLuauProject,
+    options: &EvalOptions,
+) -> (AnalysisHost, MemoryReport) {
     let allocated = || options.allocated_bytes.map_or(0, |current| current());
     let before_load_bytes = allocated();
-    let mut host = source_host(project);
+    let mut host = source_host(project, &luau.workspace);
+    let after_files_bytes = allocated();
+    let main = luau.workspace.configured_main_source_path();
+    let entry = project
+        .files
+        .iter()
+        .find(|file| file.path == main)
+        .or(project.files.first());
+    if let Some(entry) = entry {
+        luau.analyze(&host, &entry.path, &[]);
+    }
+    let after_snapshot_bytes = allocated();
     // Phase 3's combined backend compares against the exact Phase 2 source,
     // so evaluator runs need both tables. Production can enable statistical
     // completion alone and then omits the exact-continuation table entirely.
     host.set_inline_project_enabled(options.phase2_retrieval || options.phase3_ngram);
     host.set_inline_statistical_enabled(options.phase3_ngram);
-    let after_files_bytes = allocated();
-    // Representative project loading: a full snapshot, as the language server
-    // builds for diagnostics.
-    let snapshot = host.snapshot();
-    let after_snapshot_bytes = allocated();
-    drop(snapshot);
-
     (
         host,
         MemoryReport {
@@ -1018,11 +1108,12 @@ fn load_host(project: &EvalProject, options: &EvalOptions) -> (AnalysisHost, Mem
     )
 }
 
-fn source_host(project: &EvalProject) -> AnalysisHost {
-    let mut host = AnalysisHost::with_config(project.config.clone());
+fn source_host(project: &EvalProject, workspace: &ProjectWorkspace) -> AnalysisHost {
+    let mut host = AnalysisHost::with_config(workspace.config().clone());
     host.set_source_roots(project.source_roots.iter().cloned());
     host.set_output_roots(project.output_roots.iter().cloned());
     host.set_asset_roots(project.asset_roots.iter().cloned());
+    host.set_module_path_workspaces([workspace.module_path_workspace()]);
     for file in &project.files {
         host.set_file_with_kind(&file.path, file.source.clone(), file.kind);
     }
@@ -1068,7 +1159,7 @@ impl DocumentFacts {
 #[allow(clippy::too_many_arguments)]
 fn evaluate_file(
     host: &mut AnalysisHost,
-    facts_host: &mut AnalysisHost,
+    luau: &EvalLuauProject,
     project: &EvalProject,
     file: &EvalFile,
     backends: &[Box<dyn Backend>],
@@ -1088,7 +1179,10 @@ fn evaluate_file(
     report.ineligible_positions += ineligible;
     let include_ecs = project.config.ecs.enabled;
     let file_label = dataset::display_name(&file.path);
-    let analyze = options.measure_warmup || options.simulate_menu || options.menu_replay.is_some();
+    let analyze = options.measure_warmup
+        || options.simulate_menu
+        || options.menu_replay.is_some()
+        || options.phase2_retrieval;
 
     for position in &positions {
         let remainder = &source[position.offset..position.line_end];
@@ -1141,16 +1235,10 @@ fn evaluate_file(
             // The production backend must always observe this scenario's
             // source, even when menu and warm-up measurement are disabled.
             host.open_document_with_kind(&file.path, document.clone(), file.kind);
-            if options.phase3_ngram {
-                // A completed target file from the initial project snapshot is
-                // future information during forward typing. Production can
-                // answer safely without it by binding bare identifiers from
-                // the changed source as slots, so evaluate that cold path.
-                host.forget_inline_statistical_scope(&file.path);
-            }
             let facts = if analyze {
                 document_facts(
-                    facts_host,
+                    host,
+                    luau,
                     file,
                     &document,
                     source_position,
@@ -1271,19 +1359,14 @@ fn evaluate_file(
         }
     }
 
-    if analyze {
-        // Closing returns the file to its on-disk text for later files.
-        facts_host.close_document(&file.path);
-    }
     host.close_document(&file.path);
 }
 
-/// Opens `document` as the current revision, warms it, and reads what a
-/// request would know: cached callback facts, whether it parses, and the
-/// simulated menu's selection.
+/// Warm the current source and read its syntax, callbacks and simulated menu.
 #[allow(clippy::too_many_arguments)]
 fn document_facts(
-    host: &mut AnalysisHost,
+    host: &AnalysisHost,
+    luau: &EvalLuauProject,
     file: &EvalFile,
     document: &str,
     position: SourcePosition,
@@ -1292,13 +1375,52 @@ fn document_facts(
     options: &EvalOptions,
     warmup: Option<&mut WarmupAccumulator>,
 ) -> DocumentFacts {
-    // Menu completion and warm-up analysis run on an isolated host. They must
-    // not make the production inline query artificially warm.
-    host.open_document_with_kind(&file.path, document.to_owned(), file.kind);
+    // The retained session supplies the same current dependency facts that
+    // the editor uses. Speculative validation still parses each candidate.
     let started = Instant::now();
-    host.warm_file(&file.path, AnalysisWarmPriority::High);
+    let analysis = luau.analyze(
+        host,
+        &file.path,
+        &[LuauQuery {
+            id: "symbols".to_owned(),
+            position: SourcePosition { line: 1, column: 1 },
+            complete: false,
+            operation: Some(LuauEditorOperation::DocumentSymbols),
+            options: None,
+        }],
+    );
+    let parses = if file.kind == AnalysisSourceKind::Lua {
+        // Stock LuaJIT files can contain syntax outside the Luau grammar.
+        Some(parse_source(file, document.to_owned()))
+    } else {
+        analysis.as_ref().and_then(|analysis| {
+            let has_syntax_error = analysis.diagnostics.iter().any(|diagnostic| {
+                diagnostic.module == file.path && diagnostic.origin == LuauDiagnosticOrigin::Syntax
+            });
+            if has_syntax_error {
+                Some(false)
+            } else {
+                (analysis.status == LuauStatus::Checked).then_some(true)
+            }
+        })
+    };
     let elapsed = started.elapsed().as_nanos() as u64;
-    let declared_callbacks = host.peek_declared_love_callbacks(&file.path);
+    let declared_callbacks = analysis.as_ref().and_then(|analysis| {
+        let Some(LuauQueryDetails::DocumentSymbols { symbols }) =
+            analysis.queries.first()?.details.as_ref()
+        else {
+            return None;
+        };
+        Some(
+            symbols
+                .iter()
+                .filter(|symbol| symbol.kind == LuauDocumentSymbolKind::Function)
+                .filter_map(|symbol| symbol.name.strip_prefix("love."))
+                .filter(|label| crate::love_callback::item(label).is_some())
+                .map(str::to_owned)
+                .collect(),
+        )
+    });
     if let Some(warmup) = warmup {
         warmup.durations_ns.push(elapsed);
         warmup.with_facts += usize::from(declared_callbacks.is_some());
@@ -1311,7 +1433,7 @@ fn document_facts(
     let selected = replay.map_or_else(
         || {
             (options.simulate_menu && context.menu_may_be_open())
-                .then(|| menu_selection(host, &file.path, position, document, offset))
+                .then(|| menu_selection(host, luau, &file.path, position, document, offset))
                 .flatten()
                 .map(|text| MenuSelection {
                     text,
@@ -1331,7 +1453,7 @@ fn document_facts(
     );
 
     DocumentFacts {
-        parses: host.peek_current_source_parses(&file.path),
+        parses,
         declared_callbacks,
         selected,
         menu_replayed,
@@ -1546,6 +1668,7 @@ fn extends_selection(
 /// would be closed because nothing matches.
 fn menu_selection(
     host: &AnalysisHost,
+    luau: &EvalLuauProject,
     path: &Path,
     position: SourcePosition,
     document: &str,
@@ -1556,40 +1679,64 @@ fn menu_selection(
     if word.is_empty() && !after_member {
         return None;
     }
+    let analysis = luau.analyze(
+        host,
+        path,
+        &[LuauQuery {
+            id: "completion".to_owned(),
+            position,
+            complete: true,
+            operation: None,
+            options: None,
+        }],
+    )?;
+    select_menu_item(analysis.queries.first()?, word)
+}
+
+fn select_menu_item(query: &LuauQueryResult, word: &str) -> Option<String> {
     let lower = word.to_lowercase();
-    host.current_file_completion(path, position)
-        .into_iter()
-        .find(|completion| {
-            let filter = completion
-                .filter_text
-                .as_deref()
-                .unwrap_or(&completion.label);
+    query
+        .completion_metadata
+        .iter()
+        .filter(|(label, completion)| {
+            let filter = completion.filter_text.as_deref().unwrap_or(label);
             filter.to_lowercase().starts_with(&lower)
         })
-        .map(|completion| match completion.insert_text {
-            Some(text) if !completion.is_snippet => text,
-            _ => completion.label,
+        .min_by_key(|(label, completion)| (completion.ranking_key(), *label))
+        .map(|(label, completion)| {
+            if completion.snippet.is_some() {
+                label.clone()
+            } else {
+                completion.insert_text.as_ref().unwrap_or(label).clone()
+            }
         })
+}
+
+fn parse_source(file: &EvalFile, source: String) -> bool {
+    match file.kind {
+        AnalysisSourceKind::Tua => matches!(
+            scan_authored_syntax(&source),
+            Ok(LuauRequireScanStatus::Checked)
+        ),
+        AnalysisSourceKind::Lua => crate::parse_raw_lua_source(&file.path, source).is_ok(),
+        AnalysisSourceKind::Dialogue => {
+            crate::dialogue_asset::parse_dialogue_source(&file.path, &source).is_ok()
+        }
+    }
 }
 
 /// Every timed parse of `file`, after one untimed warm-up, with the source
 /// copied outside the timed section. `None` when the file doesn't parse.
 fn measure_parse(file: &EvalFile, repeats: usize) -> Option<Vec<u64>> {
-    let parse = |source: String| match file.kind {
-        crate::AnalysisSourceKind::Tua => crate::parse_tua_source(&file.path, source),
-        crate::AnalysisSourceKind::Lua => crate::parse_lua_source(&file.path, source),
-        crate::AnalysisSourceKind::Dialogue => {
-            crate::dialogue_asset::parse_module_source(&file.path, &source)
-        }
-    };
-    parse(file.source.clone()).ok()?;
+    if !parse_source(file, file.source.clone()) {
+        return None;
+    }
     let mut samples = Vec::with_capacity(repeats.max(1));
     for _ in 0..repeats.max(1) {
         let source = file.source.clone();
         let started = Instant::now();
-        let parsed = parse(source);
+        std::hint::black_box(parse_source(file, source));
         samples.push(started.elapsed().as_nanos() as u64);
-        drop(parsed);
     }
     Some(samples)
 }

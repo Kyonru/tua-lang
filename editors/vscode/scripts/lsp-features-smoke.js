@@ -175,12 +175,12 @@ request("initialize", {
         textDocument: { uri: inference.uri },
         range: {
           start: { line: 0, character: 0 },
-          end: { line: inference.text.split("\n").length + 1, character: 0 },
+          end: documentEnd(inference.text),
         },
       },
       (message) => {
-        const labels = (message.result || []).map((item) => item.label);
-        if (!labels.includes(": number") || !labels.includes("player:")) {
+        const labels = items(message.result).map((item) => item.label);
+        if (!labels.includes(": number") || !labels.some((label) => label.trimEnd() === "player:")) {
           fail(`inlay hints missing expected labels: ${labels.join(", ")}`);
         }
       },
@@ -196,7 +196,7 @@ request("initialize", {
       },
       (message) => {
         const value = message.result?.contents?.value || "";
-        if (!value.includes("function statusText(alive: boolean): string")) {
+        if (!value.includes("function statusText(alive: boolean): string") && !value.includes("(boolean) -> string")) {
           fail(`hover did not include inferred return type: ${value}`);
         }
       },
@@ -211,7 +211,7 @@ request("initialize", {
         position: positionAfter(inference.text, "typedPlayer."),
       },
       (message) => {
-        const labels = (message.result || []).map((item) => item.label).sort();
+        const labels = items(message.result).map((item) => item.label).sort();
         if (!labels.includes("hp") || !labels.includes("pos")) {
           fail(`completion missing typedPlayer fields: ${labels.join(", ")}`);
         }
@@ -230,7 +230,7 @@ request("initialize", {
         const signature = message.result?.signatures?.[0]?.label || "";
         const activeParameter = message.result?.activeParameter;
 
-        if (!signature.includes("function move(player: Player, delta: Vec2): Player")) {
+        if (!signature.includes("function move(player: Player, delta: Vec2): Player") && !signature.includes("(player: Player, delta: Vec2) -> Player")) {
           fail(`signature help missing move signature: ${signature}`);
         }
 
@@ -347,7 +347,7 @@ request("initialize", {
         position: positionAfter(cheatsheet.text, "outside_function."),
       },
       (message) => {
-        const labels = (message.result || []).map((item) => item.label).sort();
+        const labels = items(message.result).map((item) => item.label).sort();
         if (!labels.includes("length") || !labels.includes("x") || !labels.includes("y")) {
           fail(`cheatsheet completion missing MetaVector fields: ${labels.join(", ")}`);
         }
@@ -513,11 +513,11 @@ async function testClosedModuleAndFreshInlayHints() {
       textDocument: { uri: imports.uri },
       range: {
         start: { line: 0, character: 0 },
-        end: { line: imports.text.split("\n").length + 1, character: 0 },
+        end: documentEnd(imports.text),
       },
     },
     (message) => {
-      validImportHintLabels = (message.result || []).map((item) => item.label);
+      validImportHintLabels = items(message.result).map((item) => item.label);
 
       if (validImportHintLabels.length === 0) {
         fail("valid imports document returned no inlay hints");
@@ -542,11 +542,11 @@ async function testClosedModuleAndFreshInlayHints() {
       textDocument: { uri: imports.uri },
       range: {
         start: { line: 0, character: 0 },
-        end: { line: incompleteImports.split("\n").length + 1, character: 0 },
+        end: documentEnd(incompleteImports),
       },
     },
     (message) => {
-      const labels = (message.result || []).map((item) => item.label);
+      const labels = items(message.result).map((item) => item.label);
 
       if (JSON.stringify(labels) !== JSON.stringify(validImportHintLabels)) {
         fail(
@@ -556,7 +556,7 @@ async function testClosedModuleAndFreshInlayHints() {
     },
   );
 
-  const completionText = `${changedText}\nlocal smokeTable = table.\n`;
+  const completionText = changedText.replace("\nreturn {\n", "\nlocal smokeTable = table.\n\nreturn {\n");
 
   send({
     jsonrpc: "2.0",
@@ -580,7 +580,7 @@ async function testClosedModuleAndFreshInlayHints() {
       },
     },
     (message) => {
-      const labels = (message.result || []).map((item) => item.label);
+      const labels = items(message.result).map((item) => item.label);
 
       for (const label of ["concat", "insert", "remove", "sort"]) {
         if (!labels.includes(label)) {
@@ -594,6 +594,15 @@ async function testClosedModuleAndFreshInlayHints() {
   if (completionElapsedMs > 1000) {
     fail(`post-edit table completion exceeded 1000ms: ${completionElapsedMs}ms`);
   }
+}
+
+function items(result) {
+  return Array.isArray(result) ? result : result?.items || [];
+}
+
+function documentEnd(text) {
+  const lines = text.split("\n");
+  return { line: lines.length - 1, character: lines[lines.length - 1].length };
 }
 
 function request(method, params, validate) {

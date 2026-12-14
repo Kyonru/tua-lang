@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "width": 1,
+  "height": 1,
+  "origin": { "x": 2, "z": -1 },
+  "unitsPerCell": 2,
+  "heightMap": { "source": "terrace.pgm", "min": 0, "max": 4 }
+}

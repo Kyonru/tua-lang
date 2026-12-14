@@ -74,12 +74,16 @@ test("profile model preserves bounded samples and maps LuaJIT stack paths", () =
     lineMappings: [{ generatedLine: 9, sourceLine: 4 }] };
   const report = parseReport(JSON.stringify({ version: 1, reason: "duration", durationMs: 100,
     frameCount: 3, sampleCount: 4, droppedSamples: 0,
-    frames: [{ index: 1, wallMs: 5 }, { index: 2, wallMs: 20 }, { index: 3, wallMs: 10 }],
+    frames: [{ index: 1, wallMs: 5 }, { index: 2, wallMs: 20, presentMs: 13 }, { index: 3, wallMs: 10 }],
     stacks: [{ stack: `@${build}/main.lua:9\n[C]:0`, count: 4 }] }));
   assert.equal(framePercentile(report.frames, 0.95), 20);
   assert.equal(stackLocation(report.stacks[0].stack, [map], build).sourceLine, 4);
   const model = buildProfileModel(report, [map], build);
   assert.equal(model.slowFrames[0].index, 2);
+  assert.equal(model.slowFrames[0].presentMs, 13);
+  const html = renderProfileHtml(model, "nonce");
+  assert.match(html, /<th>Presentation<\/th>/u);
+  assert.match(html, /<td>13\.00 ms<\/td>/u);
   assert.equal(model.stacks[0].location.sourcePath, "/project/src/main.tua");
   assert.equal(model.stacks[0].share, 1);
   const traced = parseReport(JSON.stringify({ ...report, traces: [{ kind: "ecs", name: "system",
@@ -88,6 +92,7 @@ test("profile model preserves bounded samples and maps LuaJIT stack paths", () =
   assert.throws(() => parseReport(JSON.stringify({ ...report, traces: [{ kind: "ecs", name: "x",
     calls: 1, totalMs: -1, worstMs: 0 }] })), /invalid/u);
   assert.throws(() => parseReport(JSON.stringify({ ...report, frames: Array(2049).fill(report.frames[0]) })), /invalid/u);
+  assert.throws(() => parseReport(JSON.stringify({ ...report, frames: [{ index: 1, wallMs: 5, presentMs: -1 }] })), /invalid/u);
   assert.throws(() => parseReport("x".repeat(2 * 1024 * 1024 + 1)), /exceeds 2 MiB/u);
 });
 
@@ -116,7 +121,52 @@ test("timed LuaJIT callbacks export a source-mapped V8 CPU profile", async t => 
     { stackId: 1, atMs: 20, count: 1 }, { stackId: 1, atMs: 10, count: 1 }] })), /invalid/u);
   const legacy = buildProfileModel({ ...report, sampleEvents: undefined }, [map], build);
   assert.equal(legacy.cpuProfile, undefined);
-  assert.doesNotMatch(renderProfileHtml(legacy, "nonce"), /id="export-cpu"/u);
+  assert.equal(legacy.stackTimeline, undefined);
+  assert.doesNotMatch(renderProfileHtml(legacy, "nonce"), /id="(?:export-cpu|heat-title)"/u);
+});
+
+test("stack timeline buckets retained sample counts by full stack and elapsed time", t => {
+  const { root, build } = fixture(t);
+  const sourcePath = path.join(root, "src", "main.tua");
+  const map = { generated: path.join(build, "main.lua"), sourcePath,
+    lineMappings: [{ generatedLine: 9, sourceLine: 4 }] };
+  const report = parseReport(JSON.stringify({
+    version: 1, reason: "duration", durationMs: 200, frameCount: 0, sampleCount: 108, frames: [],
+    stacks: [
+      { stack: `@${build}/main.lua:9\n[C]:0`, count: 9 },
+      { stack: `@${build}/<other "stack">\n[C]:0`, count: 99 },
+    ],
+    sampleEventsDropped: 3,
+    sampleEvents: [
+      { stackId: 2, atMs: 50, count: 2 },
+      { stackId: 1, atMs: 60, count: 4 },
+      { stackId: 1, atMs: 65, count: 2 },
+      { stackId: 1, atMs: 75, count: 3 },
+      { stackId: 2, atMs: 200, count: 1 },
+    ],
+  }));
+  const model = buildProfileModel(report, [map], build);
+  const { boundaries, peak, rows } = model.stackTimeline;
+  assert.deepEqual(boundaries, [50, 75, 100, 125, 150, 175, 200]);
+  assert.deepEqual(rows.map(row => [row.stackId, row.total, [...row.counts]]), [
+    [1, 9, [[0, 6], [1, 3]]],
+    [2, 3, [[0, 2], [5, 1]]],
+  ]);
+  assert.equal(peak, 6);
+  assert.equal(rows[0].location.sourcePath, sourcePath);
+  assert.equal(rows[0].location.sourceLine, 4);
+  const html = renderProfileHtml(model, "nonce");
+  assert.match(html, /id="heat-title">Stack sample timeline</u);
+  assert.match(html, /data-timeline-source="0"/u);
+  assert.match(html, /0\.050 s – 0\.075 s · 6 samples/u);
+  assert.match(html, /data-stack="[^"]+\/&lt;other &quot;stack&quot;&gt;\n\[C\]:0"/u);
+  assert.match(html, />&lt;other &quot;stack&quot;&gt;<\/span>/u);
+
+  const instant = buildProfileModel({
+    ...report, durationMs: 0, sampleEventsDropped: 0, sampleEvents: [{ stackId: 1, atMs: 0, count: 1 }],
+  }, [map], build).stackTimeline;
+  assert.deepEqual(instant.boundaries, [0, 0]);
+  assert.deepEqual([...instant.rows[0].counts], [[0, 1]]);
 });
 
 test("temporary Lua shim writes bounded, parseable timed samples", t => {
@@ -128,6 +178,7 @@ test("temporary Lua shim writes bounded, parseable timed samples", t => {
   if (result.error?.code === "ENOENT") return t.skip("Lua interpreter unavailable");
   assert.equal(result.status, 0, result.stderr);
   const report = parseReport(fs.readFileSync(reportPath, "utf8"));
+  assert.deepEqual(report.frames.map(frame => frame.presentMs), [27, null]);
   assert.equal(report.sampleCount, 1);
   assert.equal(report.sampleEvents.length, 1);
   assert.equal(report.sampleEvents[0].stackId, 1);

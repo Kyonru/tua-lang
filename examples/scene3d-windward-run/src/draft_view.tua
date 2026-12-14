@@ -1,0 +1,134 @@
+type UpgradeCard = index<typeof(require("./types")), "UpgradeCard">
+
+type CardBox = { x: number, y: number, width: number, height: number }
+local READY = 0.62
+local SPREAD = 0.50
+
+local function bounds(width: number, height: number, count: number, index: number): CardBox
+  local gap = 16
+  local cardWidth = math.min(226, (width - 56 - gap * (count - 1)) / count)
+  local row = cardWidth * count + gap * (count - 1)
+  return {
+    x = (width - row) / 2 + (index - 1) * (cardWidth + gap),
+    y = height / 2 - 81,
+    width = cardWidth,
+    height = 224,
+  }
+end
+
+local function hit(x: number, y: number, width: number, height: number, count: number): number
+  for index = 1, count do
+    local box = bounds(width, height, count, index)
+    if x >= box.x and x <= box.x + box.width and y >= box.y and y <= box.y + box.height then
+      return index
+    end
+  end
+  return 0
+end
+
+local function create()
+  local g = love.graphics
+  local headline = g.newFont(29)
+  local heading = g.newFont(20)
+  local body = g.newFont(15)
+  local keyFont = g.newFont(12)
+  local accents: { [string]: { number } } = {
+    fuel = { 1, 0.77, 0.40 },
+    speed = { 0.39, 0.91, 0.82 },
+    gravity = { 0.64, 0.74, 1 },
+    jump = { 1, 0.63, 0.72 },
+    ["high-jump"] = { 0.83, 0.73, 1 },
+    recharge = { 0.52, 0.92, 0.59 },
+    ignition = { 1, 0.60, 0.39 },
+    thrust = { 0.98, 0.65, 0.51 },
+    grace = { 0.68, 0.88, 1 },
+    buffer = { 0.69, 0.87, 0.51 },
+    ["soft-fall"] = { 0.66, 0.81, 1 },
+    ["rest-charge"] = { 0.62, 0.91, 0.55 },
+    ["landing-charge"] = { 0.86, 0.89, 0.52 },
+    dash = { 0.4, 0.94, 0.90 },
+    brake = { 0.66, 0.78, 1 },
+    dive = { 1, 0.59, 0.58 },
+    continue = { 1, 0.77, 0.40 },
+  }
+
+  local function draw(
+    cards: { UpgradeCard },
+    width: number,
+    height: number,
+    age: number,
+    origin: ScenePoint,
+    selected: number
+  )
+    local backdrop = math.min(1, age / 0.45)
+    local ox, oy = origin.x * width, origin.y * height
+    g.setColor(0.025, 0.044, 0.09, 0.81 * backdrop)
+    g.rectangle("fill", 0, 0, width, height)
+    if age < 0.33 then
+      local flash = 1 - age / 0.33
+      local radius = 9 + (1 - flash) * 30
+      g.setColor(1, 0.75, 0.30, flash)
+      g.polygon("line", ox, oy - radius, ox + radius, oy, ox, oy + radius, ox - radius, oy)
+    end
+
+    local hover = 0
+    if age >= READY and selected == 0 then
+      local mouseX, mouseY = love.mouse.getPosition()
+      hover = hit(mouseX, mouseY, width, height, #cards)
+    end
+    local y = bounds(width, height, #cards, 1).y
+    g.setColor(0.95, 0.96, 1, backdrop)
+    g.setFont(headline)
+    g.printf("Choose an upgrade", 0, y - 57, width, "center")
+
+    for index, card in ipairs(cards) do
+      local box = bounds(width, height, #cards, index)
+      local t = math.max(0, math.min(1, (age - (index - 1) * 0.05) / SPREAD))
+      if t > 0 then
+        local travel = 1 - (1 - t) ^ 3
+        local scale = 0.07 + 0.93 * (travel + 0.19 * math.sin(math.pi * t) * t)
+        local cx = ox + (box.x + box.width / 2 - ox) * travel
+        local cy = oy + (box.y + box.height / 2 - oy) * travel
+        local ink = math.max(0, math.min(1, (t - 0.37) / 0.45))
+        local accent = accents[card.kind] or { 1, 0.77, 0.40 }
+        local active = hover == index or selected == index
+
+        g.push()
+        g.translate(cx, cy)
+        g.scale(scale, scale)
+        g.translate(-box.width / 2, -box.height / 2)
+        g.setColor(0.009, 0.022, 0.05, 0.62 * travel)
+        g.rectangle("fill", 0, 7, box.width, box.height, 13, 13)
+        g.setColor(active and 0.10 or 0.06, active and 0.16 or 0.108, 0.20, travel)
+        g.rectangle("fill", 0, 0, box.width, box.height, 13, 13)
+        g.setColor(accent[1], accent[2], accent[3], (active and 1 or 0.52) * travel)
+        g.rectangle("line", 0, 0, box.width, box.height, 13, 13)
+        g.rectangle("fill", 18, 19, 31, 3, 1, 1)
+        g.setFont(keyFont)
+        g.printf(tostring(index), 0, 16, box.width - 17, "right")
+
+        g.setColor(0.97, 0.97, 1, ink)
+        g.setFont(heading)
+        g.printf(card.title, 17, 48, box.width - 34, "left")
+        g.setColor(accent[1], accent[2], accent[3], ink)
+        g.setFont(body)
+        g.printf(card.benefit, 17, 91, box.width - 34, "left")
+
+        if card.cost ~= "" then
+          g.setColor(0.46, 0.51, 0.64, 0.56 * ink)
+          g.line(17, 147, box.width - 17, 147)
+          g.setColor(1, 0.72, 0.57, ink)
+          g.setFont(keyFont)
+          g.print("TRADE-OFF", 17, 161)
+          g.setFont(body)
+          g.printf(card.cost, 17, 181, box.width - 34, "left")
+        end
+        g.pop()
+      end
+    end
+  end
+
+  return { draw = draw }
+end
+
+return { create = create, hit = hit, bounds = bounds, ready = READY }

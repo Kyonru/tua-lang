@@ -1,7 +1,7 @@
 use super::*;
 
 fn format(source: &str) -> String {
-    format_tua_source("src/main.tua", source, &FormatOptions::default())
+    format_luau_source("src/main.tua", source, &FormatOptions::default())
         .expect("source should format")
 }
 
@@ -31,111 +31,6 @@ end
 }
 
 #[test]
-fn preserves_tua_specific_syntax() {
-    let source = r#"type Player={hp:number,name:string}
-type Players=Player[]
-enum Direction
-  "North"
-  "South"
-end
-local hp:number=10
-local players:Player[]={}
-function damage(player:Player, amount:number):number
-player.hp-=amount
-return player.hp
-end"#;
-
-    assert_eq!(
-        format(source),
-        "type Player = { hp: number, name: string }\ntype Players = Player[]\nenum Direction\n  \"North\"\n  \"South\"\nend\nlocal hp: number = 10\nlocal players: Player[] = {}\nfunction damage(player: Player, amount: number): number\n  player.hp -= amount\n  return player.hp\nend\n"
-    );
-}
-
-#[test]
-fn formats_generic_class_headers_and_applied_parent_without_erasure() {
-    let source =
-        "open class Base<T> {\n  value: T\n}\nfinal class Child<U> extends Base<Box<U[]>> {\n}\n";
-    let output = format(source);
-
-    assert!(output.contains("open class Base<T> {"), "{output}");
-    assert!(
-        output.contains("final class Child<U> extends Base<Box<U[]>> {"),
-        "{output}"
-    );
-    assert_eq!(format(&output), output);
-}
-
-#[test]
-fn generic_instance_alias_does_not_indent_the_following_top_level_statement() {
-    let source =
-        "final class Box<T> {\n}\nexport type BoxInstance<T> = Box<T>\nreturn { Box = Box }\n";
-    let output = format(source);
-
-    assert!(output.contains("\nreturn { Box = Box }\n"), "{output}");
-    assert_eq!(format(&output), output);
-    crate::check_tua_source("src/main.tua", output)
-        .expect("formatted generic instance aliases should remain valid");
-}
-
-#[test]
-fn formats_generic_function_headers_without_changing_their_syntax() {
-    let source = r#"protocol Updatable { update(dt: number): nil }
-local function _updateOne<T: Updatable>(item: T, dt: number): T
-  item:update(dt)
-  return item
-end
-"#;
-
-    let output = format(source);
-    assert!(
-        output.contains("local function _updateOne<T: Updatable>(item: T, dt: number): T"),
-        "{output}"
-    );
-    assert_eq!(format(&output), output);
-    crate::check_tua_source("src/main.tua", output)
-        .expect("formatted generic function headers should remain semantically valid");
-}
-
-#[test]
-fn formats_protocol_comments_without_changing_method_signatures() {
-    let source = r#"protocol Updatable {
-update(dt: number): nil -- advance one simulation step
-}
-final class Actor implements Updatable {
-update(dt:number):nil {}
-}
-local _actor:Updatable=Actor.new()
-"#;
-    let output = format(source);
-
-    assert!(output.contains("update(dt: number): nil -- advance one simulation step"));
-    assert_eq!(format(&output), output);
-    crate::check_tua_source("src/main.tua", output)
-        .expect("formatted protocol signatures should remain semantically valid");
-}
-
-#[test]
-fn formats_multiline_protocol_signatures_idempotently_and_preserves_comments() {
-    let source = r#"protocol Applies {
-apply(
-input:number, -- measurement
-mode:string
-):nil -- finished
-}
-final class Worker implements Applies {
-apply(input:number,mode:string):nil {}
-}
-"#;
-    let output = format(source);
-
-    assert!(output.contains("-- measurement"), "{output}");
-    assert!(output.contains("-- finished"), "{output}");
-    assert_eq!(format(&output), output);
-    crate::check_tua_source("src/main.tua", output)
-        .expect("formatted multiline signatures should still satisfy protocol checking");
-}
-
-#[test]
 fn formats_local_function_blocks() {
     let source = r#"local function makePlayer(name:string):Player
 return {name=name,hp=100}
@@ -150,14 +45,25 @@ local player=makePlayer("Ada")"#;
 }
 
 #[test]
-fn formats_default_parameters() {
-    let source = r#"function shake(duration=0.3, strength:number=1)
+fn formats_default_value_guards() {
+    let source = r#"function shake(duration:number?, strength:number?)
+if duration==nil then duration=0.3 end
+if strength==nil then strength=1 end
 return duration*strength
 end"#;
 
     assert_eq!(
         format(source),
-        "function shake(duration = 0.3, strength: number = 1)\n  return duration * strength\nend\n"
+        r#"function shake(duration: number?, strength: number?)
+  if duration == nil then
+    duration = 0.3
+  end
+  if strength == nil then
+    strength = 1
+  end
+  return duration * strength
+end
+"#
     );
 }
 
@@ -195,13 +101,13 @@ end
 
 #[test]
 fn formats_optional_parameters() {
-    let source = r#"function shake(duration:number, easing?:string)
+    let source = r#"function shake(duration:number, easing:string?)
 return duration
 end"#;
 
     assert_eq!(
         format(source),
-        "function shake(duration: number, easing?: string)\n  return duration\nend\n"
+        "function shake(duration: number, easing: string?)\n  return duration\nend\n"
     );
 }
 
@@ -273,7 +179,8 @@ fn breaks_long_table_groups() {
         ..FormatOptions::default()
     };
 
-    let output = format_tua_source("src/main.tua", source, &options).expect("source should format");
+    let output =
+        format_luau_source("src/main.tua", source, &options).expect("source should format");
 
     let expected = r#"local values = {
   alpha = 1,
@@ -286,7 +193,7 @@ fn breaks_long_table_groups() {
 "#;
     assert_eq!(output, expected);
     assert_eq!(
-        format_tua_source("src/main.tua", &output, &options).expect("output should reformat"),
+        format_luau_source("src/main.tua", &output, &options).expect("output should reformat"),
         output
     );
 }
@@ -299,7 +206,8 @@ fn wraps_table_arguments_without_inserting_a_call_gap() {
         ..FormatOptions::default()
     };
 
-    let output = format_tua_source("src/main.tua", source, &options).expect("source should format");
+    let output =
+        format_luau_source("src/main.tua", source, &options).expect("source should format");
 
     assert_eq!(
         output,
@@ -313,7 +221,7 @@ fn wraps_table_arguments_without_inserting_a_call_gap() {
 "#
     );
     assert_eq!(
-        format_tua_source("src/main.tua", &output, &options).expect("output should reformat"),
+        format_luau_source("src/main.tua", &output, &options).expect("output should reformat"),
         output
     );
 }
@@ -326,7 +234,8 @@ fn breaks_long_call_groups_without_trailing_argument_comma() {
         ..FormatOptions::default()
     };
 
-    let output = format_tua_source("src/main.tua", source, &options).expect("source should format");
+    let output =
+        format_luau_source("src/main.tua", source, &options).expect("source should format");
 
     assert_eq!(
         output,
@@ -342,9 +251,8 @@ fn breaks_long_call_groups_without_trailing_argument_comma() {
 )
 "#
     );
-    parse_tua_source("src/main.tua", &output).expect("formatted call should parse");
     assert_eq!(
-        format_tua_source("src/main.tua", &output, &options).expect("output should reformat"),
+        format_luau_source("src/main.tua", &output, &options).expect("output should reformat"),
         output
     );
 }
@@ -357,7 +265,8 @@ fn line_width_preserves_unicode_values_when_wrapping() {
         ..FormatOptions::default()
     };
 
-    let output = format_tua_source("src/main.tua", source, &options).expect("source should format");
+    let output =
+        format_luau_source("src/main.tua", source, &options).expect("source should format");
 
     assert_eq!(
         output,
@@ -367,10 +276,13 @@ fn line_width_preserves_unicode_values_when_wrapping() {
 }
 
 #[test]
-fn malformed_non_ascii_code_tokens_are_formatter_idempotent() {
+fn rejects_malformed_non_ascii_code_tokens() {
     let source = "#!===�";
-    let once = format(source);
-    assert_eq!(format(&once), once);
+    let diagnostics = format_luau_source("main.tua", source, &FormatOptions::default())
+        .expect_err("invalid authored source must report syntax errors");
+    assert!(diagnostics
+        .iter()
+        .any(|item| item.message.contains("U+fffd")));
 }
 
 #[test]
@@ -400,13 +312,13 @@ end"#;
         ..FormatOptions::default()
     };
 
-    let output = format_tua_source("src/main.tua", source, &options).expect("source should format");
+    let output =
+        format_luau_source("src/main.tua", source, &options).expect("source should format");
 
     assert_eq!(
         output,
         "function update()\n  local hit = utils.AABB_collision(\n    player.x,\n    player.y,\n    player.width,\n    player.height,\n    wall.x,\n    wall.y,\n    wall.width,\n    wall.height\n  )\nend\n"
     );
-    parse_tua_source("src/main.tua", output).expect("formatted call should parse");
 }
 
 #[test]
@@ -429,23 +341,7 @@ fn indents_split_control_flow_headers() {
         "if -- split header\n  -- explain condition\n  left or right\nthen\n  print(\"if\")\nelseif fallback then\n  print(\"elseif\")\nend\n\nwhile running do\n  print(\"while\")\nend\n\nrepeat\n  print(\"repeat\")\nuntil finished or cancelled\n"
     );
 
-    let parsed = parse_tua_source("src/main.tua", output).expect("formatted source should parse");
-    let environment = crate::types::build_type_environment(&parsed)
-        .expect("formatted source should build a type environment");
-    let diagnostics = crate::linter::lint_parsed_source(
-        &parsed,
-        &crate::DiagnosticsConfig::default(),
-        &crate::config::JitConfig::default(),
-        &environment,
-    );
-
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| diagnostic.code
-                != Some(crate::DiagnosticCode::LINT_MULTI_LINE_STATEMENT)),
-        "formatter output must satisfy its continuation-layout lint: {diagnostics:#?}"
-    );
+    assert_no_multiline_layout_lint(&output);
 }
 
 #[test]
@@ -475,22 +371,7 @@ end
 
     assert_eq!(output, expected);
     assert_eq!(format(&output), output);
-    let parsed = parse_tua_source("src/main.tua", output).expect("formatted source should parse");
-    let environment = crate::types::build_type_environment(&parsed)
-        .expect("formatted source should build a type environment");
-    let diagnostics = crate::linter::lint_parsed_source(
-        &parsed,
-        &crate::DiagnosticsConfig::default(),
-        &crate::config::JitConfig::default(),
-        &environment,
-    );
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| diagnostic.code
-                != Some(crate::DiagnosticCode::LINT_MULTI_LINE_STATEMENT)),
-        "formatter output must satisfy its continuation-layout lint: {diagnostics:#?}"
-    );
+    assert_no_multiline_layout_lint(&output);
 }
 
 #[test]
@@ -510,7 +391,6 @@ end
 
     assert_eq!(output, expected);
     assert_eq!(format(&output), output);
-    parse_tua_source("src/main.tua", output).expect("formatted signature should parse");
 }
 
 #[test]
@@ -528,21 +408,7 @@ fn indents_calls_after_multiline_function_signatures() {
         let output = format(&source);
         assert_eq!(output, expected);
         assert_eq!(format(&output), output);
-        let parsed =
-            parse_tua_source("src/main.tua", output).expect("formatted source should parse");
-        let environment = crate::types::build_type_environment(&parsed)
-            .expect("formatted source should build a type environment");
-        let diagnostics = crate::linter::lint_parsed_source(
-            &parsed,
-            &crate::DiagnosticsConfig::default(),
-            &crate::config::JitConfig::default(),
-            &environment,
-        );
-        assert!(
-            diagnostics.iter().all(|diagnostic| diagnostic.code
-                != Some(crate::DiagnosticCode::LINT_MULTI_LINE_STATEMENT)),
-            "formatted calls must satisfy TL4037: {diagnostics:#?}"
-        );
+        assert_no_multiline_layout_lint(&output);
     }
 }
 
@@ -645,22 +511,7 @@ end
 
     assert_eq!(output, expected);
     assert_eq!(format(&output), output);
-    let parsed = parse_tua_source("src/main.tua", output).expect("formatted source should parse");
-    let environment = crate::types::build_type_environment(&parsed)
-        .expect("formatted source should build a type environment");
-    let diagnostics = crate::linter::lint_parsed_source(
-        &parsed,
-        &crate::DiagnosticsConfig::default(),
-        &crate::config::JitConfig::default(),
-        &environment,
-    );
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| diagnostic.code
-                != Some(crate::DiagnosticCode::LINT_MULTI_LINE_STATEMENT)),
-        "formatter output must satisfy its continuation-layout lint: {diagnostics:#?}"
-    );
+    assert_no_multiline_layout_lint(&output);
 }
 
 #[test]
@@ -776,7 +627,7 @@ local long = [[keep 'both' "styles"]]
     };
 
     let double_output =
-        format_tua_source("src/main.tua", source, &double).expect("source should format");
+        format_luau_source("src/main.tua", source, &double).expect("source should format");
     assert_eq!(
         double_output,
         r#"local plain = "hello"
@@ -788,7 +639,7 @@ local long = [[keep 'both' "styles"]]
 "#
     );
 
-    let single_output = format_tua_source("src/main.tua", double_output, &single)
+    let single_output = format_luau_source("src/main.tua", double_output, &single)
         .expect("double-quoted source should format");
     assert_eq!(
         single_output,
@@ -801,7 +652,7 @@ local long = [[keep 'both' "styles"]]
 "#
     );
     assert_eq!(
-        format_tua_source("src/main.tua", &single_output, &single)
+        format_luau_source("src/main.tua", &single_output, &single)
             .expect("formatted source should remain valid"),
         single_output
     );
@@ -819,14 +670,15 @@ end
         ..FormatOptions::default()
     };
 
-    let output = format_tua_source("src/main.tua", source, &options).expect("source should format");
+    let output =
+        format_luau_source("src/main.tua", source, &options).expect("source should format");
 
     assert_eq!(
         output,
         "function draw()\n\tlocal values = {\n\t\talpha = 1,\n\t\tbeta = 2,\n\t\tgamma = 3,\n\t\tdelta = 4,\n\t}\nend\n"
     );
     assert_eq!(
-        format_tua_source("src/main.tua", &output, &options).expect("output should reformat"),
+        format_luau_source("src/main.tua", &output, &options).expect("output should reformat"),
         output
     );
 }
@@ -844,17 +696,17 @@ fn supports_lf_crlf_and_source_preserving_line_endings() {
     };
 
     let crlf_output =
-        format_tua_source("src/main.tua", source, &crlf).expect("source should format");
+        format_luau_source("src/main.tua", source, &crlf).expect("source should format");
     assert_eq!(
         crlf_output,
         "function draw()\r\n  local value = 1\r\nend\r\n"
     );
     assert_eq!(
-        format_tua_source("src/main.tua", source, &preserve).expect("source should format"),
+        format_luau_source("src/main.tua", source, &preserve).expect("source should format"),
         crlf_output
     );
     assert_eq!(
-        format_tua_source("src/main.tua", source, &FormatOptions::default())
+        format_luau_source("src/main.tua", source, &FormatOptions::default())
             .expect("source should format"),
         "function draw()\n  local value = 1\nend\n"
     );
@@ -862,7 +714,7 @@ fn supports_lf_crlf_and_source_preserving_line_endings() {
 
 #[test]
 fn returns_parse_diagnostics_without_formatting_invalid_source() {
-    let diagnostics = format_tua_source(
+    let diagnostics = format_luau_source(
         "src/main.tua",
         "function broken(\n",
         &FormatOptions::default(),
@@ -880,7 +732,7 @@ local value=call(1,2)
 local after=3
 end
 "#;
-    let edits = format_tua_source_range(
+    let edits = format_luau_source_range(
         "src/main.tua",
         source,
         &FormatOptions::default(),
@@ -905,7 +757,7 @@ fn range_formatting_can_replace_selected_wrapped_line() {
         line_width: 60,
         ..FormatOptions::default()
     };
-    let edits = format_tua_source_range(
+    let edits = format_luau_source_range(
         "src/main.tua",
         source,
         &options,
@@ -941,7 +793,7 @@ local value=call(1,2)
 local after=3
 end
 "#;
-    let edits = format_tua_source_on_type(
+    let edits = format_luau_source_on_type(
         "src/main.tua",
         source,
         &FormatOptions::default(),
@@ -961,7 +813,7 @@ end
 
 #[test]
 fn on_type_formatting_ignores_unstable_triggers() {
-    let edits = format_tua_source_on_type(
+    let edits = format_luau_source_on_type(
         "src/main.tua",
         "local value=1\n",
         &FormatOptions::default(),
@@ -975,7 +827,7 @@ fn on_type_formatting_ignores_unstable_triggers() {
 
 #[test]
 fn range_and_on_type_formatting_avoid_invalid_sources() {
-    let range_error = format_tua_source_range(
+    let range_error = format_luau_source_range(
         "src/main.tua",
         "function broken(\n",
         &FormatOptions::default(),
@@ -985,7 +837,7 @@ fn range_and_on_type_formatting_avoid_invalid_sources() {
         },
     )
     .expect_err("invalid source should not range format");
-    let on_type_error = format_tua_source_on_type(
+    let on_type_error = format_luau_source_on_type(
         "src/main.tua",
         "function broken(\n",
         &FormatOptions::default(),
@@ -1021,22 +873,7 @@ end
 
     assert_eq!(output, expected);
     assert_eq!(format(&output), output);
-    let parsed = parse_tua_source("src/main.tua", output).expect("formatted source should parse");
-    let environment = crate::types::build_type_environment(&parsed)
-        .expect("formatted source should build a type environment");
-    let diagnostics = crate::linter::lint_parsed_source(
-        &parsed,
-        &crate::DiagnosticsConfig::default(),
-        &crate::config::JitConfig::default(),
-        &environment,
-    );
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| diagnostic.code
-                != Some(crate::DiagnosticCode::LINT_MULTI_LINE_STATEMENT)),
-        "formatter output must satisfy its continuation-layout lint: {diagnostics:#?}"
-    );
+    assert_no_multiline_layout_lint(&output);
 }
 
 #[test]
@@ -1082,21 +919,11 @@ end
 }
 
 fn assert_no_multiline_layout_lint(output: &str) {
-    let parsed =
-        parse_tua_source("src/main.tua", output.to_owned()).expect("formatted source should parse");
-    let environment = crate::types::build_type_environment(&parsed)
-        .expect("formatted source should build a type environment");
-    let diagnostics = crate::linter::lint_parsed_source(
-        &parsed,
-        &crate::DiagnosticsConfig::default(),
-        &crate::config::JitConfig::default(),
-        &environment,
-    );
+    let diagnostics = corpus::layout_lints(output);
     assert!(
         diagnostics
             .iter()
-            .all(|diagnostic| diagnostic.code
-                != Some(crate::DiagnosticCode::LINT_MULTI_LINE_STATEMENT)),
+            .all(|diagnostic| diagnostic.code.as_deref() != Some("MultiLineStatement")),
         "formatter output must satisfy its continuation-layout lint: {diagnostics:#?}"
     );
 }
@@ -1241,11 +1068,12 @@ local config = {
         ..FormatOptions::default()
     };
 
-    let output = format_tua_source("src/main.tua", source, &options).expect("source should format");
+    let output =
+        format_luau_source("src/main.tua", source, &options).expect("source should format");
 
     assert_eq!(output, expected);
     assert_eq!(
-        format_tua_source("src/main.tua", &output, &options).expect("output should reformat"),
+        format_luau_source("src/main.tua", &output, &options).expect("output should reformat"),
         output
     );
     assert_no_multiline_layout_lint(&output);
@@ -1276,11 +1104,12 @@ local rows = {
         ..FormatOptions::default()
     };
 
-    let output = format_tua_source("src/main.tua", source, &options).expect("source should format");
+    let output =
+        format_luau_source("src/main.tua", source, &options).expect("source should format");
 
     assert_eq!(output, expected);
     assert_eq!(
-        format_tua_source("src/main.tua", &output, &options).expect("output should reformat"),
+        format_luau_source("src/main.tua", &output, &options).expect("output should reformat"),
         output
     );
     assert_no_multiline_layout_lint(&output);
@@ -1318,11 +1147,12 @@ local after = 1
         ..FormatOptions::default()
     };
 
-    let output = format_tua_source("src/main.tua", source, &options).expect("source should format");
+    let output =
+        format_luau_source("src/main.tua", source, &options).expect("source should format");
 
     assert_eq!(output, expected);
     assert_eq!(
-        format_tua_source("src/main.tua", &output, &options).expect("output should reformat"),
+        format_luau_source("src/main.tua", &output, &options).expect("output should reformat"),
         output
     );
     assert_no_multiline_layout_lint(&output);
@@ -1367,11 +1197,12 @@ consume(first_argument, { alpha = 1, beta = 2, gamma = 3, delta = 4 })
         ..FormatOptions::default()
     };
 
-    let output = format_tua_source("src/main.tua", source, &options).expect("source should format");
+    let output =
+        format_luau_source("src/main.tua", source, &options).expect("source should format");
 
     assert_eq!(output, expected);
     assert_eq!(
-        format_tua_source("src/main.tua", &output, &options).expect("output should reformat"),
+        format_luau_source("src/main.tua", &output, &options).expect("output should reformat"),
         output
     );
     assert_no_multiline_layout_lint(&output);
@@ -1553,10 +1384,10 @@ fn preserves_literal_whitespace_on_multiline_opening_lines() {
                 line_ending: LineEnding::Preserve,
                 ..FormatOptions::default()
             };
-            let formatted = format_tua_source("src/main.tua", &source, &options).unwrap();
+            let formatted = format_luau_source("src/main.tua", &source, &options).unwrap();
             assert_eq!(formatted, source);
             assert_eq!(
-                format_tua_source("src/main.tua", &formatted, &options).unwrap(),
+                format_luau_source("src/main.tua", &formatted, &options).unwrap(),
                 source
             );
         }
@@ -1656,9 +1487,9 @@ fn compact_middle_branch_does_not_wrap_under_added_block_indentation() {
         line_width: 80,
         ..FormatOptions::default()
     };
-    let output = format_tua_source("src/main.tua", source, &options).unwrap();
+    let output = format_luau_source("src/main.tua", source, &options).unwrap();
     assert_eq!(
-        format_tua_source("src/main.tua", &output, &options).unwrap(),
+        format_luau_source("src/main.tua", &output, &options).unwrap(),
         output
     );
 }
@@ -1727,10 +1558,10 @@ fn indented_inline_condition_expands_body_before_wrapping() {
         line_width: 90,
         ..FormatOptions::default()
     };
-    let output = format_tua_source("src/main.tua", source, &options).unwrap();
+    let output = format_luau_source("src/main.tua", source, &options).unwrap();
     assert!(output.contains("then\n      return entry\n"), "{output}");
     assert_eq!(
-        format_tua_source("src/main.tua", &output, &options).unwrap(),
+        format_luau_source("src/main.tua", &output, &options).unwrap(),
         output
     );
     assert_eq!(lua_tokens(source), lua_tokens(&output));
@@ -1815,10 +1646,10 @@ fn concatenation_wrapping_preserves_grouping_comments_and_return_tails() {
         "local message = \"é\" .. firstLongOperand .. secondLongOperand .. thirdLongOperand\n",
         "return prefix .. formatLabel(5, true) .. suffix, prefix .. suffix, ...\n",
     ] {
-        let output = format_tua_source("src/main.tua", source, &options).unwrap();
+        let output = format_luau_source("src/main.tua", source, &options).unwrap();
         assert_eq!(lua_tokens(source), lua_tokens(&output));
         assert_eq!(
-            format_tua_source("src/main.tua", &output, &options).unwrap(),
+            format_luau_source("src/main.tua", &output, &options).unwrap(),
             output
         );
     }
@@ -1835,9 +1666,9 @@ fn concatenation_in_call_arguments_and_open_calls_settles_in_one_pass() {
         "draw(firstLabel .. tostring(counter) .. secondLabel .. tostring(capacity), 20, 30)\n",
         "local label = label .. formatMessage(\"Long text with several arguments\",\n  firstArgument, secondArgument, thirdArgument)\n",
     ] {
-        let output = format_tua_source("src/main.tua", source, &options).unwrap();
+        let output = format_luau_source("src/main.tua", source, &options).unwrap();
         assert_eq!(lua_tokens(source), lua_tokens(&output));
-        assert_eq!(format_tua_source("src/main.tua", &output, &options).unwrap(), output);
+        assert_eq!(format_luau_source("src/main.tua", &output, &options).unwrap(), output);
     }
 }
 
@@ -1848,27 +1679,12 @@ fn wrapped_function_type_alias_settles_in_one_pass() {
         ..FormatOptions::default()
     };
     let source = "type Resolver = (key: string, source: string, arguments: string, locale: string) -> string\n";
-    let output = format_tua_source("contract.tua", source, &options).unwrap();
+    let output = format_luau_source("contract.tua", source, &options).unwrap();
     assert!(output.starts_with("type Resolver = (\n"), "{output}");
     assert_eq!(
-        format_tua_source("contract.tua", &output, &options).unwrap(),
+        format_luau_source("contract.tua", &output, &options).unwrap(),
         output
     );
-}
-
-#[test]
-fn stylua_authored_types_imports_and_runtime_tests_are_stable() {
-    for source in [
-        "import type {Player,Room as Level} from './model'\nlocal p:Player\n",
-        "import type Models from './model'\nexport type {Player as Actor} from './model'\n",
-        "class Actor {\n hp:number=1\n}\nlocal actor=Actor.new()\nif actor is Actor and actor.hp>0 then print(actor.hp) end\n",
-        "class Factory {\n create:(number)->number=function(value:number):number return value+1 end\n}\nlocal factory=Factory.new()\nprint(factory.create(2))\n",
-        "class Factory {\n values: number[] = {1,2,3}\n init(\n -- input\n value: number\n ) {\n print(value)\n }\n}\n",
-    ] {
-        let output = format(source);
-        assert_eq!(format(&output), output, "{source}");
-        assert!(parse_tua_source("test.tua", &output).is_ok(), "{output}");
-    }
 }
 
 #[test]
@@ -1883,75 +1699,9 @@ fn stylua_default_quotes_minimize_escapes_and_preserve_is_explicit() {
         ..FormatOptions::default()
     };
     assert_eq!(
-        format_tua_source("test.tua", "local x='plain'\n", &options).unwrap(),
+        format_luau_source("test.tua", "local x='plain'\n", &options).unwrap(),
         "local x = 'plain'\n"
     );
-}
-
-#[test]
-fn range_formatting_class_fields_and_methods_preserves_surrounding_source() {
-    let source = "local before=1\nclass Counter {\ncount:number=0\n  add(value:number):number {\nself.count+=value\nreturn self.count\n  }\n}\nlocal after=2\n";
-    for (line, next) in [(3, 4), (5, 6)] {
-        let edits = format_tua_source_range(
-            "counter.tua",
-            source,
-            &FormatOptions::default(),
-            SourceSpan {
-                start: SourcePosition { line, column: 1 },
-                end: SourcePosition {
-                    line: next,
-                    column: 1,
-                },
-            },
-        )
-        .unwrap();
-        assert!(!edits.is_empty(), "selected class member should format");
-        let mut output = source.to_owned();
-        for edit in edits.iter().rev() {
-            assert!(edit.span.start.line >= line && edit.span.end.line <= next);
-            let start = source_byte_offset(source, edit.span.start);
-            let end = source_byte_offset(source, edit.span.end);
-            output.replace_range(start..end, &edit.new_text);
-        }
-        assert!(output.starts_with("local before=1\nclass Counter {\n"));
-        assert!(output.ends_with("}\nlocal after=2\n"));
-        corpus::same_program(source, &output).unwrap();
-    }
-}
-
-#[test]
-fn wrapped_class_and_protocol_record_types_remain_parseable() {
-    let source = "protocol Values {\n  read(): { firstLongPropertyName: number, secondLongPropertyName: string, thirdLongPropertyName: boolean }\n}\nclass Holder {\n  value: { firstLongPropertyName: number, secondLongPropertyName: string, thirdLongPropertyName: boolean }\n}\n";
-    let options = FormatOptions {
-        line_width: 45,
-        ..FormatOptions::default()
-    };
-    let output = format_tua_source("records.tua", source, &options).unwrap();
-    assert!(output.contains("firstLongPropertyName: number,\n"));
-    assert_eq!(
-        format_tua_source("records.tua", &output, &options).unwrap(),
-        output
-    );
-    corpus::same_program(source, &output).unwrap();
-}
-
-#[test]
-fn type_import_formatting_preserves_comments_and_stabilizes_without_final_newline() {
-    for source in [
-        "import type { Actor, Player as Hero } from './actors'",
-        "import type {\n Actor -- exported actor\n , Player as Hero,\n} from './actors'\n",
-        "export type {\n Actor as PublicActor,\n} -- public types\nfrom './actors'\n",
-    ] {
-        let output = format(source);
-        assert_eq!(format(&output), output);
-        let before = parse_tua_source("types.tua", source).unwrap();
-        let after = parse_tua_source("types.tua", &output).unwrap();
-        assert_eq!(before.type_imports[0].module, after.type_imports[0].module);
-        assert_eq!(
-            before.type_imports[0].bindings.len(),
-            after.type_imports[0].bindings.len()
-        );
-    }
 }
 
 fn assert_nested_table_stability(source: &str) {
@@ -1964,8 +1714,8 @@ fn assert_nested_table_stability(source: &str) {
                     line_ending,
                     ..FormatOptions::default()
                 };
-                let first = format_tua_source("nested.tua", source, &options).unwrap();
-                let second = format_tua_source("nested.tua", &first, &options).unwrap();
+                let first = format_luau_source("nested.tua", source, &options).unwrap();
+                let second = format_luau_source("nested.tua", &first, &options).unwrap();
                 assert_eq!(first, second, "{source} with {options:?}");
                 corpus::same_program(source, &first).unwrap();
             }
@@ -1997,7 +1747,7 @@ fn table_width_accounts_for_inserted_spacing_in_one_pass() {
 #[test]
 fn on_type_formatting_does_not_drop_a_statement_moved_to_another_line() {
     let source = "local first=1; local second=2\n\n";
-    let edits = format_tua_source_on_type(
+    let edits = format_luau_source_on_type(
         "input.tua",
         source,
         &FormatOptions::default(),
@@ -2032,8 +1782,8 @@ fn deeply_nested_multiline_values_do_not_repeatedly_explore_both_table_layouts()
         line_width: 1_000_000,
         ..FormatOptions::default()
     };
-    let first = format_tua_source("nested.tua", &source, &options).unwrap();
-    let second = format_tua_source("nested.tua", &first, &options).unwrap();
+    let first = format_luau_source("nested.tua", &source, &options).unwrap();
+    let second = format_luau_source("nested.tua", &first, &options).unwrap();
     assert_eq!(first, second);
     corpus::same_program(&source, &first).unwrap();
 }
@@ -2049,10 +1799,10 @@ fn table_call_arguments_use_canonical_width_in_layout_trials() {
 fn named_table_key_comments_survive_formatting() {
     for comment in ["-- key note\n", "--[[ key note ]] "] {
         let source = format!("local t={{ key {comment}= 1 }}\n");
-        let output = format_tua_source("input.tua", &source, &FormatOptions::default()).unwrap();
+        let output = format_luau_source("input.tua", &source, &FormatOptions::default()).unwrap();
         assert!(output.contains(comment.trim()));
         assert_eq!(
-            format_tua_source("input.tua", &output, &FormatOptions::default()).unwrap(),
+            format_luau_source("input.tua", &output, &FormatOptions::default()).unwrap(),
             output
         );
         corpus::same_program(&source, &output).unwrap();
@@ -2069,12 +1819,12 @@ fn table_key_comments_keep_their_order_relative_to_strings() {
             ] {
                 let source = format!("local t={{ {field} }}\n");
                 let output =
-                    format_tua_source("input.tua", &source, &FormatOptions::default()).unwrap();
+                    format_luau_source("input.tua", &source, &FormatOptions::default()).unwrap();
                 assert!(output.contains(comment.trim()));
                 assert!(output.find(key).unwrap() < output.find(comment.trim()).unwrap());
                 assert!(output.find(comment.trim()).unwrap() < output.find("\"value\"").unwrap());
                 assert_eq!(
-                    format_tua_source("input.tua", &output, &FormatOptions::default()).unwrap(),
+                    format_luau_source("input.tua", &output, &FormatOptions::default()).unwrap(),
                     output
                 );
                 corpus::same_program(&source, &output).unwrap();
@@ -2100,8 +1850,8 @@ fn lua_formatting_accepts_luajit_syntax_without_expanding_tua() {
             ParsedLanguage::Lua,
         )
         .unwrap();
-        let original = parse_lua_source("input.lua", source).unwrap();
-        let formatted = parse_lua_source("input.lua", &output).unwrap();
+        let original = parse_raw_lua_source("input.lua", source).unwrap();
+        let formatted = parse_raw_lua_source("input.lua", &output).unwrap();
         assert!(original.ast.nodes().similar(formatted.ast.nodes()));
         assert_eq!(
             format_source(
@@ -2113,7 +1863,7 @@ fn lua_formatting_accepts_luajit_syntax_without_expanding_tua() {
             .unwrap(),
             output
         );
-        assert!(format_tua_source("input.tua", source, &FormatOptions::default()).is_err());
+        assert!(format_luau_source("input.tua", source, &FormatOptions::default()).is_err());
     }
     let typed = "local value: number=1\n";
     assert!(format_source(
@@ -2123,7 +1873,7 @@ fn lua_formatting_accepts_luajit_syntax_without_expanding_tua() {
         ParsedLanguage::Lua
     )
     .is_err());
-    assert!(format_tua_source("input.tua", typed, &FormatOptions::default()).is_ok());
+    assert!(format_luau_source("input.tua", typed, &FormatOptions::default()).is_ok());
 }
 
 #[test]
@@ -2162,10 +1912,15 @@ fn partial_lua_formatting_validates_with_the_luajit_dialect() {
             let end = source_byte_offset(source, edit.span.end);
             output.replace_range(start..end, &edit.new_text);
         }
-        assert!(parse_lua_source("input.lua", source)
+        assert!(parse_raw_lua_source("input.lua", source)
             .unwrap()
             .ast
             .nodes()
-            .similar(parse_lua_source("input.lua", output).unwrap().ast.nodes()));
+            .similar(
+                parse_raw_lua_source("input.lua", output)
+                    .unwrap()
+                    .ast
+                    .nodes()
+            ));
     }
 }

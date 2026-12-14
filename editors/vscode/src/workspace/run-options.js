@@ -12,7 +12,15 @@ function normalizeConfigurations(value) {
   return value.map(item => {
     const name = typeof item?.name === "string" ? item.name.trim() : "";
     if (!name || names.has(name)) throw new Error("Run configurations need unique, non-empty names.");
-    if (!["run", "debug", "hotReload", "package"].includes(item.mode)) throw new Error(`Unknown run mode for ${name}.`);
+    if (!["run", "debug", "hotReload", "package", "task"].includes(item.mode)) throw new Error(`Unknown run mode for ${name}.`);
+    if (item.mode === "task") {
+      const task = typeof item.task === "string" ? item.task.trim() : "";
+      if (!task || item.instances !== undefined || item.packageTarget !== undefined) {
+        throw new Error(`Task mode requires a workspace task label and accepts no instances or package target (${name}).`);
+      }
+      names.add(name);
+      return { name, mode: "task", task };
+    }
     if (item.packageTarget && !["love", "windows", "macos", "web"].includes(item.packageTarget) && !/^custom:[A-Za-z0-9_-]+$/u.test(item.packageTarget)) throw new Error(`Unknown package target for ${name}.`);
     if (item.instances !== undefined && item.mode === "package") throw new Error(`Instances are not supported in Package mode (${name}).`);
     const instances = item.instances === undefined ? undefined : normalizeInstances(item.instances);

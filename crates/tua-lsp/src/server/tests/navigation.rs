@@ -1,16 +1,69 @@
 use super::*;
+
+fn standalone_navigation_uri(name: &str) -> String {
+    format!("file:///tmp/{name}.luau")
+}
 use std::fmt::Write as _;
 
 #[test]
-fn implements_protocol_definition_reaches_local_and_imported_declarations() {
-    let temp = TempProject::new("implements-definition");
-    let contracts = "export protocol Updatable { update(): nil }\n";
-    let source = "import type { Updatable } from \"./contracts\"\nprotocol Drawable { draw(): nil }\nfinal class Actor implements Updatable, Drawable {\n  update(): nil {}\n  draw(): nil {}\n}\n";
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/contracts.tua", contracts);
-    temp.write("src/main.tua", source);
+fn retained_import_navigation_uses_current_authored_ranges() {
+    let project = TempProject::new("retained-import-navigation");
+    let provider = "export type Actor = { hit: number }\nreturn { hit = 4 }\n";
+    let incomplete =
+        "-- A comment changes the old field position.\nexport type Actor = { hit: string\n";
+    let source = r#"local library = require("./provider")
+local actor: library.Actor = library
+local strength = actor.hit
+return strength
+"#;
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/provider.luau", provider);
+    project.write("src/main.tua", source);
+    let consumer_uri = project.uri_for("src/main.tua");
+    let provider_uri = project.uri_for("src/provider.luau");
+    let property = |id| definition_request(id, &consumer_uri, source, "actor.hit", "actor.".len());
+    let mut server = TestServer::new();
+    for message in [
+        initialize_with_pull_diagnostics(1, project.uri(), true),
+        did_open(&provider_uri, provider),
+        did_open(&consumer_uri, source),
+        property(2),
+        did_change(&provider_uri, incomplete, 2),
+        hover_request(3, &consumer_uri, source, "hit"),
+        property(4),
+        definition_request(5, &consumer_uri, source, "library.Actor", "library.".len()),
+        did_close(&provider_uri),
+        property(6),
+    ] {
+        server.send(message);
+    }
+    let output = server.output();
+
+    assert_definition_text(output, 2, &provider_uri, provider, "hit");
+    assert_hover_contains(output, 3, "hit: number");
+    let omitted = response_with_id(output, 4);
+    assert_eq!(omitted["error"]["code"], -32803, "{omitted:#?}");
+    assert_definition_text(output, 5, &provider_uri, incomplete, "Actor");
+    assert_definition_text(output, 6, &provider_uri, provider, "hit");
+}
+
+#[test]
+fn structural_annotations_reach_local_and_imported_declarations() {
+    let temp = TempProject::new("structural-annotation-definition");
+    let contracts = "export type Updatable = { update: () -> () }\nreturn {}\n";
+    let source = r#"local contracts = require("./contracts")
+type Drawable = { draw: () -> () }
+
+local actor: contracts.Updatable & Drawable = {
+  update = function() end,
+  draw = function() end,
+}
+return actor
+"#;
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/contracts.luau", contracts);
     let main_uri = temp.uri_for("src/main.tua");
-    let contracts_uri = temp.uri_for("src/contracts.tua");
+    let contracts_uri = temp.uri_for("src/contracts.luau");
     let output = run_messages(vec![
         initialize_with_root(1, temp.uri()),
         did_open(&main_uri, source),
@@ -19,10 +72,10 @@ fn implements_protocol_definition_reaches_local_and_imported_declarations() {
             2,
             &main_uri,
             source,
-            "implements Updatable",
-            "implements ".len(),
+            "contracts.Updatable",
+            "contracts.".len(),
         ),
-        definition_request(3, &main_uri, source, ", Drawable", 2),
+        definition_request(3, &main_uri, source, "& Drawable", 2),
     ]);
     assert_definition_text(&output, 2, &contracts_uri, contracts, "Updatable");
     assert_definition_text(&output, 3, &main_uri, source, "Drawable");
@@ -35,7 +88,7 @@ fn store_state_field_definition_tracks_unsaved_initializer_edit() {
     let edited = source
         .replace("score = 0", "health = 0")
         .replace("state.score", "state.health");
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let initial_output = run_messages(vec![
@@ -55,7 +108,7 @@ fn store_state_field_definition_tracks_unsaved_initializer_edit() {
 
 #[test]
 fn outer_local_definition_survives_nested_shadow_and_unsaved_edit() {
-    let uri = "file:///tmp/shadowed-outer-local-definition.tua";
+    let uri = &standalone_navigation_uri("shadowed-outer-local-definition");
     let source = r#"local value = { outer = 1 }
 local function use_inner()
   local value = { inner = "ok" }
@@ -115,7 +168,7 @@ local outside = value.outer
 
 #[test]
 fn anonymous_callback_parameter_definition_and_rename_use_scope_binding() {
-    let uri = "file:///tmp/anonymous-callback-navigation.tua";
+    let uri = &standalone_navigation_uri("anonymous-callback-navigation");
     let source = r#"type Box<T> = { value: T }
 local function box<T>(value: T): Box<T> return { value = value } end
 local function map(value: number, callback: (n: number) -> number): number return callback(value) end
@@ -169,7 +222,7 @@ fn inner_only_local_does_not_navigate_or_rename_from_outer_scope() {
 
 #[test]
 fn nested_anonymous_callback_parameters_rename_independently() {
-    let uri = "file:///tmp/nested-anonymous-callbacks.tua";
+    let uri = &standalone_navigation_uri("nested-anonymous-callbacks");
     let source = r#"local outer = function(n)
   local inner = function(n)
     return n + 2
@@ -220,88 +273,75 @@ end
 }
 
 #[test]
-fn definition_resolves_metatable_method_and_self_field_through_semantic_index() {
-    let uri = "file:///tmp/metatable-definition.tua";
-    let source = r#"type Account = {
-  name: string,
-  balance: number,
-}
-
-local Account = {}
+fn definition_resolves_metatable_method_and_self_field() {
+    let uri = &standalone_navigation_uri("metatable-definition");
+    let source = r#"local Account = {}
 Account.__index = Account
 
-function Account:new(name, balance)
-  local instance = {
-    name = name,
-    balance = balance,
-  }
-
-  return setmetatable(instance, self)
+local function newAccount(name: string, balance: number)
+  return setmetatable({ name = name, balance = balance }, Account)
 end
 
-function Account:deposit(amount: number): number
-  self.balance = self.balance + amount
+type Account = typeof(newAccount("", 0))
 
+function Account.deposit(self: Account, amount: number): number
+  self.balance += amount
   return self.balance
 end
 
-local account = setmetatable({ name = "checking", balance = 50 }, Account)
-account:deposit(25)
+local account = newAccount("checking", 50)
+print(account:deposit(25))
 "#;
     let output = run_messages(vec![
         did_open(uri, source),
         definition_request(2, uri, source, "deposit(25)", 0),
         definition_request(3, uri, source, "self.balance", "self.".len()),
-        definition_request(4, uri, source, "self.balance", "self.".len()),
+        references_request(4, uri, source, "deposit(25)", 0, true),
     ]);
 
-    assert_definition_text(&output, 2, uri, source, "Account:deposit");
+    assert!(last_published_diagnostics(&output, uri).is_empty());
+    assert_definition_text(&output, 2, uri, source, "deposit");
     assert_definition_text(&output, 3, uri, source, "balance");
     assert_eq!(
         response_with_id(&output, 3)["result"]["range"]["start"]["line"],
-        json!(2)
+        4
     );
-    assert_eq!(
-        response_with_id(&output, 3)["result"],
-        response_with_id(&output, 4)["result"]
-    );
+    assert_reference_texts(&output, 4, source, ["deposit", "deposit"]);
 }
 
 #[test]
-fn class_symbols_support_definition_references_and_rename() {
-    let uri = "file:///tmp/class-navigation.tua";
-    let source = r#"open class Entity {
-  health: number = 10
-
-  damage(amount: number) {
-    self.health -= amount
-  }
+fn record_symbols_support_definition_references_and_rename() {
+    let uri = "file:///tmp/record-navigation.luau";
+    let source = r#"type Entity = {
+  health: number,
+  damage: (Entity, number) -> (),
 }
 
-local entity = Entity.new()
+local function damage(entity: Entity, amount: number)
+  entity.health -= amount
+end
+
+local function new(): Entity
+  return { health = 10, damage = damage }
+end
+
+local entity = new()
 local typed: Entity = entity
-print(entity.health)
-entity:damage(1)
+print(typed.health)
+typed:damage(1)
 "#;
     let output = run_messages(vec![
         did_open(uri, source),
-        definition_request(2, uri, source, "entity.health", "entity.".len()),
-        references_request(3, uri, source, "entity.health", "entity.".len(), true),
-        prepare_rename_request(4, uri, source, "entity.health", "entity.".len()),
-        rename_request(
-            5,
-            uri,
-            source,
-            "entity.health",
-            "entity.".len(),
-            "hitPoints",
-        ),
-        references_request(6, uri, source, "Entity.new", 0, true),
-        references_request(7, uri, source, "entity:damage", "entity:".len(), true),
+        definition_request(2, uri, source, "typed.health", "typed.".len()),
+        references_request(3, uri, source, "typed.health", "typed.".len(), true),
+        prepare_rename_request(4, uri, source, "typed.health", "typed.".len()),
+        rename_request(5, uri, source, "typed.health", "typed.".len(), "hitPoints"),
+        references_request(6, uri, source, "typed: Entity", "typed: ".len(), true),
+        references_request(7, uri, source, "typed:damage", "typed:".len(), true),
     ]);
 
     assert_definition_text(&output, 2, uri, source, "health");
-    assert_reference_texts(&output, 3, source, ["health", "health", "health"]);
+    assert_reference_texts(&output, 3, source, ["health", "health", "health", "health"]);
     assert_eq!(
         response_with_id(&output, 4)["result"]["placeholder"],
         "health"
@@ -311,22 +351,35 @@ entity:damage(1)
         5,
         uri,
         source,
-        ["health", "health", "health"],
+        ["health", "health", "health", "health"],
         "hitPoints",
     );
-    assert_reference_texts(&output, 6, source, ["Entity", "Entity", "Entity"]);
-    assert_reference_texts(&output, 7, source, ["damage", "damage"]);
+    assert_reference_texts(
+        &output,
+        6,
+        source,
+        ["Entity", "Entity", "Entity", "Entity", "Entity"],
+    );
+    assert_reference_texts(&output, 7, source, ["damage", "damage", "damage"]);
 }
 
 #[test]
 fn signal_graph_returns_typed_calls_and_source_locations() {
-    let uri = "file:///tmp/signal-graph.tua";
+    let project = TempProject::new("signal-graph-typed-calls");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = project.uri_for("src/main.tua");
+    let uri = uri.as_str();
     let source = r#"local events = signal()
 events:declare("player.hit", function(player: string, damage: number) end)
 events:on("player.hit", function(player: string, damage: number) end)
 events:emit("player.hit", "Ada", 12)
 "#;
-    let output = run_messages(vec![did_open(uri, source), signal_graph_request(2)]);
+    project.write("src/main.tua", source);
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
+        did_open(uri, source),
+        signal_graph_request(2),
+    ]);
     let response = response_with_id(&output, 2);
     let event = &response["result"]["events"][0];
 
@@ -351,20 +404,28 @@ events:emit("player.hit", "Ada", 12)
     assert_eq!(event["calls"][2]["callRange"]["start"]["line"], 3);
     assert_eq!(event["calls"][2]["insertionPosition"]["line"], 3);
     assert_eq!(event["calls"][2]["insertionPosition"]["character"], 0);
-    assert_eq!(event["calls"][2]["inferredPayload"][0]["name"], "value1");
+    assert_eq!(event["calls"][2]["inferredPayload"][0]["name"], "arg1");
     assert_eq!(event["calls"][2]["inferredPayload"][0]["type"], "string");
-    assert_eq!(event["calls"][2]["inferredPayload"][1]["name"], "value2");
+    assert_eq!(event["calls"][2]["inferredPayload"][1]["name"], "arg2");
     assert_eq!(event["calls"][2]["inferredPayload"][1]["type"], "number");
 }
 
 #[test]
 fn signal_graph_reports_conflicting_payload_schemas() {
-    let uri = "file:///tmp/signal-graph-conflict.tua";
+    let project = TempProject::new("signal-graph-conflict");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = project.uri_for("src/main.tua");
+    let uri = uri.as_str();
     let source = r#"local events = signal()
 events:declare("player.hit", function(player: string) end)
 events:on("player.hit", function(player: number) end)
 "#;
-    let output = run_messages(vec![did_open(uri, source), signal_graph_request(2)]);
+    project.write("src/main.tua", source);
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
+        did_open(uri, source),
+        signal_graph_request(2),
+    ]);
     let response = response_with_id(&output, 2);
     let event = &response["result"]["events"][0];
 
@@ -378,8 +439,88 @@ events:on("player.hit", function(player: number) end)
 }
 
 #[test]
+fn adopted_lua_signal_graph_keeps_both_bundled_factory_contracts() {
+    let project = TempProject::new("explicit-lua-signal-graph");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let source = r#"local Signal = require("tuasignal")
+local playerSignals = Signal()
+local uiSignals = Signal.new()
+
+playerSignals:emit("score", 7)
+uiSignals:emit("score", "ready")
+playerSignals:on("score", function(value)
+  print(value + 1)
+end)
+uiSignals:on("score", function(value)
+  print(string.upper(value))
+end)
+
+return { player = playerSignals, ui = uiSignals }
+"#;
+    project.write("src/main.lua", source);
+    let uri = &project.uri_for("src/main.lua");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
+        did_open(uri, source),
+        signal_graph_request(2),
+        hover_request(3, uri, source, "value + 1"),
+        hover_request(4, uri, source, "value))"),
+    ]);
+    let reply = response_with_id(&output, 2);
+    let events = reply["result"]["events"]
+        .as_array()
+        .unwrap_or_else(|| panic!("expected native Signal graph: {reply}"));
+    assert_eq!(events.len(), 2, "{events:?}");
+    for (bus, expected) in [("playerSignals", "number"), ("uiSignals", "string")] {
+        let event = events.iter().find(|event| event["bus"] == bus).unwrap();
+        assert_eq!(event["name"], "score");
+        assert_eq!(event["resolvedPayload"][0]["type"], expected);
+        assert_eq!(event["calls"].as_array().map(Vec::len), Some(2));
+    }
+    assert_hover_contains(&output, 3, "value: number");
+    assert_hover_contains(&output, 4, "value: string");
+}
+
+#[test]
+fn authored_signal_runtime_override_has_no_bundled_bus_identity() {
+    let project = TempProject::new("lua-signal-runtime-override");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write(
+        "src/tuasignal.lua",
+        r#"local Custom = {}
+
+function Custom.new()
+  return {
+    emit = function(self, event, value)
+      print(event, value)
+    end,
+  }
+end
+
+return Custom
+"#,
+    );
+    let source = r#"local Signal = require("tuasignal")
+local events = Signal.new()
+events:emit("score", 7)
+"#;
+    project.write("src/main.lua", source);
+    let uri = &project.uri_for("src/main.lua");
+    let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
+        did_open(uri, source),
+        signal_graph_request(2),
+    ]);
+    let reply = response_with_id(&output, 2);
+    assert_eq!(reply["result"]["events"], json!([]), "{reply}");
+}
+
+#[test]
 fn signal_event_definition_references_and_rename_share_bus_identity() {
-    let uri = "file:///tmp/signal-navigation.tua";
+    let project = TempProject::new("signal-bus-navigation");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = project.uri_for("src/main.tua");
+    let uri = uri.as_str();
     let source = r#"local events = signal()
 local ui = signal()
 events:declare("player.hit", function(player: string, damage: number) end)
@@ -388,7 +529,9 @@ ui:declare("player.hit", function(message: string) end)
 "#;
     let emit = "events:emit(\"player.hit";
     let event_offset = "events:emit(\"".len();
+    project.write("src/main.tua", source);
     let output = run_messages(vec![
+        initialize_with_pull_diagnostics(1, project.uri(), false),
         did_open(uri, source),
         definition_request(2, uri, source, emit, event_offset),
         references_request(3, uri, source, emit, event_offset, true),
@@ -429,8 +572,9 @@ ui:declare("player.hit", function(message: string) end)
 fn imported_signal_bus_navigates_between_listener_and_emitter_with_project_hover() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
--- file: src/events.tua
+-- file: src/events.luau
 return { enemies = signal() }
 -- file: src/main.tua
 local Events = require("events")
@@ -469,9 +613,9 @@ EnemyEvents:emit("<|emitter|>duck.hit", vec2(1, 2))
 
 #[test]
 fn definition_returns_known_alias_function_local_and_table_field_locations() {
-    let uri = "file:///tmp/definition.tua";
+    let uri = &standalone_navigation_uri("definition");
     let source = r#"type Vec2 = { x: number, y: number }
-type Player = { pos: Vec2, hp: number, alive?: boolean }
+type Player = { pos: Vec2, hp: number, alive: boolean? }
 
 local player: Player = {
   pos = { x = 0, y = 0 },
@@ -502,7 +646,7 @@ player.hp = player.hp - 1
 
 #[test]
 fn generic_function_parameter_type_navigates_to_its_binder() {
-    let uri = "file:///tmp/generic-binder-definition.tua";
+    let uri = &standalone_navigation_uri("generic-binder-definition");
     let source = r#"local function identity<T>(value: T): T
   return value
 end
@@ -514,14 +658,14 @@ local _text: string = identity("text")
     ]);
 
     let definition = response_with_id(&output, 2)["result"].clone();
-    assert_eq!(definition["uri"], uri);
+    assert_eq!(definition["uri"], uri.as_str());
     assert_eq!(range_text(source, &definition["range"]), "T");
     assert_eq!(definition["range"]["start"]["line"], 0);
 }
 
 #[test]
 fn generic_function_type_parameter_navigation_respects_shadowing_and_rename() {
-    let uri = "file:///tmp/generic-binder-shadowing.tua";
+    let uri = &standalone_navigation_uri("generic-binder-shadowing");
     let source = r#"local function outer<T>(value: T): T
   local function inner<T>(inner_value: T): T
     return inner_value
@@ -655,80 +799,464 @@ end
 }
 
 #[test]
-fn definition_and_references_resolve_inferred_local_table_fields() {
-    let uri = "file:///tmp/inferred-table-field.tua";
-    let source = r#"local lookupObject = {
-  count = 0,
-  y = function(self: any, amount: number): number
-    self.count = self.count + amount
+fn stock_lua_generic_binders_use_current_comment_spans_without_a_type_check() {
+    let source = r#"local serial = 1ULL
 
-    return self.count
-  end,
+---@generic T, Other
+---@param value {literal: "🕹T", item:T, external: External.T, T: boolean} # T in prose
+---@return T
+local function first(value)
+  return value.item
+end
+
+---@generic T
+---@param value T
+---@return T
+local function second(value)
+  return value
+end
+
+return { first = first, second = second, serial = serial }
+"#;
+    for (mode, config) in [
+        ("stock", Some("source = \"src\"\n")),
+        ("adopted", Some("language = \"luau\"\nsource = \"src\"\n")),
+        ("standalone", None),
+    ] {
+        let project = TempProject::new(&format!("{mode}-generic-navigation"));
+        let path = if let Some(config) = config {
+            project.write("workspace/tua.toml", config);
+            "workspace/src/main.lua"
+        } else {
+            project.write("workspace/tua.toml", "language = \"luau\"\n");
+            "main.lua"
+        };
+        project.write(path, source);
+        let uri = project.uri_for(path);
+        let mut server = TestServer::new();
+        server.send(initialize_with_pull_diagnostics(
+            1,
+            project.uri_for("workspace"),
+            false,
+        ));
+        server.send(did_open(&uri, source));
+        server.send(cache_stats_request(2));
+        server.send(definition_request(3, &uri, source, "item:T", "item:".len()));
+        server.send(references_request(
+            4,
+            &uri,
+            source,
+            "item:T",
+            "item:".len(),
+            false,
+        ));
+        server.send(document_highlight_request(
+            5,
+            &uri,
+            source,
+            "item:T",
+            "item:".len(),
+        ));
+        server.send(prepare_rename_request(
+            6,
+            &uri,
+            source,
+            "item:T",
+            "item:".len(),
+        ));
+        server.send(rename_request(
+            7,
+            &uri,
+            source,
+            "item:T",
+            "item:".len(),
+            "Item",
+        ));
+        server.send(rename_request(
+            8,
+            &uri,
+            source,
+            "item:T",
+            "item:".len(),
+            "Other",
+        ));
+        server.send(cache_stats_request(9));
+
+        let output = server.output();
+        assert_definition_text(output, 3, &uri, source, "T");
+        assert_eq!(
+            response_with_id(output, 3)["result"]["range"]["start"]["line"],
+            2
+        );
+        let references = response_with_id(output, 4)["result"].as_array().unwrap();
+        assert_eq!(references.len(), 2, "{mode}: {references:?}");
+        assert_eq!(references[0]["range"]["start"]["line"], 3);
+        assert_eq!(references[1]["range"]["start"]["line"], 4);
+        let highlights = response_with_id(output, 5)["result"].as_array().unwrap();
+        assert_eq!(highlights.len(), 3, "{mode}: {highlights:?}");
+        let expected_ranges = [
+            ("---@generic T", "---@generic ".len()),
+            ("item:T", "item:".len()),
+            ("---@return T", "---@return ".len()),
+        ]
+        .map(|(needle, offset)| {
+            json!({
+                "start": lsp_position_with_offset(source, needle, offset),
+                "end": lsp_position_with_offset(source, needle, offset + 1),
+            })
+        });
+        let prepare = &response_with_id(output, 6)["result"];
+        assert_eq!(prepare["placeholder"], "T");
+        assert_eq!(prepare["range"], expected_ranges[1], "{mode}");
+        assert_eq!(references[0]["range"], expected_ranges[1], "{mode}");
+        assert_eq!(references[1]["range"], expected_ranges[2], "{mode}");
+        let edits = response_with_id(output, 7)["result"]["changes"][&uri]
+            .as_array()
+            .unwrap();
+        assert_eq!(edits.len(), expected_ranges.len(), "{mode}");
+        for (edit, expected) in edits.iter().zip(&expected_ranges) {
+            assert_eq!(edit["range"], *expected, "{mode}: {edit}");
+            assert_eq!(edit["newText"], "Item", "{mode}: {edit}");
+        }
+        assert_eq!(response_with_id(output, 8)["error"]["code"], -32803);
+
+        let before = &response_with_id(output, 2)["result"];
+        let after = &response_with_id(output, 9)["result"];
+        assert_eq!(
+            before["typeEnvironment"], after["typeEnvironment"],
+            "{mode}"
+        );
+        assert_eq!(before["requireEdges"], after["requireEdges"], "{mode}");
+
+        server.send(hover_request(12, &uri, source, "generic T, Other"));
+        server.send(hover_request(13, &uri, source, "serial }"));
+        server.send(definition_request(14, &uri, source, "serial }", 0));
+        server.send(completion_request(16, &uri, source, "---@gen"));
+        assert_hover_contains(server.output(), 12, "---@generic");
+        assert_hover_contains(server.output(), 13, "serial: TuaLuaJitCdata");
+        assert_definition_text(server.output(), 14, &uri, source, "serial");
+        assert_completion_labels(server.output(), 16, ["generic"]);
+        assert_eq!(
+            response_with_id(server.output(), 14)["result"]["range"]["start"]["line"],
+            0,
+            "{mode}"
+        );
+
+        let edited = format!("-- unsaved overlay\n{source}");
+        server.send(did_change(&uri, &edited, 2));
+        server.send(definition_request(
+            10,
+            &uri,
+            &edited,
+            "item:T",
+            "item:".len(),
+        ));
+        let output = server.output();
+        assert_definition_text(output, 10, &uri, &edited, "T");
+        assert_eq!(
+            response_with_id(output, 10)["result"]["range"]["start"]["line"],
+            3
+        );
+        let inert = r#"--[=[
+---@generic Fake
+---@param value Fake
+local function fake(value)
+  return value
+end
+]=]
+
+return { score = 1 }
+"#;
+        server.send(did_change(&uri, inert, 3));
+        server.send(definition_request(
+            11,
+            &uri,
+            inert,
+            "value Fake",
+            "value ".len(),
+        ));
+        let reply = response_with_id(server.output(), 11);
+        assert!(reply.get("error").is_none(), "{mode}: {reply}");
+        assert!(reply["result"].is_null(), "{mode}: {reply}");
+
+        server.send(did_change(&uri, "local serial = 1ULL\nprint(serial)\n", 4));
+        server.send(text_document_diagnostic_request(15, &uri));
+        let report = response_with_id(server.output(), 15);
+        assert_eq!(report["result"]["items"], json!([]), "{mode}: {report}");
+    }
 }
 
-lookupObject.count = 1
+#[test]
+fn definition_and_references_resolve_inferred_local_table_fields() {
+    let uri = &standalone_navigation_uri("inferred-table-field");
+    let source = r#"local counts = { count = 0 }
+local function add(amount: number)
+  counts.count += amount
+  return counts.count
+end
+
+counts.count = 1
+print(add(2))
 "#;
     let output = run_messages(vec![
         did_open(uri, source),
-        definition_request(
-            2,
-            uri,
-            source,
-            "lookupObject.count = 1",
-            "lookupObject.".len(),
-        ),
-        references_request(
-            3,
-            uri,
-            source,
-            "lookupObject.count = 1",
-            "lookupObject.".len(),
-            true,
-        ),
+        definition_request(2, uri, source, "counts.count = 1", "counts.".len()),
+        references_request(3, uri, source, "counts.count = 1", "counts.".len(), true),
     ]);
 
+    assert!(last_published_diagnostics(&output, uri).is_empty());
     assert_definition_text(&output, 2, uri, source, "count");
-    assert_reference_texts(&output, 3, source, ["count", "count"]);
+    assert_reference_texts(&output, 3, source, ["count", "count", "count", "count"]);
 }
 
 #[test]
 fn definition_and_references_resolve_asset_paths() {
     let project = TempProject::new("asset-navigation");
     let main = r#"local player = image "assets/player.png"
+
+do
+  local function image(path)
+    return path
+  end
+  print(image("assets/player.png"))
+end
+
+return player
 "#;
     let ui = r#"local portrait = love.graphics.newImage("assets/player.png")
+return portrait
 "#;
 
-    project.write("tua.toml", "source = \".\"\n");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = '.'\ntarget = 'love11-luajit'\n",
+    );
     project.write("main.tua", main);
     project.write("ui.lua", ui);
     project.write("assets/player.png", "");
+    project.write("assets/other.png", "");
 
     let main_uri = project.uri_for("main.tua");
     let ui_uri = project.uri_for("ui.lua");
     let asset_uri = project.uri_for("assets/player.png");
-    let output = run_messages(vec![
-        initialize_with_root(1, project.uri()),
-        did_open(&main_uri, main),
-        definition_request(2, &main_uri, main, "assets/player.png", 0),
-        references_request(3, &main_uri, main, "assets/player.png", 0, true),
-    ]);
-    let definition = &response_with_id(&output, 2)["result"];
-    let references = response_with_id(&output, 3)["result"]
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&main_uri, main));
+    server.send(definition_request(
+        2,
+        &main_uri,
+        main,
+        "assets/player.png",
+        0,
+    ));
+    server.send(references_request(
+        3,
+        &main_uri,
+        main,
+        "assets/player.png",
+        0,
+        true,
+    ));
+    let definition = &response_with_id(server.output(), 2)["result"];
+    let references = response_with_id(server.output(), 3)["result"]
         .as_array()
         .expect("asset references should be an array");
 
     assert_eq!(definition["uri"], asset_uri);
-    assert_eq!(definition["range"]["start"]["line"], 0);
-    assert_eq!(definition["range"]["start"]["character"], 0);
+    assert_eq!(
+        definition["range"]["start"],
+        json!({"line": 0, "character": 0})
+    );
     assert_eq!(references.len(), 2);
-    assert_reference_texts_for_uri(&output, 3, &main_uri, main, ["\"assets/player.png\""]);
-    assert_reference_texts_for_uri(&output, 3, &ui_uri, ui, ["\"assets/player.png\""]);
+    assert_reference_texts_for_uri(
+        server.output(),
+        3,
+        &main_uri,
+        main,
+        [r#""assets/player.png""#],
+    );
+    assert_reference_texts_for_uri(server.output(), 3, &ui_uri, ui, [r#""assets/player.png""#]);
+
+    let edited = ui.replace("assets/player.png", "assets/other.png");
+    server.send(did_open(&ui_uri, &edited));
+    server.send(references_request(
+        4,
+        &main_uri,
+        main,
+        "assets/player.png",
+        0,
+        false,
+    ));
+    let reply = response_with_id(server.output(), 4);
+    assert_eq!(reply["result"].as_array().map(Vec::len), Some(1), "{reply}");
+    assert_reference_texts_for_uri(
+        server.output(),
+        4,
+        &main_uri,
+        main,
+        [r#""assets/player.png""#],
+    );
+    server.send(references_request(
+        5,
+        &ui_uri,
+        &edited,
+        "assets/other.png",
+        0,
+        false,
+    ));
+    let reply = response_with_id(server.output(), 5);
+    assert_eq!(reply["result"].as_array().map(Vec::len), Some(1), "{reply}");
+    assert_reference_texts_for_uri(
+        server.output(),
+        5,
+        &ui_uri,
+        &edited,
+        [r#""assets/other.png""#],
+    );
+
+    server.send(did_close(&ui_uri));
+    server.send(references_request(
+        6,
+        &main_uri,
+        main,
+        "assets/player.png",
+        0,
+        false,
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 6)["result"],
+        response_with_id(server.output(), 3)["result"]
+    );
+
+    let stock = r#"local counter = 1ULL
+local portrait = love.graphics.newImage("assets/player.png")
+return { portrait, counter }
+"#;
+    server.send(did_open(&ui_uri, stock));
+    server.send(definition_request(
+        7,
+        &ui_uri,
+        stock,
+        "assets/player.png",
+        0,
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 7)["result"]["uri"],
+        asset_uri
+    );
+    server.send(hover_request(8, &ui_uri, stock, "assets/player.png"));
+    assert_hover_contains(server.output(), 8, "asset `assets/player.png`");
+
+    server.send(references_request(
+        9,
+        &main_uri,
+        main,
+        "assets/player.png",
+        0,
+        false,
+    ));
+    server.send(references_request(
+        10,
+        &ui_uri,
+        stock,
+        "assets/player.png",
+        0,
+        false,
+    ));
+    let reply = response_with_id(server.output(), 9);
+    assert_eq!(reply["result"].as_array().map(Vec::len), Some(2), "{reply}");
+    assert_eq!(
+        response_with_id(server.output(), 10)["result"],
+        reply["result"]
+    );
+    assert_reference_texts_for_uri(
+        server.output(),
+        9,
+        &main_uri,
+        main,
+        [r#""assets/player.png""#],
+    );
+    assert_reference_texts_for_uri(
+        server.output(),
+        9,
+        &ui_uri,
+        stock,
+        [r#""assets/player.png""#],
+    );
+}
+
+#[test]
+fn stock_luajit_asset_navigation_in_marker_free_project() {
+    let project = TempProject::new("stock-luajit-asset-navigation");
+    project.write("tua.toml", "source = 'src'\ntarget = 'love11-luajit'\n");
+    project.write("src/assets/player.png", "");
+    let main = r#"local texture = love.graphics.newImage("assets/player.png")
+return texture
+"#;
+    let opaque = r#"local frame = 1ULL
+local texture = love.graphics.newImage("assets/player.png")
+return { texture, frame }
+"#;
+    project.write("src/main.lua", main);
+    project.write("src/counter.lua", opaque);
+    let main_uri = project.uri_for("src/main.lua");
+    let opaque_uri = project.uri_for("src/counter.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&main_uri, main));
+    server.send(did_open(&opaque_uri, opaque));
+    server.send(definition_request(
+        2,
+        &opaque_uri,
+        opaque,
+        "assets/player.png",
+        0,
+    ));
+    assert_eq!(
+        response_with_id(server.output(), 2)["result"]["uri"],
+        project.uri_for("src/assets/player.png")
+    );
+    server.send(references_request(
+        3,
+        &main_uri,
+        main,
+        "assets/player.png",
+        0,
+        false,
+    ));
+    server.send(references_request(
+        4,
+        &opaque_uri,
+        opaque,
+        "assets/player.png",
+        0,
+        false,
+    ));
+    let reply = response_with_id(server.output(), 3);
+    assert_eq!(reply["result"].as_array().map(Vec::len), Some(2), "{reply}");
+    assert_eq!(
+        response_with_id(server.output(), 4)["result"],
+        reply["result"]
+    );
+    assert_reference_texts_for_uri(
+        server.output(),
+        3,
+        &main_uri,
+        main,
+        [r#""assets/player.png""#],
+    );
+    assert_reference_texts_for_uri(
+        server.output(),
+        3,
+        &opaque_uri,
+        opaque,
+        [r#""assets/player.png""#],
+    );
 }
 
 #[test]
 fn definition_returns_global_function_location() {
-    let uri = "file:///tmp/global-definition.tua";
+    let uri = &standalone_navigation_uri("global-definition");
     let source = r#"function test(a: boolean)
   return ""
 end
@@ -744,7 +1272,7 @@ test(false)
 }
 #[test]
 fn definition_returns_self_index_instance_method_location() {
-    let uri = "file:///tmp/metatable-method-definition.tua";
+    let uri = &standalone_navigation_uri("metatable-method-definition");
     let source = r#"local Account = {}
 Account.__index = Account
 
@@ -760,16 +1288,25 @@ account:deposit(25)
         definition_request(2, uri, source, "deposit(25)", 0),
     ]);
 
-    assert_definition_text(&output, 2, uri, source, "Account:deposit");
+    assert_definition_text(&output, 2, uri, source, "deposit");
 }
 #[test]
 fn definition_returns_virtual_love_builtin_locations() {
-    let uri = "file:///tmp/love-builtin-definition.tua";
+    let temp = TempProject::new("love-builtin-definition");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    let uri = &temp.uri_for("src/main.tua");
     let source = r#"local player = love.graphics.newImage("assets/player.png")
-player:setFilter()
+player:setFilter("nearest")
+
+local fake = { setFilter = function(_mode: string) end }
+fake.setFilter("nearest")
 "#;
     let mut server = TestServer::new();
 
+    server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(uri, source));
     server.send(definition_request(2, uri, source, "newImage", 0));
     server.send(definition_request(3, uri, source, "setFilter", 0));
@@ -796,13 +1333,29 @@ player:setFilter()
     assert!(document.contains("Sets the filter mode used when scaling the Image"));
     assert!(document.contains("LOVE wiki: https://love2d.org/wiki/Image:setFilter"));
     assert_eq!(range_text(document, &method["range"]), "setFilter");
+    let declaration_line = method["range"]["start"]["line"].as_u64().unwrap() as usize;
+    assert!(document
+        .lines()
+        .nth(declaration_line)
+        .is_some_and(|line| line.starts_with("function Image:setFilter")));
+
+    server.send(definition_request(
+        5,
+        uri,
+        source,
+        "fake.setFilter",
+        "fake.".len(),
+    ));
+    assert_definition_text(server.output(), 5, uri, source, "setFilter");
+    server.send(hover_request(6, uri, source, "setFilter(\"nearest\")"));
+    assert_hover_contains(server.output(), 6, "filter mode");
 }
 
 #[test]
 fn helper_configuration_hover_and_definition_share_semantic_schema_targets() {
-    let uri = "file:///tmp/helper-navigation.tua";
+    let project = TempProject::new("helper-configuration-navigation");
     let source = r#"local game = store({ score = 0 })
-game:watch("score", function(score: number)
+game:watch("score", function(score)
   print(score)
 end)
 
@@ -820,9 +1373,21 @@ local Player = spriteSheet({
     },
   },
 })
+
+local other = { width = "wide" }
+return { Player, other }
 "#;
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    project.write("src/main.tua", source);
+    project.write("src/assets/player.png", "");
+    let main_uri = project.uri_for("src/main.tua");
+    let uri = main_uri.as_str();
     let mut server = TestServer::new();
 
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
     server.send(did_open(uri, source));
     server.send(hover_request(2, uri, source, "image ="));
     server.send(hover_request(3, uri, source, "width ="));
@@ -830,52 +1395,90 @@ local Player = spriteSheet({
     server.send(hover_request(5, uri, source, "\"score\", function"));
     server.send(definition_request(6, uri, source, "image =", 0));
     server.send(definition_request(7, uri, source, "\"score\", function", 0));
-    server.send(builtin_document_request(
-        8,
-        "tua:/builtins/SpriteSheetConfig.image.tua",
-    ));
+    let image_schema = "tua:/builtins/SpriteSheetConfig.image.luau";
+    let frame_schema = "tua:/builtins/SpriteFrameConfig.width.luau";
+    let fps_schema = "tua:/builtins/SpriteAnimationConfig.fps.luau";
+    server.send(builtin_document_request(8, image_schema));
+    server.send(definition_request(9, uri, source, "width = 16", 0));
+    server.send(definition_request(10, uri, source, "fps = 8", 0));
+    server.send(definition_request(11, uri, source, "width = \"wide\"", 0));
 
     assert_hover_contains(server.output(), 2, "(field) image: string");
     assert_hover_contains(server.output(), 3, "(field) width: number");
-    assert_hover_contains(server.output(), 4, "parameter loops: number");
-    assert_hover_contains(server.output(), 5, "(field) score: number");
-    assert_eq!(
-        response_with_id(server.output(), 6)["result"]["uri"],
-        "tua:/builtins/SpriteSheetConfig.image.tua"
-    );
+    assert_hover_contains(server.output(), 4, "loops: number");
+    assert_hover_contains(server.output(), 5, "\"score\": number");
     assert_definition_text(server.output(), 7, uri, source, "score");
 
     let document = response_with_id(server.output(), 8)["result"]
         .as_str()
         .expect("builtin schema document should be returned");
     assert!(document.contains("type SpriteSheetConfig"));
-    assert!(document.contains("image: string"));
+    assert!(document.contains("read image: string"));
+    assert_definition_text(server.output(), 6, image_schema, document, "image");
+    assert_definition_text(server.output(), 9, frame_schema, document, "width");
+    assert_definition_text(server.output(), 10, fps_schema, document, "fps");
+    assert_ne!(
+        response_with_id(server.output(), 11)["result"]["uri"],
+        frame_schema
+    );
 }
 
 #[test]
 fn definition_recovers_when_an_unrelated_line_is_incomplete() {
-    let uri = "file:///tmp/recovered-definition.tua";
+    let uri = &standalone_navigation_uri("recovered-definition");
     let source = r#"type Player = { hp: number }
 local player: Player = { hp = 10 }
-player.
+local hp = player.hp
 
-function test(a: boolean)
-  return ""
+local function inspect(alive: boolean)
+  return alive
 end
 
-test(false)
+print(inspect(false), hp)
 "#;
-    let output = run_messages(vec![
-        did_open(uri, source),
-        definition_request(2, uri, source, "test(false", 0),
-    ]);
+    let incomplete = source.replace(
+        "\n\nlocal function inspect",
+        "\nlocal _unfinished = player.\nlocal function inspect",
+    );
+    let mut server = TestServer::new();
+    server.send(did_open(uri, source));
+    server.send(definition_request(2, uri, source, "inspect(false)", 0));
+    server.send(did_change(uri, &incomplete, 2));
+    server.send(definition_request(3, uri, &incomplete, "inspect(false)", 0));
+    let output = server.output();
 
-    assert_definition_text(&output, 2, uri, source, "test");
+    assert_eq!(
+        diagnostic_codes(&last_published_diagnostics(output, uri)),
+        ["TL0001"]
+    );
+    assert_definition_text(output, 2, uri, source, "inspect");
+    assert_definition_text(output, 3, uri, &incomplete, "inspect");
+    assert_eq!(
+        response_with_id(output, 2)["result"],
+        response_with_id(output, 3)["result"]
+    );
+
+    let with_real_key = incomplete.replace(
+        "local _unfinished = player.",
+        "local invalid = player[\"%error-id%\"]\nlocal _unfinished = player.",
+    );
+    server.send(did_change(uri, &with_real_key, 3));
+    let diagnostics = last_published_diagnostics(server.output(), uri);
+    assert_eq!(diagnostics.len(), 2, "{diagnostics:?}");
+    let key_error = diagnostics
+        .iter()
+        .find(|item| item["code"] == "TL1100")
+        .unwrap();
+    assert_eq!(
+        range_text(&with_real_key, &key_error["range"]),
+        "player[\"%error-id%\"]"
+    );
 }
 #[test]
 fn definition_returns_cross_file_module_and_export_locations() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
 local Player = require("<|module|>player")
@@ -917,7 +1520,10 @@ return {
         definition_request_at(4, &main_uri, fixture.position("lua_export")),
     ]);
 
-    assert_definition_text(&output, 2, &player_uri, player, "makePlayer");
+    assert_eq!(
+        response_with_id(&output, 2)["result"],
+        module_entry_location(&player_uri)
+    );
     assert_definition_text(&output, 3, &player_uri, player, "makePlayer");
     assert_definition_text(&output, 4, &legacy_uri, legacy, "clamp");
 }
@@ -926,6 +1532,7 @@ return {
 fn editor_regression_definition_keeps_disk_backed_required_module_after_close() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
 local Player = require("<|module|>player")
@@ -956,17 +1563,28 @@ return {
         definition_request_at(3, &main_uri, fixture.position("export")),
     ]);
 
-    assert_definition_text(&output, 2, &player_uri, player, "makePlayer");
+    assert_eq!(
+        response_with_id(&output, 2)["result"],
+        module_entry_location(&player_uri)
+    );
     assert_definition_text(&output, 3, &player_uri, player, "makePlayer");
+}
+
+fn module_entry_location(uri: &str) -> Value {
+    json!({"uri":uri,"range":{
+        "start":{"line":0,"character":0},
+        "end":{"line":0,"character":0}
+    }})
 }
 
 #[test]
 fn definition_returns_imported_module_and_export_locations() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
-local Player = import("<|module|>./player")
+local Player = require("<|module|>./player")
 
 local player = Player.<|export|>makePlayer()
 -- file: src/player.tua
@@ -994,13 +1612,17 @@ return {
         definition_request_at(3, &main_uri, fixture.position("export")),
     ]);
 
-    assert_definition_text(&output, 2, &player_uri, player, "makePlayer");
+    assert_eq!(
+        response_with_id(&output, 2)["result"],
+        module_entry_location(&player_uri)
+    );
     assert_definition_text(&output, 3, &player_uri, player, "makePlayer");
 }
 #[test]
 fn type_definition_returns_local_and_cross_file_type_locations() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
 local Types = require("types")
@@ -1013,7 +1635,7 @@ local <|local_decl|>player: <|local_annotation|>Player = { hp = 10 }
 local copied = <|local_usage|>player
 player.<|local_hp_ref|>hp = 12
 local imported: Types.<|remote_type|>Enemy = { hp = 20 }
--- file: src/types.tua
+-- file: src/types.luau
 export type Enemy = {
   hp: number,
 }
@@ -1025,9 +1647,9 @@ return {}
         .write_to_temp("type-definition-lsp")
         .expect("fixture should write");
     let main = fixture.source("src/main.tua");
-    let types = fixture.source("src/types.tua");
+    let types = fixture.source("src/types.luau");
     let main_uri = path_uri(&temp.join("src/main.tua"));
-    let types_uri = path_uri(&temp.join("src/types.tua"));
+    let types_uri = path_uri(&temp.join("src/types.luau"));
     let output = run_messages(vec![
         initialize_with_root(1, path_uri(temp.path())),
         did_open(&main_uri, main),
@@ -1046,30 +1668,33 @@ return {}
 }
 
 #[test]
-fn named_type_imports_agree_across_diagnostics_hover_completion_and_navigation() {
+fn imported_type_namespaces_agree_across_diagnostics_hover_completion_and_navigation() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
-import type { Player } from "./types"
+local Types = require("./types")
 
-local player: <|type_ref|>Player = { health = 100, name = "Ada" }
+local player: Types.<|type_ref|>Player = { health = 100, name = "Ada" }
 local selected = player.health
 local copied = <|hover|>player
--- file: src/types.tua
+-- file: src/types.luau
 export type <|type_def|>Player<|/type_def|> = {
   health: number,
   name: string,
 }
+
+return {}
 "#,
     );
     let temp = fixture
         .write_to_temp("named-type-import-lsp-surfaces")
         .expect("fixture should write");
     let main = fixture.source("src/main.tua");
-    let types = fixture.source("src/types.tua");
+    let types = fixture.source("src/types.luau");
     let main_uri = path_uri(&temp.join("src/main.tua"));
-    let types_uri = path_uri(&temp.join("src/types.tua"));
+    let types_uri = path_uri(&temp.join("src/types.luau"));
     let output = run_messages(vec![
         initialize_with_root(1, path_uri(temp.path())),
         did_open(&main_uri, main),
@@ -1079,35 +1704,183 @@ export type <|type_def|>Player<|/type_def|> = {
     ]);
 
     for publication in diagnostics_publications(&output, &main_uri) {
-        assert!(
-            publication["params"]["diagnostics"]
+        assert!(publication["params"]["diagnostics"]
                 .as_array()
                 .expect("diagnostics should be an array")
-                .iter()
-                .all(|diagnostic| diagnostic["code"] != "TL1001"),
+                .is_empty(),
             "imported type should not produce a transient unknown-type diagnostic: {publication:#?}"
         );
     }
     assert!(
-        hover_contents(&output, 2).contains("local player: { health: number, name: string }"),
+        hover_contents(&output, 2).contains("player: Player"),
         "hover should use the imported type: {}",
         hover_contents(&output, 2)
     );
     assert_eq!(completion_labels(&output, 3), ["health", "name"]);
+    assert_eq!(
+        completion_with_label(&output, 3, "health")["detail"],
+        "number"
+    );
+    assert_eq!(
+        completion_with_label(&output, 3, "name")["detail"],
+        "string"
+    );
     assert_definition_text(&output, 4, &types_uri, types, "Player");
+}
+
+#[test]
+fn stock_luajit_lexical_definitions_follow_the_current_authored_scopes() {
+    let source = "local value = 1ULL\n\
+                  do\n  local value = 2ULL\n  print(\"🧪\", value)\nend\n\
+                  return value\n";
+    for marker in ["", "language = \"luau\"\n"] {
+        let project = TempProject::new("stock-luajit-lexical-definitions");
+        project.write(
+            "tua.toml",
+            &format!("{marker}source = \"src\"\ntarget = \"luajit\"\n"),
+        );
+        project.write("src/main.lua", source);
+        let uri = project.uri_for("src/main.lua");
+        let mut server = TestServer::new();
+        server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), false));
+        server.send_without_drain(did_open(&uri, source));
+        server.send_without_drain(cache_stats_request(2));
+        server.send_without_drain(definition_request(
+            3,
+            &uri,
+            source,
+            "print(\"🧪\", value)",
+            "print(\"🧪\", va".len(),
+        ));
+        server.send_without_drain(definition_request(4, &uri, source, "return value", 9));
+        assert_definition_text(server.output(), 3, &uri, source, "value");
+        assert_definition_text(server.output(), 4, &uri, source, "value");
+        assert_eq!(
+            response_with_id(server.output(), 3)["result"]["range"]["start"]["line"],
+            2
+        );
+        assert_eq!(
+            response_with_id(server.output(), 4)["result"]["range"]["start"]["line"],
+            0
+        );
+        server.send_without_drain(cache_stats_request(5));
+        assert_eq!(
+            response_with_id(server.output(), 2)["result"]["typeEnvironment"],
+            response_with_id(server.output(), 5)["result"]["typeEnvironment"],
+        );
+
+        let edited = source
+            .replace("value = 2ULL", "nested = 2ULL")
+            .replace("🧪\", value", "🧪\", nested");
+        server.send_without_drain(did_change(&uri, &edited, 2));
+        server.send_without_drain(definition_request(
+            6,
+            &uri,
+            &edited,
+            "print(\"🧪\", nested)",
+            "print(\"🧪\", ne".len(),
+        ));
+        assert_definition_text(server.output(), 6, &uri, &edited, "nested");
+    }
+}
+
+#[test]
+fn stock_luajit_local_editor_queries_respect_shadowing_and_capture() {
+    let source = "local value = 1ULL\n\
+                  do\n  local value = 2ULL\n  print(\"🧪\", value)\nend\n\
+                  return value\n";
+    let use_site = "print(\"🧪\", value)";
+    let offset = "print(\"🧪\", va".len();
+    for marker in ["", "language = \"luau\"\n"] {
+        let project = TempProject::new("stock-luajit-lexical-queries");
+        project.write(
+            "tua.toml",
+            &format!("{marker}source = \"src\"\ntarget = \"luajit\"\n"),
+        );
+        project.write("src/main.lua", source);
+        let uri = project.uri_for("src/main.lua");
+        let mut server = TestServer::new();
+        server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), false));
+        server.send_without_drain(did_open(&uri, source));
+        server.send_without_drain(references_request(2, &uri, source, use_site, offset, true));
+        server.send_without_drain(references_request(3, &uri, source, use_site, offset, false));
+        server.send_without_drain(document_highlight_request(
+            4, &uri, source, use_site, offset,
+        ));
+        server.send_without_drain(prepare_rename_request(5, &uri, source, use_site, offset));
+        server.send_without_drain(rename_request(6, &uri, source, use_site, offset, "nested"));
+        server.send_without_drain(rename_request(7, &uri, source, use_site, offset, "print"));
+
+        let result = |id| &response_with_id(server.output(), id)["result"];
+        let references = result(2).as_array().expect("local references");
+        assert_eq!(
+            json!(references),
+            json!([
+                {"uri":uri,"range":{"start":{"line":2,"character":8},"end":{"line":2,"character":13}}},
+                {"uri":uri,"range":{"start":{"line":3,"character":14},"end":{"line":3,"character":19}}}
+            ])
+        );
+        assert_eq!(result(3), &json!([references[1]]));
+        let highlights = result(4).as_array().expect("local highlights");
+        assert_eq!(highlights.len(), 2);
+        for (highlight, reference) in highlights.iter().zip(references) {
+            assert_eq!(highlight["range"], reference["range"]);
+        }
+        assert_eq!(result(5)["placeholder"], "value");
+        assert_eq!(result(5)["range"], references[1]["range"]);
+        let edits = result(6)["changes"][&uri]
+            .as_array()
+            .expect("lexical edits");
+        assert_eq!(edits.len(), 2);
+        for (edit, reference) in edits.iter().zip(references) {
+            assert_eq!(edit["newText"], "nested");
+            assert_eq!(edit["range"], reference["range"]);
+        }
+        assert!(result(7).is_null());
+        assert_eq!(
+            response_with_id(server.output(), 7)["error"]["code"],
+            -32803
+        );
+
+        let edited = source
+            .replace("value = 2ULL", "nested = 2ULL")
+            .replace("🧪\", value", "🧪\", nested");
+        server.send_without_drain(did_change(&uri, &edited, 2));
+        server.send_without_drain(references_request(
+            8,
+            &uri,
+            &edited,
+            "print(\"🧪\", nested)",
+            offset,
+            true,
+        ));
+        let refreshed = response_with_id(server.output(), 8)["result"]
+            .as_array()
+            .expect("current local references");
+        assert_eq!(
+            json!(refreshed),
+            json!([
+                {"uri":uri,"range":{"start":{"line":2,"character":8},"end":{"line":2,"character":14}}},
+                {"uri":uri,"range":{"start":{"line":3,"character":14},"end":{"line":3,"character":20}}}
+            ])
+        );
+    }
 }
 
 #[test]
 fn annotation_type_navigation_and_partial_tag_hover_follow_unsaved_edits() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
--- file: src/main.tua
+-- file: src/main.lua
 local LuaDocTypes = require("lua_doc_types")
 
 ---@param enemy LuaDocTypes.<|param_enemy|>Enemy
 ---@return LuaDocTypes.<|return_enemy|>Enemy
-local function clone(enemy) return enemy end
+local function clone(enemy)
+    return enemy
+end
 -- file: src/lua_doc_types.lua
 ---@class Enemy
 local Enemy = {}
@@ -1119,9 +1892,9 @@ return { Enemy = Enemy, Boss = Boss }
     let temp = fixture
         .write_to_temp("annotation-type-editing-matrix")
         .expect("fixture should write");
-    let main = fixture.source("src/main.tua");
+    let main = fixture.source("src/main.lua");
     let types = fixture.source("src/lua_doc_types.lua");
-    let main_uri = path_uri(&temp.join("src/main.tua"));
+    let main_uri = path_uri(&temp.join("src/main.lua"));
     let type_uri = path_uri(&temp.join("src/lua_doc_types.lua"));
     let mut server = TestServer::new();
 
@@ -1143,15 +1916,17 @@ return { Enemy = Enemy, Boss = Boss }
     assert_hover_contains(server.output(), 4, "LuaDocTypes.Enemy");
 
     let edited_fixture = Fixture::parse(
-        r#"-- file: src/main.tua
+        r#"-- file: src/main.lua
 local LuaDocTypes = require("lua_doc_types")
 
 ---@param enemy LuaDocTypes.<|param_boss|>Boss
 ---@return LuaDocTypes.<|return_boss|>Boss
-local function clone(enemy) return enemy end
+local function clone(enemy)
+    return enemy
+end
 "#,
     );
-    let edited = edited_fixture.source("src/main.tua");
+    let edited = edited_fixture.source("src/main.lua");
     server.send(did_change(&main_uri, edited, 2));
     server.send(definition_request_at(
         5,
@@ -1180,23 +1955,33 @@ local function clone(enemy) return enemy end
         edited_fixture.position("param_boss"),
     ));
     assert_definition_text(server.output(), 9, &type_uri, types, "Boss");
+
+    let edited_types = types.replace("---@class Boss", "---@class Rival");
+    server.send(did_open(&type_uri, &edited_types));
+    server.send(definition_request_at(
+        10,
+        &main_uri,
+        edited_fixture.position("param_boss"),
+    ));
+    assert!(response_with_id(server.output(), 10)["result"].is_null());
 }
 
 #[test]
 fn deep_named_type_reexports_agree_across_editor_surfaces() {
     const DEPTHS: [usize; 5] = [1, 16, 64, 65, 256];
-    let mut fixture_source =
-        String::from("-- file: tua.toml\nsource = \"src\"\n-- file: src/main.tua\n");
+    let mut fixture_source = String::from(
+        "-- file: tua.toml\nlanguage = \"luau\"\nsource = \"src\"\n-- file: src/main.tua\n",
+    );
 
     for depth in DEPTHS {
         writeln!(
             fixture_source,
-            "import type {{ Player{depth} }} from \"./chain_{depth:03}/layer_000\""
+            "local Types{depth} = require(\"./chain_{depth:03}/layer_000\")"
         )
         .unwrap();
         writeln!(
             fixture_source,
-            "local player_{depth}: <|type_ref_{depth}|>Player{depth} = {{ health = {depth}, name = \"player\" }}"
+            "local player_{depth}: Types{depth}.<|type_ref_{depth}|>Player{depth} = {{ health = {depth}, name = \"player\" }}"
         )
         .unwrap();
         writeln!(
@@ -1216,19 +2001,19 @@ fn deep_named_type_reexports_agree_across_editor_surfaces() {
             };
             writeln!(
                 fixture_source,
-                "-- file: src/chain_{depth:03}/layer_{layer:03}.d.tua"
+                "-- file: src/chain_{depth:03}/layer_{layer:03}.luau"
             )
             .unwrap();
             writeln!(
                 fixture_source,
-                "export type {{ Player{depth} }} from \"{target}\""
+                "local Next = require(\"{target}\")\nexport type Player{depth} = Next.Player{depth}\nreturn {{}}"
             )
             .unwrap();
         }
-        writeln!(fixture_source, "-- file: src/chain_{depth:03}/leaf.d.tua").unwrap();
+        writeln!(fixture_source, "-- file: src/chain_{depth:03}/leaf.luau").unwrap();
         writeln!(
             fixture_source,
-            "export type Player{depth} = {{ health: number, name: string }}"
+            "export type Player{depth} = {{ health: number, name: string }}\nreturn {{}}"
         )
         .unwrap();
     }
@@ -1239,98 +2024,102 @@ fn deep_named_type_reexports_agree_across_editor_surfaces() {
         .expect("fixture should write");
     let main = fixture.source("src/main.tua");
     let main_uri = path_uri(&temp.join("src/main.tua"));
-    let mut messages = vec![
-        initialize_with_root(1, path_uri(temp.path())),
-        did_open(&main_uri, main),
-    ];
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(
+        1,
+        path_uri(temp.path()),
+        false,
+    ));
+    server.send(did_open(&main_uri, main));
 
     for (index, depth) in DEPTHS.into_iter().enumerate() {
-        let first_id = 2 + index as u64 * 3;
-        messages.push(hover_request(
+        let first_id = 2 + index as u64 * 4;
+        server.send(hover_request(
             first_id,
             &main_uri,
             main,
             &format!("player_{depth}\n"),
         ));
-        messages.push(completion_request(
+        server.send(hover_request(
             first_id + 1,
+            &main_uri,
+            main,
+            &format!("selected_{depth} ="),
+        ));
+        server.send(completion_request(
+            first_id + 2,
             &main_uri,
             main,
             &format!("player_{depth}."),
         ));
-        messages.push(type_definition_request_at(
-            first_id + 2,
+        server.send(type_definition_request_at(
+            first_id + 3,
             &main_uri,
             fixture.position(&format!("type_ref_{depth}")),
         ));
-    }
 
-    let output = run_messages(messages);
+        let output = server.output();
+        assert_hover_contains(output, first_id, &format!("player_{depth}: Player{depth}"));
+        assert_hover_contains(output, first_id + 1, &format!("selected_{depth}: number"));
+        assert_completion_labels(output, first_id + 2, ["health", "name"]);
 
-    for publication in diagnostics_publications(&output, &main_uri) {
-        assert!(
-            publication["params"]["diagnostics"]
-                .as_array()
-                .expect("diagnostics should be an array")
-                .iter()
-                .all(|diagnostic| diagnostic["code"] != "TL1001" && diagnostic["code"] != "TL1003"),
-            "deep type re-exports should not lose or mismatch their types: {publication:#?}"
-        );
-    }
-
-    for (index, depth) in DEPTHS.into_iter().enumerate() {
-        let first_id = 2 + index as u64 * 3;
-        assert_hover_contains(&output, first_id, "health: number");
-        assert_eq!(completion_labels(&output, first_id + 1), ["health", "name"]);
-
-        let leaf = fixture.source(format!("src/chain_{depth:03}/leaf.d.tua"));
-        let leaf_uri = path_uri(&temp.join(format!("src/chain_{depth:03}/leaf.d.tua")));
+        let leaf = fixture.source(format!("src/chain_{depth:03}/leaf.luau"));
+        let leaf_uri = path_uri(&temp.join(format!("src/chain_{depth:03}/leaf.luau")));
         assert_definition_text(
-            &output,
-            first_id + 2,
+            output,
+            first_id + 3,
             &leaf_uri,
             leaf,
             &format!("Player{depth}"),
         );
     }
+    let diagnostic_id = 2 + DEPTHS.len() as u64 * 4;
+    server.send(text_document_diagnostic_request(diagnostic_id, &main_uri));
+    assert!(document_diagnostic_items(server.output(), diagnostic_id).is_empty());
 }
 
 #[test]
 fn implementation_returns_functions_methods_exports_and_empty_for_dynamic_cases() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
 local Functions = require("functions")
 
-type Account = { balance: number }
+type AccountState = { balance: number }
+local Account = {}
+Account.__index = Account
 
-local function damage(player: Account)
+local function damage(player: AccountState)
   return player.balance
 end
 
 function Account:deposit(amount: number)
-  self.balance = self.balance + amount
+  return amount + 1
 end
 
-local account: Account = { balance = 1 }
+local account = setmetatable({ balance = 1 }, Account)
 <|local_call|>damage(account)
 account:<|method_call|>deposit(1)
 Functions.<|module_call|>makePlayer()
 
-local payload: any = {}
-payload.<|any_call|>missing()
+local payload: unknown = {}
+if type(payload) == "table" then
+  payload.<|any_call|>missing()
+end
 
-local Meta = {}
-Meta.__index = Meta
-function Meta:onlyRuntime() end
-local runtime = setmetatable({}, Meta)
+local runtime = setmetatable({}, {
+  __index = function()
+    return function() end
+  end,
+})
 runtime:<|meta_call|>onlyRuntime()
 
 function run() end
 function run() end
 <|global_call|>run()
--- file: src/functions.tua
+-- file: src/functions.luau
 local function makePlayer()
   return {}
 end
@@ -1345,9 +2134,9 @@ return {
         .write_to_temp("implementation-lsp")
         .expect("fixture should write");
     let main = fixture.source("src/main.tua");
-    let functions = fixture.source("src/functions.tua");
+    let functions = fixture.source("src/functions.luau");
     let main_uri = path_uri(&temp.join("src/main.tua"));
-    let functions_uri = path_uri(&temp.join("src/functions.tua"));
+    let functions_uri = path_uri(&temp.join("src/functions.luau"));
     let output = run_messages(vec![
         initialize_with_root(1, path_uri(temp.path())),
         did_open(&main_uri, main),
@@ -1360,7 +2149,7 @@ return {
     ]);
 
     assert_first_location_text(&output, 2, &main_uri, main, "damage");
-    assert_first_location_text(&output, 3, &main_uri, main, "Account:deposit");
+    assert_first_location_text(&output, 3, &main_uri, main, "deposit");
     assert_first_location_text(&output, 4, &functions_uri, functions, "makePlayer");
     assert_empty_locations(&output, 5);
     assert_empty_locations(&output, 6);
@@ -1368,40 +2157,56 @@ return {
 }
 
 #[test]
-fn protocol_method_navigation_crosses_type_imports() {
-    let temp = TempProject::new("protocol-navigation");
-    let contracts = r#"export protocol Updatable {
+fn structural_method_navigation_crosses_type_imports() {
+    let temp = TempProject::new("structural-method-navigation");
+    let contracts = r#"export type Updatable = {
   --- advances the actor by one frame
   ---@param dt elapsed seconds
-  update(dt: number): nil
+  update: (self: Updatable, dt: number) -> (),
 }
+return {}
 "#;
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
+    let actors = r#"local contracts = require("./contracts")
+local particle: contracts.Updatable = {
+  update = function(_, dt)
+    print(math.sin(dt))
+  end,
 }
-final class Clock implements Updatable {
-  update(dt: number): nil {}
+local unrelated = {
+  update = function(_, dt)
+    print(math.sin(dt))
+  end,
 }
+return particle, unrelated
 "#;
-    let main = r#"import type { Updatable } from "./contracts"
-local function tick(value: Updatable, dt: number)
+    let clocks = r#"local contracts = require("./contracts")
+local clock: contracts.Updatable = {
+  ["update"] = function(_, dt)
+    print(math.cos(dt))
+  end,
+}
+return clock
+"#;
+    let main = r#"local contracts = require("./contracts")
+local function tick(value: contracts.Updatable, dt: number)
   value:update(dt)
 end
+return tick
 "#;
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/contracts.tua", contracts);
-    temp.write("src/actors.tua", actors);
+    temp.write("src/actors.luau", actors);
+    temp.write("src/clocks.tua", clocks);
     temp.write("src/main.tua", main);
     let main_uri = temp.uri_for("src/main.tua");
     let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
+    let actors_uri = temp.uri_for("src/actors.luau");
+    let clocks_uri = temp.uri_for("src/clocks.tua");
     let method_position = lsp_position_with_offset(main, "value:update", "value:".len());
     let output = run_messages(vec![
         initialize_with_root(1, temp.uri()),
         did_open(&main_uri, main),
         did_open(&contracts_uri, contracts),
-        did_open(&actors_uri, actors),
         definition_request(2, &main_uri, main, "value:update", "value:".len()),
         json!({
             "jsonrpc": "2.0",
@@ -1412,10 +2217,17 @@ end
                 "position": method_position
             }
         }),
-        definition_request(4, &main_uri, main, "value: Updatable", "value: ".len()),
+        definition_request(
+            4,
+            &main_uri,
+            main,
+            "value: contracts.Updatable",
+            "value: contracts.".len(),
+        ),
         references_request(5, &contracts_uri, contracts, "update", 2, true),
         rename_request(6, &contracts_uri, contracts, "update", 2, "step"),
-        rename_request(7, &actors_uri, actors, "update(dt: number): nil", 0, "step"),
+        did_open(&actors_uri, actors),
+        rename_request(7, &actors_uri, actors, "update =", 0, "step"),
         hover_request(8, &main_uri, main, "update(dt)"),
     ]);
 
@@ -1424,37 +2236,31 @@ end
         .as_array()
         .expect("implementation result should be an array");
     assert_eq!(implementations.len(), 2, "{implementations:#?}");
-    let implementation_texts = implementations
-        .iter()
-        .map(|location| range_text(actors, &location["range"]))
-        .collect::<Vec<_>>();
-    assert_eq!(implementation_texts, ["update", "update"]);
-    assert!(implementations
-        .iter()
-        .all(|location| location["uri"] == actors_uri));
-    let implementation_lines = implementations
-        .iter()
-        .map(|location| location["range"]["start"]["line"].as_u64().unwrap())
-        .collect::<Vec<_>>();
-    assert_eq!(implementation_lines, [2, 5]);
+    for (location, uri, source) in [
+        (&implementations[0], &actors_uri, actors),
+        (&implementations[1], &clocks_uri, clocks),
+    ] {
+        assert_eq!(&location["uri"], uri);
+        assert_eq!(range_text(source, &location["range"]), "update");
+        assert_eq!(location["range"]["start"]["line"], 2);
+    }
     assert_hover_contains(&output, 8, "advances the actor by one frame");
     assert_hover_contains(&output, 8, "elapsed seconds");
     assert_definition_text(&output, 4, &contracts_uri, contracts, "Updatable");
 
     let references = response_with_id(&output, 5)["result"]
         .as_array()
-        .expect("protocol references should be an array");
+        .expect("method references should be an array");
     assert_eq!(references.len(), 4, "{references:#?}");
     assert!(references
         .iter()
         .any(|reference| reference["uri"] == contracts_uri));
-    assert!(
-        references
-            .iter()
-            .filter(|reference| reference["uri"] == actors_uri)
-            .count()
-            == 2
-    );
+    assert!(references
+        .iter()
+        .any(|reference| reference["uri"] == actors_uri));
+    assert!(references
+        .iter()
+        .any(|reference| reference["uri"] == clocks_uri));
     assert!(references
         .iter()
         .any(|reference| reference["uri"] == main_uri));
@@ -1462,7 +2268,7 @@ end
     for id in [6, 7] {
         let changes = response_with_id(&output, id)["result"]["changes"]
             .as_object()
-            .expect("protocol rename should return workspace edits");
+            .expect("method rename should return workspace edits");
         let edits = changes
             .values()
             .filter_map(Value::as_array)
@@ -1474,73 +2280,49 @@ end
 }
 
 #[test]
-fn protocol_method_completion_hover_and_signature_cross_type_imports() {
-    let temp = TempProject::new("protocol-editor-surfaces");
-    let contracts = r#"export protocol Updatable {
-  update(dt: number): nil
+fn structural_method_completion_hover_and_signature_cross_type_imports() {
+    let temp = TempProject::new("structural-method-editor-surfaces");
+    let contracts = r#"export type Updatable = {
+  --- advances the actor by one frame
+  ---@param dt elapsed seconds
+  update: (self: Updatable, dt: number) -> (),
 }
+return {}
 "#;
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/contracts.tua", contracts);
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/contracts.luau", contracts);
     let main_uri = temp.uri_for("src/main.tua");
-    let valid_completion_source = r#"import type { Updatable } from "./contracts"
-local function tick(value: Updatable, dt: number)
+    let valid = r#"local contracts = require("./contracts")
+local function tick(value: contracts.Updatable, dt: number)
   value:update(dt)
 end
+return tick
 "#;
-    let incomplete_completion_source =
-        valid_completion_source.replace("value:update(dt)", "value:up");
-    temp.write("src/main.tua", valid_completion_source);
-    let mut completion_server = TestServer::new();
-    completion_server.send(initialize_with_root(1, temp.uri()));
-    completion_server.send(did_open(&main_uri, valid_completion_source));
-    completion_server.send(completion_request(
-        2,
-        &main_uri,
-        valid_completion_source,
-        "value:up",
-    ));
-    completion_server.send(did_change(&main_uri, &incomplete_completion_source, 2));
-    completion_server.send(completion_request(
-        3,
-        &main_uri,
-        &incomplete_completion_source,
-        "value:up",
-    ));
-    let completion_output = completion_server.output().to_vec();
-    let hover_source = r#"import type { Updatable } from "./contracts"
-local function tick(value: Updatable, dt: number)
-  value:update(dt)
-end
-"#;
-    temp.write("src/main.tua", hover_source);
-    let hover_output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&main_uri, hover_source),
-        hover_request(2, &main_uri, hover_source, "update(dt)"),
-    ]);
-    let valid_signature_source = r#"import type { Updatable } from "./contracts"
-local function tick(value: Updatable, dt: number)
-  value:update(dt)
-end
-"#;
-    let signature_source = valid_signature_source.replace("value:update(dt)", "value:update(");
-    temp.write("src/main.tua", valid_signature_source);
-    let signature_output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&main_uri, valid_signature_source),
-        did_change(&main_uri, &signature_source, 2),
-        signature_help_request(2, &main_uri, &signature_source, "value:update("),
-    ]);
+    let incomplete = valid.replace("value:update(dt)", "value:up");
+    let signature = valid.replace("value:update(dt)", "value:update(");
+    temp.write("src/main.tua", valid);
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&main_uri, valid));
 
-    assert_completion_labels(&completion_output, 2, ["update"]);
-    assert_completion_labels(&completion_output, 3, ["update"]);
-    assert_hover_contains(&hover_output, 2, "(method) update: (dt: number) -> nil");
-    assert_signature_label(
-        &signature_output,
-        2,
-        "function value:update(dt: number): nil",
-    );
+    server.send(completion_request(2, &main_uri, valid, "value:up"));
+    server.send(hover_request(3, &main_uri, valid, "update(dt)"));
+    server.send(did_change(&main_uri, &incomplete, 2));
+    server.send(completion_request(4, &main_uri, &incomplete, "value:up"));
+    server.send(did_change(&main_uri, &signature, 3));
+    server.send(signature_help_request(
+        5,
+        &main_uri,
+        &signature,
+        "value:update(",
+    ));
+
+    assert_completion_labels(server.output(), 2, ["update"]);
+    assert_completion_labels(server.output(), 4, ["update"]);
+    assert_hover_contains(server.output(), 3, "update: (Updatable, number) -> ()");
+    assert_hover_contains(server.output(), 3, "advances the actor by one frame");
+    assert_hover_contains(server.output(), 3, "elapsed seconds");
+    assert_signature_label(server.output(), 5, "(dt: number) -> ()");
 }
 
 #[test]
@@ -1567,7 +2349,7 @@ local function spawn()
 end
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/player.tua", player);
     temp.write("src/main.tua", main);
 
@@ -1622,15 +2404,17 @@ end
 }
 #[test]
 fn call_hierarchy_resolves_known_receiver_methods_and_ignores_any() {
-    let uri = "file:///tmp/call-hierarchy-method.tua";
-    let source = r#"type Player = { hp: number }
+    let uri = "file:///tmp/call-hierarchy-method.luau";
+    let source = r#"--!strict
+local Player = {}
 
-function Player:heal()
+function Player:heal(): number
+    return 7
 end
 
-local function healPlayer(player: Player, payload: any)
-  player:heal()
-  payload:heal()
+local function healPlayer(player: typeof(Player), payload: any): number
+    payload:heal()
+    return player:heal()
 end
 "#;
     let mut server = TestServer::new();
@@ -1643,7 +2427,7 @@ end
     assert_eq!(method["name"], "Player:heal");
     assert_eq!(method["kind"], 6);
 
-    server.send(call_hierarchy_incoming_request(3, method));
+    server.send(call_hierarchy_incoming_request(3, method.clone()));
 
     let incoming = response_with_id(server.output(), 3)["result"]
         .as_array()
@@ -1669,10 +2453,15 @@ end
 
     assert_eq!(call_hierarchy_to_names(outgoing), vec!["Player:heal"]);
     assert_call_hierarchy_outgoing_range_text(outgoing, "Player:heal", source, "heal");
+
+    server.send(did_close(uri));
+    server.send(call_hierarchy_incoming_request(6, method));
+    let stale = response_with_id(server.output(), 6);
+    assert_eq!(stale["error"]["code"], -32801, "{stale}");
 }
 #[test]
 fn call_hierarchy_unknown_symbol_returns_empty_array() {
-    let uri = "file:///tmp/missing-call-hierarchy.tua";
+    let uri = "file:///tmp/missing-call-hierarchy.luau";
     let source = "missing()\n";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -1689,7 +2478,7 @@ local Legacy = require("legacy")
 local Missing = require("missing")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main);
     temp.write("src/player.tua", "return {}\n");
     temp.write("src/legacy.lua", "return {}\n");
@@ -1698,6 +2487,7 @@ local Missing = require("missing")
     let player_uri = temp.uri_for("src/player.tua");
     let legacy_uri = temp.uri_for("src/legacy.lua");
     let output = run_messages(vec![
+        initialize_with_root(1, temp.uri()),
         did_open(&main_uri, main),
         document_link_request(2, &main_uri),
     ]);
@@ -1718,7 +2508,7 @@ fn will_rename_files_updates_same_folder_require() {
     let main = r#"local Player = require("player")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main);
     temp.write("src/player.tua", "return {}\n");
 
@@ -1743,10 +2533,10 @@ fn will_rename_files_updates_same_folder_require() {
 #[test]
 fn will_rename_files_updates_static_asset_references() {
     let temp = TempProject::new("file-rename-asset");
-    let main = r#"local player = image "assets/player.png"
+    let main = r#"local player = image("assets/player.png")
 "#;
 
-    temp.write("tua.toml", "source = \".\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = '.'\n");
     temp.write("main.tua", main);
     temp.write("assets/player.png", "");
 
@@ -1771,14 +2561,14 @@ fn will_rename_files_updates_static_asset_references() {
     assert_eq!(edits[0]["newText"], "\"assets/hero.png\"");
 }
 #[test]
-fn will_rename_files_updates_nested_child_import_to_project_import() {
+fn will_rename_files_updates_a_relative_require_after_a_module_move() {
     let temp = TempProject::new("file-rename-import");
-    let combat = r#"local Enemy = import("./enemy")
+    let combat = r#"local Enemy = require("./enemy")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/systems/combat.tua", combat);
-    temp.write("src/systems/enemy.tua", "return {}\n");
+    temp.write("src/systems/enemy.luau", "return {}\n");
 
     let combat_uri = temp.uri_for("src/systems/combat.tua");
     let output = run_messages(vec![
@@ -1786,8 +2576,8 @@ fn will_rename_files_updates_nested_child_import_to_project_import() {
         will_rename_files_request(
             2,
             [(
-                temp.uri_for("src/systems/enemy.tua"),
-                temp.uri_for("src/entities/enemy.tua"),
+                temp.uri_for("src/systems/enemy.luau"),
+                temp.uri_for("src/entities/enemy.luau"),
             )],
         ),
     ]);
@@ -1795,7 +2585,7 @@ fn will_rename_files_updates_nested_child_import_to_project_import() {
 
     assert_eq!(edits.len(), 1);
     assert_eq!(range_text(combat, &edits[0]["range"]), "./enemy");
-    assert_eq!(edits[0]["newText"], "entities.enemy");
+    assert_eq!(edits[0]["newText"], "../entities/enemy");
 }
 #[test]
 fn will_rename_files_preserves_configured_require_separator() {
@@ -1803,7 +2593,7 @@ fn will_rename_files_preserves_configured_require_separator() {
     let main = r#"local Player = require("entities/player")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main);
     temp.write("src/entities/player.tua", "return {}\n");
 
@@ -1834,7 +2624,7 @@ fn will_rename_files_skips_ignored_and_ambiguous_modules() {
     let ignored_main = r#"local Player = require("generated.player")
 "#;
 
-    ignored.write("tua.toml", "source = \"src\"\n");
+    ignored.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     ignored.write("src/main.tua", ignored_main);
     ignored.write("src/generated/player.tua", "return {}\n");
 
@@ -1842,7 +2632,7 @@ fn will_rename_files_skips_ignored_and_ambiguous_modules() {
 
     server.send(initialize_with_root(1, ignored.uri()));
     server.send(did_change_configuration(json!({
-        "ignoredPaths": ["generated/**"]
+        "ignoredPaths": ["src/generated/**"]
     })));
     server.send(will_rename_files_request(
         2,
@@ -1856,35 +2646,58 @@ fn will_rename_files_skips_ignored_and_ambiguous_modules() {
 
     let ambiguous = TempProject::new("file-rename-ambiguous");
     let ambiguous_main = r#"local Player = require("player")
+local Helper = require("helper")
+return Player, Helper
 "#;
 
-    ambiguous.write("tua.toml", "source = \"src\"\n");
+    ambiguous.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     ambiguous.write("src/main.tua", ambiguous_main);
     ambiguous.write("src/player.tua", "return {}\n");
-    ambiguous.write("src/player.lua", "return {}\n");
+    ambiguous.write("src/player.luau", "return {}\n");
+    ambiguous.write("src/helper.luau", "return {}\n");
+    ambiguous.write("src/taken.luau", "return {}\n");
+    let player_move = (
+        ambiguous.uri_for("src/player.tua"),
+        ambiguous.uri_for("src/actor.tua"),
+    );
 
     let output = run_messages(vec![
         initialize_with_root(1, ambiguous.uri()),
+        will_rename_files_request(2, [player_move.clone()]),
         will_rename_files_request(
-            2,
+            3,
+            [
+                player_move,
+                (
+                    ambiguous.uri_for("src/helper.luau"),
+                    ambiguous.uri_for("src/util.luau"),
+                ),
+            ],
+        ),
+        will_rename_files_request(
+            4,
             [(
                 ambiguous.uri_for("src/player.tua"),
-                ambiguous.uri_for("src/actor.tua"),
+                ambiguous.uri_for("src/taken.tua"),
             )],
         ),
     ]);
 
     assert_eq!(response_with_id(&output, 2)["result"], Value::Null);
+    let edits = workspace_edit_changes_for_uri(&output, 3, &ambiguous.uri_for("src/main.tua"));
+    assert_eq!(edits.len(), 1);
+    assert_eq!(range_text(ambiguous_main, &edits[0]["range"]), "helper");
+    assert_eq!(edits[0]["newText"], "util");
+    assert_eq!(response_with_id(&output, 4)["error"]["code"], -32602);
 }
 #[test]
 fn will_rename_files_skips_dynamic_module_specifiers() {
     let temp = TempProject::new("file-rename-dynamic");
-    let main = r#"local module_name = "player"
-local Player = require(module_name)
-local Legacy = import(module_name)
+    let main = r#"local moduleName = "player"
+return require(moduleName)
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", main);
     temp.write("src/player.tua", "return {}\n");
 
@@ -1908,10 +2721,10 @@ fn will_rename_files_only_edits_the_affected_workspace_root() {
     let main = r#"local Player = require("player")
 "#;
 
-    game.write("tua.toml", "source = \"src\"\n");
+    game.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     game.write("src/main.tua", main);
     game.write("src/player.tua", "return {}\n");
-    tools.write("tua.toml", "source = \"src\"\n");
+    tools.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     tools.write("src/main.tua", main);
     tools.write("src/player.tua", "return {}\n");
 
@@ -1937,7 +2750,7 @@ fn will_rename_files_only_edits_the_affected_workspace_root() {
 }
 #[test]
 fn document_highlight_returns_symbol_usages() {
-    let uri = "file:///tmp/document-highlight.tua";
+    let uri = &standalone_navigation_uri("document-highlight");
     let source = r#"type Player = { hp: number }
 
 local player: Player = { hp = 10 }
@@ -1955,7 +2768,17 @@ player.hp = player.hp - 1
         document_highlight_request(2, uri, source, "damage(player", "damage(".len()),
     ]);
 
-    assert_document_highlight_texts(&output, 2, source, ["player", "player", "player", "player"]);
+    let highlights = response_with_id(&output, 2)["result"].as_array().unwrap();
+    let ranges = highlights
+        .iter()
+        .map(|highlight| range_text(source, &highlight["range"]))
+        .collect::<Vec<_>>();
+    let kinds = highlights
+        .iter()
+        .map(|highlight| highlight["kind"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(ranges, ["player", "player", "player", "player"]);
+    assert_eq!(kinds, [3, 2, 2, 2]);
 }
 #[test]
 fn document_highlight_unknown_document_returns_empty_array() {
@@ -1967,7 +2790,7 @@ fn document_highlight_unknown_document_returns_empty_array() {
 }
 #[test]
 fn definition_unknown_symbol_returns_null_result() {
-    let uri = "file:///tmp/unknown-definition.tua";
+    let uri = &standalone_navigation_uri("unknown-definition");
     let source = "local result = missing\n";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -1981,9 +2804,9 @@ fn definition_unknown_symbol_returns_null_result() {
 }
 #[test]
 fn references_returns_alias_function_local_and_table_field_locations() {
-    let uri = "file:///tmp/references.tua";
+    let uri = &standalone_navigation_uri("references");
     let source = r#"type Vec2 = { x: number, y: number }
-type Player = { pos: Vec2, hp: number, alive?: boolean }
+type Player = { pos: Vec2, hp: number, alive: boolean? }
 
 local player: Player = {
   pos = { x = 0, y = 0 },
@@ -2013,11 +2836,15 @@ local unresolved = missing
     assert_reference_texts(&output, 2, source, ["Player", "Player", "Player", "Player"]);
     assert_reference_texts(&output, 3, source, ["damage", "damage"]);
     assert_reference_texts(&output, 4, source, ["player", "player", "player", "player"]);
-    assert_reference_texts(&output, 5, source, ["hp", "hp", "hp", "hp"]);
+    assert_reference_texts(&output, 5, source, ["hp", "hp", "hp", "hp", "hp"]);
+    let locations = response_with_id(&output, 5)["result"].as_array().unwrap();
+    assert!(locations.iter().any(|location| {
+        location["range"]["start"] == lsp_position_with_offset(source, "hp: number", 0)
+    }));
 }
 #[test]
 fn references_returns_require_alias_usages() {
-    let uri = "file:///tmp/require-alias-references.tua";
+    let uri = &standalone_navigation_uri("require-alias-references");
     let source = r#"local Player = require("player")
 Player.load()
 Player.draw()
@@ -2033,7 +2860,7 @@ Player.draw()
 }
 #[test]
 fn references_can_exclude_declarations_and_returns_empty_for_unknowns() {
-    let uri = "file:///tmp/quiet-references.tua";
+    let uri = &standalone_navigation_uri("quiet-references");
     let source = r#"type Player = { hp: number }
 local player: Player = { hp = 10 }
 player.hp = player.hp - 1
@@ -2052,6 +2879,29 @@ local unresolved = missing
     assert_reference_texts(&output, 2, source, ["Player"]);
     assert_reference_texts(&output, 3, source, []);
     assert_reference_texts(&output, 4, source, []);
+
+    {
+        let uri = &standalone_navigation_uri("ambiguous-property-references");
+        let source = r#"type Ally = { kind: "ally", hp: number }
+type Rival = { kind: "rival", hp: number }
+
+local function health(actor: Ally | Rival)
+  return actor.hp
+end
+
+return health
+"#;
+        let output = run_messages(vec![
+            did_open(uri, source),
+            references_request(2, uri, source, "actor.hp", "actor.".len(), true),
+        ]);
+        let response = response_with_id(&output, 2);
+        assert_eq!(response["error"]["code"], -32803, "{response}");
+        assert_eq!(
+            response["error"]["message"],
+            "Property has multiple or incomplete checked declarations"
+        );
+    }
 }
 #[test]
 fn references_project_wide_include_exported_module_callers() {
@@ -2079,7 +2929,7 @@ local enemy = Player.makePlayer("Bea")
 local skipped = Player.makePlayer("Outside")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
     temp.write("src/player.tua", player);
     temp.write("src/main.tua", main);
     temp.write("src/enemy.tua", enemy);
@@ -2130,21 +2980,17 @@ return {
   makePlayer = makePlayer,
 }
 "#;
-    let main_before = r#"local Player = require("player")
+    let main_before = r#"local Player = require("./player")
 
 local made = Player.makePlayer("Ada")
 "#;
-    let main_after = r#"local Player = require("player")
+    let main_after = format!("{main_before}local other = Player.makePlayer(\"Bea\")\n");
 
-local made = Player.makePlayer("Ada")
-local other = Player.makePlayer("Bea")
-"#;
-
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/player.tua", player);
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    temp.write("src/player.luau", player);
     temp.write("src/main.tua", main_before);
 
-    let player_uri = temp.uri_for("src/player.tua");
+    let player_uri = temp.uri_for("src/player.luau");
     let main_uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
@@ -2160,7 +3006,7 @@ local other = Player.makePlayer("Bea")
     ));
     assert_reference_texts_for_uri(server.output(), 2, &main_uri, main_before, ["makePlayer"]);
 
-    temp.write("src/main.tua", main_after);
+    temp.write("src/main.tua", &main_after);
     server.send(watched_files_changed([(&main_uri, 2)]));
     server.send(references_request(
         3,
@@ -2175,12 +3021,12 @@ local other = Player.makePlayer("Bea")
         server.output(),
         3,
         &main_uri,
-        main_after,
+        &main_after,
         ["makePlayer", "makePlayer"],
     );
 }
 #[test]
-fn references_project_wide_include_globals_without_local_shadows() {
+fn references_project_wide_include_loaded_globals_without_local_shadows() {
     let temp = TempProject::new("project-references-globals");
     let globals = r#"function greet(name: string): string
   return name
@@ -2188,36 +3034,47 @@ end
 
 local own = greet("Local")
 "#;
-    let main = r#"local message = greet("Ada")
+    let main = r#"require("./globals")
+local message = greet("Ada")
 "#;
-    let shadow = r#"local function greet()
+    let shadow = r#"require("./globals")
+local function greet()
   return "shadow"
 end
 
 local value = greet()
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/globals.tua", globals);
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/globals.luau", globals);
     temp.write("src/main.tua", main);
     temp.write("src/shadow.tua", shadow);
+    let unloaded = "local message = greet(\"Ada\")\nreturn message\n";
+    temp.write("src/unloaded.tua", unloaded);
 
-    let globals_uri = temp.uri_for("src/globals.tua");
+    let globals_uri = temp.uri_for("src/globals.luau");
     let main_uri = temp.uri_for("src/main.tua");
     let shadow_uri = temp.uri_for("src/shadow.tua");
+    let unloaded_uri = temp.uri_for("src/unloaded.tua");
     let output = run_messages(vec![
         initialize_with_root(1, temp.uri()),
         did_open(&globals_uri, globals),
         references_request(2, &globals_uri, globals, "greet(name", 0, true),
         references_request(3, &globals_uri, globals, "greet(name", 0, false),
+        did_open(&main_uri, main),
+        references_request(4, &main_uri, main, "greet(\"Ada\")", 0, false),
     ]);
 
     assert_reference_texts_for_uri(&output, 2, &globals_uri, globals, ["greet", "greet"]);
     assert_reference_texts_for_uri(&output, 2, &main_uri, main, ["greet"]);
     assert_reference_texts_for_uri(&output, 2, &shadow_uri, shadow, []);
+    assert_reference_texts_for_uri(&output, 2, &unloaded_uri, unloaded, []);
 
     assert_reference_texts_for_uri(&output, 3, &globals_uri, globals, ["greet"]);
     assert_reference_texts_for_uri(&output, 3, &main_uri, main, ["greet"]);
+    assert_reference_texts_for_uri(&output, 4, &globals_uri, globals, ["greet"]);
+    assert_reference_texts_for_uri(&output, 4, &main_uri, main, ["greet"]);
+    assert_reference_texts_for_uri(&output, 4, &shadow_uri, shadow, []);
 }
 #[test]
 fn references_unknown_document_returns_empty_array() {
@@ -2236,7 +3093,7 @@ fn references_unknown_document_returns_empty_array() {
 }
 #[test]
 fn prepare_rename_returns_alias_and_table_field_ranges_and_placeholders() {
-    let uri = "file:///tmp/prepare-rename.tua";
+    let uri = &standalone_navigation_uri("prepare-rename");
     let source = r#"type Player = { hp: number }
 local player: Player = { hp = 10 }
 player.hp = player.hp - 1
@@ -2256,9 +3113,9 @@ player.hp = player.hp - 1
 }
 #[test]
 fn rename_returns_workspace_edits_for_alias_function_local_and_parameter() {
-    let uri = "file:///tmp/rename.tua";
+    let uri = &standalone_navigation_uri("rename");
     let source = r#"type Vec2 = { x: number, y: number }
-type Player = { pos: Vec2, hp: number, alive?: boolean }
+type Player = { pos: Vec2, hp: number, alive: boolean? }
 
 local player: Player = {
   pos = { x = 0, y = 0 },
@@ -2329,7 +3186,7 @@ local made = Player.makePlayer("Ada")
 local enemy = Player.makePlayer("Bea")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
     temp.write("src/player.tua", player);
     temp.write("src/main.tua", main);
     temp.write("src/enemy.tua", enemy);
@@ -2340,6 +3197,7 @@ local enemy = Player.makePlayer("Bea")
     let output = run_messages(vec![
         initialize_with_root(1, temp.uri()),
         did_open(&main_uri, main),
+        did_open(&player_uri, player),
         prepare_rename_request(2, &main_uri, main, "Player.makePlayer", "Player.".len()),
         rename_request(
             3,
@@ -2349,6 +3207,7 @@ local enemy = Player.makePlayer("Bea")
             "Player.".len(),
             "createPlayer",
         ),
+        rename_request(4, &player_uri, player, "makePlayer(name", 0, "createPlayer"),
     ]);
     let prepared = response_with_id(&output, 2);
 
@@ -2359,7 +3218,7 @@ local enemy = Player.makePlayer("Bea")
         3,
         &player_uri,
         player,
-        ["makePlayer", "makePlayer", "makePlayer"],
+        ["makePlayer"],
         "createPlayer",
     );
     assert_rename_edit_texts(&output, 3, &main_uri, main, ["makePlayer"], "createPlayer");
@@ -2371,20 +3230,38 @@ local enemy = Player.makePlayer("Bea")
         ["makePlayer"],
         "createPlayer",
     );
+    let public_edit = &workspace_edit_changes_for_uri(&output, 3, &player_uri)[0];
+    assert_eq!(
+        public_edit["range"]["start"],
+        lsp_position_of(player, "makePlayer =")
+    );
+    assert_rename_edit_texts(
+        &output,
+        4,
+        &player_uri,
+        player,
+        ["makePlayer", "makePlayer"],
+        "createPlayer",
+    );
+    assert!(workspace_edit_changes_for_uri_optional(&output, 4, &main_uri).is_none());
+    assert!(workspace_edit_changes_for_uri_optional(&output, 4, &enemy_uri).is_none());
 }
 #[test]
 fn rename_project_wide_type_alias_references() {
     let temp = TempProject::new("rename-type-alias");
-    let types = r#"type Player = { hp: number }
+    let types = r#"export type Player = { hp: number }
 
 local localPlayer: Player = { hp = 10 }
+return { localPlayer = localPlayer }
 "#;
-    let main = r#"local player: Player = { hp = 10 }
+    let main = r#"local Types = require("types")
+local player: Types.Player = { hp = 10 }
 "#;
-    let enemy = r#"local enemy: Player | nil = nil
+    let enemy = r#"local Types = require("types")
+local enemy: Types.Player? = nil
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
     temp.write("src/types.tua", types);
     temp.write("src/main.tua", main);
     temp.write("src/enemy.tua", enemy);
@@ -2404,7 +3281,7 @@ local localPlayer: Player = { hp = 10 }
 }
 #[test]
 fn rename_supports_table_fields_and_rejects_unknowns_and_invalid_names() {
-    let uri = "file:///tmp/quiet-rename.tua";
+    let uri = &standalone_navigation_uri("quiet-rename");
     let source = r#"type Player = { hp: number }
 local player: Player = { hp = 10 }
 player.hp = player.hp - 1
@@ -2425,10 +3302,24 @@ local unresolved = missing
         rename_request(5, uri, source, "player: Player", "player: ".len(), "while"),
     ]);
 
-    assert_rename_edit_texts(&output, 2, uri, source, ["hp", "hp", "hp"], "health");
-    assert!(response_with_id(&output, 3)["result"].is_null());
-    assert!(response_with_id(&output, 4)["result"].is_null());
-    assert!(response_with_id(&output, 5)["result"].is_null());
+    assert_rename_edit_texts(&output, 2, uri, source, ["hp", "hp", "hp", "hp"], "health");
+    let edits = workspace_edit_changes_for_uri(&output, 2, uri);
+    assert!(edits
+        .iter()
+        .any(|edit| edit["range"]["start"] == lsp_position_of(source, "hp = 10")));
+    for (id, reason) in [
+        (
+            3,
+            "This symbol has no qualified lexical local/import namespace identity",
+        ),
+        (4, "Invalid Luau replacement identifier"),
+        (5, "Invalid Luau replacement identifier"),
+    ] {
+        let response = response_with_id(&output, id);
+        assert_eq!(response["error"]["code"], -32803, "{response}");
+        assert_eq!(response["error"]["message"], reason);
+        assert!(response.get("result").is_none());
+    }
 }
 #[test]
 fn rename_returns_null_for_ambiguous_project_globals() {
@@ -2472,17 +3363,39 @@ fn rename_unknown_document_returns_null() {
 }
 
 #[test]
-fn definition_resolves_inferred_imported_class_array_receivers() {
-    let actors_uri = "file:///tmp/gameplay-array-nav/actors.tua";
-    let main_uri = "file:///tmp/gameplay-array-nav/main.tua";
-    let actors = "open class Actor {\n  damage(amount: number): boolean {\n    return amount > 100\n  }\n}\nexport type ActorInstance = Actor\nreturn { Actor = Actor }\n";
-    let main = "import type { ActorInstance } from \"./actors\"\nlocal actors: ActorInstance[] = {}\nlocal target = actors[1]\ntarget:damage(1)\nfor _, actor in ipairs(actors) do\n  actor:damage(2)\nend\n";
+fn definition_resolves_inferred_imported_record_array_receivers() {
+    let temp = TempProject::new("gameplay-record-array-navigation");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let actors = r#"local function new()
+  local actor = {}
+
+  function actor.damage(amount: number)
+    return amount > 100
+  end
+
+  return actor
+end
+
+return { new = new }
+"#;
+    let main = r#"local Actors = require("./actors")
+local actors = { Actors.new() }
+local target = actors[1]
+target.damage(1)
+for _, actor in ipairs(actors) do
+  actor.damage(2)
+end
+"#;
+    temp.write("src/actors.luau", actors);
+    temp.write("src/main.tua", main);
+    let actors_uri = temp.uri_for("src/actors.luau");
+    let main_uri = temp.uri_for("src/main.tua");
     let output = run_messages(vec![
-        did_open(actors_uri, actors),
-        did_open(main_uri, main),
-        definition_request(2, main_uri, main, "target:damage", "target:".len()),
-        definition_request(3, main_uri, main, "actor:damage", "actor:".len()),
+        initialize_with_root(1, temp.uri()),
+        did_open(&main_uri, main),
+        definition_request(2, &main_uri, main, "target.damage", "target.".len()),
+        definition_request(3, &main_uri, main, "actor.damage", "actor.".len()),
     ]);
-    assert_definition_text(&output, 2, actors_uri, actors, "damage");
-    assert_definition_text(&output, 3, actors_uri, actors, "damage");
+    assert_definition_text(&output, 2, &actors_uri, actors, "damage");
+    assert_definition_text(&output, 3, &actors_uri, actors, "damage");
 }

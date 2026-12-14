@@ -39,10 +39,7 @@ end
 -- Feature: nullable wrapper returns are inferred, including early guards.
 local function visiblePosition(id: number)
   local value = readPosition(id)
-  if value and value.x < 0 then
-    return nil
-  end
-  return value
+  return if value and value.x < 0 then nil else value
 end
 
 return {

@@ -143,5 +143,47 @@ Future work.
             )
 
 
+class NativePreviewTests(unittest.TestCase):
+    def test_native_notice_inventory_is_complete_and_detects_corruption(self) -> None:
+        import hashlib
+        import json
+        from smoke_release import verify_native_notices
+
+        names = ["LUAU-LICENSE.txt", "LUAU-LSP-LICENSE.md", "JSON-PACKAGE-LICENSE.txt",
+                 "NLOHMANN-NOTICES.txt", "APACHE-2.0.txt", "compiled-components.cdx.json", "cargo-lock"]
+        files = {name: name.encode() for name in names}
+        files["compiled-components.cdx.json"] = json.dumps({
+            "bomFormat": "CycloneDX", "components": [{"name": "fixture"}],
+            "dependencies": [{"ref": "fixture"}],
+        }).encode()
+        manifest = {
+            "schemaVersion": 1, "runtimeDependency": False,
+            "notices": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
+        }
+        files["components.json"] = json.dumps(manifest).encode()
+        read = lambda name: files[name.removeprefix("extension/third-party/luau/")]
+        self.assertEqual(verify_native_notices(read, "extension/"), files)
+        files["LUAU-LICENSE.txt"] = b"altered"
+        with self.assertRaisesRegex(ValueError, "notice mismatch"):
+            verify_native_notices(read, "extension/")
+
+    def test_pinned_preparation_is_offline_by_default_and_never_replaces_mismatch(self) -> None:
+        from unittest.mock import patch
+        from native_distribution import qualified_archives, PINS
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with patch("urllib.request.urlopen") as network:
+                with self.assertRaisesRegex(ValueError, "Missing pinned archive"):
+                    qualified_archives(root)
+                network.assert_not_called()
+                bad = root / PINS["luau"]["archive"]
+                bad.write_bytes(b"not the pinned archive")
+                with self.assertRaisesRegex(ValueError, "differs from pin"):
+                    qualified_archives(root, fetch=True)
+                network.assert_not_called()
+                self.assertEqual(bad.read_bytes(), b"not the pinned archive")
+
+
 if __name__ == "__main__":
     unittest.main()

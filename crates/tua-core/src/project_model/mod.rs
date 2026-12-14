@@ -1,10 +1,54 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::config::{load_config_from_dir, ConfigError, LoadedConfig, ProjectConfig, CONFIG_FILE};
-use crate::module_path_index::ProjectModuleWorkspace;
+use crate::module_path_index::{ModulePathIndex, ProjectModuleWorkspace};
 use crate::vfs::{
-    module_path_without_runtime_suffix, normalize_path, ModulePathSeparator, VfsSourceKind,
+    module_path_without_runtime_suffix, normalize_path, ModulePathSeparator, VfsSnapshot,
+    VfsSourceKind,
 };
+
+mod luau_output;
+pub mod output_ownership;
+mod source_kind;
+mod target_capabilities;
+
+pub use crate::module_path_index::{LuauModuleResolutionError, ResolvedLuauModule};
+pub use luau_output::{LuauOutputConflict, LuauOutputPlan, PlannedLuauOutput};
+pub(crate) use source_kind::classify_workspace_source_path;
+pub use source_kind::{classify_source_path, ProjectLanguage, ProjectSourceKind};
+pub use target_capabilities::LuauRuntimeCapabilities;
+
+/// Shared explicit-adoption diagnostic for a project or a loose typed file.
+pub fn luau_adoption_required(path: &Path) -> crate::Diagnostic {
+    crate::Diagnostic::error(
+        path,
+        1,
+        1,
+        "This typed source requires explicit Luau adoption. Convert and verify the project before setting `language = \"luau\"` in tua.toml, or use Tua 0.12.0 with the original sources. See docs/luau-migration.md.",
+    )
+    .with_code(crate::DiagnosticCode::CONFIG_PARSE)
+}
+/// Snapshot-owned static require resolver for an explicitly selected Luau
+/// project. Construct this once per source/module-index revision, not once
+/// for every require site.
+#[derive(Clone, Debug)]
+pub struct LuauModuleResolver {
+    index: ModulePathIndex,
+    extension: String,
+    separator: ModulePathSeparator,
+}
+
+impl LuauModuleResolver {
+    pub fn resolve(
+        &self,
+        importer: &Path,
+        literal: &str,
+    ) -> Result<ResolvedLuauModule, LuauModuleResolutionError> {
+        self.index
+            .resolve_luau_requirement(importer, literal, &self.extension, self.separator)
+    }
+}
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ProjectModel {
@@ -116,6 +160,17 @@ impl ProjectModel {
         &self.workspaces
     }
 
+    /// Apply editor analysis preferences after resolving the project layout.
+    pub fn with_analysis_preferences(
+        mut self,
+        apply: impl Fn(&mut crate::DiagnosticsConfig, &mut crate::EcsConfig),
+    ) -> Self {
+        for workspace in &mut self.workspaces {
+            apply(&mut workspace.config.diagnostics, &mut workspace.config.ecs);
+        }
+        self
+    }
+
     pub fn primary_workspace(&self) -> Option<&ProjectWorkspace> {
         self.workspaces.first()
     }
@@ -137,38 +192,6 @@ impl ProjectModel {
     ) -> Option<PathBuf> {
         self.workspace_for_path(current_path)
             .and_then(|workspace| workspace.resolve_required_module(module))
-    }
-
-    pub fn resolve_imported_module(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-    ) -> Option<PathBuf> {
-        let current_path = current_path.as_ref();
-
-        self.workspace_for_path(current_path)
-            .and_then(|workspace| workspace.resolve_imported_module(current_path, specifier))
-    }
-
-    pub fn resolve_type_imported_module(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-    ) -> Option<PathBuf> {
-        let current_path = current_path.as_ref();
-        self.workspace_for_path(current_path)
-            .and_then(|workspace| workspace.resolve_type_imported_module(current_path, specifier))
-    }
-
-    pub fn module_name_for_import(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-    ) -> Option<String> {
-        let current_path = current_path.as_ref();
-
-        self.workspace_for_path(current_path)
-            .and_then(|workspace| workspace.module_name_for_import(current_path, specifier))
     }
 
     pub fn import_specifier_for_path(
@@ -278,13 +301,19 @@ impl ProjectWorkspace {
     }
 
     pub fn is_spec_path(&self, path: &Path) -> bool {
-        path.extension()
-            .and_then(|s| s.to_str())
-            .is_some_and(|ext| ext == self.config.extension || ext == "lua")
-            && path
-                .file_stem()
+        (if self.config.language == ProjectLanguage::Luau {
+            matches!(
+                self.source_classification(path),
+                ProjectSourceKind::Typed | ProjectSourceKind::Lua
+            )
+        } else {
+            path.extension()
                 .and_then(|s| s.to_str())
-                .is_some_and(|stem| stem.ends_with("_spec"))
+                .is_some_and(|ext| ext == self.config.extension || ext == "lua")
+        }) && path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .is_some_and(|stem| stem.ends_with("_spec"))
     }
 
     pub fn is_production_path(&self, path: &Path) -> bool {
@@ -296,6 +325,22 @@ impl ProjectWorkspace {
 
     pub fn output_roots(&self) -> &[PathBuf] {
         &self.output_roots
+    }
+
+    /// Output-only VFS exclusions. An in-place layout has authored sources
+    /// inside its output root, where discovery excludes recorded unchanged
+    /// build artifacts individually.
+    pub fn analysis_output_roots(&self) -> Vec<PathBuf> {
+        self.output_roots
+            .iter()
+            .filter(|output| {
+                !self
+                    .source_roots
+                    .iter()
+                    .any(|source| source.starts_with(output))
+            })
+            .cloned()
+            .collect()
     }
 
     pub fn primary_output_root(&self) -> &Path {
@@ -336,7 +381,7 @@ impl ProjectWorkspace {
         source_path: impl AsRef<Path>,
     ) -> Option<Vec<PathBuf>> {
         let source_path = normalize_path(source_path);
-        if is_tua_declaration_path(&source_path, &self.config.extension) {
+        if self.source_classification(&source_path) == ProjectSourceKind::Declaration {
             return Some(Vec::new());
         }
         let mirrored = self.mirrored_output_path_for_source(&source_path)?;
@@ -365,6 +410,75 @@ impl ProjectWorkspace {
     pub fn module_path_workspace(&self) -> ProjectModuleWorkspace {
         ProjectModuleWorkspace::new(self.root.clone(), self.require_roots.iter().cloned())
             .with_type_libraries(self.type_libraries.iter().cloned())
+            .with_file_associations(self.file_associations.iter().cloned())
+    }
+
+    pub fn luau_module_resolver(&self, snapshot: &VfsSnapshot) -> LuauModuleResolver {
+        LuauModuleResolver {
+            index: ModulePathIndex::build(
+                &[self.module_path_workspace()],
+                snapshot.files().map(|file| file.path()),
+                self.source_roots(),
+                self.require_path_separator,
+            ),
+            extension: self.config.extension.clone(),
+            separator: self.require_path_separator,
+        }
+    }
+
+    /// Capture config inputs outside the semantic engine. Only ancestors of
+    /// admitted source paths within explicitly configured roots are read;
+    /// editor overlays may replace or introduce a local .luaurc.
+    pub fn luau_config_sources(
+        &self,
+        source_paths: &[PathBuf],
+        overlays: &BTreeMap<PathBuf, String>,
+    ) -> Result<BTreeMap<PathBuf, String>, crate::Diagnostic> {
+        let mut directories = BTreeSet::from([(self.root.clone(), self.root.clone())]);
+        for path in source_paths {
+            let root = if path.starts_with(&self.root) {
+                Some(self.root())
+            } else {
+                self.require_roots
+                    .iter()
+                    .map(PathBuf::as_path)
+                    .chain(self.type_libraries.iter().map(ProjectTypeLibrary::root))
+                    .filter(|root| path.starts_with(root))
+                    .max_by_key(|root| root.components().count())
+            };
+            let Some(root) = root else {
+                continue;
+            };
+            let Some(parent) = path.parent() else {
+                continue;
+            };
+            for directory in parent.ancestors().take_while(|dir| dir.starts_with(root)) {
+                directories.insert((root.to_path_buf(), directory.to_path_buf()));
+            }
+        }
+        let mut inputs = BTreeMap::new();
+        for (root, directory) in directories {
+            let path = directory.join(".luaurc");
+            crate::path_security::reject_symlink_path(&root, &path).map_err(|message| {
+                crate::Diagnostic::error(&path, 1, 1, message)
+                    .with_code(crate::DiagnosticCode::CONFIG_IO)
+            })?;
+            if let Some(source) = overlays.get(&path) {
+                inputs.insert(path, source.clone());
+                continue;
+            }
+            match crate::input_limits::read_text(&path, crate::input_limits::MAX_CONFIG_BYTES) {
+                Ok(source) => {
+                    inputs.insert(path, source);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(crate::Diagnostic::error(&path, 1, 1, error.to_string())
+                        .with_code(crate::DiagnosticCode::CONFIG_IO))
+                }
+            }
+        }
+        Ok(inputs)
     }
 
     pub fn type_libraries(&self) -> &[ProjectTypeLibrary] {
@@ -401,25 +515,36 @@ impl ProjectWorkspace {
     }
 
     pub fn source_kind_for_path(&self, path: impl AsRef<Path>) -> Option<VfsSourceKind> {
-        let path = path.as_ref();
-        let extension = path.extension().and_then(|extension| extension.to_str());
+        self.source_classification(path).vfs_kind()
+    }
 
-        if extension == Some("tdialogue") {
-            return Some(VfsSourceKind::Dialogue);
+    pub fn source_classification(&self, path: impl AsRef<Path>) -> ProjectSourceKind {
+        classify_workspace_source_path(
+            path.as_ref(),
+            &self.root,
+            self.config.language,
+            &self.config.extension,
+            &self.file_associations,
+        )
+    }
+
+    /// Require explicit adoption for typed project inputs before they enter
+    /// an analyzer. Callers apply project ownership and exclusions first.
+    pub fn luau_adoption_diagnostic(&self, path: &Path) -> Option<crate::Diagnostic> {
+        if self.config.language == ProjectLanguage::Luau {
+            return None;
         }
-
-        if extension.is_some_and(|extension| extension == self.config.extension) {
-            return Some(VfsSourceKind::Tua);
-        }
-
-        if extension == Some("lua") {
-            return Some(VfsSourceKind::Lua);
-        }
-
-        self.file_associations
-            .iter()
-            .find(|association| path_matches_any_root(path, &association.pattern, &self.root))
-            .map(|association| association.kind)
+        let standard_typed = classify_workspace_source_path(
+            path,
+            &self.root,
+            ProjectLanguage::Luau,
+            &self.config.extension,
+            &self.file_associations,
+        )
+        .is_typed();
+        let formerly_typed_lua = self.config.extension == "lua"
+            && path.extension().is_some_and(|extension| extension == "lua");
+        (standard_typed || formerly_typed_lua).then(|| luau_adoption_required(path))
     }
 
     pub fn is_ignored(&self, path: impl AsRef<Path>) -> bool {
@@ -432,11 +557,11 @@ impl ProjectWorkspace {
 
     pub fn module_name_for_path(&self, path: impl AsRef<Path>) -> Option<String> {
         let path = path.as_ref();
-        crate::module_graph::runtime_module_key_for_path(
-            path,
-            &self.require_roots,
-            self.require_path_separator,
-        )
+        self.require_roots
+            .iter()
+            .filter(|root| path.starts_with(root))
+            .max_by_key(|root| root.components().count())
+            .and_then(|root| crate::module_name_for_path(root, path, self.require_path_separator))
     }
 
     pub fn resolve_required_module(&self, module: &str) -> Option<PathBuf> {
@@ -452,105 +577,6 @@ impl ProjectWorkspace {
         }
 
         None
-    }
-
-    pub fn resolve_imported_module(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-    ) -> Option<PathBuf> {
-        if is_child_relative_import_specifier(specifier) {
-            return self.resolve_child_imported_module(current_path, specifier);
-        }
-
-        if is_parent_relative_import_specifier(specifier) {
-            return None;
-        }
-
-        if is_project_import_specifier(specifier) {
-            self.resolve_required_module(specifier)
-        } else {
-            None
-        }
-    }
-
-    pub fn resolve_type_imported_module(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-    ) -> Option<PathBuf> {
-        if is_child_relative_import_specifier(specifier) {
-            return self.resolve_child_imported_module_with_declarations(
-                current_path,
-                specifier,
-                true,
-            );
-        }
-        if !is_project_import_specifier(specifier) {
-            return None;
-        }
-        let relative = module_relative_path(specifier, self.require_path_separator);
-        let extensions = module_extensions(&self.config.extension);
-        for root in &self.require_roots {
-            for candidate in module_candidates_with_declarations(root, &relative, &extensions, true)
-            {
-                if candidate.is_file() {
-                    return Some(normalize_path(candidate));
-                }
-            }
-        }
-        None
-    }
-
-    fn resolve_child_imported_module(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-    ) -> Option<PathBuf> {
-        self.resolve_child_imported_module_with_declarations(current_path, specifier, false)
-    }
-
-    fn resolve_child_imported_module_with_declarations(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-        include_declarations: bool,
-    ) -> Option<PathBuf> {
-        let base = child_relative_import_base(current_path.as_ref(), specifier)?;
-        let extensions = module_extensions(&self.config.extension);
-
-        if let Some(extension) = base.extension().and_then(|extension| extension.to_str()) {
-            if extension != "lua" && extension != "tdialogue" && extension != self.config.extension
-            {
-                return None;
-            }
-        }
-
-        let candidates = if base.extension().is_some() {
-            vec![base]
-        } else {
-            import_module_candidates_with_declarations(&base, &extensions, include_declarations)
-        };
-
-        for candidate in candidates {
-            let candidate = normalize_path(candidate);
-
-            if candidate.is_file() && self.module_name_for_path(&candidate).is_some() {
-                return Some(candidate);
-            }
-        }
-
-        None
-    }
-
-    pub fn module_name_for_import(
-        &self,
-        current_path: impl AsRef<Path>,
-        specifier: &str,
-    ) -> Option<String> {
-        let path = self.resolve_imported_module(current_path, specifier)?;
-
-        self.module_name_for_path(path)
     }
 
     pub fn import_specifier_for_path(
@@ -661,69 +687,10 @@ pub(crate) fn module_extensions(project_extension: &str) -> Vec<&str> {
 }
 
 fn module_candidates(root: &Path, relative: &Path, extensions: &[&str]) -> Vec<PathBuf> {
-    module_candidates_with_declarations(root, relative, extensions, false)
-}
-
-fn module_candidates_with_declarations(
-    root: &Path,
-    relative: &Path,
-    extensions: &[&str],
-    include_declarations: bool,
-) -> Vec<PathBuf> {
     let base = root.join(relative);
     let mut candidates = Vec::new();
 
     for extension in extensions {
-        if include_declarations && !matches!(*extension, "lua" | "tdialogue") {
-            candidates.push(base.with_extension(format!("d.{extension}")));
-            candidates.push(base.join(format!("init.d.{extension}")));
-        }
-        candidates.push(base.with_extension(extension));
-        candidates.push(base.join(format!("init.{extension}")));
-    }
-
-    candidates
-}
-
-fn child_relative_import_base(current_path: &Path, specifier: &str) -> Option<PathBuf> {
-    if !is_child_relative_import_specifier(specifier) {
-        return None;
-    }
-
-    Some(normalize_path(current_path.parent()?.join(specifier)))
-}
-
-fn is_child_relative_import_specifier(specifier: &str) -> bool {
-    specifier.starts_with("./") && !has_parent_path_component(specifier)
-}
-
-fn is_project_import_specifier(specifier: &str) -> bool {
-    !specifier.is_empty() && !specifier.starts_with('.') && !has_parent_path_component(specifier)
-}
-
-fn is_parent_relative_import_specifier(specifier: &str) -> bool {
-    specifier.starts_with("../")
-        || specifier.starts_with("./") && has_parent_path_component(specifier)
-}
-
-fn has_parent_path_component(specifier: &str) -> bool {
-    Path::new(specifier)
-        .components()
-        .any(|component| matches!(component, std::path::Component::ParentDir))
-}
-
-fn import_module_candidates_with_declarations(
-    base: &Path,
-    extensions: &[&str],
-    include_declarations: bool,
-) -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-
-    for extension in extensions {
-        if include_declarations && !matches!(*extension, "lua" | "tdialogue") {
-            candidates.push(base.with_extension(format!("d.{extension}")));
-            candidates.push(base.join(format!("init.d.{extension}")));
-        }
         candidates.push(base.with_extension(extension));
         candidates.push(base.join(format!("init.{extension}")));
     }

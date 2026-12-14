@@ -119,3 +119,61 @@ fn config_code_action_fixes_unknown_key_suggestions() {
         "missing_requires"
     );
 }
+
+#[test]
+fn adopted_project_configuration_reports_overlay_errors_and_offers_schema_edits() {
+    let project = TempProject::new("adopted-configuration-diagnostics");
+    let saved = "language = \"luau\"\n";
+    let source =
+        format!("{saved}diagnostics = {{ globals = [\"🕹️\"], missing_requirez = true }}\n");
+    project.write("tua.toml", saved);
+    let uri = project.uri_for("tua.toml");
+    let pull = |id| {
+        json!({"jsonrpc":"2.0","id":id,"method":"textDocument/diagnostic",
+        "params":{"textDocument":{"uri":uri}}})
+    };
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), true));
+    server.send(did_open(&uri, &source));
+    server.send(pull(2));
+    let diagnostic = response_with_id(server.output(), 2)["result"]["items"][0].clone();
+    assert_eq!(diagnostic["code"], "TL3001");
+    assert!(diagnostic["message"]
+        .as_str()
+        .unwrap()
+        .contains("missing_requires"));
+    let range = json!({
+        "start": lsp_position_of(&source, "missing_requirez"),
+        "end": lsp_position_after(&source, "missing_requirez"),
+    });
+    assert_eq!(diagnostic["range"], range);
+    server.send(code_action_request_with_only(
+        3,
+        &uri,
+        &["quickfix"],
+        vec![diagnostic.clone()],
+    ));
+    let action = code_action_result(server.output(), 3, 0);
+    let edit = &action["edit"]["changes"][&uri][0];
+    assert_eq!(edit["range"], range);
+    assert_eq!(edit["newText"], "missing_requires");
+    server.send(code_action_request_with_only(
+        4,
+        &uri,
+        &["source.fixAll"],
+        vec![diagnostic],
+    ));
+    assert_eq!(response_with_id(server.output(), 4)["result"], json!([]));
+
+    let corrected = source.replace("missing_requirez", "missing_requires");
+    server.send(did_change(&uri, &corrected, 2));
+    server.send(pull(5));
+    assert_eq!(
+        response_with_id(server.output(), 5)["result"]["items"],
+        json!([])
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.path.join("tua.toml")).unwrap(),
+        saved
+    );
+}

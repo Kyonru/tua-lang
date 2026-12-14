@@ -1,7 +1,5 @@
-use std::path::Path;
-
 use crate::source_text::{dotted_chain_at_position, line_at};
-use crate::{parse_tua_source, Diagnostic, ParsedSource, SourcePosition, SourceSpan};
+use crate::{ParsedSource, SourcePosition, SourceSpan};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SelectionRange {
@@ -9,24 +7,22 @@ pub struct SelectionRange {
     pub parent: Option<Box<SelectionRange>>,
 }
 
-pub fn selection_ranges_tua_source(
-    path: impl AsRef<Path>,
-    source: impl Into<String>,
-    positions: &[SourcePosition],
-) -> Result<Vec<Option<SelectionRange>>, Vec<Diagnostic>> {
-    let source = source.into();
-
-    match parse_tua_source(path, source.clone()) {
-        Ok(parsed) => Ok(selection_ranges_parsed_source(&parsed, positions)),
-        Err(_) => Ok(selection_ranges_source(&source, None, positions)),
-    }
-}
-
 pub fn selection_ranges_parsed_source(
     parsed: &ParsedSource,
     positions: &[SourcePosition],
 ) -> Vec<Option<SelectionRange>> {
     selection_ranges_source(&parsed.source, parsed.span, positions)
+}
+
+/// Word and line selection for authored dialogue prose.
+pub fn selection_ranges_dialogue_source(
+    source: &str,
+    positions: &[SourcePosition],
+) -> Vec<Option<SelectionRange>> {
+    positions
+        .iter()
+        .map(|position| selection_range_at(source, None, &[], *position))
+        .collect()
 }
 
 pub(crate) fn selection_ranges_source(

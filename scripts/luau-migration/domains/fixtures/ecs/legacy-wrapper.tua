@@ -1,0 +1,17 @@
+local Velocity = ECS.component("Velocity", { dx = "number", dy = "number", label = "string" })
+local world = ECS.world()
+local id = world:create()
+local readVelocity = world:reader(Velocity)
+local function findVelocity(entity: number)
+  local velocity = readVelocity(entity)
+  if velocity and velocity.dx < 0 then
+    return nil
+  end
+  return velocity
+end
+local velocity = findVelocity(id)
+if velocity then
+  local label: string = velocity.label
+  print(label)
+end
+return velocity

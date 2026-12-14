@@ -1,0 +1,35 @@
+language = "luau"
+source = "src"
+out = "build"
+target = "love11-luajit"
+
+[scene3d]
+enabled = true
+
+[[asset_pipelines]]
+name = "floor"
+builtin = "scene3d-model"
+inputs = ["models/dungeon/template-floor.glb", "models/dungeon/Textures/colormap.png"]
+output = "src/generated/floor"
+options = { source = "models/dungeon/template-floor.glb" }
+
+[[asset_pipelines]]
+name = "wall"
+builtin = "scene3d-model"
+inputs = ["models/dungeon/template-wall.glb", "models/dungeon/Textures/colormap.png"]
+output = "src/generated/wall"
+options = { source = "models/dungeon/template-wall.glb", packed = true }
+
+[[asset_pipelines]]
+name = "gate"
+builtin = "scene3d-model"
+inputs = ["models/dungeon/gate-door.glb", "models/dungeon/Textures/colormap.png"]
+output = "src/generated/gate"
+options = { source = "models/dungeon/gate-door.glb", animation = true }
+
+[[asset_pipelines]]
+name = "employee"
+builtin = "scene3d-model"
+inputs = ["models/mini-shop/character-employee.glb", "models/mini-shop/Textures/colormap.png"]
+output = "src/generated/employee"
+options = { source = "models/mini-shop/character-employee.glb", animation = true }

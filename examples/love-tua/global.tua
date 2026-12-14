@@ -1,4 +1,4 @@
-import type { Bullet } from "./types"
+type Bullet = index<typeof(require("./types")), "Bullet">
 
 -- Object pooling makes projectile reuse explicit without losing Bullet types.
 local bullets = objectPool({
@@ -15,7 +15,7 @@ local bullets = objectPool({
   initial = 48,
 })
 
-local activeBullets: Bullet[] = {}
+local activeBullets: { Bullet } = {}
 
 -- The store owns observable run data instead of spreading globals through the
 -- callbacks. Its shape is inferred from this table.

@@ -1,0 +1,26 @@
+local marker = { x = 160, y = 90 }
+local inside = false
+
+function love.load()
+  Shove.setResolution(320, 180, { fitMethod = "pixel", renderMode = "layer" })
+  Shove.setWindowMode(800, 600, { resizable = true })
+  Shove.createLayer("hud", { zIndex = 2 })
+end
+
+function love.mousemoved(x, y)
+  local hit, vx, vy = Shove.screenToViewport(x, y)
+  inside = hit
+  if hit then
+    marker.x, marker.y = vx, vy
+  end
+end
+
+function love.draw()
+  Shove.beginDraw()
+  love.graphics.clear(0.1, 0.13, 0.2)
+  love.graphics.circle("line", marker.x, marker.y, 5)
+  Shove.beginLayer("hud")
+  love.graphics.print(inside and "Inside viewport" or "Move pointer into viewport", 8, 8)
+  Shove.endLayer()
+  Shove.endDraw()
+end

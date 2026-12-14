@@ -4,8 +4,12 @@ use super::*;
 fn nested_localization_project_does_not_flag_configured_i18n_as_undefined() {
     let project = TempProject::new("nested-localization-diagnostics");
     project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\n[diagnostics]\nundefined_variables = true\n",
+    );
+    project.write(
         "examples/features/tua.toml",
-        "source = 'src'\n[diagnostics]\nundefined_variables = true\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n",
+        "language = 'luau'\nsource = 'src'\n[diagnostics]\nundefined_variables = true\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n",
     );
     project.write(
         "examples/features/src/locales/en.lua",
@@ -54,9 +58,9 @@ fn nested_localization_project_does_not_flag_configured_i18n_as_undefined() {
     for publication in publications {
         let diagnostics = publication["params"]["diagnostics"].as_array().unwrap();
         assert!(
-            !diagnostics
-                .iter()
-                .any(|diagnostic| diagnostic["code"] == "TL4004"),
+            !diagnostics.iter().any(|diagnostic| diagnostic["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("I18n"))),
             "the nested [i18n] config should apply to every diagnostic phase: {diagnostics:#?}"
         );
     }
@@ -65,13 +69,20 @@ fn nested_localization_project_does_not_flag_configured_i18n_as_undefined() {
     let outer_source = "return I18n.t('menu.greeting')\n";
     project.write("src/outer.tua", outer_source);
     server.send(did_open(&outer_uri, outer_source));
-    assert!(last_published_diagnostics(server.output(), &outer_uri)
-        .iter()
-        .any(|diagnostic| diagnostic["code"] == "TL4004"));
+    let outer_diagnostics = last_published_diagnostics(server.output(), &outer_uri);
+    assert!(
+        outer_diagnostics.iter().any(|diagnostic| {
+            diagnostic["code"] == "TL2010"
+                && diagnostic["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("I18n"))
+        }),
+        "{outer_diagnostics:#?}"
+    );
 
     project.write(
         "examples/other/tua.toml",
-        "source = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n",
+        "language = 'luau'\nsource = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n",
     );
     project.write(
         "examples/other/src/locales/en.lua",
@@ -108,7 +119,7 @@ fn nested_localization_project_does_not_flag_configured_i18n_as_undefined() {
 #[test]
 fn localization_editor_requests_follow_catalog_overlay_and_cross_file_wrapper() {
     let project = TempProject::new("localization-editor");
-    let config = "source = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n";
+    let config = "language = 'luau'\nsource = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n";
     let catalog = "return { en = { menu = { play = 'Play %{name}' } } }\n";
     let wrapper = "local function translate(key: I18nKey) return I18n.t(key) end\nreturn { translate = translate }\n";
     let source = "local translate = require('wrapper').translate\nlocal other = translate(\"menu.play\")\nlocal title = I18n.t(\"menu.play\", { name = 'Ada' })\nlocal incomplete = translate(\"menu.pl\")\n";
@@ -136,14 +147,19 @@ fn localization_editor_requests_follow_catalog_overlay_and_cross_file_wrapper() 
     assert!(
         response_with_id(&output, 6)["result"]["signatures"][0]["label"]
             .as_str()
-            .is_some_and(|label| label.contains("I18nKey") && label.contains("I18nLocale"))
+            .is_some_and(|label| {
+                label.contains("key: string")
+                    && label.contains("args: I18nArgs?")
+                    && label.contains("locale: string?")
+                    && label.ends_with("-> string")
+            })
     );
 }
 
 #[test]
 fn localization_catalog_request_reports_static_coverage_without_running_lua() {
     let project = TempProject::new("localization-catalog-view");
-    project.write("tua.toml", "source = 'src'\n[i18n]\nenabled = true\ndefault_locale = 'en'\nfallback_locale = 'en'\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n[[i18n.catalogs]]\nlocale = 'fr'\npath = 'locales/fr.lua'\n");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n[i18n]\nenabled = true\ndefault_locale = 'en'\nfallback_locale = 'en'\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n[[i18n.catalogs]]\nlocale = 'fr'\npath = 'locales/fr.lua'\n");
     project.write("src/main.tua", "print(I18n.t('menu.play'))\n");
     project.write(
         "src/locales/en.lua",
@@ -168,9 +184,35 @@ fn localization_catalog_request_reports_static_coverage_without_running_lua() {
 }
 
 #[test]
+fn stock_localization_explorer_uses_the_selected_projects_catalog() {
+    let first = TempProject::new("stock-localization-first");
+    let second = TempProject::new("stock-localization-second");
+    let config = "source = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'en.lua'\n";
+    first.write("tua.toml", config);
+    second.write("tua.toml", config);
+    first.write("src/en.lua", "return { en = { play = 'Play first' } }\n");
+    second.write("src/en.lua", "return { en = { play = 'Play second' } }\n");
+
+    let uri = second.uri_for("src/en.lua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_workspace_folders(
+        1,
+        [first.uri(), second.uri()],
+    ));
+    server.send(json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tua/localizationCatalog",
+        "params": { "uri": uri, "search": "play" }
+    }));
+    let result = &response_with_id(server.output(), 2)["result"];
+    assert_eq!(result["total"], 1);
+    assert_eq!(result["rows"][0]["cells"][0]["preview"], "Play second");
+    assert_eq!(result["rows"][0]["cells"][0]["uri"], uri);
+}
+
+#[test]
 fn localization_unknown_key_action_edits_the_fallback_catalog() {
     let project = TempProject::new("localization-key-action");
-    project.write("tua.toml", "source = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'locales/en.lua'\n");
     project.write(
         "src/locales/en.lua",
         "return { en = { menu = { play = 'Play' } } }\n",
@@ -235,40 +277,44 @@ fn dialogue_localization_explorer_navigates_sources_and_refreshes_unsaved_prose(
     assert!(response_with_id(server.output(), 4)
         .to_string()
         .contains("en.lua"));
-    server.send(did_change(&uri, &source.replace(": Hello", ": Changed"), 2));
+    let edited = source.replace(": Hello", ": Changed");
+    server.send(did_change(&uri, &edited, 2));
     server.send(json!({"jsonrpc":"2.0","id":5,"method":"tua/localizationCatalog","params":{"uri":uri,"search":"hello"}}));
     assert_eq!(
         response_with_id(server.output(), 5)["result"]["rows"][0]["source"]["preview"],
         "Changed"
     );
+    server.send(hover_request(6, &uri, &edited, "hello"));
+    assert_hover_contains(server.output(), 6, "dialogue text: hello\nChanged");
 }
 
 #[test]
 fn dialogue_text_id_rename_has_unquoted_source_edits_and_overlay_conflicts() {
     let project = TempProject::new("dialogue-id-rename");
-    project.write("tua.toml", "source = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'en.lua'\n");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'en.lua'\n");
     let catalog = "return { en = { shop = { hello = 'Hello', taken = 'Other' } } }";
     project.write("src/en.lua", catalog);
     project.write("src/main.tua", "return I18n.t('shop.hello')");
     let source = "@dialogue 1\n[start]\n// @id shop.hello\n: é🦆 Hello (end)\n";
     project.write("src/scene.tdialogue", source);
+    project.write("src/other/tua.toml", "language = 'luau'\nsource = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'en.lua'\n");
+    project.write("src/other/src/en.lua", catalog);
+    let other_source = source.replace(" (end)", "") + "// @id shop.welcome\n: Nested (end)\n";
+    project.write("src/other/src/scene.tdialogue", &other_source);
     let uri = project.uri_for("src/scene.tdialogue");
+    let other_uri = project.uri_for("src/other/src/scene.tdialogue");
     let mut server = TestServer::new();
     server.send(initialize_with_root(1, project.uri()));
     let mut open = did_open(&uri, source);
     open["params"]["textDocument"]["languageId"] = json!("tdialogue");
     server.send(open);
-    project.write("src/other/tua.toml", "source = 'src'\n[i18n]\nenabled = true\n[[i18n.catalogs]]\nlocale = 'en'\npath = 'en.lua'\n");
-    project.write("src/other/src/en.lua", catalog);
-    let other_source = source.replace(" (end)", "") + "// @id shop.welcome\n: Nested (end)\n";
-    project.write("src/other/src/scene.tdialogue", &other_source);
-    let other_uri = project.uri_for("src/other/src/scene.tdialogue");
     let mut other_open = did_open(&other_uri, &other_source);
     other_open["params"]["textDocument"]["languageId"] = json!("tdialogue");
     server.send(other_open);
     server.send(prepare_rename_request(2, &uri, source, "shop.hello", 6));
-    let prepared = &response_with_id(server.output(), 2)["result"];
-    assert_eq!(prepared["placeholder"], "hello");
+    let prepare_response = response_with_id(server.output(), 2);
+    let prepared = &prepare_response["result"];
+    assert_eq!(prepared["placeholder"], "hello", "{prepare_response}");
     assert_eq!(prepared["range"]["start"], json!({"line":2,"character":7}));
     assert_eq!(prepared["range"]["end"], json!({"line":2,"character":17}));
     server.send(rename_request(3, &uri, source, "shop.hello", 6, "welcome"));

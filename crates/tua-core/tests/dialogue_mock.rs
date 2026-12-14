@@ -226,12 +226,13 @@ fn dialogue_mock_bounds_manually_constructed_conditions() {
 
 #[test]
 fn dialogue_mock_preview_probes_conditions_independently_with_ownership() {
-    use tua_core::analysis::AnalysisHost;
+    use std::path::Path;
+    use tua_core::analysis::luau_dialogue_contracts::LuauDialogueEditorFacts;
     use tua_core::dialogue_asset::preview::DialogueMockConditionKind;
     let source = "@dialogue 1\n@context \"context\"\n[gate]\n@branch context.ready [target:shop] [else:shop]\n[shop]\n// @id prompt\n: Choose\n// @id choice\n-> Buy [target:gate]\n@visible false\n@enabled context.coins > 0\n@fallback gate\n";
-    let mut host = AnalysisHost::new();
-    host.set_file("scene.tdialogue", source);
-    let preview = host.snapshot().dialogue_preview("scene.tdialogue").unwrap();
+    let preview = LuauDialogueEditorFacts::default()
+        .preview(Path::new("scene.tdialogue"), source)
+        .unwrap();
     let facts =
         DialogueMockContext::parse(r#"{"context":{"ready":true,"coins":"invalid"}}"#).unwrap();
     let result = preview.evaluate_conditions(&facts);

@@ -17,22 +17,10 @@ pub(crate) struct SourceFile {
     pub(crate) kind: SourceKind,
 }
 
-pub(crate) fn discover_build_files(
+fn discover_classified_files(
     source_dir: &Path,
-    extension: &str,
-    excluded_dir: Option<&Path>,
-) -> Result<Vec<SourceFile>, Diagnostic> {
-    discover_build_files_with_exclusions(
-        source_dir,
-        extension,
-        &excluded_dir.into_iter().collect::<Vec<_>>(),
-    )
-}
-
-pub(crate) fn discover_build_files_with_exclusions(
-    source_dir: &Path,
-    extension: &str,
     excluded_dirs: &[&Path],
+    classify: impl Fn(&Path) -> SourceKind,
 ) -> Result<Vec<SourceFile>, Diagnostic> {
     let mut files = Vec::new();
 
@@ -42,7 +30,7 @@ pub(crate) fn discover_build_files_with_exclusions(
         &|path| {
             Some(SourceFile {
                 path: path.to_path_buf(),
-                kind: SourceKind::for_path(path, extension),
+                kind: classify(path),
             })
         },
         &mut files,
@@ -58,36 +46,93 @@ pub(crate) fn discover_project_files(
     include_tests: bool,
     excluded: &[&Path],
 ) -> Result<Vec<SourceFile>, Diagnostic> {
+    discover_project_inputs(workspace, include_tests, excluded, false)
+}
+
+pub(crate) fn discover_project_files_before_generation(
+    workspace: &ProjectWorkspace,
+    include_tests: bool,
+    excluded: &[&Path],
+) -> Result<Vec<SourceFile>, Diagnostic> {
+    discover_project_inputs(workspace, include_tests, excluded, true)
+}
+
+fn discover_project_inputs(
+    workspace: &ProjectWorkspace,
+    include_tests: bool,
+    excluded: &[&Path],
+    allow_missing_primary: bool,
+) -> Result<Vec<SourceFile>, Diagnostic> {
     let test_root = workspace.test_source_root();
     let mut excluded = excluded.to_vec();
+    let metadata = workspace.root().join(".tua");
+    let distribution = workspace.root().join("dist");
+    excluded.extend([metadata.as_path(), distribution.as_path()]);
     if !include_tests {
         if let Some(root) = &test_root {
             excluded.push(root);
         }
     }
-    let mut files = discover_build_files_with_exclusions(
-        workspace.primary_source_root(),
-        &workspace.config().extension,
-        &excluded,
-    )?;
+    let classify =
+        |path: &Path| SourceKind::from_project_kind(workspace.source_classification(path));
+    let primary = workspace.primary_source_root();
+    let mut files = if allow_missing_primary
+        && fs::symlink_metadata(primary).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+    {
+        Vec::new()
+    } else {
+        discover_classified_files(primary, &excluded, classify)?
+    };
     if include_tests {
         if let Some(root) = &test_root {
             if !root.starts_with(workspace.primary_source_root()) {
-                files.extend(discover_build_files_with_exclusions(
-                    root,
-                    &workspace.config().extension,
-                    &excluded,
-                )?);
+                files.extend(discover_classified_files(root, &excluded, classify)?);
             }
         }
     }
     files.retain(|file| {
         !workspace.is_type_library_path(&file.path)
             && (include_tests || workspace.is_production_path(&file.path))
+            && !workspace.is_ignored(&file.path)
     });
+    files.retain(|file| {
+        file.path != workspace.primary_output_root().join(".tuahotreload")
+            && file.path != workspace.primary_output_root().join(".tuahotreload.tmp")
+    });
+    // In-place generated files are not authored inputs. Admit edited
+    // artifacts as files so collision planning cannot overwrite them.
+    use tua_core::project_model::output_ownership::{ProjectOutputOwnership, MANIFEST};
+    let ownership = ProjectOutputOwnership::load(workspace)
+        .map_err(|error| io_diagnostic(&workspace.primary_output_root().join(MANIFEST), error))?;
+    let manifest = ownership.manifest_path();
+    let mut admitted = Vec::with_capacity(files.len());
+    for file in files {
+        if file.path == manifest
+            || ownership
+                .is_owned_unchanged(&file.path)
+                .map_err(|error| io_diagnostic(&file.path, error))?
+        {
+            continue;
+        }
+        admitted.push(file);
+    }
+    files = admitted;
     files.sort_by(|a, b| a.path.cmp(&b.path));
     files.dedup_by(|a, b| a.path == b.path);
     Ok(files)
+}
+
+/// Output-only authored Lua is analysis input, not an emission/copy unit.
+/// The exact build manifest is the authority; never admit generated files.
+pub(crate) fn authored_output_lua_paths(
+    workspace: &ProjectWorkspace,
+) -> Result<Vec<PathBuf>, Diagnostic> {
+    use tua_core::project_model::output_ownership::{ProjectOutputOwnership, MANIFEST};
+    let manifest = workspace.primary_output_root().join(MANIFEST);
+    ProjectOutputOwnership::load(workspace)
+        .map_err(|error| io_diagnostic(&manifest, error))?
+        .authored_lua_paths(workspace)
+        .map_err(|error| io_diagnostic(&manifest, error))
 }
 
 pub(crate) fn read_source_file(path: &Path) -> Result<String, Diagnostic> {
@@ -98,9 +143,15 @@ pub(crate) fn load_type_libraries(
     host: &mut AnalysisHost,
     workspace: &ProjectWorkspace,
 ) -> Vec<Diagnostic> {
-    host.set_type_libraries(workspace.type_libraries().iter().cloned());
+    load_type_libraries_with_paths(host, workspace).0
+}
 
+pub(crate) fn load_type_libraries_with_paths(
+    host: &mut AnalysisHost,
+    workspace: &ProjectWorkspace,
+) -> (Vec<Diagnostic>, std::collections::BTreeSet<PathBuf>) {
     let mut diagnostics = Vec::new();
+    let mut admitted = std::collections::BTreeSet::new();
 
     for library in workspace.type_libraries() {
         let paths = match discover_lua_files(library.root()) {
@@ -113,13 +164,16 @@ pub(crate) fn load_type_libraries(
 
         for path in paths {
             match read_source_file(&path) {
-                Ok(source) => host.set_file_with_kind(path, source, AnalysisSourceKind::Lua),
+                Ok(source) => {
+                    admitted.insert(path.clone());
+                    host.set_file_with_kind(path, source, AnalysisSourceKind::Lua);
+                }
                 Err(diagnostic) => diagnostics.push(diagnostic),
             }
         }
     }
 
-    diagnostics
+    (diagnostics, admitted)
 }
 
 pub(crate) fn discover_lua_files(root: &Path) -> Result<Vec<PathBuf>, Diagnostic> {
@@ -147,9 +201,20 @@ fn discover_files_into<T>(
     for entry in entries {
         let entry = entry.map_err(|source| io_diagnostic(dir, source))?;
         let path = entry.path();
-        let file_type = entry
-            .file_type()
-            .map_err(|source| io_diagnostic(&path, source))?;
+        // Atomic compiler publication can be observed by an in-place
+        // watcher between create and rename. These reserved temporary
+        // names are never inputs, irrespective of the source suffix.
+        if path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with(".tua-stage-"))
+        {
+            continue;
+        }
+        let file_type = match entry.file_type() {
+            Ok(kind) => kind,
+            Err(source) if source.kind() == io::ErrorKind::NotFound => continue,
+            Err(source) => return Err(io_diagnostic(&path, source)),
+        };
 
         if file_type.is_dir() {
             if is_vcs_metadata_dir(&path) {
@@ -181,16 +246,15 @@ fn is_vcs_metadata_dir(path: &Path) -> bool {
 }
 
 impl SourceKind {
-    pub(crate) fn is_compiled(self) -> bool {
-        matches!(self, Self::Tua | Self::Dialogue)
-    }
-    pub(crate) fn for_path(path: &Path, extension: &str) -> Self {
-        if has_extension(path, "tdialogue") {
-            Self::Dialogue
-        } else if has_extension(path, extension) {
-            Self::Tua
-        } else {
-            Self::Asset
+    fn from_project_kind(kind: tua_core::ProjectSourceKind) -> Self {
+        match kind {
+            tua_core::ProjectSourceKind::Typed | tua_core::ProjectSourceKind::Declaration => {
+                Self::Tua
+            }
+            tua_core::ProjectSourceKind::Dialogue => Self::Dialogue,
+            tua_core::ProjectSourceKind::Lua
+            | tua_core::ProjectSourceKind::Configuration
+            | tua_core::ProjectSourceKind::Other => Self::Asset,
         }
     }
 }

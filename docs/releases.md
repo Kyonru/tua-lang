@@ -40,6 +40,17 @@ but are not platform code-signed today. Every archive and VSIX has an individual
 `.sha256` file, and the release includes one `SHA256SUMS` manifest verified by
 CI before publication.
 
+## Luau Migration Distribution
+
+The migration candidate's standalone archive and platform VSIX include the
+same statically linked analyzer binary, pinned upstream notices and a
+target-filtered compiled-component SBOM under `third-party/luau/`. The
+analyzer is available immediately after installation. New projects created
+by `tua init` select Luau. See the [migration guide](luau-migration.md) to
+adopt Luau in an existing project and the
+[execution ledger](plans/luau-migration-status.md) for qualification on the
+four supported development platforms.
+
 ## Verify A Download
 
 !!! warning "Verify release artifacts before installing them"

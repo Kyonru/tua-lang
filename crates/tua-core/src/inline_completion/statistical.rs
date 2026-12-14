@@ -3,7 +3,7 @@
 //! Tables are immutable and versioned by the surrounding project corpus. They
 //! retain token counts, not source lines. A bounded active-file scope entry
 //! may also retain the last analyzed source so parser coordinates can be
-//! mapped back to original Tua coordinates. When those facts are unavailable
+//! matched to authored byte ranges. When those facts are unavailable
 //! or stale, bare identifiers are conservatively treated as bound slots while
 //! field and method names remain concrete.
 
@@ -14,8 +14,6 @@ use std::sync::Arc;
 
 use full_moon::ast::LuaVersion;
 use full_moon::tokenizer::{Lexer, LexerResult, TokenType};
-
-use crate::{ParsedSource, ScopeDeclarationKind, ScopeMap, ScopeResolution, SourceSpan};
 
 use super::InlineCompletionBudget;
 
@@ -31,8 +29,6 @@ pub(crate) const MAX_FILE_BYTES: usize = 128 * 1024;
 pub(crate) const MAX_QUERY_FILES: usize = 64;
 pub(crate) const MAX_QUERY_BYTES: usize = 4 * 1024 * 1024;
 pub(crate) const MIN_SCORE: f64 = 0.85;
-pub(crate) const MAX_SCOPE_FACT_FILES: usize = 128;
-pub(crate) const MAX_SCOPE_FACT_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum RawToken {
@@ -65,27 +61,27 @@ pub(crate) struct StatisticalFileTable {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct StatisticalScopeFacts {
-    local_spans: Arc<BTreeSet<(usize, usize, usize, usize)>>,
+    local_spans: Arc<Vec<[usize; 2]>>,
     valid_through_offset: usize,
 }
 
 impl StatisticalScopeFacts {
-    pub(crate) fn from_parsed_scope(parsed: &ParsedSource, scope: &ScopeMap) -> Self {
+    pub(crate) fn from_native_scope(locals: Vec<[usize; 2]>, valid_through: usize) -> Self {
         Self {
-            local_spans: Arc::new(local_identifier_spans(parsed, scope)),
-            valid_through_offset: usize::MAX,
+            local_spans: Arc::new(locals),
+            valid_through_offset: valid_through,
         }
     }
 
     pub(crate) fn restricted_to_common_prefix(mut self, bytes: usize) -> Self {
-        self.valid_through_offset = bytes;
+        self.valid_through_offset = self.valid_through_offset.min(bytes);
         self
     }
 
     pub(crate) fn approximate_bytes(&self) -> usize {
         size_of::<Self>()
-            + self.local_spans.len()
-                * (size_of::<(usize, usize, usize, usize)>() + 3 * size_of::<usize>())
+            + size_of::<Vec<[usize; 2]>>()
+            + self.local_spans.capacity() * size_of::<[usize; 2]>()
     }
 }
 
@@ -108,13 +104,8 @@ struct Beam {
 }
 
 impl StatisticalFileTable {
-    pub(crate) fn build(parsed: &ParsedSource, scope: &ScopeMap) -> Option<Self> {
-        let tokens = tokenize(
-            &parsed.source,
-            &StatisticalScopeFacts::from_parsed_scope(parsed, scope),
-            0,
-            0,
-        )?;
+    pub(crate) fn build_from_source(source: &str, scope: &StatisticalScopeFacts) -> Option<Self> {
+        let tokens = tokenize(source, scope, 0)?;
         let mut counts = BTreeMap::<Vec<ModelToken>, BTreeMap<ModelToken, u32>>::new();
         let mut approximate_bytes = size_of::<Self>();
         'tokens: for next_index in 1..tokens.len() {
@@ -177,11 +168,7 @@ pub(crate) fn predict(
         return None;
     }
     let line_start = prefix.rfind('\n').map_or(0, |newline| newline + 1);
-    let base_line = prefix[..line_start]
-        .bytes()
-        .filter(|byte| *byte == b'\n')
-        .count();
-    let mut context = tokenize(&prefix[line_start..], scope, base_line, line_start)?;
+    let mut context = tokenize(&prefix[line_start..], scope, line_start)?;
     while context.last() == Some(&RawToken::Newline) {
         context.pop();
     }
@@ -372,7 +359,6 @@ fn distribution(
 fn tokenize(
     source: &str,
     scope: &StatisticalScopeFacts,
-    base_line: usize,
     base_offset: usize,
 ) -> Option<Vec<RawToken>> {
     let tokens = match Lexer::new(source, LuaVersion::luau()).collect() {
@@ -394,83 +380,26 @@ fn tokenize(
             TokenType::InterpolatedString { .. } => result.push(RawToken::UnknownString),
             TokenType::Number { text } => result.push(RawToken::Number(text.to_string())),
             TokenType::Identifier { identifier } => {
-                let mut span = SourceSpan::from_range(token.start_position(), token.end_position());
-                span.start.line += base_line;
-                span.end.line += base_line;
                 let member = matches!(result.last(), Some(RawToken::Symbol(symbol)) if symbol == "." || symbol == ":");
-                let beyond_cached_scope = base_offset.saturating_add(token.end_position().bytes())
-                    > scope.valid_through_offset;
-                result.push(
-                    if !member
-                        && (beyond_cached_scope || scope.local_spans.contains(&span_key(span)))
-                    {
-                        // Unknown bare identifiers from the changed suffix are
-                        // slots, never concrete project vocabulary. That keeps
-                        // cold and forward-typing queries useful without ever
-                        // inventing another file's local name.
-                        RawToken::SlotIdentifier(identifier.to_string())
-                    } else {
-                        RawToken::ConcreteIdentifier(identifier.to_string())
-                    },
-                );
+                let end = base_offset.saturating_add(token.end_position().bytes());
+                let beyond_cached_scope = end > scope.valid_through_offset;
+                let start = base_offset.saturating_add(token.start_position().bytes());
+                let local = scope.local_spans.binary_search(&[start, end]).is_ok();
+                result.push(if !member && (beyond_cached_scope || local) {
+                    // Unknown bare identifiers from the changed suffix are
+                    // slots, never concrete project vocabulary. That keeps
+                    // cold and forward-typing queries useful without ever
+                    // inventing another file's local name.
+                    RawToken::SlotIdentifier(identifier.to_string())
+                } else {
+                    RawToken::ConcreteIdentifier(identifier.to_string())
+                });
             }
             TokenType::Symbol { .. } => result.push(RawToken::Symbol(token.to_string())),
             _ => return None,
         }
     }
     Some(result)
-}
-
-fn local_identifier_spans(
-    parsed: &ParsedSource,
-    scope: &ScopeMap,
-) -> BTreeSet<(usize, usize, usize, usize)> {
-    let local_symbol = |id| {
-        scope.declaration(id).is_some_and(|declaration| {
-            matches!(
-                declaration.kind,
-                ScopeDeclarationKind::Local
-                    | ScopeDeclarationKind::Parameter
-                    | ScopeDeclarationKind::Function
-                    | ScopeDeclarationKind::ModuleAlias { .. }
-            )
-        })
-    };
-    scope
-        .declarations()
-        .iter()
-        .filter(|declaration| local_symbol(declaration.id))
-        .filter_map(|declaration| source_span(parsed, declaration.name_span).map(span_key))
-        .chain(scope.references().iter().filter_map(|reference| {
-            let ScopeResolution::Symbol(id) = reference.resolution else {
-                return None;
-            };
-            local_symbol(id)
-                .then(|| source_span(parsed, reference.span).map(span_key))
-                .flatten()
-        }))
-        .collect()
-}
-
-fn source_span(parsed: &ParsedSource, parser_span: SourceSpan) -> Option<SourceSpan> {
-    let start = parsed.raw.parser_position_origin(parser_span.start)?;
-    let end = parsed.raw.parser_position_origin(parser_span.end)?;
-    if start.class_generated || end.class_generated {
-        return None;
-    }
-    Some(SourceSpan {
-        start: start.source_position,
-        end: end.source_position,
-    })
-}
-
-fn span_key(span: SourceSpan) -> (usize, usize, usize, usize) {
-    (
-        span.start.line,
-        span.start.column,
-        span.end.line,
-        span.end.column,
-    )
 }
 
 fn normalize(tokens: &[RawToken]) -> (Vec<ModelToken>, BTreeMap<u8, RawToken>) {
@@ -661,26 +590,23 @@ fn model_token_bytes(token: &ModelToken) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{parse_tua_source, scope_map_parsed_source};
-    use std::path::Path;
+    use crate::analysis::luau_spike::scan_inline_scope;
 
     fn table(name: &str) -> StatisticalFileTable {
         let source = format!(
             "local {name} = 0\n{}",
             format!("{name} = {name} + 1\n").repeat(40)
         );
-        let parsed = parse_tua_source(Path::new("train.tua"), source).unwrap();
-        let scope = scope_map_parsed_source(&parsed);
-        StatisticalFileTable::build(&parsed, &scope).unwrap()
+        StatisticalFileTable::build_from_source(&source, &source_scope(&source)).unwrap()
+    }
+
+    fn source_scope(source: &str) -> StatisticalScopeFacts {
+        let scan = scan_inline_scope(source).expect("native Luau scope scan");
+        StatisticalScopeFacts::from_native_scope(scan.locals, scan.valid_through)
     }
 
     fn query_scope() -> StatisticalScopeFacts {
-        let parsed = parse_tua_source(
-            Path::new("target.tua"),
-            "local point = 0\npoint = point + 1\n",
-        )
-        .unwrap();
-        StatisticalScopeFacts::from_parsed_scope(&parsed, &scope_map_parsed_source(&parsed))
+        source_scope("local point = 0\npoint = point + 1\n")
     }
 
     #[test]
@@ -812,20 +738,12 @@ mod tests {
     }
 
     #[test]
-    fn source_normalization_maps_local_spans_back_to_tua_coordinates() {
-        let source = r#"class Counter {
-  value: number = 0
-}
-local values: number[] = {}
-local speed: number = 1
-speed += 1
-values[1] = speed
-"#;
-        let parsed = parse_tua_source(Path::new("source.tua"), source).unwrap();
-        assert_ne!(parsed.raw.source, parsed.raw.parser_source);
-        let scope = scope_map_parsed_source(&parsed);
-        let facts = StatisticalScopeFacts::from_parsed_scope(&parsed, &scope);
-        let tokens = tokenize(source, &facts, 0, 0).unwrap();
+    fn native_local_spans_align_with_authored_bytes() {
+        let source = "local icon = \"🧪\"; local values: {number} = {}\r\n\
+                      local speed = if true then 1 else 2\r\n\
+                      speed += 1\r\n\
+                      values[1] = speed\r\n";
+        let tokens = tokenize(source, &source_scope(source), 0).unwrap();
         let slot_names = tokens
             .iter()
             .filter_map(|token| match token {
@@ -842,7 +760,7 @@ values[1] = speed
     fn cold_scope_treats_bare_identifiers_as_slots_but_keeps_members_concrete() {
         let source = "point = ship.velocity + point";
         let facts = StatisticalScopeFacts::default().restricted_to_common_prefix(0);
-        let tokens = tokenize(source, &facts, 0, 0).unwrap();
+        let tokens = tokenize(source, &facts, 0).unwrap();
         assert_eq!(
             tokens,
             vec![

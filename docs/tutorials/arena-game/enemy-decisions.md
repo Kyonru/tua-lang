@@ -12,11 +12,15 @@ the combat simulation to a game-over screen and the existing restart flow.
 
 ## Play the checkpoint
 
+From the [Tua checkout root](index.md#follow-the-series), run:
+
 ```sh
-cd examples/tutorials/arena-game/checkpoints/03-enemy-decisions
-tua check --deny-warnings
-tua build
-love build
+(
+  cd examples/tutorials/arena-game/checkpoints/03-enemy-decisions &&
+  tua check --deny-warnings &&
+  tua build &&
+  love build
+)
 ```
 
 The previous controls remain: **Enter** starts, **WASD/arrows** move, **mouse** aims,

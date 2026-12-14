@@ -94,13 +94,23 @@ resolved through their module exports, and an inferred or annotated variable
 can be passed to `world:add`. Values whose type is genuinely dynamic remain
 permissive.
 
+`world:add` reports `TL5002` for a value that fails the component contract
+or has an undeclared named field in an inline record. A previously constructed
+table can carry additional data as long as it satisfies the component contract.
+
+An empty literal component list in `world:query` or `ECS.system` reports
+`TL5003`. In adopted Luau projects, an operand with an incompatible checked
+type reports the upstream type diagnostic `TL1100`.
+
 Static component schemas also flow through `world:get`, `world:add`,
 and `world:remove`, so returned values expose their fields without local
 annotations.
 
 Component schema strings may name local aliases or imported types;
 these references and their alias dependencies count as type uses for unused-type
-and unused-import diagnostics. Unrelated strings and shadowed ECS modules do not.
+and unused-import diagnostics. Go to Definition opens the authored type alias,
+and Find All References includes schema labels alongside type annotations.
+Unrelated strings and shadowed ECS modules do not count as type references.
 Typing `ECS component` also offers a complete starter snippet.
 
 ## ECS Explorer
@@ -126,16 +136,19 @@ System access is inferred conservatively from callback parameters:
   is not used;
 - `read` and `write` are proven references and assignments;
 - `read + write` includes compound assignments such as `position.x += dx`;
-- `unknown mutation` means a method was called on the component value and Tua
-  cannot prove whether that method mutates it.
+- `unknown mutation` means a method was called on the component value, the
+  whole mutable payload escaped to another function, or the callback body
+  was not statically available. Tua cannot prove how it mutates the payload.
 
-Module-qualified references such as `Components.Position` resolve through the
-same project definition index as go-to-definition. Dynamic component lists stay
-unresolved rather than being guessed.
+In a standard Luau project, module-qualified references such as
+`Components.Position` carry the actual checked component source identity
+through imports and re-exports. Components with an omitted or wholly
+dynamic schema retain their authored name without inferring field types.
+Dynamic component lists stay unresolved.
 
 !!! note "Insights are profiling prompts"
     The Insights tab reports conservative performance observations, not
-    compiler errors. It currently highlights queries wider than three
+    compiler errors. It currently highlights queries wider than four
     components, allocations inside per-entity callbacks, and LOVE resource
     construction inside those callbacks. These observations are prompts to
     profile; they do not change diagnostics or builds.
@@ -193,8 +206,10 @@ Here `position` is inferred as `{ x: number, y: number } | nil` from `Position`.
 Check it for `nil` before reading fields: an entity may not have that component.
 `world:add` returns the non-null payload; `world:get` and `world:remove` include
 `nil` in their result type.
-When a component or schema is assembled dynamically, Tua keeps the operation
-permissive and falls back to `any` instead of guessing a payload shape.
+In a standard Luau project, a schema can mix literal type labels with
+computed ones. Literal labels still give their fields a checked type.
+A computed field starts as `unknown` and can be narrowed with an ordinary
+Luau type check. A fully dynamic schema has no inferred payload shape.
 
 A query can be reused without defining a system:
 

@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::check::{run_project_diagnostics, ProjectDiagnosticMode};
+use crate::check::ProjectDiagnosticMode;
 use crate::error::CliError;
 use tua_core::LoadedConfig;
 
@@ -15,13 +15,12 @@ pub(crate) fn run_lint(
         loaded.config.diagnostics.enable_all_lints();
     }
 
-    run_project_diagnostics(
-        cwd,
+    crate::check::run_retained_project_diagnostics(
+        cwd.as_ref(),
         loaded,
         ProjectDiagnosticMode::Lint,
-        "linted",
-        "project lint failed",
         false,
+        strict,
         None,
     )
 }

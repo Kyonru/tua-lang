@@ -1,107 +1,125 @@
 use super::*;
 
+use super::diagnostics::{
+    assert_incompatible_update_contract, assert_missing_contract, structural_contract_project,
+    NUMBER_UPDATE_CONTRACT, STRING_UPDATE_CONTRACT, UPDATE_CONTRACT_CONSUMER,
+};
+
 #[test]
-fn large_file_fast_diagnostics_publish_only_for_the_latest_document() {
-    let uri = "file:///tmp/large-fast-diagnostics.tua";
+fn large_document_diagnostics_publish_only_for_the_latest_revision() {
+    let uri = "file:///tmp/large-native-diagnostics.luau";
     let filler = "-- representative source line\n".repeat(3_000);
-    let bad = format!("{filler}local value: number = \"bad\"\n");
-    let good = format!("{filler}local value: number = 1\n");
+    let bad = format!("{filler}local value: number = \"bad\"\nreturn value\n");
+    let good = format!("{filler}local value: number = 1\nreturn value\n");
     assert!(bad.len() >= ASYNC_FAST_DIAGNOSTICS_SOURCE_BYTES);
     let mut server = LspServer::default();
+    let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
 
     assert!(server.handle_message(did_open(uri, &bad)).is_none());
-    let (pending_uri, old) = server
-        .take_next_due_fast_diagnostic(Instant::now())
-        .expect("large document should queue fast diagnostics");
-    assert_eq!(pending_uri, uri);
-    let old_diagnostics = server.fast_diagnostics_for(uri);
-    assert!(old_diagnostics.iter().any(|item| item["code"] == "TL1003"));
+    let old = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(old.len(), 1);
+    assert_eq!(diagnostic_codes(worker_diagnostics(&old[0])), ["TL1100"]);
+    assert_eq!(
+        range_text(&bad, &worker_diagnostics(&old[0])[0]["range"]),
+        "\"bad\""
+    );
 
     assert!(server.handle_message(did_change(uri, &good, 2)).is_none());
-    assert!(server
-        .finish_fast_diagnostics(uri, old, old_diagnostics)
-        .is_none());
-    let (_, current) = server
-        .take_next_due_fast_diagnostic(Instant::now())
-        .expect("latest edit should queue a replacement pass");
-    let current_diagnostics = server.fast_diagnostics_for(uri);
-    assert!(current_diagnostics
-        .iter()
-        .all(|item| item["code"] != "TL1003"));
-    let publication = server
-        .finish_fast_diagnostics(uri, current, current_diagnostics)
-        .expect("latest diagnostics should publish");
-    assert_eq!(publication["method"], "textDocument/publishDiagnostics");
-    assert!(publication["params"]["diagnostics"]
-        .as_array()
-        .unwrap()
-        .is_empty());
+    for result in old {
+        assert!(scheduler.finish(&mut server, result).is_empty());
+    }
+    let current = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(current.len(), 1);
+    let publications = current
+        .into_iter()
+        .flat_map(|result| scheduler.finish(&mut server, result))
+        .collect::<Vec<_>>();
+    assert!(last_published_diagnostics(&publications, uri).is_empty());
 }
 
 #[test]
-fn large_project_fast_diagnostics_do_not_block_the_coordinator() {
-    let temp = TempProject::new("large-project-fast-diagnostics");
-
-    temp.write("tua.toml", "source = \"src\"\n");
+fn large_project_diagnostics_keep_native_work_off_the_coordinator() {
+    let project = TempProject::new("large-project-native-diagnostics");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     for index in 0..ASYNC_FAST_DIAGNOSTICS_PROJECT_FILES {
-        temp.write(
+        project.write(
             &format!("src/module_{index:03}.tua"),
             &format!("return {{ value = {index} }}\n"),
         );
     }
-    let uri = temp.uri_for("src/main.tua");
-    temp.write("src/main.tua", "local value: number = 1\n");
+    let source = "local value: number = 1\nreturn value\n";
+    let uri = project.uri_for("src/main.tua");
+    project.write("src/main.tua", source);
     let mut server = LspServer::default();
+    let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
 
-    server.handle_message(initialize_with_root(1, temp.uri()));
-    assert!(server
-        .handle_message(did_open(&uri, "local value: number = 1\n"))
-        .is_none());
-    let (pending_uri, _) = server
-        .take_next_due_fast_diagnostic(Instant::now())
-        .expect("large projects should queue fast diagnostics off the coordinator");
+    server.handle_message(initialize_with_root(1, project.uri()));
+    assert!(server.handle_message(did_open(&uri, source)).is_none());
+    assert_eq!(server.analysis.luau_session_health()["sessions"], json!({}));
 
-    assert_eq!(pending_uri, uri);
+    let results = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(results.len(), 1);
+    let health = server.analysis.luau_session_health();
+    let session = health["sessions"]
+        .as_object()
+        .expect("the native worker should have completed")
+        .values()
+        .next()
+        .expect("the checked session should be visible");
+    assert_eq!(
+        session["metrics"]["checkedModules"],
+        json!([project.path.join("src/main.tua")]),
+    );
+
+    let publications = results
+        .into_iter()
+        .flat_map(|result| scheduler.finish(&mut server, result))
+        .collect::<Vec<_>>();
+    assert!(last_published_diagnostics(&publications, &uri).is_empty());
 }
 
 #[test]
-fn large_file_fast_diagnostics_worker_publishes_without_coordinator_checking() {
-    let uri = "file:///tmp/large-fast-worker.tua";
+fn large_document_diagnostic_worker_publishes_without_coordinator_checking() {
+    let uri = "file:///tmp/large-native-worker.luau";
     let source = format!(
-        "{}local value: number = \"bad\"\n",
+        "{}local value: number = \"bad\"\nreturn value\n",
         "-- representative source line\n".repeat(3_000)
     );
-    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
+    let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
     let mut server = LspServer::default();
 
     assert!(server.handle_message(did_open(uri, &source)).is_none());
-    assert!(scheduler.dispatch_due_fast_diagnostic(&mut server, Instant::now()));
-    let ServerEvent::RequestFinished(result) = event_rx
-        .recv_timeout(Duration::from_secs(10))
-        .expect("fast diagnostic worker should finish")
-    else {
-        panic!("expected a completed fast diagnostic job");
-    };
-    let publications = scheduler.finish(&mut server, *result);
-    assert!(publications.iter().any(|message| {
-        message["method"] == "textDocument/publishDiagnostics"
-            && message["params"]["diagnostics"]
-                .as_array()
-                .is_some_and(|items| items.iter().any(|item| item["code"] == "TL1003"))
-    }));
+    assert_eq!(server.analysis.luau_session_health()["sessions"], json!({}));
+    let results = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(results.len(), 1);
+
+    let publications = results
+        .into_iter()
+        .flat_map(|result| scheduler.finish(&mut server, result))
+        .collect::<Vec<_>>();
+    let diagnostics = last_published_diagnostics(&publications, uri);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    assert_eq!(range_text(&source, &diagnostics[0]["range"]), "\"bad\"");
 }
 
 #[test]
 fn large_inlay_batch_does_not_queue_interactive_completion_behind_hints() {
-    let inlay_uri = "file:///tmp/large-inlay-batch.tua";
-    let completion_uri = "file:///tmp/inlay-interactive-completion.tua";
+    let project = TempProject::new("inlay-interactive-completion");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    let inlay_uri = &project.uri_for("src/large.luau");
+    let completion_uri = &project.uri_for("src/main.tua");
     let large = (0..3_000)
-        .map(|index| format!("local value_{index:04}: number = {index}\n"))
+        .map(|index| format!("local value_{index:04} = {index}\n"))
         .collect::<String>();
     let small = "local player = { hp = 1 }\nplayer.\n";
     let mut messages = vec![
-        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}),
+        initialize_with_root(1, project.uri()),
         did_open(inlay_uri, &large),
         did_open(completion_uri, small),
     ];
@@ -127,7 +145,7 @@ fn large_inlay_batch_does_not_queue_interactive_completion_behind_hints() {
         completion_index < response_index_with_id(&output, 10),
         "completion should not wait behind a queued large-file inlay batch"
     );
-    let completions = response_with_id(&output, 30)["result"]
+    let completions = response_with_id(&output, 30)["result"]["items"]
         .as_array()
         .expect("completion should return items");
     assert!(completions.iter().any(|item| item["label"] == "hp"));
@@ -137,6 +155,28 @@ fn enable_scheduled_local_inline_completion(server: &mut LspServer) {
     let _ = server.handle_message(did_change_configuration(json!({
         "completion": {"inline": {"enabled": true}}
     })));
+}
+
+fn adopted_inline_test_document(name: &str) -> (TempProject, LspServer, String) {
+    let project = TempProject::new(name);
+    let source = "local value = 1\n";
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = LspServer::default();
+    let _ = server.handle_message(initialize_with_root(1, project.uri()));
+    let _ = server.handle_message(did_open(&uri, source));
+    enable_scheduled_local_inline_completion(&mut server);
+    (project, server, uri)
+}
+
+fn pattern_corpus_project(name: &str) -> TempProject {
+    let project = TempProject::new(name);
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project
 }
 
 fn enable_project_pattern_corpus(server: &mut LspServer) {
@@ -356,7 +396,7 @@ fn slow_diagnostics_reserve_capacity_for_client_requests() {
     let mut server = LspServer::default();
 
     for index in 0..=crate::server::scheduler::MAX_IN_FLIGHT_JOBS {
-        let uri = format!("file:///tmp/diagnostic-capacity-{index}.tua");
+        let uri = format!("file:///tmp/diagnostic-capacity-{index}.luau");
         let _ = server.handle_message(did_open(&uri, "local value = 1\n"));
     }
     let due = server
@@ -371,7 +411,7 @@ fn slow_diagnostics_reserve_capacity_for_client_requests() {
 
     let output = scheduler.dispatch(
         &mut server,
-        document_link_request(1, "file:///tmp/diagnostic-capacity-0.tua"),
+        document_link_request(1, "file:///tmp/diagnostic-capacity-0.luau"),
         None,
     );
     assert!(output.iter().all(|message| message.get("error").is_none()));
@@ -382,7 +422,7 @@ fn slow_diagnostics_do_not_consume_the_last_client_request_slot() {
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let mut server = LspServer::default();
-    let uri = "file:///tmp/diagnostic-follow-up-capacity.tua";
+    let uri = "file:///tmp/diagnostic-follow-up-capacity.luau";
     let _ = server.handle_message(did_open(uri, "local value = 1\n"));
     let due = server
         .next_slow_diagnostics_due()
@@ -421,7 +461,13 @@ fn non_interactive_bursts_reserve_capacity_for_interactive_requests() {
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let mut server = LspServer::default();
     let source = "local profile_primary = { label = \"ready\" }\nprofile_primary.la\n";
-    let uri = "file:///tmp/background-capacity-completion.tua";
+    let project = TempProject::new("background-capacity-completion");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    let uri = &project.uri_for("src/main.tua");
+    let _ = server.handle_message(initialize_with_root(1, project.uri()));
     let _ = server.handle_message(did_open(uri, source));
     enable_scheduled_local_inline_completion(&mut server);
 
@@ -522,10 +568,8 @@ fn newer_local_inline_request_cancels_the_older_request_for_the_same_document() 
 
 #[test]
 fn standard_and_custom_inline_requests_share_newest_wins_cancellation() {
-    let uri = "file:///tmp/newest-inline-protocols.tua";
-    let mut server = LspServer::default();
-    let _ = server.handle_message(did_open(uri, "local value = 1\n"));
-    enable_scheduled_local_inline_completion(&mut server);
+    let (_project, mut server, uri) = adopted_inline_test_document("newest-inline-protocols");
+    let uri = uri.as_str();
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let custom = json!({
@@ -572,10 +616,8 @@ fn standard_and_custom_inline_requests_share_newest_wins_cancellation() {
 
 #[test]
 fn standard_inline_request_rejects_a_result_after_the_document_changes() {
-    let uri = "file:///tmp/stale-standard-inline.tua";
-    let mut server = LspServer::default();
-    let _ = server.handle_message(did_open(uri, "local value = 1\n"));
-    enable_scheduled_local_inline_completion(&mut server);
+    let (_project, mut server, uri) = adopted_inline_test_document("stale-standard-inline");
+    let uri = uri.as_str();
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let request = json!({
@@ -669,10 +711,8 @@ fn disabled_local_inline_request_returns_without_queuing() {
 
 #[test]
 fn speculative_worker_survives_a_panicking_request() {
-    let uri = "file:///tmp/panicking-inline.tua";
-    let mut server = LspServer::default();
-    let _ = server.handle_message(did_open(uri, "local value = 1\n"));
-    enable_scheduled_local_inline_completion(&mut server);
+    let (_project, mut server, uri) = adopted_inline_test_document("panicking-inline");
+    let uri = uri.as_str();
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let request = |id, test_panic| {
@@ -712,10 +752,8 @@ fn speculative_worker_survives_a_panicking_request() {
 
 #[test]
 fn newest_inline_bursts_remain_bounded_until_cancelled_workers_finish() {
-    let uri = "file:///tmp/newest-inline-burst.tua";
-    let mut server = LspServer::default();
-    let _ = server.handle_message(did_open(uri, "local value = 1\n"));
-    enable_scheduled_local_inline_completion(&mut server);
+    let (_project, mut server, uri) = adopted_inline_test_document("newest-inline-burst");
+    let uri = uri.as_str();
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let request = |id| {
@@ -832,10 +870,8 @@ fn speculative_result_barrier_never_holds_edits_or_menu_completion() {
 
 #[test]
 fn speculative_result_barrier_expires_without_a_worker_result() {
-    let uri = "file:///tmp/speculative-timeout.tua";
-    let mut server = LspServer::default();
-    let _ = server.handle_message(did_open(uri, "local value = 1\n"));
-    enable_scheduled_local_inline_completion(&mut server);
+    let (_project, mut server, uri) = adopted_inline_test_document("speculative-timeout");
+    let uri = uri.as_str();
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
     let request = json!({
@@ -860,7 +896,7 @@ fn speculative_result_barrier_expires_without_a_worker_result() {
 }
 
 #[test]
-fn speculative_barrier_defers_only_workspace_warm_adoption() {
+fn speculative_barrier_defers_only_background_adoption() {
     let mut deferred = VecDeque::new();
     let request =
         ServerEvent::RequestFinished(Box::new(scheduler::WorkerResult::test_result(1, false)));
@@ -870,29 +906,27 @@ fn speculative_barrier_defers_only_workspace_warm_adoption() {
         "ordinary request results stay responsive"
     );
 
-    let warm =
+    let corpus =
         ServerEvent::RequestFinished(Box::new(scheduler::WorkerResult::test_result(2, true)));
-    assert!(defer_background_adoption(warm, &mut deferred).is_none());
+    assert!(defer_background_adoption(corpus, &mut deferred).is_none());
     assert_eq!(deferred.len(), 1);
     assert!(take_deferred_background_adoption(&mut deferred, true, true).is_none());
     assert_eq!(
         deferred.len(),
         1,
-        "the bounded priority window keeps warm adoption deferred"
+        "the bounded priority window keeps corpus adoption deferred"
     );
     assert!(take_deferred_background_adoption(&mut deferred, false, true).is_some());
     assert!(
         deferred.is_empty(),
-        "idle coordinator drains deferred warm adoption"
+        "idle coordinator drains deferred corpus adoption"
     );
 }
 
 #[test]
 fn speculative_result_mailbox_bypasses_a_saturated_event_queue() {
-    let uri = "file:///tmp/speculative-saturated-events.tua";
-    let mut server = LspServer::default();
-    let _ = server.handle_message(did_open(uri, "local value = 1\n"));
-    enable_scheduled_local_inline_completion(&mut server);
+    let (_project, mut server, uri) = adopted_inline_test_document("speculative-saturated-events");
+    let uri = uri.as_str();
     let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let event_fill = event_tx.clone();
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
@@ -1097,12 +1131,17 @@ fn code_lens_resolution_yields_to_hover() {
 
 #[test]
 fn code_lens_resolution_does_not_share_the_diagnostic_background_lane() {
-    let uri = "file:///tmp/code-lens-lane.tua";
+    let project = TempProject::new("code-lens-lane");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    let uri = &project.uri_for("src/main.tua");
     let output = run_chunked_messages(vec![
         (
             Duration::ZERO,
             vec![
-                json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+                initialize_with_root(1, project.uri()),
                 did_open(uri, "local value = 1\n"),
                 slow_background_request(2, None, 300),
             ],
@@ -1142,9 +1181,9 @@ fn shutdown_does_not_overtake_an_earlier_interactive_request() {
 }
 #[test]
 fn typing_and_completion_preempt_a_running_background_request() {
-    let uri = "file:///tmp/preemptible-completion.tua";
-    let before = "local outside_function = 1\n";
-    let after = "local outside_function = 1\no";
+    let uri = "file:///tmp/preemptible-completion.luau";
+    let before = "local outside_function = { tick = 1 }\n";
+    let after = "local outside_function = { tick = 1 }\nreturn outside_function.";
     let output = run_chunked_messages(vec![
         (
             Duration::ZERO,
@@ -1158,7 +1197,7 @@ fn typing_and_completion_preempt_a_running_background_request() {
             Duration::from_millis(50),
             vec![
                 did_change(uri, after, 2),
-                invoked_completion_request(3, uri, after, "\no"),
+                completion_request(3, uri, after, "outside_function."),
             ],
         ),
     ]);
@@ -1169,14 +1208,12 @@ fn typing_and_completion_preempt_a_running_background_request() {
         completion_index < slow_index,
         "completion should finish before an already-running background request: {output:#?}"
     );
-    assert!(response_with_id(&output, 3)["result"]
-        .as_array()
-        .is_some_and(|items| !items.is_empty()));
+    assert_completion_labels(&output, 3, ["tick"]);
 }
 
 #[test]
 fn editor_regression_fresh_inlay_hints_preempt_background_after_typing() {
-    let uri = "file:///tmp/preemptible-inlay-hints.tua";
+    let uri = "file:///tmp/preemptible-inlay-hints.luau";
     let before = r#"type Player = { hp: number }
 
 local function makePlayer(): Player
@@ -1204,7 +1241,7 @@ local player = makePlayer()
             Duration::from_millis(50),
             vec![
                 did_change(uri, after, 2),
-                inlay_hint_request(3, uri, 0, 0, 10, 0),
+                inlay_hint_request(3, uri, 0, 0, after.lines().count(), 0),
             ],
         ),
     ]);
@@ -1230,7 +1267,7 @@ fn request_worker_survives_a_large_incomplete_lua_block() {
         .name("tua-large-incomplete-test-coordinator".to_owned())
         .stack_size(16 * 1024 * 1024)
         .spawn(|| {
-            let uri = "file:///tmp/large-incomplete-block.tua";
+            let uri = "file:///tmp/large-incomplete-block.luau";
             let mut source = String::from(
                 "type Player = { hp: number }\n\
                  local player: Player = { hp = 10 }\n\
@@ -1280,14 +1317,19 @@ fn request_worker_survives_a_large_incomplete_lua_block() {
 
 #[test]
 fn did_change_discards_a_stale_background_result() {
-    let uri = "file:///tmp/stale-background.tua";
+    let project = TempProject::new("stale-background");
+    project.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    let uri = &project.uri_for("src/main.tua");
     let before = "local value = 1\n";
     let after = "local value = 2\n";
     let output = run_chunked_messages(vec![
         (
             Duration::ZERO,
             vec![
-                json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+                initialize_with_root(1, project.uri()),
                 did_open(uri, before),
                 slow_background_request(2, Some(uri), 250),
             ],
@@ -1300,445 +1342,200 @@ fn did_change_discards_a_stale_background_result() {
         .iter()
         .any(|message| message["id"] == 2 && message.get("result").is_some()));
 }
-#[test]
-fn in_flight_protocol_diagnostics_are_discarded_after_dependency_close() {
-    let temp = TempProject::new("in-flight-protocol-diagnostics-close");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let compatible = "export protocol Updatable {\n  update(dt: number): nil\n}\n";
-    let incompatible = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    temp.write("src/contracts.tua", compatible);
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
-}
-"#;
-    temp.write("src/actors.tua", actors);
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
-    let mut server = LspServer::default();
-    server.handle_message(initialize_with_root(1, temp.uri()));
-    server.handle_message(did_open(&contracts_uri, compatible));
-    server.handle_message(did_open(&actors_uri, actors));
-    server.drain_all_pending_slow_diagnostics();
-
-    server.handle_message(did_change(&contracts_uri, incompatible, 2));
-    server.handle_message(did_change(&actors_uri, actors, 2));
-    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
-    let dispatch_at = Instant::now() + Duration::from_secs(1);
+fn capture_due_diagnostic_workers(
+    server: &mut LspServer,
+    scheduler: &mut RequestScheduler,
+    events: &std::sync::mpsc::Receiver<ServerEvent>,
+) -> Vec<scheduler::WorkerResult> {
+    let due = server
+        .next_slow_diagnostics_due()
+        .expect("current document diagnostics should be queued");
     let mut dispatched = 0;
-    while scheduler.dispatch_due_slow_diagnostic(&mut server, dispatch_at) {
+    while scheduler.dispatch_due_slow_diagnostic(server, due + Duration::from_secs(1)) {
         dispatched += 1;
     }
-    assert!(
-        dispatched > 0,
-        "the incompatible overlay should dispatch work"
-    );
+    assert!(dispatched > 0, "the queued diagnostics should dispatch");
+    (0..dispatched)
+        .map(|_| {
+            let ServerEvent::RequestFinished(result) = events
+                .recv_timeout(Duration::from_secs(5))
+                .expect("the diagnostics worker should complete")
+            else {
+                panic!("expected a diagnostics worker result");
+            };
+            *result
+        })
+        .collect()
+}
 
-    // Wait for workers to compute against the incompatible overlay, but hold
-    // their results until after the contract document is closed.
-    let mut results = Vec::new();
-    for _ in 0..dispatched {
-        let ServerEvent::RequestFinished(result) = event_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("each diagnostics worker should finish")
-        else {
-            panic!("expected a diagnostics worker result");
-        };
-        results.push(*result);
+fn worker_diagnostics(result: &scheduler::WorkerResult) -> &[Value] {
+    result.test_response()["result"]
+        .as_array()
+        .expect("the worker should return current diagnostics")
+}
+
+#[test]
+fn in_flight_structural_diagnostics_are_discarded_after_dependency_close() {
+    let project = structural_contract_project("in-flight-contract-close");
+    project.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
+    let contract = project.uri_for("src/contracts.luau");
+    let consumer = project.uri_for("src/particles.tua");
+    let mut server = LspServer::default();
+    server.handle_message(initialize_with_root(1, project.uri()));
+    server.handle_message(did_open(&contract, NUMBER_UPDATE_CONTRACT));
+    server.handle_message(did_open(&consumer, UPDATE_CONTRACT_CONSUMER));
+    server.drain_all_pending_slow_diagnostics();
+
+    server.handle_message(did_change(&contract, STRING_UPDATE_CONTRACT, 2));
+    let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
+    let stale = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    let callback = stale
+        .iter()
+        .map(worker_diagnostics)
+        .find(|diagnostics| !diagnostics.is_empty())
+        .expect("one worker must see the incompatible overlay");
+    assert_incompatible_update_contract(callback, UPDATE_CONTRACT_CONSUMER);
+
+    server.handle_message(did_close(&contract));
+    for result in stale {
+        assert!(scheduler.finish(&mut server, result).is_empty());
     }
 
-    assert!(
-        results.iter().any(|result| {
-            result.test_response()["result"]
-                .as_array()
-                .is_some_and(|diagnostics| {
-                    diagnostics.iter().any(|diagnostic| {
-                        diagnostic["code"] == "TL1008"
-                            && diagnostic["message"].as_str().is_some_and(|message| {
-                                message.contains("Particle.update")
-                                    && message.contains("does not satisfy protocol")
-                            })
-                    })
-                })
-        }),
-        "at least one captured result must contain the stale conformance diagnostic"
-    );
+    let fresh = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(fresh.len(), 1, "only the open consumer should be retried");
+    for result in fresh {
+        assert!(worker_diagnostics(&result).is_empty());
+        let publications = scheduler.finish(&mut server, result);
+        for publication in diagnostics_publications(&publications, &consumer) {
+            assert_eq!(publication["params"]["diagnostics"], json!([]));
+        }
+    }
+}
 
-    server.handle_message(did_close(&contracts_uri));
-    let mut publications = results
+#[test]
+fn in_flight_structural_diagnostics_are_retried_after_dependency_edit() {
+    let project = structural_contract_project("in-flight-contract-edit");
+    project.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
+    let contract = project.uri_for("src/contracts.luau");
+    let consumer = project.uri_for("src/particles.tua");
+    let mut server = LspServer::default();
+    server.handle_message(initialize_with_root(1, project.uri()));
+    server.handle_message(did_open(&contract, NUMBER_UPDATE_CONTRACT));
+    server.handle_message(did_open(&consumer, UPDATE_CONTRACT_CONSUMER));
+    server.drain_all_pending_slow_diagnostics();
+
+    server.handle_message(did_change(&contract, STRING_UPDATE_CONTRACT, 2));
+    let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
+    let stale = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    let callback = stale
+        .iter()
+        .map(worker_diagnostics)
+        .find(|diagnostics| !diagnostics.is_empty())
+        .expect("one worker must see the incompatible overlay");
+    assert_incompatible_update_contract(callback, UPDATE_CONTRACT_CONSUMER);
+    let original_range = callback[0]["range"].clone();
+
+    let latest = NUMBER_UPDATE_CONTRACT.replace("(number)", "(boolean)");
+    server.handle_message(did_change(&contract, &latest, 3));
+    for result in stale {
+        assert!(scheduler.finish(&mut server, result).is_empty());
+    }
+
+    let fresh = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    let publications = fresh
         .into_iter()
         .flat_map(|result| scheduler.finish(&mut server, result))
         .collect::<Vec<_>>();
-
-    let retry_at = server
-        .next_slow_diagnostics_due()
-        .expect("stale project diagnostics should be requeued against the current snapshot");
-    let mut retried = 0;
-    while scheduler.dispatch_due_slow_diagnostic(&mut server, retry_at + Duration::from_secs(1)) {
-        retried += 1;
-    }
-    assert_eq!(retried, 1, "only the still-open consumer should be retried");
-    for _ in 0..retried {
-        let ServerEvent::RequestFinished(result) = event_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("the refreshed diagnostics worker should finish")
-        else {
-            panic!("expected a refreshed diagnostics worker result");
-        };
-        assert!(
-            result.test_response()["result"]
-                .as_array()
-                .is_some_and(|diagnostics| diagnostics.iter().all(|diagnostic| {
-                    diagnostic["code"] != "TL1008"
-                        || !diagnostic["message"].as_str().is_some_and(|message| {
-                            message.contains("Particle.update")
-                                && message.contains("does not satisfy protocol")
-                        })
-                })),
-            "the retry must analyze the restored on-disk contract"
-        );
-        publications.extend(scheduler.finish(&mut server, *result));
-    }
-
-    assert!(
-        publications.iter().all(|publication| {
-            publication["params"]["uri"] != actors_uri
-                || publication["params"]["diagnostics"]
-                    .as_array()
-                    .is_some_and(|diagnostics| {
-                        diagnostics.iter().all(|diagnostic| {
-                            diagnostic["code"] != "TL1008"
-                                || !diagnostic["message"].as_str().is_some_and(|message| {
-                                    message.contains("Particle.update")
-                                        && message.contains("does not satisfy protocol")
-                                })
-                        })
-                    })
-        }),
-        "diagnostics computed from the closed overlay must be discarded: {publications:#?}"
+    let current = last_published_diagnostics(&publications, &consumer);
+    assert_eq!(diagnostic_codes(&current), ["TL1100"]);
+    assert_eq!(current[0]["range"], original_range);
+    assert_eq!(
+        current[0]["message"],
+        "Type 'boolean' could not be converted into 'number'"
     );
 }
 
 #[test]
-fn in_flight_protocol_diagnostics_are_retried_after_dependency_edit() {
-    let temp = TempProject::new("in-flight-protocol-diagnostics-edit");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let first_contract = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    let latest_contract = "export protocol Updatable {\n  update(dt: boolean): nil\n}\n";
-    temp.write("src/contracts.tua", first_contract);
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
-}
-"#;
-    temp.write("src/actors.tua", actors);
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
+fn in_flight_structural_diagnostics_are_retried_after_dependency_delete() {
+    let project = structural_contract_project("in-flight-contract-delete");
+    project.write("src/contracts.luau", STRING_UPDATE_CONTRACT);
+    let contract = project.uri_for("src/contracts.luau");
+    let consumer = project.uri_for("src/particles.tua");
     let mut server = LspServer::default();
-    server.handle_message(initialize_with_root(1, temp.uri()));
-    server.handle_message(did_open(&contracts_uri, first_contract));
-    server.handle_message(did_open(&actors_uri, actors));
+    server.handle_message(initialize_with_root(1, project.uri()));
+    server.handle_message(did_open(&consumer, UPDATE_CONTRACT_CONSUMER));
     server.drain_all_pending_slow_diagnostics();
 
-    server.handle_message(did_change(&contracts_uri, first_contract, 2));
-    server.handle_message(did_change(&actors_uri, actors, 2));
-    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
-    let dispatch_at = Instant::now() + Duration::from_secs(1);
-    let mut dispatched = 0;
-    while scheduler.dispatch_due_slow_diagnostic(&mut server, dispatch_at) {
-        dispatched += 1;
-    }
-    assert!(
-        dispatched > 0,
-        "the first incompatible overlay should dispatch work"
-    );
+    server.handle_message(did_change(&consumer, UPDATE_CONTRACT_CONSUMER, 2));
+    let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
+    let stale = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(stale.len(), 1);
+    assert_incompatible_update_contract(worker_diagnostics(&stale[0]), UPDATE_CONTRACT_CONSUMER);
 
-    let mut results = Vec::new();
-    for _ in 0..dispatched {
-        let ServerEvent::RequestFinished(result) = event_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("each diagnostics worker should finish")
-        else {
-            panic!("expected a diagnostics worker result");
-        };
-        results.push(*result);
+    project.remove("src/contracts.luau");
+    server.handle_message(watched_files_changed([(&contract, 3)]));
+    for result in stale {
+        assert!(scheduler.finish(&mut server, result).is_empty());
     }
-    let stale_message = results
-        .iter()
-        .flat_map(|result| {
-            result.test_response()["result"]
-                .as_array()
-                .into_iter()
-                .flatten()
-        })
-        .find(|diagnostic| {
-            diagnostic["code"] == "TL1008"
-                && diagnostic["message"]
-                    .as_str()
-                    .is_some_and(|message| message.contains("Particle.update"))
-        })
-        .and_then(|diagnostic| diagnostic["message"].as_str())
-        .expect("the captured result should contain the first contract mismatch")
-        .to_owned();
 
-    // Change the dependency after workers have captured the first mismatch.
-    // The old result must not publish, and retry must analyze this latest
-    // contract even though the consumer itself has not changed.
-    server.handle_message(did_change(&contracts_uri, latest_contract, 3));
-    let publications = results
+    let fresh = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(fresh.len(), 1);
+    let publications = fresh
         .into_iter()
         .flat_map(|result| scheduler.finish(&mut server, result))
         .collect::<Vec<_>>();
-    assert!(
-        publications.iter().all(|publication| {
-            publication["params"]["uri"] != actors_uri
-                || publication["params"]["diagnostics"]
-                    .as_array()
-                    .is_some_and(|diagnostics| {
-                        diagnostics.iter().all(|diagnostic| {
-                            diagnostic["code"] != "TL1008"
-                                || !diagnostic["message"]
-                                    .as_str()
-                                    .is_some_and(|message| message.contains("Particle.update"))
-                        })
-                    })
-        }),
-        "a result based on the first contract must not publish: {publications:#?}"
-    );
-
-    let retry_at = server
-        .next_slow_diagnostics_due()
-        .expect("the still-open consumer should be queued against the latest snapshot");
-    let mut retried = 0;
-    while scheduler.dispatch_due_slow_diagnostic(&mut server, retry_at + Duration::from_secs(1)) {
-        retried += 1;
-    }
-    assert!(retried >= 1, "fresh diagnostics work should be dispatched");
-    let mut fresh_diagnostics = Vec::new();
-    for _ in 0..retried {
-        let ServerEvent::RequestFinished(result) = event_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("each refreshed diagnostics worker should finish")
-        else {
-            panic!("expected a refreshed diagnostics worker result");
-        };
-        fresh_diagnostics.extend(
-            result.test_response()["result"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .cloned(),
-        );
-        scheduler.finish(&mut server, *result);
-    }
-    let fresh_message = fresh_diagnostics
-        .iter()
-        .find(|diagnostic| {
-            diagnostic["code"] == "TL1008"
-                && diagnostic["message"]
-                    .as_str()
-                    .is_some_and(|message| message.contains("Particle.update"))
-        })
-        .and_then(|diagnostic| diagnostic["message"].as_str())
-        .expect("the latest contract should still reject Particle.update");
-    assert_ne!(
-        fresh_message, stale_message,
-        "the retry must report the changed boolean requirement, not the stale string requirement"
-    );
-    assert!(
-        fresh_message.contains("boolean"),
-        "the retried diagnostic should describe the latest requirement: {fresh_message}"
+    assert_missing_contract(
+        &last_published_diagnostics(&publications, &consumer),
+        UPDATE_CONTRACT_CONSUMER,
+        "./contracts",
     );
 }
 
 #[test]
-fn in_flight_protocol_diagnostics_are_retried_after_dependency_delete() {
-    let temp = TempProject::new("in-flight-protocol-diagnostics-delete");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let incompatible = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    temp.write("src/contracts.tua", incompatible);
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
-}
-"#;
-    temp.write("src/actors.tua", actors);
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
+fn in_flight_structural_diagnostics_are_retried_after_dependency_create() {
+    let project = structural_contract_project("in-flight-contract-create");
+    let contract = project.uri_for("src/contracts.luau");
+    let consumer = project.uri_for("src/particles.tua");
     let mut server = LspServer::default();
-    server.handle_message(initialize_with_root(1, temp.uri()));
-    server.handle_message(did_open(&actors_uri, actors));
+    server.handle_message(initialize_with_root(1, project.uri()));
+    server.handle_message(did_open(&consumer, UPDATE_CONTRACT_CONSUMER));
     server.drain_all_pending_slow_diagnostics();
 
-    server.handle_message(did_change(&actors_uri, actors, 2));
-    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
-    let dispatch_at = Instant::now() + Duration::from_secs(1);
-    assert!(scheduler.dispatch_due_slow_diagnostic(&mut server, dispatch_at));
-    let ServerEvent::RequestFinished(stale_result) = event_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the dependent diagnostics worker should finish")
-    else {
-        panic!("expected a diagnostics worker result");
-    };
-    assert!(
-        stale_result.test_response()["result"]
-            .as_array()
-            .is_some_and(|diagnostics| diagnostics.iter().any(|diagnostic| {
-                diagnostic["code"] == "TL1008"
-                    && diagnostic["message"]
-                        .as_str()
-                        .is_some_and(|message| message.contains("Particle.update"))
-            })),
-        "the captured result should contain the old conformance mismatch"
+    server.handle_message(did_change(&consumer, UPDATE_CONTRACT_CONSUMER, 2));
+    let (send, receive) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
+    let mut scheduler = RequestScheduler::new(send, SharedReceivedInputState::default());
+    let stale = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(stale.len(), 1);
+    assert_missing_contract(
+        worker_diagnostics(&stale[0]),
+        UPDATE_CONTRACT_CONSUMER,
+        "./contracts",
     );
 
-    temp.remove("src/contracts.tua");
-    let deletion_publications = server
-        .handle_message(watched_files_changed([(&contracts_uri, 3)]))
-        .unwrap_or_default();
-    assert!(deletion_publications.iter().any(|publication| {
-        publication["params"]["uri"] == actors_uri
-            && publication["params"]["diagnostics"]
-                .as_array()
-                .is_some_and(|diagnostics| {
-                    diagnostics.iter().any(|diagnostic| diagnostic["code"] == "TL4002")
-                        && diagnostics.iter().all(|diagnostic| diagnostic["code"] != "TL1008")
-                })
-    }), "deletion should immediately replace conformance errors with the missing-import diagnostic: {deletion_publications:#?}");
+    project.write("src/contracts.luau", STRING_UPDATE_CONTRACT);
+    server.handle_message(watched_files_changed([(&contract, 1)]));
+    for result in stale {
+        assert!(scheduler.finish(&mut server, result).is_empty());
+    }
 
-    let stale_publications = scheduler.finish(&mut server, *stale_result);
-    assert!(
-        stale_publications.iter().all(|publication| {
-            publication["params"]["uri"] != actors_uri
-                || publication["params"]["diagnostics"]
-                    .as_array()
-                    .is_some_and(|diagnostics| {
-                        diagnostics.iter().all(|diagnostic| diagnostic["code"] != "TL1008")
-                    })
-        }),
-        "the pre-deletion result must not restore a stale conformance diagnostic: {stale_publications:#?}"
+    let fresh = capture_due_diagnostic_workers(&mut server, &mut scheduler, &receive);
+    assert_eq!(
+        fresh.len(),
+        2,
+        "check the new provider and retry its consumer"
     );
-
-    let retry_at = server
-        .next_slow_diagnostics_due()
-        .expect("the still-open consumer should be retried after dependency deletion");
-    assert!(scheduler.dispatch_due_slow_diagnostic(&mut server, retry_at + Duration::from_secs(1)));
-    let ServerEvent::RequestFinished(fresh_result) = event_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the refreshed diagnostics worker should finish")
-    else {
-        panic!("expected a refreshed diagnostics worker result");
-    };
-    let fresh_diagnostics = fresh_result.test_response()["result"]
-        .as_array()
-        .expect("diagnostics worker should return a diagnostics array");
-    assert!(fresh_diagnostics
-        .iter()
-        .any(|diagnostic| diagnostic["code"] == "TL4002"));
-    assert!(fresh_diagnostics
-        .iter()
-        .all(|diagnostic| diagnostic["code"] != "TL1008"));
-    scheduler.finish(&mut server, *fresh_result);
-}
-
-#[test]
-fn in_flight_protocol_diagnostics_are_retried_after_dependency_create() {
-    let temp = TempProject::new("in-flight-protocol-diagnostics-create");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let created_contract = "export protocol Updatable {\n  update(dt: string): nil\n}\n";
-    let actors = r#"import type { Updatable } from "./contracts"
-final class Particle implements Updatable {
-  update(dt: number): nil {}
-}
-"#;
-    temp.write("src/actors.tua", actors);
-    let contracts_uri = temp.uri_for("src/contracts.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
-    let mut server = LspServer::default();
-    server.handle_message(initialize_with_root(1, temp.uri()));
-    server.handle_message(did_open(&actors_uri, actors));
-    server.drain_all_pending_slow_diagnostics();
-
-    server.handle_message(did_change(&actors_uri, actors, 2));
-    let (event_tx, event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
-    let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
-    let dispatch_at = Instant::now() + Duration::from_secs(1);
-    assert!(scheduler.dispatch_due_slow_diagnostic(&mut server, dispatch_at));
-    let ServerEvent::RequestFinished(stale_result) = event_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the dependent diagnostics worker should finish")
-    else {
-        panic!("expected a diagnostics worker result");
-    };
-    assert!(
-        stale_result.test_response()["result"]
-            .as_array()
-            .is_some_and(|diagnostics| diagnostics.iter().any(|diagnostic| {
-                diagnostic["code"] == "TL4002"
-                    && diagnostic["message"]
-                        .as_str()
-                        .is_some_and(|message| message.contains("contracts"))
-            })),
-        "the captured result should contain the old missing-import diagnostic"
+    let publications = fresh
+        .into_iter()
+        .flat_map(|result| scheduler.finish(&mut server, result))
+        .collect::<Vec<_>>();
+    assert!(last_published_diagnostics(&publications, &contract).is_empty());
+    assert_incompatible_update_contract(
+        &last_published_diagnostics(&publications, &consumer),
+        UPDATE_CONTRACT_CONSUMER,
     );
-
-    temp.write("src/contracts.tua", created_contract);
-    let create_publications = server
-        .handle_message(watched_files_changed([(&contracts_uri, 1)]))
-        .unwrap_or_default();
-    assert!(create_publications.iter().any(|publication| {
-        publication["params"]["uri"] == actors_uri
-            && publication["params"]["diagnostics"]
-                .as_array()
-                .is_some_and(|diagnostics| {
-                    diagnostics.iter().any(|diagnostic| {
-                        diagnostic["code"] == "TL1008"
-                            && diagnostic["message"].as_str().is_some_and(|message| {
-                                message.contains("Particle.update")
-                            })
-                    }) && diagnostics.iter().all(|diagnostic| diagnostic["code"] != "TL4002")
-                })
-    }), "creation should resolve the import and report the actual protocol mismatch: {create_publications:#?}");
-
-    let stale_publications = scheduler.finish(&mut server, *stale_result);
-    assert!(
-        stale_publications.iter().all(|publication| {
-            publication["params"]["uri"] != actors_uri
-                || publication["params"]["diagnostics"]
-                    .as_array()
-                    .is_some_and(|diagnostics| {
-                        diagnostics.iter().all(|diagnostic| diagnostic["code"] != "TL4002")
-                    })
-        }),
-        "the pre-creation result must not restore a stale missing-import diagnostic: {stale_publications:#?}"
-    );
-
-    let retry_at = server
-        .next_slow_diagnostics_due()
-        .expect("the still-open consumer should be retried after dependency creation");
-    assert!(scheduler.dispatch_due_slow_diagnostic(&mut server, retry_at + Duration::from_secs(1)));
-    let ServerEvent::RequestFinished(fresh_result) = event_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the refreshed diagnostics worker should finish")
-    else {
-        panic!("expected a refreshed diagnostics worker result");
-    };
-    let fresh_diagnostics = fresh_result.test_response()["result"]
-        .as_array()
-        .expect("diagnostics worker should return a diagnostics array");
-    assert!(fresh_diagnostics.iter().any(|diagnostic| {
-        diagnostic["code"] == "TL1008"
-            && diagnostic["message"]
-                .as_str()
-                .is_some_and(|message| message.contains("Particle.update"))
-    }));
-    assert!(fresh_diagnostics
-        .iter()
-        .all(|diagnostic| diagnostic["code"] != "TL4002"));
-    scheduler.finish(&mut server, *fresh_result);
 }
 
 #[test]
@@ -1822,44 +1619,37 @@ fn a_new_duplicate_does_not_join_a_cancelled_worker_job() {
     );
 }
 #[test]
-fn active_typing_backlog_uses_fast_background_responses() {
+fn active_typing_backlog_keeps_current_document_symbols() {
+    let project = TempProject::new("native-background-symbols");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = project.uri_for("src/main.luau");
+    let before = "local function update()\n  return 1\nend\nreturn update\n";
+    let after = before.replace("update", "updateNow");
+    project.write("src/main.luau", before);
     let mut server = TestServer::new();
-    let uri = "file:///tmp/background-fast-response.tua";
-    let before = "local value = 1\nprint(value)\n";
-    let after = "local value = 1\nprint(value)\nlocal next = value\n";
 
-    server.send(initialize_with_trace_options(
-        1,
-        json!({
-            "trace": {
-                "server": "messages"
-            },
-            "logVerbosity": "debug"
-        }),
-    ));
-    server.send(did_open(uri, before));
-    server.send(did_change(uri, after, 2));
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&uri, before));
+    server.send(did_change(&uri, &after, 2));
 
     server.server.input_backlog_active = true;
-    server.send_without_drain(document_symbol_request(3, uri));
+    server.send_without_drain(document_symbol_request(3, &uri));
     server.server.input_backlog_active = false;
-
-    assert_eq!(response_with_id(server.output(), 3)["result"], json!([]));
-    assert!(server.output().iter().any(|message| {
-        message["method"] == "window/logMessage"
-            && message["params"]["message"]
-                .as_str()
-                .is_some_and(|message| {
-                    message.contains("tua background request fast response during input backlog")
-                        && message.contains("method=textDocument/documentSymbol")
-                        && message.contains("sinceChangeMs=")
-                })
-    }));
+    let symbols = response_with_id(server.output(), 3)["result"]
+        .as_array()
+        .expect("the current document symbols should be available");
+    assert_eq!(symbols.len(), 1);
+    assert_eq!(symbols[0]["name"], "updateNow");
+    assert_eq!(
+        range_text(&after, &symbols[0]["selectionRange"]),
+        "updateNow"
+    );
 }
+
 #[test]
 fn active_typing_backlog_keeps_inlay_hint_responses() {
     let mut server = TestServer::new();
-    let uri = "file:///tmp/background-inlay-hints.tua";
+    let uri = "file:///tmp/background-inlay-hints.luau";
     let before = r#"type Player = { hp: number }
 
 local function makePlayer(): Player
@@ -1888,7 +1678,7 @@ local player = makePlayer()
     server.send(did_change(uri, after, 2));
 
     server.server.input_backlog_active = true;
-    server.send_without_drain(inlay_hint_request(3, uri, 0, 0, 10, 0));
+    server.send_without_drain(inlay_hint_request(3, uri, 0, 0, after.lines().count(), 0));
     server.server.input_backlog_active = false;
 
     let hints = response_with_id(server.output(), 3)["result"]
@@ -1911,96 +1701,138 @@ local player = makePlayer()
 }
 #[test]
 fn current_file_requests_do_not_force_project_snapshot() {
-    let main_uri = "file:///tmp/current-file-main.tua";
-    let other_uri = "file:///tmp/current-file-other.tua";
+    let temp = TempProject::new("current-file-native-structure");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let main_uri = &temp.uri_for("src/main.tua");
+    let other_uri = &temp.uri_for("src/other.luau");
     let main = r#"type Player = { hp: number }
 local function spawn()
 end
 "#;
     let other = "local other: number = 2\n";
+    temp.write("src/main.tua", main);
+    temp.write("src/other.luau", other);
     let mut server = TestServer::new();
 
-    server.send(did_open(main_uri, main));
-    server.send(did_open(other_uri, other));
-    server.send(cache_stats_request(2));
-    server.send(document_symbol_request(3, main_uri));
-    server.send(semantic_tokens_request(4, main_uri));
-    server.send(cache_stats_request(5));
-
-    let before = &response_with_id(server.output(), 2)["result"];
-    let after = &response_with_id(server.output(), 5)["result"];
-
-    assert_eq!(
-        after["parse"]["misses"].as_u64(),
-        before["parse"]["misses"].as_u64()
-    );
-    assert_eq!(
-        after["hir"]["misses"].as_u64(),
-        before["hir"]["misses"].as_u64()
-    );
-    assert_eq!(
-        after["parse"]["hits"].as_u64(),
-        before["parse"]["hits"].as_u64().map(|hits| hits + 2)
-    );
-    assert_eq!(
-        after["hir"]["hits"].as_u64(),
-        before["hir"]["hits"].as_u64().map(|hits| hits + 2)
-    );
-}
-#[test]
-fn did_open_queues_slow_diagnostics_without_forcing_project_snapshot() {
-    let main_uri = "file:///tmp/did-open-fast-main.tua";
-    let other_uri = "file:///tmp/did-open-fast-other.tua";
-    let mut server = TestServer::new();
-
-    server.send_without_drain(did_open(main_uri, "local main: number = 1\n"));
-    server.send_without_drain(did_open(other_uri, "local other: number = 2\n"));
-    server.send_without_drain(cache_stats_request(2));
-
-    let before = &response_with_id(server.output(), 2)["result"];
-
-    assert_eq!(before["parse"]["misses"].as_u64(), Some(0));
-    assert!(server.next_slow_diagnostics_due().is_some());
-
-    server.drain_due_diagnostics(
-        server
-            .next_slow_diagnostics_due()
-            .expect("slow diagnostics should be queued"),
-    );
-    server.send_without_drain(cache_stats_request(3));
-
-    let after = &response_with_id(server.output(), 3)["result"];
-
-    assert_eq!(after["parse"]["misses"].as_u64(), Some(2));
-}
-
-#[test]
-fn workspace_warm_queue_prioritizes_an_open_file() {
-    let temp = TempProject::new("warm-open-priority");
-    let main_source = "local main: number = 1\n";
-
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/main.tua", main_source);
-    temp.write("src/other.tua", "local other: number = 2\n");
-
-    let main_uri = temp.uri_for("src/main.tua");
-    let mut server = TestServer::new();
-
-    server.send(initialize_with_root(1, temp.uri()));
-    server.send(did_open(&main_uri, main_source));
-
-    let work = server
-        .server
-        .take_next_workspace_warm_work()
-        .expect("open file should be queued for warming");
-
-    match work {
-        WorkspaceWarmWork::Files { files, .. } => {
-            assert_eq!(files[0].0, temp.path.join("src/main.tua"));
-            assert_eq!(files[0].1, tua_core::AnalysisWarmPriority::High);
-        }
-        WorkspaceWarmWork::Snapshot { .. } => panic!("files must warm before the snapshot"),
+    for message in [
+        initialize_with_pull_diagnostics(1, temp.uri(), false),
+        did_open(main_uri, main),
+        did_open(other_uri, other),
+        cache_stats_request(2),
+        document_symbol_request(3, main_uri),
+        cache_stats_request(4),
+        semantic_tokens_request(5, main_uri),
+        cache_stats_request(6),
+    ] {
+        server.send_without_drain(message);
     }
+
+    let before = &response_with_id(server.output(), 2)["result"];
+    let after = &response_with_id(server.output(), 6)["result"];
+    for key in ["parse", "hir", "typeEnvironment"] {
+        assert_eq!(before[key], after[key], "{key}");
+    }
+    assert!(response_with_id(server.output(), 3)["result"]
+        .as_array()
+        .is_some_and(|symbols| symbols.iter().any(|symbol| symbol["name"] == "spawn")));
+    assert!(response_with_id(server.output(), 5)["result"]["data"]
+        .as_array()
+        .is_some_and(|tokens| !tokens.is_empty()));
+    let path = crate::server::uri::path_from_uri(main_uri);
+    let mut checked_active_file = false;
+    for id in [4, 6] {
+        let metrics = &response_with_id(server.output(), id)["result"]["nativeLuau"]["sessions"];
+        for session in metrics.as_object().unwrap().values() {
+            let checked = session["metrics"]["checkedModules"].as_array().unwrap();
+            assert!(
+                checked.iter().all(|module| *module == json!(path)),
+                "{checked:?}"
+            );
+            checked_active_file |= !checked.is_empty();
+        }
+    }
+    assert!(checked_active_file);
+}
+#[test]
+fn did_open_queues_retained_diagnostics_without_checking_the_project() {
+    let project = TempProject::new("open-retained-diagnostics");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_root(1, project.uri()));
+
+    let open = "return 1\n";
+    let main_uri = project.uri_for("src/main.tua");
+    let other_uri = project.uri_for("src/other.luau");
+    for (file, uri) in [("src/main.tua", &main_uri), ("src/other.luau", &other_uri)] {
+        project.write(file, open);
+        server.send_without_drain(did_open(uri, open));
+    }
+    assert_eq!(
+        server.server.analysis.luau_session_health()["sessions"],
+        json!({})
+    );
+
+    let due = server
+        .next_slow_diagnostics_due()
+        .expect("open documents should queue native diagnostics");
+    server.drain_due_diagnostics(due + Duration::from_secs(1));
+    for uri in [main_uri, other_uri] {
+        assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    }
+    let health = server.server.analysis.luau_session_health();
+    let session = health["sessions"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap();
+    assert_eq!(session["metrics"]["retainedModules"], 2);
+    assert_eq!(
+        session["metrics"]["checkedModules"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn unmarked_stock_workspace_does_not_schedule_legacy_warming() {
+    let temp = TempProject::new("stock-no-legacy-warm");
+    let config = "source = 'src'\n";
+    let stock = "local count = 7\nprint(count)\n";
+    let legacy = "final class Player { health: number = 100 }\n";
+    temp.write("tua.toml", config);
+    temp.write("src/main.lua", stock);
+    temp.write("src/old.tua", legacy);
+    let stock_uri = temp.uri_for("src/main.lua");
+    let old_uri = temp.uri_for("src/old.tua");
+    let config_uri = temp.uri_for("tua.toml");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    assert!(!server.server.workspace_warm_stats().enabled);
+
+    server.send(did_open(&stock_uri, stock));
+    server.send(did_open(&old_uri, legacy));
+    server.send(did_open(&config_uri, config));
+    server.send(did_change(
+        &config_uri,
+        "source = 'src'\n# Keep stock Lua\n",
+        2,
+    ));
+    assert!(!server.server.workspace_warm_stats().enabled);
+    assert_eq!(
+        diagnostic_codes(&last_published_diagnostics(server.output(), &old_uri)),
+        ["TL3001"]
+    );
+
+    server.send(hover_request(2, &stock_uri, stock, "count)\n"));
+    assert_hover_contains(server.output(), 2, "count: number");
+    server.send(cache_stats_request(3));
+    let warm = &response_with_id(server.output(), 3)["result"]["workspaceWarm"];
+    assert_eq!(warm["discovered"], 0);
+    assert_eq!(warm["warmed"], 0);
+    assert_eq!(warm["snapshotReadyRevision"], Value::Null);
 }
 
 #[test]
@@ -2022,8 +1854,7 @@ fn project_pattern_corpus_is_disabled_until_explicitly_enabled() {
 
 #[test]
 fn disabling_project_patterns_publishes_empty_and_queues_storage_for_background_drop() {
-    let temp = TempProject::new("pattern-disable-clears");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-disable-clears");
     temp.write("src/main.tua", "draw(player,score)\n");
     let mut server = TestServer::new();
     server.send_without_drain(initialize_with_root(1, temp.uri()));
@@ -2078,8 +1909,7 @@ fn disabling_project_patterns_publishes_empty_and_queues_storage_for_background_
 
 #[test]
 fn project_pattern_edits_are_debounced_and_coalesced_without_building() {
-    let temp = TempProject::new("pattern-coalesce");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-coalesce");
     temp.write("src/main.tua", "print(first)\n");
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -2119,8 +1949,7 @@ fn project_pattern_edits_are_debounced_and_coalesced_without_building() {
 
 #[test]
 fn project_pattern_adoption_rejects_an_edited_file_and_keeps_fresh_files() {
-    let temp = TempProject::new("pattern-stale-partial");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-stale-partial");
     temp.write("src/main.tua", "print(main_value)\n");
     temp.write("src/other.tua", "print(other_value)\n");
     let main_uri = temp.uri_for("src/main.tua");
@@ -2147,8 +1976,7 @@ fn project_pattern_adoption_rejects_an_edited_file_and_keeps_fresh_files() {
 
 #[test]
 fn project_pattern_generation_change_rejects_the_whole_old_batch() {
-    let temp = TempProject::new("pattern-generation");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-generation");
     temp.write("src/main.tua", "print(value)\n");
     let mut server = TestServer::new();
     server.send_without_drain(initialize_with_root(1, temp.uri()));
@@ -2170,8 +1998,7 @@ fn project_pattern_generation_change_rejects_the_whole_old_batch() {
 
 #[test]
 fn project_pattern_remerge_builds_in_background_and_adopts_when_current() {
-    let temp = TempProject::new("pattern-remerge");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-remerge");
     for index in 0..32 {
         temp.write(
             &format!("src/module_{index:02}.tua"),
@@ -2213,8 +2040,7 @@ fn project_pattern_remerge_builds_in_background_and_adopts_when_current() {
 
 #[test]
 fn project_pattern_remerge_rejects_a_source_changed_during_build() {
-    let temp = TempProject::new("pattern-remerge-stale");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-remerge-stale");
     for index in 0..32 {
         temp.write(
             &format!("src/module_{index:02}.tua"),
@@ -2254,8 +2080,7 @@ fn project_pattern_remerge_rejects_a_source_changed_during_build() {
 
 #[test]
 fn deleting_a_project_pattern_source_publishes_a_tombstone() {
-    let temp = TempProject::new("pattern-delete");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-delete");
     temp.write("src/main.tua", "print(value)\n");
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -2281,8 +2106,7 @@ fn deleting_a_project_pattern_source_publishes_a_tombstone() {
 
 #[test]
 fn project_pattern_worker_does_not_consume_client_request_capacity() {
-    let temp = TempProject::new("pattern-contention");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-contention");
     temp.write("src/main.tua", "local value = 1\nvalue\n");
     let uri = temp.uri_for("src/main.tua");
     let mut server = LspServer::default();
@@ -2305,8 +2129,7 @@ fn project_pattern_worker_does_not_consume_client_request_capacity() {
 
 #[test]
 fn project_pattern_generation_change_cancels_background_work_between_files() {
-    let temp = TempProject::new("pattern-cancel-generation");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-cancel-generation");
     for index in 0..PATTERN_CORPUS_BATCH_SIZE {
         temp.write(
             &format!("src/module_{index}.tua"),
@@ -2332,8 +2155,7 @@ fn project_pattern_generation_change_cancels_background_work_between_files() {
 
 #[test]
 fn idle_server_builds_and_reports_the_project_pattern_corpus() {
-    let temp = TempProject::new("pattern-idle-integration");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-idle-integration");
     temp.write("src/main.tua", "print(first)\nprint(sec");
     temp.write("src/other.lua", "print(other)\n");
 
@@ -2368,165 +2190,163 @@ fn idle_server_builds_and_reports_the_project_pattern_corpus() {
 }
 
 #[test]
-fn workspace_warm_batches_files_without_starving_open_file_priority() {
-    let temp = TempProject::new("warm-file-batches");
-    let main_source = "local main: number = 1\n";
-
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/main.tua", main_source);
-    for index in 0..40 {
-        temp.write(
-            &format!("src/module_{index:02}.tua"),
-            &format!("return {{ value = {index} }}\n"),
+fn adopted_project_patterns_follow_current_native_module_aliases() {
+    let project = TempProject::new("adopted-pattern-alias");
+    project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    project.write(".luaurc", r#"{"aliases":{"game":"./src/first"}}"#);
+    for (path, value) in [
+        ("src/first/score.tua", 31),
+        ("src/second/score.luau", 47),
+        ("src/unrelated.tua", 99),
+    ] {
+        project.write(
+            path,
+            &format!("local score = if true then 1 else 0\nprint(score, {value})\nprint(score, {value})\nreturn {{ hp = score }}\n"),
         );
     }
-
-    let main_uri = temp.uri_for("src/main.tua");
+    let source = "local model = require(\"@game/score\")\nlocal score = model.hp\nprint(score,";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let config = project.uri_for(".luaurc");
     let mut server = TestServer::new();
-
-    server.send(initialize_with_root(1, temp.uri()));
-    server.send(did_open(&main_uri, main_source));
-
-    let first = server
-        .server
-        .take_next_workspace_warm_work()
-        .expect("the first warm batch should exist");
-    let WorkspaceWarmWork::Files { files, .. } = first else {
-        panic!("files must warm before the snapshot");
-    };
-
-    assert_eq!(files.len(), WORKSPACE_WARM_BATCH_SIZE);
-    assert_eq!(files[0].0, temp.path.join("src/main.tua"));
-    assert_eq!(files[0].1, tua_core::AnalysisWarmPriority::High);
-
-    let second = server
-        .server
-        .take_next_workspace_warm_work()
-        .expect("the remaining warm batch should exist");
-    let WorkspaceWarmWork::Files { files, .. } = second else {
-        panic!("remaining files must warm before the snapshot");
-    };
-    assert_eq!(files.len(), 9);
-}
-
-#[test]
-fn idle_workspace_warm_adopts_files_and_prepares_the_project_snapshot() {
-    let temp = TempProject::new("idle-workspace-warm");
-
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/main.tua", "local main: number = 1\n");
-    temp.write("src/other.lua", "local other = 2\nreturn other\n");
-
-    let mut initialize = initialize_with_root(1, temp.uri());
-    initialize["params"]["capabilities"] = json!({
-        "workspace": {
-            "inlayHint": { "refreshSupport": true },
-            "semanticTokens": { "refreshSupport": true }
-        }
-    });
-    let output = run_chunked_messages(vec![
-        (Duration::ZERO, vec![initialize]),
-        (Duration::from_millis(300), vec![cache_stats_request(100)]),
-    ]);
-    let warm = &response_with_id(&output, 100)["result"]["workspaceWarm"];
-
-    assert_eq!(warm["discovered"].as_u64(), Some(2));
-    assert_eq!(warm["warmed"].as_u64(), Some(2));
-    assert_eq!(warm["queuedHigh"].as_u64(), Some(0));
-    assert_eq!(warm["queuedLow"].as_u64(), Some(0));
-    assert!(warm["snapshotReadyRevision"].is_number());
-    assert!(output
-        .iter()
-        .any(|message| message["method"] == "workspace/inlayHint/refresh"));
-    assert!(output
-        .iter()
-        .any(|message| message["method"] == "workspace/semanticTokens/refresh"));
-}
-
-#[test]
-fn cache_stats_reports_a_terminal_workspace_snapshot_failure() {
-    let mut server = TestServer::new();
-    server.server.workspace_warm.enabled = true;
-    let revision = server.server.analysis.revision();
+    server.send_without_drain(initialize_with_root(1, project.uri()));
+    server.send_without_drain(did_open(&uri, source));
+    enable_project_pattern_corpus(&mut server.server);
     let work = server
         .server
-        .take_next_workspace_warm_work()
-        .expect("the workspace snapshot should be queued");
-
-    assert!(matches!(
-        work,
-        WorkspaceWarmWork::Snapshot {
-            revision: work_revision
-        } if work_revision == revision
-    ));
-    server.server.finish_workspace_warm(&work, None, false);
-    server.send(cache_stats_request(100));
-
-    let warm = &response_with_id(server.output(), 100)["result"]["workspaceWarm"];
-    assert_eq!(warm["snapshotReadyRevision"], Value::Null);
-    assert_eq!(warm["snapshotFailedRevision"].as_u64(), Some(revision));
-}
-
-#[test]
-fn edit_rejects_and_requeues_a_stale_workspace_warm_result() {
-    let uri = "file:///tmp/stale-workspace-warm.tua";
-    let before = "local value = 1\n";
-    let after = "local value = 2\n";
-    let mut server = TestServer::new();
-
-    server.send_without_drain(did_open(uri, before));
-    let work = server
-        .server
-        .take_next_workspace_warm_work()
-        .expect("opened file should be queued");
-    let warmed = server.server.analysis.clone();
-    let WorkspaceWarmWork::Files { files, .. } = &work else {
-        panic!("opened file should warm before the snapshot");
+        .take_next_pattern_corpus_work(Instant::now() + Duration::from_secs(1))
+        .expect("adopted sources should be admitted to the opted-in background corpus");
+    finish_pattern_work(&mut server.server, work);
+    assert_eq!(
+        server.server.analysis.project_pattern_corpus_stats().files,
+        4
+    );
+    let inline = json!({"jsonrpc":"2.0","id":2,"method":"textDocument/inlineCompletion","params":{
+        "textDocument":{"uri":uri}, "position":lsp_position_after(source, "print(score,")
+    }});
+    let query = |server: &TestServer| {
+        server
+            .server
+            .prepare_standard_inline_completion(&inline)
+            .execute(&std::sync::atomic::AtomicBool::new(false))
     };
-    let (path, priority) = &files[0];
+    let resolve = |server: &mut TestServer, id| {
+        server.send_without_drain(
+            json!({"jsonrpc":"2.0","id":id,"method":"textDocument/hover","params":{
+                "textDocument":{"uri":uri}, "position":lsp_position_after(source, "model.h")
+            }}),
+        );
+        let hover = response_with_id(server.output(), id);
+        assert!(
+            hover["result"]["contents"]["value"]
+                .as_str()
+                .is_some_and(|value| value.contains("number")),
+            "{hover}"
+        );
+    };
+    resolve(&mut server, 3);
+    let first = query(&server);
+    server.send_without_drain(cache_stats_request(20));
+    let inline_stats = &response_with_id(server.output(), 20)["result"]["inlineCompletion"];
+    assert!(
+        first[0]["insertText"]
+            .as_str()
+            .is_some_and(|value| value.trim_start().starts_with("31")),
+        "{first}, inline cache stats {inline_stats}"
+    );
 
-    assert!(warmed.warm_file(path, *priority));
-    server.send_without_drain(did_change(uri, after, 2));
-    server
-        .server
-        .finish_workspace_warm(&work, Some(&warmed), true);
+    server.send_without_drain(did_open(&config, r#"{"aliases":{"game":"./src/second"}}"#));
+    let stale = query(&server);
+    assert_eq!(stale, json!([]));
+    resolve(&mut server, 4);
+    let redirected = query(&server);
+    assert!(
+        redirected[0]["insertText"]
+            .as_str()
+            .is_some_and(|value| value.trim_start().starts_with("47")),
+        "{redirected}"
+    );
 
-    assert_eq!(server.server.workspace_warm.stale_results, 1);
-    let retried = server
-        .server
-        .take_next_workspace_warm_work()
-        .expect("stale file should be requeued");
-    assert!(matches!(
-        retried,
-        WorkspaceWarmWork::Files { ref files, .. }
-            if files.iter().any(|(_, priority)| *priority == tua_core::AnalysisWarmPriority::High)
+    let provider = project.uri_for("src/second/score.luau");
+    server.send_without_drain(did_open(
+        &provider,
+        "local score = 1\nprint(score, 53)\nprint(score, 53)\nreturn { hp = score }\n",
     ));
+    resolve(&mut server, 5);
+    assert_eq!(query(&server), json!([]));
+    let changed = server
+        .server
+        .take_next_pattern_corpus_work(Instant::now() + Duration::from_secs(1))
+        .expect("an unsaved adopted provider should refresh its exact line patterns");
+    assert_eq!(changed.paths, [project.path.join("src/second/score.luau")]);
+    finish_pattern_work(&mut server.server, changed);
+    let edited = query(&server);
+    assert!(
+        edited[0]["insertText"]
+            .as_str()
+            .is_some_and(|value| value.trim_start().starts_with("53")),
+        "{edited}"
+    );
 }
 
 #[test]
-fn shutdown_abandons_internal_background_jobs() {
-    let uri = "file:///tmp/shutdown-workspace-warm.tua";
-    let large_uri = "file:///tmp/shutdown-fast-diagnostics.tua";
+fn adopted_statistical_patterns_use_opt_in_background_work() {
+    let project = TempProject::new("adopted-statistical-patterns");
+    project.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    for (path, local) in [("src/a.tua", "position"), ("src/b.luau", "velocity")] {
+        project.write(
+            path,
+            &format!(
+                "local {local} = if true then 0 else 1\n{}",
+                format!("{local} = 1\n").repeat(40)
+            ),
+        );
+    }
+    let source = "local point = 0\r\npoint =";
+    project.write("src/main.luau", source);
+    let uri = project.uri_for("src/main.luau");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_root(1, project.uri()));
+    server.send_without_drain(did_open(&uri, source));
+    let now = Instant::now() + Duration::from_secs(1);
+    assert!(server.server.take_next_pattern_corpus_work(now).is_none());
+    server.send_without_drain(did_change_configuration(json!({
+        "completion": {"inline": {
+            "enabled": true,
+            "sources": {"semantic": false, "currentFile": false, "project": false, "statistical": true}
+        }}
+    })));
+    let work = server.server.take_next_pattern_corpus_work(now).unwrap();
+    finish_pattern_work(&mut server.server, work);
+    let inline = json!({"jsonrpc":"2.0","id":2,"method":"textDocument/inlineCompletion","params":{
+        "textDocument":{"uri":uri}, "position":lsp_position_after(source, "\r\npoint =")
+    }});
+    let result = server
+        .server
+        .prepare_standard_inline_completion(&inline)
+        .execute(&std::sync::atomic::AtomicBool::new(false));
+    assert_eq!(result[0]["insertText"], " 1", "{result}");
+}
+
+#[test]
+fn shutdown_abandons_adopted_pattern_corpus_work() {
+    let project = TempProject::new("shutdown-adopted-pattern-work");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    project.write("src/main.tua", "return { points = 7 }\n");
     let mut server = LspServer::default();
     let (event_tx, _event_rx) = std::sync::mpsc::sync_channel(EVENT_QUEUE_CAPACITY);
     let mut scheduler = RequestScheduler::new(event_tx, SharedReceivedInputState::default());
 
-    server.handle_message(did_open(uri, "local value = 1\n"));
-
-    assert!(scheduler.dispatch_next_workspace_warm(&mut server));
+    server.handle_message(initialize_with_root(1, project.uri()));
+    server.handle_message(did_change_configuration(json!({
+        "completion": {"inline": {"enabled": true, "sources": {"project": true}}}
+    })));
+    let now = Instant::now() + Duration::from_secs(1);
+    assert!(scheduler.dispatch_due_pattern_corpus(&mut server, now));
     assert!(scheduler.has_in_flight());
 
+    server.handle_message(json!({"jsonrpc":"2.0", "id":2, "method":"shutdown"}));
     scheduler.abandon_internal_background();
-
-    assert!(!scheduler.has_in_flight());
-
-    let large = "-- representative source line\n".repeat(3_000);
-    server.handle_message(did_open(large_uri, &large));
-    assert!(scheduler.dispatch_due_fast_diagnostic(&mut server, Instant::now()));
-    assert!(scheduler.has_in_flight());
-
-    scheduler.abandon_internal_background();
-
     assert!(!scheduler.has_in_flight());
 }
 
@@ -2621,41 +2441,38 @@ fn reader_preserves_the_document_version_seen_by_each_request() {
 
 #[test]
 fn did_save_queues_fresh_diagnostics_without_building_on_the_coordinator() {
-    let uri = "file:///tmp/save-responsive.tua";
-    let other = "file:///tmp/save-unrelated.tua";
+    let uri = "file:///tmp/save-responsive.luau";
+    let other = "file:///tmp/save-unrelated.luau";
     let mut server = TestServer::new();
-    server.send_without_drain(did_open(uri, "local value: number = 1\n"));
-    server.send_without_drain(did_open(other, "local other = 1\n"));
+    let saved = "local value: number = \"wrong\"\nreturn value\n";
+    server.send_without_drain(did_open(uri, "local value: number = 1\nreturn value\n"));
+    server.send_without_drain(did_open(other, "return 1\n"));
     server.send_without_drain(json!({
         "jsonrpc": "2.0", "method": "textDocument/didSave",
-        "params": {"textDocument": {"uri": uri}, "text": "local value: number = 'wrong'\n"}
+        "params": {"textDocument": {"uri": uri}, "text": saved}
     }));
-    server.send_without_drain(cache_stats_request(201));
     assert_eq!(
-        response_with_id(server.output(), 201)["result"]["parse"]["misses"],
-        0
+        server.server.analysis.luau_session_health()["sessions"],
+        json!({})
     );
-    assert!(server.next_slow_diagnostics_due().unwrap() <= Instant::now());
-    server.drain_due_diagnostics(Instant::now());
-    assert!(diagnostics_publications(server.output(), uri)
-        .iter()
-        .any(|message| {
-            message["params"]["diagnostics"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|d| d["code"] == "TL1003")
-        }));
+    let due = server
+        .next_slow_diagnostics_due()
+        .expect("save queued work");
+    server.drain_due_diagnostics(due + Duration::from_secs(1));
+    let diagnostics = last_published_diagnostics(server.output(), uri);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    assert_eq!(range_text(saved, &diagnostics[0]["range"]), "\"wrong\"");
+    assert!(last_published_diagnostics(server.output(), other).is_empty());
 }
 
 #[test]
 fn save_diagnostics_are_discarded_after_a_newer_edit() {
-    let uri = "file:///tmp/save-stale.tua";
+    let uri = "file:///tmp/save-stale.luau";
     let mut server = LspServer::default();
     server.handle_message(did_open(uri, "local value: number = 1\n"));
     server.handle_message(json!({"jsonrpc":"2.0", "method":"textDocument/didSave", "params":{"textDocument":{"uri":uri}}}));
     let (pending_uri, pending) = server
-        .take_next_due_slow_diagnostic(Instant::now())
+        .take_next_due_slow_diagnostic(Instant::now() + Duration::from_secs(1))
         .unwrap();
     server.handle_message(did_change(uri, "local value: string = 'fresh'\n", 2));
     assert!(server

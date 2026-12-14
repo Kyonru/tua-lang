@@ -14,14 +14,6 @@ use derive_more::Display;
 #[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
 #[non_exhaustive]
 pub enum TypeInfo {
-    /// An authored Tua array suffix, retained for formatting.
-    #[display("{}{}{}", base, brackets.tokens().0, brackets.tokens().1)]
-    NativeArray {
-        /// Element type.
-        base: Box<TypeInfo>,
-        /// Array suffix brackets.
-        brackets: ContainedSpan,
-    },
     /// A shorthand type annotating the structure of an array: { number }
     #[display(
         "{}{}{}{}",
@@ -361,14 +353,6 @@ impl TypeField {
 #[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
 #[non_exhaustive]
 pub enum TypeFieldKey {
-    /// An authored optional Tua field name.
-    #[display("{name}{question}")]
-    OptionalName {
-        /// Field name.
-        name: TokenReference,
-        /// Optional marker.
-        question: TokenReference,
-    },
     /// A name, such as `foo`.
     #[display("{_0}")]
     Name(TokenReference),
@@ -531,16 +515,6 @@ impl TypeDeclaration {
 #[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
 #[non_exhaustive]
 pub enum GenericParameterInfo {
-    /// A Tua generic binder constrained by one protocol name.
-    #[display("{name}{colon}{bound}")]
-    Bounded {
-        /// Binder name.
-        name: TokenReference,
-        /// Bound separator.
-        colon: TokenReference,
-        /// Protocol name.
-        bound: TokenReference,
-    },
     /// A name, such as `foo`.
     #[display("{_0}")]
     Name(TokenReference),
@@ -1710,179 +1684,4 @@ impl TypeInstantiation {
     pub fn with_types(self, types: Punctuated<TypeInfo>) -> Self {
         Self { types, ..self }
     }
-}
-
-/// An authored Tua enum declaration, not its erased union alias.
-#[derive(Clone, Debug, Display, PartialEq, Node, Visit)]
-#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
-#[display("{enum_token}{name}{members}{end_token}")]
-pub struct TuaEnumDeclaration {
-    /// Contextual enum keyword.
-    pub enum_token: TokenReference,
-    /// Declaration name.
-    pub name: TokenReference,
-    /// Literal members and their optional commas.
-    pub members: Punctuated<TokenReference>,
-    /// Closing keyword.
-    pub end_token: TokenReference,
-}
-
-/// A typed parameter in an authored Tua protocol requirement.
-#[derive(Clone, Debug, Display, PartialEq, Node, Visit)]
-#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
-#[display("{}{}{}", name, display_option(question), annotation)]
-pub struct TuaProtocolParameter {
-    /// Parameter name or vararg token.
-    pub name: TokenReference,
-    /// Optional argument marker.
-    pub question: Option<TokenReference>,
-    /// Explicit parameter annotation.
-    pub annotation: TypeSpecifier,
-}
-
-/// A bodyless Tua method requirement.
-#[derive(Clone, Debug, Display, PartialEq, Node, Visit)]
-#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
-#[display("{}{}{}{}{}{}", name, parentheses.tokens().0, parameters, parentheses.tokens().1, returns, display_option(comma))]
-pub struct TuaProtocolMethod {
-    /// Method name.
-    pub name: TokenReference,
-    /// Parameter delimiters.
-    pub parentheses: ContainedSpan,
-    /// Typed parameters.
-    pub parameters: Punctuated<TuaProtocolParameter>,
-    /// Explicit return annotation.
-    pub returns: TypeSpecifier,
-    /// Optional member separator.
-    pub comma: Option<TokenReference>,
-}
-
-/// An authored Tua protocol declaration.
-#[derive(Clone, Debug, Display, PartialEq, Node, Visit)]
-#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
-#[display("{}{}{}{}{}{}", display_option(export), protocol_token, name, braces.tokens().0, methods.iter().map(ToString::to_string).collect::<String>(), braces.tokens().1)]
-pub struct TuaProtocolDeclaration {
-    /// Optional export keyword.
-    pub export: Option<TokenReference>,
-    /// Contextual protocol keyword.
-    pub protocol_token: TokenReference,
-    /// Contract name.
-    pub name: TokenReference,
-    /// Body braces.
-    pub braces: ContainedSpan,
-    /// Method requirements in declaration order.
-    pub methods: Vec<TuaProtocolMethod>,
-}
-
-/// A typed field in an authored Tua class.
-#[derive(Clone, Debug, Display, PartialEq, Node, Visit)]
-#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
-#[display(
-    "{}{}{}{}{}",
-    name,
-    display_option(question),
-    annotation,
-    display_option(equal),
-    display_option(value)
-)]
-pub struct TuaClassField {
-    /// Field name.
-    pub name: TokenReference,
-    /// Optional field marker.
-    pub question: Option<TokenReference>,
-    /// Field type.
-    pub annotation: TypeSpecifier,
-    /// Default assignment token.
-    pub equal: Option<TokenReference>,
-    /// Default initializer.
-    pub value: Option<Box<Expression>>,
-}
-/// A constructor or method, retaining its modifiers and brace body.
-#[derive(Clone, Debug, Display, PartialEq, Node, Visit)]
-#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
-#[display("{}{}{}", modifiers.iter().map(ToString::to_string).collect::<String>(), name, body)]
-pub struct TuaClassMethod {
-    /// Authored override/final modifiers.
-    pub modifiers: Vec<TokenReference>,
-    /// Method name, or init.
-    pub name: TokenReference,
-    /// Shared function syntax with authored braces.
-    pub body: FunctionBody,
-}
-/// An authored Tua class member.
-#[derive(Clone, Debug, Display, PartialEq, Node, Visit)]
-#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
-pub enum TuaClassMember {
-    /// A field.
-    Field(TuaClassField),
-    /// A method or constructor.
-    Method(TuaClassMethod),
-}
-/// An authored Tua class declaration.
-#[derive(Clone, Debug, Display, PartialEq, Node, Visit)]
-#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
-#[display("{}{}{}{}{}{}{}{}{}{}{}", display_option(qualifier), class_token, name, display_option(generics), display_option(extends), display_option(base), display_option(implements), contracts, braces.tokens().0, members.iter().map(ToString::to_string).collect::<String>(), braces.tokens().1)]
-pub struct TuaClassDeclaration {
-    /// Optional open/final qualifier.
-    pub qualifier: Option<TokenReference>,
-    /// Class keyword.
-    pub class_token: TokenReference,
-    /// Class name.
-    pub name: TokenReference,
-    /// Generic binders.
-    pub generics: Option<GenericDeclaration>,
-    /// Extends keyword.
-    pub extends: Option<TokenReference>,
-    /// Applied base type.
-    pub base: Option<TypeInfo>,
-    /// Implements keyword.
-    pub implements: Option<TokenReference>,
-    /// Protocol contracts.
-    pub contracts: Punctuated<TypeInfo>,
-    /// Body braces.
-    pub braces: ContainedSpan,
-    /// Authored members in declaration order.
-    pub members: Vec<TuaClassMember>,
-}
-
-/// A binding in an authored type-only module import or re-export.
-#[derive(Clone, Debug, Display, PartialEq, Node, Visit)]
-#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
-#[display("{}{}{}", name, display_option(as_token), display_option(alias))]
-pub struct TuaImportName {
-    /// Imported name.
-    pub name: TokenReference,
-    /// Optional alias keyword.
-    pub as_token: Option<TokenReference>,
-    /// Local alias.
-    pub alias: Option<TokenReference>,
-}
-/// An authored type-only module declaration, erased by the compiler.
-#[derive(Clone, Debug, Display, PartialEq, Node, Visit)]
-#[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
-#[display(
-    "{}{}{}{}{}{}{}",
-    keyword,
-    type_token,
-    display_option(open),
-    names,
-    display_option(close),
-    from,
-    module
-)]
-pub struct TuaTypeImport {
-    /// Import or export keyword.
-    pub keyword: TokenReference,
-    /// Type keyword.
-    pub type_token: TokenReference,
-    /// Optional named-list opener.
-    pub open: Option<TokenReference>,
-    /// Namespace or named bindings.
-    pub names: Punctuated<TuaImportName>,
-    /// Optional named-list closer.
-    pub close: Option<TokenReference>,
-    /// From keyword.
-    pub from: TokenReference,
-    /// Module string literal.
-    pub module: TokenReference,
 }

@@ -149,13 +149,13 @@ async function testLiveLanguageFeatures() {
   );
   assert.match(hoverText(importedBoxHover), /imported_box.*number/s);
 
-  const typedBoxPosition = positionAfter(document, "typed_box: BoxInstance<number>", "typed_box");
+  const typedBoxPosition = positionAfter(document, "typed_box: BoxModule.BoxInstance<number>", "typed_box");
   const typedBoxHover = await vscode.commands.executeCommand(
     "vscode.executeHoverProvider",
     document.uri,
     typedBoxPosition,
   );
-  assert.match(hoverText(typedBoxHover), /typed_box.*Box<number>/s);
+  assert.match(hoverText(typedBoxHover), /typed_box.*BoxInstance<number>/s);
 
   const typedBoxFieldPosition = positionAfter(document, "typed_box.value", "typed_box.");
   const typedBoxFieldHover = await vscode.commands.executeCommand(

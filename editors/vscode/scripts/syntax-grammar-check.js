@@ -78,34 +78,14 @@ async function main() {
   assertScope(tokenizedLines, "type Box<T>", "T", "entity.name.type.tua");
   assertScope(tokenizedLines, "local boxed: Box<number>", "Box", "entity.name.type.tua");
   assertScope(tokenizedLines, "local boxed: Box<number>", "number", "support.type.primitive.tua");
-  assertScope(tokenizedLines, "enum PlayerState", "PlayerState", "entity.name.type.enum.tua");
-  assertScope(tokenizedLines, '  "idle"', "idle", "variable.other.enummember.tua");
-  assertScope(tokenizedLines, "open class Entity", "Entity", "entity.name.type.class.tua");
-  assertScope(tokenizedLines, "open class Entity", "BaseEntity", "entity.other.inherited-class.tua");
-  assertScope(tokenizedLines, "open class GenericBase<T>", "T", "entity.name.type.tua");
-  assertScope(
-    tokenizedLines,
-    "GenericChild<U> extends GenericBase<U>",
-    "GenericBase",
-    "entity.other.inherited-class.tua",
-  );
-  assertScope(
-    tokenizedLines,
-    "GenericChild<U> extends GenericBase<U>",
-    "U",
-    "meta.type.arguments.tua",
-    1,
-  );
-  assertScope(tokenizedLines, "class ProtocolActor", "implements", "storage.modifier.implements.tua");
-  assertScope(tokenizedLines, "Contracts.Updatable", "Contracts.Updatable", "entity.other.inherited-class.tua");
-  assertScope(tokenizedLines, "  x: number", "x", "variable.other.property.declaration.tua");
-  assertScope(tokenizedLines, "  init(name: string)", "init", "entity.name.function.member.tua");
-  assertScope(tokenizedLines, "  init(name: string)", "name", "variable.parameter.tua");
+  assertScope(tokenizedLines, "type PlayerState", "PlayerState", "entity.name.type.alias.tua");
+  assertScope(tokenizedLines, "function entity.update(dt: number)", "update", "entity.name.function.tua");
+  assertScope(tokenizedLines, "function entity.update(dt: number)", "dt", "variable.parameter.tua");
   assertScope(tokenizedLines, "local events = signal()", "signal", "support.function.tua");
   assertScope(tokenizedLines, "local game = store({", "store", "support.function.tua");
   assertScope(tokenizedLines, "local controls = input({", "input", "support.function.tua");
   assertScope(tokenizedLines, 'events:on("player.hit"', "player.hit", "entity.name.event.tua");
-  assertScope(tokenizedLines, 'local Player = import("game.player")', "game.player", "entity.name.namespace.module.tua");
+  assertScope(tokenizedLines, 'local Player = require("game.player")', "game.player", "entity.name.namespace.module.tua");
   assertScope(tokenizedLines, 'local sprite = image "assets/player.png"', "assets/player.png", "string.quoted.double.filename.asset.tua");
   assertScope(tokenizedLines, "local bullets = objectPool({", "objectPool", "support.function.tua");
   assertScope(tokenizedLines, "local world = ecs.world()", "ecs", "support.variable.namespace.tua");
@@ -114,10 +94,14 @@ async function main() {
   assertScope(tokenizedLines, "world.entities.player.position.x", "position", "variable.other.property.tua");
   assertScope(tokenizedLines, "world.entities.player.position.x", "x", "variable.other.property.tua");
   assertScope(tokenizedLines, "function love.load()", "load", "entity.name.function.tua");
-  assertScope(tokenizedLines, "if value is Entity then", "is", "keyword.operator.word.tua");
-  assertScope(tokenizedLines, "::retry::", "retry", "entity.name.label.tua");
   assertScope(tokenizedLines, "local text = [=[long text]=]", "long text", "string.quoted.other.multiline.tua");
   assertScope(tokenizedLines, "--[=[block comment]=]", "block comment", "comment.block.tua");
+
+  assertScope(tokenizedLines, "export type LuauPoint", "LuauPoint", "entity.name.type.alias.tua");
+  assertScope(tokenizedLines, "local luauCount = 1 :: number", "::", "keyword.operator.type-assertion.tua");
+  assertScope(tokenizedLines, "local luauText = `Count:", "Count:", "string.quoted.other.interpolated.tua");
+  assertScope(tokenizedLines, "luauCount ^= 2", "^=", "keyword.operator.assignment.compound.tua");
+  assertScope(tokenizedLines, "  continue", "continue", "keyword.control.flow.tua");
 
   console.log(`validated Tua TextMate scopes (${tokenizedLines.length} fixture lines)`);
 }

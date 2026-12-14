@@ -1,5 +1,6 @@
 -- Named styles are a host vocabulary, not additional dialogue grammar.
-export type Run = { firstCluster: number, lastCluster: number, emphasis: boolean, styles: string[] }
+export type Run =
+  { firstCluster: number, lastCluster: number, emphasis: boolean, styles: { string } }
 export type Effects = {
   emphasis: boolean,
   wave: boolean,
@@ -13,8 +14,9 @@ export type Effects = {
   success: boolean,
   radio: boolean,
 }
-import type { Palette } from "theme"
-local function resolve(runs: Run[], index: number): Effects
+local Theme = require("theme")
+type Palette = Theme.Palette
+local function resolve(runs: Readonly<{ Run }>, index: number): Effects
   local effects = {
     emphasis = false,
     wave = false,

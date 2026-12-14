@@ -1,0 +1,47 @@
+--- a/Analysis/src/TypeChecker2.cpp
++++ b/Analysis/src/TypeChecker2.cpp
+@@ -1258,0 +1259,44 @@
++
++    // The final unparenthesized call or vararg supplies the remaining values.
++    // Constraint generation has already resolved its type pack.
++    if (count == 0 || count == assign->vars.size)
++        return;
++
++    AstExpr* last = assign->values.data[count - 1];
++    if (!last->is<AstExprCall>() && !last->is<AstExprVarargs>())
++        return;
++
++    const TypePackId* pack = module->astTypePacks.find(last);
++    if (!pack)
++        return;
++
++    auto [head, tail] = flatten(*pack);
++    TypeId trailingType = builtinTypes->nilType;
++    if (tail)
++    {
++        const auto variadic = get<VariadicTypePack>(follow(*tail));
++        trailingType = variadic ? variadic->ty : nullptr;
++    }
++
++    for (size_t i = count; i < assign->vars.size; ++i)
++    {
++        AstExpr* lhs = assign->vars.data[i];
++        visit(lhs, ValueContext::LValue);
++        size_t slot = i - (count - 1);
++        TypeId rhsType = slot < head.size() ? head[slot] : trailingType;
++        if (!rhsType)
++            continue;
++
++        TypeId lhsType = lookupType(lhs);
++        if (get<NeverType>(lhsType))
++        {
++            reportErrorsFromAssigningToNever(lhs, rhsType);
++            continue;
++        }
++
++        if (testIsSubtype(rhsType, lhsType, lhs->location))
++        {
++            if (std::optional<TypeId> bindingType = getBindingType(lhs))
++                testIsSubtype(rhsType, *bindingType, lhs->location);
++        }
++    }

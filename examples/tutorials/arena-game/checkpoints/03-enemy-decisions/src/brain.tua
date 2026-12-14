@@ -9,11 +9,7 @@ export type Context = {
   attack: boolean,
   mode: string,
 }
-type Runner = {
-  context: Context,
-  update: (self: Self, dt: number) -> "success" | "failure" | "running",
-  cancel: (self: Self) -> nil,
-}
+type Runner = BehaviorRunner<Context>
 local Brain = ECS.component("Brain", { context = "Context", runner = "Runner", homeX = "number" })
 -- One immutable definition; each entity owns an independent runner and context.
 local tree = BehaviorTree.new(BehaviorTree.reactiveSelector({

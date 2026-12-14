@@ -198,7 +198,7 @@ async function smokeSuccessfulActivation(mockServer, workspace, globalStorage) {
   const previousServerPath = process.env.TUA_SERVER_PATH;
   const sourceSentinel = "DO_NOT_COPY_TUA_SOURCE_CONTENT";
 
-  fs.writeFileSync(path.join(workspace, "private.tua"), `local secret = "${sourceSentinel}"\n`);
+  fs.writeFileSync(path.join(workspace, "private.luau"), `local secret = "${sourceSentinel}"\n`);
 
   process.env.TUA_SERVER_PATH = mockServer;
 
@@ -234,19 +234,21 @@ async function smokeSuccessfulActivation(mockServer, workspace, globalStorage) {
       state.clients[0].clientOptions.documentSelector,
       [
         { scheme: "file", language: "tua" },
+        { scheme: "file", language: "tua-luau" },
         { scheme: "file", pattern: "**/*.tua" },
+        { scheme: "file", pattern: "**/*.luau" },
         { scheme: "untitled", language: "tua" },
         { scheme: "file", pattern: "**/tua.toml" },
         { scheme: "file", language: "tdialogue" },
         { scheme: "file", pattern: "**/*.tdialogue" },
       ],
-      "document selector should cover Tua, dialogue scripts and tua.toml",
+      "document selector should cover Tua, Luau, dialogue scripts and tua.toml",
     );
 
     assert.strictEqual(
       state.documentChangeListeners.length,
-      10,
-      "activation should observe edits for inline-model cancellation, live previews and dialogue formatting, shader and Lua dependency overlays, workspace graphs, the audio workbench, and localization catalogs",
+      11,
+      "activation should observe edits for inline-model cancellation, live previews including sprites, dialogue formatting, shader and Lua dependency overlays, workspace graphs, audio, and localization",
     );
 
     assert.strictEqual(
@@ -1164,6 +1166,18 @@ async function smokeSuccessfulActivation(mockServer, workspace, globalStorage) {
       callId: "events-enemy-spawned-emit",
     });
 
+    await signalPanel.messageListener({
+      command: "createTypedListener", eventId: "native:tail", callId: "native-tail-emit",
+    });
+    await signalPanel.messageListener({
+      command: "createDeclarationFromEmit", eventId: "native:tail", callId: "native-tail-emit",
+    });
+    const beforeUnportable = state.workspaceEdits.length;
+    await signalPanel.messageListener({
+      command: "createDeclarationFromEmit", eventId: "native:unportable", callId: "native-unportable-emit",
+    });
+    assert.strictEqual(state.workspaceEdits.length, beforeUnportable,
+      "unexpressible adopted declaration must not insert guessed source");
     const signalInsertions = state.workspaceEdits.flatMap((edit) => edit.insertions || []);
     assert(
       signalInsertions.some((insertion) =>
@@ -1181,6 +1195,13 @@ async function smokeSuccessfulActivation(mockServer, workspace, globalStorage) {
       ),
       "signal graph should create declaration snippets from inferred emit payloads",
     );
+
+    assert(signalInsertions.some((insertion) => insertion.newText.includes(
+      'events:on("native\\240\\159\\146\\165", function(actor, actor2, ...)')),
+      "adopted listener should use exact contextual types, duplicate-safe names and true varargs");
+    assert(signalInsertions.some((insertion) => insertion.newText.includes(
+      'events:declare("native\\240\\159\\146\\165", function(actor: { hp: number }, actor2: number, ...: string) end)')),
+      "adopted declaration should use exact source-portable types and true vararg syntax");
 
     await state.commands.get("tua.whyModuleIncluded")();
 
@@ -1542,8 +1563,8 @@ async function smokeDebugLspLogging(mockServer, workspace) {
 
     assert.strictEqual(
       state.documentChangeListeners.length,
-      10,
-      "debug logging should retain inline-model, preview, dialogue formatting, shader/Lua overlays, workspace graph, audio workbench, and localization listeners",
+      11,
+      "debug logging should retain inline-model, sprite and other previews, dialogue formatting, shader/Lua overlays, workspace graph, audio workbench, and localization listeners",
     );
 
     await extension.deactivate();
@@ -2508,8 +2529,8 @@ function createMockState(workspace, options = {}) {
         if (glob === "**/tua.toml" && fs.existsSync(path.join(workspace, "tua.toml"))) {
           return Promise.resolve([vscode.Uri.file(path.join(workspace, "tua.toml"))]);
         }
-        if (glob === "**/*.tua" && fs.existsSync(path.join(workspace, "private.tua"))) {
-          return Promise.resolve([vscode.Uri.file(path.join(workspace, "private.tua"))]);
+        if (glob === "**/*.{tua,luau}" && fs.existsSync(path.join(workspace, "private.luau"))) {
+          return Promise.resolve([vscode.Uri.file(path.join(workspace, "private.luau"))]);
         }
 
         return Promise.resolve([]);
@@ -2770,6 +2791,41 @@ function createMockState(workspace, options = {}) {
                   ],
                 },
               ],
+            },
+            {
+              id: "native:tail",
+              name: "native💥",
+              bus: "events",
+              busUri: eventsUri,
+              adopted: true,
+              eventLiteral: '"native\\240\\159\\146\\165"',
+              resolvedPayload: [
+                { name: "actor", type: "Box<number>", insertType: "{ hp: number }" },
+                { name: "actor", type: "number", insertType: "number" },
+                { name: "...", type: "string", insertType: "string" },
+              ],
+              schemaConflict: false,
+              calls: [{
+                id: "native-tail-emit", uri: combatUri, receiver: "events", method: "emit", role: "emit",
+                range: { start: { line: 18, character: 12 }, end: { line: 18, character: 24 } },
+                insertionPosition: { line: 18, character: 0 }, indentation: "",
+                inferredPayload: [
+                  { name: "actor", type: "Box<number>", insertType: "{ hp: number }" },
+                  { name: "actor", type: "number", insertType: "number" },
+                  { name: "...", type: "string", insertType: "string" },
+                ],
+              }],
+            },
+            {
+              id: "native:unportable", name: "native.unportable", bus: "events", busUri: eventsUri,
+              adopted: true, eventLiteral: '"native.unportable"', schemaConflict: false,
+              resolvedPayload: [{ name: "node", type: "Node", insertType: null }],
+              calls: [{
+                id: "native-unportable-emit", uri: combatUri, receiver: "events", method: "emit", role: "emit",
+                range: { start: { line: 19, character: 12 }, end: { line: 19, character: 24 } },
+                insertionPosition: { line: 19, character: 0 }, indentation: "",
+                inferredPayload: [{ name: "node", type: "Node", insertType: null }],
+              }],
             },
             {
               id: "events:score.changed",

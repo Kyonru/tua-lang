@@ -8,13 +8,19 @@ local function backend()
     resume = noop,
     dispose = noop,
     volume = noop,
-    voice = function() return false end,
-    speaking = function() return false end,
+    voice = function()
+      return false
+    end,
+    speaking = function()
+      return false
+    end,
     chatter = function()
       chatter = chatter + 1
       return true
     end,
-    wordStart = function() return true end,
+    wordStart = function()
+      return true
+    end,
   }
 end
 local Layout = require("staging_layout")
@@ -62,7 +68,9 @@ for _, option in ipairs({ 1, 2 }) do
   while host.player():snapshot().state ~= "completed" do
     steps = steps + 1
     assert(steps < 30, "staging must terminate")
-    if host.player():snapshot().state == "awaiting_choice" then host.settings.selected = option end
+    if host.player():snapshot().state == "awaiting_choice" then
+      host.settings.selected = option
+    end
     host.advance()
   end
   assert(not host.save(), "terminal checkpoint is unavailable")

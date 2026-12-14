@@ -1,0 +1,30 @@
+--- a/analyzer/adapter.cpp
++++ b/analyzer/adapter.cpp
+@@ -19,0 +20 @@
++#include "contextual_magic.hpp"
+@@ -334,0 +336,2 @@
++    if (mode == "native-context")
++        definitions += tua_context_spike::definitions + std::string(tua_ecs_spike::definitions);
+@@ -442,0 +446,6 @@
++        if (mode == "native-context")
++        {
++            unfreeze(frontend.globals.globalTypes);
++            tua_ecs_spike::registerHooks(frontend.globals);
++            tua_context_spike::registerHooks(frontend.globals);
++        }
+--- a/analyzer/ecs_magic.hpp
++++ b/analyzer/ecs_magic.hpp
+@@ -21,0 +22,9 @@
++export type EcsQuery = {
++  each: (self: EcsQuery, visit: unknown) -> (),
++  count: (self: EcsQuery) -> number,
++}
++export type EcsSystem = {
++  query: EcsQuery,
++  update: (self: EcsSystem, dt: number) -> (),
++  enabled: boolean,
++}
+@@ -22,0 +32 @@
++  query: (self: EcsWorld, components: { EcsComponent<unknown> }) -> EcsQuery,
+@@ -29,0 +40 @@
++  system: (world: EcsWorld, components: { EcsComponent<unknown> }, update: unknown) -> EcsSystem,

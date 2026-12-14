@@ -19,7 +19,11 @@ impl Project {
         let path =
             std::env::temp_dir().join(format!("tua-rot-{}-{nonce}-{sequence}", std::process::id()));
         fs::create_dir_all(path.join("src")).expect("create source directory");
-        fs::write(path.join("tua.toml"), "source = \"src\"\n").expect("write config");
+        fs::write(
+            path.join("tua.toml"),
+            "language = \"luau\"\nsource = \"src\"\n",
+        )
+        .expect("write config");
         Self(path)
     }
 
@@ -28,7 +32,7 @@ impl Project {
     }
 
     fn run(&self, command: &str) -> std::process::Output {
-        Command::new(env!("CARGO_BIN_EXE_tua"))
+        support::tua()
             .arg(command)
             .current_dir(self.path())
             .output()
@@ -42,20 +46,9 @@ impl Drop for Project {
     }
 }
 
-fn lua_runtime() -> Option<&'static str> {
-    ["luajit", "lua5.1", "lua", "lua5.4", "lua5.3", "lua5.2"]
-        .into_iter()
-        .find(|binary| {
-            Command::new(binary)
-                .arg("-v")
-                .output()
-                .is_ok_and(|out| out.status.success())
-        })
-}
-
 #[test]
 fn roguelike_helpers_are_typed_bundled_only_when_used_and_run_on_lua() {
-    let Some(lua) = lua_runtime() else {
+    let Some(lua) = support::lua_executable() else {
         eprintln!("skipping emitted Rot runtime test: Lua is unavailable");
         return;
     };
@@ -76,9 +69,10 @@ local maze = Rot.Map.generate(31, 21, "sidewinder", rng)
 assert(not maze:get(1, 1) and maze:get(2, 2))
 local path = Rot.Path.astar(maze, 2, 2, 30, 20)
 assert(path and path[1].x == 2 and path[#path].x == 30)
+local algorithms: { "binaryTree" | "sidewinder" } = { "binaryTree", "sidewinder" }
 for seed = 1, 20 do
   local mapRng = Rot.Rng.new(seed)
-  for _, algorithm in ipairs({ "binaryTree", "sidewinder" }) do
+  for _, algorithm in ipairs(algorithms) do
     local generated = Rot.Map.generate(13, 11, algorithm, mapRng)
     assert(Rot.Path.astar(generated, 2, 2, 12, 10))
   end
@@ -160,7 +154,7 @@ fn rng_collections_keep_imported_payloads_and_runtime_identity() {
     fs::write(
         project.path().join("src/items.tua"),
         r#"export type Item = { id: string }
-local items: Item[] = { { id = "rifle" }, { id = "cannon" } }
+local items: { Item } = { { id = "rifle" }, { id = "cannon" } }
 return { items = items }
 "#,
     )
@@ -176,7 +170,7 @@ assert(selected == items[1] or selected == items[2])
 assert(shuffled ~= items and #shuffled == #items)
 assert(items[1].id == "rifle" and items[2].id == "cannon")
 assert(shuffled[1] ~= shuffled[2])
-local empty: string[] = {}
+local empty: { string } = {}
 assert(not pcall(function() rng:choice(empty) end))
 assert(#rng:shuffle(empty) == 0)
 "#;
@@ -188,7 +182,7 @@ assert(#rng:shuffle(empty) == 0)
         String::from_utf8_lossy(&build.stdout),
         String::from_utf8_lossy(&build.stderr)
     );
-    if let Some(lua) = lua_runtime() {
+    if let Some(lua) = support::lua_executable() {
         let output = Command::new(lua)
             .arg("main.lua")
             .current_dir(project.path().join("build"))
@@ -210,9 +204,62 @@ assert(#rng:shuffle(empty) == 0)
     let check = project.run("check");
     assert!(!check.status.success());
     assert!(
-        String::from_utf8_lossy(&check.stderr).contains("expected number, found string"),
+        String::from_utf8_lossy(&check.stderr)
+            .contains("Type 'string' could not be converted into 'number'"),
         "{check:?}"
     );
+}
+
+#[test]
+fn rng_collection_contract_rejects_records_through_checked_method_identity() {
+    let project = Project::new();
+    fs::write(
+        project.path().join("src/random.luau"),
+        "return Rot.Rng.new(42)\n",
+    )
+    .unwrap();
+    let source = r#"--!strict
+local rng = require("./random")
+local items = { { id = "rifle" } }
+local selected: string = rng:choice(items).id
+local shuffled: { { id: string } } = rng.shuffle(rng, items)
+local flag: boolean = rng:choice({ false })
+local empty = rng:shuffle({})
+local function choice(values: { flag: boolean }): boolean
+  return values.flag
+end
+return selected, shuffled, flag, empty, choice({ flag = false })
+"#;
+    let path = project.path().join("src/main.tua");
+    fs::write(&path, source).unwrap();
+    let check = project.run("check");
+    assert!(check.status.success(), "{check:?}");
+
+    let source = r#"--!strict
+local rng = require("./random")
+local record = { flag = false }
+local shuffle = rng.shuffle
+rng:choice({ flag = false })
+shuffle(rng, record)
+rng:shuffle(({ ["flag"] = false }))
+"#;
+    fs::write(&path, source).unwrap();
+    let check = project.run("check");
+    assert!(!check.status.success(), "{check:?}");
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    let errors = stderr
+        .lines()
+        .filter(|line| line.contains(" error "))
+        .collect::<Vec<_>>();
+    let locations = ["main.tua:5:12", "main.tua:6:14", "main.tua:7:13"];
+    assert_eq!(errors.len(), locations.len(), "{stderr}");
+    for (error, location) in errors.iter().zip(locations) {
+        assert!(error.contains(location), "{error}");
+        assert!(
+            error.contains("Rot RNG expects an array of values"),
+            "{error}"
+        );
+    }
 }
 
 #[test]
@@ -226,7 +273,7 @@ fn named_rng_streams_keep_legacy_sequences_and_run_on_emitted_lua() {
         "{}",
         String::from_utf8_lossy(&build.stderr)
     );
-    if let Some(lua) = lua_runtime() {
+    if let Some(lua) = support::lua_executable() {
         let output = Command::new(lua)
             .arg("main.lua")
             .current_dir(project.path().join("build"))

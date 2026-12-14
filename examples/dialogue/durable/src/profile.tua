@@ -1,7 +1,8 @@
-import type { Backend } from "./types"
+type Types = typeof(require("./types"))
+type Backend = index<Types, "Backend">
 
 -- One authoritative record owns both the gameplay change and its receipt.
-local function open(backend?: Backend)
+local function open(backend: Backend?)
   return Save.contract({
     slot = "dialogue_durable_demo",
     version = 1,

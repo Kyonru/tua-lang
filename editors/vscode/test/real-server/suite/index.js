@@ -20,24 +20,27 @@ async function run() {
   await extension.activate();
   await waitForServer();
   const selectedSuite = process.env.TUA_REAL_SERVER_SUITE || "all";
-  assert(["all", "source-formatting", "dialogue-preview", "dialogue-formatting"].includes(selectedSuite), "unsupported real-server suite");
+  assert(["all", "source-formatting", "dialogue-preview", "dialogue-formatting", "intelligence"].includes(selectedSuite), "unsupported real-server suite");
   if (selectedSuite === "all" || selectedSuite === "source-formatting") {
     await verifySourceFormatting(fixtures.mainPath);
   }
   if (selectedSuite === "source-formatting") return;
-  await verifyDialogueFormatting(fixtures.mainPath);
-  if (selectedSuite === "dialogue-formatting") return;
-  await verifyDialogueAuthoring(fixtures.mainPath);
-  await verifyDialoguePreview(fixtures.mainPath);
-  if (selectedSuite === "dialogue-preview") return;
+  if (selectedSuite !== "intelligence") {
+    await verifyDialogueFormatting(fixtures.mainPath);
+    if (selectedSuite === "dialogue-formatting") return;
+    await verifyDialogueAuthoring(fixtures.mainPath);
+    await verifyDialoguePreview(fixtures.mainPath);
+    if (selectedSuite === "dialogue-preview") return;
+  }
   await testHoverActionAvailability(fixtures);
 
+  const missingDraw = diagnostic => diagnostic.code === "TL1100" && /\bdraw\b/u.test(diagnostic.message);
   const protocolStubDocument = await vscode.workspace.openTextDocument(fixtures.protocolStubsPath);
   await vscode.window.showTextDocument(protocolStubDocument, { preview: false });
   await retry(
     () => vscode.languages.getDiagnostics(protocolStubDocument.uri),
-    (diagnostics) => diagnostics.some((diagnostic) => diagnostic.message.includes("missing method `draw`")),
-    "imported protocol requirement diagnostic for the inheriting class",
+    (diagnostics) => diagnostics.some(missingDraw),
+    "missing method of the imported record",
   );
   const protocolStubActions = await vscode.commands.executeCommand(
     "vscode.executeCodeActionProvider",
@@ -49,14 +52,14 @@ async function run() {
     vscode.CodeActionKind.QuickFix.value,
   );
   const protocolStubAction = (protocolStubActions || []).find(
-    (action) => action.title === "Implement missing protocol methods",
+    (action) => action.title === "Implement missing record methods",
   );
-  assert(protocolStubAction?.edit, "the installed extension should offer the protocol stub quick fix");
+  assert(protocolStubAction?.edit, "the installed extension should offer the record method quick fix");
   assert(await vscode.workspace.applyEdit(protocolStubAction.edit));
   await retry(
     () => vscode.languages.getDiagnostics(protocolStubDocument.uri),
-    (diagnostics) => !diagnostics.some((diagnostic) => diagnostic.message.includes("missing method `draw`")),
-    "protocol stub edit to clear the missing-method diagnostic",
+    (diagnostics) => !diagnostics.some(missingDraw),
+    "record method stub edit to clear the missing-method diagnostic",
   );
   assert.match(protocolStubDocument.getText(), /error\("TODO: implement Actor\.draw"\)/);
 
@@ -81,16 +84,16 @@ async function run() {
     fixtures.headerCompletionPath,
   );
   await vscode.window.showTextDocument(headerCompletionDocument, { preview: false });
-  const genericBoundCompletion = await expectCompletion(
+  const genericArgumentCompletion = await expectCompletion(
     headerCompletionDocument,
-    "T: Up",
-    "T: Up",
+    "Contracts.Box<Contracts.Updatable>",
+    "Contracts.Box<Contracts.Up",
     "Updatable",
   );
-  const implementsCompletion = await expectCompletion(
+  const qualifiedTypeCompletion = await expectCompletion(
     headerCompletionDocument,
-    "> implements Up",
-    "> implements Up",
+    "type MethodOwner = Contracts.Updatable",
+    "type MethodOwner = Contracts.Up",
     "Updatable",
   );
 
@@ -110,7 +113,7 @@ async function run() {
   const importedGenericPosition = positionAfter(
     document,
     'Generic.identity("ready")',
-    "Generic.identity",
+    "Generic.ident",
   );
   const importedGenericHover = await retry(
     () =>
@@ -119,15 +122,15 @@ async function run() {
         document.uri,
         importedGenericPosition,
       ),
-    (result) => hoverText(result).includes("identity<T>"),
+    (result) => /identity: <T>\(T\) -> T/.test(hoverText(result)),
     "imported generic function hover",
   );
-  assert.match(hoverText(importedGenericHover), /identity<T>\(value: T\): T/);
+  assert.match(hoverText(importedGenericHover), /identity: <T>\(T\) -> T/);
 
   const importedGenericDefinitionPosition = positionAfter(
     document,
     'Generic.identity("ready")',
-    "Generic.identity",
+    "Generic.ident",
   );
   const importedGenericDefinition = await retry(
     () =>
@@ -149,10 +152,19 @@ async function run() {
     .getText()
     .indexOf("function identity<T>");
   assert(genericFunctionDeclarationOffset >= 0);
+  assert.equal(genericFunctionDocument.getText(genericFunctionLocation.range), "identity");
+  const exportedValue = positionAfter(genericFunctionDocument, "{ identity = identity }", "{ identity = ");
+  const originalFunctionDefinition = await retry(
+    () => vscode.commands.executeCommand(
+      "vscode.executeDefinitionProvider", genericFunctionDocument.uri, exportedValue,
+    ),
+    (result) => result?.some((location) => locationPath(location) === fixtures.genericPath),
+    "the public export's function definition",
+  );
   assert.equal(
-    genericFunctionLocation.range.start.line,
+    originalFunctionDefinition.find((location) => locationPath(location) === fixtures.genericPath).range.start.line,
     genericFunctionDocument.positionAt(genericFunctionDeclarationOffset).line,
-    "the imported generic function definition should reach its declaration",
+    "the public generic function export should resolve to its declaration",
   );
 
   const importedGenericSignaturePosition = positionAfter(
@@ -173,7 +185,7 @@ async function run() {
   );
   assert.match(
     importedGenericSignature.signatures[0].label,
-    /Generic\.identity\(value: string\): string/,
+    /\(value: string\) -> string/,
   );
   const importedGenericResultPosition = positionAfter(
     document,
@@ -190,7 +202,7 @@ async function run() {
     (result) => hoverText(result).includes("string"),
     "imported generic call result hover",
   );
-  assert.match(hoverText(importedGenericResultHover), /local generic_text: string/);
+  assert.match(hoverText(importedGenericResultHover), /generic_text: string/);
 
   const importedBoxHoverPosition = positionAfter(
     document,
@@ -204,15 +216,15 @@ async function run() {
         document.uri,
         importedBoxHoverPosition,
       ),
-    (result) => /Box<number>/.test(hoverText(result)),
-    "imported generic class constructor result hover",
+    (result) => /BoxInstance<number>/.test(hoverText(result)),
+    "imported generic record constructor result hover",
   );
-  assert.match(hoverText(importedBoxHover), /Box<number>/);
+  assert.match(hoverText(importedBoxHover), /BoxInstance<number>/);
 
   const importedBoxAliasPosition = positionAfter(
     document,
-    "typed_box: BoxInstance<number>",
-    "typed_box: ",
+    "typed_box: BoxModule.BoxInstance<number>",
+    "typed_box: BoxModule.",
   );
   const importedBoxAliasHover = await retry(
     () =>
@@ -221,15 +233,14 @@ async function run() {
         document.uri,
         importedBoxAliasPosition,
       ),
-    (result) => /BoxInstance<T>|Box<T>/.test(hoverText(result)),
+    (result) => /BoxInstance(?:<T>)?/.test(hoverText(result)),
     "imported generic instance alias hover",
   );
-  assert.match(hoverText(importedBoxAliasHover), /BoxInstance<T>/);
-  assert.match(hoverText(importedBoxAliasHover), /Box<T>/);
+  assert.match(hoverText(importedBoxAliasHover), /BoxInstance/);
 
   const importedBoxValueHoverPosition = positionAfter(
     document,
-    "typed_box: BoxInstance<number>",
+    "typed_box: BoxModule.BoxInstance<number>",
     "typed_box",
   );
   const importedBoxValueHover = await retry(
@@ -257,7 +268,7 @@ async function run() {
         importedBoxFieldPosition,
       ),
     (result) => hoverText(result).includes("number"),
-    "imported generic class field hover",
+    "imported generic record field hover",
   );
   assert.match(hoverText(importedBoxFieldHover), /value: number/);
 
@@ -279,7 +290,7 @@ async function run() {
         (item) =>
           (typeof item.label === "string" ? item.label : item.label.label) === "get",
       ),
-    "imported generic class member completion",
+    "imported generic record member completion",
   );
   const importedBoxGetCompletion = importedBoxCompletion.items.find(
     (item) => (typeof item.label === "string" ? item.label : item.label.label) === "get",
@@ -300,9 +311,9 @@ async function run() {
         "(",
       ),
     (result) => result?.signatures?.length > 0,
-    "imported generic class method signature help",
+    "imported generic record method signature help",
   );
-  assert.match(importedBoxSignature.signatures[0].label, /get\(\): number/);
+  assert.match(importedBoxSignature.signatures[0].label, /\(\) -> number/);
 
   const importedBoxMethodDefinitionPosition = positionAfter(
     document,
@@ -319,13 +330,13 @@ async function run() {
     (result) =>
       Array.isArray(result) &&
       result.some((location) => locationPath(location) === fixtures.genericClassPath),
-    "imported generic class method definition",
+    "imported generic record method definition",
   );
   assert(
     importedBoxMethodDefinition.some(
       (location) => locationPath(location) === fixtures.genericClassPath,
     ),
-    "the imported generic class method should navigate to its declaration",
+    "the imported generic record method should navigate to its declaration",
   );
 
   const importedBoxConstructorSignaturePosition = positionAfter(
@@ -342,10 +353,10 @@ async function run() {
         "(",
       ),
     (result) => result?.signatures?.length > 0,
-    "imported generic class constructor signature help",
+    "imported generic record constructor signature help",
   );
   assert.match(importedBoxConstructorSignature.signatures[0].label, /value: number/);
-  assert.match(importedBoxConstructorSignature.signatures[0].label, /Box<number>/);
+  assert.match(importedBoxConstructorSignature.signatures[0].label, /BoxInstance<number>/);
 
   const specializedParentHoverPosition = positionAfter(
     document,
@@ -360,7 +371,7 @@ async function run() {
         specializedParentHoverPosition,
       ),
     (result) => /NumberBox/.test(hoverText(result)),
-    "concrete generic-parent subclass hover",
+    "concrete generic record hover",
   );
   assert.match(hoverText(specializedParentHover), /NumberBox/);
 
@@ -377,7 +388,7 @@ async function run() {
         specializedParentFieldHoverPosition,
       ),
     (result) => /number/.test(hoverText(result)),
-    "concrete generic-parent inherited field hover",
+    "concrete generic record field hover",
   );
   assert.match(hoverText(specializedParentFieldHover), /value: number/);
 
@@ -399,12 +410,12 @@ async function run() {
         (item) =>
           (typeof item.label === "string" ? item.label : item.label.label) === "get",
       ),
-    "concrete generic-parent inherited method completion",
+    "concrete generic record method completion",
   );
   const specializedParentGetCompletion = specializedParentCompletion.items.find(
     (item) => (typeof item.label === "string" ? item.label : item.label.label) === "get",
   );
-  assert.ok(specializedParentGetCompletion, "the specialized inherited method should complete");
+  assert.ok(specializedParentGetCompletion, "the specialized method should complete");
 
   const specializedParentSignaturePosition = positionAfter(
     document,
@@ -420,9 +431,9 @@ async function run() {
         "(",
       ),
     (result) => result?.signatures?.length > 0,
-    "concrete generic-parent inherited method signature",
+    "concrete generic record method signature",
   );
-  assert.match(specializedParentSignature.signatures[0].label, /get\(\): number/);
+  assert.match(specializedParentSignature.signatures[0].label, /\(\) -> number/);
 
   const genericTypePosition = positionAfter(document, "Box<number>", "Box");
   const genericDefinitions = await retry(
@@ -512,7 +523,7 @@ async function run() {
     (result) => hoverText(result).includes("advances the actor by one frame"),
     "imported protocol method hover documentation",
   );
-  assert.match(hoverText(protocolHover), /update.*dt: number/s);
+  assert.match(hoverText(protocolHover), /update: \(Updatable, number\) -> \(\)/);
   assert.match(hoverText(protocolHover), /advances the actor by one frame/);
 
   const cyclicProtocolDocument = await vscode.workspace.openTextDocument(
@@ -521,8 +532,8 @@ async function run() {
   await vscode.window.showTextDocument(cyclicProtocolDocument, { preview: false });
   const cyclicProtocolParameterPosition = positionAfter(
     cyclicProtocolDocument,
-    "function consume(value: B, paired: A)",
-    "function consume(",
+    "value:g(paired)",
+    "val",
   );
   const cyclicProtocolParameterHover = await retry(
     () =>
@@ -531,10 +542,10 @@ async function run() {
         cyclicProtocolDocument.uri,
         cyclicProtocolParameterPosition,
       ),
-    (result) => hoverText(result).includes("parameter value: B"),
+    (result) => hoverText(result).includes("value: B"),
     "cyclic imported protocol parameter hover",
   );
-  assert.match(hoverText(cyclicProtocolParameterHover), /parameter value: B/);
+  assert.match(hoverText(cyclicProtocolParameterHover), /value: B/);
 
   const cyclicProtocolReturnHover = await retry(
     () =>
@@ -543,10 +554,10 @@ async function run() {
         cyclicProtocolDocument.uri,
         positionAfter(cyclicProtocolDocument, "local target: B = a:next()", "local "),
       ),
-    (result) => hoverText(result).includes("local target: B"),
+    (result) => hoverText(result).includes("target: B"),
     "recursive protocol method return hover",
   );
-  assert.match(hoverText(cyclicProtocolReturnHover), /local target: B/);
+  assert.match(hoverText(cyclicProtocolReturnHover), /target: B/);
 
   const cyclicProtocolReturnCompletionPosition = positionAfter(
     cyclicProtocolDocument,
@@ -599,7 +610,7 @@ async function run() {
     (result) => (result || []).length > 0,
     "recursive imported protocol method hover",
   );
-  assert.match(hoverText(cyclicProtocolMethodHover), /g: \(value: A\) -> nil/);
+  assert.match(hoverText(cyclicProtocolMethodHover), /g: \(B, A\) -> \(\)/);
   assert.deepEqual(
     vscode.languages
       .getDiagnostics(cyclicProtocolDocument.uri)
@@ -641,6 +652,7 @@ async function run() {
   assert(contractsDocument.isDirty, "the contract edit should remain unsaved");
 
   const scoreFieldPosition = positionAfter(document, "score.value", "score.");
+  const scoreFieldType = result => /^value: ([^\r\n]+)$/mu.exec(hoverText(result))?.[1] || "";
   const nullableGenericFieldHover = await retry(
     () =>
       vscode.commands.executeCommand(
@@ -648,11 +660,11 @@ async function run() {
         document.uri,
         scoreFieldPosition,
       ),
-    (result) => /number/.test(hoverText(result)) && /nil/.test(hoverText(result)),
+    (result) => /number/.test(scoreFieldType(result)) && /(?:nil|\?)/.test(scoreFieldType(result)),
     "unsaved imported generic alias edit propagation",
   );
-  assert.match(hoverText(nullableGenericFieldHover), /number/);
-  assert.match(hoverText(nullableGenericFieldHover), /nil/);
+  assert.match(scoreFieldType(nullableGenericFieldHover), /number/);
+  assert.match(scoreFieldType(nullableGenericFieldHover), /(?:nil|\?)/);
 
   const restoreContracts = new vscode.WorkspaceEdit();
   restoreContracts.replace(
@@ -671,14 +683,14 @@ async function run() {
         document.uri,
         scoreFieldPosition,
       ),
-    (result) => /number/.test(hoverText(result)) && !/nil/.test(hoverText(result)),
+    (result) => scoreFieldType(result) === "number",
     "unsaved imported generic alias edit restoration",
   );
-  assert.match(hoverText(restoredGenericFieldHover), /number/);
+  assert.equal(scoreFieldType(restoredGenericFieldHover), "number");
 
   const protocolRequirementPosition = positionAfter(
     contractsDocument,
-    "update(dt: number)",
+    "update: (self: Updatable, dt: number)",
     "up",
   );
   const protocolImplementations = await retry(
@@ -717,7 +729,7 @@ async function run() {
     "renaming a protocol requirement should include its implementation edit",
   );
 
-  const playerUse = positionAfter(document, "player.name", "player");
+  const playerUse = positionAfter(document, "player.name", "pla");
   const hover = await retry(
     () => vscode.commands.executeCommand("vscode.executeHoverProvider", document.uri, playerUse),
     (result) => hoverText(result).includes("Player"),
@@ -756,7 +768,7 @@ async function run() {
     (result) => result?.signatures?.length > 0,
     "LuaDoc signature help",
   );
-  assert.match(signatures.signatures[0].label, /greet\(name: string\).*string/);
+  assert.match(signatures.signatures[0].label, /\(name: string\) -> string/);
 
   const symbols = await retry(
     () =>
@@ -853,8 +865,8 @@ async function run() {
     `REAL_SERVER_EVIDENCE ${JSON.stringify({
       cacheStats: true,
       completions: completionEvidence,
-      genericBoundCompletion,
-      implementsCompletion,
+      genericArgumentCompletion,
+      qualifiedTypeCompletion,
       definitions: definitions.length,
       diagnostics: errors.length,
       protocolDefinition: protocolDefinitions.some((location) => location.uri.fsPath === fixtures.contractsPath),
@@ -876,28 +888,28 @@ async function run() {
       importedGenericFunctionDefinition: genericFunctionLocation.uri.fsPath,
       importedGenericFunctionSignature: importedGenericSignature.signatures[0].label,
       importedGenericResultHover: hoverText(importedGenericResultHover),
-      importedGenericClassHover: hoverText(importedBoxHover),
-      importedGenericClassAliasHover: hoverText(importedBoxAliasHover),
-      importedGenericClassFieldHover: hoverText(importedBoxFieldHover),
-      importedGenericClassCompletion: importedBoxGetCompletion.detail,
-      importedGenericClassMethodSignature: importedBoxSignature.signatures[0].label,
-      importedGenericClassMethodDefinition: importedBoxMethodDefinition.some(
+      importedGenericRecordHover: hoverText(importedBoxHover),
+      importedGenericRecordAliasHover: hoverText(importedBoxAliasHover),
+      importedGenericRecordFieldHover: hoverText(importedBoxFieldHover),
+      importedGenericRecordCompletion: importedBoxGetCompletion.detail,
+      importedGenericRecordMethodSignature: importedBoxSignature.signatures[0].label,
+      importedGenericRecordMethodDefinition: importedBoxMethodDefinition.some(
         (location) => locationPath(location) === fixtures.genericClassPath,
       ),
-      importedGenericClassConstructorSignature:
+      importedGenericRecordConstructorSignature:
         importedBoxConstructorSignature.signatures[0].label,
-      concreteGenericParentHover: hoverText(specializedParentHover),
-      concreteGenericParentFieldHover: hoverText(specializedParentFieldHover),
-      concreteGenericParentCompletion: specializedParentGetCompletion.detail,
-      concreteGenericParentSignature: specializedParentSignature.signatures[0].label,
+      concreteGenericRecordHover: hoverText(specializedParentHover),
+      concreteGenericRecordFieldHover: hoverText(specializedParentFieldHover),
+      concreteGenericRecordCompletion: specializedParentGetCompletion.detail,
+      concreteGenericRecordSignature: specializedParentSignature.signatures[0].label,
       genericAliasDefinition: genericDefinitions.some(
         (location) => location.uri.fsPath === fixtures.contractsPath,
       ),
       genericBinderDefinition: true,
       genericBinderReferences: genericBinderReferences.length,
       genericBinderRenameEdits: genericBinderRenameEntry[1].length,
-      unsavedGenericFieldTypeUpdated: /nil/.test(hoverText(nullableGenericFieldHover)),
-      unsavedGenericFieldTypeRestored: !/nil/.test(hoverText(restoredGenericFieldHover)),
+      unsavedGenericFieldTypeUpdated: /(?:nil|\?)/.test(scoreFieldType(nullableGenericFieldHover)),
+      unsavedGenericFieldTypeRestored: scoreFieldType(restoredGenericFieldHover) === "number",
       inlayHints: hints.length,
       references: references.length,
       server: path.basename(process.env.TUA_REAL_SERVER_PATH),

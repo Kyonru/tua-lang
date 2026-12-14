@@ -1,37 +1,13 @@
+#[path = "support/dialogue_example.rs"]
+mod dialogue_example;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
 #[test]
 fn dialogue_typed_events_execute_emitted_sources() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let example = root.join("examples/dialogue/events/src");
-    let mut script = "package.path = 'vendor/runtime/?.lua;' .. package.path\n".to_owned();
-    for name in ["events", "forward", "context", "scene", "bound"] {
-        let code = if matches!(name, "scene" | "bound") {
-            tua_core::emit::emit_dialogue_source(
-                format!("{name}.tdialogue"),
-                &std::fs::read_to_string(example.join(format!("{name}.tdialogue"))).unwrap(),
-            )
-            .unwrap()
-            .code
-        } else {
-            tua_core::emit::emit_tua_source(
-                format!("{name}.tua"),
-                std::fs::read_to_string(example.join(format!("{name}.tua"))).unwrap(),
-            )
-            .unwrap()
-        };
-        script.push_str(&format!(
-            "package.preload.{name} = function()\n{code}\nend\n"
-        ));
-    }
-    script.push_str(
-        &tua_core::emit::emit_tua_source(
-            "main.tua",
-            std::fs::read_to_string(example.join("main.tua")).unwrap(),
-        )
-        .unwrap(),
-    );
+    let emitted = dialogue_example::emit_example("events", &[]);
+    let root = &emitted.root;
+    let mut script = emitted.script();
     script.push_str(include_str!("fixtures/dialogue_typed_events.lua"));
     let mut ran = false;
     for interpreter in ["lua", "lua5.1", "luajit"] {
@@ -41,7 +17,7 @@ fn dialogue_typed_events_execute_emitted_sources() {
         ran = true;
         let mut child = Command::new(interpreter)
             .arg("-")
-            .current_dir(&root)
+            .current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub(crate) struct InlineShader {
-    pub call_span: SourceSpan,
     pub origin: SourcePosition,
     pub source: ShaderSource,
 }
@@ -78,11 +77,7 @@ pub(crate) fn inline_shader_call(call: &FunctionCall) -> Option<InlineShader> {
             }
         }
     }
-    Some(InlineShader {
-        call_span: node_span(call)?,
-        origin,
-        source,
-    })
+    Some(InlineShader { origin, source })
 }
 
 pub(crate) fn map_position(origin: SourcePosition, position: SourcePosition) -> SourcePosition {
@@ -95,30 +90,4 @@ pub(crate) fn map_position(origin: SourcePosition, position: SourcePosition) -> 
                 0
             },
     }
-}
-
-pub(crate) fn inline_shaders(
-    parsed: &ParsedSource,
-    scope: &crate::scope::ScopeMap,
-) -> Vec<InlineShader> {
-    struct Collect<'a> {
-        shaders: Vec<InlineShader>,
-        scope: &'a crate::scope::ScopeMap,
-    }
-    impl Visitor for Collect<'_> {
-        fn visit_function_call(&mut self, call: &FunctionCall) {
-            if !loader_binding_is_builtin(self.scope, call) {
-                return;
-            }
-            if let Some(shader) = inline_shader_call(call) {
-                self.shaders.push(shader);
-            }
-        }
-    }
-    let mut collect = Collect {
-        shaders: Vec::new(),
-        scope,
-    };
-    collect.visit_ast(&parsed.ast);
-    collect.shaders
 }

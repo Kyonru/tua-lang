@@ -1,0 +1,10 @@
+language = "luau"
+source = "src"
+out = "build"
+target = "lua51"
+
+[[asset_pipelines]]
+name = "harbor"
+builtin = "level"
+inputs = ["maps/harbor.json", "maps/props.png", "maps/cover.png", "maps/bed.pgm", "maps/harbor.ldtk"]
+output = "src/generated/harbor"

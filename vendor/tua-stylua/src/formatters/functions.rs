@@ -7,7 +7,6 @@ use full_moon::ast::{
     FunctionDeclaration, FunctionName, Index, LastStmt, LocalFunction, MethodCall, Parameter,
     Prefix, Stmt, Suffix, TableConstructor, Var,
 };
-use full_moon::node::Node;
 use full_moon::tokenizer::{Token, TokenKind, TokenReference, TokenType};
 
 #[cfg(feature = "luau")]
@@ -334,6 +333,24 @@ fn function_args_multiline_heuristic(
             // We will continue counting on the width_passed
             expression => {
                 current_state = current_state.record_standard_arg();
+
+                // A single nested call can hug a table that expands at its
+                // actual width. The infinite-width probe can otherwise
+                // expand the outer parens on pass one, then collapse them
+                // after the inner table has authored multiline trivia on
+                // pass two. Probe only this over-budget ordinary call,
+                // using simple heuristics to avoid recursive layout probes.
+                let bounded;
+                let argument = if arguments.len() == 1
+                    && matches!(original, Expression::FunctionCall(_))
+                    && singleline_shape.take_first_line(argument).over_budget()
+                {
+                    bounded =
+                        format_expression(ctx, original, singleline_shape.with_simple_heuristics());
+                    &bounded
+                } else {
+                    expression
+                };
 
                 // TODO: BACKWARDS COMPATABILITY - THIS CODEPATH WAS ONLY FOLLOWED THROUGH WHEN
                 // IT WASN'T PARENTHESES / UNOP, AND THE PATHS MERGED WHEN REMOVING EXPRESSION::VALUE
@@ -810,8 +827,7 @@ pub fn format_function_body(
     // Calculate trivia
     let leading_trivia = vec![create_indent_trivia(ctx, shape)];
 
-    let should_collapse = function_body.tua_open_brace().is_none()
-        && should_collapse_function_body(ctx, function_body);
+    let should_collapse = should_collapse_function_body(ctx, function_body);
 
     // Check if the parameters should be placed across multiple lines
     let multiline_params = {
@@ -934,9 +950,7 @@ pub fn format_function_body(
     #[allow(clippy::never_loop)]
     #[allow(unused_variables)]
     let (parameters_parentheses, return_type) = loop {
-        let trailing_trivia = if function_body.tua_open_brace().is_some() {
-            vec![]
-        } else if singleline_function {
+        let trailing_trivia = if singleline_function {
             vec![Token::new(TokenType::spaces(1))]
         } else {
             vec![create_newline_trivia(ctx)]
@@ -966,22 +980,6 @@ pub fn format_function_body(
         );
     };
 
-    let tua_open_brace = function_body.tua_open_brace().map(|token| {
-        let previous = parameters_parentheses.tokens().1;
-        #[cfg(feature = "luau")]
-        let previous = return_type
-            .as_ref()
-            .and_then(|ty| ty.tokens().next_back())
-            .unwrap_or(previous);
-        let token = fmt_symbol!(ctx, token, " {", shape);
-        let token = if previous.has_trailing_comments(CommentSearch::Single) {
-            trivia_util::prepend_newline_indent(ctx, &token, shape.reset())
-        } else {
-            token
-        };
-        token.update_trailing_trivia(FormatTriviaType::Append(vec![create_newline_trivia(ctx)]))
-    });
-
     let mut end_token = format_end_token(
         ctx,
         function_body.end_token(),
@@ -1001,7 +999,6 @@ pub fn format_function_body(
         .with_return_type(return_type);
 
     function_body
-        .with_tua_open_brace(tua_open_brace)
         .with_parameters_parentheses(parameters_parentheses)
         .with_parameters(formatted_parameters)
         .with_block(block)
@@ -1407,111 +1404,6 @@ pub fn format_method_call(
 /// Formats a single Parameter node
 pub fn format_parameter(ctx: &Context, parameter: &Parameter, shape: Shape) -> Parameter {
     match parameter {
-        #[cfg(feature = "luau")]
-        Parameter::TuaOptional {
-            name,
-            question,
-            type_specifier,
-        } => {
-            let name = format_token_reference(ctx, name, shape);
-            let question = trivia_util::after_tua_comment(
-                ctx,
-                &name,
-                fmt_symbol!(ctx, question, "?", shape),
-                shape,
-            );
-            let type_specifier =
-                format_type_specifier(ctx, type_specifier, shape + name.to_string().len() + 1);
-            let colon = trivia_util::after_tua_comment(
-                ctx,
-                &question,
-                type_specifier.punctuation().clone(),
-                shape,
-            );
-            let type_info = trivia_util::after_tua_comment(
-                ctx,
-                &colon,
-                type_specifier.type_info().clone(),
-                shape,
-            );
-            let type_specifier = type_specifier
-                .with_punctuation(colon)
-                .with_type_info(type_info);
-            Parameter::TuaOptional {
-                name,
-                question,
-                type_specifier,
-            }
-        }
-        #[cfg(feature = "luau")]
-        Parameter::TuaDefault {
-            name,
-            question,
-            type_specifier,
-            equal,
-            expression,
-        } => {
-            let name = format_token_reference(ctx, name, shape);
-            let question = question.as_ref().map(|token| {
-                trivia_util::after_tua_comment(
-                    ctx,
-                    &name,
-                    fmt_symbol!(ctx, token, "?", shape),
-                    shape,
-                )
-            });
-            let type_specifier = type_specifier.as_ref().map(|ty| {
-                let ty = format_type_specifier(
-                    ctx,
-                    ty,
-                    shape + name.to_string().len() + usize::from(question.is_some()),
-                );
-                let colon = trivia_util::after_tua_comment(
-                    ctx,
-                    question.as_ref().unwrap_or(&name),
-                    ty.punctuation().clone(),
-                    shape,
-                );
-                let info =
-                    trivia_util::after_tua_comment(ctx, &colon, ty.type_info().clone(), shape);
-                ty.with_punctuation(colon).with_type_info(info)
-            });
-            let prefix_len = name.to_string().len()
-                + usize::from(question.is_some())
-                + type_specifier.as_ref().map_or(0, |ty| ty.to_string().len())
-                + 3;
-            let mut equal = fmt_symbol!(ctx, equal, " = ", shape);
-            let prefix_has_comment = type_specifier.as_ref().map_or_else(
-                || name.has_trailing_comments(CommentSearch::Single),
-                |ty| ty.has_trailing_comments(CommentSearch::Single),
-            );
-            if prefix_has_comment {
-                equal = trivia_util::prepend_newline_indent(
-                    ctx,
-                    &equal,
-                    shape.reset().increment_additional_indent(),
-                );
-            }
-            let (equal, expression) = if equal.has_trailing_comments(CommentSearch::Single)
-                || expression.has_leading_comments(CommentSearch::All)
-            {
-                crate::formatters::assignment::hang_at_equals_due_to_comments(
-                    ctx, &equal, expression, shape,
-                )
-            } else {
-                (
-                    equal,
-                    format_expression(ctx, expression, shape + prefix_len),
-                )
-            };
-            Parameter::TuaDefault {
-                name,
-                question,
-                type_specifier,
-                equal,
-                expression: Box::new(expression),
-            }
-        }
         Parameter::Ellipsis(token) => Parameter::Ellipsis(fmt_symbol!(ctx, token, "...", shape)),
         Parameter::Name(token_reference) => {
             Parameter::Name(format_token_reference(ctx, token_reference, shape))

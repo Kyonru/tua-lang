@@ -8,17 +8,21 @@ showing where Tua adds value:
 - A store owns score, shot, and wave state.
 - A state machine checks pause/resume transitions.
 - Baton-backed input derives control and movement-pair names.
-- `types.d.tua` exports shared contracts; `ecs.tua`, `global.tua`, and `main.tua`
-  use concise named type imports without adding runtime module loads.
+- `types.d.luau` exports shared declaration-only contracts. `ecs.tua` and
+  `global.tua` use standard Luau `index<typeof(require(...)), "Name">` type
+  expressions; the declaration file is not emitted and the type-only
+  require is erased.
 - `patterns.lua` stays handwritten Lua and is copied unchanged.
 - `lib/feel/init.lua` stays a vendored Lua runtime while
   `lib/feel/types/feel.lua` supplies declaration-only editor and checker types.
 
-Build and run it from the repository root:
+Build and run it from this directory with the qualified Luau-enabled Tua executable:
 
 ```bash
-make check-love-tua
-make run-love-tua
+tua fmt --check
+tua check
+tua build
+love build
 ```
 
 Generated Lua is written to the ignored `build/` directory.

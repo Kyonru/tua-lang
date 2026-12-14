@@ -41,9 +41,6 @@ pub enum LuaVersion {
     /// Parse Luau code
     #[cfg(feature = "luau")]
     Luau,
-    /// Parse authored Tua syntax.
-    #[cfg(feature = "luau")]
-    Tua,
     /// Parse LuaJIT code
     #[cfg(feature = "luajit")]
     LuaJIT,
@@ -68,8 +65,6 @@ impl From<LuaVersion> for full_moon::LuaVersion {
             LuaVersion::Lua54 => full_moon::LuaVersion::lua54(),
             #[cfg(feature = "luau")]
             LuaVersion::Luau => full_moon::LuaVersion::luau(),
-            #[cfg(feature = "luau")]
-            LuaVersion::Tua => full_moon::LuaVersion::tua(),
             #[cfg(feature = "luajit")]
             LuaVersion::LuaJIT => full_moon::LuaVersion::lua52().with_luajit(),
             #[cfg(feature = "cfxlua")]

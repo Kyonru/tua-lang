@@ -1,0 +1,7 @@
+-- A borrowed nested view is read-only; the original mutable alias is not.
+type Facts = { player: { coins: number } }
+type FactsView = { read player: { read coins: number } }
+local facts: Facts = { player = { coins = 20 } }
+local borrowed: FactsView = facts
+facts.player.coins += 1
+assert(borrowed.player.coins == 21)

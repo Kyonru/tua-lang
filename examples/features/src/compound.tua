@@ -31,7 +31,7 @@ local function tick(amount: number): Stats
 end
 
 -- Indexed targets evaluate their receiver/index once and keep the field type.
-local particles: { age: number }[] = { { age = 0 }, { age = 1 } }
+local particles: { { age: number } } = { { age = 0 }, { age = 1 } }
 local selected = 0
 local function nextParticle(): number
   selected += 1

@@ -4,9 +4,9 @@ const fs = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
-const { runTests, downloadAndUnzipVSCode } = require("@vscode/test-electron");
+const { runTests } = require("@vscode/test-electron");
 const { spawnSync } = require("node:child_process");
-const { localVSCodeExecutable, localVSCodeCliArgs } = require("../vscode-executable");
+const { downloadVSCodeExecutable, localVSCodeExecutable, localVSCodeCliArgs } = require("../vscode-executable");
 
 async function main() {
   let extension = path.resolve(__dirname, "../..");
@@ -18,10 +18,10 @@ async function main() {
   const project = path.join(temp, "project");
   const source = path.join(project, "src");
   fs.mkdirSync(source, { recursive: true });
-  fs.writeFileSync(path.join(project, "tua.toml"), 'source = "src"\nout = "build"\nmain = "main.tua"\n');
+  fs.writeFileSync(path.join(project, "tua.toml"), 'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.tua"\n');
   fs.writeFileSync(path.join(source, "main.tua"), 'local helper = require "helper"\nreturn helper\n');
   fs.writeFileSync(path.join(source, "helper.lua"), "return { old = 1 }\n");
-  fs.writeFileSync(path.join(source, "extra.tua"), "return { extra = 2 }\n");
+  fs.writeFileSync(path.join(source, "extra.luau"), "return { extra = 2 }\n");
   const listener = net.createServer();
   await new Promise(resolve => listener.listen(0, "127.0.0.1", resolve));
   const port = listener.address().port;
@@ -29,7 +29,7 @@ async function main() {
   try {
     let vscodeExecutablePath = localVSCodeExecutable();
     if (vsix) {
-      vscodeExecutablePath ||= await downloadAndUnzipVSCode();
+      vscodeExecutablePath ||= await downloadVSCodeExecutable();
       const [cli, ...cliArgs] = localVSCodeCliArgs(vscodeExecutablePath);
       const installed = path.join(temp, "extensions");
       const result = spawnSync(cli, [...cliArgs, "--user-data-dir", path.join(temp, "user"),

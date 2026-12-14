@@ -1,6 +1,8 @@
 .DEFAULT_GOAL := help
 
 CARGO ?= cargo
+CARGO_AUDIT_FLAGS ?=
+CARGO_TEST_FLAGS ?=
 RUST_MIN_STACK ?= 16777216
 NPM ?= npm
 NPX ?= npx
@@ -13,6 +15,7 @@ LOVE_API_ROOT ?=
 LOVE_API_REVISION := $(shell sed -n '1p' scripts/love-api-revision.txt)
 PROJECT_VERSION := $(shell node scripts/sync-version.js --print)
 
+# CLI builds link the explicitly prepared pinned native archives.
 TUA := $(CARGO) run -q -p tua-cli --
 VSCODE_DIR := editors/vscode
 VSIX := $(VSCODE_DIR)/tua-$(PROJECT_VERSION).vsix
@@ -50,7 +53,7 @@ fmt-check: ## Check Rust formatting without modifying files.
 
 .PHONY: test
 test: ## Run the full Rust test suite.
-	RUST_MIN_STACK=$(RUST_MIN_STACK) $(CARGO) test --workspace
+	RUST_MIN_STACK=$(RUST_MIN_STACK) $(CARGO) test --workspace $(CARGO_TEST_FLAGS)
 
 .PHONY: generate-love-api
 generate-love-api: ## Regenerate all LOVE catalogs from the pinned love-api checkout.
@@ -122,21 +125,25 @@ clippy: ## Run clippy with warnings denied.
 	$(CARGO) clippy --workspace --all-targets -- -D warnings
 
 .PHONY: formatter-fork-check
-formatter-fork-check: ## Check plain Lua and Tua-enabled formatter fork builds.
+formatter-fork-check: ## Check the pinned formatter builds for stock Lua and standard Luau.
 	$(CARGO) check --manifest-path vendor/tua-full-moon/Cargo.toml --no-default-features
-	$(CARGO) test --manifest-path vendor/tua-full-moon/Cargo.toml --test node
+	$(CARGO) test --manifest-path vendor/tua-full-moon/Cargo.toml --features luau --test node
 	$(CARGO) test --manifest-path vendor/tua-stylua/Cargo.toml --lib
 	$(CARGO) test --manifest-path vendor/tua-stylua/Cargo.toml --lib --features luau,luajit
 
 .PHONY: rust-audit
 rust-audit: ## Audit locked Rust dependencies against the RustSec advisory database.
-	$(CARGO) audit
+	$(CARGO) audit $(CARGO_AUDIT_FLAGS)
 
 .PHONY: verify
-verify: native-replay-tool-test fmt-check test clippy version-drift-check release-tool-test config-schema-drift-check llms-drift-check ai-tooling-check llm-language-eval-test feature-examples-check extension-check json-check diff-check ## Run the main local verification suite without modifying files.
+verify: native-replay-tool-test fmt-check test clippy version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check extension-check json-check diff-check ## Run the main local verification suite without modifying files.
 
 .PHONY: ci-check
-ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check extension-check json-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
+ci-check: native-replay-tool-test fmt-check formatter-fork-check clippy rust-audit test build-examples-clean editor-regression-smoke version-drift-check release-tool-test config-schema-drift-check llms-drift-check dialogue-contract-drift-check ai-tooling-check llm-language-eval-test feature-examples-check arena-tutorials-check extension-check json-check docs-build benchmark-smoke diff-check ## Run required CI checks that do not need an external catalog checkout or VS Code host.
+
+.PHONY: dialogue-contract-drift-check
+dialogue-contract-drift-check: ## Verify the generated Dialogue host definition from standard Luau declarations.
+	python3 scripts/luau-migration/domains/dialogue/generate_contract.py --check
 
 .PHONY: diff-check
 diff-check: ## Check the git diff for whitespace errors.
@@ -190,7 +197,7 @@ lsp-smoke: ## Initialize and shutdown the LSP server to prove it responds.
 .PHONY: lsp-features-smoke
 lsp-features-smoke: ## Exercise LSP correctness and latency against examples/features with the optimized server.
 	$(CARGO) build --release --package tua-cli
-	node editors/vscode/scripts/lsp-features-smoke.js $(RELEASE_TUA) examples/features
+	python3 scripts/qualify-examples-clean.py --tua "$(RELEASE_TUA)" --features-lsp
 
 .PHONY: editor-regression-smoke
 editor-regression-smoke: ## Gate typing freshness and closed/unopened module navigation through the real LSP server.
@@ -381,7 +388,7 @@ inline-eval-phase-gate: representative-phase1-gate ## Refresh performance eviden
 
 .PHONY: inline-eval-holdout
 inline-eval-holdout: ## Gate inline completion on the held-out Tua projects and frozen fixtures against committed thresholds.
-	$(INLINE_EVAL) --manifest $(INLINE_EVAL_MANIFEST) --set holdout --thresholds $(INLINE_EVAL_THRESHOLDS) --out target/tua-speed/inline-eval-holdout.json
+	$(INLINE_EVAL) --manifest $(INLINE_EVAL_MANIFEST) --set holdout --max-positions 0 --thresholds $(INLINE_EVAL_THRESHOLDS) --out target/tua-speed/inline-eval-holdout.json
 
 .PHONY: inline-eval-external
 inline-eval-external: ## Fetch pinned third-party LOVE projects and gate inline completion on them (needs network; not in CI).
@@ -404,6 +411,11 @@ build-example: ## Build one example project. Override with EXAMPLE=examples/love
 
 .PHONY: build-examples
 build-examples: build-pause-input build-love-minimal build-love-full build-love-save build-love-tua build-audio-system build-features build-project-model build-starfall ## Compile all bundled examples.
+
+.PHONY: build-examples-clean
+build-examples-clean: ## Format-check, type-check and build bundled examples without overwriting local output.
+	$(CARGO) build --release --package tua-cli
+	python3 scripts/qualify-examples-clean.py --tua "$(RELEASE_TUA)"
 
 .PHONY: build-love-minimal
 build-love-minimal: ## Compile examples/love-minimal to Lua.

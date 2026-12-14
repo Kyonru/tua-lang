@@ -114,10 +114,12 @@ for _, value in ipairs(scores) do
 end
 
 -- Feature: pairs loop variable inference.
--- Keys and values are inferred from known record fields when the table is static.
-for key, value in pairs(scoreRecord) do
-  local knownKey: "name" | "score" = key
-  local knownValue: string | number = value
+-- Iterate a homogeneous collection with its exact indexed value type.
+local scoresByName = { Ada = 10, Bea = 7 }
+local scoresByPlayer: { [string]: number } = scoresByName
+for key, value in pairs(scoresByPlayer) do
+  local knownKey: string = key
+  local knownValue: number = value
 end
 
 local inferredPlayer = makePlayer("Inferred")
@@ -139,7 +141,7 @@ local dynamicValue = {
 local innferenceFromDynamic = dynamicValue.deep.field
 
 -- Removing from a typed array can yield nil when it is empty.
-local pendingScores: number[] = { 10, 20 }
+local pendingScores: { number } = { 10, 20 }
 local removedScore = table.remove(pendingScores)
 if removedScore then
   print(removedScore + 1)

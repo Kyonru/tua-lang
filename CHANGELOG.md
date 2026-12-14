@@ -6,8 +6,36 @@ language or editor behavior, and migration notes call out those changes.
 
 ## [Unreleased]
 
+### Luau migration (0.13.0 candidate)
+
+- Use standard Luau for both typed source suffixes in new and adopted projects,
+  using a retained upstream checker and stock Lua/LÖVE-compatible emitted
+  source. Preserve precise source-aware game-domain inference and runtime
+  dependency inclusion. `tua init` writes `language = "luau"` for a fresh
+  project and preserves existing project language selections.
+- Add a read-only legacy conversion report, reviewable standard Luau patches,
+  canonical module paths, exact source-backed lowering and shared editor
+  analysis. See the migration plan for adoption and compatibility details.
+- Retire the former grammar, type solver, lowering and editor engine. The
+  compiler, CLI, language server, API, and MCP share the retained Luau
+  frontend and Tua's game-domain extensions.
+- Existing projects using Tua's former class, enum, array or default-argument
+  syntax need source migration. Keep a checkpoint of the original source and
+  configuration with the 0.12.0 CLI and extension for rollback. The
+  [migration guide](docs/luau-migration.md) covers direct adoption and the
+  pinned independent conversion planner.
+
+### Editor and examples
+
+- Show an interactive stack sample heatmap in LÖVE performance captures, with
+  full stack details and links to Tua source.
+- Show per-frame LÖVE presentation timing in the performance profiler.
 - Split the dialogue guide into focused chapters and add a complete dialect,
   rich-text tag and named-style reference, including formatting toolbar guidance.
+- Allow `SceneWorld`, `SceneCharacter`, `SceneCapsuleContact`, `ScenePoint`,
+  `SceneMeshAsset`, `SceneMeshPose`, and `SceneMeshVertex` in Tua annotations.
+- Import glTF models with optional identity base-color UV transforms, including
+  the original Kenney GLBs in the courtyard tutorial.
 
 ## [0.12.0] - 2026-11-27
 

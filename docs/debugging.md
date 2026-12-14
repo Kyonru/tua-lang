@@ -6,7 +6,7 @@ icon: lucide/bug
 
 Tua debugging is Lua debugging with source maps. LOVE executes the generated
 `.lua` files, while VS Code maps breakpoints and stopped stack frames back to
-the original `.tua` source.
+the original `.tua` or `.luau` source.
 
 ## Quick Setup
 
@@ -15,7 +15,7 @@ the original `.tua` source.
    [Second Local Lua Debugger](https://marketplace.visualstudio.com/items?itemName=ismoh-games.second-local-lua-debugger-vscode).
    You can do this from **Tua: Set Up Tua → Add game-development tools**.
 3. Open the folder containing `tua.toml` and place a breakpoint in a `.tua`
-   file.
+   or `.luau` file.
 4. Open **Run and Debug → Select and Start Debugging**, then choose **Debug Tua
    LOVE Game**. You can also run **Tua: Debug LOVE Project** from the Command
    Palette.
@@ -85,7 +85,8 @@ Tua owns the integration around that adapter:
 1. Run `tua build` for the active project.
 2. Copy the generated output and add a debugger bootstrap to the copy's `conf.lua`.
 3. Launch LOVE against the temporary copy.
-4. Map `.tua` breakpoints to generated Lua and map stopped frames back to Tua.
+4. Map authored `.tua` or `.luau` breakpoints to generated Lua and map stopped
+   frames back to the original source.
 5. Remove the temporary copy when the session ends or fails to start. The
    original build remains available for normal runs.
 
@@ -382,7 +383,10 @@ capture after the current frame; the game keeps running.
 The resulting view shows the median, 95th percentile, and worst **retained**
 frame, plus frames over the chosen budget. It keeps the last 2,048 frames and
 at most 512 distinct CPU stacks. Frame wall time includes the game loop and
-sleep; update and draw columns time those callbacks separately. Draw-call
+sleep. The update and draw columns time those callbacks. The **Presentation**
+column sums time inside `love.graphics.present()` for each frame, including any
+display or driver wait in that call. A frame without a timed present shows a dash.
+If a callback calls `present()` directly, its time appears in both columns. Draw-call
 counts come from `love.graphics.getStats`, and the GC column counts LuaJIT
 samples in GC state. These measurements help correlate a spike; they do not
 prove that a particular callback caused it.
@@ -420,6 +424,14 @@ inlining can make line attribution approximate. A capture with no project
 samples still shows frame data. If this LÖVE build lacks `jit.profile`, the
 view states that CPU sampling was unavailable.
 
+**Stack sample timeline** shows when each full LuaJIT stack was sampled.
+Time since capture start runs from left to right. Rows are ranked by retained
+sample count. Stronger color means more samples in that interval. Empty cells
+have no retained samples. Select a cell to see its time range, sample count,
+and full stack. Use the left and right arrow keys to move between sampled
+cells in a row. **Open Tua source** takes you to the first mapped frame in the
+selected stack. The heatmap counts each callback's samples at its timestamp.
+
 When timed CPU samples are available, **Open flame chart** opens a converted
 `.cpuprofile` in the optional [Flame Chart Visualizer for JavaScript Profiles](https://marketplace.visualstudio.com/items?itemName=ms-vscode.vscode-js-profile-flame).
 If it is missing, Tua offers to install it.
@@ -435,10 +447,10 @@ LuaJIT profiler callback, retaining the latest 4,096 callbacks. A callback may
 represent several samples without separate timestamps, so the flame timeline
 and source lines are approximate.
 
-For longer captures, the chart starts at the earliest retained callback and
-the results view names the number of callbacks evicted from its timeline.
-Older captures and captures without timed samples have no export action. This
-conversion is a CPU sample profile, not a V8 or Lua heap profile.
+If a capture exceeds the callback limit, the heatmap and flame chart start at
+the earliest retained callback. The results view shows how many callbacks were
+evicted. Both views require timed samples. The export contains a CPU sample
+profile.
 
 Named traces time selected runtime boundaries and show call count, total time,
 and slowest call. Their totals overlap when one boundary invokes another; do
@@ -551,7 +563,7 @@ assignment code and you need to see the exact Lua executed by LOVE.
 | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Second Local Lua Debugger is unavailable or disabled by the environment | Install and enable it in the same VS Code build and profile as Tua.                            |
 | LOVE cannot be launched                                                 | Set `tua.love.command` to the LOVE executable and trust the workspace.                         |
-| A `.tua` breakpoint remains unbound                                     | Confirm `emit_maps = true`, then stop and start the Tua launch configuration or command again. |
+| A `.tua` or `.luau` breakpoint remains unbound                          | Confirm `emit_maps = true`, then stop and start the Tua launch configuration or command again. |
 | The session runs stale generated code                                   | Use the debugger Restart button or start the Tua launch configuration again to rebuild.       |
 | The debug build fails                                                   | Run **Tua: Focus Output** and fix the reported build diagnostics before relaunching.           |
 

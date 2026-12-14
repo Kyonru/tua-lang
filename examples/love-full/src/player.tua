@@ -1,32 +1,9 @@
-type Vec2 = {
-  x: number,
-  y: number,
-}
+local Screen = require("screen")
 
-type PlayerModule = {
-  sprite: any,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  speed: number,
-  velocity: Vec2,
-  max_lives: number,
-  lives: number,
-  drag: number,
-  drag_start_at: number,
-  last_input: number,
-  wind_force: number,
-  bounce_force: number,
-  stop_timer: number,
-  time: number,
-  jetpack?: any,
-}
-
-local utils: any = require("utils")
-local inspect: any = require("inspect")
-local sound: any = require("sound")
-local particles: any = require("particles")
+local utils = require("utils")
+local inspect = require("inspect")
+local sound = require("sound")
+local particles = require("particles")
 
 local PLAYER_SPRITES = {
   IDLE = love.graphics.newImage("assets/player/idle.png"),
@@ -39,7 +16,8 @@ local PLAYER_SPRITES = {
 }
 
 -- Required game state exists before callbacks run; load() resets each round.
-local player: PlayerModule = {
+local initialJetpack: ParticleSystem? = nil
+local player = {
   sprite = PLAYER_SPRITES.IDLE,
   x = 100,
   y = 100,
@@ -56,11 +34,12 @@ local player: PlayerModule = {
   bounce_force = 0.25,
   stop_timer = 0,
   time = 0,
+  jetpack = initialJetpack,
 }
 
-local font: any = love.graphics.newFont("assets/sniglet.otf", 32)
+local font = love.graphics.newFont("assets/sniglet.otf", 32)
 
-function player.damage(amount: number, callback: any)
+function player.damage(amount: number, callback: (() -> ())?)
   player.lives -= amount
   if player.lives <= 0 then
     player.lives = 0
@@ -152,11 +131,11 @@ function player.update(dt: number)
     if player.x ~= math.ceil(past_hit) then
       sound.play_bump()
     end
-  elseif player.x > screen_width - player.width then
+  elseif player.x > Screen.width - player.width then
     player.velocity.x = -player.velocity.x * player.bounce_force
     local past_hit: number = player.x
 
-    player.x = screen_width - player.width
+    player.x = Screen.width - player.width
 
     if player.x ~= math.floor(past_hit) then
       sound.play_bump()
@@ -170,10 +149,10 @@ function player.update(dt: number)
     if player.y ~= math.ceil(past_hit) then
       sound.play_bump()
     end
-  elseif player.y > screen_height - player.height then
+  elseif player.y > Screen.height - player.height then
     player.velocity.y = -player.velocity.y * player.bounce_force
     local past_hit: number = player.y
-    player.y = screen_height - player.height
+    player.y = Screen.height - player.height
     if player.y ~= math.floor(past_hit) then
       sound.play_bump()
     end

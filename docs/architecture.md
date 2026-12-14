@@ -17,6 +17,45 @@ For language behavior, see [Language](language.md) and
     type, module, or domain knowledge. Add the fact or query to `tua-core`, then
     adapt its result at the edge.
 
+## Adopted Luau Architecture
+
+The `language = "luau"` marker adopts standard Luau for both typed suffixes.
+The CLI, LSP, API and MCP share the pinned upstream Luau Frontend, a
+versioned VFS, and project-aware module resolution in `tua-core`. The
+workspace retains a native session across related requests and edits.
+Plain Lua projects can continue without adopting a typed source format.
+Tua 0.12 is the rollback toolchain for projects that still use the former
+typed syntax. The current compiler directs unmarked typed projects to the
+[conversion workflow](luau-migration.md).
+
+Four layers share the same project inputs.
+
+1. **Upstream language:** Luau grammar, ordinary semantic analysis,
+   recovery, actual TypeIds and editor intelligence.
+2. **Host definitions:** generated stock Lua/LÖVE library declarations
+   and Tua runtime contracts.
+3. **Trusted domain extensions:** actual native MagicFunction inference,
+   contextual callback checking and bounded source-derived projections
+   where ordinary declarations cannot express the relation. These
+   extensions use the same retained upstream types and graph.
+4. **Game tooling:** asset and shader models, dialogue assets, previews,
+   diagnostics, packaging, reload and runtime source maps.
+
+The core classifies source and declaration roles, resolves canonical
+module identities and transports source-version deltas. Generated
+analysis interfaces never execute or emit dummy runtime modules.
+The source-backed lowering plan uses upstream syntax and qualified
+domain facts to emit ordinary Lua, preserving evaluation order and
+provenance. There is no Luau VM in the game.
+
+A normal edit rechecks only dirty modules and their actual dependent
+closure. Explicit project graph requests have bounded, incremental
+candidate qualification and cancellation. Executable authored type
+functions and analysis-time execution of project code remain disallowed.
+See the [pinned architecture decision](plans/luau-migration-architecture.md)
+and [qualification ledger](plans/luau-migration-status.md) for exact
+extension/patch evidence.
+
 ## At A Glance
 
 ```mermaid
@@ -35,7 +74,7 @@ The implementation follows four rules:
 1. **One semantic authority.** Parsing, types, module resolution, diagnostics,
    and editor facts live in `tua-core`.
 2. **Revisioned queries.** Mutable project inputs belong to `AnalysisHost`;
-   requests read immutable `AnalysisSnapshot` values.
+   requests pin a VFS revision and use a retained Luau session.
 3. **Side effects stay at the edges.** The CLI owns disk output and watch
    events. The LSP owns JSON-RPC and protocol conversion. The extension owns
    VS Code integration.
@@ -55,8 +94,8 @@ remain tool failures instead of being attributed to user source.
 Editor shader overlays reuse the shared asset inventory.
 Uniform metadata lives in the asset index as immutable shared models, reused
 by the checker and editor queries. Disk refreshes compare shader content and
-reuse unchanged models; synchronized overlays replace only the current
-snapshot's model.
+reuse unchanged models. Synchronized overlays replace the model for the
+changed source version.
 
 Completion, hover, and definition do not read shader files.
 Models retain GLSL types, array bounds, original declaration spans, entrypoints,
@@ -66,7 +105,7 @@ and read status. Shader-local resolution uses the shared lexical resolver.
 
 | Path | Owns | Does not own |
 | --- | --- | --- |
-| `crates/tua-core` | Source models, parser, HIR, scopes, types, checking, linting, diagnostics, project model, VFS, module graph, IDE queries, domain analysis, lowering, and Lua emission | Filesystem watching, JSON-RPC, terminal presentation, or editor UI |
+| `crates/tua-core` | VFS, project and module resolution, retained native analysis, diagnostics, structural Lua facts, game-domain queries, lowering, and Lua emission | Filesystem watching, JSON-RPC, terminal presentation, or editor UI |
 | `crates/tua-cli` | Arguments, command orchestration, project discovery, builds, output files, asset copying, watch mode, source maps, traceback mapping, and terminal diagnostics | Independent language or editor semantics |
 | `crates/tua-lsp` | Stdio transport, scheduling, cancellation, document synchronization, settings, capability advertising, URI and position conversion, and LSP request routing | Parsing or inferring source in handlers |
 | `editors/vscode` | Language registration, grammar, settings, tasks, extension activation, server discovery, custom views, packaging, and extension tests | Type inference or project analysis in TypeScript |
@@ -87,215 +126,67 @@ keeps semantic tests fast and lets future integrations reuse the same engine.
 
 ```mermaid
 flowchart TD
-  Inputs[Config, roots, catalogs, and files] --> Host[AnalysisHost]
-  Overlays[Open document overlays] --> Host
-  Host --> Snapshot[AnalysisSnapshot at revision N]
-  Snapshot --> FileFacts[Per-file semantic facts]
-  Snapshot --> ProjectFacts[Project indexes and graphs]
-  FileFacts --> Queries[Diagnostics, IDE, and compiler queries]
-  ProjectFacts --> Queries
+  Project[Project configuration and module roots] --> Host[AnalysisHost]
+  Inputs[Disk files and editor overlays] --> VFS[Versioned virtual filesystem]
+  VFS --> Host
+  Host --> Session[Retained Luau project session]
+  Host --> Stock[Stock Lua structural facts]
+  Session --> Frontend[Pinned upstream Frontend]
+  Definitions[Generated host definitions and trusted domain rules] --> Frontend
+  Frontend --> Queries[Diagnostics and editor facts]
+  Stock --> Queries
+  Frontend --> Lowering[Target lowering and source provenance]
 ```
 
-Interactive current-file queries can reuse immutable file facts published in
-a matching worker snapshot. Reuse checks the host revision and VFS source
-identity. Before an edit, the coordinator adopts missing facts from its current
-snapshot so ordinary dependency invalidation can preserve unaffected files.
-This avoids rebuilding the same file in successive request-worker clones.
+### Inputs and identity
 
-### Inputs And Identity
+`ProjectModel` interprets source and output roots, declaration libraries,
+module names, assets, ignored paths, and file associations. The VFS resolves
+each document to one visible source. An open overlay takes precedence over
+the disk copy until the document closes.
 
-`ProjectModel` interprets workspace configuration: source and output roots,
-declaration-only type-library roots and module-prefix mappings, asset roots,
-ignored paths, file associations, and module paths. `Vfs` stores the
-corresponding analysis files. An open document overlay takes precedence over
-the disk copy until the document closes, so editor requests always analyze the
-text the user can see.
+Each path's visible source and kind have a monotonic VFS version. Clones
+share the lineage's version allocator, and a captured VFS snapshot pins its
+observed versions. An identical update keeps the version. New visible text or
+a changed source kind receives a new one. Normalized paths identify modules,
+assets, and authored source locations.
 
-Each path's effective visible source and source kind has a monotonic VFS
-version. A VFS lineage shares its allocator across worker and ephemeral host
-clones, while snapshots freeze the version they observed. Identical updates
-retain the version; changing the visible overlay or disk value receives a new
-one. Do not detach this allocator when resetting clone-local analysis caches.
+Require resolution uses the ordered workspace module map, source and output
+roles, and current overlays. Module-path completion uses the indexed
+inventory, which refreshes when its roots, separator, or file paths change.
+Configured roots are indexed recursively. A configless workspace indexes
+direct siblings at its root and around opened or watched files. Closing an
+unsaved-only file removes it from the VFS and module inventory.
 
-Paths are normalized before they become analysis identities. Module, symbol,
-asset, and reverse-reference indexes should use those normalized identities
-instead of retaining ad hoc path strings.
+Declaration libraries provide checked module interfaces without entering
+runtime source roots, output or asset copying. LuaCATS `---@meta` declarations
+and paired interfaces use the same canonical module identities as authored
+`require(...)` calls.
 
-`AnalysisHost` owns mutable inputs and the current revision. Updating a file,
-document overlay, project option, or builtin catalog invalidates the affected
-cached products and advances that revision.
+### Analysis and queries
 
-`AnalysisSnapshot` is an immutable view of one revision. It combines cached
-per-file facts with project-wide indexes and exposes stable query APIs to the
-CLI and LSP.
+`AnalysisHost` owns mutable inputs and the revision. It sends changes from
+the pinned VFS view to the retained native session. Upstream Luau owns the
+typed AST, dependency invalidation, syntax recovery, type checking, and
+ordinary editor queries. Core maps results back to authored files and
+preserves Tua's diagnostic and target-compatibility policies.
 
-Per-file analysis records are immutable and shared by reference between the
-host cache and snapshot copies. Snapshot clones also share their immutable
-project-wide indexes. Updating a file creates new records and indexes; in-flight
-requests retain the previous revision without copying its AST and semantic data.
-Identical builtin alias and local catalogs also share storage across files;
-project-specific additions use copy-on-write storage.
+For stock LuaJIT syntax outside the upstream grammar, Core derives structural
+facts such as source ranges, lexical names, and LuaCATS annotations from the
+authored Lua text. These facts are versioned by document. The typed caller's
+interface comes from its checked module or declaration.
 
-The project type database stores only source-declared aliases and locals in each
-module record. Unqualified builtin type lookups use the shared alias catalog;
-module-qualified lookups cannot accidentally export those builtins.
+Generated LÖVE and Tua definitions provide library contracts. Trusted native
+hooks can supply contextual callback types or specialize checking using
+bounded authored facts. Domain queries reuse those checked identities and
+attach information such as component fields, signal events, save schemas,
+asset paths, shader uniforms, and preview locations.
 
-Standalone import inference, including initial file-fact construction, uses a
-bounded filesystem export cache. Reuse validates transitive source contents and
-resolved import links, so edits, deletions, newly available modules, and resolution
-precedence changes invalidate unchanged importers. Results truncated by a cycle
-or depth limit are not retained. Oversized dependency graphs may share work only
-within the current resolution walk. Project queries continue to prefer snapshot
-module facts rather than this filesystem fallback.
-
-Module-path completion follows the same boundary. Workspace indexing and file
-events provide normalized module paths and workspace-scoped require roots to
-`AnalysisHost`; each snapshot combines that inventory with live VFS overlays
-in a `ModulePathIndex`. `require(...)` and `import(...)` completion query that
-index without walking the live filesystem, so output roots, associated Lua
-files, unsaved documents, and the rest of the query observe one consistent
-revision.
-
-Normal `require(...)` and non-relative static imports consume the same
-ordered workspace module map, while child-relative imports use paths near the
-current file. Require-root order remains project-model order so source modules
-keep precedence over duplicate generated modules.
-
-The index has its own
-revision and is reused across source-content edits until its roots, separator,
-or path inventory changes. Configured roots are indexed recursively; a
-configless workspace indexes direct siblings at its root and around opened or
-watched files instead of recursively walking an unbounded workspace folder.
-
-Closing a document that has no file on disk removes its VFS entry and module
-path, preventing unsaved modules from leaking into later snapshots.
-
-Declaration libraries enter the VFS as Lua analysis inputs, but remain outside
-source roots, require search roots, asset copying, and emission. During snapshot
-construction, `---@meta` identities are mapped to configured runtime
-`require(...)` names and added as declaration overlays in the shared module
-graph. The type database and editor queries consume that same resolved module
-instead of maintaining a separate external-library path.
-
-| Use | API |
-| --- | --- |
-| Update configuration, roots, catalogs, disk files, or open documents | `AnalysisHost` |
-| Serve a fast query against the current file during typing | Current-file `AnalysisHost` query |
-| Resolve modules, symbols, references, assets, or project types | `AnalysisSnapshot` query |
-| Keep several related reads internally consistent | One shared `AnalysisSnapshot` |
-
-!!! tip "Snapshot once per logical operation"
-    A handler or command that needs several project facts should take one
-    snapshot and reuse it. Taking snapshots between related reads can mix
-    revisions and duplicate project work.
-
-### Per-File Products
-
-The per-file pipeline produces reusable semantic data rather than a separate
-parse for every feature:
-
-```mermaid
-flowchart LR
-  Source --> Normalize[Normalize syntax]
-  Normalize --> Parse[Parsed source]
-  Parse --> HIR[HIR and scopes]
-  HIR --> Types[Type environment]
-  Types --> Summary[Exports, usages, assets, and domain summaries]
-  Types --> Diagnostics[Check and lint diagnostics]
-```
-
-A successfully parsed file has one semantic bundle containing its HIR, scope
-map, and base type environment. Other per-file products include module exports
-and require edges, symbols, member usages, asset references, and compact
-summaries for Signals, ECS, and object pools.
-
-Temporarily invalid text follows the shared recovery path. The lossy parse and
-degraded environment are cached for that snapshot so hover, completion, and
-other typing features can keep working without polluting the valid semantic
-cache.
-
-!!! warning "Do not add feature-specific fallback parsing"
-    If an editor feature fails on incomplete source, improve the shared parser
-    recovery or degraded semantic facts. A private fallback environment inside
-    completion, hover, or an LSP handler will drift from the checker.
-
-Full checking and linting run lazily when pipeline diagnostics are requested.
-Results are cached on the immutable file analysis and replaced when its inputs
-change. Recovery reuses its existing type environment for checking, including
-environment errors and configured ECS behavior. Completion does not trigger
-full checking of every project file while assembling a snapshot.
-
-Lua emission validation also runs lazily when pipeline diagnostics are requested.
-Its result is cached within the immutable snapshot; completion and hover do
-not emit every project file while building their snapshot. Emission reuses
-the file's semantic environment.
-
-### Project Products
-
-Snapshots aggregate per-file summaries into project-aware structures:
-
-- `ModuleGraph` connects imports and exports.
-- `ProjectTypeDatabase` resolves exported and cross-file types.
-- Symbol and usage indexes support workspace symbols, references, rename,
-  call hierarchy, and ranking.
-- Asset indexes support validation, completion, hover metadata, and rename.
-- Signal, ECS, and object-pool graphs support diagnostics and structured
-  inspector views.
-
-Project indexes retain compact facts rather than duplicating all project source
-text. Reverse relationships are derived from indexed files and reused by
-navigation queries.
-
-### Query Surface
-
-The public analysis API is the integration boundary. A minimal core consumer
-looks like this:
-
-```rust
-use std::path::PathBuf;
-use tua_core::{AnalysisHost, AnalysisSourceKind, SourcePosition};
-
-let path = PathBuf::from("src/main.tua");
-let mut host = AnalysisHost::new();
-host.set_source_roots([PathBuf::from("src")]);
-host.set_file_with_kind(
-    path.clone(),
-    "local score: number = 0\n",
-    AnalysisSourceKind::Tua,
-);
-
-let snapshot = host.snapshot();
-let hover = snapshot.hover(&path, SourcePosition { line: 1, column: 8 });
-```
-
-Snapshot queries cover diagnostics, completion, hover, signature help,
-inlay hints, semantic tokens, symbols, links, code actions, navigation,
-references, rename, call hierarchy, module graphs, assets, type explanations,
-and domain inspectors. Prefer extending that surface over exposing internal
-parser or cache types to another crate.
-
-### Query Contexts And Semantic Domains
-
-Recursive semantic work carries an explicit query context. Type inference,
-checking, and completion should construct that context once and pass it through
-the entire operation instead of repeatedly threading parsed source, type
-environments, local bindings, configuration, and ranking inputs through long
-procedural argument lists. Besides keeping entry points small, one context
-ensures every nested walk observes the same semantic inputs.
-
-Built-in language domains are registered through the internal
-`BuiltinDomainRegistry`. The registry owns their stable ordering and shared
-hooks for type names, aliases, constructors, typed members, inferred method
-returns, and diagnostics. Completion-only presentation hooks live behind the
-`CompletionDomainRegistry`, which converts domain results into protocol-neutral
-completion items. Adding a built-in domain should extend these registries and
-the domain's own module instead of adding another parallel chain to the type
-environment, checker, and completion dispatcher.
-
-These are closed compile-time integration points, not a runtime plugin API.
-Third-party Lua libraries continue to enter through declaration-only type
-libraries and normal module resolution; semantic queries never load executable
-plugins or fetch code from the network.
+Use the shared query boundary for hover, signatures, completion, inlay
+hints, semantic tokens, symbols, links, navigation, references, rename, call
+hierarchy, code actions, graphs and inspectors. Build and watch use the same
+module identities and lowering rules. For incomplete source, fix recovery
+at the owning query or in the retained frontend so every transport benefits.
 
 ## Editor Request Flow
 
@@ -304,43 +195,26 @@ sequenceDiagram
   participant E as Editor
   participant L as tua-lsp
   participant H as AnalysisHost
-  participant S as AnalysisSnapshot
-  participant C as tua-core query
+  participant S as Retained Luau project session
 
   E->>L: didOpen / didChange
   L->>H: update document overlay
   H-->>L: new revision
   E->>L: completion / hover / definition
-  alt file-local request
-    L->>H: run current-file query
-    H->>C: read cached file facts
-    C-->>L: core result
-  else project-aware request
-    L->>H: request snapshot
-    H-->>S: freeze revision
-    S->>C: read semantic and project facts
-    C-->>L: core result
-  end
+  L->>H: query at the captured revision
+  H->>S: apply VFS delta and run upstream query
+  S-->>H: checked facts and authored ranges
+  H-->>L: core result
   L-->>E: LSP result
 ```
 
-The server separates transport and scheduling from language work. Interactive
-requests use the responsive worker path, while indexing and diagnostics can be
-debounced or warmed in the background. Current-file diagnostics can appear
-quickly during typing; project-aware diagnostics follow when the relevant
-snapshot is ready.
+Interactive requests and debounced background work share the core analysis
+surface. The server attaches document versions and analysis revisions to
+results and discards stale work. Cancellation is propagated to supported
+native operations and checked before publication.
 
-Results are associated with document versions and analysis revisions. The
-server discards stale work instead of publishing it over newer text. Cancellation
-is cooperative at the scheduling boundary: a core query that already started
-may finish, but its stale result must not be applied.
-
-LSP handlers should have a narrow shape:
-
-1. Convert URI, position, and settings into core inputs.
-2. Select a current-file query or take one snapshot.
-3. Call a typed `tua-core` query.
-4. Convert the core result into an LSP response.
+LSP handlers convert URI, position and settings into core inputs, call the
+query for that request, and return the result in protocol form.
 
 The server classifies request and notification method strings once through its
 typed protocol registry before dispatch. Handlers match those request kinds;
@@ -389,8 +263,8 @@ Tua breakpoints and stack frames through the standard maps.
 
 Watch mode keeps a long-lived host while project configuration remains stable.
 File events update the VFS, invalidate affected importers, and rebuild from the
-new snapshot. Filesystem watching and output suppression stay in `tua-cli`;
-semantic invalidation stays in `tua-core`.
+new VFS revision. The CLI owns the watcher and output suppression. Core
+owns semantic invalidation.
 
 ## Semantic Ownership
 
@@ -398,22 +272,14 @@ Use this map when deciding where a change belongs:
 
 | Concern | Primary modules |
 | --- | --- |
-| Surface syntax, normalization, comments, and spans | `parser`, parser source models |
-| Declarations, expressions, scopes, and semantic identity | `hir`, `scope`, `semantic_index` |
-| Type representation, inference, assignability, and project exports | `types`, `type_database` |
-| User-facing errors, warnings, and inline ignores | `check`, `diagnostic`, `inline_ignore` |
+| Standard Luau syntax, types, ordinary lint and editor facts | Pinned upstream Frontend and its bridge in `analysis` |
+| Host declarations and contextual game inference | Generated definitions, trusted native hooks, and source-derived domain facts |
+| Stock LuaJIT structure and LuaCATS interfaces | Stock Lua parser and the shared declaration projection |
+| Diagnostic policy, source ranges and inline ignores | `analysis`, `diagnostic`, `inline_ignore` |
 | Canonical source layout | `formatter` |
-| Code-quality and standard lint rules | `linter` |
-| Roots, files, module paths, imports, and project identity | `project_model`, `vfs`, `module_graph`, `module_index`, `module_link` |
-| Revisioned inputs, cached products, recovery, and public queries | `analysis` |
-| Completion, hover, navigation, symbols, refactors, and editor data | Corresponding `tua-core` feature module, exposed through `analysis` |
+| Roots, files, module paths, imports, and project identity | `project_model`, `vfs`, and shared module resolution |
 | Lowering, helper selection, generated Lua, and provenance | `emit` |
-| LOVE, assets, sprites, Signals, stores, input, ECS, pools, and vectors | Shared domain modules and analysis queries |
-
-Domain support follows the same architecture as language support. LOVE and Lua
-catalogs contribute typed facts; asset and gameplay helpers contribute indexed
-summaries; editor features consume those facts through shared queries. Custom
-VS Code views render structured results but do not derive them.
+| Asset indexes, domain graphs and static previews | Shared game and asset queries in Core |
 
 ## Architecture Invariants
 
@@ -422,7 +288,7 @@ These are review requirements, not future goals:
 - Core IDE queries do not read files directly from disk.
 - LSP handlers and extension code do not duplicate semantic analysis.
 - Diagnostics use the shared diagnostic model and stable Tua codes.
-- A snapshot never observes half of a newer revision.
+- Related reads use one pinned VFS revision.
 - Opening or closing an overlay preserves semantic facts when the effective
   source version is unchanged; overlay ownership still updates in the VFS.
 - Invalid-source support uses shared recovery rather than one-off parsers.
@@ -432,10 +298,9 @@ These are review requirements, not future goals:
   provenance.
 - Optional helper runtimes are emitted only when lowering requires them.
 
-The explicitly started `tua api --stdio` session exposes these snapshot queries
-as read-only newline-delimited JSON-RPC. `tua mcp --stdio` maps twelve tools
-onto the same session. Neither starts from LSP, opens a socket, calls a model,
-or applies edits. See [External API And MCP](external-api-bridge.md).
+The explicitly started `tua api --stdio` session exposes read-only retained
+Luau queries over newline-delimited JSON-RPC. `tua mcp --stdio` maps fourteen
+tools onto the same session. See [External API And MCP](external-api-bridge.md).
 
 Model completion follows the same ownership boundary. Core constructs bounded,
 fingerprinted FIM context and validates candidates in an ephemeral cloned
@@ -448,8 +313,8 @@ model-independent.
 Deterministic inline completion uses a separate host-level query. Core owns
 eligibility, source-only statement snippets, current-file recall, ranking, and
 parse-only validation. The Phase 1 query reads the current VFS document and may
-peek at an exactly matching cached file, but it never constructs a snapshot or
-runs project analysis.
+reuse an exact cached stock Lua parse. The speculative request performs
+syntax validation without starting a project check.
 
 The LSP supplies configuration, a fixed deadline, and a
 cancellation flag, converts protocol ranges, and schedules requests as
@@ -463,6 +328,16 @@ parsing, then gives the worker a bounded priority window for returning it. An
 already-completed workspace warm-up may wait for that window, but edits,
 cancellation, menu completion, and ordinary completed requests do not.
 
+Opt-in project retrieval for Luau projects uses required-module identities
+from the retained native resolver. The corpus worker indexes original source
+lines and refreshes only the changed files. The optional statistical source
+also captures lexical spans from the pinned Luau parser on that worker.
+These spans keep local names private to the active buffer. An edit can reuse
+known lexical spans within the unchanged prefix while the worker catches up.
+Files with incomplete syntax can supply active-buffer spans, and only
+completely parsed sources train the model. Neither source runs a type check
+on the speculative request path.
+
 VS Code
 owns the single debounced inline provider and tries deterministic results before
 the optional Ollama path. After its 65 ms debounce, the provider bounds the
@@ -473,8 +348,8 @@ Disabled or malformed local requests never enter the speculative queue, and a
 panic in candidate generation is contained to that request so the worker can
 serve the next keystroke.
 
-The hidden Phase 2 project-wide exact-retrieval experiment uses an immutable,
-host-owned corpus that is not part of `AnalysisSnapshot`. Background workers
+The internal Phase 2 exact-retrieval experiment uses an immutable
+host-owned corpus. Background workers
 receive owned source/version inputs and a caller-supplied loaded project model,
 then return immutable per-file tables. The coordinator adopts each table only
 while its effective VFS version and eligibility generation still match.
@@ -514,11 +389,10 @@ explicitly enabled. When project exact retrieval is disabled, statistical-only
 builds omit its original-line tables entirely; the corpus then retains token
 counts and provenance only.
 
-Query-side identifier slots use bounded scope facts
-captured by normal analysis warm-up. The scope cache may retain the last
-analyzed source for small active Tua files so normalized parser positions can
-be mapped back to original coordinates; cold or changed suffixes fall back to
-conservative slots instead of preventing forward typing.
+Query-side identifier slots use upstream Luau's authored byte spans.
+The corpus may retain source for small active typed documents to compare
+the common prefix after an edit. Identifiers in the changed suffix use
+conservative slots so suggestions preserve the author's private local names.
 
 Each generated token
 needs evidence from at least two distinct files at the context order that chose
@@ -558,13 +432,13 @@ reads a capture file, and no capture is uploaded.
 
 ### Add Or Change Language Behavior
 
-1. Update parser normalization and source models where syntax changes.
-2. Represent declarations and expressions in shared HIR and scope data.
-3. Implement type behavior in the shared environment and type database.
-4. Add checker diagnostics and lowering from the same semantics.
-5. Expose reusable facts through analysis queries for editor features.
-6. Add focused parser, checker, emitter, and analysis tests, then update the
-   language documentation and examples.
+1. Verify the behavior against the pinned upstream language.
+2. For host rules, update the generated contract or the bounded domain extension
+   that owns the behavior. Cover inferred callback parameters and rejected edits.
+3. For stock runtime compatibility, update lowering and source provenance at
+   their shared boundary. Check emitted behavior under the applicable Lua host.
+4. Exercise the shared query through the affected CLI and editor workflows.
+   Update the focused language or feature guide and its runnable examples.
 
 ### Add An IDE Or LSP Feature
 
@@ -577,7 +451,7 @@ reads a capture file, and no capture is uploaded.
 ### Add A Domain Inspector
 
 1. Extract a compact summary while analyzing each file.
-2. Aggregate summaries in a revisioned snapshot graph.
+2. Reuse checked module identities and versioned domain summaries.
 3. Expose structured graph data through a core query.
 4. Route a custom LSP request only if standard LSP cannot represent it.
 5. Keep rendering and interaction in the extension.
@@ -632,11 +506,8 @@ change, include the relevant integration test and run `make diff-check`.
 ### Authored-source formatting
 
 `tua-core::formatter` owns configuration, source validation and edit boundaries
-for CLI and LSP formatting. It uses the local StyLua and full_moon forks described
-in `vendor/FORMATTER.md`. The formatting parser has an explicit Tua dialect and
-separate package identity; the compiler keeps its existing full_moon AST and
-semantic pipeline. Formatter ASTs never become semantic facts or emitted code.
-
-The adapter verifies the authored AST, string values and comments, then parses
-the result through the compiler. Invalid output produces a diagnostic. Dialogue
-formatting remains separate because its prose is not Lua syntax.
+for CLI and LSP formatting. Adopted projects use StyLua's standard Luau layout
+and the pinned Luau parser to verify input and edited syntax. The formatter
+also checks strings, interpolated chunks and comments. Stock Lua and Dialogue
+use their respective formatting paths. See `vendor/FORMATTER.md` for the
+pinned formatter dependencies.

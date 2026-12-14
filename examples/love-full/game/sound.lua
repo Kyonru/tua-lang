@@ -3,12 +3,9 @@ local IS_SMOKE = os.getenv("TUA_LOVE_FULL_SMOKE") == "1"
 
 local function noop_source()
   return {
-    play = function()
-    end,
-    setLooping = function()
-    end,
-    setVolume = function()
-    end,
+    play = function() end,
+    setLooping = function() end,
+    setVolume = function() end,
   }
 end
 
@@ -40,6 +37,7 @@ function sound.load()
   }
 end
 
+---@param dt number
 function sound.update(dt)
   sound.music:setVolume(0.5)
 end

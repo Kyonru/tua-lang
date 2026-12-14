@@ -1,0 +1,5 @@
+{
+  "languageMode": "strict",
+  "lint": { "UnusedLocal": false },
+  "aliases": { "shared": "./src/shared" }
+}

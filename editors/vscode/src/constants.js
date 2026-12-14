@@ -84,7 +84,9 @@ const COMMANDS = {
 
 const STATUS_SELECTOR = [
   { scheme: "file", language: "tua" },
+  { scheme: "file", language: "tua-luau" },
   { scheme: "file", pattern: "**/*.tua" },
+  { scheme: "file", pattern: "**/*.luau" },
   { scheme: "untitled", language: "tua" },
 ];
 

@@ -34,7 +34,12 @@ diagnostics that include a suggestion.
 
 ## Default Config
 
+Fresh projects created by `tua init` set `language = "luau"`. For an existing
+project, see the
+[migration guide](luau-migration.md) before selecting Luau.
+
 ```toml
+language = "luau"
 source = "src"
 out = "build"
 main = "main.tua"
@@ -108,6 +113,7 @@ the behavior and tradeoffs of each option.
 <!-- tua-config-schema:start -->
 | TOML path | Type | Default | VS Code override |
 | --- | --- | --- | --- |
+| `language` | string | `null` | - |
 | `source` | string | `"src"` | - |
 | `out` | string | `"build"` | - |
 | `main` | string | `"main.tua"` | - |
@@ -136,6 +142,7 @@ the behavior and tradeoffs of each option.
 | `jit.variable_type_drift` | boolean | `true` | - |
 | `jit.table_shape_drift` | boolean | `true` | - |
 | `jit.hot_loop_hints` | boolean | `true` | - |
+| `scene3d.enabled` | boolean | `false` | - |
 | `ecs.enabled` | boolean | `true` | `tua.ecs.enabled` |
 | `ecs.backend` | string | `"tua"` | - |
 | `shaders.validate` | string | `"auto"` | - |
@@ -199,8 +206,17 @@ path, so `main = "love/boot.tua"` emits both `build/love/boot.lua` and
 `target`
 : Runtime target label. The default is `love11-luajit`.
 
+`language`
+: Fresh projects get `"luau"` from `tua init`. Existing projects must explicitly
+  adopt Luau before checking or building typed sources. Plain Lua and Dialogue
+  projects can keep the marker absent. Both typed suffixes use the same
+  standard grammar and upstream type checker. See [the migration guide](luau-migration.md)
+  for converting sources from Tua 0.12.
+
 `extension`
-: Source extension to discover. The default is `tua`.
+: Preferred typed source extension. The default is `tua`. In adopted
+  projects both `.tua` and `.luau` are discovered; declaration interfaces
+  `.d.tua` and `.d.luau` never emit runtime files.
 
 `emit_maps`
 : When `true`, `tua build` writes `*.lua.map.json` Tua provenance and standard
@@ -232,9 +248,9 @@ Each entry has three required fields:
   `---@meta feel.love` to `require("lib.feel.love")`.
 
 Declaration libraries are analysis-only. Tua never copies, emits, executes, or
-packages their files, and the editor performs no network fetching. A static
-`import(...)` still resolves a real project module because it represents
-runtime/build code; only `require(...)` receives the declaration overlay.
+packages their files, and the editor performs no network fetching. Luau uses
+the declarations to check `require(...)`, and the emitted Lua keeps the
+runtime module import.
 Changes under configured roots are watched by `tua watch`. The language server
 indexes them during workspace reindexing and refreshes changes reported by the
 editor.
@@ -354,9 +370,8 @@ hot_loop_hints = true
 
 `variable_type_drift`
 : Retained for LuaJIT-guidance configuration compatibility. Incompatible
-inferred-local reassignment in `.tua` is now a core `TL1003` error regardless
-of JIT settings, so the JIT pass does not duplicate that diagnostic. `any` and
-unknown dynamic values remain escape hatches.
+inferred-local reassignment is checked independently of JIT settings. Luau
+reports it as `TL1100` in either typed suffix.
 
 `table_shape_drift`
 : Reports clear table-shape drift such as adding late fields to a known table
@@ -475,7 +490,6 @@ const_assignments = true
 assignment_arity = true
 local_declaration_arity = true
 unused_assignments = true
-binary_operator_type_mismatches = true
 uncalled_local_functions = false
 max_cyclomatic_complexity = 0
 divide_by_zero = false
@@ -501,14 +515,18 @@ annotation_mode = "luacats"
 
 `rules`
 : Controls the standard lint rules for `tua check` and language server
-diagnostics. They are enabled by default. `tua lint` enables these rules for
-its own run regardless of the configured value. See [Linter](linter.md) for
-the rule map and target-specific exclusions.
+diagnostics. They are enabled by default. Individual options can enable
+their rules when the standard group is disabled. `tua lint` always enables
+the standard rules for its run. See [Linter](linter.md) for the rule map and
+target-specific exclusions.
 
 `missing_requires`
-: Reports literal `require("module")` and static `import(...)` bindings that Tua
+: Reports literal `require("module")` calls that Tua
   cannot resolve from the current project layout. This high-confidence runtime
-  failure is enabled by default; dynamic module names remain permissive.
+  failure is enabled by default. In an adopted project, set this to `false`
+  for unresolved named modules supplied by the stock Lua runtime. The checker
+  treats their values as `unknown`. Relative and aliased paths, type-only
+  imports, and invalid or conflicting paths still receive diagnostics.
 
 `self_assignments`
 : Reports assignments such as `player.hp = player.hp`.
@@ -538,9 +556,8 @@ rule.
 
 `bad_requires`
 : Enables broader module-graph guidance such as ambiguous candidates and
-  require cycles. Malformed static import specifiers, including
-  `import("../...")` parent traversal, are correctness diagnostics and do not
-  depend on this optional setting.
+  require cycles. Invalid or escaping static paths receive correctness
+  diagnostics regardless of this setting.
 
 `impossible_boolean_expressions`
 : Reports boolean/equality expressions that Tua can prove are impossible.
@@ -574,18 +591,18 @@ intentional.
 : Reports initial values, parameter values, and reassignments that are
   overwritten before being read, plus final local assignments whose value is
   never read. This complements `unused_locals`, which reports the declaration
-  itself.
+  itself. The check uses straight-line writes and is conservative around
+  branches, loop exits, and captured locals.
 
 `binary_operator_type_mismatches`
-: Reports binary operators used with statically incompatible operand types, such
-as `1 + "hp"`. Dynamic or `any` operands remain permissive.
+: Accepted for compatibility with older configuration files. Luau checks
+  incompatible operands such as `1 + "hp"` under the active type-checking mode.
 
 `uncalled_local_functions`
 : Reports local functions that are referenced as values but never directly
-called. Passing a function to a callback, signal, ECS system, or event API still
-counts as uncalled because the heuristic only recognizes direct call syntax.
-It remains opt-in even under `tua lint --strict` to avoid predictable callback
-false positives.
+called or exported by the module. Passing a function to a signal, ECS system,
+or event API can still trigger the warning because the check recognizes
+direct calls. It remains opt-in even under `tua lint --strict`.
 
 `max_cyclomatic_complexity`
 : Reports `TL4070` when one function exceeds the configured cyclomatic
@@ -617,12 +634,9 @@ to turn the warning off.
 `severity`
 : Overrides individual diagnostic codes with `allow`, `hint`, `info`,
   `warning`, or `error`. `allow` suppresses the diagnostic. Keys must be exact,
-  known codes such as `TL1003`; unknown codes or levels make configuration
-  loading fail. Function argument-count errors are always produced as `TL1004`,
-  while argument and return type mismatches use `TL1003`. The removed
-  `wrong_argument_count`, `parameter_type_mismatches`, and
-  `return_type_mismatches` switches never controlled those checker errors; use
-  exact-code severity instead.
+  known codes such as `TL1100`. Configuration loading rejects unknown codes
+  and levels. Upstream Luau reports argument-count, argument-type, and
+  return-type errors under `TL1100`.
 
 `inline_ignores`
 : Enables exact-code diagnostic suppression comments. This is enabled by
@@ -636,14 +650,14 @@ Supported comments are:
 -- tua-ignore-next-line TL4018
 player.setFilter("nearest")
 
-local legacy: number = "soon" -- tua-ignore-line TL1003
+local count: number = "soon" -- tua-ignore-line TL1100
 ```
 
 `tua-ignore-next-line` applies to the immediately following line.
 `tua-ignore-line` applies to diagnostics on the same line. `tua-ignore-file`
 applies throughout the file and must be its first nonblank line.
 
-Every directive requires at least one exact code such as `TL1003` or `TL4048`.
+Every directive requires at least one exact code such as `TL1100` or `TL4048`.
 Multiple exact codes may be listed. Empty directives, category names, and broad
 groups such as `TL4000` report `TL4025` instead of hiding unrelated diagnostics.
 
@@ -689,8 +703,11 @@ Supported editor settings:
 
 - `tua.diagnostics.*`: overrides matching `[diagnostics]` keys.
 - `tua.diagnostics.globals`: replaces the configured global allow-list.
-- `tua.fileAssociations`: maps glob patterns to `lua` or `tua` so extra file
-  extensions can be indexed.
+- Set `tua.fileAssociations` to map additional editor glob patterns to `lua`
+  or `tua`. The Luau frontend checks associated Lua files against the
+  configured runtime and accepts associated typed files in adopted
+  projects. To configure a typed suffix for CLI builds, set `extension`
+  in `tua.toml`.
 - `tua.jit.enabled`: overrides `[jit].enabled` for opt-in LuaJIT guidance.
 - `tua.ecs.enabled`: overrides `[ecs].enabled` for built-in ECS support.
 - `tua.completion.sequenceRanking.enabled`: enables the experimental local
@@ -741,8 +758,8 @@ Supported editor settings:
   bodies.
 - `tua.ignoredPaths`: excludes matching paths from indexing and diagnostics.
 - `tua.requirePathSeparator`: controls suggested require paths, either `.` or
-  `/`. Static `import(...)` lowering uses the same separator when mapping a
-  source path back to the emitted Lua `require("...")` module name.
+  `/`. Resolved static Luau requirements use the same separator in their
+  canonical emitted Lua module names.
 - `tua.preview.enabled`: enables explicit experimental editor previews such as
   `Tua: Preview Sprite Animations` and `Tua: Preview State Machine`. Preview
   metadata comes from the local Tua language server through `tua/inspect`; no

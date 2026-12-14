@@ -58,6 +58,17 @@ class BrowserSession {
     return result.result.value;
   }
 
+  async focusActiveTextEditor() {
+    await this.send("Page.bringToFront");
+    await this.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    await waitFor(() => this.evaluate(`(() => {
+      const editor = document.querySelector(".editor-group-container.active .monaco-editor");
+      const input = editor?.querySelector(".native-edit-context, textarea.inputarea");
+      input?.focus();
+      return !!input && document.hasFocus() && document.activeElement === input;
+    })()`), "active text editor to have keyboard focus");
+  }
+
   async documentContext(title) {
     return waitFor(async () => {
       // Replacing webview.html can leave a detached context alive briefly. The

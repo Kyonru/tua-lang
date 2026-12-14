@@ -1,0 +1,24 @@
+--- a/Ast/src/Parser.cpp
++++ b/Ast/src/Parser.cpp
+@@ -2090,0 +2091,11 @@
++    const auto atFollowingTypeAlias = [&] {
++        const Lexeme& current = lexer.current();
++        if (current.type != Lexeme::Name || current.location.begin.line <= lexer.previousLocation().end.line)
++            return false;
++        const AstName name(current.name);
++        if (name != "type" && name != "export")
++            return false;
++        const Lexeme next = lexer.lookahead();
++        return next.type == Lexeme::Name && (name == "type" || AstName(next.name) == "type");
++    };
++
+@@ -2092,0 +2104,3 @@
++        if (atFollowingTypeAlias())
++            break;
++
+@@ -2211 +2225 @@
+-            if (!name)
++            if (!name || atFollowingTypeAlias())
+@@ -2216,0 +2231,2 @@
++            if (atFollowingTypeAlias())
++                break;

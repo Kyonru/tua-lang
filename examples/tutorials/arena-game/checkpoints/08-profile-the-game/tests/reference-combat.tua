@@ -25,7 +25,7 @@ local function new(player: Movement.Position)
       bullet.hit = false
     end,
   })
-  local bullets: Bullet[] = {}
+  local bullets: { Bullet } = {}
   local state = {
     health = 10,
     attacks = 0,
@@ -207,7 +207,10 @@ local function new(player: Movement.Position)
     end
     world:clear()
   end
-  local function reset(spawn: boolean = true)
+  local function reset(spawn: boolean?)
+    if spawn == nil then
+      spawn = true
+    end
     if disposed then
       return
     end

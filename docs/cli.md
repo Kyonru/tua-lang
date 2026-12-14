@@ -39,6 +39,9 @@ tua init
 Creates `tua.toml`, `src/`, and `src/main.tua` if they do not already exist. It
 also creates or extends `.gitignore` with the generated `build/`, `dist/`, and
 `.tua/` directories without removing existing entries.
+Fresh projects get `language = "luau"`. If a configuration or an unmarked
+typed source tree already exists, initialization preserves its language
+selection. See [the migration guide](luau-migration.md) to adopt Luau explicitly.
 Initialization rejects symlinked destinations, including `src` and `.gitignore`,
 before creating project files.
 
@@ -53,6 +56,11 @@ diagnostics, and prints them. Standard lint rules are enabled by default; set
 `diagnostics.rules = false` for a type/project-only check. The command exits
 non-zero for errors and still prints non-blocking warnings, information, and
 hints. Use `tua check --deny-warnings` when CI should reject warnings too.
+
+Use `tua check snippet.luau` to check one standalone Luau source, or
+`tua check --language luau snippet.tua` to select Luau for a loose `.tua` file.
+The command checks stock runtime compatibility without writing output.
+Use a project manifest when the source needs project modules or settings.
 
 ## `test`
 
@@ -73,10 +81,17 @@ unchanged. See [Testing Tua](testing.md) for setup, tags, editor usage, and limi
 ```bash
 tua fmt
 tua fmt --check
+tua fmt snippet.luau
+tua fmt --language luau --stdin-filepath snippet.tua < snippet.tua
 ```
 
-Formats project `.tua` and `.tdialogue` source files in place. Dialogue uses its
-own prose-preserving formatter; it is never passed through Lua layout.
+Formats project `.tua`, `.luau`, and `.tdialogue` source files in place.
+Both typed suffixes require `language = "luau"` in a project and use the
+same formatter. Dialogue uses its own prose-preserving formatter. Pass
+plain `.lua` paths explicitly to format them.
+An explicit `.luau` path selects the Luau formatter for a standalone file.
+Use `--language luau` for an explicitly selected standalone `.tua` file or
+stdin filepath. A project manifest controls the grammar inside its project.
 `--check` reports files that would change and exits non-zero without writing.
 Files with parse errors are left unchanged and reported with diagnostics.
 Formatting does not produce lint diagnostics; see [Formatter](formatter.md).
@@ -158,7 +173,9 @@ incremental edits within a running session. The project-tree snapshot deliberate
 includes files outside the immediate import graph, excluding version-control
 metadata and Tua's own build-cache record and live editor completion statistics. Because output files can be
 fallback module/asset inputs, a newly populated output tree is checked on a second
-build before subsequent unchanged builds become hits.
+build before subsequent unchanged builds become hits. Editing an existing source
+can publish a new cache record immediately when the only other changes are verified
+compiler writes to existing outputs that analysis did not read.
 
 ```bash
 tua build --no-cache
@@ -186,8 +203,9 @@ subsequent stable build; the report explains this explicitly. `--no-cache` can b
 combined with the report for comparison. No absolute timing threshold is enforced.
 
 Configured [asset pipelines](asset-pipelines.md) run or restore their cached
-outputs before source discovery, so generated `.tua` and `.d.tua` modules use
-the same checking and emission path as handwritten source.
+outputs before source discovery. Generated `.tua` and `.luau` modules follow
+the same checking and emission rules as handwritten source. Generated
+`.d.tua` and `.d.luau` files supply interfaces for analysis.
 
 Build output mirrors the configured source tree. The configured `main` source
 file also emits to `<out>/main.lua` for LOVE entrypoint loading while keeping
@@ -200,7 +218,8 @@ disk; packages include only the current build inventory. In-place builds and
 overlapping source/output trees do not perform this cleanup. Old outputs from
 before the first manifest are preserved on disk but excluded from packages.
 
-- `.tua` files are checked, lowered, erased, and emitted as `.lua`;
+- `.tua` and `.luau` source files in adopted projects are checked, have their
+  types erased, and emit `.lua`;
 - plain `.lua` files and other assets are copied unchanged;
 - bundled helper runtimes such as `brinevector.lua`, `anim8.lua`,
   `tuasignal.lua`, `tuaecs.lua`, `tuaobjectpool.lua`, `tuastatemachine.lua`,
@@ -210,8 +229,8 @@ before the first manifest are preserved on disk but excluded from packages.
   copied `.lua` source requires them with a static string literal. The audio
   runtime also brings in its `tuasignal.lua` and `tuastore.lua` dependencies;
 - in-place builds are supported when `source` and `out` are the same directory;
-- collisions between generated `.lua` and sibling/copied `.lua` files are
-  reported as warnings.
+- in adopted projects, collisions between authored and generated paths
+  block emission and report the conflicting sources.
 
 For a separate output directory, a later build refreshes a bundled helper when
 the build manifest still identifies its existing file as unchanged output from
@@ -232,7 +251,7 @@ generated Lua file:
 - `*.lua.map` is a standard source map v3 file used by compatible Lua debuggers.
 
 Both derive from compiler lowering provenance, including generated default
-guards, helper runtime imports, classes, runtime checks, compound assignments,
+guards, helper runtime imports, compound assignments,
 sprite expansions, static imports, and LuaCATS annotation lines. Multiline
 erased types and non-ASCII source text retain their original source-line
 ownership. Map files are line-based metadata only and are not counted as

@@ -1,0 +1,89 @@
+export type Rotation = { w: number, x: number, y: number, z: number }
+
+local function point(x: number, y: number, z: number): ScenePoint
+  return { x = x, y = y, z = z }
+end
+
+local function add(a: ScenePoint, b: ScenePoint): ScenePoint
+  return point(a.x + b.x, a.y + b.y, a.z + b.z)
+end
+
+local function scale(p: ScenePoint, amount: number): ScenePoint
+  return point(p.x * amount, p.y * amount, p.z * amount)
+end
+
+local function dot(a: ScenePoint, b: ScenePoint): number
+  return a.x * b.x + a.y * b.y + a.z * b.z
+end
+
+local function cross(a: ScenePoint, b: ScenePoint): ScenePoint
+  return point(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+end
+
+local function identity(): Rotation
+  return { w = 1, x = 0, y = 0, z = 0 }
+end
+
+local function rotate(q: Rotation, p: ScenePoint): ScenePoint
+  local imaginary = point(q.x, q.y, q.z)
+  local twiceCross = scale(cross(imaginary, p), 2)
+  return add(p, add(scale(twiceCross, q.w), cross(imaginary, twiceCross)))
+end
+
+local function inverseRotate(q: Rotation, p: ScenePoint): ScenePoint
+  return rotate({ w = q.w, x = -q.x, y = -q.y, z = -q.z }, p)
+end
+
+local function blendRotation(from: Rotation, to: Rotation, alpha: number): Rotation
+  local dot = from.w * to.w + from.x * to.x + from.y * to.y + from.z * to.z
+  local weight = dot < 0 and -alpha or alpha
+  local previous = 1 - alpha
+  local w = from.w * previous + to.w * weight
+  local x = from.x * previous + to.x * weight
+  local y = from.y * previous + to.y * weight
+  local z = from.z * previous + to.z * weight
+  local length = math.sqrt(w * w + x * x + y * y + z * z)
+  return { w = w / length, x = x / length, y = y / length, z = z / length }
+end
+
+local function roll(q: Rotation, travel: ScenePoint, radius: number): Rotation
+  local distance = math.sqrt(travel.x ^ 2 + travel.z ^ 2)
+  if distance < 0.000001 then
+    return q
+  end
+  -- Accumulate a world-space roll; changing direction retains the previous pose.
+  local halfAngle = distance / radius * 0.5
+  local axis = point(travel.z / distance, 0, -travel.x / distance)
+  local vector = scale(axis, math.sin(halfAngle))
+  local scalar = math.cos(halfAngle)
+  local imaginary = point(q.x, q.y, q.z)
+  local result = add(add(scale(imaginary, scalar), scale(vector, q.w)), cross(vector, imaginary))
+  local w = scalar * q.w - dot(vector, imaginary)
+  local length = math.sqrt(w * w + dot(result, result))
+  return { w = w / length, x = result.x / length, y = result.y / length, z = result.z / length }
+end
+
+local function angles(q: Rotation): (number, number, number)
+  -- Scene3D applies roll, pitch and yaw in that order.
+  local right = rotate(q, point(1, 0, 0))
+  local up = rotate(q, point(0, 1, 0))
+  local forward = rotate(q, point(0, 0, 1))
+  local pitch = math.asin(math.max(-1, math.min(1, -forward.y)))
+  if math.abs(math.cos(pitch)) < 0.000001 then
+    return pitch, math.atan2(-right.z, right.x), 0
+  end
+  return pitch, math.atan2(forward.x, forward.z), math.atan2(right.y, up.y)
+end
+
+return {
+  point = point,
+  add = add,
+  scale = scale,
+  dot = dot,
+  identity = identity,
+  rotate = rotate,
+  inverseRotate = inverseRotate,
+  blendRotation = blendRotation,
+  roll = roll,
+  angles = angles,
+}

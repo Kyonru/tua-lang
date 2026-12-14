@@ -1,7 +1,6 @@
 // Lua version is handled as a bitfield to support parsing as many languages as possible at once.
 // Any new language added does not necessarily need to (or should be) added to the default set.
 const VERSION_LUAU: u8 = 1 << 0;
-const VERSION_TUA: u8 = 1 << 6;
 const VERSION_LUA52: u8 = 1 << 1;
 const VERSION_LUA53: u8 = 1 << 2;
 const VERSION_LUA54: u8 = 1 << 3;
@@ -33,19 +32,6 @@ impl LuaVersion {
         Self {
             bitfield: VERSION_LUAU,
         }
-    }
-
-    /// Authored Tua syntax for the formatter, isolated from ordinary Luau.
-    #[cfg(feature = "luau")]
-    pub fn tua() -> Self {
-        Self {
-            bitfield: VERSION_LUAU | VERSION_TUA,
-        }
-    }
-
-    /// Whether authored Tua extensions are enabled.
-    pub fn has_tua(self) -> bool {
-        cfg!(feature = "luau") && (self.bitfield & VERSION_TUA != 0)
     }
 
     /// Adds Luau as a version to parse for.

@@ -10,6 +10,9 @@ use tua_core::{
     SourcePosition,
 };
 
+mod adopted_file_rename;
+mod adopted_luau;
+mod adopted_member_ranking;
 mod assets;
 mod audio_graph;
 mod code_actions;
@@ -26,6 +29,7 @@ mod inspector;
 mod localization;
 mod model_completion;
 mod module_graph;
+mod native_generic_navigation;
 mod navigation;
 mod object_pool_graph;
 mod project_layout;
@@ -1276,7 +1280,7 @@ fn hover_contents(output: &[Value], id: u64) -> &str {
 
     response["result"]["contents"]["value"]
         .as_str()
-        .expect("hover contents should be a string")
+        .unwrap_or_else(|| panic!("hover contents should be a string: {response}"))
 }
 
 fn assert_completion_labels<const N: usize>(output: &[Value], id: u64, expected: [&str; N]) {
@@ -1286,9 +1290,11 @@ fn assert_completion_labels<const N: usize>(output: &[Value], id: u64, expected:
 }
 
 fn completion_labels(output: &[Value], id: u64) -> Vec<&str> {
-    response_with_id(output, id)["result"]
+    let result = &response_with_id(output, id)["result"];
+    result
         .as_array()
-        .expect("completion result should be an array")
+        .or_else(|| result["items"].as_array())
+        .unwrap_or_else(|| panic!("expected an LSP completion result: {result}"))
         .iter()
         .map(|item| {
             item["label"]
@@ -1299,9 +1305,11 @@ fn completion_labels(output: &[Value], id: u64) -> Vec<&str> {
 }
 
 fn completion_with_label(output: &[Value], id: u64, label: &str) -> Value {
-    response_with_id(output, id)["result"]
+    let result = &response_with_id(output, id)["result"];
+    result
         .as_array()
-        .expect("completion result should be an array")
+        .or_else(|| result["items"].as_array())
+        .unwrap_or_else(|| panic!("expected an LSP completion result: {result}"))
         .iter()
         .find(|item| item["label"] == label)
         .unwrap_or_else(|| panic!("completion {label:?} should exist"))

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+#[cfg(test)]
 use crate::profile::{self, DiagnosticsTraceCategory};
 use crate::{Diagnostic, DiagnosticCode, DiagnosticSeverity, DiagnosticsConfig};
 
@@ -18,6 +19,7 @@ struct InlineIgnore {
     codes: Vec<DiagnosticCode>,
 }
 
+#[cfg(test)]
 pub(crate) fn apply_inline_ignores(
     path: &Path,
     source: &str,
@@ -32,6 +34,7 @@ pub(crate) fn apply_inline_ignores(
     config.apply_severity_policy(diagnostics)
 }
 
+#[cfg(test)]
 fn apply_inline_ignores_before_policy(
     path: &Path,
     source: &str,
@@ -47,8 +50,39 @@ fn apply_inline_ignores_before_policy(
         .iter()
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
-    let (ignores, mut warnings) = parse_inline_ignores(path, source, config, &allowed_scopes);
+    let (ignores, warnings) = parse_inline_ignores(path, source, config, &allowed_scopes);
+    apply_parsed_ignores(path, diagnostics, ignores, warnings)
+}
 
+/// Adopted source comments are exact pinned lexer facts. Do not use the
+/// legacy single-line scanner (which cannot distinguish Luau interpolation
+/// and multiline strings), nor expand ranges supplied by upstream.
+pub(crate) fn apply_adopted_inline_ignores<'a>(
+    path: &Path,
+    source: &str,
+    comments: impl Iterator<Item = (usize, &'a str)>,
+    diagnostics: Vec<Diagnostic>,
+    config: &DiagnosticsConfig,
+) -> Vec<Diagnostic> {
+    if !config.inline_ignores {
+        return config.apply_severity_policy(diagnostics);
+    }
+    let scopes = config
+        .inline_ignore_scopes
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let (ignores, warnings) =
+        parse_inline_ignores_in_comments(path, source, config, &scopes, comments);
+    config.apply_severity_policy(apply_parsed_ignores(path, diagnostics, ignores, warnings))
+}
+
+fn apply_parsed_ignores(
+    path: &Path,
+    diagnostics: Vec<Diagnostic>,
+    ignores: Vec<InlineIgnore>,
+    mut warnings: Vec<Diagnostic>,
+) -> Vec<Diagnostic> {
     if ignores.is_empty() {
         if warnings.is_empty() {
             return diagnostics;
@@ -84,31 +118,42 @@ fn apply_inline_ignores_before_policy(
     sort_diagnostics(kept)
 }
 
-pub(crate) fn active_inline_ignore_count(
+pub(crate) fn active_inline_ignore_comment_count<'a>(
     path: &Path,
     source: &str,
     config: &DiagnosticsConfig,
+    comments: impl Iterator<Item = (usize, &'a str)>,
 ) -> usize {
-    if !config.inline_ignores {
-        return 0;
-    }
-
-    let allowed_scopes = config
+    let scopes = config
         .inline_ignore_scopes
         .iter()
         .map(String::as_str)
-        .collect::<BTreeSet<_>>();
-
-    parse_inline_ignores(path, source, config, &allowed_scopes)
+        .collect();
+    parse_inline_ignores_in_comments(path, source, config, &scopes, comments)
         .0
         .len()
 }
 
+#[cfg(test)]
 fn parse_inline_ignores(
     path: &Path,
     source: &str,
     config: &DiagnosticsConfig,
     allowed_scopes: &BTreeSet<&str>,
+) -> (Vec<InlineIgnore>, Vec<Diagnostic>) {
+    let comments = source
+        .lines()
+        .enumerate()
+        .filter_map(|(index, line)| line_comment(line).map(|comment| (index + 1, comment)));
+    parse_inline_ignores_in_comments(path, source, config, allowed_scopes, comments)
+}
+
+fn parse_inline_ignores_in_comments<'a>(
+    path: &Path,
+    source: &str,
+    config: &DiagnosticsConfig,
+    allowed_scopes: &BTreeSet<&str>,
+    comments: impl Iterator<Item = (usize, &'a str)>,
 ) -> (Vec<InlineIgnore>, Vec<Diagnostic>) {
     let mut ignores = Vec::new();
     let mut warnings = Vec::new();
@@ -117,11 +162,7 @@ fn parse_inline_ignores(
         .position(|line| !line.trim().is_empty())
         .map(|index| index + 1);
 
-    for (index, line) in source.lines().enumerate() {
-        let line_number = index + 1;
-        let Some(comment) = line_comment(line) else {
-            continue;
-        };
+    for (line_number, comment) in comments {
         let mut parts = comment.split_whitespace();
         let Some(directive) = parts.next() else {
             continue;
@@ -215,6 +256,7 @@ fn parse_inline_ignores(
     (ignores, warnings)
 }
 
+#[cfg(test)]
 fn line_comment(line: &str) -> Option<&str> {
     let index = line_comment_start(line)?;
     let comment = &line[index + 2..];
@@ -222,6 +264,7 @@ fn line_comment(line: &str) -> Option<&str> {
     (!comment.starts_with("[[")).then(|| comment.trim())
 }
 
+#[cfg(test)]
 pub(crate) fn line_comment_start(line: &str) -> Option<usize> {
     let bytes = line.as_bytes();
     let mut index = 0;

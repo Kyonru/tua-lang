@@ -1,14 +1,10 @@
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::{json, Value};
 use tua_core::config::ConfigSettingMetadata;
-use tua_core::{
-    Assist, AssistEdit, AssistKind, Diagnostic, DiagnosticCode, SourcePosition, SourceSpan,
-    TextEdit,
-};
+use tua_core::{AssistKind, DiagnosticCode, SourcePosition, SourceSpan};
 
-use super::protocol::lsp_code_action_from_core;
+use super::protocol::source_position_from_lsp;
 
 pub(super) fn completion_response(
     source: &str,
@@ -94,54 +90,45 @@ pub(super) fn hover_response(source: &str, position: SourcePosition) -> Option<V
 }
 
 pub(super) fn code_action_response(
-    path: &Path,
-    diagnostics: Vec<Diagnostic>,
+    uri: &str,
+    diagnostics: &[Value],
     requested_kinds: &[AssistKind],
-    sources: &super::analysis::AnalysisSnapshot,
 ) -> Value {
     if !requested_kinds.is_empty() && !requested_kinds.contains(&AssistKind::QuickFix) {
         return json!([]);
     }
 
+    let config_code = DiagnosticCode::CONFIG_PARSE.to_string();
     let actions = diagnostics
-        .into_iter()
-        .filter(|diagnostic| diagnostic.code == Some(DiagnosticCode::CONFIG_PARSE))
+        .iter()
+        .filter(|diagnostic| diagnostic["code"].as_str() == Some(config_code.as_str()))
         .filter_map(|diagnostic| {
-            let replacement = replacement_from_message(&diagnostic.message)?;
-            let title = if diagnostic.message.contains("unknown config section") {
+            let message = diagnostic["message"].as_str()?;
+            let replacement = replacement_from_message(message)?;
+            let title = if message.contains("unknown config section") {
                 format!("Rename config section to `[{replacement}]`")
             } else {
                 format!("Rename config key to `{replacement}`")
             };
-            let span = SourceSpan {
-                start: SourcePosition {
-                    line: diagnostic.line,
-                    column: diagnostic.column,
-                },
-                end: SourcePosition {
-                    line: diagnostic.end_line,
-                    column: diagnostic.end_column,
-                },
-            };
-            let edit = TextEdit {
-                path: path.to_path_buf(),
-                span,
-                new_text: replacement,
-            };
-            let mut changes = BTreeMap::new();
-
-            changes.insert(path.to_path_buf(), vec![edit]);
-
-            Some(Assist {
-                title,
-                kind: AssistKind::QuickFix,
-                edit: AssistEdit {
-                    changes,
-                    create_files: Vec::new(),
-                },
-            })
+            let range = diagnostic.get("range")?;
+            let start = source_position_from_lsp(range.get("start")?)?;
+            let end = range
+                .get("end")
+                .and_then(source_position_from_lsp)
+                .unwrap_or(SourcePosition {
+                    line: start.line,
+                    column: start.column.saturating_add(1),
+                });
+            // The diagnostic and the edit use the same UTF-16 columns.
+            Some(json!({
+                "title": title,
+                "kind": "quickfix",
+                "edit": {"changes": {(uri): [{
+                    "range": lsp_range(SourceSpan { start, end }),
+                    "newText": replacement,
+                }]}},
+            }))
         })
-        .map(|action| lsp_code_action_from_core(action, sources))
         .collect::<Vec<_>>();
 
     Value::Array(actions)

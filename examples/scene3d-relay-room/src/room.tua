@@ -1,0 +1,157 @@
+local layouts = require("layout")
+local patrol = require("patrol")
+local exploration = require("exploration")
+local vision = require("vision")
+
+export type Phase = "running" | "alarm" | "escaped"
+export type RoomInput = { x: number, z: number, crouch: boolean, interact: boolean }
+export type State = {
+  phase: Phase,
+  detection: number,
+  visible: boolean,
+  crouched: boolean,
+  hasKey: boolean,
+  requestedDoor: boolean,
+  doorProgress: number,
+  status: string,
+}
+
+local STANDING = 1.7
+local CROUCHED = 0.88
+local GATE_CLEAR = 0.78
+local COVER: SceneQueryFilter = { mask = { cover = true } }
+
+local function p(x: number, y: number, z: number): ScenePoint
+  return { x = x, y = y, z = z }
+end
+
+local function create(seed: number)
+  local layout = layouts.create(seed)
+  local maze = layout.maze
+  local world: SceneWorld = Scene3D.world()
+
+  local function blocker(center: ScenePoint, size: ScenePoint)
+    return world:addBox({ center = center, size = size, layer = "cover", visible = false })
+  end
+
+  for _, wall in ipairs(layout.walls) do
+    blocker(wall.center, wall.size)
+  end
+  local door = blocker(layout.door.center, layout.door.size)
+  local key = world:addBox({
+    center = layout.key,
+    size = p(0.45, 0.20, 0.45),
+    sensor = true,
+    layer = "key",
+    visible = false,
+  })
+  world:addBox({
+    center = p(layout.exit.x, 0.25, layout.exit.z),
+    size = p(1.10, 0.50, 1.10),
+    sensor = true,
+    layer = "exit",
+    visible = false,
+  })
+
+  local player: SceneCharacter = world:addCharacter({
+    feet = layouts.point(maze.start, 0),
+    radius = 0.29,
+    height = STANDING,
+    layer = "actors",
+  })
+  local guards = { patrol.create(world, maze, 1), patrol.create(world, maze, 2) }
+  local fog = exploration.create(maze)
+  fog.update(maze.start, false)
+  local state: State = {
+    phase = "running",
+    detection = 0,
+    visible = false,
+    crouched = false,
+    hasKey = false,
+    requestedDoor = false,
+    doorProgress = 0,
+    status = "Find the vault key. The map fills in as you explore.",
+  }
+
+  local function step(input: RoomInput, dt: number)
+    if state.phase ~= "running" then
+      return
+    end
+    local height = input.crouch and CROUCHED or STANDING
+    player:tryHeight(height)
+    state.crouched = player:shape().height < STANDING
+    local length = math.max(1, math.sqrt(input.x * input.x + input.z * input.z))
+    local travel = (state.crouched and 2.52 or 4.40) * dt / length
+    local feet = player:move(p(input.x * travel, 0, input.z * travel), false, COVER).feet
+    local reach = p(feet.x, feet.y + 0.50, feet.z)
+
+    if
+      not state.hasKey
+      and #world:overlapSphere(reach, 0.54, { sensors = "only", mask = { key = true } }) > 0
+    then
+      world:remove(key)
+      state.hasKey = true
+      state.status = "Key secured. Find the extraction gate and press E at the lock."
+    end
+
+    if input.interact and not state.requestedDoor then
+      local lock = layout.reader
+      local x, y, z = lock.x - reach.x, lock.y - reach.y, lock.z - reach.z
+      local distance = math.sqrt(x * x + y * y + z * z)
+      if
+        distance <= 1.27
+        and not world:raycast({ origin = reach, direction = p(x, y, z) }, distance, COVER)
+      then
+        if state.hasKey then
+          state.requestedDoor = true
+          state.status = "Gate opening. Step onto the extraction seal."
+        else
+          state.status = "Gate locked. Find the vault key."
+        end
+      end
+    end
+
+    if state.requestedDoor and state.doorProgress < 1 then
+      local wasBlocked = state.doorProgress < GATE_CLEAR
+      state.doorProgress = math.min(1, state.doorProgress + dt * 1.4)
+      if wasBlocked and state.doorProgress >= GATE_CLEAR then
+        world:remove(door)
+      end
+    end
+
+    fog.update(layouts.cell(feet), state.doorProgress >= GATE_CLEAR)
+    state.visible = false
+    for _, guard in ipairs(guards) do
+      guard.update(dt)
+      if vision.canSee(world, guard.body, player, guard.heading(), state.crouched) then
+        state.visible = true
+      end
+    end
+    local gain = state.crouched and 1.20 or 0.86
+    local change = state.visible and dt / gain or -dt / 0.70
+    state.detection = math.max(0, math.min(1, state.detection + change))
+    if state.detection >= 1 then
+      state.phase = "alarm"
+      state.status = "Alarm raised. Press R to retry this dungeon."
+    elseif
+      state.requestedDoor
+      and #world:overlapSphere(reach, 0.23, { sensors = "only", mask = { exit = true } }) > 0
+    then
+      state.phase = "escaped"
+      state.status = "Extracted. Opening the next dungeon."
+    end
+  end
+
+  return {
+    seed = seed,
+    world = world,
+    player = player,
+    guards = guards,
+    state = state,
+    step = step,
+    layout = layout,
+    fog = fog,
+  }
+end
+
+return { create = create, standing = STANDING, crouched = CROUCHED, gateClear = GATE_CLEAR }

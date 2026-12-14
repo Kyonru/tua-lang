@@ -14,7 +14,7 @@ Tua checks your code as you write, helps you navigate a growing project, and emi
 | --- | --- | --- |
 | Get completion, hover, signatures, diagnostics, and type explanations while editing Tua and project Lua. | Build and launch LÖVE, use hot reload, run Busted tests, or debug with source-mapped breakpoints. | Inspect assets, modules, signals, sprites, state machines, behavior trees, and live game state. |
 
-Tua's native generics and protocols help keep APIs precise across files. You can still call ordinary Lua modules and LÖVE APIs; the generated Lua remains available beside your source whenever you want to see what will run.
+Standard Luau generics and structural types keep adopted APIs precise across files. You can still call ordinary Lua modules and LÖVE APIs; the generated Lua remains available beside your source whenever you want to see what will run.
 
 Opt-in [localization](https://kyonru.github.io/tua-lang/localization/) completes
 catalog keys and shows locale coverage. [Typed save contracts](https://kyonru.github.io/tua-lang/save-contracts/)
@@ -24,7 +24,7 @@ are included in generated output only when referenced.
 ## Start in four steps
 
 1. Install the extension and open your game folder in VS Code.
-2. Run **Tua: Initialize Tua Project** from the Command Palette, or open an existing folder with a `tua.toml`.
+2. Run **Tua: Initialize Tua Project** from the Command Palette. A fresh project uses standard Luau. You can also open an existing folder with a `tua.toml`.
 3. Edit `src/main.tua`. Completion, diagnostics, navigation, and hover work immediately.
 4. With LÖVE 11.x installed, run **Tua: Run LOVE Project**.
 
@@ -108,13 +108,13 @@ that are otherwise spread across game files.
 
 ## Editing Tua
 
-When you call a method on an imported class, completion shows its members and
+When you call a method on an imported typed object, completion shows its members and
 signature help shows the expected arguments. Hover shows the inferred type. If
 a value unexpectedly resolves to `any`, run **Tua: Explain Type / Why Is This
 Any?** to trace where that information was lost.
 
 Diagnostics and quick fixes appear beside the code. You can organize imports,
-apply safe fixes, or generate stubs for missing protocol methods. LÖVE
+apply qualified safe fixes. LÖVE
 callbacks have snippets and signature checks; API calls have parameter
 documentation. The [LÖVE 11.5 reference](https://kyonru.github.io/tua-lang/lsp/#love-authoring)
 is also available offline from the Command Palette.

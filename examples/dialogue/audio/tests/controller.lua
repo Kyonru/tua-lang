@@ -3,16 +3,26 @@ local Adapter = require("adapter")
 local function fake()
   local state = { cues = {}, voices = {}, playing = false, pauses = 0, resumes = 0, releases = 0 }
   local backend = {
-    stop = function() state.playing = false end,
-    pause = function() state.pauses = state.pauses + 1 end,
-    resume = function() state.resumes = state.resumes + 1 end,
-    dispose = function() state.releases = state.releases + 1 end,
+    stop = function()
+      state.playing = false
+    end,
+    pause = function()
+      state.pauses = state.pauses + 1
+    end,
+    resume = function()
+      state.resumes = state.resumes + 1
+    end,
+    dispose = function()
+      state.releases = state.releases + 1
+    end,
     voice = function(cue, locale)
       state.voices[#state.voices + 1] = locale
       state.playing = cue == "hello" and locale == "en"
       return state.playing
     end,
-    speaking = function() return state.playing end,
+    speaking = function()
+      return state.playing
+    end,
     chatter = function(name, pitch, gain)
       state.cues[#state.cues + 1] = { name = name, pitch = pitch, gain = gain }
       return true
@@ -153,7 +163,9 @@ for _, scenario in ipairs({
 end
 
 local random = math.random
-math.random = function() error("gameplay RNG must not be used") end
+math.random = function()
+  error("gameplay RNG must not be used")
+end
 run()
 math.random = random
 print("mixing, navigation and gameplay RNG isolation passed")
@@ -175,16 +187,12 @@ print("word cadence passed")
 
 local restoredHost, restoredState = fake()
 local restoredAudio = Adapter.new(restoredHost, 30)
-local restoredPlayer = player(
-  "character",
-  { cue = "hello", sourceLocale = "en", fallback = "source" }
-)
+local restoredPlayer =
+  player("character", { cue = "hello", sourceLocale = "en", fallback = "source" })
 restoredPlayer:start()
 local savedAudio = restoredPlayer:checkpoint()
-local resumedPlayer = player(
-  "character",
-  { cue = "hello", sourceLocale = "en", fallback = "source" }
-)
+local resumedPlayer =
+  player("character", { cue = "hello", sourceLocale = "en", fallback = "source" })
 resumedPlayer:restore(savedAudio)
 restoredAudio.update(resumedPlayer:snapshot(), 1)
 assert(#restoredState.cues == 0 and #restoredState.voices == 0, "restore is silent")

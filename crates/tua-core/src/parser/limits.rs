@@ -1,4 +1,4 @@
-//! Cheap lexical limits run before recursive normalization, parsing and AST walks.
+//! Bound stock Lua parser work before constructing its syntax tree.
 use std::path::Path;
 
 use full_moon::ast::LuaVersion;
@@ -19,16 +19,29 @@ pub(super) fn validate(path: &Path, source: &str) -> Result<(), Vec<Diagnostic>>
         )
         .with_code(DiagnosticCode::SYNTAX_PARSE)]);
     }
-    validate_native_array_depth(path, source)?;
+    // Recognize a backtick token before the stock parser sends it to the
+    // quoted-string reader. The LuaJIT grammar rejects interpolation.
     let tokens = match Lexer::new(source, LuaVersion::luau().with_luajit()).collect() {
         LexerResult::Ok(tokens) | LexerResult::Recovered(tokens, _) => tokens,
-        LexerResult::Fatal(_) => return Ok(()), // The parser reports lexical errors.
+        LexerResult::Fatal(errors) => {
+            if let Some(error) = errors
+                .into_iter()
+                .find(|error| source.as_bytes().get(error.range().0.bytes()) == Some(&b'`'))
+            {
+                return Err(vec![interpolation_diagnostic(path, error.range().0)]);
+            }
+            // The stock parser reports ordinary lexical errors.
+            return Ok(());
+        }
     };
     let mut nesting = 0usize;
     let mut operators = 0usize;
     let mut previous_line = 0;
     let mut previous_operator = false;
     for token in tokens {
+        if matches!(token.token_type(), TokenType::InterpolatedString { .. }) {
+            return Err(vec![interpolation_diagnostic(path, token.start_position())]);
+        }
         if !matches!(
             token.token_type(),
             TokenType::Symbol { .. }
@@ -68,7 +81,7 @@ pub(super) fn validate(path: &Path, source: &str) -> Result<(), Vec<Diagnostic>>
             operators = 0;
         }
         match text.as_str() {
-            "(" | "[" | "[]" | "{" | "function" | "if" | "do" | "repeat" => nesting += 1,
+            "(" | "[" | "{" | "function" | "if" | "do" | "repeat" => nesting += 1,
             ")" | "]" | "}" | "end" | "until" => nesting = nesting.saturating_sub(1),
             _ => {}
         }
@@ -93,50 +106,14 @@ pub(super) fn validate(path: &Path, source: &str) -> Result<(), Vec<Diagnostic>>
     Ok(())
 }
 
-fn validate_native_array_depth(path: &Path, source: &str) -> Result<(), Vec<Diagnostic>> {
-    if !source.contains("[]") {
-        return Ok(());
-    }
-    let chars = source.chars().collect::<Vec<_>>();
-    let protected = super::normalize::protected_syntax_characters(&chars);
-    let mut index = 0;
-
-    while index + 1 < chars.len() {
-        if chars[index] != '['
-            || chars[index + 1] != ']'
-            || protected[index]
-            || protected[index + 1]
-        {
-            index += 1;
-            continue;
-        }
-
-        let mut depth = 0;
-        while index + 1 < chars.len()
-            && chars[index] == '['
-            && chars[index + 1] == ']'
-            && !protected[index]
-            && !protected[index + 1]
-        {
-            depth += 1;
-            if depth > MAX_NESTING {
-                let prefix = chars[..index].iter().collect::<String>();
-                let line = prefix
-                    .chars()
-                    .filter(|character| *character == '\n')
-                    .count()
-                    + 1;
-                let column = prefix
-                    .rsplit('\n')
-                    .next()
-                    .map_or(1, |line| line.chars().count() + 1);
-                return Err(vec![complexity_diagnostic(path, line, column)]);
-            }
-            index += 2;
-        }
-    }
-
-    Ok(())
+fn interpolation_diagnostic(path: &Path, position: full_moon::tokenizer::Position) -> Diagnostic {
+    Diagnostic::error(
+        path,
+        position.line(),
+        position.character(),
+        "backtick interpolation requires Luau source",
+    )
+    .with_code(DiagnosticCode::SYNTAX_PARSE)
 }
 
 fn complexity_diagnostic(path: &Path, line: usize, column: usize) -> Diagnostic {

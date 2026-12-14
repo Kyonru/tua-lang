@@ -85,7 +85,7 @@ do
   local ok, message = pcall(hoisted.failAfterReads, body)
   check(not ok, "nil vector should fail")
   check(
-    type(message) == "string" and message:find("__tua_body_pos", 1, true) ~= nil,
+    type(message) == "string" and message:find("__tua_vecfusion_read_", 1, true) ~= nil,
     "error names the hoisted field local"
   )
   check(

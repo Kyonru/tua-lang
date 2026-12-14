@@ -1,0 +1,64 @@
+local marker = Scene3D.billboardArt(function(p)
+  p:setColor(0.24, 0.85, 1)
+  p:rectangle("fill", -0.28, -1.22, 0.56, 1.22)
+  p:circle("fill", 0, -1.42, 0.22)
+end)
+
+type Motion = {
+  velocity: ScenePoint,
+  grounded: boolean,
+}
+
+local function create(world: SceneWorld)
+  local body: SceneCharacter = world:addCharacter({
+    feet = { x = 1.5, y = 0, z = -4 },
+    radius = 0.32,
+    height = 1.7,
+    maxDrop = 0.12,
+    maxSlopeAngle = math.rad(45),
+    layer = "actors",
+  })
+  local state: Motion = {
+    velocity = { x = 0, y = 0, z = 0 },
+    grounded = true,
+  }
+
+  local function move(x: number, z: number, jump: boolean, dt: number)
+    local length = math.sqrt(x * x + z * z)
+    local speed = 4 / math.max(1, length)
+    local vx, vy, vz = x * speed, state.velocity.y, z * speed
+
+    local leavingGround = jump and state.grounded
+    if leavingGround then
+      vy = 5
+    end
+    local followGround = state.grounded and not leavingGround
+    if followGround then
+      vy = 0
+    else
+      vy = vy - 14 * dt
+    end
+
+    local motion = body:move({ x = vx * dt, y = vy * dt, z = vz * dt }, followGround)
+    -- Look for support at the resolved pose only while descending or staying level.
+    state.grounded = vy <= 0 and (motion.support ~= nil or body:support(0.001) ~= nil)
+    if state.grounded then
+      vy = 0
+    else
+      for _, contact in ipairs(motion.contacts) do
+        if vy > 0 and contact.normal.y < -0.5 then
+          vy = 0
+        end
+      end
+    end
+    state.velocity = { x = motion.displacement.x / dt, y = vy, z = motion.displacement.z / dt }
+  end
+
+  local function draw(frame: SceneFrame)
+    frame:billboardAt(body:shape().feet, { facing = "upright" }, marker)
+  end
+
+  return { body = body, state = state, move = move, draw = draw }
+end
+
+return { create = create }

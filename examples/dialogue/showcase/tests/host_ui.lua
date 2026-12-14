@@ -6,11 +6,19 @@ local function backend()
     pause = noop,
     resume = noop,
     dispose = noop,
-    voice = function() return false end,
-    speaking = function() return false end,
-    chatter = function() return false end,
+    voice = function()
+      return false
+    end,
+    speaking = function()
+      return false
+    end,
+    chatter = function()
+      return false
+    end,
     volume = noop,
-    wordStart = function() return true end,
+    wordStart = function()
+      return true
+    end,
   }
 end
 local drawn = {}
@@ -36,7 +44,9 @@ love = {
         release = noop,
         getWrap = function(_, text)
           local lines = {}
-          for index = 1, math.max(1, math.ceil(#text / 36)) do lines[index] = "wrapped" end
+          for index = 1, math.max(1, math.ceil(#text / 36)) do
+            lines[index] = "wrapped"
+          end
           return 100, lines
         end,
         getHeight = function()
@@ -44,7 +54,9 @@ love = {
         end,
       }
     end,
-    getDimensions = function() return 960, 640 end,
+    getDimensions = function()
+      return 960, 640
+    end,
     clear = noop,
     setColor = noop,
     rectangle = noop,
@@ -103,7 +115,9 @@ love.draw()
 love.keypressed("escape")
 assert(not host.settings.help)
 love.keypressed("f3")
-for index = 1, 8 do host.advance() end
+for index = 1, 8 do
+  host.advance()
+end
 love.keypressed("tab")
 love.draw()
 love.keypressed("]")

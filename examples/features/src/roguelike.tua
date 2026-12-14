@@ -9,9 +9,9 @@ end)
 local roll = Rot.Dice.roll("2d6+1", rng)
 local color = Rot.Color.parse("#40a0ff")
 local rewards = Rot.Rng.stream(817, "rewards")
-local items: string[] = { "potion", "scroll", "key" }
+local items: { string } = { "potion", "scroll", "key" }
 local reward: string = rewards:choice(items)
-local shuffled: string[] = rewards:shuffle(items)
+local shuffled: { string } = rewards:shuffle(items)
 
 return {
   maze = maze,

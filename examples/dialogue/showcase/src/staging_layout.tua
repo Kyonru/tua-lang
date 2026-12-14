@@ -6,10 +6,10 @@ export type Layout = {
   y: number,
 }
 type Override = {
-  portrait?: "left" | "right" | "none",
-  anchor?: "screen" | "actor",
-  x?: number,
-  y?: number,
+  portrait: ("left" | "right" | "none")?,
+  anchor: ("screen" | "actor")?,
+  x: number?,
+  y: number?,
 }
 local defaults: Layout = { portrait = "none", anchor = "screen", x = 0.5, y = 0.65 }
 local characters: { [string]: Override } = {

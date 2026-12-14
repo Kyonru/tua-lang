@@ -1,4 +1,4 @@
--- This file intentionally breaks declaration, layout, and control-flow rules.
+-- This file intentionally breaks declaration and control-flow rules.
 
 -- DuplicateLocal (TL4043)
 local repeated, repeated = 1, 2
@@ -9,27 +9,16 @@ local first, second = 1
 -- UnbalancedAssignment (TL4027)
 first = 1, 2
 
--- SameLineStatement (TL4036)
-local left = 1 local right = 2
-
--- MultiLineStatement (TL4037)
-local total = left +
-right
+local right = 2
+local total = repeated + right
 
 -- DuplicateCondition (TL4012)
 if total > 0 then
 elseif total > 0 then
 end
 
--- DuplicateCondition (TL4013)
+-- DuplicateCondition (TL4012)
 local repeatedBoolean = total and right and total
-
--- ImplicitReturn (TL4053)
-local function choose(value)
-  if value then
-    return 1
-  end
-end
 
 -- DuplicateFunction (TL4046)
 local function duplicate() end
@@ -50,7 +39,6 @@ return {
   second = second,
   right = right,
   repeatedBoolean = repeatedBoolean,
-  choose = choose,
   duplicate = duplicate,
   stopped = stopped,
 }

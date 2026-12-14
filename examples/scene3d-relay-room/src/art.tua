@@ -1,0 +1,189 @@
+local layout = require("layout")
+type Cell = layout.Cell
+type Layout = typeof(layout.create(1))
+type Run = typeof(require("room").create(1))
+
+local function employeeArt(model: SceneAnimatedModel)
+  local modelHeight, widthScale = 0.723, 0.84
+  local player = model:instance()
+  local pose: SceneMeshPose = {
+    position = { x = 0, y = 0, z = 0 },
+    scale = { x = widthScale, y = 1, z = widthScale },
+    yaw = 0,
+  }
+  local clip = "idle"
+
+  local function reset(feet: ScenePoint, height: number, yaw: number)
+    clip = "idle"
+    player:play(clip)
+    pose.position = feet
+    pose.yaw = yaw
+    pose.scale = { x = widthScale, y = height / modelHeight, z = widthScale }
+  end
+
+  local function update(
+    feet: ScenePoint,
+    height: number,
+    dt: number,
+    crouched: boolean,
+    heading: ScenePoint?
+  )
+    local dx, dz = feet.x - pose.position.x, feet.z - pose.position.z
+    local moving = dx * dx + dz * dz > 0.000001
+    if heading then
+      pose.yaw = math.atan2(heading.x, heading.z)
+    elseif moving then
+      pose.yaw = math.atan2(dx, dz)
+    end
+    local nextClip = moving and "walk" or (crouched and "crouch" or "idle")
+    if clip ~= nextClip then
+      player:transitionTo(nextClip, 0.12, nextClip ~= "crouch")
+      clip = nextClip
+    end
+    pose.position = feet
+    pose.scale = { x = widthScale, y = height / modelHeight, z = widthScale }
+    -- Mini Shop's crouch clip holds a pose. A slower walk cycle supplies the steps.
+    player:update(crouched and moving and dt * 0.6 or dt)
+  end
+
+  local function draw(frame: SceneFrame)
+    player:draw(frame, pose)
+  end
+
+  return { reset = reset, update = update, draw = draw }
+end
+
+local function keyArt()
+  return Scene3D.billboardArt(function(painter)
+    painter:setColor(1, 0.75, 0.26, 0.18)
+    painter:circle("fill", 0, 0, 0.62)
+    painter:setColor(1, 0.82, 0.40, 1)
+    painter:circle("line", -0.22, 0, 0.19)
+    painter:rectangle("fill", -0.04, -0.045, 0.49, 0.09)
+    painter:rectangle("fill", 0.22, -0.15, 0.07, 0.12)
+    painter:rectangle("fill", 0.37, -0.19, 0.08, 0.19)
+  end)
+end
+
+local function create()
+  local floor = require("generated.floor.model").load()
+  local wall = require("generated.wall.model").load()
+  local gateModel = require("generated.gate.model").load()
+  local employee = require("generated.employee.model").load()
+  local gate = gateModel:instance()
+  local courier = employeeArt(employee)
+  local guards = { employeeArt(employee), employeeArt(employee) }
+  local key = keyArt()
+
+  type TilePose = { tile: Cell, floor: Cell, pose: SceneMeshPose }
+  local floors: { TilePose } = {}
+  local walls: { TilePose } = {}
+  local gatePose: SceneMeshPose = { position = { x = 0, y = 0, z = 0 } }
+
+  local function place(dungeon: Layout)
+    floors, walls = {}, {}
+    for _, tile in ipairs(dungeon.floors) do
+      local floorPose: TilePose = {
+        tile = tile,
+        floor = tile,
+        pose = {
+          position = layout.point(tile, 0),
+          scale = { x = layout.tile / 4, y = 1, z = layout.tile / 4 },
+        },
+      }
+      table.insert(floors, floorPose)
+    end
+    for _, edge in ipairs(dungeon.walls) do
+      local center, size = edge.center, edge.size
+      local alongZ = size.z > size.x
+      table.insert(walls, {
+        tile = edge.tile,
+        floor = edge.floor,
+        pose = wall:fitBox({
+          center = { x = center.x, y = center.y + 0.008, z = center.z },
+          size = { x = alongZ and size.z or size.x, y = size.y, z = alongZ and size.x or size.z },
+          yaw = alongZ and math.pi / 2 or 0,
+        }),
+      })
+    end
+
+    local maze = dungeon.maze
+    gatePose = {
+      position = layout.point(maze.gate, 0),
+      scale = { x = layout.tile / 3, y = 0.60, z = 0.61 },
+      yaw = math.atan2(maze.approach.x - maze.gate.x, maze.approach.y - maze.gate.y),
+    }
+    gate:play("open", false)
+    gate:pause()
+  end
+
+  local function seal(
+    frame: SceneFrame,
+    point: ScenePoint,
+    radius: number,
+    color: { number },
+    segments: number
+  )
+    for i = 1, segments do
+      local a, b = 2 * math.pi * (i - 1) / segments, 2 * math.pi * i / segments
+      frame:line3D({
+        x = point.x + math.cos(a) * radius,
+        y = point.y,
+        z = point.z + math.sin(a) * radius,
+      }, {
+        x = point.x + math.cos(b) * radius,
+        y = point.y,
+        z = point.z + math.sin(b) * radius,
+      }, { width = 0.038, color = color })
+    end
+  end
+
+  local function draw(frame: SceneFrame, run: Run, guardVisible: { boolean })
+    local fog, dungeon, state = run.fog, run.layout, run.state
+    for _, item in ipairs(floors) do
+      if fog.remembers(item.tile) then
+        floor:draw(frame, item.pose)
+      end
+    end
+    for _, item in ipairs(walls) do
+      if fog.remembers(item.tile) and fog.remembers(item.floor) then
+        wall:draw(frame, item.pose)
+      end
+    end
+    if fog.remembers(dungeon.maze.gate) then
+      gate:seek(state.doorProgress)
+      gate:draw(frame, gatePose)
+    end
+    if fog.sees(dungeon.maze.exit.x, dungeon.maze.exit.y) then
+      seal(frame, dungeon.exit, 0.61, { 0.23, 0.91, 0.67 }, 24)
+      seal(frame, dungeon.exit, 0.42, { 0.62, 1, 0.82 }, 4)
+    end
+    if not state.hasKey and fog.sees(dungeon.maze.key.x, dungeon.maze.key.y) then
+      frame:billboardAt(dungeon.key, { scale = 0.66 }, key)
+      seal(
+        frame,
+        { x = dungeon.key.x, y = 0.045, z = dungeon.key.z },
+        0.43,
+        { 0.93, 0.64, 0.21 },
+        16
+      )
+    end
+    courier.draw(frame)
+    for i, actor in ipairs(guards) do
+      if guardVisible[i] then
+        actor.draw(frame)
+      end
+    end
+  end
+
+  local function release()
+    floor:release()
+    wall:release()
+    gateModel:release()
+    employee:release()
+  end
+
+  return { place = place, draw = draw, release = release, courier = courier, guards = guards }
+end
+
+return { create = create }

@@ -44,7 +44,7 @@ local scene = stateMachine({
   },
 })
 
-function love.load(args: string[])
+function love.load(args)
   game.best = save.load()
   world.reset()
   player.reset(world.width / 2, world.height / 2)
@@ -89,8 +89,16 @@ function love.update(dt: number)
   if smokeFrames then
     smokeFrames += 1
     if smokeFrames >= 240 then
-      local summary = "starfall smoke: scene=%s score=%d meteors=%d camera=%.0f,%.0f"
-      print(summary:format(scene.current, game.score, #world.meteors, camera.x, camera.y))
+      print(
+        string.format(
+          "starfall smoke: scene=%s score=%d meteors=%d camera=%.0f,%.0f",
+          scene.current,
+          game.score,
+          #world.meteors,
+          camera.x,
+          camera.y
+        )
+      )
       love.event.quit()
     end
   end

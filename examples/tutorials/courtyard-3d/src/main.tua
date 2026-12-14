@@ -1,0 +1,86 @@
+local yard = require("yard").create()
+local player = require("player")
+local view = require("view")
+local enemy = require("enemy")
+local actor = player.create(yard.world)
+local camera = view.create()
+local runner = enemy.create(yard.world)
+local props = require("props").create(yard.world)
+local enemyVisual = require("figurine").create()
+local jump = false
+local detourBlocked = false
+
+local barricade = yard.world:addBox({
+  center = { x = -3, y = 3.5, z = 0 },
+  size = { x = 1.5, y = 2.2, z = 0.4 },
+  layer = "cover",
+  color = { 0.8, 0.35, 0.25 },
+})
+runner.plan()
+
+function love.load()
+  love.window.setTitle("Scene3D Courtyard")
+  love.mouse.setRelativeMode(true)
+end
+
+function love.keypressed(key: string)
+  if key == "space" then
+    jump = true
+  elseif key == "tab" then
+    camera.toggle()
+  elseif key == "g" then
+    yard.toggleGate()
+    runner.plan()
+  elseif key == "b" then
+    detourBlocked = not detourBlocked
+    barricade:setTransform({ center = { x = -3, y = detourBlocked and 1.1 or 3.5, z = 0 } })
+    runner.plan()
+  elseif key == "r" then
+    yard.world:remove(runner.body)
+    runner = enemy.create(yard.world)
+    runner.plan()
+  elseif key == "escape" then
+    love.event.quit()
+  end
+end
+
+function love.mousemoved(x: number, y: number, dx: number, dy: number)
+  camera.turn(dx, dy)
+end
+
+function love.update(dt: number)
+  local step = math.min(dt, 1 / 30)
+  if step <= 0 then
+    return
+  end
+  local forward = (love.keyboard.isDown("w") and 1 or 0) - (love.keyboard.isDown("s") and 1 or 0)
+  local right = (love.keyboard.isDown("d") and 1 or 0) - (love.keyboard.isDown("a") and 1 or 0)
+  local x, z = camera.direction(forward, right)
+  actor.move(x, z, jump, step)
+  jump = false
+  local before = runner.body:shape().feet
+  runner.move(step)
+  local after = runner.body:shape().feet
+  enemyVisual.update(step, after.x - before.x, after.z - before.z)
+end
+
+function love.draw()
+  local width, height = love.graphics.getDimensions()
+  camera.camera:setViewport(0, 0, width, height)
+  local showPlayer = camera.aim(yard.world, actor.body)
+  yard.world:draw(camera.camera, "solid", function(frame)
+    if showPlayer then
+      actor.draw(frame)
+    end
+    props.draw(frame)
+    enemyVisual.draw(frame, runner.body:shape().feet)
+  end)
+  love.graphics.print("WASD move   Space jump   Mouse look   Tab view   Esc quit", 12, 12)
+  love.graphics.print("G gate   B barricade   R restart enemy   " .. runner.state.status, 12, 34)
+end
+
+function love.quit()
+  enemyVisual.release()
+  props.release()
+  yard.world:release()
+end

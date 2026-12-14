@@ -1,4 +1,9 @@
+use std::collections::BTreeSet;
 use std::path::Path;
+
+use full_moon::node::Node;
+use full_moon::tokenizer::{Lexer, LexerResult, Token, TokenType};
+use full_moon::LuaVersion;
 
 use crate::{Diagnostic, DiagnosticCode, DiagnosticSeverity};
 
@@ -7,8 +12,8 @@ use super::model::{
     LuaDocCast, LuaDocClass, LuaDocDeprecated, LuaDocDiagnostic, LuaDocEnum, LuaDocField,
     LuaDocGeneric, LuaDocGenericParameter, LuaDocMeta, LuaDocModule, LuaDocNoDiscard,
     LuaDocOverload, LuaDocParam, LuaDocParseOptions, LuaDocParseResult, LuaDocReturn,
-    LuaDocReturnType, LuaDocTypeAnnotation, LuaDocVararg, LuaDocVersion, SourcePosition,
-    SourceSpan, TableFieldType, TuaType,
+    LuaDocReturnType, LuaDocTypeAnnotation, LuaDocVararg, LuaDocVersion, RawParsedSource,
+    SourcePosition, SourceSpan, TableFieldType, TuaType,
 };
 
 pub fn parse_lua_doc_annotations(
@@ -46,6 +51,70 @@ pub(crate) fn collect_lua_doc_annotations(path: &Path, source: &str) -> LuaDocPa
         annotations: parser.annotations,
         diagnostics: parser.diagnostics,
     }
+}
+
+/// A LuaCATS tag in a stock Lua module must be in a real line comment.
+/// The same text can occur in a long string or in a block comment.
+pub(super) fn collect_stock_lua_doc_annotations(raw: &RawParsedSource) -> LuaDocParseResult {
+    let mut result = collect_lua_doc_annotations(&raw.path, &raw.source);
+    retain_stock_lua_doc_comments(raw, &mut result);
+    result
+}
+
+pub(crate) fn retain_stock_lua_doc_comments(raw: &RawParsedSource, result: &mut LuaDocParseResult) {
+    if result.annotations.is_empty() && result.diagnostics.is_empty() {
+        return;
+    }
+    let comment_lines = raw
+        .ast
+        .tokens()
+        .chain(std::iter::once(raw.ast.eof()))
+        .flat_map(|token| token.leading_trivia().chain(token.trailing_trivia()))
+        .filter_map(|token| standalone_line_comment(&raw.source, token))
+        .collect::<BTreeSet<_>>();
+    result
+        .annotations
+        .retain(|annotation| comment_lines.contains(&annotation.tag_span.start.line));
+    result
+        .diagnostics
+        .retain(|diagnostic| comment_lines.contains(&diagnostic.line));
+}
+
+/// Identify an actual comment at the cursor even when the body does not parse.
+pub(crate) fn is_documentation_comment(source: &str, line: usize, stock_lua: bool) -> bool {
+    let version = if stock_lua {
+        super::lua_source_version()
+    } else {
+        LuaVersion::luau()
+    };
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let mut lexer = Lexer::new(source, version);
+    while let Some(token) = lexer.consume() {
+        let token = match token {
+            LexerResult::Ok(token) | LexerResult::Recovered(token, _) => token,
+            LexerResult::Fatal(_) => continue,
+        };
+        if token
+            .leading_trivia()
+            .chain(token.trailing_trivia())
+            .any(|token| standalone_line_comment(source, token) == Some(line))
+        {
+            return true;
+        }
+        if token.token().start_position().line() > line {
+            break;
+        }
+    }
+    false
+}
+
+fn standalone_line_comment(source: &str, token: &Token) -> Option<usize> {
+    if !matches!(token.token_type(), TokenType::SingleLineComment { .. }) {
+        return None;
+    }
+    let start = token.start_position();
+    let before = source.get(..start.bytes())?.rsplit('\n').next()?;
+    before.trim().is_empty().then_some(start.line())
 }
 
 struct LuaDocParser<'a> {
@@ -706,6 +775,14 @@ fn type_atom_end(line: &str, cursor: usize) -> Option<usize> {
 
     if line[cursor..].starts_with('[') {
         return balanced_delimiter_end(line, cursor, '[', ']');
+    }
+
+    if line[cursor..].starts_with('(') {
+        let mut end = balanced_delimiter_end(line, cursor, '(', ')')?;
+        if line[end..].starts_with("[]") {
+            end += 2;
+        }
+        return Some(end + usize::from(line[end..].starts_with('?')));
     }
 
     if line[cursor..].starts_with("fun(") {

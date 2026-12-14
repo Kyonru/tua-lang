@@ -45,13 +45,13 @@ Update a skill when:
 Use the repo venv because it has the validator dependencies:
 
 ```sh
-.venv/docs/bin/python /Users/kyonru/.codex/skills/.system/skill-creator/scripts/quick_validate.py skills/<skill-name>
+.venv/docs/bin/python ~/.codex/skills/.system/skill-creator/scripts/quick_validate.py skills/<skill-name>
 ```
 
 Regenerate metadata:
 
 ```sh
-.venv/docs/bin/python /Users/kyonru/.codex/skills/.system/skill-creator/scripts/generate_openai_yaml.py skills/<skill-name> \
+.venv/docs/bin/python ~/.codex/skills/.system/skill-creator/scripts/generate_openai_yaml.py skills/<skill-name> \
   --interface display_name="..." \
   --interface short_description="..." \
   --interface default_prompt="..."
@@ -61,7 +61,7 @@ Validate all repo-local skills:
 
 ```sh
 for file in skills/tua-*/SKILL.md; do
-  .venv/docs/bin/python /Users/kyonru/.codex/skills/.system/skill-creator/scripts/quick_validate.py "${file%/SKILL.md}" || exit 1
+  .venv/docs/bin/python ~/.codex/skills/.system/skill-creator/scripts/quick_validate.py "${file%/SKILL.md}" || exit 1
 done
 ```
 

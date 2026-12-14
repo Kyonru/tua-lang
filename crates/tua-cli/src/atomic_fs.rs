@@ -14,8 +14,34 @@ fn sibling(path: &Path) -> PathBuf {
     ))
 }
 
+type WriteDigests = std::collections::BTreeMap<PathBuf, String>;
+thread_local! {
+    static WRITE_DIGESTS: std::cell::RefCell<Option<WriteDigests>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn with_write_digests<T>(run: impl FnOnce() -> T) -> (T, WriteDigests) {
+    struct Restore(Option<WriteDigests>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            WRITE_DIGESTS.with(|writes| writes.replace(self.0.take()));
+        }
+    }
+    let _restore = Restore(WRITE_DIGESTS.with(|writes| writes.replace(Some(Default::default()))));
+    let result = run();
+    (result, WRITE_DIGESTS.with(|writes| writes.take().unwrap()))
+}
+
 pub(crate) fn write(path: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
-    write_with(path.as_ref(), |file| file.write_all(bytes.as_ref()))
+    let path = path.as_ref();
+    let bytes = bytes.as_ref();
+    write_with(path, |file| file.write_all(bytes))?;
+    WRITE_DIGESTS.with(|writes| {
+        if let Some(writes) = writes.borrow_mut().as_mut() {
+            use sha2::{Digest, Sha256};
+            writes.insert(path.to_owned(), format!("{:x}", Sha256::digest(bytes)));
+        }
+    });
+    Ok(())
 }
 
 fn write_with(path: &Path, writer: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {

@@ -7,6 +7,10 @@ use tua_core::shader_validation::{
     ShaderError, ShaderValidationOutcome, ShaderValidationRequest, ShaderValidator,
 };
 
+fn shader_project_config() -> &'static str {
+    "language = \"luau\"\nsource = \".\"\n"
+}
+
 struct FakeValidator(Arc<AtomicUsize>);
 impl ShaderValidator for FakeValidator {
     fn validate(
@@ -49,9 +53,9 @@ fn run_shader_chunks(chunks: Vec<(Duration, Vec<Value>)>, calls: Arc<AtomicUsize
 #[test]
 fn shader_worker_uses_overlays_clears_errors_and_reuses_unchanged_results() {
     let temp = TempProject::new("shader-worker");
-    let source = "local effect = shader \"effect.glsl\"\nprint(effect)\n";
+    let source = "local effect = love.graphics.newShader(\"effect.glsl\")\nprint(effect)\n";
     temp.write("tua.toml", "source = \".\"\n");
-    temp.write("main.tua", source);
+    temp.write("main.lua", source);
     temp.write("effect.glsl", "vec4 effect() {}");
     let mut initialize = initialize_with_root(1, temp.uri());
     initialize["params"]["initializationOptions"] = json!({"workspaceTrusted": true});
@@ -63,14 +67,14 @@ fn shader_worker_uses_overlays_clears_errors_and_reuses_unchanged_results() {
                 Duration::ZERO,
                 vec![
                     initialize,
-                    did_open(&temp.uri_for("main.tua"), source),
+                    did_open(&temp.uri_for("main.lua"), source),
                     did_open(&shader_uri, "vec4 effect() { broken }"),
                 ],
             ),
             (
                 Duration::from_millis(1200),
                 vec![did_change(
-                    &temp.uri_for("main.tua"),
+                    &temp.uri_for("main.lua"),
                     &format!("{source}\n"),
                     2,
                 )],
@@ -117,7 +121,7 @@ fn shader_worker_uses_overlays_clears_errors_and_reuses_unchanged_results() {
 #[test]
 fn untrusted_workspace_never_calls_shader_validator() {
     let temp = TempProject::new("untrusted-shaders");
-    temp.write("tua.toml", "source = \".\"\n");
+    temp.write("tua.toml", shader_project_config());
     temp.write(
         "main.tua",
         "local effect = shader \"effect.glsl\"\nprint(effect)\n",
@@ -163,7 +167,7 @@ fn shader_worker_closes_validator_after_each_changed_batch() {
     }
 
     let temp = TempProject::new("shader-process-lifecycle");
-    temp.write("tua.toml", "source = \".\"\n");
+    temp.write("tua.toml", shader_project_config());
     let source = "local effect = shader \"effect.glsl\"\nprint(effect)\n";
     temp.write("main.tua", source);
     temp.write("effect.glsl", "vec4 effect() {}");
@@ -266,7 +270,7 @@ fn hover_completes_while_shader_compilation_is_blocked() {
     }
     let temp = TempProject::new("shader-latency");
     let source = "local effect = shader \"effect.glsl\"\nprint(effect)\n";
-    temp.write("tua.toml", "source = \".\"\n");
+    temp.write("tua.toml", shader_project_config());
     temp.write("main.tua", source);
     temp.write("effect.glsl", "vec4 effect() {}");
     let mut initialize = initialize_with_root(1, temp.uri());
@@ -311,7 +315,7 @@ fn uniform_editor_features_return_shader_locations_and_live_overlays() {
     let source =
         "local effect = shader \"effect.glsl\"\neffect:send(\"tint\", {})\neffect:send(\"\", {})\n";
     let shader = "/* comment */ extern vec4 tint;\r\n#ifdef VERTEX\r\nuniform vec4 tint;\r\n#endif\r\nvec4 effect(vec4 c, Image t, vec2 uv, vec2 px) { return tint; }\r\n";
-    temp.write("tua.toml", "source = \".\"\n");
+    temp.write("tua.toml", shader_project_config());
     temp.write("main.tua", source);
     temp.write("effect.glsl", shader);
     let uri = temp.uri_for("main.tua");
@@ -382,7 +386,7 @@ fn lua_shader_uniform_editor_features_share_tua_metadata() {
 fn shader_value_diagnostics_follow_unsaved_uniform_types() {
     let temp = TempProject::new("shader-value-diagnostics");
     let source = "local effect = shader \"effect.glsl\"\neffect:send(\"tint\", 1)\n";
-    temp.write("tua.toml", "source = \".\"\n");
+    temp.write("tua.toml", shader_project_config());
     temp.write("main.tua", source);
     temp.write(
         "effect.glsl",
@@ -420,7 +424,7 @@ fn shader_value_diagnostics_follow_unsaved_uniform_types() {
 fn inline_shader_worker_maps_errors_and_clears_them_after_unsaved_edits() {
     let temp = TempProject::new("inline-shader-worker");
     let source = "local effect = love.graphics.newShader([[\nvec4 effect() {\nbroken\n}\n]])\nprint(effect)\n";
-    temp.write("tua.toml", "source = \".\"\n");
+    temp.write("tua.toml", shader_project_config());
     temp.write("main.tua", source);
     let uri = temp.uri_for("main.tua");
     let mut initialize = initialize_with_root(1, temp.uri());
@@ -462,4 +466,96 @@ fn inline_shader_worker_maps_errors_and_clears_them_after_unsaved_edits() {
         .iter()
         .any(|d| d["code"] == "TL2016"));
     assert_eq!(calls.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn adopted_shader_worker_reuses_checked_import_loader_and_overlay_model() {
+    let temp = TempProject::new("adopted-shader-worker");
+    temp.write(
+        "tua.toml",
+        "language = \"luau\"\nsource = \".\"\nout = \"build\"\n",
+    );
+    let source = "local effect = require(\"./producer\")\nprint(effect)\n";
+    temp.write("main.tua", source);
+    temp.write("producer.luau", "return shader(\"effect.glsl\")\n");
+    let stock = "return love.graphics.newShader(\"effect.glsl\")\n";
+    temp.write("loader.lua", stock);
+    temp.write("effect.glsl", "vec4 effect() {}");
+    let mut initialize = initialize_with_root(1, temp.uri());
+    initialize["params"]["initializationOptions"] = json!({"workspaceTrusted": true});
+    let calls = Arc::new(AtomicUsize::new(0));
+    let shader_uri = temp.uri_for("effect.glsl");
+    let producer_uri = temp.uri_for("producer.luau");
+    let stock_uri = temp.uri_for("loader.lua");
+    let output = run_shader_chunks(
+        vec![
+            (
+                Duration::ZERO,
+                vec![
+                    initialize,
+                    did_open(&temp.uri_for("main.tua"), source),
+                    did_open(&stock_uri, stock),
+                    did_open(&shader_uri, "vec4 effect() { broken }"),
+                ],
+            ),
+            (
+                Duration::from_millis(1500),
+                vec![did_change(
+                    &temp.uri_for("main.tua"),
+                    &format!("{source}\n"),
+                    2,
+                )],
+            ),
+            (
+                Duration::from_millis(1000),
+                vec![did_change(&shader_uri, "vec4 effect() {}", 2)],
+            ),
+            (
+                Duration::from_millis(1200),
+                vec![json!({"jsonrpc":"2.0","method":"exit"})],
+            ),
+        ],
+        calls.clone(),
+    );
+    let publications = |uri: &str| {
+        output
+            .iter()
+            .filter(|message| {
+                message["method"] == "textDocument/publishDiagnostics"
+                    && message["params"]["uri"] == uri
+            })
+            .collect::<Vec<_>>()
+    };
+    let shader = publications(&shader_uri);
+    let producer = publications(&producer_uri);
+    let has_error = |message: &&Value| {
+        message["params"]["diagnostics"]
+            .as_array()
+            .is_some_and(|diagnostics| {
+                diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic["code"] == "TL2016")
+            })
+    };
+    assert!(shader.iter().any(has_error), "{output:#?}");
+    assert!(
+        producer.iter().any(has_error),
+        "actual checked import loader span missing: {output:#?}"
+    );
+    assert!(
+        publications(&stock_uri).iter().any(has_error),
+        "authored stock Lua loader span missing: {output:#?}"
+    );
+    assert!(
+        shader.last().unwrap()["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "{output:#?}"
+    );
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        2,
+        "unchanged captured GLSL must reuse validator outcomes"
+    );
 }

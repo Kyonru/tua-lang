@@ -6,7 +6,7 @@ an example of the final showcase UI.
 
 - [Contract decisions and integration audit](CONTRACTS.md)
 - `fixture/`: preserved version-one scripts, ordinary imported Tua type probes and
-  a headless compatibility host. Negative probes live outside its source root.
+  a headless compatibility host. Negative probes and a borrowed-alias control live outside its source root.
 - `ownership.lua`: mutable input/snapshot isolation and player lifecycle oracle.
 - `runtime.lua`: warmed CPU batches and separate GC-stopped allocation estimates.
 - `love.lua`: original synthetic 16-panel renderer and the same runtime oracle.
@@ -150,3 +150,14 @@ This is not a claim of a full release qualification or a performance improvement
 [M1 delivery and measurements](M1.md) retain these frozen M0 inputs and compare
 the implemented localization runtime, including its measured allocation cleanup.
 The original results above remain the historical baseline.
+
+
+## Standard Luau fixture
+
+The current fixture uses standard Luau syntax, explicit nested `read` properties
+for the borrowed facts view, and contextual Signal payload inference across the
+re-export. The runtime values and version-one dialogue scripts are unchanged.
+The original five diagnostic probes now reject; the added
+`readonly-alias-positive.tua` confirms that the original mutable alias may
+still change a value observed through the read-only view. Historical M0/M1
+results and hashes above remain frozen, not measurements of this migration.

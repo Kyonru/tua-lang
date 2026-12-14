@@ -226,10 +226,10 @@ async function profileLspProject(options) {
   const includeDiagnostics = Boolean(options.includeDiagnostics);
   const client = new LspClient(command, root, { env: options.env || process.env });
   const files = sourceFiles(sourceRoot);
-  const main = files.find((file) => file.path.endsWith(`${path.sep}main.tua`)) || files[0];
+  const main = files.find((file) => ["main.tua", "main.luau"].includes(path.basename(file.path))) || files[0];
 
   if (!main) {
-    throw new Error(`no .tua or .lua files found under ${sourceRoot}`);
+    throw new Error(`no .tua, .luau or .lua files found under ${sourceRoot}`);
   }
 
   await client.start();
@@ -266,7 +266,7 @@ async function profileLspProject(options) {
     await profileRequestRound(client, requests, timings);
   }
 
-  if (includeDiagnostics && main.path.endsWith(".tua")) {
+  if (includeDiagnostics && typedSource(main.path)) {
     for (let round = 0; round < warmup; round += 1) {
       await profileTypingDiagnostics(client, main, round + 2, null);
     }
@@ -311,7 +311,18 @@ async function profileRequestRound(client, requests, timings) {
 }
 
 async function profileTypingDiagnostics(client, file, version, timings) {
-  const edited = `${file.text}\n-- tua speed profile ${version}\n`;
+  // An unchanged diagnostic set may be coalesced by the server. Introduce
+  // a real, source-local type error at an alternating line so a stale
+  // publication from the previous snapshot cannot satisfy this sample.
+  const marker = `_tuaSpeedProfile_${version}`;
+  const added = `${"\n".repeat(1 + version % 2)}local ${marker}: number = "wrong"\n`;
+  const lastTopLevelReturn = file.text.lastIndexOf("\nreturn ");
+  const offset = lastTopLevelReturn >= 0 ? lastTopLevelReturn + 1 : file.text.length;
+  const edited = file.text.slice(0, offset) + added + file.text.slice(offset);
+  const line = edited.slice(0, edited.indexOf(marker)).split("\n").length - 1;
+  const predicate = (message) => (message.params?.diagnostics ?? []).some(
+    (item) => item.severity === 1 && item.range.start.line === line,
+  );
 
   client.clearDiagnostics();
   const started = process.hrtime.bigint();
@@ -323,7 +334,7 @@ async function profileTypingDiagnostics(client, file, version, timings) {
     contentChanges: [{ text: edited }],
   });
 
-  await client.waitForDiagnostics(file.uri, { timeoutMs: 2000 });
+  await client.waitForDiagnostics(file.uri, { timeoutMs: 2000, predicate });
   const firstMs = Number(process.hrtime.bigint() - started) / 1_000_000;
 
   if (timings) {
@@ -333,6 +344,7 @@ async function profileTypingDiagnostics(client, file, version, timings) {
   const settled = await client.waitForDiagnostics(file.uri, {
     timeoutMs: 800,
     allowTimeout: true,
+    predicate,
   });
 
   if (settled && timings) {
@@ -402,7 +414,7 @@ function requestPlan(main, files, options = {}) {
     "spawnEnemy(",
   ]);
   const definitionNeedle = firstNeedle(main.text, ["require(\"", "Player.", "World."]);
-  const referencesNeedle = firstNeedle(main.text, ["makePlayer", "createWorld", "player", "Player"]);
+  const renamePosition = localBindingPosition(main.text);
   const rangeEnd = main.text.split("\n").length + 1;
   const plan = [
     {
@@ -499,9 +511,7 @@ function requestPlan(main, files, options = {}) {
     });
   }
 
-  if (referencesNeedle) {
-    const renamePosition = positionAt(main.text, referencesNeedle);
-
+  if (renamePosition) {
     plan.push({
       label: "references",
       method: "textDocument/references",
@@ -531,11 +541,11 @@ function requestPlan(main, files, options = {}) {
   }
 
   if (options.perFile) {
-    for (const file of files.filter((candidate) => candidate.path.endsWith(".tua"))) {
+    for (const file of files.filter((candidate) => typedSource(candidate.path))) {
       pushPerFileRequests(plan, file, options.sourceRoot);
     }
   } else {
-    for (const file of files.filter((candidate) => candidate.path.endsWith(".tua")).slice(0, 2)) {
+    for (const file of files.filter((candidate) => typedSource(candidate.path)).slice(0, 2)) {
       plan.push({
         label: `symbols:${path.basename(file.path)}`,
         method: "textDocument/documentSymbol",
@@ -545,6 +555,19 @@ function requestPlan(main, files, options = {}) {
   }
 
   return plan;
+}
+
+function localBindingPosition(source) {
+  // Anchor the benchmark at an authored local declaration. A substring
+  // like "player" in a string or a table field is not a rename target.
+  const locals = [...source.matchAll(/^local (?:function )?([A-Za-z_][A-Za-z0-9_]*)\b/gm)];
+  const preferred = ["makePlayer", "createWorld", "player", "Player"];
+  const selected = preferred.map((name) => locals.find((match) => match[1] === name))
+    .find(Boolean) || locals[0];
+  if (!selected) return undefined;
+  const offset = selected.index + selected[0].length - selected[1].length;
+  const lines = source.slice(0, offset).split("\n");
+  return { line: lines.length - 1, character: lines.at(-1).length };
 }
 
 function pushPerFileRequests(plan, file, sourceRoot) {
@@ -574,11 +597,15 @@ function pushPerFileRequests(plan, file, sourceRoot) {
   });
 }
 
+function typedSource(filename) {
+  return filename.endsWith(".tua") || (filename.endsWith(".luau") && !filename.endsWith(".d.luau"));
+}
+
 function sourceFiles(src) {
   const files = [];
 
   walk(src, (filename) => {
-    if (!filename.endsWith(".tua") && !filename.endsWith(".lua")) {
+    if (!typedSource(filename) && !filename.endsWith(".lua")) {
       return;
     }
 

@@ -2,29 +2,31 @@ use super::*;
 
 #[test]
 fn standard_requests_and_rename_edits_use_utf16_columns() {
+    let project = TempProject::new("utf16-boundaries-native");
+    let uri = &project.uri_for("main.luau");
     for prefix in ["ascii", "日本語", "😀", "😀😀😀😀😀😀😀😀"] {
-        let uri = "file:///tmp/utf16-boundaries.tua";
         let source =
             format!("local label = \"{prefix}\"; local score: number = 7; print(score, label)\r\n");
-        let output = run_messages(vec![
-            did_open(uri, &source),
-            hover_request(2, uri, &source, "score, label"),
-            definition_request(3, uri, &source, "score, label", 1),
-            rename_request(4, uri, &source, "score, label", 1, "points"),
-            semantic_tokens_request(5, uri),
-        ]);
-        assert_hover_contains(&output, 2, "score: number");
+        let mut server = TestServer::new();
+        server.send(initialize_with_root(1, project.uri()));
+        server.send(did_open(uri, &source));
+        server.send(hover_request(2, uri, &source, "score, label"));
+        server.send(definition_request(3, uri, &source, "score, label", 1));
+        server.send(rename_request(4, uri, &source, "score, label", 1, "points"));
+        server.send(semantic_tokens_request(5, uri));
+        let output = server.output();
+        assert_hover_contains(output, 2, "score: number");
         let declaration = lsp_position_of(&source, "score:");
         let usage = lsp_position_of(&source, "score, label");
         assert_eq!(
-            response_with_id(&output, 2)["result"]["range"]["start"],
+            response_with_id(output, 2)["result"]["range"]["start"],
             usage
         );
         assert_eq!(
-            response_with_id(&output, 3)["result"]["range"]["start"],
+            response_with_id(output, 3)["result"]["range"]["start"],
             declaration
         );
-        let edits = response_with_id(&output, 4)["result"]["changes"][uri]
+        let edits = response_with_id(output, 4)["result"]["changes"][uri]
             .as_array()
             .expect("rename edits");
         assert_eq!(edits.len(), 2);
@@ -41,7 +43,7 @@ fn standard_requests_and_rename_edits_use_utf16_columns() {
             changed.replace_range(start..end, edit["newText"].as_str().unwrap());
         }
         assert_eq!(changed, source.replace("score", "points"));
-        let data = response_with_id(&output, 5)["result"]["data"]
+        let data = response_with_id(output, 5)["result"]["data"]
             .as_array()
             .unwrap();
         let mut character = 0;
@@ -63,7 +65,8 @@ fn standard_requests_and_rename_edits_use_utf16_columns() {
 
 #[test]
 fn completion_edits_and_diagnostics_use_utf16_after_non_bmp_text() {
-    let uri = "file:///tmp/utf16-completion.tua";
+    let project = TempProject::new("utf16-completion-native");
+    let uri = &project.uri_for("main.luau");
     let source = "local label = \"😀😀😀\"; local item = { width = 2 }; print(item.wi)\n";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -128,6 +131,7 @@ fn byte_offset_for_test(source: &str, position: &Value) -> Option<usize> {
 fn cross_file_navigation_and_rename_use_each_documents_encoding() {
     let fixture = Fixture::parse(
         r#"-- file: tua.toml
+language = "luau"
 source = "src"
 -- file: src/main.tua
 local note = "😀"; local module = require("provider"); print(module.value, note)
@@ -167,7 +171,8 @@ local note = "😀😀😀"; local value = 7; return { value = value, note = not
 
 #[test]
 fn semantic_token_delta_and_range_preserve_utf16_units() {
-    let uri = "file:///tmp/utf16-token-delta.tua";
+    let project = TempProject::new("utf16-token-delta-native");
+    let uri = &project.uri_for("main.luau");
     let before = "local note = \"a\"; local score = 1; print(score, note)\n";
     let after = "local note = \"😀😀\"; local score = 1; print(score, note)\n";
     let mut server = TestServer::new();
@@ -227,7 +232,10 @@ fn invalid_empty_document_positions_do_not_overflow() {
 #[test]
 fn custom_graph_asset_and_type_explanation_ranges_use_utf16() {
     let temp = TempProject::new("custom-utf16");
-    temp.write("tua.toml", "source = 'src'\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
     temp.write("src/dep.tua", "return {}\n");
     temp.write("src/assets/p.png", "placeholder");
     let uri = temp.uri_for("src/main.tua");

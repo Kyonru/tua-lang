@@ -1,3 +1,5 @@
+#[path = "support/dialogue_example.rs"]
+mod dialogue_example;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -12,7 +14,6 @@ fn dialogue_conditions_with_identified_events_emitted_runtime() {
 }
 
 fn run_conditions(identified: bool) {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let source = concat!(
         include_str!("fixtures/dialogue-conditions/lifecycle.lua"),
         "\n",
@@ -20,25 +21,14 @@ fn run_conditions(identified: bool) {
         "\n",
         include_str!("fixtures/dialogue_checkpoint_context.lua")
     );
-    let context = tua_core::emit::emit_tua_source(
-        "context.tua",
-        include_str!("../../../examples/dialogue/conditions/src/context.tua"),
-    )
-    .unwrap();
     let mut scene_source =
         include_str!("../../../examples/dialogue/conditions/src/scene.tdialogue").to_owned();
     if identified {
         scene_source = scene_source.replace("greet ", "greet [id:shop.greet] ");
     }
-    let scene = tua_core::emit::emit_dialogue_source("scene.tdialogue", &scene_source)
-        .unwrap()
-        .code;
-    let main = tua_core::emit::emit_tua_source(
-        "main.tua",
-        include_str!("../../../examples/dialogue/conditions/src/main.tua"),
-    )
-    .unwrap();
-    let emitted = format!("package.preload.context = function()\n{context}\nend\npackage.preload.scene = function()\n{scene}\nend\n{main}");
+    let emitted =
+        dialogue_example::emit_example("conditions", &[("scene.tdialogue", &scene_source)]);
+    let root = &emitted.root;
     let mut ran = false;
     for interpreter in ["lua", "lua5.1", "luajit"] {
         if Command::new(interpreter).arg("-v").output().is_err() {
@@ -47,14 +37,13 @@ fn run_conditions(identified: bool) {
         ran = true;
         let mut child = Command::new(interpreter)
             .arg("-")
-            .current_dir(&root)
+            .current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let script =
-            format!("package.path = 'vendor/runtime/?.lua;' .. package.path\n{emitted}\n{source}");
+        let script = format!("{}\n{source}", emitted.script());
         child
             .stdin
             .take()

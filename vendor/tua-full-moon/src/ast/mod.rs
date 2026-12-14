@@ -443,21 +443,6 @@ pub enum Expression {
 #[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
 #[non_exhaustive]
 pub enum Stmt {
-    /// An authored Tua class declaration.
-    #[cfg(feature = "luau")]
-    #[display("{_0}")]
-    TuaClassDeclaration(Box<TuaClassDeclaration>),
-    /// An authored Tua protocol declaration.
-    #[cfg(feature = "luau")]
-    #[display("{_0}")]
-    TuaProtocolDeclaration(Box<TuaProtocolDeclaration>),
-    /// Authored type-only import or re-export.
-    #[cfg(feature = "luau")]
-    TuaTypeImport(Box<TuaTypeImport>),
-    /// An authored Tua enum declaration.
-    #[cfg(feature = "luau")]
-    #[display("{_0}")]
-    TuaEnumDeclaration(Box<TuaEnumDeclaration>),
     /// An assignment, such as `x = 1`
     #[display("{_0}")]
     Assignment(Assignment),
@@ -1555,28 +1540,11 @@ pub struct FunctionBody {
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     return_type: Option<Box<TypeSpecifier>>,
 
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, skip_serializing_if = "Option::is_none")
-    )]
-    tua_open_brace: Option<TokenReference>,
     block: Block,
     end_token: TokenReference,
 }
 
 impl FunctionBody {
-    /// Opening brace for an authored Tua method, absent for Lua functions.
-    pub fn tua_open_brace(&self) -> Option<&TokenReference> {
-        self.tua_open_brace.as_ref()
-    }
-    /// Replace the authored Tua opening brace.
-    pub fn with_tua_open_brace(self, tua_open_brace: Option<TokenReference>) -> Self {
-        Self {
-            tua_open_brace,
-            ..self
-        }
-    }
-
     /// Returns a new empty FunctionBody
     pub fn new() -> Self {
         Self {
@@ -1595,7 +1563,6 @@ impl FunctionBody {
             #[cfg(feature = "luau")]
             return_type: None,
 
-            tua_open_brace: None,
             block: Block::new(),
             end_token: TokenReference::basic_symbol("\nend"),
         }
@@ -1707,13 +1674,12 @@ impl fmt::Display for FunctionBody {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         write!(
             formatter,
-            "{}{}{}{}{}{}{}{}",
+            "{}{}{}{}{}{}{}",
             display_option(self.generics.as_ref()),
             self.parameters_parentheses.tokens().0,
             join_type_specifiers(&self.parameters, self.type_specifiers()),
             self.parameters_parentheses.tokens().1,
             display_option(self.return_type.as_ref()),
-            display_option(self.tua_open_brace.as_ref()),
             self.block,
             self.end_token
         )
@@ -1723,11 +1689,10 @@ impl fmt::Display for FunctionBody {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         write!(
             formatter,
-            "{}{}{}{}{}{}",
+            "{}{}{}{}{}",
             self.parameters_parentheses.tokens().0,
             self.parameters,
             self.parameters_parentheses.tokens().1,
-            display_option(self.tua_open_brace.as_ref()),
             self.block,
             self.end_token
         )
@@ -1735,43 +1700,10 @@ impl fmt::Display for FunctionBody {
 }
 
 /// A parameter in a function declaration
-#[derive(Clone, Debug, Display, PartialEq, Node, Visit)]
+#[derive(Clone, Debug, Display, PartialEq, Eq, Node, Visit)]
 #[cfg_attr(feature = "serde", derive(Deserialize, Serialize))]
 #[non_exhaustive]
 pub enum Parameter {
-    /// An authored Tua optional parameter, distinct from a nullable type.
-    #[cfg(feature = "luau")]
-    #[display("{name}{question}{type_specifier}")]
-    TuaOptional {
-        /// Parameter name.
-        name: TokenReference,
-        /// Optional marker.
-        question: TokenReference,
-        /// Authored annotation.
-        type_specifier: TypeSpecifier,
-    },
-    /// An authored Tua parameter with a default expression.
-    #[cfg(feature = "luau")]
-    #[display(
-        "{}{}{}{}{}",
-        name,
-        display_option(question),
-        display_option(type_specifier),
-        equal,
-        expression
-    )]
-    TuaDefault {
-        /// Parameter name.
-        name: TokenReference,
-        /// Optional authored omission marker.
-        question: Option<TokenReference>,
-        /// Optional authored type annotation.
-        type_specifier: Option<TypeSpecifier>,
-        /// Equals token.
-        equal: TokenReference,
-        /// Default expression.
-        expression: Box<Expression>,
-    },
     /// The `...` vararg syntax, such as `function x(...)`
     Ellipsis(TokenReference),
     /// A name parameter, such as `function x(a, b, c)`
@@ -2400,8 +2332,6 @@ macro_rules! make_bin_op {
             $(#[$outer])*
             #[display("{_0}")]
             pub enum BinOp {
-                /// Tua runtime class test.
-                TuaIs(TokenReference),
                 $(
                     #[allow(missing_docs)]
                     $(
@@ -2418,7 +2348,6 @@ macro_rules! make_bin_op {
                 /// Shares the same precedence table as unary operators.
                 pub fn precedence_of_token(token: &TokenReference) -> Option<u8> {
                     match token.token_type() {
-                        TokenType::Identifier { identifier } if identifier.as_str() == "is" => Some(3),
                         TokenType::Symbol { symbol } => match symbol {
                             $(
                                 $(
@@ -2438,7 +2367,6 @@ macro_rules! make_bin_op {
                 /// The token associated with this operator
                 pub fn token(&self) -> &TokenReference {
                     match self {
-                        BinOp::TuaIs(token) => token,
                         $(
                             $(
                                 #[cfg(any(
@@ -2452,7 +2380,6 @@ macro_rules! make_bin_op {
 
                 pub(crate) fn consume(state: &mut parser_structs::ParserState) -> Option<Self> {
                     match state.current().unwrap().token_type() {
-                        TokenType::Identifier { identifier } if identifier.as_str() == "is" && state.lua_version().has_tua() => Some(BinOp::TuaIs(state.consume().unwrap())),
                         TokenType::Symbol { symbol } => match symbol {
                             $(
                                 $(

@@ -34,7 +34,7 @@ def write_checksum(path: Path) -> Path:
     return checksum_path
 
 
-def release_entries(repo_root: Path, binary: Path, target: str) -> list[tuple[str, bytes, int]]:
+def release_entries(repo_root: Path, binary: Path, target: str, native_deps: Path | None = None) -> list[tuple[str, bytes, int]]:
     from formatter_sources import formatter_source_entries
 
     executable = "tua.exe" if target in WINDOWS_TARGETS else "tua"
@@ -42,6 +42,9 @@ def release_entries(repo_root: Path, binary: Path, target: str) -> list[tuple[st
     for name in ("README.md", "LICENSE", "CHANGELOG.md"):
         entries.append((name, (repo_root / name).read_bytes(), 0o644))
     entries.extend(formatter_source_entries(repo_root))
+    if native_deps is not None:
+        from native_distribution import native_entries
+        entries.extend(native_entries(repo_root, native_deps, target))
     return entries
 
 
@@ -75,7 +78,7 @@ def write_tar_gz(path: Path, root_name: str, entries: list[tuple[str, bytes, int
 
 
 def create_server_archive(
-    repo_root: Path, binary: Path, version: str, target: str, output_dir: Path
+    repo_root: Path, binary: Path, version: str, target: str, output_dir: Path, native_deps: Path | None = None
 ) -> Path:
     if not VERSION_PATTERN.fullmatch(version):
         raise ValueError(f"invalid release version: {version}")
@@ -86,7 +89,7 @@ def create_server_archive(
     root_name = f"tua-{version}-{target}"
     suffix = ".zip" if target in WINDOWS_TARGETS else ".tar.gz"
     archive_path = output_dir / f"{root_name}{suffix}"
-    entries = release_entries(repo_root, binary, target)
+    entries = release_entries(repo_root, binary, target, native_deps)
 
     if suffix == ".zip":
         write_zip(archive_path, root_name, entries)
@@ -136,6 +139,7 @@ def parser() -> argparse.ArgumentParser:
     archive.add_argument("--version", required=True)
     archive.add_argument("--target", required=True)
     archive.add_argument("--output", type=Path, required=True)
+    archive.add_argument("--native-deps", type=Path, help="Verified pinned archives for a Luau-enabled preview")
 
     checksum = subcommands.add_parser("checksum", help="write SHA-256 files")
     checksum.add_argument("paths", type=Path, nargs="+")
@@ -157,6 +161,7 @@ def main() -> None:
             args.version,
             args.target,
             args.output.resolve(),
+            args.native_deps.resolve() if args.native_deps else None,
         )
         print(archive)
     elif args.command == "checksum":

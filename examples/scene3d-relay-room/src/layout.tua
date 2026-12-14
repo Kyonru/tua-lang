@@ -1,0 +1,77 @@
+local mazes = require("maze")
+export type Cell = mazes.Cell
+local tile = 1.65
+local wallHeight = 1.92
+local wallDepth = 0.26
+
+export type Wall = { tile: Cell, floor: Cell, center: ScenePoint, size: ScenePoint }
+export type Box = { center: ScenePoint, size: ScenePoint }
+
+local function point(cell: Cell, y: number): ScenePoint
+  return {
+    x = (cell.x - (mazes.width + 1) / 2) * tile,
+    y = y,
+    z = (cell.y - (mazes.height + 1) / 2) * tile,
+  }
+end
+
+local function cell(position: ScenePoint): Cell
+  return {
+    x = math.floor(position.x / tile + (mazes.width + 2) / 2),
+    y = math.floor(position.z / tile + (mazes.height + 2) / 2),
+  }
+end
+
+local function create(seed: number)
+  local maze = mazes.create(seed)
+  local walls: { Wall } = {}
+  local floors: { Cell } = {}
+  for x = 1, mazes.width do
+    for y = 1, mazes.height do
+      if mazes.open(maze.tiles, x, y) then
+        local here: Cell = { x = x, y = y }
+        table.insert(floors, here)
+        for _, d in ipairs(mazes.directions) do
+          local neighbor: Cell = { x = x + d.x, y = y + d.y }
+          if not mazes.open(maze.tiles, neighbor.x, neighbor.y) then
+            table.insert(walls, {
+              tile = neighbor,
+              floor = here,
+              center = point({ x = x + d.x / 2, y = y + d.y / 2 }, wallHeight / 2),
+              size = {
+                x = d.x == 0 and tile + wallDepth or wallDepth,
+                y = wallHeight,
+                z = d.y == 0 and tile + wallDepth or wallDepth,
+              },
+            })
+          end
+        end
+      end
+    end
+  end
+
+  local gate = maze.gate
+  local acrossX = gate.x == maze.approach.x
+  local gatePoint = point(gate, 1.04)
+  local vestibule = point(maze.approach, 0.72)
+  local door: Box = {
+    center = gatePoint,
+    size = { x = acrossX and tile or 0.24, y = 2.08, z = acrossX and 0.24 or tile },
+  }
+  local reader = {
+    x = (vestibule.x + gatePoint.x) / 2,
+    y = vestibule.y,
+    z = (vestibule.z + gatePoint.z) / 2,
+  }
+  return {
+    maze = maze,
+    walls = walls,
+    floors = floors,
+    door = door,
+    reader = reader,
+    key = point(maze.key, 0.56),
+    exit = point(maze.exit, 0.06),
+  }
+end
+
+return { create = create, point = point, cell = cell, tile = tile }

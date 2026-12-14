@@ -1,6 +1,7 @@
 "use strict";
 
-const path = require("path");
+const { isTypedSourcePath } = require("../shared/documents");
+
 const vscode = require("vscode");
 const { COMMANDS } = require("../constants");
 const { formatError } = require("../shared/errors");
@@ -199,7 +200,7 @@ async function workspaceSymbolItems(query) {
 function normalizeWorkspaceSymbol(symbol) {
   const location = symbol?.location;
   const uri = location?.uri;
-  if (!uri || uri.scheme !== "file" || path.extname(uri.fsPath) !== ".tua") {
+  if (!uri || uri.scheme !== "file" || !isTypedSourcePath(uri.fsPath)) {
     return undefined;
   }
 

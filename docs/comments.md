@@ -5,8 +5,9 @@ icon: lucide/message-square-text
 # Comments And Documentation
 
 Use comments to explain intent and documentation comments to describe an API.
-Tua also reads supported LuaDoc/LuaCATS annotations in both `.tua` and `.lua`
-files. These are structured comments, not runtime decorators.
+Tua also reads supported LuaDoc/LuaCATS annotations in `.tua`, `.luau` and
+`.lua` files. Write these annotations in line comments so they stay separate
+from runtime code.
 
 ## Ordinary Comments
 
@@ -75,27 +76,26 @@ value; it is not a multiple-return list. Named return slots and repeated
 
 ## Document A Class Method
 
-```tua
-final class Health {
-  value: number = 100
+Shared Lua prototype functions use the same documentation comments:
 
-  --- Apply damage and report whether health is exhausted.
-  ---@param amount number Incoming damage.
-  ---@return boolean Whether health reached zero.
-  damage(amount: number): boolean {
-    self.value = math.max(0, self.value - amount)
-    return self.value == 0
-  }
-}
+```tua
+type HealthData = { value: number }
+local Health = {}
+Health.__index = Health
+
+--- Apply damage and report whether health is exhausted.
+---@param amount number Incoming damage.
+---@return boolean Whether health reached zero.
+function Health.damage(self: HealthData, amount: number): boolean
+  self.value = math.max(0, self.value - amount)
+  return self.value == 0
+end
 ```
 
-Resolved method hovers include the description and parameter/return tags,
-including methods reached through imported instances. Native class method
-signatures remain the source for their types. Do not assume every LuaDoc tag
-has the same effect on native class syntax as on a Lua function declaration.
-See [Classes](classes.md) for imports, inheritance, and editor support.
-The [feature-tour example](https://github.com/Kyonru/tua-lang/blob/main/examples/features/src/comments.tua)
-shows both documented functions and class methods in one file.
+The actual typed function signature supplies the semantic receiver and
+parameter types. Documentation tags supplement rather than replace it.
+See [Objects and prototypes](classes.md) and the
+[runnable example](../examples/features/src/comments.tua).
 
 ## Choose The Right Annotation
 
@@ -127,14 +127,16 @@ tag list and type forms. [Typing In Tua](typing.md) explains native annotations.
 
 ## Use The Extension
 
-- Type `---@` and invoke completion to see the currently offered tag subset.
-  The parser supports more tags than this completion list currently offers.
+- Type `---@` and invoke completion to see supported tags. Hover a tag to
+  read its syntax and purpose, even while the function body is incomplete.
 - In supported annotation type positions, complete builtins and project aliases,
-  for example after `---@param player Pl`.
+  for example after `---@param player Pl`. In typed files, the suggestions
+  also follow imported namespaces, as in `---@param player Types.Pl`.
 - On a line containing only `---` immediately above a simple function declaration,
   invoke completion and select **document function**. It inserts parameter and
-  explicit return annotations with description placeholders. Review and fill
-  those descriptions; the generator does not infer behavioral prose.
+  explicit return annotations with description placeholders. It can use
+  inferred `number`, `string`, and `boolean` parameter types from Luau.
+  Fill in each placeholder with the meaning of the parameter or return value.
 - Hover a documented usage, use signature help while entering arguments, or go
   to definition to read its source documentation. Resolved imported functions
   and methods can carry documentation across files.
@@ -149,11 +151,9 @@ The matching VS Code setting is `tua.diagnostics.docAnnotations`. This option
 is off by default. It validates supported annotation syntax; it does not
 promise typo detection for arbitrary tags or synchronization with every rename.
 
-The documentation generator is currently limited: native class methods,
-multiline signatures, complex nested parameter types, and updating an existing
-comment block need more work. It is a completion item, not a dedicated
-"generate/update documentation" command. Existing descriptions are not
-continuously synchronized with parameter or return changes.
+The generator supports simple type names, literal types, unions, and fixed
+return lists. Invoke it on a bare comment to create a block. Edit existing
+descriptions directly when the signature changes.
 
 To include type comments in generated Lua, set `[emit].annotation_mode =
 "luacats"`. This separate output option does not control whether the editor

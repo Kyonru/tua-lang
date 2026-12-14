@@ -183,12 +183,13 @@ fn mock_text_handles_literal_escape_and_exact_output_boundary() {
 
 #[test]
 fn mock_text_preview_maps_lines_choices_reasons_and_errors() {
-    use tua_core::analysis::AnalysisHost;
+    use std::path::Path;
+    use tua_core::analysis::luau_dialogue_contracts::LuauDialogueEditorFacts;
     use tua_core::dialogue_asset::preview::DialogueMockTextKind;
     let source = "@dialogue 1\n@context \"context\"\n@bind name context.name\n[start]\n// @id hello\n: Hello %{name}\n// @id buy\n-> Buy %{item} [target:done]\n@enabled false\n// @id reason\n@reason Need %{coins}\n@fallback done\n[done]\n// @id bye\n: Bye (end)\n";
-    let mut host = AnalysisHost::new();
-    host.set_file("scene.tdialogue", source);
-    let preview = host.snapshot().dialogue_preview("scene.tdialogue").unwrap();
+    let preview = LuauDialogueEditorFacts::default()
+        .preview(Path::new("scene.tdialogue"), source)
+        .unwrap();
     let facts = DialogueMockContext::parse(
         r#"{"context":{"name":"Ada"},"args":{"item":"shell","coins":20}}"#,
     )

@@ -1,6 +1,7 @@
 # Working on Tua
 
-Tua is typed Lua tooling for LuaJIT and LÖVE. It includes a language, compiler,
+Tua is standard Luau tooling for stock LuaJIT and LÖVE in adopted projects.
+It includes a compiler,
 CLI, LSP, VS Code extension, and opt-in game helpers. It keeps ordinary Lua and
 LÖVE workflows available; do not treat a Tua helper as a required framework.
 
@@ -10,6 +11,11 @@ LÖVE workflows available; do not treat a Tua helper as a required framework.
   `examples/features` before changing or recommending a game API. Start at
   `docs/language.md` for the current feature index. `ROADMAP.md` records pending
   work, not implemented behavior.
+- Adopted `language = "luau"` projects use the same upstream Luau grammar
+  and type checker for `.tua` and `.luau`. Use generated host definitions and
+  trusted bounded Tua domain extensions for game-specific precision. Keep
+  general language intelligence in the shared frontend. The migration guide
+  records the independent converter and 0.12 rollback toolchain.
 - `docs/architecture.md` describes ownership. `tua-core` owns syntax, types,
   project facts, diagnostics, emitted Lua, and IDE queries; `tua-lsp` adapts
   those facts to LSP; `tua-cli` owns commands and filesystem output; the VS Code
@@ -30,7 +36,7 @@ LÖVE workflows available; do not treat a Tua helper as a required framework.
   camel case; their type names use PascalCase. The older `ecs` and `tween`
   spellings remain compatible. Read each feature page for its exact API and
   replacement rules; do not invent a universal registration or plugin system.
-- Type annotations, type imports, protocols, and generic applications erase
+- Type annotations, erased type expressions, and generic applications erase
   from emitted Lua. Runtime behavior must remain compatible with Lua 5.1,
   LuaJIT, and supported LÖVE versions. Test meaningful game behavior on emitted
   Lua, including absence of unused helpers, when touching lowering or runtimes.

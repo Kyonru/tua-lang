@@ -250,7 +250,7 @@ frame yourself, so draw order stays under your control:
 
 ```tua
 type EnemyDraw = { player: SpritePlayer, x: number, y: number }
-local enemies: EnemyDraw[] = {}
+local enemies: { EnemyDraw } = {}
 local enemyBatch = spriteBatch(Enemy.image, 1000)
 
 function love.draw()
@@ -302,7 +302,8 @@ leaf players that share an image.
   origin, metadata, and marker fields, inserts their value shapes, and offers
   common `onLoop` method names.
 - Hover explains each field, including the `loops` parameter of an `onLoop`
-  callback. Fixed fields navigate to their schema definitions.
+  callback. Go to Definition on a fixed configuration key opens its
+  declaration in the bundled Luau schema.
 - `background.animations.green` is typed as `SpriteAnimation`, completes known
   animation names, and navigates to the `green` entry in the configuration.
 - The VS Code preview renders the sheet's frames and animations. Frames whose
@@ -310,15 +311,20 @@ leaf players that share an image.
   before playback reaches them; selecting one shows the exact rectangle and
   image dimensions. The frame strip shows each frame's effective duration in
   milliseconds (an explicit per-frame duration or the animation's FPS), so
-  timing and out-of-bounds frames can be checked while scrubbing.
+  timing and out-of-bounds frames can be checked while scrubbing. The visible
+  preview follows unsaved edits. A hidden preview refreshes when you reopen it.
 
 ## Runtime And Overrides
 
 Builds write the bundled `anim8.lua` and `tuasprite.lua` only when a file uses
-`spriteSheet`, and never overwrite copies that already exist in your project.
-The emitted `anim8.newGrid` call subtracts `border` from its `left` and `top`
-arguments because anim8 adds one border before the first cell internally.
-That adjustment keeps the generated quads aligned with Tua's between-cell
-spacing and the editor preview; the source configuration is unchanged.
+`spriteSheet`, and never overwrite intentional project runtime replacements.
+Adopted Luau projects also emit the small `tuaspritesheet.lua` config
+constructor. Its compiler-supplied animation and child order preserves the
+first declared animation and nested draw order, rather than relying on Lua's
+table iteration order. Grid construction subtracts `border` from its `left`
+and `top` arguments because anim8 adds one border before the first cell
+internally. That adjustment keeps the generated quads aligned with Tua's
+between-cell spacing and the editor preview; the source configuration is
+unchanged.
 If you replace `anim8.lua`, players use that runtime's public `clone()` for
 each animation, which copies the arrays instead of sharing them.

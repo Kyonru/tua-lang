@@ -20,10 +20,12 @@ Local development uses:
 
 - the stable Rust toolchain and Cargo;
 - Node.js 22 for extension checks and JavaScript tooling;
-- Python 3 for documentation and release-tool checks;
+- Python 3.12+, CMake, Ninja, and a C++17 toolchain to build the pinned Luau frontend;
 - Lua and LOVE only for the optional runtime checks that need them.
 
-Build the CLI and install the extension's locked dependencies from the
+Prepare the pinned Luau archives using the
+[source build instructions](docs/installation.md#build-the-cli-from-source).
+Then build the CLI and install the extension’s locked dependencies from the
 repository root:
 
 ```sh

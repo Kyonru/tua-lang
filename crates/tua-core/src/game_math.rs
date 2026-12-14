@@ -1,8 +1,13 @@
 use crate::lua::{LuaItem, LuaItemKind};
+#[cfg(test)]
 use crate::scope::{scope_map_parsed_source, ScopeGlobalKind, ScopeResolution};
+#[cfg(test)]
 use crate::{ParsedSource, SourceSpan};
+#[cfg(test)]
 use full_moon::ast::{self, Expression, Index, Prefix, Suffix};
+#[cfg(test)]
 use full_moon::visitors::Visitor;
+#[cfg(test)]
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -21,6 +26,7 @@ impl MathNamespace {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg(test)]
 pub(crate) struct UsedGameMathHelper {
     pub(crate) namespace: MathNamespace,
     pub(crate) helper: GameMathHelper,
@@ -81,6 +87,55 @@ pub(crate) fn all_items() -> impl Iterator<Item = LuaItem> {
         .flat_map(|namespace| items(namespace, ""))
 }
 
+pub(crate) fn qualified_helper(label: &str) -> Option<GameMathHelper> {
+    HELPERS.iter().copied().find(|helper| helper.label == label)
+}
+
+pub(crate) fn qualified_helper_names() -> impl Iterator<Item = &'static str> {
+    HELPERS.iter().map(|helper| helper.label)
+}
+
+pub(crate) fn native_definition() -> Result<String, String> {
+    use std::fmt::Write;
+    let mut source = String::from("export type __TuaGameMath = {\n");
+    for helper in HELPERS {
+        let ty = if helper.kind == LuaItemKind::Value {
+            helper.math_detail.to_owned()
+        } else {
+            let prefix = format!("function math.{}(", helper.label);
+            let (parameters, returns) = helper
+                .math_detail
+                .strip_prefix(&prefix)
+                .and_then(|signature| signature.split_once("): "))
+                .ok_or_else(|| format!("Unexpected game math signature: {}", helper.math_detail))?;
+            let parameters = parameters
+                .split(", ")
+                .map(|parameter| {
+                    let (name, ty) = parameter
+                        .split_once(": ")
+                        .ok_or_else(|| format!("Unexpected game math parameter: {parameter}"))?;
+                    Ok(if let Some(name) = name.strip_suffix('?') {
+                        format!("{name}: {ty}?")
+                    } else {
+                        parameter.to_owned()
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?
+                .join(", ");
+            let returns = match returns {
+                "table" if matches!(helper.label, "rgb" | "rgba") => "{ number }",
+                "number" => returns,
+                _ => return Err(format!("Unexpected game math return: {returns}")),
+            };
+            format!("({parameters}) -> {returns}")
+        };
+        writeln!(source, "  {}: {ty},", helper.label).unwrap();
+    }
+    source.push_str("}\n");
+    Ok(source)
+}
+
+#[cfg(test)]
 pub(crate) fn used_helpers(parsed: &ParsedSource) -> Vec<UsedGameMathHelper> {
     let scope = scope_map_parsed_source(parsed);
     let mut chains = HelperChains::default();
@@ -142,8 +197,10 @@ pub(crate) fn used_helpers(parsed: &ParsedSource) -> Vec<UsedGameMathHelper> {
 }
 
 #[derive(Default)]
+#[cfg(test)]
 struct HelperChains(BTreeMap<(usize, usize), Vec<String>>);
 
+#[cfg(test)]
 impl HelperChains {
     fn collect<'a>(&mut self, prefix: &Prefix, suffixes: impl Iterator<Item = &'a Suffix>) {
         let Prefix::Name(root) = prefix else {
@@ -179,6 +236,7 @@ impl HelperChains {
     }
 }
 
+#[cfg(test)]
 impl Visitor for HelperChains {
     fn visit_function_call(&mut self, call: &ast::FunctionCall) {
         self.collect(call.prefix(), call.suffixes());
@@ -274,12 +332,12 @@ const HELPERS: &[GameMathHelper] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parse_tua_source;
+    use crate::parse_lua_source;
 
     #[test]
     fn discovers_helpers_through_trivia_and_static_bracket_members() {
         let source = "local a = math -- comment\n .clamp(4,0,2)\nlocal b = math[\"lerp\"](0,1,.5)\nlocal c = love[\"math\"][\"rgba\"](1,2,3,4)\n";
-        let parsed = parse_tua_source("src/main.tua", source).unwrap();
+        let parsed = parse_lua_source("src/main.lua", source).unwrap();
         let used = used_helpers(&parsed);
         assert_eq!(
             used.iter()
@@ -291,8 +349,8 @@ mod tests {
 
     #[test]
     fn finds_unshadowed_helpers_in_both_namespaces_once() {
-        let parsed = parse_tua_source(
-            "src/main.tua",
+        let parsed = parse_lua_source(
+            "src/main.lua",
             r#"local angle = math.tau
 local value = math.clamp(12, 0, 10) + math.clamp(4, 0, 10)
 local color = love.math.rgba(255, 128, 0, 255)
@@ -315,8 +373,8 @@ local color = love.math.rgba(255, 128, 0, 255)
 
     #[test]
     fn ignores_shadowed_math_and_love_tables() {
-        let parsed = parse_tua_source(
-            "src/main.tua",
+        let parsed = parse_lua_source(
+            "src/main.lua",
             r#"local math = { clamp = function(value) return value end }
 local love = { math = { rgb = function() return {} end } }
 return math.clamp(1), love.math.rgb()

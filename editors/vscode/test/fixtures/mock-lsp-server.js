@@ -336,7 +336,7 @@ function hover(message) {
   const value = context.word === "value" && context.line.includes("typed_box.value")
     ? "value: number"
     : context.word === "typed_box" && context.line.includes("BoxInstance<number>")
-      ? "typed_box: Box<number>"
+      ? "typed_box: BoxInstance<number>"
       : `${context.word}: number`;
 
   log({

@@ -1,4 +1,32 @@
 --!tua generated
+---@class TuaGeneratedAudioTempoCandidate
+---@field bpm number
+---@field score number
+---@field relativeScore number
+---@field relation string
+
+---@class TuaGeneratedAudioAnalysis
+---@field path string
+---@field duration number
+---@field channels number
+---@field sampleRate number
+---@field envelopeHz number
+---@field rms number
+---@field peak number
+---@field bpm number | nil
+---@field confidence number
+---@field tempoCandidates TuaGeneratedAudioTempoCandidate[]
+---@field tempoAmbiguity number
+---@field boundaryInfluence number
+---@field beatOffset number
+---@field beatGrid number[]
+---@field energy number[]
+---@field low number[]
+---@field mid number[]
+---@field high number[]
+---@field onset number[]
+
+---@type table<string, TuaGeneratedAudioAnalysis | nil>
 return {
   ["src/sample.wav"] = { path = "src/sample.wav", duration = 8.000000000, channels = 1, sampleRate = 44100, envelopeHz = 20.000000, rms = 0.089376139, peak = 0.768981934, bpm = 120.000000000, confidence = 0.447219704, tempoAmbiguity = 0.999503096, boundaryInfluence = 0.000000000, beatOffset = 0.000000000,
     tempoCandidates = {{ bpm = 120.000000000, score = 0.993218357, relativeScore = 1.000000000, relation = "primary" },{ bpm = 60.000000000, score = 0.992724822, relativeScore = 0.999503096, relation = "half-time" },},

@@ -53,6 +53,16 @@ function registerRunConfigurations(context, activity) {
     if (!configuration) return vscode.window.showWarningMessage(error || "Choose a Tua run configuration first.");
     const running = activeRun(configuration);
     if (running) return vscode.commands.executeCommand("tua.activity.stop", { id: running.id });
+    if (configuration.mode === "task") {
+      const folder = vscode.window.activeTextEditor && vscode.workspace.getWorkspaceFolder(vscode.window.activeTextEditor.document.uri);
+      const matches = (await vscode.tasks.fetchTasks()).filter(task =>
+        task.name === configuration.task && (task.scope === vscode.TaskScope.Workspace ||
+          (task.scope?.uri && (!folder || task.scope.uri.toString() === folder.uri.toString()))));
+      if (matches.length !== 1) {
+        return vscode.window.showErrorMessage(`Expected one workspace task named "${configuration.task}", found ${matches.length}.`);
+      }
+      return vscode.tasks.executeTask(matches[0]);
+    }
     await vscode.commands.executeCommand("tua.console.open");
     return vscode.commands.executeCommand(MODES[configuration.mode], { console: true, title: configuration.name, configurationName: configuration.name, ...(configuration.instances ? { instances: configuration.instances } : {}), ...(configuration.mode === "package" ? { target: configuration.packageTarget } : {}) });
   };

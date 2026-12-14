@@ -15,17 +15,17 @@ files remain under that license. Keep the source of these forks available with
 binary distributions; do not describe them as upstream releases or relicense
 these files under the root MIT license.
 
-Tua owns the dialect extensions and regression tests. Extensions retain authored
-arrays, optional/default parameters, generic bounds, enums, protocols, classes,
-type-only imports and runtime `is` tests. They must not lower or reconstruct
-source. The compiler remains responsible for language acceptance and semantics.
-The fork exposes its existing authored-AST verifier for validating narrowed
-range/on-type edits without running a second formatting pass.
+The layout fork preserves trivia and protected string contents, maintains
+stable table and nested-call layout, and exposes the existing AST verifier
+for range and on-type edits. The parser fork keeps ordinary ASCII whitespace
+and token trivia and handles exhausted token streams during Luau syntax
+recovery. These packages use standard Luau or stock Lua syntax. The pinned
+Luau Frontend owns typed source acceptance and semantics.
 
 Run `make formatter-fork-check` to check the parser without optional features
-and test the formatter with plain Lua and Tua's `luau,luajit` feature combination.
+and test the formatter with plain Lua and the `luau,luajit` feature combination.
 LuaJIT mode also enables full_moon's Lua 5.2 numeric grammar for hexadecimal
-fractions and exponents. Tua parsing retains its separate dialect.
+fractions and exponents.
 The root workspace lockfile governs shipped builds; standalone fork checks
 create ignored local lockfiles.
 

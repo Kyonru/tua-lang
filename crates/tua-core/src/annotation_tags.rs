@@ -1,6 +1,9 @@
 //! One catalog for recognized tags, editor explanations and generated guides.
 use std::sync::OnceLock;
 
+use crate::source_text::line_at;
+use crate::{Hover, SourcePosition, SourceSpan};
+
 #[derive(serde::Deserialize)]
 pub(crate) struct AnnotationTag {
     pub name: String,
@@ -28,6 +31,36 @@ pub(crate) fn all() -> &'static [AnnotationTag] {
 
 pub(crate) fn get(name: &str) -> Option<&'static AnnotationTag> {
     all().iter().find(|tag| tag.name == name)
+}
+
+pub(crate) fn hover(source: &str, position: SourcePosition, stock_lua: bool) -> Option<Hover> {
+    let line = line_at(source, position.line)?;
+    let marker = line.trim_start().strip_prefix("---")?.trim_start();
+    let name = marker.strip_prefix('@')?.split_whitespace().next()?;
+    let tag = get(name)?;
+    let start_column = line[..line.len() - marker.len()].chars().count() + 1;
+    let end_column = start_column + 1 + name.len();
+    if !(start_column..end_column).contains(&position.column)
+        || !crate::parser::is_documentation_comment(source, position.line, stock_lua)
+    {
+        return None;
+    }
+    Some(Hover {
+        is_markdown: false,
+        contents: tag.syntax.clone(),
+        span: Some(SourceSpan {
+            start: SourcePosition {
+                line: position.line,
+                column: start_column,
+            },
+            end: SourcePosition {
+                line: position.line,
+                column: end_column,
+            },
+        }),
+        documentation: Some(tag.documentation()),
+        context: Vec::new(),
+    })
 }
 
 #[cfg(test)]

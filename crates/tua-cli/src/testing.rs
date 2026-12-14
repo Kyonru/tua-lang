@@ -14,7 +14,7 @@ mod report;
 
 use crate::build::{build_project_excluding, OutputGuard};
 use crate::error::CliError;
-use crate::source::{discover_build_files_with_exclusions, paths_same_location};
+use crate::source::{discover_project_files, paths_same_location};
 use crate::source_map::load_traceback_maps;
 use crate::traceback::remap_traceback_text;
 
@@ -50,12 +50,6 @@ pub(crate) fn run_tests(
             ));
         }
     }
-    if let Some(destination) = &options.report {
-        report::initialize(&cwd, destination)?;
-    }
-    if let Some(destination) = &options.coverage {
-        coverage::initialize(&cwd, destination)?;
-    }
     let workspace = ProjectWorkspace::from_loaded(&cwd, loaded.clone());
     let test_root = workspace.test_source_root();
     let source = test_root
@@ -77,8 +71,23 @@ pub(crate) fn run_tests(
         ));
     }
     let selected = tua_core::normalize_path(source.join(selector));
-    let files = discover_build_files_with_exclusions(source, &loaded.config.extension, &excluded)
+    let files = discover_project_files(&workspace, true, &excluded)
         .map_err(|d| CliError::from_diagnostics("cannot discover tests", vec![d]))?;
+    if let Some(diagnostic) = files
+        .iter()
+        .find_map(|source| workspace.luau_adoption_diagnostic(&source.path))
+    {
+        return Err(CliError::from_diagnostics(
+            "typed sources require Luau adoption",
+            vec![diagnostic],
+        ));
+    }
+    if let Some(destination) = &options.report {
+        report::initialize(&cwd, destination)?;
+    }
+    if let Some(destination) = &options.coverage {
+        coverage::initialize(&cwd, destination)?;
+    }
     let selected_tests = files
         .iter()
         .filter(|f| {
@@ -123,29 +132,7 @@ pub(crate) fn run_tests(
     let output = TestOutput::new(&cwd)?;
     loaded.config.out = output.0.clone();
     loaded.config.emit_maps = true;
-    // Busted supplies these globals only in the test process. Project/editor
-    // configuration remains unchanged; authors can declare them there too.
-    for name in [
-        "describe",
-        "context",
-        "it",
-        "before_each",
-        "after_each",
-        "setup",
-        "teardown",
-        "pending",
-        "insulate",
-        "expose",
-        "spy",
-        "stub",
-        "mock",
-        "finally",
-    ] {
-        if !loaded.config.diagnostics.globals.iter().any(|g| g == name) {
-            loaded.config.diagnostics.globals.push(name.to_owned());
-        }
-    }
-    let built = build_project_excluding(&cwd, loaded, false, &excluded, true)?;
+    let built = build_project_excluding(&cwd, loaded, false, &excluded, true, Some(&workspace))?;
     if built
         .diagnostics
         .iter()

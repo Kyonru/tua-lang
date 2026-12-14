@@ -1,40 +1,16 @@
-#!/usr/bin/env tua
 ---@class LegacyPlayer
 ---@field hp number
+type Player = { hp: number }
 type Callback = (player: Player, amount: number) -> boolean
 type Box<T> = { value: T }
 local boxed: Box<number> = { value = 4 }
 
-enum PlayerState
-  "idle"
-  "running"
+type PlayerState = "idle" | "running"
+local entity = { x = 0 }
+
+function entity.update(dt: number)
+  entity.x += dt
 end
-
-open class BaseEntity {
-  update(dt: number) {
-  }
-}
-
-open class Entity extends BaseEntity {
-  x: number = 0
-
-  init(name: string) {
-    self.name = name
-  }
-
-  override final update(dt: number) {
-    self.x += dt
-  }
-}
-
-open class GenericBase<T> {
-}
-
-final class GenericChild<U> extends GenericBase<U> {
-}
-
-final class ProtocolActor implements Contracts.Updatable, Drawable {
-}
 
 local events = signal()
 local game = store({ score = 0 })
@@ -43,7 +19,7 @@ events:on("player.hit", function(player: Player, damage: number)
   player.hp -= damage
 end)
 
-local Player = import("game.player")
+local Player = require("game.player")
 local sprite = image "assets/player.png"
 type Bullet = { active: boolean }
 local bullets = objectPool({
@@ -54,13 +30,15 @@ local bullets = objectPool({
 local world = ecs.world()
 local coordinate = world.entities.player.position.x
 
-function love.load()
-end
-
-::retry::
-if value is Entity then
-  goto retry
-end
+function love.load() end
 
 local text = [=[long text]=]
 --[=[block comment]=]
+
+export type LuauPoint = { x: number, y: number }
+local luauCount = 1 :: number
+local luauText = `Count: {luauCount}`
+luauCount ^= 2
+while true do
+  continue
+end

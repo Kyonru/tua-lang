@@ -150,7 +150,7 @@ function evaluateCandidate(item, candidate, tua) {
   try {
     const sourceDir = path.join(temp, "src");
     fs.mkdirSync(sourceDir, { recursive: true });
-    fs.writeFileSync(path.join(temp, "tua.toml"), 'source = "src"\nout = "build"\nmain = "main.tua"\ntarget = "love11-luajit"\nemit_maps = false\n\n[diagnostics]\nrules = false\n');
+    fs.writeFileSync(path.join(temp, "tua.toml"), 'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.tua"\ntarget = "love11-luajit"\nemit_maps = false\n\n[diagnostics]\nrules = false\n');
     for (const [relative, content] of Object.entries(item.files)) {
       const destination = path.join(sourceDir, relative);
       fs.mkdirSync(path.dirname(destination), { recursive: true });

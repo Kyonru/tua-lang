@@ -2,7 +2,7 @@
   "name": "tua",
   "displayName": "Tua",
   "description": "Build LOVE2D games in typed Lua with completion, visual previews, hot reload, tests, and debugging.",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "publisher": "SolenodonteLabs",
   "license": "MIT",
   "repository": {
@@ -48,8 +48,10 @@
     "onDebugResolve:lua-local",
     "onDebugDynamicConfigurations",
     "onLanguage:tua",
+    "onLanguage:tua-luau",
     "workspaceContains:**/tua.toml",
     "workspaceContains:**/*.tua",
+    "workspaceContains:**/*.luau",
     "onLanguage:tdialogue"
   ],
   "scripts": {
@@ -440,7 +442,7 @@
             "null"
           ],
           "default": null,
-          "description": "Report binary operators with statically incompatible operand types."
+          "description": "Compatibility setting for older projects. Luau checks operands according to the active type-checking mode."
         },
         "tua.diagnostics.uncalledLocalFunctions": {
           "type": [
@@ -755,8 +757,14 @@
                   "run",
                   "debug",
                   "hotReload",
+                  "task",
                   "package"
                 ]
+              },
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Workspace task label to execute in task mode."
               },
               "packageTarget": {
                 "type": "string",
@@ -2350,7 +2358,8 @@
           "Tua"
         ],
         "extensions": [
-          ".tua"
+          ".tua",
+          ".luau"
         ],
         "configuration": "./language-configuration.json",
         "icon": {
@@ -2363,6 +2372,13 @@
         "filenames": [
           "tua.toml"
         ]
+      },
+      {
+        "id": "tua-luau",
+        "aliases": [
+          "Tua (Standalone Luau)"
+        ],
+        "configuration": "./language-configuration.json"
       },
       {
         "id": "love-glsl",
@@ -2390,6 +2406,11 @@
     "grammars": [
       {
         "language": "tua",
+        "scopeName": "source.tua",
+        "path": "./syntaxes/tua.tmLanguage.json"
+      },
+      {
+        "language": "tua-luau",
         "scopeName": "source.tua",
         "path": "./syntaxes/tua.tmLanguage.json"
       },

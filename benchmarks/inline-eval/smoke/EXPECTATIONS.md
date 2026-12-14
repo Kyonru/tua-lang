@@ -1,5 +1,22 @@
 # Smoke expectation provenance
 
+## Luau migration
+
+The evaluator now replays the retained Luau suggestion menu and validates
+typed inline candidates using the same native route as the editor. Both
+executables evaluated 2,415 eligible scenarios. The native Phase 1 evaluator
+returned 244 suggestions, including 212 correct prefixes and 19 exact matches.
+The previous evaluator returned 262 suggestions, including 228 correct prefixes
+and 18 exact matches. Incorrect characters decreased from 92 to 89.
+
+The `--no-menu --records` control found changes only in typed-source records.
+Native Phase 1 returned 255 candidates instead of 272 and introduced 92
+incorrect characters instead of 137. Stock Lua records matched with menu
+simulation disabled. The new baseline covers the retained editor and preserves
+the same smoke fixtures and quality thresholds.
+
+## November 2026
+
 The 2026-11-07 refresh accounts for changed completion-menu selection, not a
 change to inline candidate generation or a parser relaxation.
 

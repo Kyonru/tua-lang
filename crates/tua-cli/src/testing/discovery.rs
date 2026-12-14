@@ -6,13 +6,15 @@ pub(super) fn list(workspace: &ProjectWorkspace, paths: &[&Path]) -> serde_json:
         .test_source_root()
         .unwrap_or_else(|| workspace.primary_source_root().to_owned());
     let files = paths.iter().map(|path| {
-        let parsed = crate::source::read_source_file(path).map_err(|error| vec![error]).and_then(|source| {
-            if path.extension().is_some_and(|ext| ext == "lua") {
-                tua_core::parse_lua_source(path, source)
-            } else { tua_core::parse_tua_source(path, source) }
+        let found = crate::source::read_source_file(path).map_err(|error| vec![error]).and_then(|source| {
+            if workspace.source_classification(path).is_typed() {
+                return tua_core::analysis::luau_test_discovery::discover_luau_tests(path, &source);
+            }
+            let parsed = tua_core::parse_lua_source(path, source)?;
+            Ok(tua_core::testing::discover_tests(&parsed))
         });
-        let (discovery, error) = match parsed {
-            Ok(parsed) => (tua_core::testing::discover_tests(&parsed), None),
+        let (discovery, error) = match found {
+            Ok(found) => (found, None),
             Err(diagnostics) => (tua_core::testing::TestDiscovery::default(), Some(tua_core::format_diagnostics_for_cli(&diagnostics))),
         };
         serde_json::json!({"path": path, "selector": path.strip_prefix(&root).unwrap_or(path), "cases": discovery.cases, "suites": discovery.suites, "error": error})

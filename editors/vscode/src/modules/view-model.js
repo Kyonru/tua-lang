@@ -34,6 +34,7 @@ function moduleGraphViewModel(response, focus = {}) {
     modules,
     edges,
     cycles,
+    inclusionLimited: Boolean(graph.inclusionLimited),
   };
 }
 
@@ -70,14 +71,19 @@ function moduleViewModel(module) {
     unresolvedDependencyCount: nonNegativeInteger(module.unresolvedDependencyCount),
     reverseDependencyCount: nonNegativeInteger(module.reverseDependencyCount),
     exports: (Array.isArray(module.exports) ? module.exports : [])
-      .filter((item) => typeof item?.name === "string" && item?.range)
+      .filter((item) => typeof item?.name === "string" && typeof item?.type === "string")
       .map((item) => ({
         name: item.name,
-        type: typeof item.type === "string" ? item.type : "any",
+        type: item.type,
+        typeOnly: Boolean(item.typeOnly),
+        truncated: Boolean(item.truncated),
+        invalid: Boolean(item.invalid),
+        uri: item.range ? (typeof item.uri === "string" ? item.uri : module.uri) : null,
         documentation: typeof item.documentation === "string" ? item.documentation : "",
         origin: knownExportOrigin(item.origin),
         range: item.range,
       })),
+    coverage: typeof module.coverage === "string" ? module.coverage : null,
     inclusionPath:
       typeof inclusionPath?.rootUri === "string"
         ? {
@@ -106,7 +112,7 @@ function moduleViewModel(module) {
 
 function edgeViewModel(edge, index) {
   const resolution = edge.resolution || {};
-  const status = ["resolved", "missing", "invalid", "duplicate"].includes(resolution.status)
+  const status = ["resolved", "external", "missing", "invalid", "duplicate"].includes(resolution.status)
     ? resolution.status
     : "invalid";
 

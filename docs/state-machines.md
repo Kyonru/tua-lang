@@ -85,8 +85,9 @@ configured state or event names.
 
 !!! tip "Let completion write callback signatures"
     Inside `callbacks`, start typing `on` and choose a generated callback such
-    as `onenterred` or `onbeforewarn`. The inserted function annotates `self`,
-    `event`, `from`, and `to` with the machine's exact unions.
+    as `onenterred` or `onbeforewarn`. The inserted function names the callback
+    parameters. Luau infers the machine type for `self` and the configured
+    event or state unions for `event`, `from`, and `to`.
 
 Hover inside nested options, events, and callbacks shows the specific field or
 parameter type. Definition on fixed fields such as `initial` and `name` opens a

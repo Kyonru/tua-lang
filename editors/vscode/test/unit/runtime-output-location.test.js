@@ -32,6 +32,8 @@ test("explicit Tua source and unmapped lines remain usable", () => {
     { path: "/game/src/main.tua", line: 8, character: 0 });
   assert.deepEqual(runtimeOutputLocation("src/other.tua:3: failed", "/game", []),
     { path: "/game/src/other.tua", line: 2, character: 0 });
+  assert.deepEqual(runtimeOutputLocation("nil value", "/game", maps, "/game/src/main.luau", 9),
+    { path: "/game/src/main.luau", line: 8, character: 0 });
   assert.equal(runtimeOutputLocation("ordinary output", "/game", maps), undefined);
 });
 

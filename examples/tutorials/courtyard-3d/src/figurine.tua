@@ -1,0 +1,40 @@
+type Point = { x: number, y: number, z: number }
+
+local function create()
+  local model = require("generated.figurine.model").load()
+  local actor = model:instance()
+  local clips = model:clipNames()
+  print("Figurine clips: " .. table.concat(clips, ", "))
+  local clip = "idle"
+  local yaw = 0
+  actor:play(clip)
+
+  local function update(dt: number, dx: number, dz: number)
+    local moving = dx * dx + dz * dz > (0.05 * dt) ^ 2
+    if moving then
+      yaw = math.atan2(dx, dz)
+    end
+    local nextClip = moving and "walk" or "idle"
+    if nextClip ~= clip then
+      actor:transitionTo(nextClip, 0.15)
+      clip = nextClip
+    end
+    actor:update(dt)
+  end
+
+  local function draw(frame: SceneFrame, feet: Point)
+    actor:draw(frame, {
+      position = feet,
+      yaw = yaw,
+      scale = { x = 1.5, y = 1.5, z = 1.5 },
+    })
+  end
+
+  local function release()
+    model:release()
+  end
+
+  return { update = update, draw = draw, release = release }
+end
+
+return { create = create }

@@ -8,7 +8,10 @@ fn asset_inventory_returns_grouped_usage_references_and_unused_diagnostics() {
     let ui = r#"local portrait = love.graphics.newImage("assets/player.png")
 "#;
 
-    temp.write("tua.toml", "source = \".\"\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = '.'\ntarget = 'love11-luajit'\n",
+    );
     temp.write("main.tua", main);
     temp.write("ui.lua", ui);
     temp.write("assets/player.png", "");
@@ -65,7 +68,7 @@ fn asset_inventory_excludes_configured_output_copies() {
         let temp = TempProject::new("asset-inventory-output");
         temp.write(
             "tua.toml",
-            &format!("source = \".\"\nout = \"{output_directory}\"\n"),
+            &format!("language = 'luau'\nsource = '.'\nout = '{output_directory}'\n"),
         );
         temp.write("main.tua", "local player = image \"assets/player.png\"\n");
         temp.write("assets/player.png", "");
@@ -94,4 +97,71 @@ fn asset_inventory_excludes_configured_output_copies() {
             .any(|asset| asset["path"] == format!("{output_directory}-art/kept.png")));
         assert_eq!(inventory["diagnostics"].as_array().unwrap().len(), 2);
     }
+}
+
+#[test]
+fn stock_asset_inventory_follows_luajit_sources_and_current_overlays() {
+    let temp = TempProject::new("stock-asset-inventory");
+    let raw = r#"local variant = 1ULL
+local image = --[[🕹]] love.graphics.newImage("assets/used.png")
+local function unrelated(love)
+    love.graphics.newImage("assets/unused.png")
+end
+"#;
+    let uri = temp.uri_for("main.lua");
+    temp.write("tua.toml", "source = '.'\ntarget = 'love11-luajit'\n");
+    temp.write("main.lua", raw);
+    temp.write("assets/used.png", "");
+    temp.write("assets/unused.png", "");
+
+    let mut server = TestServer::new();
+    for message in [
+        initialize_with_root(1, temp.uri()),
+        asset_inventory_request(2),
+        did_open(&uri, raw),
+        did_change(&uri, "local image = love.graphics.newImage(", 2),
+        asset_inventory_request(3),
+        did_change(
+            &uri,
+            &raw.replace("assets/used.png", "assets/unused.png"),
+            3,
+        ),
+        asset_inventory_request(4),
+    ] {
+        server.send(message);
+    }
+    let output = server.output();
+    let disk = &response_with_id(output, 2)["result"]["inventory"];
+    let pending = &response_with_id(output, 3)["result"]["inventory"];
+    let edited = &response_with_id(output, 4)["result"]["inventory"];
+    assert_eq!(disk["assets"][0]["path"], "assets/unused.png");
+    assert_eq!(disk["assets"][0]["usageCount"], 0);
+    assert_eq!(disk["assets"][1]["path"], "assets/used.png");
+    assert_eq!(disk["assets"][1]["usageCount"], 1);
+    let prefix = raw
+        .lines()
+        .nth(1)
+        .unwrap()
+        .split("\"assets")
+        .next()
+        .unwrap();
+    assert_eq!(
+        disk["assets"][1]["references"][0],
+        json!({
+            "uri": uri,
+            "range": {
+                "start": { "line": 1, "character": prefix.encode_utf16().count() },
+                "end": { "line": 1, "character": prefix.encode_utf16().count() + "\"assets/used.png\"".len() }
+            },
+            "loaderKind": "image"
+        })
+    );
+    assert_eq!(disk["diagnostics"].as_array().unwrap().len(), 1);
+    assert_eq!(pending["diagnostics"], json!([]));
+    assert_eq!(edited["assets"][0]["usageCount"], 1);
+    assert_eq!(edited["assets"][1]["usageCount"], 0);
+    assert_eq!(
+        edited["diagnostics"][0]["uri"],
+        temp.uri_for("assets/used.png")
+    );
 }

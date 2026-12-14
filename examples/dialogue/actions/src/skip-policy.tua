@@ -1,15 +1,6 @@
 -- Optional host policy, one instance per player. Never skips to an action target.
-type Request = { generation: number, visit: number, nodeId: string }
-type ActionView = { status: "ready" | "pending" | "resolved" | "rejected" | "cancelled" }
-type View = {
-  generation: number,
-  visit: number,
-  nodeId?: string,
-  suspended: boolean,
-  state: string,
-  action?: ActionView,
-}
-type Player = { snapshot: (self: any) -> View, cancel: (self: any) -> boolean }
+type Request = DialogueActionRequest
+type Player = typeof(require("forward").new(require("scene")))
 local function new()
   local owner: Player | nil = nil
   local function bind(player: Player)
@@ -20,7 +11,7 @@ local function new()
   local visit = -1
   local nodeId = ""
   local cancellable = false
-  local function begin(request: Request, cancel?: () -> nil)
+  local function begin(request: Request, cancel: (() -> ())?)
     assert(owner ~= nil, "bind skip policy before dispatch")
     generation = request.generation
     visit = request.visit

@@ -5,6 +5,7 @@ use std::path::Path;
 
 mod actions;
 pub mod contracts;
+pub mod editor;
 pub mod expressions;
 pub mod flow;
 mod media;
@@ -112,6 +113,51 @@ pub struct CharacterImport {
     pub module: DialogueName,
 }
 
+pub(crate) fn speaker_token(
+    source: &str,
+    position: SourcePosition,
+    prefix: bool,
+) -> Option<(String, SourceSpan)> {
+    let line = source.lines().nth(position.line.checked_sub(1)?)?;
+    let start = line.chars().count() - line.trim_start().chars().count() + 1;
+    let trimmed = line.trim_start();
+    let token_end = trimmed
+        .char_indices()
+        .find(|(_, ch)| !ch.is_alphanumeric() && !matches!(ch, '_' | '.' | '-'))
+        .map_or(trimmed.len(), |(byte, _)| byte);
+    let token = &trimmed[..token_end];
+    // A real authored alias prefix can be incomplete before an existing
+    // suffix/prose. Preserve its token for recovery without treating prose
+    // as a character module; callers require a resolved header alias.
+    if token.is_empty()
+        || (!trimmed[token_end..].trim_start().starts_with(':') && !token.contains('.'))
+    {
+        return None;
+    }
+    let end = start + token.chars().count();
+    if position.column < start || position.column > end {
+        return None;
+    }
+    let token = if prefix {
+        token.chars().take(position.column - start).collect()
+    } else {
+        token.to_owned()
+    };
+    Some((
+        token,
+        SourceSpan {
+            start: SourcePosition {
+                line: position.line,
+                column: start,
+            },
+            end: SourcePosition {
+                line: position.line,
+                column: end,
+            },
+        },
+    ))
+}
+
 /// The same directive parser serves strict validation and incomplete editor buffers.
 pub(crate) fn character_import(
     raw: &str,
@@ -167,20 +213,6 @@ pub(crate) fn character_imports(source: &str) -> Vec<CharacterImport> {
                 .or_else(|| events::event_import(line, index + 1))
                 .or_else(|| actions::action_import(line, index + 1))?
                 .ok()
-        })
-        .collect()
-}
-
-pub(crate) fn character_module_specifiers(
-    source: &str,
-) -> Vec<crate::module_link::ModuleSpecifierLiteral> {
-    character_imports(source)
-        .into_iter()
-        .map(|import| crate::module_link::ModuleSpecifierLiteral {
-            module: import.module.value,
-            span: import.module.span,
-            kind: crate::module_link::ModuleSpecifierKind::Require,
-            type_only: false,
         })
         .collect()
 }
@@ -1077,18 +1109,4 @@ impl Parser<'_> {
             Err(self.diagnostics)
         }
     }
-}
-
-// A validated asset has a typed export but no Lua symbols or executable body.
-// Dedicated dialogue queries will use the authored model, never generated offsets.
-pub(crate) fn parse_module_source(
-    path: &Path,
-    source: &str,
-) -> Result<crate::ParsedSource, Vec<Diagnostic>> {
-    // Syntax diagnostics and the authored model are cached separately by analysis.
-    // Keep an opaque Lua body even during incomplete edits, so dependency edges
-    // and typed asset exports remain available without inventing Lua symbols.
-    let mut parsed = crate::parse_lua_source(path, "return {}")?;
-    parsed.dialogue_imports = character_imports(source);
-    Ok(parsed)
 }

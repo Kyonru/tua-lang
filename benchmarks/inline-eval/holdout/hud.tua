@@ -1,7 +1,7 @@
 -- Frozen held-out fixture for inline-completion evaluation.
 -- Written before any threshold tuning; do not edit or use it for tuning.
 
-local messages: string[] = {}
+local messages: { string } = {}
 
 local hud = {
   font = love.graphics.newFont(14),

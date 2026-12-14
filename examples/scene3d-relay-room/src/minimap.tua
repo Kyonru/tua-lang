@@ -1,0 +1,68 @@
+local maze = require("maze")
+type Cell = maze.Cell
+local layout = require("layout")
+type Run = typeof(require("room").create(1))
+local PIXELS = 8
+local INSET = 12
+local TITLE = 24
+
+local function draw(run: Run, right: number, top: number)
+  local graphics = love.graphics
+  local width, height = maze.width * PIXELS, maze.height * PIXELS
+  local left = right - width - INSET * 2
+  graphics.setColor(0.036, 0.036, 0.053, 0.94)
+  graphics.rectangle("fill", left, top, width + INSET * 2, height + INSET + TITLE, 6, 6)
+  graphics.setColor(0.72, 0.75, 0.84)
+  graphics.print("EXPLORED", left + INSET, top + 7)
+  local x0, y0 = left + INSET, top + TITLE
+  local dungeon = run.layout.maze
+
+  local function marker(cell: Cell, r: number, g: number, b: number)
+    graphics.setColor(r, g, b)
+    graphics.circle("fill", x0 + (cell.x - 0.5) * PIXELS, y0 + (cell.y - 0.5) * PIXELS, 2.8)
+  end
+
+  for x = 1, maze.width do
+    for y = 1, maze.height do
+      local cell: Cell = { x = x, y = y }
+      if run.fog.remembers(cell) then
+        local lit = run.fog.sees(cell.x, cell.y)
+        if maze.open(dungeon.tiles, x, y) then
+          local shade = lit and 0.53 or 0.27
+          graphics.setColor(shade, shade, shade + 0.09)
+        else
+          graphics.setColor(0.10, 0.10, lit and 0.21 or 0.16)
+        end
+        graphics.rectangle(
+          "fill",
+          x0 + (x - 1) * PIXELS,
+          y0 + (y - 1) * PIXELS,
+          PIXELS - 1,
+          PIXELS - 1
+        )
+      end
+    end
+  end
+  if run.fog.remembers(dungeon.gate) then
+    if run.state.requestedDoor then
+      marker(dungeon.gate, 0.30, 0.87, 0.65)
+    else
+      marker(dungeon.gate, 0.91, 0.66, 0.32)
+    end
+  end
+  if not run.state.hasKey and run.fog.remembers(dungeon.key) then
+    marker(dungeon.key, 1, 0.79, 0.33)
+  end
+  if run.fog.remembers(dungeon.exit) then
+    marker(dungeon.exit, 0.37, 0.96, 0.70)
+  end
+  for _, guard in ipairs(run.guards) do
+    local cell = layout.cell(guard.body:shape().feet)
+    if run.fog.sees(cell.x, cell.y) then
+      marker(cell, 1, 0.41, 0.37)
+    end
+  end
+  marker(layout.cell(run.player:shape().feet), 0.34, 0.86, 1)
+end
+
+return { draw = draw }

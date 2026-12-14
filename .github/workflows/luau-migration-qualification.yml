@@ -1,0 +1,146 @@
+name: Public Luau Windows qualification
+
+on:
+  push:
+    branches:
+      - 'ci/luau-windows-final-82554595'
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  TUA_TEST_VSCODE_VERSION: '1.142.0'
+
+jobs:
+  windows:
+    name: Windows x64 CLI, VSIX, stock LÖVE and Rust suite
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - name: Prepare development dependencies
+        run: npm ci --prefix editors/vscode
+      - name: Prepare locked Rust cache
+        run: cargo fetch --locked --target x86_64-pc-windows-msvc
+      - name: Prepare pinned native input (development only)
+        run: python scripts/luau-migration/analyzer/prepare_deps.py --deps internal/qualification/deps --fetch
+      - name: Offline native build (Windows MSVC)
+        id: windows-build
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          python scripts/luau-migration/analyzer/build_native.py --deps internal/qualification/deps --native-out internal/qualification/native --native-work internal/qualification/build --jobs 3
+          if errorlevel 1 exit /b 1
+          set "TUA_LUAU_SPIKE_NATIVE=%CD%\internal\qualification\native\static"
+          set RUST_MIN_STACK=16777216
+          cargo build --release --locked --offline --package tua-cli --target x86_64-pc-windows-msvc
+          if errorlevel 1 exit /b 1
+          dumpbin /dependents target\x86_64-pc-windows-msvc\release\tua.exe > internal\qualification\linkage.txt
+          if errorlevel 1 exit /b 1
+          type internal\qualification\linkage.txt
+          findstr /i "tua_luau luau.dll" internal\qualification\linkage.txt && exit /b 1
+          exit /b 0
+      - name: Stage and verify artifacts (no publishing)
+        id: package
+        shell: bash
+        env:
+          TARGET: x86_64-pc-windows-msvc
+          EXE: tua.exe
+          VSCE_TARGET: win32-x64
+          SUFFIX: zip
+        run: |
+          set -euo pipefail
+          version="$(node scripts/sync-version.js --print)"
+          binary="target/$TARGET/release/$EXE"
+          test "$("$binary" --version)" = "tua $version"
+          mkdir -p editors/vscode/bin
+          cp "$binary" "editors/vscode/bin/$EXE"
+          if [[ "$RUNNER_OS" != Windows ]]; then chmod 755 "editors/vscode/bin/$EXE"; fi
+          python3 scripts/native_distribution.py --deps internal/qualification/deps \
+            --destination editors/vscode --target "$TARGET"
+          python3 scripts/formatter_sources.py editors/vscode
+          python3 scripts/package_release.py archive --repo-root . --binary "$binary" \
+            --version "$version" --target "$TARGET" --output dist --native-deps internal/qualification/deps
+          (
+            cd editors/vscode
+            npx --no-install vsce package --target "$VSCE_TARGET" \
+              --baseContentUrl "https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/editors/vscode" \
+              --baseImagesUrl "https://github.com/${GITHUB_REPOSITORY}/raw/${GITHUB_SHA}/editors/vscode" \
+              --out "../../dist/tua-$version-$VSCE_TARGET.vsix"
+          )
+          python3 scripts/smoke_release.py \
+            --archive "dist/tua-$version-$TARGET.$SUFFIX" \
+            --vsix "dist/tua-$version-$VSCE_TARGET.vsix" \
+            --version "$version" --target "$TARGET"
+          sha256sum "$binary" "dist/tua-$version-$TARGET.$SUFFIX" "dist/tua-$version-$VSCE_TARGET.vsix"
+      - name: Prepare pinned VS Code for the installed test
+        id: prepare-editor
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The download library can exit on a CDN stream reset before it
+          # reaches its own retry handler. Retry setup in a new process.
+          for attempt in 1 2 3; do
+            if node <<'TUA_EDITOR_DOWNLOAD'
+              const fs = require("node:fs");
+              const { downloadVSCodeExecutable } = require("./editors/vscode/test/vscode-executable");
+              downloadVSCodeExecutable().then(executable => {
+                if (!fs.existsSync(executable)) throw new Error("Pinned VS Code executable is missing");
+                fs.appendFileSync(process.env.GITHUB_ENV, `VSCODE_EXECUTABLE_PATH=${executable}\n`);
+              }).catch(error => { console.error(error); process.exitCode = 1; });
+          TUA_EDITOR_DOWNLOAD
+            then
+              exit 0
+            fi
+            if [[ "$attempt" != 3 ]]; then sleep "$((attempt * 2))"; fi
+          done
+          exit 1
+      - name: Stage the Windows stock LÖVE distribution
+        id: windows-love
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        shell: pwsh
+        run: ./scripts/luau-migration/stage_windows_love.ps1
+      - name: Exercise installed native VSIX (Windows)
+        if: ${{ !cancelled() && steps.prepare-editor.outcome == 'success' && steps.windows-love.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node scripts/sync-version.js --print)"
+          TUA_TEST_VSIX="$PWD/dist/tua-$version-win32-x64.vsix" \
+            node editors/vscode/test/real-server/adopted-run.js
+          TUA_TEST_VSIX="$PWD/dist/tua-$version-win32-x64.vsix" \
+            node editors/vscode/test/real-server/run.js
+          TUA_TEST_VSIX="$PWD/dist/tua-$version-win32-x64.vsix" \
+            node editors/vscode/test/real-server/sidebar-run.js
+      - name: Exercise the Windows stock runtime and fused package
+        if: ${{ !cancelled() && steps.windows-love.outcome == 'success' }}
+        shell: bash
+        env:
+          TUA_BIN: ${{ github.workspace }}/target/x86_64-pc-windows-msvc/release/tua.exe
+        run: node editors/vscode/scripts/adopted-runtime-host.js
+      - name: Offline native Rust tests (Windows MSVC)
+        if: ${{ !cancelled() && steps.windows-build.outcome == 'success' }}
+        shell: cmd
+        env:
+          RUST_MIN_STACK: '16777216'
+          TUA_TEST_CLI: ${{ github.workspace }}\target\x86_64-pc-windows-msvc\release\tua.exe
+          TUA_LUAU_SPIKE_NATIVE: ${{ github.workspace }}\internal\qualification\native\static
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cargo test --no-fail-fast --locked --offline --workspace --target x86_64-pc-windows-msvc

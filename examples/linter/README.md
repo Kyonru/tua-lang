@@ -1,7 +1,7 @@
 # linter
 
-Intentionally broken Tua sources demonstrating every rule in the standard
-lint set. This is a diagnostic fixture, not a buildable example project.
+Standard Luau sources with intentional diagnostic examples for declarations,
+control flow, library calls, symbols, and directives.
 
 From the repository root:
 
@@ -11,13 +11,7 @@ cd examples/linter
 ../../target/debug/tua lint
 ```
 
-The command is expected to print warnings and exit with status `1`. Each source
-comment names the rule and diagnostic code exercised immediately below it.
-
-There is deliberately no `tua.toml`: the default `src` layout is sufficient,
-and omitting a project file keeps this intentionally failing fixture out of the
-buildable example and benchmark suites.
-
-`DeprecatedGlobal` is omitted because it requires a host runtime catalog that
-Tua does not currently provide. `DeprecatedApi` is demonstrated through
-explicit `---@deprecated` project metadata.
+The command prints diagnostics and exits with status `1` by design. Comments
+next to the examples identify the diagnostic codes. The files use ordinary
+formatter output. Layout-sensitive lint cases are exercised separately in
+the compiler tests.

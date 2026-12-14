@@ -1,12 +1,12 @@
 use super::*;
-use crate::parse_tua_source;
+use crate::parse_lua_source;
 use crate::source_text::position_at;
 
 const SOURCE: &str = r#"
 local Player = require("player")
 local value = 1
 
-local function outer(value: number)
+local function outer(value)
   local result = value
 
   do
@@ -21,7 +21,7 @@ print(Player.make(), love.graphics, configured, missing)
 "#;
 
 fn scope_map() -> ScopeMap {
-    let parsed = parse_tua_source("src/main.tua", SOURCE).expect("source should parse");
+    let parsed = parse_lua_source("src/main.lua", SOURCE).expect("source should parse");
 
     scope_map_parsed_source_with_globals(&parsed, ["configured"])
 }
@@ -30,7 +30,7 @@ fn scope_map() -> ScopeMap {
 fn same_name_locals_in_nested_scopes_resolve_independently() {
     let map = scope_map();
     let outer_value = map
-        .symbol_at_position(position_at(SOURCE, "value: number"))
+        .symbol_at_position(position_at(SOURCE, "value)"))
         .expect("outer parameter should resolve");
     let inner_value = map
         .symbol_at_position(position_at(SOURCE, "value = result + 1"))
@@ -105,7 +105,7 @@ type = customType
 local after = type(value)
 return before, after
 "#;
-    let parsed = parse_tua_source("src/main.tua", source).expect("source should parse");
+    let parsed = parse_lua_source("src/main.lua", source).expect("source should parse");
     let map = scope_map_parsed_source(&parsed);
     let type_kinds = map
         .references()
@@ -124,33 +124,6 @@ return before, after
 }
 
 #[test]
-fn global_writes_bound_side_effect_import_navigation() {
-    let source = "before()\nbefore = function() end\nafter = function() end\nafter()\nlocal function nested()\n  dynamic = 1\nend\ndynamic()\n";
-    let parsed = parse_tua_source("src/main.tua", source).expect("source should parse");
-    let map = scope_map_parsed_source(&parsed);
-    assert!(!map.may_override_imported_global("before", SourcePosition { line: 1, column: 1 }));
-    assert!(map.may_override_imported_global("before", SourcePosition { line: 2, column: 1 }));
-    assert!(map.may_override_imported_global("after", SourcePosition { line: 4, column: 1 }));
-    assert!(map.may_override_imported_global("dynamic", SourcePosition { line: 8, column: 1 }));
-    assert!(!map.may_override_imported_global("missing", SourcePosition { line: 8, column: 1 }));
-
-    let global_table = "_G.loadAssets = function() end\n_G['other'] = 1\n_G[key] = 2\n";
-    let parsed =
-        parse_tua_source("src/global-table.tua", global_table).expect("source should parse");
-    let map = scope_map_parsed_source(&parsed);
-    assert!(map.may_override_imported_global(
-        "loadAssets",
-        SourcePosition {
-            line: 1,
-            column: 20
-        }
-    ));
-    assert!(!map.may_override_imported_global("unrelated", SourcePosition { line: 2, column: 1 }));
-    assert!(map.may_override_imported_global("other", SourcePosition { line: 3, column: 1 }));
-    assert!(map.may_override_imported_global("unrelated", SourcePosition { line: 4, column: 1 }));
-}
-
-#[test]
 fn colon_method_self_resolves_to_implicit_parameter() {
     let source = r#"
 local Account = {}
@@ -159,7 +132,7 @@ function Account:deposit(amount)
   self.balance = self.balance + amount
 end
 "#;
-    let parsed = parse_tua_source("src/account.tua", source).expect("source should parse");
+    let parsed = parse_lua_source("src/account.lua", source).expect("source should parse");
     let map = scope_map_parsed_source(&parsed);
     let self_symbol = map
         .symbol_at_position(position_at(source, "self.balance"))
@@ -170,27 +143,6 @@ end
 
     assert_eq!(declaration.name, "self");
     assert_eq!(declaration.kind, ScopeDeclarationKind::Parameter);
-}
-
-#[test]
-fn table_shape_fields_are_available_as_scope_declarations() {
-    let parsed = parse_tua_source(
-        "src/player.tua",
-        r#"
-type Player = {
-  hp: number,
-}
-"#,
-    )
-    .expect("source should parse");
-    let map = scope_map_parsed_source(&parsed);
-    let field = map
-        .declarations()
-        .iter()
-        .find(|declaration| declaration.name == "hp")
-        .expect("table field should be present");
-
-    assert_eq!(field.kind, ScopeDeclarationKind::TableField);
 }
 
 fn reference_names(references: &[ScopeReference]) -> Vec<&str> {

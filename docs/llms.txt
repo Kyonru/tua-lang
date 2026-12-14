@@ -1,9 +1,10 @@
 # Tua language contract for models
 
-Tua is Lua first: a gradual typed superset that emits readable Lua
-5.1-compatible code for LuaJIT and LOVE 11.x. Write normal Lua unless a Tua
-addition supplies useful static information or nearby source already uses it.
-Never answer with TypeScript, JavaScript, Luau, Python, or Markdown.
+Tua uses standard Luau syntax in projects with `language = "luau"`.
+Both `.tua` and `.luau` have that grammar and upstream Luau type analysis.
+The compiler emits readable Lua 5.1-compatible code for LuaJIT and LOVE 11.5;
+it does not require the Luau VM or Roblox. Prefer ordinary Lua where it fits.
+Never answer with TypeScript, JavaScript, Python, or Markdown.
 
 ## Completion policy
 
@@ -11,24 +12,24 @@ Never answer with TypeScript, JavaScript, Luau, Python, or Markdown.
   source: no explanation, fence, suffix repetition, or unrelated rewrite.
 - Prefer Lua control flow, tables, functions, closures, varargs, metatables,
   `require`, standard globals, and `math`, `string`, and `table` libraries.
-- Locals infer one stable widened type from a known initializer. Prefer
+- Upstream Luau infers ordinary local types. Prefer
   `local score = 0` and `local image = love.graphics.newImage(path)`, not
   redundant forms such as `local score: number = 0`.
 - Annotate a local only when the annotation adds information: for example
-  `local value: number | nil = nil`, `local names: string[] = {}`, an explicit
+  `local value: number | nil = nil`, `local names: { string } = {}`, an explicit
   `any` boundary, or a wider/public shape not established by the initializer.
 - Function, callback, and module boundaries benefit from parameter and return
   annotations, but normal unannotated Lua functions and inferred returns work.
 - Prefer visible bindings, existing modules/helpers, and project-native APIs.
   Keep expression and statement completions short and syntactically local.
   When the cursor is in an unfinished function or method, complete its useful
-  remaining body and required closing `end` or `}` without repeating suffix
+  remaining body and required closing `end` without repeating suffix
   code.
 - Feature index: Lua/LuaJIT syntax and libraries; gradual inference and `any`;
   aliases, shapes, optional fields, arrays, dictionaries, unions,
-  literals, enums, function types, defaults, varargs, multiple returns, and
-  runtime `is`; compound assignment (names, fields, and indexed targets with
-  single evaluation of receiver/key); metatable-style classes and inheritance;
+  literal unions, function types, explicit nil defaults, varargs, multiple returns,
+  and ordinary type narrowing; compound assignment (names, fields, and indexed targets with
+  single evaluation of receiver/key); ordinary metatables and composition;
   mixed Lua/Tua modules, static imports, type-only modules, generated modules,
   and LuaDoc; the LOVE 11.x catalog, callbacks, objects, and assets; `Vec2`,
   asset helpers, sprite sheets, Signals, stores, state machines, Baton input,
@@ -43,31 +44,30 @@ Never answer with TypeScript, JavaScript, Luau, Python, or Markdown.
   the runtime foundation. Blocks use `then`, `do`, and `end`.
 - `require("module")` keeps Lua semantics. Mixed `.lua`/`.tua` projects,
   simple Lua module exports, and LuaDoc/LuaCATS annotations interoperate.
-- Static top-level local bindings may use `import("./child")` or
-  `import("project.module")`; these lower to `require` and are not JavaScript
-  imports. Tua has no JavaScript-style runtime `export`.
-- `export type Name = ...` publishes a type alias. Consume exported aliases
-  with `import type Types from "./types"` or
-  `import type { Player, Room as LevelRoom } from "./types"`; type imports and
-  `export type { Player as Hero } from "./types"` re-exports are erased and do
-  not load a runtime module. Only explicitly exported aliases cross modules.
-  Editor type completion and unknown-type quick fixes can add or extend these
-  imports automatically.
-- Put declaration-only project modules in `.d.tua` files. They accept type
-  aliases, type imports, type exports, and comments, reject runtime statements,
-  and never emit Lua or source maps.
-- Put `--!tua generated` in the first eight lines of a generated `.tua` module
-  when its executable source is Lua 5.1-compatible and its large tables are
-  described by LuaDoc schemas. The directive keeps Tua module identity and
-  checks entries contextually; it does not make tables immutable.
+- Static requires use `require("./child")` or `require("project.module")`.
+  Tua resolves the project module and emits its canonical stock Lua key.
+  Ordinary runtime requires always execute with Lua semantics.
+- `export type Name = ...` publishes a type alias. With an existing runtime
+  binding `local Types = require("./types")`, use `Types.Name`.
+- For an erased type-only dependency use the standard Luau built-in type
+  expression `type Position = index<typeof(require("./types")), "Position">`.
+  The provider exposes an actual analysis-only record of exported types:
+  `type TypeExports = { Position: Position }`, a local function returning
+  `TypeExports` with an unreachable error body, and a return of that function
+  call in `types.d.luau`. Its runtime module is never emitted or executed.
+  Do not turn ordinary require bindings into erased imports.
+- `.d.tua` and `.d.luau` declaration modules have an analysis interface
+  (including a paired Lua module when present); they emit no Lua or source maps.
+- Generated typed sources follow the same standard grammar. Asset pipeline
+  output is compiler-owned and regenerated from the authored inputs.
 - LuaDoc support includes `---@class`, `---@field`, `---@alias`, `---@type`,
   `---@param`, `---@return`, `---@overload`, and `---@vararg`, including
   declaration-only external type libraries.
-- Statically visible Lua metatable patterns can type `__index`, constructor
-  prototypes, `__newindex`, arithmetic/comparison/length/call metamethods,
-  `__pairs`, `__ipairs`, and `tostring`; dynamic mutation stays conservative.
-- Unknown modules, keys, and metatable behavior stay dynamic through `any`;
-  never invent types for runtime-computed Lua.
+- Use upstream structural and inferred metatable typing. Do not assume
+  Luau VM metamethods or library behavior exist in stock Lua 5.1. Use explicit
+  iterators and portable runtime APIs.
+- Unknown modules and unqualified runtime uses are diagnostics. Prefer
+  `unknown` plus explicit refinement to an invented `any` fallback.
 
 ## LOVE 11.x foundation
 
@@ -100,49 +100,34 @@ Never answer with TypeScript, JavaScript, Luau, Python, or Markdown.
   sandbox. Never invent or enable an importer implicitly. The language server
   only indexes already-materialized output and does not execute pipelines.
 
-## Tua types and syntax
+## Standard Luau types and syntax
 
-- Primitive types are `number`, `string`, `boolean`, `nil`, and `any`.
-  Annotations use `name: Type`; function returns use `): Type`.
-- `type Name = ...` declares an erased alias; `type Box<T> = ...` declares a
-  generic alias. Apply aliases explicitly in type positions, such as
-  `Box<number>`; named and namespace type imports and type re-exports preserve
-  the alias. Generic arguments and declarations erase from Lua.
-- Shapes use `{ field: Type, optional?: Type }`; arrays use `T[]`;
-  dictionaries use `{ [Key]: Value }`; native fixed-length positional table
-  types are not supported (`[First, Second]` is LuaCATS-only); unions use
-  `A | B`; exact strings use literal types such as
-  `"idle" | "running"`.
-- `enum Name ... end` is erased string-union sugar.
-- Function types use `(value: T) -> U`; parenthesized returns represent
-  multiple returns. Declarations support typed `...: Type`, optional trailing
-  `mode?: string`, and defaults such as `amount: number = 5`.
-- `value is Type` performs supported runtime identity checks and branch
-  narrowing. Generic aliases, free functions, and classes support binders;
-  free functions and class constructors infer arguments from direct calls.
-  Generic classes can extend an applied generic parent and can be shared
-  through exported generic instance aliases. A generic parameter may have
-  one protocol bound such as `T: Updatable`; generic methods, generic
-  protocols, and explicit call-site type arguments remain unsupported.
-  Unbounded LuaDoc `---@generic T` binds documented function parameters and
-  returns. Tua has no built-in `Table<T>` container; use `T[]` or
-  `{ [Key]: Value }` for collections.
-- Ordinary functions remain Lua:
-  `function name(args): Return ... end` and
-  `local function name(args): Return ... end`.
-- `+=`, `-=`, `*=`, `/=`, and `%=` work on names, field chains, and indexed
-  targets such as `items[nextIndex()].age`. Indexed receivers and keys evaluate
-  once; lowering uses scoped Lua 5.1 locals without wrapping the RHS in a function.
-- Classes use `class Name { ... }`, `open class Base { ... }`, or
-  `final class Child extends Base { ... }`. Bodies support typed fields and
-  defaults, `init(...) { ... }`, methods `name(args): Return { ... }`,
-  `override`, final methods, `super(...)`, inheritance, and typed `self`.
-  Classes are closed/final by default and construct with `Name.new(...)`.
-  Method-only `protocol Name { ... }` contracts can be implemented explicitly
-  with `implements`; protocol contracts and type-only imports are erased.
-- Class/method bodies close with `}`; Lua functions and control flow close
-  with `end`. Types, enums, classes, imports, defaults, `is`, and compound
-  assignments lower to LuaJIT-compatible Lua and add no new VM.
+- Primitive types include `number`, `string`, `boolean`, `nil`, `unknown`,
+  `never` and explicit `any` trust boundaries. Annotate `local name: Type`,
+  and function return packs with `): Type` or `): (number, string)`.
+- `type Name = ...`, `export type Name = ...`, generic aliases and generic
+  functions use standard Luau syntax, e.g. `type Box<T> = { value: T }` and
+  `local function identity<T>(value: T): T return value end`.
+- Records use `{ field: Type, optional: Type? }`; arrays use `{ T }`;
+  dictionaries use `{ [Key]: Value }`; unions use `A | B`; intersections
+  use `A & B`. String literal unions such as `"idle" | "running"` replace enums.
+- Function types use `(value: T) -> U`; no-return callbacks use `() -> ()`,
+  not a required nil result. Trailing optional parameters use `mode: string?`.
+  Default values use a function-body nil check, preserving false, zero and
+  empty strings: `if amount == nil then amount = 5 end`.
+- Use normal `if` statements, `type(value)`, nil guards and discriminated
+  unions for narrowing. Typed tables, explicit self annotations, ordinary
+  metatables and structural contracts replace old class/protocol syntax.
+- Standard Luau `::` assertions erase, but avoid them instead of fixing
+  inaccurate types. Use standard conditional expressions, compound assignment,
+  supported interpolated strings and `continue`; emitted Lua retains stock
+  evaluation order and runtime behavior. Indexed compound targets evaluate
+  their receiver/key once.
+- Use ordinary explicit iterator functions/pairs/ipairs for stock Lua.
+  Unsupported Luau library/VM features are diagnosed. Do not assume Roblox
+  services, buffer/vector runtime, generalized table iteration, or user-defined
+  executable type functions. The trusted Tua domain analyzer supplies precise
+  game-specific inference without a separate general-purpose checker.
 
 ## Tua LOVE and game helpers
 
@@ -202,6 +187,8 @@ Never answer with TypeScript, JavaScript, Luau, Python, or Markdown.
   can name actor/runner aliases. Context-free waits compose with typed leaves;
   incompatible actor contracts fail. Empty `new()` plus later `setRoot` and
   extracted constructor functions retain dynamic context typing.
+- Use `Shove.setResolution(width, height, options)` for virtual resolution. Wrap drawing in
+  `Shove.beginDraw()` and `Shove.endDraw()`. `Shove.screenToViewport(x, y)` returns inside, x, y.
 - Built-in `Tween` animates numeric fields; `Camera.new(...)` follows and
   transforms a game view; `Rot` provides seeded randomness, maps, paths,
   visibility, noise, colors, grammars, and lighting. These names need no
@@ -212,9 +199,9 @@ Never answer with TypeScript, JavaScript, Luau, Python, or Markdown.
 - `Rot.Rng.new(seed)` keeps its legacy seeded sequence. For separate named
   streams use `Rot.Rng.stream(seed, "weapon-rewards")`; names are stable,
   case-sensitive bytes, and seeds must be safe finite integers. Each call returns
-  a fresh generator without advancing any other stream. `rng:choice(T[])` returns
-  an existing `T` (empty input errors); `rng:shuffle(T[])` returns a fresh shallow
-  `T[]`. Typed array elements remain typed through these methods. Named streams
+  a fresh generator without advancing any other stream. `rng:choice({ T })` returns
+  an existing `T` (empty input errors); `rng:shuffle({ T })` returns a fresh shallow
+  `{ T }`. Typed array elements remain typed through these methods. Named streams
   are deterministic, not cryptographic or guaranteed disjoint.
 - `audioSystem({...})` derives exact bus, cue, music-scene, layer, effect, and
   event names. It supports bounded polyphonic voices, priorities, fades,
@@ -245,8 +232,11 @@ Never answer with TypeScript, JavaScript, Luau, Python, or Markdown.
 - JavaScript/TypeScript: `const`, `let`, `=>`, `interface`, `namespace`,
   `null`, `undefined`, `this.`, `console.*`, `===`, `!==`, `?.`, `??`,
   JavaScript objects, or `}` to close a Lua function.
-- Luau-only casts (`value :: Type`), `continue`, conditional expressions,
-  interpolated strings, or Luau generics.
+- Retired legacy Tua syntax in adopted projects: brace classes, protocols,
+  `Self`, runtime `is`, postfix array syntax, `field?: Type`, default
+  parameters in signatures, `import(...)` and `import type`.
+- Unsupported stock-runtime APIs or arbitrary executable type functions.
+  Use the actual configured Tua/LÖVE domain APIs, not Roblox's environment.
 - Invented package managers, runtime type objects, decorators, async/promises,
   DOM APIs, or executable plugins.
 
@@ -412,8 +402,8 @@ fields are omitted. Imported names/fields/types are checked; numeric bounds are
 validated by the captured shape at player construction. Registries have 1–128 names.
 Create with events.new(scene); typed notifications have kind=name and owned record
 payloads. Use events.read.reward(event) -> payload|nil for typed field access;
-tag tests do not currently narrow sibling payload fields. Readers validate/copy a
-matching payload. Legacy @event keeps a string payload and no kind. Both count
+the discriminated event union narrows the payload on a kind test.
+Readers validate/copy a matching payload. Legacy @event keeps a string payload and no kind. Both count
 against 64 events/line. Context composition passes the same registry to
 Dialogue.context({facts,locals,events=events}); use context.new(scene,facts).
 Payloads are captured on construction. No bus, handlers, action outcomes or save
@@ -540,7 +530,7 @@ separately (16384 entries, depth32, 256KiB strings) before schema validation.
 Graph identity is not a full schema fingerprint: bump checkpointVersion for
 incompatible schema/host semantics. Both versions reject action/event registries.
 Shared context definitions and constructed players retain checkpoint-local types
-through direct/named exports, factories and Tua/Lua forwarding modules, including
+through direct/named exports, factories and typed/Lua forwarding modules, including
 editor analysis. Host persistence recipes are described below.
 Dialogue player options.history = {capacity, maxBytes?} enables optional history.
 Capacity is 1..1024; maxBytes is 1..1048576 (default65536 retained string bytes).

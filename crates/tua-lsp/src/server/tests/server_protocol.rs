@@ -254,47 +254,19 @@ fn initialize_advertises_pull_diagnostics_when_supported() {
     assert_eq!(provider["workspaceDiagnostics"], false);
 }
 #[test]
-fn cache_stats_request_reports_analysis_cache_reuse() {
-    let uri = "file:///tmp/cache-stats.tua";
-    let source = r#"type Player = { hp: number }
-local player: Player = { hp = 10 }
-player.hp = player.hp - 1
-"#;
-    let mut server = TestServer::new();
-
-    server.send(did_open(uri, source));
-    server.send(hover_request(2, uri, source, "Player ="));
-    server.send(completion_request(3, uri, source, "player."));
-    server.send(cache_stats_request(4));
-
-    let stats = &response_with_id(server.output(), 4)["result"];
-
-    assert!(stats["parse"]["misses"].as_u64().unwrap_or(0) >= 1);
-    assert!(stats["parse"]["hits"].is_number());
-    assert!(stats["hir"]["hits"].is_number());
-    assert!(stats["scope"]["hits"].is_number());
-    assert!(stats["symbolIndex"]["hits"].is_number());
-    assert!(stats["usageIndex"]["hits"].is_number());
-    assert!(stats["usageIndex"]["misses"].as_u64().unwrap_or(0) >= 1);
-    assert!(stats["completionContext"]["hits"].is_number());
-    assert_eq!(
-        stats["completionContext"]["misses"].as_u64(),
-        Some(0),
-        "known current-file field completion should bypass the project completion cache"
-    );
-    assert!(stats["invalidations"].is_number());
-}
-
-#[test]
 fn health_request_reports_server_revision_queues_cache_and_latency() {
-    let uri = "file:///tmp/health.tua";
+    let project = TempProject::new("server-health-native");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let uri = &project.uri_for("src/main.tua");
     let source = "local player = { x = 1 }\nplayer.\n";
     let mut server = TestServer::new();
 
+    server.send(initialize_with_root(1, project.uri()));
     server.send(did_open(uri, source));
     server.send(trigger_character_completion_request(
         2, uri, source, "player.", ".",
     ));
+    assert_completion_labels(server.output(), 2, ["x"]);
     server.send(health_request(3));
 
     let health = &response_with_id(server.output(), 3)["result"];
@@ -446,11 +418,13 @@ fn trace_summarizes_noisy_editor_background_requests() {
 }
 #[test]
 fn debug_trace_logs_typing_and_completion_state() {
+    let project = TempProject::new("debug-trace-native");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     let mut server = TestServer::new();
-    let uri = "file:///tmp/debug-trace.tua";
+    let uri = &project.uri_for("src/main.tua");
     let source = "local outside_function = { x = 1 }\nprint(ou)\nprint(outside_function.x)\n";
 
-    server.send(initialize_with_trace_options(
+    let mut initialize = initialize_with_trace_options(
         1,
         json!({
             "trace": {
@@ -458,10 +432,16 @@ fn debug_trace_logs_typing_and_completion_state() {
             },
             "logVerbosity": "debug"
         }),
-    ));
+    );
+    initialize["params"]["rootUri"] = json!(project.uri());
+    server.send(initialize);
     server.send(did_open(uri, source));
     server.send(did_change(uri, source, 2));
     server.send(invoked_completion_request(2, uri, source, "print(o"));
+    assert_eq!(
+        completion_with_label(server.output(), 2, "outside_function")["label"],
+        "outside_function"
+    );
     server.send(hover_request(4, uri, source, "outside_function"));
     server.send(definition_request(
         3,
@@ -487,42 +467,44 @@ fn debug_trace_logs_typing_and_completion_state() {
     );
 
     assert!(
-        log_messages.iter().any(|message| message.contains(
-            "tua document opened: uri=file:///tmp/debug-trace.tua languageId=tua version=1"
-        )),
+        log_messages.iter().any(|message| {
+            message.contains(&format!(
+                "tua document opened: uri={uri} languageId=tua version=1"
+            ))
+        }),
         "debug trace should log document open state: {log_messages:#?}"
     );
     assert!(
-        log_messages.iter().any(|message| message.contains(
-            "tua document changed: uri=file:///tmp/debug-trace.tua version=2 changes=[range=full"
-        )),
+        log_messages.iter().any(|message| message.contains(&format!(
+            "tua document changed: uri={uri} version=2 changes=[range=full"
+        ))),
         "debug trace should log document change state: {log_messages:#?}"
     );
     assert!(
         log_messages.iter().any(|message| {
-            message.contains("tua completion response: id=2 uri=file:///tmp/debug-trace.tua")
+            message.contains(&format!("tua completion response: id=2 uri={uri}"))
                 && message.contains("docVersion=2")
                 && message.contains("prefix=\"o\"")
                 && message.contains("line=\"print(ou)\"")
                 && message.contains("effectivePrefix=\"ou\"")
                 && message.contains("items=")
                 && message.contains("labels=")
-                && message.contains("outside_function")
+                && message.contains("labelsMore=")
                 && message.contains("elapsedMs=")
         }),
         "debug trace should log completion response state: {log_messages:#?}"
     );
     assert!(
         log_messages.iter().any(|message| {
-            message.contains("tua definition response: id=3 uri=file:///tmp/debug-trace.tua")
-                && message.contains("result=file:///tmp/debug-trace.tua")
+            message.contains(&format!("tua definition response: id=3 uri={uri}"))
+                && message.contains(&format!("result={uri}"))
                 && message.contains("elapsedMs=")
         }),
         "debug trace should log definition response state: {log_messages:#?}"
     );
     assert!(
         log_messages.iter().any(|message| {
-            message.contains("tua hover response: id=4 uri=file:///tmp/debug-trace.tua")
+            message.contains(&format!("tua hover response: id=4 uri={uri}"))
                 && message.contains("docVersion=2")
                 && message.contains("result=hover")
                 && message.contains("outside_function")

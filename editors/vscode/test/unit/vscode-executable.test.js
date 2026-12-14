@@ -1,8 +1,10 @@
 "use strict";
 
 const assert = require("assert/strict");
+const path = require("node:path");
 const test = require("node:test");
 const {
+  downloadVSCodeExecutable,
   localVSCodeCliArgs,
   MACOS_EXECUTABLES,
   localVSCodeExecutable,
@@ -48,6 +50,38 @@ test("unsupported platforms let @vscode/test-electron select its executable", ()
   );
 });
 
+
+test("the pinned macOS download finds Code when the test library returns Electron", async () => {
+  const directory = path.join("downloads", "Visual Studio Code.app", "Contents", "MacOS");
+  const electron = path.join(directory, "Electron");
+  const code = path.join(directory, "Code");
+  const version = "1.142.0";
+  assert.equal(await downloadVSCodeExecutable({
+    version,
+    platform: "darwin",
+    existsSync: candidate => candidate === code,
+    download: async options => {
+      assert.deepEqual(options, { version, timeout: 30000 });
+      return electron;
+    },
+  }), code);
+});
+
+test("a transient version lookup can recover without switching editor versions", async () => {
+  let attempts = 0;
+  const version = "1.142.0";
+  const executable = await downloadVSCodeExecutable({
+    version,
+    platform: "linux",
+    download: async options => {
+      assert.equal(options.version, version);
+      if (++attempts === 1) throw Object.assign(new Error("DNS lookup timed out"), { code: "EAI_AGAIN" });
+      return "/installed/code";
+    },
+  });
+  assert.equal(executable, "/installed/code");
+  assert.equal(attempts, 2);
+});
 
 test("installed VSIX testing resolves VSCodium's sibling CLI and preserves arguments", () => {
   const args = ["/app/bin/code", "--user-data-dir=/tmp/profile"];

@@ -1,6 +1,6 @@
 -- Bundled DiceBear Lorelei images; the host still owns portrait backgrounds and lifetime.
 local function new()
-  local images: { [string]: Image } = {}
+  local images: { [string]: Image? } = {}
   local disposed = false
   for _, id in ipairs({
     "mara",
@@ -41,7 +41,9 @@ local function new()
     end
     disposed = true
     for _, image in pairs(images) do
-      image:release()
+      if image then
+        image:release()
+      end
     end
     images = {}
   end

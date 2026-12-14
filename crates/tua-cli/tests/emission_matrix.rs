@@ -15,17 +15,19 @@ fn emitted_language_matrix_runs_with_lua() {
         return;
     };
     let temp = TempDir::new("emission-matrix");
-    fs::write(temp.path().join(CONFIG_FILE), DEFAULT_CONFIG_TEXT).unwrap();
+    fs::write(
+        temp.path().join(CONFIG_FILE),
+        format!("language = \"luau\"\n{DEFAULT_CONFIG_TEXT}"),
+    )
+    .unwrap();
     fs::create_dir_all(temp.path().join("src")).unwrap();
     fs::write(
         temp.path().join("src/values.tua"),
         r#"type Pair = { left: number, right: number }
-enum Direction
-  "left"
-  "right"
-end
-local function pair(left: number, right: number = 4): Pair
-  return { left = left, right = right }
+export type Direction = "left" | "right"
+
+local function pair(left: number, right: number?): Pair
+  return { left = left, right = if right == nil then 4 else right }
 end
 local function two(): (number, number)
   return 3, 7
@@ -36,10 +38,12 @@ return { pair = pair, two = two }
     .unwrap();
     fs::write(
         temp.path().join("src/main.tua"),
-        r#"local Values = require("values")
-local plain = require("plain")
+        r#"local Values = require("./values")
+local plain = require("./plain")
 local pair = Values.pair(2)
+local direction: Values.Direction = "left"
 assert(pair.left == 2 and pair.right == 4)
+assert(Values.pair(2, 0).right == 0 and direction == "left")
 assert(plain.value == "lua")
 
 local first, second = Values.two()
@@ -61,13 +65,13 @@ local nextValue = counter(4)
 assert(nextValue() == 5 and nextValue() == 6)
 
 local value: string | number = "ready"
-if value is string then
+if type(value) == "string" then
   assert(value == "ready")
 else
   error("string is check failed")
 end
 value = 9
-if value is number then
+if type(value) == "number" then
   assert(value == 9)
 else
   error("number is check failed")

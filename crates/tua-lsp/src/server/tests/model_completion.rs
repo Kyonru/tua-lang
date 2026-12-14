@@ -2,7 +2,8 @@ use super::*;
 
 #[test]
 fn inline_context_and_validation_are_versioned_and_stale_safe() {
-    let uri = "file:///tmp/model-completion.tua";
+    let temp = TempProject::new("standalone-model-validation");
+    let uri = &temp.uri_for("main.luau");
     let source = "local value: number = ";
     let mut server = TestServer::new();
     server.send(did_open(uri, source));
@@ -23,23 +24,51 @@ fn inline_context_and_validation_are_versioned_and_stale_safe() {
     assert!(context["sourceFingerprint"].as_str().is_some());
     assert!(context["prompt"]
         .as_str()
-        .is_some_and(|prompt| prompt.contains("Tua language contract")));
+        .is_some_and(|prompt| prompt.contains("Standard Luau syntax")));
 
     server.send(validate_request(2, uri, &context, "1", 1));
     let accepted = &response_with_id(server.output(), 2)["result"];
     assert_eq!(accepted["status"], "accepted");
     assert_eq!(accepted["insertText"], "1");
 
-    server.send(did_change(uri, "local value: number = 2", 2));
-    server.send(validate_request(3, uri, &context, "1", 1));
-    let stale = &response_with_id(server.output(), 3)["result"];
+    server.send(validate_request(3, uri, &context, "\"wrong\"", 1));
+    let wrong = &response_with_id(server.output(), 3)["result"];
+    assert_eq!(wrong["status"], "rejected");
+    assert_eq!(wrong["reason"], "new_error");
+
+    server.send(validate_request(8, uri, &context, "{", 1));
+    let unfinished = &response_with_id(server.output(), 8)["result"];
+    assert_eq!(unfinished["status"], "rejected");
+    assert_eq!(unfinished["reason"], "new_error");
+
+    let config_uri = temp.uri_for(".luaurc");
+    server.send(did_open(&config_uri, r#"{"languageMode":"strict"}"#));
+    server.send(validate_request(4, uri, &context, "1", 1));
+    let stale = &response_with_id(server.output(), 4)["result"];
     assert_eq!(stale["status"], "rejected");
     assert_eq!(stale["reason"], "stale");
+
+    server.send(inline_context_request(5, uri, source, source, 1));
+    let refreshed = response_with_id(server.output(), 5)["result"].clone();
+    assert_ne!(refreshed["analysisRevision"], context["analysisRevision"]);
+    server.send(validate_request(6, uri, &refreshed, "1", 1));
+    assert_eq!(
+        response_with_id(server.output(), 6)["result"]["status"],
+        "accepted"
+    );
+
+    server.send(did_change(uri, "local value: number = 2", 2));
+    server.send(validate_request(7, uri, &refreshed, "1", 1));
+    assert_eq!(
+        response_with_id(server.output(), 7)["result"]["reason"],
+        "stale"
+    );
 }
 
 #[test]
 fn inline_context_skips_comments_and_converts_utf16_positions() {
-    let uri = "file:///tmp/model-completion-utf16.tua";
+    let temp = TempProject::new("standalone-model-utf16-comments");
+    let uri = &temp.uri_for("main.luau");
     let prefix = "local icon = \"😀\"; local value = ";
     let source = format!("{prefix}\n-- no completion");
     let mut server = TestServer::new();
@@ -80,19 +109,28 @@ fn inline_context_skips_comments_and_converts_utf16_positions() {
 
 #[test]
 fn inline_context_reports_complete_function_generation_scope() {
-    let uri = "file:///tmp/model-completion-function.tua";
+    let temp = TempProject::new("standalone-model-function-scope");
+    let uri = &temp.uri_for("main.luau");
     let source = "function update(dt: number)\n  ";
     let mut server = TestServer::new();
     server.send(did_open(uri, source));
     server.send(inline_context_request(1, uri, source, source, 1));
 
-    let context = &response_with_id(server.output(), 1)["result"];
+    let context = response_with_id(server.output(), 1)["result"].clone();
     assert_eq!(context["completionScope"], "function");
     assert_eq!(context["maxCompletionLines"], 64);
     assert_eq!(context["maxCompletionBytes"], 8 * 1024);
     assert!(context["prompt"]
         .as_str()
         .is_some_and(|prompt| prompt.contains("Complete the remainder of the current function")));
+
+    let statements = ["print(dt)"; 10].join("\n  ");
+    let body = format!("{statements}\nend");
+    server.send(validate_request(2, uri, &context, &body, 1));
+    assert_eq!(
+        response_with_id(server.output(), 2)["result"]["status"],
+        "accepted"
+    );
 }
 
 fn inline_context_request(id: u64, uri: &str, source: &str, needle: &str, version: u64) -> Value {
@@ -129,7 +167,8 @@ fn validate_request(id: u64, uri: &str, context: &Value, candidate: &str, versio
 
 #[test]
 fn model_context_and_stale_rejection_round_trip_utf16_positions() {
-    let uri = "file:///tmp/model-utf16.tua";
+    let temp = TempProject::new("standalone-model-utf16-version");
+    let uri = &temp.uri_for("main.luau");
     let source = "local label = '😀'; local value: number = ";
     let mut server = TestServer::new();
     server.send(did_open(uri, source));
