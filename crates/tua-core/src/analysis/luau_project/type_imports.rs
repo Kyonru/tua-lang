@@ -7,9 +7,13 @@ use super::{
 use crate::analysis::luau_definitions::qualified_game_runtime_modules;
 use crate::analysis::luau_spike::{
     LuauCancellation, LuauDocumentSymbolKind, LuauError, LuauMissingType, LuauRequireScan,
-    LuauRequireScanStatus, LuauSymbolsStatus, LuauTypeImportCandidate, MAX_TYPE_IMPORT_CANDIDATES,
+    LuauRequireScanStatus, LuauSymbolsStatus, LuauTypeImportCandidate,
+    LuauTypeImportCompletionContext, MAX_TYPE_IMPORT_CANDIDATES,
 };
-use crate::{AssistEdit, AssistKind, CodeAction, ProjectWorkspace, SourceSpan, TextEdit};
+use crate::{
+    AssistEdit, AssistKind, CodeAction, Completion, CompletionKind, ProjectWorkspace, SourceSpan,
+    TextEdit,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -17,6 +21,26 @@ use std::path::{Path, PathBuf};
 pub(in crate::analysis) struct TypeImportTarget {
     pub candidate: LuauTypeImportCandidate,
     literal: String,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::analysis) enum TypeImportSelection<'a> {
+    Names(&'a BTreeSet<String>),
+    Prefix(&'a str),
+}
+
+impl TypeImportSelection<'_> {
+    fn matches(&self, name: &str) -> bool {
+        match self {
+            Self::Names(names) => names.contains(name),
+            Self::Prefix(prefix) => name.starts_with(prefix),
+        }
+    }
+}
+
+pub(in crate::analysis) struct TypeImportTargets {
+    pub candidates: Vec<TypeImportTarget>,
+    pub incomplete: bool,
 }
 
 fn cancelled(cancellation: Option<&LuauCancellation>) -> Result<(), LuauError> {
@@ -52,14 +76,14 @@ fn reverse_dependents(entry: &Path, requires: &[LuauResolvedRequire]) -> BTreeSe
 #[allow(clippy::too_many_arguments)]
 pub(super) fn candidate_targets(
     entry: &Path,
-    requested: &BTreeSet<String>,
+    requested: TypeImportSelection<'_>,
     scans: &BTreeMap<PathBuf, LuauRequireScan>,
     resolved: &ResolvedRevision,
     workspace: &ProjectWorkspace,
     modules: &ModulePathIndex,
     host: &LuauHostModules,
     cancellation: Option<&LuauCancellation>,
-) -> Result<Vec<TypeImportTarget>, LuauError> {
+) -> Result<TypeImportTargets, LuauError> {
     let dependent = reverse_dependents(entry, &resolved.requires);
     let game_keys = qualified_game_runtime_modules(workspace.config())
         .into_iter()
@@ -84,7 +108,7 @@ pub(super) fn candidate_targets(
             .symbols
             .iter()
             .filter(|symbol| {
-                symbol.kind == LuauDocumentSymbolKind::TypeAlias && requested.contains(&symbol.name)
+                symbol.kind == LuauDocumentSymbolKind::TypeAlias && requested.matches(&symbol.name)
             })
             .map(|symbol| symbol.name.clone())
             .collect::<BTreeSet<_>>();
@@ -126,6 +150,12 @@ pub(super) fn candidate_targets(
         };
         for name in names {
             if result.len() >= MAX_TYPE_IMPORT_CANDIDATES {
+                if matches!(requested, TypeImportSelection::Prefix(_)) {
+                    return Ok(TypeImportTargets {
+                        candidates: result,
+                        incomplete: true,
+                    });
+                }
                 return Err(LuauError::InvalidInput(
                     "Too many possible type-import contracts; narrow the code action selection"
                         .into(),
@@ -140,7 +170,10 @@ pub(super) fn candidate_targets(
             });
         }
     }
-    Ok(result)
+    Ok(TypeImportTargets {
+        candidates: result,
+        incomplete: false,
+    })
 }
 
 fn lua_string(text: &str) -> String {
@@ -160,13 +193,12 @@ fn lua_string(text: &str) -> String {
     result
 }
 
-pub(in crate::analysis) fn compose(
+fn alias_edit(
     entry: &Path,
+    target: &TypeImportTarget,
     source: &str,
-    missing: &[&LuauMissingType],
-    targets: &[TypeImportTarget],
-    contracts: &[LuauTypeImportCandidate],
-) -> Vec<CodeAction> {
+    insertion: crate::SourcePosition,
+) -> TextEdit {
     let newline = if source
         .split_once('\n')
         .is_some_and(|(first, _)| first.ends_with('\r'))
@@ -175,6 +207,55 @@ pub(in crate::analysis) fn compose(
     } else {
         "\n"
     };
+    let name = &target.candidate.name;
+    let literal = lua_string(&target.literal);
+    let key = lua_string(name);
+    TextEdit {
+        path: entry.to_path_buf(),
+        span: SourceSpan {
+            start: insertion,
+            end: insertion,
+        },
+        new_text: format!("type {name} = index<typeof(require({literal})), {key}>{newline}"),
+    }
+}
+
+pub(in crate::analysis) fn completions(
+    entry: &Path,
+    source: &str,
+    context: &LuauTypeImportCompletionContext,
+    targets: &[TypeImportTarget],
+    contracts: &[LuauTypeImportCandidate],
+) -> Vec<Completion> {
+    let Some(insertion) = context.insertion.to_source_position(source) else {
+        return Vec::new();
+    };
+    targets
+        .iter()
+        .filter(|target| contracts.contains(&target.candidate))
+        .map(|target| Completion {
+            label: target.candidate.name.clone(),
+            kind: CompletionKind::TypeAlias,
+            detail: Some(format!("Import type from {}", target.literal)),
+            documentation: None,
+            deprecation: None,
+            insert_text: Some(target.candidate.name.clone()),
+            filter_text: None,
+            is_snippet: false,
+            module_path: Some(target.candidate.module.clone()),
+            source_module: Some(target.literal.clone()),
+            additional_text_edits: vec![alias_edit(entry, target, source, insertion)],
+        })
+        .collect()
+}
+
+pub(in crate::analysis) fn compose(
+    entry: &Path,
+    source: &str,
+    missing: &[&LuauMissingType],
+    targets: &[TypeImportTarget],
+    contracts: &[LuauTypeImportCandidate],
+) -> Vec<CodeAction> {
     targets
         .iter()
         .filter(|target| contracts.contains(&target.candidate))
@@ -184,24 +265,13 @@ pub(in crate::analysis) fn compose(
                 .find(|fact| fact.name == target.candidate.name)?;
             let position = fact.insertion.to_source_position(source)?;
             let name = &fact.name;
-            let literal = lua_string(&target.literal);
-            let key = lua_string(name);
             Some(CodeAction {
                 title: format!("Import type '{name}' from {}", target.literal),
                 kind: AssistKind::QuickFix,
                 edit: AssistEdit {
                     changes: BTreeMap::from([(
                         entry.to_path_buf(),
-                        vec![TextEdit {
-                            path: entry.to_path_buf(),
-                            span: SourceSpan {
-                                start: position,
-                                end: position,
-                            },
-                            new_text: format!(
-                                "type {name} = index<typeof(require({literal})), {key}>{newline}"
-                            ),
-                        }],
+                        vec![alias_edit(entry, target, source, position)],
                     )]),
                     create_files: Vec::new(),
                 },

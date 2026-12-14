@@ -178,8 +178,7 @@ Completion combines syntax context with local and project semantics. It covers:
 - exported project types, with qualified erased type-only import edits and
   unknown-type import quick fixes;
 - Lua builtins and supported LuaDoc tags, types, and generated annotations;
-- `require(...)` and static `import(...)` paths, module members, and
-  auto-import candidates;
+- literal `require(...)` paths, module members, and auto-import candidates;
 - LOVE globals, object methods, enums, callbacks, and asset paths;
 - expected-type table constructors, including union discriminators, recursive
   array/table members, and contextually typed callbacks from configured
@@ -188,6 +187,12 @@ Completion combines syntax context with local and project semantics. It covers:
   Signals, and other Tua helpers;
 - statement snippets for `if`/`then`/`end`, loops, `repeat`/`until`, `do`/`end`,
   functions and common game-helper workflows.
+
+In an adopted `.tua` or `.luau` file, selecting an exported project type in
+a type annotation can insert an erased alias such as
+`type Player = index<typeof(require("./types")), "Player">`. The checked
+module must export the type and the corresponding contract field. The alias
+and its `require` are erased when Tua emits Lua.
 
 For comment placement, supported annotation effects, and the **document function**
 completion, see [Comments And Documentation](comments.md).

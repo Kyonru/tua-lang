@@ -880,10 +880,8 @@ impl AnalysisHost {
         config: &super::luau_project_config::EffectiveLuauConfig,
         cancellation: Option<&super::luau_spike::LuauCancellation>,
     ) -> Result<Vec<crate::CodeAction>, super::luau_spike::LuauError> {
-        use super::luau_spike::{
-            LuauEditorOperation, LuauEditorOptions, LuauError, LuauQuery, LuauQueryDetails,
-            LuauStatus,
-        };
+        use super::luau_project::type_imports;
+        use super::luau_spike::{LuauError, LuauQueryDetails, LuauStatus};
         let path = &analysis.analysis.entry;
         let vfs = self.vfs.snapshot();
         if !analysis.analysis.stamp.matches(self.revision, &vfs) {
@@ -923,7 +921,91 @@ impl AnalysisHost {
             .iter()
             .map(|fact| fact.name.clone())
             .collect::<std::collections::BTreeSet<_>>();
-        let modules = self.module_path_index(&vfs);
+        let (targets, contracts) = self.qualify_luau_type_imports(
+            workspace,
+            path,
+            &vfs,
+            type_imports::TypeImportSelection::Names(&names),
+            definitions,
+            config,
+            cancellation,
+        )?;
+        Ok(type_imports::compose(
+            path,
+            source,
+            &missing,
+            &targets.candidates,
+            &contracts,
+        ))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn luau_type_import_completions(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        analysis: &super::luau_project::LuauProjectAnalysis,
+        context: &super::luau_spike::LuauTypeImportCompletionContext,
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<(Vec<crate::Completion>, bool), super::luau_spike::LuauError> {
+        use super::luau_project::type_imports;
+        use super::luau_spike::{LuauError, LuauStatus};
+        let path = &analysis.analysis.entry;
+        let vfs = self.vfs.snapshot();
+        if !analysis.analysis.stamp.matches(self.revision, &vfs) {
+            return Err(LuauError::Stale {
+                revision: analysis.analysis.revision(),
+                accepted_revision: self.revision,
+            });
+        }
+        if analysis.analysis.status != LuauStatus::Checked
+            || !workspace.source_classification(path).is_typed()
+        {
+            return Ok((Vec::new(), false));
+        }
+        let source = vfs.source(path).ok_or_else(|| {
+            LuauError::InvalidInput("Missing authored type completion source".into())
+        })?;
+        let (targets, contracts) = self.qualify_luau_type_imports(
+            workspace,
+            path,
+            &vfs,
+            type_imports::TypeImportSelection::Prefix(&context.prefix),
+            definitions,
+            config,
+            cancellation,
+        )?;
+        Ok((
+            type_imports::completions(path, source, context, &targets.candidates, &contracts),
+            targets.incomplete,
+        ))
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    #[allow(clippy::too_many_arguments)]
+    fn qualify_luau_type_imports(
+        &self,
+        workspace: &crate::ProjectWorkspace,
+        path: &Path,
+        vfs: &VfsSnapshot,
+        selection: super::luau_project::type_imports::TypeImportSelection<'_>,
+        definitions: &str,
+        config: &super::luau_project_config::EffectiveLuauConfig,
+        cancellation: Option<&super::luau_spike::LuauCancellation>,
+    ) -> Result<
+        (
+            super::luau_project::type_imports::TypeImportTargets,
+            Vec<super::luau_spike::LuauTypeImportCandidate>,
+        ),
+        super::luau_spike::LuauError,
+    > {
+        use super::luau_spike::{
+            LuauEditorOperation, LuauEditorOptions, LuauError, LuauQuery, LuauQueryDetails,
+            LuauStatus,
+        };
+        let modules = self.module_path_index(vfs);
         let targets = {
             let mut projects = self
                 .luau_projects
@@ -936,16 +1018,16 @@ impl AnalysisHost {
                 })?
                 .type_import_targets(
                     self.revision,
-                    &vfs,
+                    vfs,
                     workspace,
                     &modules,
                     path,
-                    &names,
+                    selection,
                     cancellation,
                 )?
         };
-        if targets.is_empty() {
-            return Ok(Vec::new());
+        if targets.candidates.is_empty() {
+            return Ok((targets, Vec::new()));
         }
         let result = self.luau_editor_analysis(
             workspace,
@@ -957,6 +1039,7 @@ impl AnalysisHost {
                 operation: Some(LuauEditorOperation::TypeImports),
                 options: Some(LuauEditorOptions {
                     type_import_candidates: targets
+                        .candidates
                         .iter()
                         .map(|target| target.candidate.clone())
                         .collect(),
@@ -976,16 +1059,15 @@ impl AnalysisHost {
         let Some(LuauQueryDetails::TypeImports { contracts }) = result
             .analysis
             .queries
-            .first()
-            .and_then(|query| query.details.as_ref())
+            .into_iter()
+            .next()
+            .and_then(|query| query.details)
         else {
             return Err(LuauError::Transport(
                 "Missing checked type import contracts".into(),
             ));
         };
-        Ok(super::luau_project::type_imports::compose(
-            path, source, &missing, &targets, contracts,
-        ))
+        Ok((targets, contracts))
     }
 
     /// Project-wide upstream semantic query, with one retained session per

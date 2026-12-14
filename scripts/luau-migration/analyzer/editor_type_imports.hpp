@@ -31,6 +31,53 @@ inline std::optional<Position> typeImportInsertion(const SourceModule& source, c
     return view.authored.offset(point) ? std::optional<Position>(point) : std::nullopt;
 }
 
+inline std::optional<Json> typeImportCompletionContext(const SourceModule& source, const AutocompleteResult& result,
+    Position cursor, const IndexedEditorSource& view, const Json& facts)
+{
+    if (result.context != AutocompleteContext::Type || !source.root)
+        return std::nullopt;
+    const AstTypeReference* reference = nullptr;
+    for (auto it = result.ancestry.rbegin(); it != result.ancestry.rend(); ++it)
+        if ((reference = (*it)->as<AstTypeReference>()))
+            break;
+    if (!reference || reference->prefix || reference->hasParameterList || !reference->name.value ||
+        cursor <= reference->nameLocation.begin || cursor > reference->nameLocation.end ||
+        cursor.line != reference->nameLocation.begin.line || !validRenameIdentifier(reference->name.value))
+        return std::nullopt;
+    const size_t prefixLength = cursor.column - reference->nameLocation.begin.column;
+    const auto spelling = view.spelling(reference->nameLocation);
+    if (prefixLength < 2 || prefixLength > spelling.size() || spelling != reference->name.value)
+        return std::nullopt;
+    if (facts.contains("projectGlobalWrites"))
+        for (const auto& write : facts.at("projectGlobalWrites"))
+            if (write == "require" || write == "_G.require" || write == "_G")
+                return std::nullopt;
+    for (const auto statement : source.root->body)
+        if (auto alias = statement->as<AstStatTypeAlias>(); alias && alias->name == "index")
+            return std::nullopt;
+
+    const auto replacement = view.exact(reference->nameLocation);
+    const auto insertion = typeImportInsertion(source, view);
+    if (!replacement || !insertion || *insertion > replacement->begin)
+        return std::nullopt;
+    return Json{{"prefix", std::string(spelling.substr(0, prefixLength))},
+        {"replace", span(*replacement)}, {"insertion", Json::array({insertion->line, insertion->column})}};
+}
+
+inline std::optional<Json> ownedTypeImportCompletionContext(const SourceModule& source, const AutocompleteResult& result,
+    const ModuleName& entry, Position cursor, const Json& request,
+    const tua_domain_spike::ProjectionMapping& projection, const Json& facts)
+{
+    if (result.context != AutocompleteContext::Type ||
+        request.value("sourceRoles", Json::object()).value(entry, "authored") != "authored")
+        return std::nullopt;
+    const auto& text = request.at("sources").at(entry).get_ref<const std::string&>();
+    const auto mapped = projection.modules.find(entry);
+    const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
+    IndexedEditorSource view{text, mapping};
+    return typeImportCompletionContext(source, result, cursor, view, facts);
+}
+
 inline Json missingTypeImports(const Module& module, const SourceModule& source,
     const IndexedEditorSource& view, const Json& facts,
     const std::shared_ptr<FrontendCancellationToken>& cancellation)

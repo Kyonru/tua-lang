@@ -7294,19 +7294,17 @@ qualification, and M8 requires a replay using its final HEAD.
   A value expression and a quoted string produced no type context.
   `native-type-import-completion-feasibility/report.log` SHA
   `90794708e238b594aba0a5059d5a66f45a84bd77fa0559a4c4217aeea68d8a78`.
-- The checked type-import edit passed format, check and build. The emitted
+- Type completion now uses upstream type context and the same checked
+  qualifier as the erased import quick fix. Candidate qualification is
+  bounded and uses the retained frontend and shared module resolver. The
+  linked test accepted a re-export and excluded a mismatched returned type
+  and a same-prefix runtime value. It also checked CRLF edits and stale
+  resolve. The stdio edit passed format, check and build. The emitted
   program ran under Lua 5.1 and LuaJIT with the declaration module absent.
-  The separate type-completion draft uses the same checked qualifier and
-  authored replacement span. It stays in local evidence while the linked
-  LuaCATS and graph replays run.
+  `native-editor-completion-candidate/linked-featured.log` SHA
+  `b7df8fc9956d206215ce82bfddbe622c5ba5a3a7d965b9a96fc3a96179139e8e`.
   `native-type-import-completion-feasibility/erasure/report.json` SHA
   `e175d2daf4641d128ed576773e75ea70f7c51ccd54a121185bfd6d953cc64d67`.
-  `native-type-import-completion-feasibility/type-import-completion.patch` SHA
-  `d683077b096d5f87772a8a58f9f55e3eb028e6618b68b5add51e94f29c8eb5a9`.
-  The mirrored native adapter syntax check accepted the type-context
-  change against the pinned headers.
-  `native-type-import-completion-feasibility/native-context-syntax-mirror.log`
-  SHA `27840183507df208481fef278512a1094b604cc2064d6f202b2b6f2ab25307d3`.
 - The isolated Linux guest became reachable after its first startup
   readiness timeout. The focused LuaCATS and graph checks use the existing
   Linux x64 image with container networking disabled. The tracked-source

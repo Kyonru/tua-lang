@@ -939,9 +939,9 @@ impl ProjectSession {
         workspace: &ProjectWorkspace,
         modules: &ModulePathIndex,
         entry: &Path,
-        names: &BTreeSet<String>,
+        selection: type_imports::TypeImportSelection<'_>,
         cancellation: Option<&LuauCancellation>,
-    ) -> Result<Vec<type_imports::TypeImportTarget>, LuauError> {
+    ) -> Result<type_imports::TypeImportTargets, LuauError> {
         let resolved = self
             .resolution
             .as_ref()
@@ -964,7 +964,7 @@ impl ProjectSession {
         )?;
         type_imports::candidate_targets(
             entry,
-            names,
+            selection,
             &scans,
             resolved,
             workspace,

@@ -892,6 +892,37 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn adopted_type_import_completions(
+        &self,
+        analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,
+        context: &tua_core::analysis::luau_spike::LuauTypeImportCompletionContext,
+        cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
+    ) -> Result<(Vec<Completion>, bool), LuauError> {
+        let Some(workspace) = self.luau_workspace_for_path(&analysis.analysis.entry) else {
+            return Ok((Vec::new(), false));
+        };
+        let inputs = self.luau_inputs.get(workspace.root()).ok_or_else(|| {
+            LuauError::InvalidInput("Missing type import completion workspace".into())
+        })?;
+        let definitions = inputs
+            .definitions
+            .as_ref()
+            .map_err(|error| LuauError::InvalidInput(error.clone()))?;
+        let effective = inputs
+            .effective
+            .as_ref()
+            .map_err(|error| LuauError::InvalidInput(error.clone()))?;
+        self.core.luau_type_import_completions(
+            workspace,
+            analysis,
+            context,
+            definitions,
+            effective,
+            Some(cancellation),
+        )
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn adopted_inspections(
         &self,
         analysis: &tua_core::analysis::luau_project::LuauProjectAnalysis,

@@ -2912,6 +2912,85 @@ register()
 }
 
 #[test]
+fn adopted_luau_type_completion_inserts_a_checked_erased_import() {
+    let project = TempProject::new("adopted-checked-type-completion");
+    project.write("tua.toml", CONFIG);
+    project.write(
+        "src/types.d.luau",
+        r#"export type Player = { name: string }
+local function interface(): { Player: Player }
+    error("analysis-only")
+end
+return interface()
+"#,
+    );
+    project.write(
+        "src/wrong.d.tua",
+        "export type PlayerState = { hp: number }\nreturn { PlayerState = false }\n",
+    );
+    project.write("src/domain.luau",
+        "local function PlayerFactory()\n  return {}\nend\nreturn { PlayerFactory = PlayerFactory }\n");
+    let main = "--!strict\r\nlocal player: Pla = { name = \"Ada\" }\r\nlocal value = Pla\r\nreturn player\r\n";
+    project.write("src/main.tua", main);
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, main));
+    server.send(completion_request(2, &uri, main, "player: Pla"));
+    let item = completion_with_label(server.output(), 2, "Player");
+    assert_eq!(range_text(main, &item["textEdit"]["range"]), "Pla");
+    assert_eq!(item["textEdit"]["newText"], "Player");
+    let labels = completion_labels(server.output(), 2);
+    assert!(
+        !labels.contains(&"PlayerState") && !labels.contains(&"PlayerFactory"),
+        "{labels:?}"
+    );
+    server.send(completion_resolve_request(3, item.clone()));
+    let edit = &response_with_id(server.output(), 3)["result"]["additionalTextEdits"][0];
+    assert_eq!(edit["range"]["start"], json!({"line": 1, "character": 0}));
+    assert_eq!(edit["range"]["end"], edit["range"]["start"]);
+    assert_eq!(
+        edit["newText"],
+        "type Player = index<typeof(require(\"./types\")), \"Player\">\r\n"
+    );
+
+    let inserted = edit["newText"].as_str().unwrap().to_owned();
+    server.send(completion_request(4, &uri, main, "value = Pla"));
+    assert!(!completion_labels(server.output(), 4).contains(&"Player"));
+    let updated = format!(
+        "--!strict\r\n{}local player: Player = {{ name = \"Ada\" }}\r\nreturn player\r\n",
+        inserted,
+    );
+    server.send(did_change(&uri, &updated, 2));
+    server.send(pull(5, &uri));
+    assert!(document_diagnostic_items(server.output(), 5).is_empty());
+    server.send(completion_resolve_request(6, item));
+    assert_eq!(
+        response_with_id(server.output(), 6)["error"]["code"],
+        -32801
+    );
+
+    let reexport = r#"export type Hero = index<typeof(require("./types")), "Player">
+local function interface(): { Hero: Hero }
+    error("analysis-only")
+end
+return interface()
+"#;
+    project.write("src/api.d.tua", reexport);
+    let api_uri = project.uri_for("src/api.d.tua");
+    server.send(did_open(&api_uri, reexport));
+    let next = "local hero: Her = { name = \"Ada\" }\nreturn hero\n";
+    server.send(did_change(&uri, next, 3));
+    server.send(completion_request(7, &uri, next, "hero: Her"));
+    let hero = completion_with_label(server.output(), 7, "Hero");
+    assert_eq!(hero["data"]["sourceModule"], "./api");
+    assert_eq!(
+        hero["additionalTextEdits"][0]["newText"],
+        "type Hero = index<typeof(require(\"./api\")), \"Hero\">\n"
+    );
+}
+
+#[test]
 fn adopted_luau_type_only_autoimport_uses_checked_export_contract_not_guessed_shape() {
     let project = TempProject::new("adopted-native-type-import");
     project.write("tua.toml", CONFIG);

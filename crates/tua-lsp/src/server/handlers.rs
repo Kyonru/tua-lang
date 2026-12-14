@@ -362,10 +362,7 @@ impl LspServer {
             || uri.is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
             || (matches!(
                 method,
-                "tua/signalGraph"
-                    | "tua/audioGraph"
-                    | "tua/objectPoolGraph"
-                    | "tua/ecsGraph"
+                "tua/signalGraph" | "tua/audioGraph" | "tua/objectPoolGraph" | "tua/ecsGraph"
             ) && self.analysis.has_luau_game_graph_workspaces())
             || (matches!(method, "tua/assetInventory" | "tua/localizationCatalog")
                 && self.analysis.has_luau_projects())
@@ -1248,7 +1245,7 @@ impl LspServer {
                         return self.adopted_details_response(id, details, document.source);
                     }
                     if complete {
-                        let items = query
+                        let mut items = query
                             .ordered_completions()
                             .into_iter()
                             .filter_map(|(label, ty)| {
@@ -1271,9 +1268,44 @@ impl LspServer {
                                 Some(item)
                             })
                             .collect::<Vec<_>>();
+                        let mut incomplete = query.completion_incomplete;
+                        if let Some(context) = &query.type_import_context {
+                            let (imports, limited) = match self
+                                .analysis
+                                .adopted_type_import_completions(&analysis, context, cancellation)
+                            {
+                                Ok(imports) => imports,
+                                Err(error) => return adopted_error(id, error),
+                            };
+                            incomplete |= limited;
+                            let replacement = context.replace.to_source_span(document.source);
+                            for completion in imports {
+                                if query.completions.contains_key(&completion.label) {
+                                    continue;
+                                }
+                                let mut item = lsp_completion_from_core(
+                                    document.uri,
+                                    position,
+                                    completion.clone(),
+                                    replacement,
+                                    self.client_completion_label_details,
+                                    document.source,
+                                );
+                                item["data"]["tuaNativeCompletion"] = json!(true);
+                                item["data"]["tuaNativeRevision"] = json!(self.analysis.revision());
+                                item["data"]["tuaNativeTypeImport"] = json!(true);
+                                item["data"]["position"] =
+                                    lsp_position_for_source(document.source, position);
+                                items.push(lsp_resolved_completion_item(
+                                    item,
+                                    Some(completion),
+                                    document.source,
+                                ));
+                            }
+                        }
                         response(
                             id,
-                            json!({"isIncomplete":query.completion_incomplete,
+                            json!({"isIncomplete":incomplete,
                                 "usageRankingLimited":query.usage_ranking_limited,"items":items}),
                         )
                     } else {
@@ -1461,6 +1493,13 @@ impl LspServer {
         else {
             return error_response(id, -32602, "Missing native completion identity".into());
         };
+        if item
+            .pointer("/data/tuaNativeTypeImport")
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
+            return response(id, item);
+        }
         let Some(cancellation) = tokens.luau.as_ref() else {
             return error_response(id, -32603, "Missing native Luau cancellation".into());
         };

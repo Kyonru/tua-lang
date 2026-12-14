@@ -6,7 +6,7 @@ use super::super::{
     LuauSnapshotStamp, LuauSpan,
 };
 use super::LuauCodeActionDiagnostic;
-use crate::{Diagnostic, SourceSpan};
+use crate::{Diagnostic, SourcePosition, SourceSpan};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,49 @@ pub struct LuauMissingType {
     pub name: String,
     pub diagnostic: LuauCodeActionDiagnostic,
     pub insertion: LuauBytePosition,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct LuauTypeImportCompletionContext {
+    pub prefix: String,
+    pub replace: LuauSpan,
+    pub insertion: LuauBytePosition,
+}
+
+pub(super) fn validate_type_import_completion_context(
+    context: Option<&LuauTypeImportCompletionContext>,
+    requested: bool,
+    position: SourcePosition,
+    source: &str,
+) -> Result<(), LuauError> {
+    let Some(context) = context else {
+        return Ok(());
+    };
+    let cursor = LuauBytePosition::from_source_position(source, position)
+        .ok_or_else(|| transport("Invalid native type import completion cursor"))?;
+    let lines = AuthoredLines::new(source);
+    let range = context.replace;
+    let token = lines
+        .0
+        .get(range.start.0 as usize)
+        .and_then(|line| line.get(range.start.1 as usize..range.end.1 as usize));
+    if !requested
+        || cursor.0 != range.start.0
+        || range.start.0 != range.end.0
+        || cursor <= range.start
+        || cursor > range.end
+        || context.insertion > range.start
+        || lines.position(context.insertion).is_none()
+        || context.prefix.len() < 2
+        || token.is_none_or(|token| {
+            !identifier(token)
+                || token.get(..cursor.1.saturating_sub(range.start.1) as usize)
+                    != Some(context.prefix.as_str())
+        })
+    {
+        return Err(transport("Invalid authored type import completion context"));
+    }
+    Ok(())
 }
 
 fn identifier(name: &str) -> bool {

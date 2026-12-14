@@ -21,7 +21,8 @@ use code_action_details::{
 mod type_import_details;
 pub use type_import_details::*;
 use type_import_details::{
-    valid_type_import_candidates, validate_missing_types, validate_type_import_contracts,
+    valid_type_import_candidates, validate_missing_types, validate_type_import_completion_context,
+    validate_type_import_contracts,
 };
 #[path = "code_lens_details.rs"]
 mod code_lens_details;
@@ -806,6 +807,16 @@ pub(super) fn validate_and_remap(
         validate_member_context(
             query.member_context.as_ref(),
             expected.complete,
+            expected.position,
+            source,
+        )?;
+        validate_type_import_completion_context(
+            query.type_import_context.as_ref(),
+            expected.complete
+                && !input
+                    .source_overrides
+                    .iter()
+                    .any(|entry| entry.module == input.entry),
             expected.position,
             source,
         )?;

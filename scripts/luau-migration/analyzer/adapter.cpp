@@ -3417,6 +3417,9 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                     if (auto context = tua_editor::ownedRequireCompletionContext(*module, items, entry, position,
                             request, projection, response))
                         result["requireContext"] = std::move(*context);
+                    if (auto context = tua_editor::ownedTypeImportCompletionContext(*source, items, entry, position,
+                            request, projection, response))
+                        result["typeImportContext"] = std::move(*context);
                 }
                 for (const auto& [name, item] : items.entryMap)
                     if (name.find(tua_domain_spike::prefix) != 0 &&
