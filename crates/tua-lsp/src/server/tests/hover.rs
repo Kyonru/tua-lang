@@ -110,7 +110,12 @@ fn side_effect_imported_global_hover_stops_after_consumer_assignment() {
         "result = loadAssets()",
         "result = ".len(),
     ));
-    assert!(response_with_id(server.output(), 5)["result"].is_null());
+    let replaced = &response_with_id(server.output(), 5)["result"];
+    assert_eq!(replaced["uri"], uri);
+    assert_eq!(
+        replaced["range"]["start"],
+        json!({ "line": 1, "character": 13 })
+    );
 
     server.send(did_change(&uri, global_table_override, 3));
     server.send(hover_request(
@@ -198,9 +203,11 @@ return before, after
         "after = loadAssets()",
         "after = ".len(),
     ));
-    assert_ne!(
-        response_with_id(server.output(), 16)["result"]["uri"],
-        globals_uri
+    let replaced = &response_with_id(server.output(), 16)["result"];
+    assert_eq!(replaced["uri"], uri);
+    assert_eq!(
+        replaced["range"]["start"],
+        json!({ "line": 2, "character": 13 })
     );
 }
 

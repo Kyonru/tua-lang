@@ -7222,11 +7222,22 @@ qualification, and M8 requires a replay using its final HEAD.
   consumer's direct assignment and the consumer type afterward. The
   production native replay reported `boolean` before reassignment and
   `string` afterward with no diagnostics. The unchanged query checked
-  zero modules. Linked editor and stock-runtime replays remain open.
+  zero modules.
   `native-global-side-effects-feasibility/mixed-scope.log` SHA
   `d754102afa0c4f3ae8ffeb4b28bd39c73961fb762061b5ec208e502ec759b714`.
   `native-runtime-global-mixed-proof/native.json` SHA
   `7d2500ba03dc59fddee663fef55abfb2c280660d68875ee5697ea5e870f3c96b`.
+- The linked definition request now uses the checked global expression and
+  the replacement function's authored range. Before the write, definition
+  and hover retained the imported function and its authored docs. After
+  the write, definition linked to the replacement function. Stdio LSP, API
+  and MCP agreed on the before and after types. The CLI passed format,
+  check and build, and both stock Lua hosts printed `true` and `override`.
+  `native-runtime-global-mixed-proof/report.json` SHA
+  `b625a2884a5b38c11bacbf02d41e5cc8b73667ca8eedb3fe7525229a4f2e4de6`.
+  The pinned native static adapter, shared adapter and worker all built.
+  `native-checked-global-navigation/native-replay.log` SHA
+  `a18861762420f2154ebfdd6a09560034e75512ac62dff569f53ac26b300178e5`.
 - The current CLI resolves `Types.Payload` in an authored LuaCATS body.
   A LuaJIT-only `1ULL` literal forces an analysis interface and exposes
   the missing checked namespace. The baseline recorded `TL1100` at

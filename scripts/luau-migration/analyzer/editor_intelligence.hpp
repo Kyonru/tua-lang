@@ -491,6 +491,22 @@ inline Json navigation(Frontend& frontend, const Module& module, const SourceMod
         return std::move(locations).finish(operation);
     }
 
+    // A global may have been reassigned since its scope binding was seeded.
+    // Use the expression's checked function and the upstream source range
+    // for an anonymous replacement with no declared function name.
+    auto exprOrLocal = findExprOrLocalAtPosition(source, position);
+    if (const auto expr = exprOrLocal.getExpr(); expr && expr->is<AstExprGlobal>())
+        if (const auto type = module.astTypes.find(expr))
+            if (const auto function = get<FunctionType>(follow(*type));
+                function && function->definition && function->definition->definitionModuleName)
+            {
+                const auto& definition = *function->definition;
+                const auto& name = definition.originalNameLocation;
+                locations.add(definition.definitionModuleName,
+                    name.begin < name.end ? name : definition.definitionLocation);
+                return std::move(locations).finish(operation);
+            }
+
     if (auto binding = findBindingAtPosition(module, source, position))
     {
         // Follow an imported function value to the actual upstream
@@ -505,7 +521,6 @@ inline Json navigation(Frontend& frontend, const Module& module, const SourceMod
 
     // Binding declarations and local references have an exact upstream AST
     // local identity even if a recovered type scope has no Binding entry.
-    auto exprOrLocal = findExprOrLocalAtPosition(source, position);
     if (auto local = exprOrLocal.getLocal())
     {
         locations.add(entry, local->location);
@@ -518,14 +533,6 @@ inline Json navigation(Frontend& frontend, const Module& module, const SourceMod
             locations.add(entry, local->local->location);
             return std::move(locations).finish(operation);
         }
-        if (expr->is<AstExprGlobal>())
-            if (const auto type = module.astTypes.find(expr))
-                if (const auto function = get<FunctionType>(follow(*type));
-                    function && function->definition && function->definition->definitionModuleName)
-                {
-                    locations.add(function->definition->definitionModuleName, function->definition->originalNameLocation);
-                    return std::move(locations).finish(operation);
-                }
     }
 
     // Direct lexical require literals use the host's already resolved
