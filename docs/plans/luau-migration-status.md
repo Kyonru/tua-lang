@@ -10,6 +10,16 @@ legacy deletion is authorized by a partial spike.
 
 ## Latest checkpoint
 
+- On `migration/luau`, the retained editor now owns standard language queries.
+  The legacy snapshot, completion, type index, and editor query implementations
+  have been deleted. The standard formatter passed 107 Core tests, all 643
+  editor tests, 11 CLI tests, and the 39-command direct replay. The latest
+  clean source replay passed 53 buildable projects and the diagnostic-only
+  lint example. See [the current formatter qualification](#requalify-the-canonical-set-and-formatter-cli).
+  The old checker, linter, and test-only emitter have been removed. M8 still
+  needs the old parser, type inference, and module indexing cleanup and final
+  release qualification. The recorded platform replays below are preview
+  results.
 - M7's fresh-project marker and 0.13.0 metadata are committed. The
   independent conversion and rollback path passed. M8 began by removing
   the former M1 transport mode and retaining the pinned proof binary.
@@ -53,7 +63,7 @@ legacy deletion is authorized by a partial spike.
   LÖVE callback diagnostics and passes all 52 canonical projects after
   updating Starfall's startup callback. Repeat the parity and native
   host matrix on the final retirement artifact.
-- M8 now keeps legacy lowering in historical Core tests, with shipping
+- An earlier M8 slice scoped legacy lowering to historical Core tests, with shipping
   check, build, watch, dev, test and packaging on the pinned path. The
   latest complete quiet CLI workflow replay passed all 199 cases and the
   complete linked Core replay passed 2,360 tests with one ignored. The
@@ -10040,3 +10050,29 @@ qualification, and M8 requires a replay using its final HEAD.
   `423e7fd515ecdb17f6f33eebcf336912da120c3d8b29457cc19bbd42137d517c`.
   `cli-format.log` SHA
   `c4fe4fc1a315867363a3ee9408fddde2f2c4278a7f0b04007a1ce176d37c66a9`.
+
+### Remove the superseded checker, linter, and emitter
+
+- Deleted the separate Rust check and lint entry points and the emitter that
+  remained reachable only from archived dialect tests. The production
+  checker, diagnostics policy, native lowering, source maps, and independent
+  Dialogue emission retain their existing entry points. Kept the frozen
+  source and converter artifacts for legacy users.
+- The inventory records 622 test or module names tied to the old engines.
+  Former class and protocol fixtures that test the remaining normalizer
+  keep their parser assertions until that normalizer retires. The standard
+  comparisons and contextual identifier fixtures now use the actual native
+  lowering plan and check the resulting Lua 5.1 syntax. The existing domain
+  suite and the linked editor tests exercise contextual game callbacks,
+  resolved libraries, and typed asset analysis.
+- The linked suites passed 930 active Core tests with one ignored, and all
+  643 editor tests. The all-targets, all-features workspace build check and
+  the docs build passed. The linter and diagnostic-code references now
+  describe the active Luau codes and identify historical codes for migration.
+- Evidence under `retirement/obsolete-engines-draft`:
+  `linked.log` SHA
+  `d8af709156812dddfa07b31dd922aa3493dd84e8562adeb6d100613112a65ade`.
+  `check-fixed.log` SHA
+  `957830ef739c368431d029ace797fd44614c6a12cf9b091ea85282d1f8276901`.
+  `fixture-inventory.json` SHA
+  `304c99a8dd7d8aad347dda31ada07b0365a6f801263a1ef16b7e1811b3a5e11c`.

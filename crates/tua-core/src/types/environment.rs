@@ -7655,22 +7655,3 @@ mod generic_alias_limit_tests {
         );
     }
 }
-
-#[cfg(test)]
-mod love_context_tests {
-    #[test]
-    fn love_callback_parameters_use_catalog_without_overriding_annotations() {
-        let source = "function love.update(dt)\n  local wrong: string = dt\nend\n";
-        let errors = crate::check_tua_source("src/main.tua", source).expect_err("dt is numeric");
-        assert!(
-            errors
-                .iter()
-                .any(|error| error.message.contains("number") && error.message.contains("string")),
-            "{errors:?}"
-        );
-        let shadowed =
-            "local love = {}\nfunction love.update(dt)\n  local _value: string = dt\nend\n";
-        crate::check_tua_source("src/main.tua", shadowed)
-            .expect("local love has no catalog context");
-    }
-}

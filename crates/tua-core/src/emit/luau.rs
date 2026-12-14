@@ -1796,6 +1796,39 @@ mod tests {
         assert!(emission.generated_at_source_byte(0).is_empty());
     }
     #[test]
+    fn luau_emission_preserves_comparisons_and_ordinary_identifiers() {
+        for comparison in ["x < 40", "x <= 40", "x < other", "x < math.huge"] {
+            let source = format!(
+                r#"type Label = string
+local protocol: Label = "value"
+local implements = protocol
+local function less(x: number, other: number): boolean
+  return {comparison}
+end
+local function valid(depth: number): boolean
+  return depth >= 40 and depth < math.huge
+end
+return implements, less, valid
+"#
+            );
+            let plan = extract_luau_operation_plan(&source).unwrap();
+            let lua = apply_luau_plan(&source, &plan, &[]).unwrap().lua.code;
+            let normalized = lua.split_whitespace().collect::<Vec<_>>().join(" ");
+            for expected in [
+                "local protocol = \"value\"",
+                "local implements = protocol",
+                comparison,
+                "depth >= 40 and depth < math.huge",
+            ] {
+                assert!(normalized.contains(expected), "{lua}");
+            }
+            full_moon::parse_fallible(&lua, full_moon::ast::LuaVersion::lua51())
+                .into_result()
+                .expect("comparisons and identifiers should parse as Lua 5.1");
+        }
+    }
+
+    #[test]
     fn luau_emission_optional_luacats_comes_from_the_pinned_ast() {
         let source = r#"--!strict
 export type Record = { score: number }

@@ -1603,22 +1603,3 @@ fn resolve_aliases(environment: &TypeEnvironment, ty: &Type, depth: usize) -> Ty
     let _ = depth;
     environment.resolve_aliases(ty)
 }
-
-#[cfg(test)]
-mod handler_tests {
-    #[test]
-    fn rejects_known_nonfunction_signal_handlers() {
-        for method in ["on", "once", "declare", "onPattern"] {
-            let source = format!("local bus = signal()\nbus:{method}('hit', 42)\n");
-            let errors = crate::check_tua_source("signal.tua", source).unwrap_err();
-            assert!(
-                errors
-                    .iter()
-                    .any(|error| error.message.contains("handler must be a function")),
-                "{errors:?}"
-            );
-        }
-        crate::check_tua_source("signal.tua", "local bus = signal()\nbus:declare('hit', nil)\nbus:on('hit', function(value: number) print(value) end)").unwrap();
-        crate::check_tua_source("signal.tua", "type First = (value: number) -> nil\ntype Second = (value: string) -> nil\nlocal function register(handler: First | Second) local bus = signal(); bus:on('hit', handler) end\nreturn register").unwrap();
-    }
-}

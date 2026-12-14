@@ -778,35 +778,6 @@ return {returned}
 }
 
 #[test]
-fn imported_lua_overloads_preserve_all_call_contracts() {
-    let project = TempProject::new("overloads");
-    project.write("tua.toml", "source = \"src\"\n");
-    project.write("src/legacy.lua", "---@overload fun(value: string): string\n---@overload fun(value: number): number\nlocal function identity(value) return value end\nreturn {identity=identity}\n");
-    let path = project.path.join("src/main.tua");
-    let source =
-        "local Legacy = require('legacy')\nlocal value = Legacy.identity(true)\nprint(value)\n";
-    project.write("src/main.tua", source);
-    let parsed = parse_tua_source(&path, source).unwrap();
-    let exports = required_module_exports_for_receiver(&parsed, "Legacy").unwrap();
-    let Type::Function(function) = exports.field("identity").unwrap() else {
-        panic!("function");
-    };
-    assert_eq!(function.overloads.len(), 2);
-    assert!(crate::check_tua_source(&path, source)
-        .unwrap_err()
-        .iter()
-        .any(|d| d.code == Some(crate::DiagnosticCode::TYPE_MISMATCH)));
-    crate::check_tua_source(&path, source.replace("true", "42")).unwrap();
-    let parsed = parse_tua_source(&path, source.replace("true", "42")).unwrap();
-    let environment = crate::build_type_environment(&parsed).unwrap();
-    let model = crate::semantic::SemanticModel::new(&parsed, &environment);
-    assert_eq!(
-        model.type_of_name("value", crate::SourcePosition { line: 3, column: 7 }),
-        Some(Type::number())
-    );
-}
-
-#[test]
 fn final_review_transitive_module_cache_tracks_dependency_edits() {
     let project = TempProject::new("review_transitive_cache");
     project.write("tua.toml", "source = \"src\"\n");

@@ -114,17 +114,15 @@ fn bare_parent_headers_keep_the_legacy_parent_and_record_empty_application() {
 }
 
 #[test]
-fn generic_class_headers_and_parent_arguments_are_erased_from_lua() {
+fn generic_class_headers_and_parent_arguments_are_normalized() {
     let source =
         "open class Base<T> {\n  value: T\n}\nfinal class Child<U> extends Base<Box<U[]>> {\n}\n";
     let parsed = crate::parser::parse_tua_source("src/classes.tua", source)
         .expect("generic class syntax should normalize for existing class lowering");
-    let lua = crate::emit::emit_lua(&parsed).expect("class type syntax is erased before emission");
-
     assert!(!parsed.raw.parser_source.contains("Base<T>"));
     assert!(!parsed.raw.parser_source.contains("Base<Box<U[]>>"));
-    assert!(!lua.contains("class Base"));
-    assert!(!lua.contains("extends"));
-    assert!(!lua.contains("Box<U"));
-    assert!(lua.contains("setmetatable(Child, { __index = Base })"));
+    assert!(parsed
+        .raw
+        .parser_source
+        .contains("setmetatable(Child, { __index = Base })"));
 }

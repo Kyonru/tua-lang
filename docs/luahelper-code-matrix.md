@@ -13,7 +13,7 @@ same semantic conditions.
 CLI diagnostics use this shape:
 
 ```text
-src/player.tua:12:15 error TL1003: type mismatch: expected number, found string
+src/player.tua:12:15 error TL1100: Type 'string' could not be converted into 'number'
 ```
 
 - The path and position identify the primary source range.
@@ -37,8 +37,8 @@ severity overrides.
 
 | Range | Category | Covers |
 | --- | --- | --- |
-| `TL0001-TL0999` | Syntax | Parsing, Tua syntax normalization, and malformed annotations. |
-| `TL1000-TL1999` | Type | Type names, assignments, calls, classes, and runtime checks. |
+| `TL0001-TL0999` | Syntax | Luau or Lua parsing and malformed LuaCATS annotations. |
+| `TL1000-TL1999` | Type | Upstream Luau type analysis. |
 | `TL2000-TL2999` | Build and assets | Lowering, emission, filesystem output, and asset validation. |
 | `TL3000-TL3999` | Project configuration | Reading and validating `tua.toml`. |
 | `TL4000-TL4999` | Lint and guidance | Optional correctness/style checks, module diagnostics, and LuaJIT guidance. |
@@ -51,12 +51,21 @@ valid unless it is listed below.
 
 | Code | Meaning | Control |
 | --- | --- | --- |
-| `TL0001` | Source cannot be parsed as valid Lua/Tua syntax, including reserved keywords where an identifier is expected. | Always enabled. |
-| `TL0002` | Compound-assignment syntax or its target is invalid. | Always enabled. |
+| `TL0001` | Source cannot be parsed in its selected grammar. | Always enabled. |
 | `TL0003` | A supported LuaDoc annotation is malformed. | `diagnostics.doc_annotations` |
-| `TL0004` | The parser recognized a Luau grammar form that is not part of Tua. | Always enabled; blocks analysis and emission. |
 
 ## Type Codes
+
+| Code | Meaning | Control |
+| --- | --- | --- |
+| `TL1100` | The upstream Luau checker reports a type error. The message describes the failing expression or contract. | Project strictness, Luau source directives, and the exact-code Tua diagnostic policy. |
+
+### Historical type codes
+
+These entries describe the diagnostics in the last legacy release. Use the
+[migration guide](luau-migration.md) when updating suppressions. The old
+compiler also used `TL0002` for invalid compound-assignment syntax and
+`TL0004` for syntax excluded by its dialect.
 
 | Code | Meaning | Control |
 | --- | --- | --- |
@@ -75,16 +84,6 @@ valid unless it is listed below.
 | `TL1013` | A required plain Lua module does not parse, so its exports are untyped. The message names the first syntax error. | Always enabled; warning. |
 | `TL1015` | A generic function call has conflicting or unresolved type arguments, inference depends only on a return type or callback context that Tua cannot determine, or one source file exceeds the generic-instantiation work limit. | Always enabled. |
 | `TL1016` | A read or write names an absent top-level field on `AudioSnapshot`. Nested and ordinary Lua records remain open. | Always enabled. |
-
-`TL1003` is the general type-contract error used for annotated assignments,
-stable inferred locals, fields, arguments, returns, and compatible container
-operations. Nested failures report the field, dictionary, tuple, callback
-parameter, or callback-return path and the incompatible leaf types; table
-literals highlight the deepest corresponding value Tua can identify. Function
-return errors identify the result slot and function when known; missing return
-paths explain implicit nil. Invalid defaults identify their parameter. Use an
-exact `diagnostics.severity.TL1003` override to tune this shared contract
-diagnostic instead of enabling a duplicate lint.
 
 ## Build And Asset Codes
 
@@ -168,17 +167,14 @@ enforced separately with `tua fmt --check`.
 | `TL4046` | A function name is defined more than once in one block. | `rules` |
 | `TL4047` | A resolved table operation uses a suspicious index or expanding final call, or known `#`/`ipairs` usage has no compatible array part. | `rules` |
 | `TL4048` | An `and`-`or` expression cannot preserve its literal `false` or `nil` first alternative; use an `if` statement assignment. | `rules` |
-| `TL4049` | A `--!` comment directive is unsupported by Tua. | `rules` |
+| `TL4049` | A `--!` comment directive is invalid or names an unknown lint. | `rules` |
 | `TL4050` | An integer literal loses precision as a Lua number. | `rules` |
 | `TL4051` | Comparison precedence is ambiguous or behaves unlike a chained comparison. | `rules` |
 | `TL4052` | A global can be local to its common enclosing function, or every read follows a definite function-local write. | `rules` |
 | `TL4053` | A function returns values on one path and has a reachable fallthrough path, including through a breakable loop. | `rules` |
-| `TL4054` | A direct global `require`, static runtime import, or type-only import binding is unused. | `rules` |
+| `TL4054` | A binding from a direct global `require` is unused. | `rules` |
 | `TL4055` | A direct local or user-global function declaration is never used. | `unused_locals` |
 | `TL4056` | A resolved function or field explicitly marked `---@deprecated` is used. | `rules` |
-| `TL4057` | An explicit child constructor can return without calling its parent constructor. | `rules` |
-| `TL4058` | An open class constructor directly calls an overridable method on `self`. | `rules` |
-| `TL4059` | A type-only child field declaration redundantly repeats an inherited field contract. | `rules` |
 | `TL4060` | `#` is applied to a built-in `Vec2`, which is `0` when vectors are plain tables; use `.length`. | `rules` |
 | `TL4061` | A call begins on a new line and Lua parses it as continuation of the preceding expression. | `rules`; enabled by default |
 | `TL4062` | A table field begins with call syntax after a missing comma, so Lua parses it as a call on the preceding field. | `rules`; enabled by default |
@@ -193,14 +189,17 @@ enforced separately with `tua fmt --check`.
 | `TL4071` | Division uses a literal-zero denominator without the intentional literal `0 / 0` NaN form. | `divide_by_zero`; opt-in |
 | `TL4072` | Two adjacent simple assignments look like a failed swap and reuse an overwritten value. | `almost_swapped`; opt-in |
 | `TL4073` | A table literal mixes sequential entries with keyed fields. | `mixed_tables`; opt-in |
-| `TL4074` | A write targets a field absent from a statically known record shape. | `unknown_record_fields`; opt-in |
-| `TL4075` | A private type alias is not reachable from an annotation, class, or exported type. | `rules`; enabled by default |
+| `TL4075` | A private type alias is unused. | `rules`; enabled by default |
 | `TL4076` | A top-level `love.load`, `love.update`, or `love.draw` is defined after a callback that LÖVE runs later. | `love_callback_order`; enabled by default |
-| `TL4077` | A class field default executes after a direct source-written assignment in its initializer. | `rules`; enabled by default |
+| `TL4100` | An upstream Luau lint has no dedicated Tua code. | Applicable lint settings and Luau directives. |
 
 Configuration keys in this table live under `[diagnostics]` unless they start
 with `jit.`. VS Code can override matching diagnostic settings for the running
 language server without rewriting `tua.toml`.
+
+Legacy class lints used `TL4057`, `TL4058`, `TL4059`, and `TL4077`. The old
+`unknown_record_fields` warning used `TL4074`. Luau reports checked field
+writes through `TL1100`.
 
 ## Domain Codes
 
@@ -214,6 +213,7 @@ language server without rewriting `tua.toml`.
 | `TL5007` | A directly visible object-pool acquisition has no later release or pool clear in the same file. | Object-pool analysis; conservative warning. |
 | `TL5008` | An `input({...})` declaration has an invalid Baton source, pair, control reference, duplicate name, or deadzone. | Baton input analysis. |
 | `TL5009` | An `audioSystem({...})` declaration has an invalid bus graph or unknown bus reference. | Audio-system analysis. |
+| `TL5099` | A trusted Tua domain extension reports a diagnostic without a dedicated code. | Applicable game-domain analysis. |
 
 ## Enable Optional Diagnostics
 

@@ -774,34 +774,3 @@ fn parameter(name: &str, ty: Type) -> TypedParameter {
         documentation: None,
     }
 }
-
-#[cfg(test)]
-mod context_tests {
-    #[test]
-    fn pool_hooks_inherit_and_validate_factory_payloads() {
-        for hook in ["reset", "dispose"] {
-            let source = format!("type Bullet = {{ x: number }}\nlocal pool = objectPool({{\n create = function(): Bullet return {{x=0}} end,\n {hook} = function(item: {{name: string}}) print(item.name) end,\n}})\nprint(pool)\n");
-            let errors = crate::check_tua_source("src/main.tua", &source)
-                .expect_err("incompatible hook must reject");
-            assert!(
-                errors
-                    .iter()
-                    .any(|error| error.code == Some(crate::DiagnosticCode::TYPE_MISMATCH)),
-                "{errors:?}"
-            );
-        }
-        let source = "type Bullet = { x: number }\nlocal pool = objectPool({\n create = function(): Bullet return {x=0} end,\n reset = function(item)\n   local bad: string = item.x\n end,\n})\nprint(pool)\n";
-        let errors = crate::check_tua_source("src/main.tua", source)
-            .expect_err("contextually typed body must reject");
-        assert!(
-            errors
-                .iter()
-                .any(|error| error.message.contains("number") && error.message.contains("string")),
-            "{errors:?}"
-        );
-        let valid = source.replace("local bad: string = item.x", "item.x = 0");
-        crate::check_tua_source("src/main.tua", &valid).expect("matching hook checks");
-        let unknown = "local function factory(): any return {} end\nlocal pool = objectPool({ create=factory, reset=function(item) item.dynamic = true end })\nprint(pool)\n";
-        crate::check_tua_source("src/main.tua", unknown).expect("unknown factories remain dynamic");
-    }
-}

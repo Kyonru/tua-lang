@@ -2980,19 +2980,6 @@ mod tests {
     }
 
     #[test]
-    fn lowers_sprite_sheet_helper_call() {
-        let lowered =
-            crate::emit_tua_source("src/sprites.tua", SPRITE_SOURCE).expect("sprite should lower");
-
-        assert!(lowered.contains("-- Sprite helper: Player lowers to anim8-backed Lua."));
-        assert!(lowered.contains("local anim8 = require(\"anim8\")"));
-        assert!(lowered.contains(
-            "local PlayerGrid = anim8.newGrid(16, 16, PlayerImage:getWidth(), PlayerImage:getHeight())"
-        ));
-        assert!(!lowered.contains("spriteSheet({"));
-    }
-
-    #[test]
     fn parses_grid_geometry_selectors_durations_and_on_loop() {
         let parsed = parse_tua_source("src/sprites.tua", ADVANCED_SPRITE_SOURCE)
             .expect("advanced sprite should parse");
@@ -3033,42 +3020,6 @@ mod tests {
     }
 
     #[test]
-    fn lowers_advanced_sprite_configuration_to_anim8_arguments() {
-        let lowered = crate::emit_tua_source("src/sprites.tua", ADVANCED_SPRITE_SOURCE)
-            .expect("advanced sprite should lower");
-
-        assert!(lowered.contains(
-            "anim8.newGrid(256, 256, BackgroundImage:getWidth(), BackgroundImage:getHeight(), 1, 3, 1)"
-        ));
-        assert!(lowered.contains(
-            "anim8.newGrid(128, 64, BackgroundImage:getWidth(), BackgroundImage:getHeight(), 6, 14, 2)"
-        ));
-        assert!(lowered
-            .contains("orange = anim8.newAnimation(BackgroundGrid(2, 1), 1, \"pauseAtEnd\")"));
-        assert!(lowered.contains(
-            "blue = anim8.newAnimation(Background_blueGrid(\"1-4\", 2), { ['1-2'] = 0.1, ['3-4'] = 0.2 }, function(animation, loops)"
-        ));
-        assert!(lowered.contains("local completedLoops = loops"));
-        assert!(lowered.contains("completedLoops = completedLoops + 1"));
-        assert!(!lowered.contains("animation: any"));
-        assert!(!lowered.contains("+="));
-    }
-
-    #[test]
-    fn lowers_intercell_border_without_shifting_the_first_frame() {
-        let source = r#"local Player = spriteSheet({
-  image = "assets/player.png",
-  frame = { width = 128, height = 128, border = 1 },
-  animations = { idle = { from = 0, to = 6, row = 0, fps = 8 } },
-})"#;
-        let lowered = crate::emit_tua_source("src/sprites.tua", source)
-            .expect("bordered sprite should lower");
-        assert!(lowered.contains(
-            "anim8.newGrid(128, 128, PlayerImage:getWidth(), PlayerImage:getHeight(), -1, -1, 1)"
-        ));
-    }
-
-    #[test]
     fn diagnoses_conflicting_sprite_animation_options() {
         let source = r#"local Player = spriteSheet({
   image = "assets/player.png",
@@ -3106,57 +3057,6 @@ mod tests {
         assert!(messages
             .iter()
             .any(|message| message.contains("cannot combine `loop`")));
-    }
-
-    #[test]
-    fn lowers_multi_row_ranges_origins_and_markers() {
-        let source = r#"local Player = spriteSheet({
-  image = "assets/player.png",
-  frame = { width = 180, height = 140 },
-  origin = { x = 90, y = 140 },
-  animations = {
-    run = {
-      frames = {
-        { from = 0, to = 1, row = 0 },
-        { column = 0, row = 1 },
-      },
-      fps = 12,
-      markers = {
-        { frame = 1, name = "step" },
-      },
-      metadata = {
-        { origin = { x = 90, y = 140 }, sourceWidth = 180, sourceHeight = 140 },
-        { origin = { x = 92, y = 138 }, trimX = 2, trimY = 4, sourceWidth = 184, sourceHeight = 144 },
-        { origin = { x = 90, y = 140 }, sourceWidth = 180, sourceHeight = 140 },
-      },
-    },
-  },
-})
-"#;
-        let parsed = parse_tua_source("src/sprites.tua", source).expect("sprite should parse");
-        let animation = &parsed.sprite_declarations[0].animations[0];
-
-        assert_eq!(animation.ranges.len(), 2);
-        assert_eq!(
-            animation
-                .ranges
-                .iter()
-                .map(super::frame_range_len)
-                .sum::<usize>(),
-            3
-        );
-        assert_eq!(animation.markers[0].name, "step");
-
-        let lowered = crate::emit_tua_source("src/sprites.tua", source)
-            .expect("multi-row sprite should lower");
-        assert!(lowered.contains("PlayerGrid(\"1-2\", 1, 1, 2)"));
-        assert!(lowered.contains("origin = { x = 90, y = 140 }"));
-        assert!(lowered.contains("{ frame = 2, name = \"step\" }"));
-        assert!(lowered.contains("[2] = { \"step\","));
-        assert!(lowered.contains(
-            "{ originX = 92, originY = 138, trimX = 2, trimY = 4, sourceWidth = 184, sourceHeight = 144 }"
-        ));
-        assert!(lowered.contains("return tuasprite.new(self, initial)"));
     }
 
     #[test]
@@ -3216,38 +3116,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn lowers_optional_nested_sprite_children() {
-        let source = r#"local Hat = spriteSheet({
-  image = "assets/hat.png",
-  frame = { width = 16, height = 16 },
-  animations = { idle = { column = 0, fps = 1 } },
-})
-
-local Player = spriteSheet({
-  image = "assets/player.png",
-  frame = { width = 32, height = 32 },
-  animations = { idle = { column = 0, fps = 1 } },
-  children = {
-    hat = { sheet = Hat, initial = "idle", x = 4, y = -8, scaleX = 2, scaleY = 2 },
-  },
-})
-"#;
-        let parsed = parse_tua_source("src/sprites.tua", source).expect("sprites should parse");
-        let player = &parsed.sprite_declarations[1];
-
-        assert_eq!(player.children.len(), 1);
-        assert_eq!(player.children[0].name, "hat");
-        assert_eq!(player.children[0].sheet.as_deref(), Some("Hat"));
-        assert_eq!(player.children[0].y, "-8");
-
-        let lowered =
-            crate::emit_tua_source("src/sprites.tua", source).expect("nested sprites should lower");
-        assert!(lowered.contains("childOrder = {\n    \"hat\","));
-        assert!(lowered.contains(
-            "hat = { sheet = Hat, initial = \"idle\", x = 4, y = -8, rotation = 0, scaleX = 2, scaleY = 2 }"
-        ));
-    }
     #[test]
     fn rejects_nonpositive_durations_in_lists_and_ranges() {
         for durations in ["{0, 0}", "{0.1, -0.2}", "{['1-2'] = 0}"] {

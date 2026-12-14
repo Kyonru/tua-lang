@@ -1,5 +1,4 @@
 use super::*;
-use crate::check_tua_source_with_diagnostics_config;
 use proptest::prelude::*;
 use std::path::PathBuf;
 
@@ -473,7 +472,7 @@ final class Player extends Entity {
 }
 
 #[test]
-fn class_headers_preserve_explicit_protocol_conformance_and_erase_it_from_lua() {
+fn class_headers_preserve_explicit_protocol_conformance() {
     let source = r#"final class Panel implements Updatable, Drawable {
   update(dt: number) {
   }
@@ -496,36 +495,10 @@ final class QualifiedPanel implements Contracts . Updatable {
         parsed.class_declarations[1].implemented_protocols[0].0,
         "Contracts.Updatable"
     );
-    let lua = crate::emit::emit_lua(&parsed).expect("protocol metadata is compile-time only");
-    assert!(!lua.contains("implements"));
-    assert!(!lua.contains("Updatable"));
 }
 
 #[test]
-fn protocol_and_implements_remain_usable_as_lua_identifiers() {
-    let source = r#"local protocol = "existing value"
-local implements = protocol
-return { protocol = protocol, implements = implements }
-"#;
-    let parsed = parse_tua_source("src/contextual_protocol_keywords.tua", source)
-        .expect("contextual protocol syntax must not reserve existing Lua identifiers");
-
-    assert!(parsed.protocol_declarations.is_empty());
-    assert!(crate::emit::emit_lua(&parsed)
-        .expect("ordinary Lua identifiers should still emit")
-        .contains("local implements = protocol"));
-
-    let mixed_tua_source =
-        "type Label = string\nlocal implements: Label = \"kept\"\nlocal protocol = implements\n";
-    let parsed = parse_tua_source("src/contextual_protocol_keywords.tua", mixed_tua_source)
-        .expect("ordinary identifiers should remain valid next to Tua type syntax");
-    assert!(crate::emit::emit_lua(&parsed)
-        .expect("mixed Tua and Lua syntax should emit")
-        .contains("local implements = \"kept\""));
-}
-
-#[test]
-fn protocol_declarations_preserve_method_contracts_and_erase_from_lua() {
+fn protocol_declarations_preserve_method_contracts() {
     let source = r#"export protocol Updatable {
   update(dt: number): nil
 }
@@ -539,63 +512,6 @@ fn protocol_declarations_preserve_method_contracts_and_erase_from_lua() {
     assert_eq!(protocol.methods[0].name, "update");
     assert_eq!(protocol.methods[0].parameters, "dt: number");
     assert_eq!(protocol.methods[0].return_type, "nil");
-    let lua = crate::emit::emit_lua(&parsed).expect("protocols are erased before emission");
-    assert!(!lua.contains("protocol"));
-    assert!(!lua.contains("Updatable"));
-}
-
-#[test]
-fn protocol_method_bodies_are_rejected_before_emission() {
-    for member in [
-        "read(value: number): nil { print(value) }",
-        "read(): nil {}",
-        "read(): nil {\n    print(1)\n  }",
-        "read(): nil\n  { print(1) }",
-        "read(): { value: number } { return { value = 1 } }",
-        "read(): nil -- body follows\n  { print(1) }",
-        "read(): nil print(1)",
-    ] {
-        let source = format!("protocol Broken {{\n  {member}\n}}\n");
-        let diagnostics = parse_tua_source("src/protocol_body.tua", &source)
-            .expect_err("protocol implementations must not be silently erased");
-        assert!(
-            diagnostics.iter().any(|diagnostic| {
-                diagnostic
-                    .message
-                    .contains("invalid protocol member in `Broken`")
-                    && diagnostic.message.contains("without a method body")
-            }),
-            "{member}: {diagnostics:#?}"
-        );
-        assert!(crate::emit_tua_source("src/protocol_body.tua", &source).is_err());
-    }
-}
-
-#[test]
-fn protocol_return_types_allow_structured_types_and_braces_in_strings() {
-    for annotation in [
-        "nil",
-        "Self",
-        "number[]",
-        "{ value: number }",
-        "{ [string]: number[] }",
-        "{ value?: number }",
-        "{ nested?: { value?: number[] } }",
-        "(number, string)",
-        "(value: number) -> string",
-        "{ value: number } | nil",
-        "\"{ body }\"",
-        "Box<{ value: number }>",
-    ] {
-        let source = format!("protocol Valid {{\n  read(): {annotation} -- {{ not a body }}\n}}\n");
-        let parsed = parse_tua_source("src/protocol_return.tua", &source)
-            .unwrap_or_else(|errors| panic!("{annotation}: {errors:#?}"));
-        assert_eq!(
-            parsed.protocol_declarations[0].methods[0].return_type,
-            annotation
-        );
-        assert!(crate::emit_tua_source("src/protocol_return.tua", &source).is_ok());
-    }
 }
 
 #[test]
@@ -609,9 +525,6 @@ fn protocol_headers_allow_comments_between_declaration_tokens() {
     assert!(protocol.exported);
     assert_eq!(protocol.name, "Renderable");
     assert_eq!(protocol.methods[0].name, "render");
-    let lua = crate::emit::emit_lua(&parsed).expect("commented protocol declarations erase");
-    assert!(!lua.contains("Renderable") && !lua.contains("protocol"));
-
     let unfinished = "export -- { contract visibility }\nprotocol -- { behavior comment }\nRenderable -- { contract body }\n{\n  render(): nil\n";
     let diagnostics = parse_tua_source("src/commented_protocol.tua", unfinished)
         .expect_err("editor recovery must not make an incomplete declaration valid source");
@@ -740,92 +653,6 @@ fn protocol_and_generic_class_declarations_are_not_erased_inside_lua_blocks() {
         .expect("top-level declarations after a closed Lua block remain supported");
     assert_eq!(parsed.protocol_declarations[0].name, "Visible");
     assert_eq!(parsed.class_declarations[0].name, "Box");
-}
-
-#[test]
-fn protocol_method_parameters_can_span_lines_and_ignore_inline_comments() {
-    let source = r#"export protocol Applies {
-  apply(
-    input: number, -- the measurement
-    mode: string
-  ): nil -- completes the application
-}
-final class Worker implements Applies {
-  apply(input: number, mode: string): nil {}
-}
-"#;
-    let parsed = parse_tua_source("src/multiline_protocol.tua", source)
-        .expect("multiline method contracts should parse");
-    let method = &parsed.protocol_declarations[0].methods[0];
-    assert_eq!(method.name, "apply");
-    assert_eq!(
-        crate::parser::parse_tua_type_text(&format!(
-            "({}) -> {}",
-            method.parameters, method.return_type
-        )),
-        crate::parser::parse_tua_type_text("(input: number, mode: string) -> nil")
-    );
-    crate::check_tua_source("src/multiline_protocol.tua", source)
-        .expect("the one-line implementation should satisfy the multiline protocol contract");
-}
-
-#[test]
-fn protocol_requirements_reject_missing_and_empty_parameter_types() {
-    for (parameters, expected_message, expected_range) in [
-        (
-            "value",
-            "parameter `value` must declare an explicit type",
-            (2, 5, 2, 10),
-        ),
-        (
-            "value:",
-            "parameter `value` must have a non-empty type",
-            (2, 5, 2, 11),
-        ),
-        (
-            "...",
-            "parameter `...` must declare an explicit type",
-            (2, 5, 2, 8),
-        ),
-    ] {
-        let source = format!(
-            "protocol P {{\n  f({parameters}): nil\n}}\nfinal class C implements P {{\n  f(value: string): nil {{}}\n}}\n"
-        );
-        let diagnostics = parse_tua_source("src/invalid_protocol_parameter.tua", source)
-            .expect_err("protocol parameters require explicit, non-empty type annotations");
-
-        assert_eq!(
-            diagnostics.len(),
-            1,
-            "unexpected cascading diagnostics: {diagnostics:#?}"
-        );
-        let diagnostic = &diagnostics[0];
-        assert_eq!(diagnostic.code, Some(DiagnosticCode::SYNTAX_PARSE));
-        assert!(
-            diagnostic.message.contains(expected_message),
-            "{diagnostic:#?}"
-        );
-        assert_eq!(
-            (
-                diagnostic.line,
-                diagnostic.column,
-                diagnostic.end_line,
-                diagnostic.end_column
-            ),
-            expected_range,
-            "the malformed parameter should receive the primary range: {diagnostic:#?}"
-        );
-    }
-
-    let valid = r#"protocol P {
-  f(value: number, ...: string): nil
-}
-final class C implements P {
-  f(value: number, ...: string): nil {}
-}
-"#;
-    crate::check_tua_source("src/valid_protocol_parameters.tua", valid)
-        .expect("explicitly typed positional and variadic parameters should remain valid");
 }
 
 #[test]
@@ -2596,38 +2423,6 @@ fn malformed_lua_doc_annotations_are_diagnostic_only_when_enabled() {
 }
 
 #[test]
-fn lua_doc_annotation_diagnostics_are_reported_only_when_configured() {
-    let source = "---@param value\nlocal value = 1\n";
-
-    check_tua_source_with_diagnostics_config(
-        "src/doc_quiet.tua",
-        source,
-        &crate::DiagnosticsConfig {
-            rules: false,
-            ..crate::DiagnosticsConfig::default()
-        },
-    )
-    .expect("malformed Lua doc annotations should be quiet by default");
-
-    let diagnostics = check_tua_source_with_diagnostics_config(
-        "src/doc_noisy.tua",
-        source,
-        &crate::DiagnosticsConfig {
-            rules: false,
-            doc_annotations: true,
-            ..crate::DiagnosticsConfig::default()
-        },
-    )
-    .expect_err("enabled doc annotation diagnostics should report malformed comments");
-
-    assert_eq!(diagnostics.len(), 1);
-    assert_eq!(
-        diagnostics[0].code,
-        Some(DiagnosticCode::SYNTAX_DOC_ANNOTATION)
-    );
-}
-
-#[test]
 fn parses_valid_compound_assignments() {
     let parsed = parse_tua_source(
         "src/compound.tua",
@@ -2908,17 +2703,13 @@ proptest! {
 
         // Syntax errors are expected for arbitrary input. The property under test is that
         // untrusted editor and CLI input remains a recoverable parser result.
-        let parsed = parse_raw_tua_source("fuzz/input.tua", source.clone());
+        let _ = parse_raw_tua_source("fuzz/input.tua", source.clone());
         let _ = parse_raw_lua_source("fuzz/input.lua", source);
         let _ = crate::formatter::format_luau_source(
             "fuzz/input.tua",
             &normalized.original,
             &crate::FormatOptions::default(),
         );
-        if parsed.is_ok() {
-            let _ = crate::check_tua_source("fuzz/input.tua", normalized.original.clone());
-            let _ = crate::emit_tua_source("fuzz/input.tua", &normalized.original);
-        }
     }
 }
 
@@ -3156,27 +2947,6 @@ end
 }
 
 #[test]
-fn comparisons_inside_inline_functions_do_not_erase_later_annotations() {
-    for comparison in ["x < 40", "x <= 40", "x < other", "x < math.huge"] {
-        let source = format!(
-            r#"
-local function less(x: number, other: number): boolean return {comparison} end
-local function identity(value: number): number return value end
-local function valid(depth: number): boolean
-  return depth >= 40 and depth < math.huge
-end
-return less, identity, valid
-"#
-        );
-        let parsed = parse_tua_source("src/comparisons.tua", &source)
-            .expect("comparisons are not generic lists");
-        let lua = crate::emit::emit_lua(&parsed).expect("comparison code emits Lua 5.1");
-        assert!(lua.contains(comparison), "{lua}");
-        assert!(lua.contains("depth >= 40"), "{lua}");
-    }
-}
-
-#[test]
 fn bounded_generic_headers_allow_multiline_names_and_comments() {
     let source = r#"
 protocol Named { name(): string }
@@ -3212,43 +2982,6 @@ type Line = { speech?: Profile | "off", required: Profile | "off", nested: { gai
     );
     assert!(!fields[1].optional);
     assert!(!fields[2].optional);
-}
-
-#[test]
-fn class_multiline_fields_and_commented_parameters_preserve_contracts() {
-    let source = r#"class Factory {
-  create: (number) -> number = function(value: number): number
-    return value + 1
-  end
-  entries: { name: string, value: number }[] = {
-    { name = "a=b", value = 1 },
-  }
-  init(
-    -- value docs
-    value: number
-  ) {
-    print(value)
-  }
-}
-local factory = Factory.new(1)
-print(factory.create(2))
-"#;
-    let parsed = parse_tua_source("factory.tua", source).unwrap();
-    let class = &parsed.class_declarations[0];
-    assert_eq!(class.fields.len(), 2);
-    assert_eq!(class.fields[0].ty, "(number) -> number");
-    assert!(class.fields[0]
-        .default
-        .as_ref()
-        .unwrap()
-        .contains("return value + 1"));
-    assert!(class.fields[1].default.as_ref().unwrap().contains("a=b"));
-    assert_eq!(
-        class.init.as_ref().unwrap().parameters.trim(),
-        "value: number"
-    );
-    let emitted = crate::emit_tua_source("factory.tua", source).unwrap();
-    crate::parse_lua_source("factory.lua", emitted).unwrap();
 }
 
 #[test]

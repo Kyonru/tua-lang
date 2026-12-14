@@ -8,7 +8,6 @@ mod bounded_queue;
 mod builtin_module;
 mod bundled_runtime;
 mod busted;
-pub mod check;
 mod classes;
 pub mod code_action;
 pub mod code_lens;
@@ -38,7 +37,6 @@ mod inline_ignore;
 mod input;
 pub mod input_limits;
 pub mod inspector;
-mod linter;
 mod love_api;
 mod love_api_extra;
 mod love_api_signatures;
@@ -92,12 +90,6 @@ pub use bundled_runtime::{
     bundled_runtime, bundled_runtime_requirements, is_bundled_runtime_module, BundledRuntime,
     RUNTIMES as BUNDLED_RUNTIMES,
 };
-pub use check::{
-    check_parsed_source, check_parsed_source_with_asset_roots_and_diagnostics_config,
-    check_parsed_source_with_diagnostics_config, check_tua_source,
-    check_tua_source_with_asset_roots_and_diagnostics_config,
-    check_tua_source_with_diagnostics_config,
-};
 pub use code_action::{
     Assist, AssistEdit, AssistKind, AssistRange, CodeAction, CodeActionEdit, CodeActionKind,
     CodeActionRange, CreateFile,
@@ -127,13 +119,6 @@ pub use document_symbol::{
 pub use ecs::{
     EcsAccessKind, EcsComponent, EcsComponentField, EcsComponentUse, EcsGraph, EcsInsight,
     EcsInsightKind, EcsQuery, EcsQueryKind, EcsSystem,
-};
-#[cfg(test)]
-pub use emit::{
-    emit_lua, emit_lua_artifact, emit_lua_artifact_with_mode, emit_lua_with_mode, emit_tua_source,
-    emit_tua_source_artifact, emit_tua_source_artifact_with_mode, emit_tua_source_with_mode,
-    emit_tua_source_with_workspace, emit_tua_source_with_workspace_artifact,
-    emit_tua_source_with_workspace_environment_artifact,
 };
 pub use emit::{LoweringKind, LuaEmission, LuaLineProvenance};
 #[cfg(any(test, feature = "test-fixture"))]
