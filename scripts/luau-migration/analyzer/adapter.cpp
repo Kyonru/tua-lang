@@ -1001,7 +1001,8 @@ tua_optional_lints::Options optionalLintOptions(const Json& policy)
         return {};
     return {lints->value("maxCyclomaticComplexity", uint64_t(0)),
         lints->value("divideByZero", false), lints->value("almostSwapped", false),
-        lints->value("mixedTables", false), lints->value("uncalledLocalFunctions", false)};
+        lints->value("mixedTables", false), lints->value("uncalledLocalFunctions", false),
+        lints->value("unusedAssignments", false)};
 }
 
 ValidatedSource validate(const std::string& module, const std::string& source, bool definition, Json& diagnostics,
@@ -1063,7 +1064,15 @@ ValidatedSource validate(const std::string& module, const std::string& source, b
     if (lintOptions && result.errors.empty() && !cancellation.requested())
     {
         tua_optional_lints::Visitor optional{lintOptions, cancellation};
-        result.root->visit(&optional);
+        if (lintOptions.syntaxRules())
+            result.root->visit(&optional);
+        if (lintOptions.unusedAssignments && !cancellation.requested())
+        {
+            tua_optional_lints::LocalWrites writes(cancellation, [&](Location location, const char* code, std::string message) {
+                optional.add(location, code, std::move(message));
+            });
+            result.root->visit(&writes);
+        }
         if (!optional.findings.empty())
             validated.optionalLints =
                 std::make_shared<const std::vector<tua_optional_lints::Finding>>(std::move(optional.findings));

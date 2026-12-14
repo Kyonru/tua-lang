@@ -3,6 +3,7 @@
 // Opt-in checks over authored Luau syntax. Returned functions are
 // identified using the checked module's own return pack.
 #include "authored_expression.hpp"
+#include "local_write_lints.hpp"
 #include <Luau/AstQuery.h>
 #include <Luau/Cancellation.h>
 #include <Luau/Module.h>
@@ -23,17 +24,20 @@ struct Options
     bool almostSwapped = false;
     bool mixedTables = false;
     bool uncalledLocalFunctions = false;
+    bool unusedAssignments = false;
 
     bool operator==(const Options& other) const
     {
         return maxCyclomaticComplexity == other.maxCyclomaticComplexity &&
             divideByZero == other.divideByZero && almostSwapped == other.almostSwapped &&
-            mixedTables == other.mixedTables && uncalledLocalFunctions == other.uncalledLocalFunctions;
+            mixedTables == other.mixedTables && uncalledLocalFunctions == other.uncalledLocalFunctions &&
+            unusedAssignments == other.unusedAssignments;
     }
-    explicit operator bool() const
+    bool syntaxRules() const
     {
         return maxCyclomaticComplexity || divideByZero || almostSwapped || mixedTables || uncalledLocalFunctions;
     }
+    explicit operator bool() const { return syntaxRules() || unusedAssignments; }
 };
 
 struct Finding

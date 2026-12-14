@@ -7709,3 +7709,27 @@ qualification, and M8 requires a replay using its final HEAD.
   `a50cd7ff1b590855358d51bc87cd27d3a1db8fe4ff8a72049177feaf9cf9f1c2`.
   `native-uncalled-function-lint/report.json` SHA
   `3a94f4d0b2cffb2ffa41ef6d8bdac21c40cec2e5e77bd8429462a56634b337d4`.
+- Unused assignment warnings now follow bindings on Luau's parsed
+  source. The six baseline warnings include dead initial values,
+  overwritten parameters and reassignments, and a final write. The
+  controls covered conditional reads, captured locals, a loop transfer
+  and parallel assignments. The native replay kept warm checks at zero,
+  validated only the edited module, and verified the shared warning
+  limit. Four focused editor tests and all 70 adopted editor cases
+  passed. CLI, LSP, API and MCP returned the same six warnings, and the
+  editor honored the exact inline ignore. The fixture passed formatting,
+  checking and building. Both stock interpreters produced the expected
+  prints and preserved the parallel assignment's indexed write. The docs
+  build passed. A superseded debug CLI from the uncalled-lint experiment
+  was removed to reclaim 157 MiB. The qualified CLI and reports remain
+  available.
+  `native-unused-assignments/native-cases.json` SHA
+  `6676b194ec8ac6915823ade96274a47620cdba614287a9b8c2ef5a040f550611`.
+  `native-unused-assignments/native-limit.json` SHA
+  `5e5f334aaa02d5b90e0d9164860d8e7fcdd4616fe1ca8b689428835e5887bd53`.
+  `native-unused-assignments/linked.log` SHA
+  `ba491b85032f1f2000653a7002ed07b9090c51772471c62c5a44e584502d46bb`.
+  `native-unused-assignments/adopted-editor.log` SHA
+  `57d056676e08f1bae24153718f526f8b7e8cdb7437774a9686b1e3226ef9f565`.
+  `native-unused-assignments/report.json` SHA
+  `2dde442105a42ae5456c2e0c55f95fc692b58ebfa0ed02b3e136682e462524a7`.

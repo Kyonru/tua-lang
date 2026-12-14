@@ -594,7 +594,8 @@ intentional.
 : Reports initial values, parameter values, and reassignments that are
   overwritten before being read, plus final local assignments whose value is
   never read. This complements `unused_locals`, which reports the declaration
-  itself.
+  itself. The check uses straight-line writes and is conservative around
+  branches, loop exits, and captured locals.
 
 `binary_operator_type_mismatches`
 : Reports binary operators used with statically incompatible operand types, such

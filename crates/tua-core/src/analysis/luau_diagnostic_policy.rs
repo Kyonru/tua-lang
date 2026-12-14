@@ -43,6 +43,7 @@ pub(super) fn lint_code(name: &str) -> Code {
         "TuaAlmostSwapped" => Code::LINT_ALMOST_SWAPPED,
         "TuaMixedTable" => Code::LINT_MIXED_TABLE,
         "TuaUncalledLocalFunction" => Code::LINT_UNCALLED_LOCAL_FUNCTION,
+        "TuaUnusedAssignment" => Code::LINT_UNUSED_ASSIGNMENT,
         "PlaceholderRead" => Code::LINT_PLACEHOLDER_READ,
         "UnreachableCode" => Code::LINT_UNREACHABLE_CODE,
         "TuaLuaTypeName" | "TuaLoveTypeName" => Code::LINT_UNKNOWN_RUNTIME_TYPE,
@@ -93,13 +94,15 @@ pub(super) fn project_policy(config: &DiagnosticsConfig) -> LuauDiagnosticPolicy
             || config.divide_by_zero
             || config.almost_swapped
             || config.mixed_tables
-            || config.uncalled_local_functions)
+            || config.uncalled_local_functions
+            || config.unused_assignments)
             .then_some(LuauSourceLintOptions {
                 max_cyclomatic_complexity: config.max_cyclomatic_complexity,
                 divide_by_zero: config.divide_by_zero,
                 almost_swapped: config.almost_swapped,
                 mixed_tables: config.mixed_tables,
                 uncalled_local_functions: config.uncalled_local_functions,
+                unused_assignments: config.unused_assignments,
             }),
         enabled: if config.rules {
             STANDARD_UPSTREAM_LINTS

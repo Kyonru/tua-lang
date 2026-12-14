@@ -1469,6 +1469,138 @@ print(complex(true, false), divided, left, right, mixed)
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]
+fn unused_assignments_are_local_and_conservative_in_adopted_projects() {
+    let temp = TempProject::new("configuration-unused-assignment-flow");
+    let source = r#"local unused = 1
+unused = 2
+
+local used = 1
+used = 2
+print(used)
+
+local overwritten = 1
+overwritten = 2
+overwritten = 3
+print(overwritten)
+
+local function replaceParameter(value)
+    value = 4
+    print(value)
+end
+replaceParameter(1)
+
+local function controls(condition)
+    local first = 1
+    if condition then
+        first = 2
+    end
+    print(first)
+
+    local second = 1
+    if condition then
+        print(second)
+    end
+    second = 2
+    print(second)
+
+    local captured = 1
+    local function updateLater()
+        captured = 2
+    end
+    print(captured, type(updateLater))
+
+    local incremented = 1
+    incremented += 1
+    print(incremented)
+
+    local checkpoint = 0
+    repeat
+        checkpoint += 1
+        local nextStep = 2
+        if checkpoint == 1 then
+            continue
+        end
+        nextStep = 3
+    until nextStep == 3
+
+    local left, right = 1, 2
+    left, right = right, left
+    local pointers = {}
+    pointers[left], left = right, right
+    print(left, right, pointers[2])
+end
+controls(false)
+"#;
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\n\n[diagnostics]\nrules = false\n",
+    );
+    temp.write("src/main.luau", source);
+    let uri = temp.uri_for("src/main.luau");
+    let mut server = TestServer::new();
+
+    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
+    server.send(did_open(&uri, source));
+    server.send(text_document_diagnostic_request(2, &uri));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "unusedAssignments": true }
+    })));
+    server.send(text_document_diagnostic_request(3, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 3);
+    assert_eq!(
+        diagnostic_codes(&diagnostics),
+        ["TL4029"; 6],
+        "{diagnostics:?}"
+    );
+    assert!(diagnostics
+        .iter()
+        .all(|diagnostic| diagnostic["severity"] == 2));
+
+    let mut locations = diagnostics
+        .iter()
+        .map(|diagnostic| {
+            let range = &diagnostic["range"];
+            (
+                range["start"]["line"].as_u64().unwrap(),
+                range_text(source, range),
+            )
+        })
+        .collect::<Vec<_>>();
+    locations.sort_unstable();
+    assert_eq!(
+        locations,
+        [
+            (0, "unused"),
+            (1, "unused"),
+            (3, "used"),
+            (7, "overwritten"),
+            (8, "overwritten"),
+            (12, "value"),
+        ]
+    );
+
+    let ignored = format!("-- tua-ignore-next-line TL4029\n{source}");
+    server.send(did_change(&uri, &ignored, 2));
+    server.send(text_document_diagnostic_request(4, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 4);
+    assert_eq!(
+        diagnostic_codes(&diagnostics),
+        ["TL4029"; 5],
+        "{diagnostics:?}"
+    );
+
+    server.send(did_change_configuration(json!({
+        "diagnostics": { "unusedAssignments": false }
+    })));
+    server.send(did_change(&uri, source, 3));
+    server.send(text_document_diagnostic_request(5, &uri));
+    assert!(document_diagnostic_items(server.output(), 5).is_empty());
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
 fn uncalled_local_function_lints_respect_checked_module_exports() {
     let temp = TempProject::new("configuration-uncalled-function-exports");
     let source = r#"local function direct()
