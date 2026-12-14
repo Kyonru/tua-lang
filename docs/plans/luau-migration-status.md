@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  643 cases with 573 passes, 70 failures and zero timeouts. It
+  643 cases with 583 passes, 60 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -92,7 +92,9 @@ legacy deletion is authorized by a partial spike.
   The single retained Frontend preserves the last checked public type
   when Luau cannot recover it from an incomplete provider. Recoverable
   edits update consumer types immediately, and definition links use
-  verified current ranges.
+  verified current ranges. The project pattern corpus lifecycle ran in
+  adopted workspaces, including background merge, stale result rejection
+  and deletion tombstones.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9342,3 +9344,23 @@ qualification, and M8 requires a replay using its final HEAD.
   `5f2379eba367ab5f93f174d42df6722b7fa9f4c754a26a32a369d6ba7a9319ee`.
   `retained-public-canonical/report.json` SHA
   `311334535a9d25a53500d640554c03ae249aaedda22e3e9de53d7c70e72fbf26`.
+  Shipping all-targets Clippy and the docs build passed.
+  `retained-public-clippy.log` SHA
+  `c0b617eae477b38ae4726bc457f4756b6ee4579a5ab4f10a4d8a6ff3d0d99d06`.
+- Ten project pattern corpus fixtures now exercise adopted workspaces
+  in the shipping editor suite. They preserve debounce and coalescing,
+  generation and individual file freshness checks, cancellation,
+  background consolidation, disposal, deletion tombstones and client
+  request capacity. The actual stdio server started with the corpus
+  disabled, discovered and merged 33 mixed-suffix files after opt-in,
+  coalesced nine edits into one file build, removed a deleted stock Lua
+  file, restored it on recreation and cleared the corpus when disabled.
+  The typed fixtures passed formatting and checking. All 15 selected
+  tests passed, and the full inventory recovered the ten cases with
+  zero other changes or timeouts. Evidence under `adopted-pattern-corpus`:
+  `linked.log` SHA
+  `563eaa86e9d964f4bb2091eccaae8640dc911f10c593e429e3f4a4eaada1923c`.
+  `stdio-pattern-corpus.json` SHA
+  `457fc3fd31551df17ddb132089b685d8eef3efd7561beca179b82b061fcbcfc6`.
+  `comparison.json` SHA
+  `befe87b78038f1b4c5a9ac68423d0fc9c9cf8d01878d34ce82fc8aba74689728`.

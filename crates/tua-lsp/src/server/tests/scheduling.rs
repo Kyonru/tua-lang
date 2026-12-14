@@ -162,6 +162,17 @@ fn adopted_inline_test_document(name: &str) -> (TempProject, LspServer, String) 
     (project, server, uri)
 }
 
+fn pattern_corpus_project(name: &str) -> TempProject {
+    let project = TempProject::new(name);
+    let manifest = if cfg!(feature = "luau-migration-spike") {
+        "language = 'luau'\nsource = 'src'\n"
+    } else {
+        "source = 'src'\n"
+    };
+    project.write("tua.toml", manifest);
+    project
+}
+
 fn enable_project_pattern_corpus(server: &mut LspServer) {
     let _ = server.handle_message(did_change_configuration(json!({
         "completion": {
@@ -2119,8 +2130,7 @@ fn project_pattern_corpus_is_disabled_until_explicitly_enabled() {
 
 #[test]
 fn disabling_project_patterns_publishes_empty_and_queues_storage_for_background_drop() {
-    let temp = TempProject::new("pattern-disable-clears");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-disable-clears");
     temp.write("src/main.tua", "draw(player,score)\n");
     let mut server = TestServer::new();
     server.send_without_drain(initialize_with_root(1, temp.uri()));
@@ -2175,8 +2185,7 @@ fn disabling_project_patterns_publishes_empty_and_queues_storage_for_background_
 
 #[test]
 fn project_pattern_edits_are_debounced_and_coalesced_without_building() {
-    let temp = TempProject::new("pattern-coalesce");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-coalesce");
     temp.write("src/main.tua", "print(first)\n");
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -2216,8 +2225,7 @@ fn project_pattern_edits_are_debounced_and_coalesced_without_building() {
 
 #[test]
 fn project_pattern_adoption_rejects_an_edited_file_and_keeps_fresh_files() {
-    let temp = TempProject::new("pattern-stale-partial");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-stale-partial");
     temp.write("src/main.tua", "print(main_value)\n");
     temp.write("src/other.tua", "print(other_value)\n");
     let main_uri = temp.uri_for("src/main.tua");
@@ -2244,8 +2252,7 @@ fn project_pattern_adoption_rejects_an_edited_file_and_keeps_fresh_files() {
 
 #[test]
 fn project_pattern_generation_change_rejects_the_whole_old_batch() {
-    let temp = TempProject::new("pattern-generation");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-generation");
     temp.write("src/main.tua", "print(value)\n");
     let mut server = TestServer::new();
     server.send_without_drain(initialize_with_root(1, temp.uri()));
@@ -2267,8 +2274,7 @@ fn project_pattern_generation_change_rejects_the_whole_old_batch() {
 
 #[test]
 fn project_pattern_remerge_builds_in_background_and_adopts_when_current() {
-    let temp = TempProject::new("pattern-remerge");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-remerge");
     for index in 0..32 {
         temp.write(
             &format!("src/module_{index:02}.tua"),
@@ -2310,8 +2316,7 @@ fn project_pattern_remerge_builds_in_background_and_adopts_when_current() {
 
 #[test]
 fn project_pattern_remerge_rejects_a_source_changed_during_build() {
-    let temp = TempProject::new("pattern-remerge-stale");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-remerge-stale");
     for index in 0..32 {
         temp.write(
             &format!("src/module_{index:02}.tua"),
@@ -2351,8 +2356,7 @@ fn project_pattern_remerge_rejects_a_source_changed_during_build() {
 
 #[test]
 fn deleting_a_project_pattern_source_publishes_a_tombstone() {
-    let temp = TempProject::new("pattern-delete");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-delete");
     temp.write("src/main.tua", "print(value)\n");
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -2378,8 +2382,7 @@ fn deleting_a_project_pattern_source_publishes_a_tombstone() {
 
 #[test]
 fn project_pattern_worker_does_not_consume_client_request_capacity() {
-    let temp = TempProject::new("pattern-contention");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-contention");
     temp.write("src/main.tua", "local value = 1\nvalue\n");
     let uri = temp.uri_for("src/main.tua");
     let mut server = LspServer::default();
@@ -2402,8 +2405,7 @@ fn project_pattern_worker_does_not_consume_client_request_capacity() {
 
 #[test]
 fn project_pattern_generation_change_cancels_background_work_between_files() {
-    let temp = TempProject::new("pattern-cancel-generation");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-cancel-generation");
     for index in 0..PATTERN_CORPUS_BATCH_SIZE {
         temp.write(
             &format!("src/module_{index}.tua"),
@@ -2429,8 +2431,7 @@ fn project_pattern_generation_change_cancels_background_work_between_files() {
 
 #[test]
 fn idle_server_builds_and_reports_the_project_pattern_corpus() {
-    let temp = TempProject::new("pattern-idle-integration");
-    temp.write("tua.toml", "source = \"src\"\n");
+    let temp = pattern_corpus_project("pattern-idle-integration");
     temp.write("src/main.tua", "print(first)\nprint(sec");
     temp.write("src/other.lua", "print(other)\n");
 
