@@ -98,6 +98,12 @@ impl AnalysisHost {
              -- Preserve upstream inferred types and configured Tua domain APIs. Never invent members or add any/casts to hide errors.\n\
              -- Use field: T?, arrays {T}, structural types, ordinary functions with end and explicit nil defaults.\n",
         );
+        if function {
+            preamble.push_str(
+                "-- Complete the remainder of the current function. Include a closing end when \
+                 the suffix does not already close it.\n",
+            );
+        }
         // Prioritize actual visible authored declarations and upstream
         // expected-type preferences over a large alphabetical host catalog.
         // A document symbol alone is not proof of visibility; it may only

@@ -8,8 +8,10 @@ use super::luau_project::LuauProjectAnalysis;
 use super::luau_project_config::{effective_luau_config, EffectiveLuauConfig};
 use super::luau_spike::{LuauCancellation, LuauError, LuauQuery};
 use crate::{
-    AnalysisHost, AnalysisSourceKind, Diagnostic, DiagnosticCode, LoadedConfig, ProjectConfig,
-    ProjectLanguage, ProjectWorkspace,
+    AnalysisHost, AnalysisSourceKind, Diagnostic, DiagnosticCode, LoadedConfig,
+    ModelCompletionContext, ModelCompletionRejectionReason, ModelCompletionValidation,
+    ModelCompletionValidationRequest, ProjectConfig, ProjectLanguage, ProjectWorkspace,
+    SourcePosition, SourceSpan,
 };
 
 /// The usual project query path with an immutable scope containing one
@@ -98,6 +100,80 @@ impl StandaloneLuauDocument {
         cancellation: Option<&LuauCancellation>,
         editor: bool,
     ) -> Result<LuauProjectAnalysis, LuauError> {
+        self.validate_config()?;
+        let query = if !editor {
+            AnalysisHost::luau_project_analysis
+        } else if !queries.is_empty() && queries.iter().all(LuauQuery::supports_minimal_response) {
+            AnalysisHost::luau_editor_cursor_analysis
+        } else {
+            AnalysisHost::luau_editor_analysis
+        };
+        query(
+            &self.host,
+            &self.workspace,
+            &self.path,
+            queries,
+            &self.definitions,
+            &self.effective,
+            cancellation,
+        )
+    }
+
+    pub fn model_completion_context(
+        &self,
+        position: SourcePosition,
+        budget: usize,
+        editor_revision: u64,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<Option<ModelCompletionContext>, LuauError> {
+        self.validate_config()?;
+        let mut context = self.host.luau_model_completion_context(
+            &self.workspace,
+            &self.path,
+            position,
+            budget,
+            &self.definitions,
+            &self.effective,
+            cancellation,
+        )?;
+        // A sibling .luaurc edit can rebuild this document's analysis host.
+        // The editor revision also invalidates completions from that old host.
+        if let Some(context) = &mut context {
+            context.analysis_revision = editor_revision;
+        }
+        Ok(context)
+    }
+
+    pub fn validate_model_completion(
+        &self,
+        request: ModelCompletionValidationRequest<'_>,
+        editor_revision: u64,
+        cancellation: Option<&LuauCancellation>,
+    ) -> Result<ModelCompletionValidation, LuauError> {
+        if request.analysis_revision != editor_revision {
+            return Ok(ModelCompletionValidation::rejected(
+                ModelCompletionRejectionReason::Stale,
+                SourceSpan {
+                    start: request.position,
+                    end: request.position,
+                },
+            ));
+        }
+        self.validate_config()?;
+        self.host.validate_luau_model_completion(
+            &self.workspace,
+            &self.path,
+            ModelCompletionValidationRequest {
+                analysis_revision: self.host.revision(),
+                ..request
+            },
+            &self.definitions,
+            &self.effective,
+            cancellation,
+        )
+    }
+
+    fn validate_config(&self) -> Result<(), LuauError> {
         if !self.effective.diagnostics.is_empty() {
             let diagnostics = self
                 .effective
@@ -123,22 +199,7 @@ impl StandaloneLuauDocument {
                 .collect();
             return Err(LuauError::DomainRejected(diagnostics));
         }
-        let query = if !editor {
-            AnalysisHost::luau_project_analysis
-        } else if !queries.is_empty() && queries.iter().all(LuauQuery::supports_minimal_response) {
-            AnalysisHost::luau_editor_cursor_analysis
-        } else {
-            AnalysisHost::luau_editor_analysis
-        };
-        query(
-            &self.host,
-            &self.workspace,
-            &self.path,
-            queries,
-            &self.definitions,
-            &self.effective,
-            cancellation,
-        )
+        Ok(())
     }
 
     pub fn diagnostics_for(&self, analysis: &LuauProjectAnalysis) -> Vec<Diagnostic> {

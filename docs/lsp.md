@@ -371,6 +371,8 @@ ceiling is 256 tokens, with a 5-second timeout; the function lane can use up to
 Tua removes FIM/end tokens and duplicated suffix text, then rejects Markdown,
 empty output, stale fingerprints, obvious foreign-language constructs such as
 TypeScript/JavaScript function syntax, and every newly introduced error.
+Standalone `.luau` files use the same candidate validation against the current
+buffer and its `.luaurc` settings. Editing either invalidates pending candidates.
 
 The model prompt is itself valid commented Tua source. It teaches that ordinary
 Lua/LuaJIT is the base, prefers inferred locals over redundant annotations,

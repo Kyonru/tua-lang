@@ -7986,3 +7986,32 @@ qualification, and M8 requires a replay using its final HEAD.
   `6679cb5b4bd8acd5fc94fb81d63ab075751e330239d8cf4d46649c1acd87fd32`.
   `native-model-editor-qualification/linked-retry.log` SHA
   `7d5361de80ef21d2885513351c658c18092d2bad169f558ecf2d1e0a12c2d647`.
+- Four offline model editor fixtures now exercise standalone `.luau`
+  documents. The same Core context and detached upstream candidate
+  validation used for adopted projects serves the standalone VFS. The
+  editor revision invalidates candidates after either a buffer edit or a
+  `.luaurc` overlay change. Stdio verified local and function scopes,
+  acceptance of a ten-statement body, exact UTF-16 positions, rejection of
+  a type mismatch and an adjacent file outside the standalone VFS, and
+  validation without modifying the source or config on disk. Configured
+  LSP, API and MCP replay passed source-context and validation controls.
+  All 85 adopted editor tests, 43 reference cards, 43 negative controls,
+  seven offline harness tests and the docs build passed. No model request
+  was sent during qualification.
+  `native-model-editor-qualification/standalone-stdio.json` SHA
+  `4b53dd94cc3dda1701948ab0f442bf6d06a58cd57a5085074d1c93f7ad935eef`.
+  `native-model-editor-qualification/transports-final/report.json` SHA
+  `0940273afe9a37a7b62668d96fc5ceeb5106831ea2c4be0398e60af0cd9060de`.
+  `native-model-editor-qualification/reference-report.json` SHA
+  `b25b60570c3e6517a49b35a0b167c1f8bba4d3643ee9f132ebd83e4ecf92146f`.
+  `native-model-editor-qualification/mutant-report.json` SHA
+  `85a5c7a323fbd92313f64dc95cf7287929b8094924d6367f763ce08df0a24760`.
+- A targeted editor inventory repeated 297 cases with three isolated
+  workers and a 15-second per-case cutoff. All 51 workspace cases in that
+  replay passed. Overall, 120 passed, 144 failed and 33 timed out. The
+  passes included 45 previously failed cases and 44 previous timeouts.
+  This inventory predates the standalone model and imported hover fixture
+  fixes above. The remaining results still need source-level verification
+  against the existing editor capabilities before final retirement.
+  `native-editor-parity-recheck/report.jsonl` SHA
+  `1f8577f9b645272aefe1b35dc9483162d8e0aa45f3b55cc89ba863fd8865337a`.

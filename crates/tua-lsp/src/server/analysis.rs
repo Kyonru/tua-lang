@@ -285,6 +285,12 @@ impl AnalysisHost {
         cancellation: Option<&tua_core::analysis::luau_spike::LuauCancellation>,
     ) -> Result<Option<ModelCompletionContext>, tua_core::analysis::luau_spike::LuauError> {
         use tua_core::analysis::luau_spike::LuauError;
+        if let Some(document) = self.standalone_luau.get(path) {
+            return document
+                .as_ref()
+                .map_err(Clone::clone)?
+                .model_completion_context(position, budget, self.core.revision(), cancellation);
+        }
         let workspace = self
             .luau_workspace_for_path(path)
             .ok_or_else(|| LuauError::InvalidInput("no adopted workspace".into()))?;
@@ -320,6 +326,12 @@ impl AnalysisHost {
         cancellation: Option<&tua_core::analysis::luau_spike::LuauCancellation>,
     ) -> Result<ModelCompletionValidation, tua_core::analysis::luau_spike::LuauError> {
         use tua_core::analysis::luau_spike::LuauError;
+        if let Some(document) = self.standalone_luau.get(path) {
+            return document
+                .as_ref()
+                .map_err(Clone::clone)?
+                .validate_model_completion(request, self.core.revision(), cancellation);
+        }
         let workspace = self
             .luau_workspace_for_path(path)
             .ok_or_else(|| LuauError::InvalidInput("no adopted workspace".into()))?;

@@ -135,7 +135,10 @@ impl ModelCompletionValidation {
         }
     }
 
-    fn rejected(reason: ModelCompletionRejectionReason, insertion_span: SourceSpan) -> Self {
+    pub(crate) fn rejected(
+        reason: ModelCompletionRejectionReason,
+        insertion_span: SourceSpan,
+    ) -> Self {
         Self {
             status: ModelCompletionStatus::Rejected,
             reason: Some(reason),

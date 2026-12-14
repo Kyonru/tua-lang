@@ -31,6 +31,7 @@ mod inlay_hints;
 mod inline_completion;
 mod inspector;
 mod localization;
+#[cfg(feature = "luau-migration-spike")]
 mod model_completion;
 mod module_graph;
 #[cfg(feature = "luau-migration-spike")]
