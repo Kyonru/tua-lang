@@ -416,25 +416,38 @@ local current = sprite.pause
     assert_completion_labels(server.output(), 4, ["pause", "play", "stop"]);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_module_label_details() {
     let temp = TempProject::new("module-label-details");
-    let source = r#"local Module = require("pla")"#;
+    let source = "local Module = require(\"pla\")\nreturn Module\n";
     let uri = temp.uri_for("src/main.tua");
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write("src/main.tua", source);
-    temp.write("src/player.tua", "return {}\n");
+    temp.write("src/player.luau", "return {}\n");
 
-    let output = run_messages(vec![
-        initialize_with_root_and_completion_label_details(1, temp.uri()),
-        did_open(&uri, source),
-        completion_request(2, &uri, source, "pla"),
-    ]);
-    let completion = completion_with_label(&output, 2, "player");
-
-    assert_eq!(completion["kind"], 9);
-    assert_eq!(completion["labelDetails"]["description"], "module");
-    assert!(completion.get("detail").is_none());
+    for with_details in [true, false] {
+        let mut init = initialize_with_root(1, temp.uri());
+        init["params"]["capabilities"]["textDocument"]["completion"]["completionItem"]
+            ["labelDetailsSupport"] = json!(with_details);
+        let output = run_messages(vec![
+            init,
+            did_open(&uri, source),
+            completion_request(2, &uri, source, "pla"),
+        ]);
+        let completion = completion_with_label(&output, 2, "player");
+        assert_eq!(completion["kind"], 9);
+        assert_eq!(completion["textEdit"]["newText"], r#""player""#);
+        assert_eq!(
+            range_text(source, &completion["textEdit"]["range"]),
+            r#""pla""#
+        );
+        assert_eq!(
+            completion["labelDetails"]["description"].as_str(),
+            with_details.then_some("module")
+        );
+        assert!(completion.get("detail").is_none());
+    }
 }
 
 #[test]
@@ -499,25 +512,31 @@ fn watched_output_modules_update_snapshot_backed_completion_inventory() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn project_import_completion_is_scoped_to_the_active_workspace() {
     let game = TempProject::new("module-completion-game");
     let tools = TempProject::new("module-completion-tools");
-    let source = r#"local Player = import("")"#;
-    let uri = game.uri_for("src/main.tua");
+    let source = "return require(\"fixture_\")\n";
+    let game_uri = game.uri_for("src/main.tua");
+    let tools_uri = tools.uri_for("src/main.lua");
 
-    game.write("tua.toml", "source = \"src\"\n");
+    game.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     game.write("src/main.tua", source);
-    game.write("src/player.tua", "return {}\n");
+    game.write("src/fixture_player.luau", "return {}\n");
     tools.write("tua.toml", "source = \"src\"\n");
-    tools.write("src/enemy.tua", "return {}\n");
+    tools.write("src/main.lua", source);
+    tools.write("src/fixture_enemy.lua", "return {}\n");
 
     let output = run_messages(vec![
         initialize_with_workspace_folders(1, [game.uri(), tools.uri()]),
-        did_open(&uri, source),
-        completion_request(2, &uri, source, "import(\""),
+        did_open(&game_uri, source),
+        did_open(&tools_uri, source),
+        completion_request(2, &game_uri, source, "fixture_"),
+        completion_request(3, &tools_uri, source, "fixture_"),
     ]);
 
-    assert_completion_labels(&output, 2, ["player"]);
+    assert_completion_labels(&output, 2, ["fixture_player"]);
+    assert_completion_labels(&output, 3, ["fixture_enemy"]);
 }
 
 #[test]
@@ -2520,14 +2539,16 @@ fn completion_recovers_indexed_record_receivers_in_unsaved_buffers() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn invoked_completion_keeps_project_autoimports_and_resolve_edits() {
     let temp = TempProject::new("invoked-auto-import-parity");
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
     temp.write(
-        "src/player.tua",
-        "local function makePlayer(): number return 7 end\nreturn { makePlayer = makePlayer }\n",
+        "src/player.luau",
+        "local function makePlayer(): number\n  return 7\nend\nreturn { makePlayer = makePlayer }\n",
     );
-    let source = "local made = make\n";
+    let source = "local made = make()\nreturn made\n";
+    temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
     server.send(initialize_with_root(1, temp.uri()));
@@ -2539,12 +2560,16 @@ fn invoked_completion_keeps_project_autoimports_and_resolve_edits() {
         }
         server.send(request);
         let item = completion_with_label(server.output(), id, "makePlayer");
-        assert_eq!(item["insertText"], "Player.makePlayer");
+        assert_eq!(item["textEdit"]["newText"], "Player.makePlayer");
+        assert_eq!(range_text(source, &item["textEdit"]["range"]), "make");
         server.send(completion_resolve_request(id + 10, item));
         let resolved = &response_with_id(server.output(), id + 10)["result"];
-        assert!(resolved["additionalTextEdits"]
-            .as_array()
-            .is_some_and(|edits| !edits.is_empty()));
+        let edits = resolved["additionalTextEdits"].as_array().unwrap();
+        assert_eq!(edits.len(), 1);
+        assert_eq!(
+            edits[0]["newText"],
+            "local Player = require(\"./player\")\n"
+        );
     }
 }
 

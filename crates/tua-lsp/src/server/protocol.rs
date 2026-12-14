@@ -2142,9 +2142,8 @@ pub(super) fn lsp_native_completion_item(
             Kind::Keyword => 14,
             Kind::String => 21,
             Kind::Type => 8,
-            Kind::Module => 9,
+            Kind::Module | Kind::RequirePath => 9,
             Kind::GeneratedFunction => 3,
-            Kind::RequirePath => 17,
             Kind::HotComment => 15,
         }
     };
@@ -2155,8 +2154,12 @@ pub(super) fn lsp_native_completion_item(
     if let Some(detail) = detail {
         item["detail"] = json!(detail);
     }
-    if let Some(description) = facts.love_signature_label().filter(|_| label_details) {
-        item["labelDetails"] = json!({"description": description});
+    if label_details {
+        if facts.kind == Kind::RequirePath {
+            item["labelDetails"] = json!({"description": "module"});
+        } else if let Some(description) = facts.love_signature_label() {
+            item["labelDetails"] = json!({"description": description});
+        }
     }
     if let Some(filter_text) = &facts.filter_text {
         item["filterText"] = json!(filter_text);

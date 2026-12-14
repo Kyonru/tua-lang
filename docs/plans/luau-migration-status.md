@@ -8015,3 +8015,19 @@ qualification, and M8 requires a replay using its final HEAD.
   against the existing editor capabilities before final retirement.
   `native-editor-parity-recheck/report.jsonl` SHA
   `1f8577f9b645272aefe1b35dc9483162d8e0aa45f3b55cc89ba863fd8865337a`.
+- Resolved require completions again present as modules, with description
+  `module` for clients that enabled label details. The inserted text
+  replaces the complete authored literal. An adopted game and unmarked
+  Lua workspace expose only their own require matches. Invoked completion
+  and re-triggered completion preserve the exact value edit and the one
+  standard relative require inserted on resolve. Four linked cases and
+  the real LSP/API/MCP require replay passed. The applied value auto-import
+  formatted, checked and built, and printed `7` on Lua 5.1 and LuaJIT.
+  The completed targeted editor audit's reproducible test executable was
+  removed to reclaim about 145 MiB. Its digest and report remain local.
+  `native-module-completion-metadata/require-transports/report.json` SHA
+  `cb9562613df4cae279385d2a1ab03f247d744133bee48f2d5cb1a6eca4afc9c4`.
+  `native-module-completion-metadata/stdio-and-runtime.json` SHA
+  `e17b975b1448a15feb7931b9de9468907456ea0e9786322cbfea6d2cf38f4311`.
+  `native-module-completion-metadata/linked-retry.log` SHA
+  `1e7ac1a66184a473ce775cd0554673342ed170bcd7c66dcfd28213e9d4962764`.
