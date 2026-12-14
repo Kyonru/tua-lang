@@ -815,20 +815,4 @@ mod context_tests {
         let unknown = "local function factory(): any return {} end\nlocal pool = objectPool({ create=factory, reset=function(item) item.dynamic = true end })\nprint(pool)\n";
         crate::check_tua_source("src/main.tua", unknown).expect("unknown factories remain dynamic");
     }
-    #[test]
-    fn pool_hooks_follow_imported_factories() {
-        let mut host = crate::AnalysisHost::new();
-        host.set_file(
-            "src/factory.tua",
-            "local function make(): { x: number } return {x=0} end\nreturn {make=make}\n",
-        );
-        host.set_file("src/main.tua", "local Factory = require(\"factory\")\nlocal pool = objectPool({create=Factory.make, reset=function(item)\n local bad: string = item.x\nend})\nprint(pool)\n");
-        let errors = host.snapshot().diagnostics("src/main.tua");
-        assert!(
-            errors
-                .iter()
-                .any(|error| error.message.contains("number") && error.message.contains("string")),
-            "{errors:?}"
-        );
-    }
 }

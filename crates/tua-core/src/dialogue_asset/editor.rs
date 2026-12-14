@@ -222,3 +222,84 @@ fn removable_mark(
     }
     None
 }
+
+#[cfg(test)]
+mod formatting_tests {
+    use super::*;
+
+    fn actions(source: &str, selected: &str) -> Vec<Assist> {
+        let start = source.find(selected).unwrap();
+        let prefix = &source[..start];
+        let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
+        let column = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
+        selection_actions(
+            Path::new("scene.tdialogue"),
+            source,
+            AssistRange {
+                start: SourcePosition { line, column },
+                end: SourcePosition {
+                    line,
+                    column: column + selected.chars().count(),
+                },
+            },
+        )
+        .unwrap_or_default()
+    }
+
+    #[test]
+    fn dialogue_formatting_preserves_unicode_crlf_and_balanced_marks() {
+        let source =
+            "@dialogue 1\r\n@text rich\r\n[start]\r\n: 🐸 café %{name} [em]hello[/em] (end)\r\n";
+        for selected in ["café", "%{name}"] {
+            let edits = actions(source, selected);
+            assert!(!edits.is_empty(), "{selected}");
+            let edit = &edits[0].edit.changes[Path::new("scene.tdialogue")][0];
+            assert_eq!(edit.new_text, format!("[em]{selected}[/em]"));
+        }
+    }
+
+    #[test]
+    fn dialogue_formatting_rejects_syntax_partial_tokens_and_plain_scripts() {
+        let source = "@dialogue 1\n@text rich\n[start]\n: Hello %{name} \\[ [em]world[/em] (end)\n-> Choose [target:done]\n@reason Unavailable\n";
+        for selected in [
+            "name",
+            "[em]world",
+            "em",
+            "(end)",
+            "target",
+            "start",
+            "[",
+            "\\",
+        ] {
+            assert!(actions(source, selected).is_empty(), "{selected}");
+        }
+        assert_eq!(actions(source, "Choose").len(), 6);
+        assert_eq!(actions(source, "Unavailable").len(), 6);
+        assert!(actions(&source.replace("@text rich\n", ""), "Hello").is_empty());
+    }
+    #[test]
+    fn dialogue_formatting_toggles_nested_styles_independently() {
+        let source =
+            "@dialogue 1\n@text rich\n[start]\n: [em][style=thought]café[/style][/em] (end)\n";
+        for selected in [
+            "café",
+            "[em][style=thought]café[/style][/em]",
+            "[style=thought]café[/style]",
+        ] {
+            let actions = actions(source, selected);
+            let emphasis = actions
+                .iter()
+                .find(|action| action.title == "Remove Emphasis")
+                .unwrap();
+            let edit = &emphasis.edit.changes[Path::new("scene.tdialogue")][0];
+            assert_eq!(edit.new_text, "[style=thought]café[/style]");
+            assert!(actions
+                .iter()
+                .any(|action| action.title == "Remove Thought / italic"));
+            assert!(actions.iter().any(|action| action.title == "Underline"));
+        }
+        assert!(actions(source, "caf")
+            .iter()
+            .all(|action| !action.title.starts_with("Remove")));
+    }
+}

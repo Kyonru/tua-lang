@@ -1,60 +1,9 @@
 use super::*;
-use full_moon::visitors::Visit;
 
 static NEXT_ASSET_INDEX_GENERATION: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(1);
 
 type StockLuaParse<'a> = (&'a str, Result<Arc<ParsedSource>, Vec<Diagnostic>>);
-
-#[derive(Default)]
-struct SelectedProjectFacts<'a> {
-    parsed: Option<&'a ParsedSource>,
-    hir: Option<&'a HirModule>,
-    exports: Option<&'a ModuleExports>,
-    environment: Option<&'a TypeEnvironment>,
-    scope: Option<&'a ScopeMap>,
-}
-
-fn selected_project_facts<'a>(
-    file: &'a AnalysisFile,
-    last_good: Option<&'a AnalysisFile>,
-) -> SelectedProjectFacts<'a> {
-    if let Ok(parsed) = &file.parsed {
-        return SelectedProjectFacts {
-            parsed: Some(parsed),
-            hir: file.hir(),
-            exports: file.exports.as_ref(),
-            environment: file.environment(),
-            scope: file.scope(),
-        };
-    }
-
-    if let Some(degraded) = &file.degraded_semantics {
-        // A recovered file may retain an intact export despite a syntax error
-        // elsewhere. Keep that export and its parse, scope, and types together.
-        // If recovery lost the export, use the previous complete snapshot as a
-        // unit instead of mixing its export with the current partial parse.
-        if file.exports.is_some() || last_good.is_none() {
-            return SelectedProjectFacts {
-                parsed: Some(&degraded.parsed),
-                hir: Some(&degraded.hir),
-                exports: file.exports.as_ref(),
-                environment: Some(&degraded.environment),
-                scope: Some(&degraded.scope),
-            };
-        }
-    }
-
-    last_good.map_or_else(SelectedProjectFacts::default, |last_good| {
-        SelectedProjectFacts {
-            parsed: last_good.parsed.as_ref().ok().map(Arc::as_ref),
-            hir: last_good.hir(),
-            exports: last_good.exports.as_ref(),
-            environment: last_good.environment(),
-            scope: last_good.scope(),
-        }
-    })
-}
 
 impl AnalysisHost {
     /// Record a rejected disk input without retaining stale semantic results.
@@ -174,7 +123,6 @@ impl AnalysisHost {
 
         self.module_path_workspaces = workspaces;
         self.bump_module_path_revision();
-        self.clear_completion_cache();
         self.bump_revision();
     }
 
@@ -190,7 +138,6 @@ impl AnalysisHost {
 
         self.indexed_module_paths = paths;
         self.bump_module_path_revision();
-        self.clear_completion_cache();
         self.bump_revision();
     }
 
@@ -200,7 +147,6 @@ impl AnalysisHost {
             .insert(normalize_path(path.into()))
         {
             self.bump_module_path_revision();
-            self.clear_completion_cache();
             self.bump_revision();
         }
     }
@@ -280,7 +226,6 @@ impl AnalysisHost {
         }
 
         self.completion_adaptive_stats = stats;
-        self.clear_completion_cache();
         self.bump_revision();
     }
 
@@ -290,16 +235,6 @@ impl AnalysisHost {
         }
 
         self.completion_sequence_ranking = config;
-        self.clear_completion_cache();
-        self.bump_revision();
-    }
-
-    pub fn set_completion_multi_token(&mut self, config: CompletionMultiTokenConfig) {
-        if self.completion_multi_token == config {
-            return;
-        }
-
-        self.completion_multi_token = config;
         self.bump_revision();
     }
 
@@ -328,11 +263,6 @@ impl AnalysisHost {
         self.inline_statistical_scopes.borrow().len()
     }
 
-    #[cfg(test)]
-    pub(crate) fn retained_last_good_files(&self) -> usize {
-        self.last_good_files.borrow().len()
-    }
-
     #[cfg(any(test, feature = "test-fixture"))]
     pub(crate) fn forget_inline_statistical_scope(&self, path: impl AsRef<Path>) {
         Arc::make_mut(&mut self.inline_statistical_scopes.borrow_mut())
@@ -355,14 +285,12 @@ impl AnalysisHost {
             source,
             now_epoch,
         );
-        self.clear_completion_cache();
         self.bump_revision();
     }
 
     pub fn remove_completion_adaptive_file_observations(&mut self, file_scope_hash: u64) {
         self.completion_adaptive_stats
             .remove_file_observations(file_scope_hash);
-        self.clear_completion_cache();
         self.bump_revision();
     }
 
@@ -397,7 +325,6 @@ impl AnalysisHost {
             observations.clone(),
             now,
         );
-        self.clear_completion_cache();
         self.bump_revision();
         Some(observations)
     }
@@ -408,7 +335,6 @@ impl AnalysisHost {
         }
 
         self.completion_adaptive_stats = CompletionAdaptiveStats::default();
-        self.clear_completion_cache();
         self.bump_revision();
     }
 
@@ -441,14 +367,17 @@ impl AnalysisHost {
         self.asset_index_generation =
             NEXT_ASSET_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.cache.borrow_mut().invalidate_all();
-        self.clear_query_caches();
         self.bump_revision();
     }
 
     pub fn refresh_asset_index_from_disk(&mut self) {
-        let roots = analysis_asset_roots(self.source_roots(), &self.asset_roots).to_vec();
+        let roots = if self.asset_roots.is_empty() {
+            self.source_roots()
+        } else {
+            &self.asset_roots
+        };
         let mut index =
-            asset::AssetIndex::from_roots_with_previous(&roots, self.asset_index.as_ref());
+            asset::AssetIndex::from_roots_with_previous(roots, self.asset_index.as_ref());
         index.update_shader_overlays(&self.shader_overlays, None);
 
         if self.asset_index.as_ref() == Some(&index) {
@@ -459,7 +388,6 @@ impl AnalysisHost {
         self.asset_index_generation =
             NEXT_ASSET_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.cache.borrow_mut().invalidate_all();
-        self.clear_query_caches();
         self.bump_revision();
     }
 
@@ -650,16 +578,11 @@ impl AnalysisHost {
             return true;
         }
 
-        self.adopt_current_snapshot_files();
         let config = self.config_for_path(&path);
         let invalidated_dependents = self
             .cache
             .borrow_mut()
             .invalidate_changed_file(&path, &source, kind, config);
-        self.clear_completion_cache();
-        if invalidated_dependents {
-            self.clear_definition_cache();
-        }
         self.vfs.set_disk_file(&path, source, vfs_kind);
         if had_module_path != self.has_module_path(&path) {
             self.bump_module_path_revision();
@@ -675,10 +598,7 @@ impl AnalysisHost {
         self.input_errors.remove(&path);
         let had_module_path = self.has_module_path(&path);
         self.indexed_module_paths.remove(&path);
-        self.adopt_current_snapshot_files();
         self.cache.borrow_mut().invalidate_file(path.as_ref(), true);
-        self.clear_query_caches();
-        self.last_good_files.borrow_mut().remove(&path);
         Arc::make_mut(self.inline_statistical_scopes.get_mut()).remove(&path);
         self.vfs.remove_file(&path);
         if had_module_path != self.has_module_path(&path) {
@@ -688,11 +608,9 @@ impl AnalysisHost {
     }
 
     pub fn invalidate_file_analysis(&mut self, path: impl AsRef<Path>) {
-        self.adopt_current_snapshot_files();
         self.cache
             .borrow_mut()
             .invalidate_file(path.as_ref(), false);
-        self.clear_query_caches();
         self.bump_revision();
     }
 
@@ -730,7 +648,6 @@ impl AnalysisHost {
             return;
         }
 
-        self.adopt_current_snapshot_files();
         // Opening an indexed file changes overlay ownership, not its semantics.
         if self.vfs.source(&path) == Some(source.as_str()) && self.vfs.kind(&path) == Some(vfs_kind)
         {
@@ -739,14 +656,9 @@ impl AnalysisHost {
             return;
         }
         let config = self.config_for_path(&path);
-        let invalidated_dependents = self
-            .cache
+        self.cache
             .borrow_mut()
             .invalidate_changed_file(&path, &source, kind, config);
-        self.clear_completion_cache();
-        if invalidated_dependents {
-            self.clear_definition_cache();
-        }
         self.vfs.open_file(&path, source, vfs_kind);
         if had_module_path != self.has_module_path(&path) {
             self.bump_module_path_revision();
@@ -761,7 +673,6 @@ impl AnalysisHost {
     pub fn close_document(&mut self, path: impl AsRef<Path>) {
         let path = normalize_path(path.as_ref());
         let had_module_path = self.has_module_path(&path);
-        self.adopt_current_snapshot_files();
         let previous_version = self.vfs.source_version(&path);
         self.vfs.close_file(&path);
         if self.vfs.source_version(&path) == previous_version {
@@ -769,7 +680,6 @@ impl AnalysisHost {
             return;
         }
         self.cache.borrow_mut().invalidate_file(path.as_ref(), true);
-        self.clear_query_caches();
         // Closing an overlay can reveal a different disk source. Do not let
         // request-side facts captured from the former open document survive
         // until the background warmer reaches the newly visible source.
@@ -1607,271 +1517,6 @@ impl AnalysisHost {
         diagnostics
     }
 
-    pub fn snapshot(&self) -> AnalysisSnapshot {
-        let _profile = profile::span("analysis.snapshot");
-        if let Some(cached) = self
-            .snapshot_cache
-            .lock()
-            .expect("analysis snapshot cache lock poisoned")
-            .as_ref()
-        {
-            if cached.revision == self.revision {
-                return cached.snapshot.clone();
-            }
-        }
-
-        let vfs = self.vfs.snapshot();
-        let source_roots = vfs.source_roots().to_vec();
-        let live_paths = vfs
-            .files()
-            .filter(|file| {
-                self.config_for_path(file.path()).language == crate::ProjectLanguage::Unmarked
-            })
-            .map(|file| file.path().to_path_buf())
-            .collect::<BTreeSet<_>>();
-        let files = {
-            let mut cache = self.cache.borrow_mut();
-
-            cache.retain_paths(&live_paths);
-
-            vfs.files()
-                .filter(|file| live_paths.contains(file.path()))
-                .map(|file| {
-                    let analysis_file = cache.cached_file(
-                        file.path(),
-                        file.source(),
-                        analysis_source_kind(file.kind()),
-                        AnalysisBuildContext {
-                            config: self.config_for_path(file.path()),
-                            source_roots: &source_roots,
-                            asset_roots: &self.asset_roots,
-                            asset_index: self.asset_index.as_ref(),
-                        },
-                    );
-
-                    (file.path().to_path_buf(), analysis_file)
-                })
-                .collect::<BTreeMap<_, _>>()
-        };
-        let last_good_files = self.last_good_files.borrow();
-        let module_graph = {
-            let _profile = profile::span("analysis.index.module_graph");
-            let _trace = profile::diagnostics_span(profile::DiagnosticsTraceCategory::ModuleGraph);
-
-            ModuleGraph::build_with_workspaces(
-                files.iter().map(|(path, file)| {
-                    let facts = selected_project_facts(file, last_good_files.get(path));
-                    ModuleGraphInput {
-                        path,
-                        parsed: facts.parsed,
-                        hir: facts.hir,
-                        exports: facts.exports,
-                        environment: facts.environment,
-                        source_kind: file.kind,
-                    }
-                }),
-                ModuleGraphOptions {
-                    source_roots: vfs.source_roots().to_vec(),
-                    output_roots: vfs.options().output_roots.clone(),
-                    extension: self.config.extension.clone(),
-                    require_path_separator: self.require_path_separator,
-                    declaration_modules: crate::module_graph::declaration_modules(
-                        files.iter().filter_map(|(path, file)| {
-                            let facts = selected_project_facts(file, last_good_files.get(path));
-                            Some((path.as_path(), facts.parsed?))
-                        }),
-                        &self.type_libraries,
-                    ),
-                },
-                &self.module_path_workspaces,
-            )
-        };
-        let type_database = {
-            let _profile = profile::span("analysis.index.type_database");
-            let _trace =
-                profile::diagnostics_span(profile::DiagnosticsTraceCategory::TypeEnvironment);
-
-            ProjectTypeDatabase::build(
-                files.iter().map(|(path, file)| {
-                    let facts = selected_project_facts(file, last_good_files.get(path));
-                    ProjectTypeDatabaseInput {
-                        path,
-                        source_kind: file.kind,
-                        environment: facts.environment,
-                        scope: facts.scope,
-                        parsed: facts.parsed,
-                    }
-                }),
-                &module_graph,
-            )
-        };
-        let symbol_index = {
-            let _profile = profile::span("analysis.index.symbol_index");
-
-            SymbolIndex::build(
-                files.iter().map(|(path, file)| {
-                    let facts = selected_project_facts(file, last_good_files.get(path));
-                    (path, facts.hir)
-                }),
-                &module_graph,
-                vfs.source_roots(),
-            )
-        };
-        let usage_index = {
-            let _profile = profile::span("analysis.index.usage.project");
-
-            let usages = files
-                .iter()
-                .map(|(path, file)| {
-                    let mut usage = Arc::clone(&file.usage_index);
-                    if usage.needs_project_payload_types() {
-                        let facts = file
-                            .parsed
-                            .as_ref()
-                            .ok()
-                            .map(Arc::as_ref)
-                            .zip(file.semantics())
-                            .map(|(parsed, facts)| (parsed, &facts.environment, &facts.scope))
-                            .or_else(|| {
-                                file.degraded_semantics
-                                    .as_ref()
-                                    .map(|facts| (&facts.parsed, &facts.environment, &facts.scope))
-                            });
-                        if let Some((parsed, base_environment, scope)) = facts {
-                            let environment = base_environment.clone().with_alias_types(
-                                database::project_imported_alias_types(
-                                    parsed,
-                                    &module_graph,
-                                    &type_database,
-                                ),
-                            );
-                            usage = Arc::new(usage.with_project_payload_types(
-                                parsed,
-                                &environment,
-                                scope,
-                            ));
-                        }
-                    }
-                    (path.as_path(), usage)
-                })
-                .collect::<Vec<_>>();
-            ProjectUsageIndex::build(
-                self.revision,
-                usages.iter().map(|(path, usage)| (*path, usage)),
-                &module_graph,
-                &type_database,
-            )
-        };
-        let module_path_index = self.module_path_index(&vfs);
-        #[cfg(test)]
-        let (call_hierarchy_symbols, call_hierarchy_calls) = {
-            let _profile = profile::span("analysis.index.call_hierarchy");
-            let symbols = files
-                .iter()
-                .filter_map(|(path, file)| {
-                    let parsed = file.parsed.as_ref().ok()?;
-
-                    Some((path.clone(), call_hierarchy_symbols_parsed_source(parsed)))
-                })
-                .collect::<BTreeMap<_, _>>();
-            let calls = files
-                .iter()
-                .filter_map(|(path, file)| {
-                    let parsed = file.parsed.as_ref().ok()?;
-
-                    Some((path.clone(), call_hierarchy_calls_parsed_source(parsed)))
-                })
-                .collect::<BTreeMap<_, _>>();
-
-            (symbols, calls)
-        };
-        drop(last_good_files);
-        self.refresh_last_good_files(&files);
-
-        let mut input_errors = self.input_errors.clone();
-        for file in vfs.files() {
-            if !live_paths.contains(file.path()) {
-                input_errors.entry(file.path().to_path_buf()).or_insert_with(|| {
-                    crate::Diagnostic::error(
-                        file.path(),
-                        1,
-                        1,
-                        "Luau projects require the upstream semantic query; legacy analysis is disabled",
-                    )
-                    .with_code(crate::DiagnosticCode::CONFIG_PARSE)
-                });
-            }
-        }
-        let snapshot = AnalysisSnapshot {
-            dialogue_diagnostics: Arc::new(OnceLock::new()),
-            input_errors,
-            revision: self.revision,
-            config: self.config.clone(),
-            workspace_configs: self.workspace_configs.clone(),
-            vfs: Arc::new(vfs),
-            asset_roots: self.asset_roots.clone(),
-            asset_index: self.asset_index.clone().map(Arc::new),
-            files,
-            require_path_separator: self.require_path_separator,
-            module_path_index,
-            builtin_catalogs: self.builtin_catalogs.clone(),
-            module_graph: Arc::new(module_graph),
-            type_database: Arc::new(type_database),
-            symbol_index: Arc::new(symbol_index),
-            usage_index: Arc::new(usage_index),
-            last_good_files: self.last_good_files.borrow().clone(),
-            completion_adaptive_stats: self.completion_adaptive_stats.clone(),
-            completion_sequence_ranking: self.completion_sequence_ranking.clone(),
-            completion_multi_token: self.completion_multi_token.clone(),
-            semantic_facts: Arc::new(Mutex::new(BTreeMap::new())),
-            degraded_facts: Arc::new(Mutex::new(BTreeMap::new())),
-            last_good_facts: Arc::new(Mutex::new(BTreeMap::new())),
-            completion_cache: Arc::clone(&self.completion_cache),
-            completion_cache_stats: Arc::clone(&self.completion_cache_stats),
-            definition_cache: Arc::clone(&self.definition_cache),
-            shader_lint_cache: Arc::new(OnceLock::new()),
-            project_diagnostics_cache: Arc::new(Mutex::new(BTreeMap::new())),
-            #[cfg(test)]
-            emission_diagnostics_cache: Arc::new(Mutex::new(BTreeMap::new())),
-            reverse_reference_index: Arc::new(OnceLock::new()),
-            reverse_reference_index_build_lock: Arc::new(Mutex::new(())),
-            project_module_globals: Arc::new(OnceLock::new()),
-            catalog_index: Arc::new(OnceLock::new()),
-            workspace_catalog_indexes: Arc::new(OnceLock::new()),
-            i18n_result_types: Arc::new(OnceLock::new()),
-            workspace_i18n_result_types: Arc::new(OnceLock::new()),
-            #[cfg(test)]
-            call_hierarchy_symbols: Arc::new(call_hierarchy_symbols),
-            #[cfg(test)]
-            call_hierarchy_calls: Arc::new(call_hierarchy_calls),
-        };
-
-        let mut snapshot_cache = self
-            .snapshot_cache
-            .lock()
-            .expect("analysis snapshot cache lock poisoned");
-        if snapshot_cache
-            .as_ref()
-            .is_none_or(|cached| cached.revision <= self.revision)
-        {
-            snapshot_cache.replace(CachedAnalysisSnapshot {
-                revision: self.revision,
-                snapshot: snapshot.clone(),
-            });
-        }
-
-        snapshot
-    }
-
-    pub fn cached_snapshot(&self) -> Option<AnalysisSnapshot> {
-        self.snapshot_cache
-            .lock()
-            .expect("analysis snapshot cache lock poisoned")
-            .as_ref()
-            .filter(|cached| cached.revision == self.revision)
-            .map(|cached| cached.snapshot.clone())
-    }
-
     pub(crate) fn detached_clone_for_ephemeral_analysis(&self) -> Self {
         let mut detached = self.clone();
         {
@@ -1881,11 +1526,7 @@ impl AnalysisHost {
         // Keep the VFS clone intact: its source-version allocator is shared by
         // one VFS lineage, so coordinator and ephemeral edits cannot assign
         // the same version to different effective sources.
-        detached.completion_cache = Arc::new(Mutex::new(BTreeMap::new()));
-        detached.completion_cache_stats = Arc::new(Mutex::new(CompletionCacheStats::default()));
-        detached.definition_cache = Arc::new(Mutex::new(BTreeMap::new()));
         detached.module_path_index_cache = Arc::new(Mutex::new(None));
-        detached.snapshot_cache = Arc::new(Mutex::new(None));
         detached
     }
 
@@ -2019,13 +1660,6 @@ impl AnalysisHost {
 
     pub fn cache_stats(&self) -> AnalysisCacheStats {
         let mut stats = self.cache.borrow().stats.clone();
-        let completion_stats = self
-            .completion_cache_stats
-            .lock()
-            .expect("completion cache stats lock poisoned");
-
-        stats.completion_context_hits = completion_stats.hits;
-        stats.completion_context_misses = completion_stats.misses;
         stats.inline_completion_requests = self
             .inline_completion_stats
             .requests
@@ -2105,428 +1739,6 @@ impl AnalysisHost {
             analysis_source_kind(kind),
             self.config_for_path(&path),
         )
-    }
-
-    pub fn current_file_hover(
-        &self,
-        path: impl AsRef<Path>,
-        position: SourcePosition,
-    ) -> Option<Hover> {
-        let file = self.current_analysis_file(path.as_ref())?;
-        let config = self.config_for_path(path.as_ref());
-        let parsed = file.parsed.as_ref().ok()?;
-        let semantics = file
-            .semantics()
-            .expect("parsed file must have semantic facts");
-
-        // Catalog hovers need the project index, including unsaved catalog
-        // overlays. A source-only `string` hover would mask that result.
-        if config.i18n.enabled
-            && (file
-                .i18n_key_uses()
-                .iter()
-                .any(|usage| super::span_contains_position(usage.span, position))
-                || file
-                    .i18n_wrapper_key_uses()
-                    .iter()
-                    .any(|candidate| super::span_contains_position(candidate.usage.span, position))
-                || config.i18n.catalogs.iter().any(|catalog| {
-                    self.workspace_configs
-                        .iter()
-                        .filter(|(root, _)| path.as_ref().starts_with(root))
-                        .max_by_key(|(root, _)| root.components().count())
-                        .map(|(root, _)| root.join(&config.source))
-                        .or_else(|| self.source_roots().first().cloned())
-                        .is_some_and(|root| {
-                            normalize_path(root.join(&catalog.path))
-                                == normalize_path(path.as_ref())
-                        })
-                }))
-        {
-            return None;
-        }
-
-        // Shader argument hovers need the snapshot's shared asset metadata.
-        let completion_context =
-            crate::completion::context::completion_context(&file.source, position);
-        if matches!(
-            &completion_context,
-            Some(crate::completion::context::CompletionContext::StringArgument { callee_parts, .. })
-                if callee_parts.last().is_some_and(|method| matches!(method.as_str(), "send" | "sendColor"))
-        ) {
-            return None;
-        }
-
-        // Type imports are resolved by the project database. Returning a
-        // current-file `any` here would prevent the caller from falling back
-        // to the authoritative snapshot query.
-        if !parsed.type_imports.is_empty() {
-            return None;
-        }
-
-        // Required-module fields need the project module graph and its
-        // environment-aware export types. The source-only hover fallback may
-        // read the module from disk and infer domain-derived exports as `any`,
-        // which would prevent the caller from reaching the authoritative
-        // snapshot query. This also applies to locals that copy a module field,
-        // such as `local flow = Globals.flow`.
-        if let Some(chain) = dotted_chain_at_position(&parsed.source, position) {
-            let required = require_bindings_for_parsed_source(parsed);
-            let root = chain.parts.first().map(|part| part.text.as_str());
-            if root.is_some_and(|name| {
-                crate::signal::handler_parameter_context(parsed, name, position).is_some()
-            }) {
-                return None;
-            }
-            let copied_from_required_module = root
-                .and_then(|name| {
-                    let semantic = SemanticModel::new(parsed, &semantics.environment);
-                    semantic
-                        .local_initializer_field_chain(name, position)
-                        .or_else(|| semantic.local_initializer_callee_chain(name, position))
-                })
-                .and_then(|parts| parts.into_iter().next())
-                .is_some_and(|initializer_root| {
-                    required
-                        .iter()
-                        .any(|binding| binding.alias == initializer_root)
-                });
-
-            if root.is_some_and(|root| required.iter().any(|binding| binding.alias == root))
-                || copied_from_required_module
-            {
-                return None;
-            }
-
-            // A local call result may depend on an imported argument even when
-            // its receiver is local, as in world:get(entity, C.Position).
-            // Leave that hover to the project snapshot, which knows the
-            // imported component's payload schema.
-            if chain.cursor_index == 0 && !required.is_empty() {
-                struct RequiredRootInInitializer<'a> {
-                    names: &'a BTreeSet<String>,
-                    found: bool,
-                }
-                impl Visitor for RequiredRootInInitializer<'_> {
-                    fn visit_var(&mut self, var: &ast::Var) {
-                        if plain_field_chain_from_var(var)
-                            .and_then(|parts| parts.into_iter().next())
-                            .is_some_and(|root| self.names.contains(&root))
-                        {
-                            self.found = true;
-                        }
-                    }
-                    fn visit_function_call(&mut self, call: &FunctionCall) {
-                        if field_chain_before_first_call(call)
-                            .and_then(|parts| parts.into_iter().next())
-                            .is_some_and(|root| self.names.contains(&root))
-                        {
-                            self.found = true;
-                        }
-                    }
-                }
-                let semantic = SemanticModel::new(parsed, &semantics.environment);
-                let imprecise_local = chain.parts.first().is_some_and(|part| {
-                    semantic
-                        .type_of_name(&part.text, position)
-                        .or_else(|| semantic.type_of_local_assignment(&part.text, position))
-                        .is_some_and(|ty| match ty {
-                            Type::Any => true,
-                            Type::Union(types) => types.contains(&Type::Any),
-                            _ => false,
-                        })
-                });
-                if imprecise_local {
-                    let required_names = required
-                        .iter()
-                        .map(|binding| binding.alias.clone())
-                        .collect::<BTreeSet<_>>();
-                    let direct_required = chain
-                        .parts
-                        .first()
-                        .and_then(|part| {
-                            semantic.local_initializer_expression(&part.text, position)
-                        })
-                        .is_some_and(|expression| {
-                            let mut visitor = RequiredRootInInitializer {
-                                names: &required_names,
-                                found: false,
-                            };
-                            expression.visit(&mut visitor);
-                            visitor.found
-                        });
-                    if direct_required
-                        || chain.parts.first().is_some_and(|part| {
-                            semantic.local_initializer_depends_on_roots(
-                                &part.text,
-                                position,
-                                &required_names,
-                            )
-                        })
-                    {
-                        return None;
-                    }
-                }
-            }
-        }
-
-        if !semantics.environment_diagnostics.is_empty() {
-            return None;
-        }
-
-        if builtin_constructor_call_contains_position(parsed, position)
-            || store_watch_key_reference_at_position(parsed, position).is_some()
-        {
-            return None;
-        }
-
-        if let Some(asset) = asset::asset_at_position(&file.assets, position) {
-            return Some(Hover {
-                is_markdown: false,
-                contents: asset.hover_markdown(),
-                span: Some(asset.span),
-                documentation: None,
-                context: Vec::new(),
-            });
-        }
-
-        // Event hover reports listener/emit counts. Those counts may span
-        // files, so the source-only fast path must leave event names to the
-        // project snapshot even when it cannot confirm the bus locally.
-        if matches!(
-            &completion_context,
-            Some(crate::completion::context::CompletionContext::StringArgument {
-                is_method_call: true,
-                callee_parts,
-                active_parameter: 0,
-                ..
-            }) if callee_parts.last().is_some_and(|method| crate::signal::is_event_name_method(method))
-        ) {
-            return None;
-        }
-
-        let signal_index =
-            crate::signal::local_event_index(parsed, &semantics.environment, &semantics.scope);
-        if let Some(event) = signal_index.event_at(&parsed.path, position) {
-            if signal_index.schema_for_event(event).is_some() {
-                return signal_event_hover(&signal_index, &parsed.path, position);
-            }
-
-            return None;
-        }
-
-        let hover = hover_parsed_source_with_environment(parsed, position, &semantics.environment)?;
-        // A method reached through an imported constructor may already have a
-        // type locally, but its declaration docs belong to the project snapshot.
-        if hover.documentation.is_none()
-            && !require_bindings_for_parsed_source(parsed).is_empty()
-            && dotted_chain_at_position(&parsed.source, position)
-                .is_some_and(|chain| chain.cursor_index > 0)
-        {
-            return None;
-        }
-        Some(hover)
-    }
-
-    pub fn current_file_completion(
-        &self,
-        path: impl AsRef<Path>,
-        position: SourcePosition,
-    ) -> Vec<Completion> {
-        let path = path.as_ref();
-        let Some(file) = self.current_analysis_file(path) else {
-            return Vec::new();
-        };
-
-        match &file.parsed {
-            Ok(parsed) => {
-                let environment = file
-                    .environment()
-                    .expect("parsed file must have a type environment");
-
-                complete_source_with_parsed_environment_and_ranking_inputs(
-                    &file.source,
-                    parsed,
-                    position,
-                    environment,
-                    CompletionRankingInputs::from_sources(
-                        &[],
-                        None,
-                        CompletionAdaptiveStats::file_scope_hash(path),
-                        &self.completion_sequence_ranking,
-                    ),
-                )
-            }
-            Err(_) => {
-                if let Some(facts) = self.cached_last_good_semantic_facts(path) {
-                    let mut completions =
-                        complete_source_with_parsed_environment_and_ranking_inputs(
-                            &file.source,
-                            &facts.parsed,
-                            position,
-                            &facts.environment,
-                            CompletionRankingInputs::from_sources(
-                                &[],
-                                None,
-                                CompletionAdaptiveStats::file_scope_hash(path),
-                                &self.completion_sequence_ranking,
-                            ),
-                        );
-                    if let Some((_, lossy)) =
-                        complete_lossy_identifier_source(&file.source, position)
-                    {
-                        let mut labels = completions
-                            .iter()
-                            .map(|completion| completion.label.clone())
-                            .collect::<BTreeSet<_>>();
-                        completions.extend(
-                            lossy
-                                .into_iter()
-                                .filter(|completion| labels.insert(completion.label.clone())),
-                        );
-                    }
-                    completions
-                } else if let Some(degraded) = &file.degraded_semantics {
-                    complete_source_with_parsed_environment_and_ranking_inputs(
-                        &file.source,
-                        &degraded.parsed,
-                        position,
-                        &degraded.environment,
-                        CompletionRankingInputs::from_sources(
-                            &[],
-                            None,
-                            CompletionAdaptiveStats::file_scope_hash(path),
-                            &self.completion_sequence_ranking,
-                        ),
-                    )
-                } else {
-                    degraded_completion_fallback(path, &file.source, position)
-                }
-            }
-        }
-    }
-
-    pub fn current_file_field_completion(
-        &self,
-        path: impl AsRef<Path>,
-        position: SourcePosition,
-    ) -> Option<Vec<Completion>> {
-        let path = path.as_ref();
-        // Standalone require inference reads disk. If another open file has an
-        // unsaved value, only the project snapshot can answer its dependents.
-        if self.vfs.has_unsaved_open_file_other_than(path) {
-            return None;
-        }
-        let file = self.current_analysis_file(path)?;
-        let ranking = || {
-            CompletionRankingInputs::from_sources(
-                &[],
-                Some(&self.completion_adaptive_stats),
-                CompletionAdaptiveStats::file_scope_hash(path),
-                &self.completion_sequence_ranking,
-            )
-        };
-
-        match &file.parsed {
-            Ok(parsed) => {
-                if !parsed.type_imports.is_empty() {
-                    return None;
-                }
-
-                complete_current_file_field_access_with_environment_and_ranking_inputs(
-                    &file.source,
-                    parsed,
-                    position,
-                    file.environment()
-                        .expect("parsed file must have a type environment"),
-                    ranking(),
-                )
-            }
-            Err(_) => self
-                .cached_last_good_semantic_facts(path)
-                .and_then(|facts| {
-                    if !facts.parsed.type_imports.is_empty() {
-                        return None;
-                    }
-
-                    complete_current_file_field_access_with_environment_and_ranking_inputs(
-                        &file.source,
-                        &facts.parsed,
-                        position,
-                        &facts.environment,
-                        ranking(),
-                    )
-                })
-                .or_else(|| {
-                    let degraded = file.degraded_semantics.as_ref()?;
-                    if !degraded.parsed.type_imports.is_empty() {
-                        return None;
-                    }
-
-                    complete_current_file_field_access_with_environment_and_ranking_inputs(
-                        &file.source,
-                        &degraded.parsed,
-                        position,
-                        &degraded.environment,
-                        ranking(),
-                    )
-                })
-                .or_else(|| complete_current_file_lua_field_access(&file.source, position)),
-        }
-    }
-
-    fn cached_last_good_semantic_facts(&self, path: &Path) -> Option<DegradedSemanticFacts> {
-        self.snapshot_cache
-            .lock()
-            .expect("analysis snapshot cache lock poisoned")
-            .as_ref()
-            .and_then(|cached| cached.snapshot.last_good_semantic_facts(path))
-            .map(|facts| facts.as_ref().clone())
-    }
-
-    #[cfg(test)]
-    pub fn current_file_inlay_hints(
-        &self,
-        path: impl AsRef<Path>,
-        range: Option<SourceSpan>,
-    ) -> Vec<InlayHint> {
-        let Some(file) = self.current_analysis_file(path.as_ref()) else {
-            return Vec::new();
-        };
-        let (parsed, base_environment) = match &file.parsed {
-            Ok(parsed) => (
-                parsed.as_ref(),
-                file.environment()
-                    .expect("parsed file must have a type environment")
-                    .clone(),
-            ),
-            Err(_) => {
-                let Some(degraded) = &file.degraded_semantics else {
-                    return Vec::new();
-                };
-
-                (&degraded.parsed, degraded.environment.clone())
-            }
-        };
-        let previous_snapshot = self
-            .snapshot_cache
-            .lock()
-            .expect("analysis snapshot cache lock poisoned")
-            .as_ref()
-            .map(|cached| cached.snapshot.clone());
-        let environment = if let Some(snapshot) = previous_snapshot {
-            let project_inference = snapshot.project_local_inference(parsed);
-
-            snapshot.project_type_environment_for_parsed(
-                parsed,
-                base_environment,
-                &project_inference,
-            )
-        } else {
-            base_environment
-        };
-
-        inlay_hints_parsed_source_with_environment_in_range(parsed, &environment, range)
     }
 
     pub fn document_links(&self, path: impl AsRef<Path>) -> Vec<ModuleLink> {
@@ -2825,25 +2037,6 @@ impl AnalysisHost {
         }
     }
 
-    #[cfg(test)]
-    pub fn semantic_tokens(&self, path: impl AsRef<Path>) -> Vec<SemanticToken> {
-        let path = normalize_path(path.as_ref());
-        let Some(file) = self.current_analysis_file(&path) else {
-            return Vec::new();
-        };
-
-        if file.kind == AnalysisSourceKind::Dialogue {
-            return Vec::new();
-        }
-
-        match &file.parsed {
-            Ok(parsed) => semantic_tokens_parsed_source(parsed).unwrap_or_default(),
-            Err(_) => degraded_semantic_tokens(&path, &file),
-        }
-    }
-
-    /// A configuration overlay can change effective semantic inputs without
-    /// changing an authored VFS source version.
     pub fn invalidate_luau_project_inputs(&mut self) {
         self.bump_revision();
     }
@@ -3447,45 +2640,6 @@ impl AnalysisHost {
             .unwrap_or_default()
     }
 
-    /// Preserve worker-published file facts before an edit invalidates its
-    /// snapshot. Normal dependency invalidation then removes only affected facts.
-    fn adopt_current_snapshot_files(&self) {
-        let snapshot_cache = self
-            .snapshot_cache
-            .lock()
-            .expect("analysis snapshot cache lock poisoned");
-        let Some(snapshot) = snapshot_cache
-            .as_ref()
-            .filter(|cached| cached.revision == self.revision)
-        else {
-            return;
-        };
-        let mut cache = self.cache.borrow_mut();
-        let mut last_good_files = self.last_good_files.borrow_mut();
-        for (path, file) in &snapshot.snapshot.files {
-            if snapshot.snapshot.vfs.source_version(path) != self.vfs.source_version(path)
-                || self.vfs.source(path) != Some(file.source.as_str())
-                || self.vfs.kind(path).map(analysis_source_kind) != Some(file.kind)
-            {
-                continue;
-            }
-            if file.parsed.is_ok() {
-                last_good_files.insert(path.clone(), file.clone());
-            }
-            if cache.files.contains_key(path) {
-                continue;
-            }
-            cache.update_dependencies(path, file);
-            cache.files.insert(
-                path.clone(),
-                CachedAnalysisFile {
-                    kind: file.kind,
-                    file: file.clone(),
-                },
-            );
-        }
-    }
-
     fn current_analysis_file(&self, path: &Path) -> Option<AnalysisFile> {
         let path = normalize_path(path);
         if self.config_for_path(&path).language == crate::ProjectLanguage::Luau {
@@ -3494,25 +2648,6 @@ impl AnalysisHost {
         let _profile = profile::span_for_path("analysis.current_file", &path);
         let source = self.vfs.source(&path)?;
         let kind = analysis_source_kind(self.vfs.kind(&path)?);
-        // Request workers share immutable snapshots but clone their local query
-        // caches. Reuse facts another worker already published before building
-        // the same file again in this worker's otherwise cold cache.
-        if let Some(file) = self
-            .snapshot_cache
-            .lock()
-            .expect("analysis snapshot cache lock poisoned")
-            .as_ref()
-            .filter(|cached| {
-                cached.revision == self.revision
-                    && cached.snapshot.vfs.source_version(&path) == self.vfs.source_version(&path)
-            })
-            .and_then(|cached| cached.snapshot.files.get(&path))
-            .filter(|file| file.kind == kind && file.source == source)
-            .cloned()
-        {
-            self.cache.borrow_mut().record_file_hit();
-            return Some(file);
-        }
         let source_roots = self.vfs.options().source_roots.clone();
         Some(self.cache.borrow_mut().cached_file(
             &path,
@@ -3521,50 +2656,13 @@ impl AnalysisHost {
             AnalysisBuildContext {
                 config: self.config_for_path(&path),
                 source_roots: &source_roots,
-                asset_roots: &self.asset_roots,
-                asset_index: self.asset_index.as_ref(),
             },
         ))
     }
 
     fn invalidate_all_analysis(&mut self) {
         self.cache.borrow_mut().invalidate_all();
-        self.last_good_files.borrow_mut().clear();
         Arc::make_mut(self.inline_statistical_scopes.get_mut()).clear();
-        self.clear_query_caches();
-    }
-
-    fn clear_query_caches(&self) {
-        self.clear_completion_cache();
-        self.clear_definition_cache();
-    }
-
-    fn clear_completion_cache(&self) {
-        self.completion_cache
-            .lock()
-            .expect("completion cache lock poisoned")
-            .clear();
-    }
-
-    fn clear_definition_cache(&self) {
-        self.definition_cache
-            .lock()
-            .expect("definition cache lock poisoned")
-            .clear();
-    }
-
-    fn refresh_last_good_files(&self, files: &BTreeMap<PathBuf, AnalysisFile>) {
-        let mut last_good_files = self.last_good_files.borrow_mut();
-
-        last_good_files.retain(|path, _| files.contains_key(path));
-
-        for (path, file) in files {
-            let Ok(_parsed) = &file.parsed else {
-                continue;
-            };
-
-            last_good_files.insert(path.clone(), file.clone());
-        }
     }
 
     fn publish_inline_statistical_scope(&self, path: &Path, file: &AnalysisFile) {

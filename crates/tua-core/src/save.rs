@@ -965,57 +965,6 @@ local _profile = Save.contract({
             assert!(diagnostics.iter().any(|d| d.code == Some(crate::DiagnosticCode::TYPE_MISMATCH)), "{diagnostics:?}");
         }
     }
-    #[test]
-    fn imported_named_migrations_keep_contracts_and_editor_signatures() {
-        let fixture = crate::Fixture::parse(
-            r#"-- file: src/migrations.tua
-export type Legacy = { points: number }
-local function migrate(old: Legacy): { count: number } return { count = old.points } end
-return { migrate = migrate, schema = Save.record({ points = Save.number(0) }) }
--- file: src/main.tua
-local migrations = require("migrations")
-local _profile = Save.contract({ slot = "profile", version = 2,
-  schema = Save.record({ count = Save.number(0) }),
-  migration_schemas = { [1] = migrations.schema },
-  migrations = { [1] = migrations.<|hover|>migrate },
-})
-local result = migrations.migrate(<|signature|>{ points = 1 })
-"#,
-        );
-        let mut host = crate::AnalysisHost::new();
-        host.set_source_roots([std::path::PathBuf::from("src")]);
-        for file in fixture.files() {
-            host.set_file(&file.path, file.source.clone());
-        }
-        let snapshot = host.snapshot();
-        let diagnostics = snapshot.pipeline_diagnostics("src/main.tua");
-        assert!(
-            !diagnostics
-                .iter()
-                .any(|d| d.severity == crate::DiagnosticSeverity::Error),
-            "{diagnostics:?}"
-        );
-        let hover = snapshot
-            .hover("src/main.tua", fixture.position("hover"))
-            .unwrap();
-        assert!(format!("{hover:?}").contains("count"), "{hover:?}");
-        assert!(snapshot
-            .signature_help("src/main.tua", fixture.position("signature"))
-            .is_some());
-        host.set_file(
-            "src/migrations.tua",
-            fixture
-                .source("src/migrations.tua")
-                .replace("count: number", "count: string"),
-        );
-        let diagnostics = host.snapshot().pipeline_diagnostics("src/main.tua");
-        assert!(
-            diagnostics
-                .iter()
-                .any(|d| d.code == Some(crate::DiagnosticCode::TYPE_MISMATCH)),
-            "{diagnostics:?}"
-        );
-    }
 }
 
 #[cfg(test)]

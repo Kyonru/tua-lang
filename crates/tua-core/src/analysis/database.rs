@@ -1,6 +1,5 @@
 use super::*;
 use crate::types::build_type_environment_with_domain_registry;
-use crate::DiagnosticCode;
 
 impl AnalysisQueryCache {
     pub(super) fn cached_file(
@@ -185,22 +184,6 @@ impl AnalysisQueryCache {
         self.type_dependency_uses.clear();
     }
 
-    pub(super) fn retain_paths(&mut self, live_paths: &BTreeSet<PathBuf>) {
-        let removed = self
-            .files
-            .keys()
-            .filter(|path| !live_paths.contains(*path))
-            .cloned()
-            .collect::<Vec<_>>();
-
-        for path in removed {
-            self.invalidate_file(&path, true);
-        }
-
-        self.parsed_files
-            .retain(|key, _| live_paths.contains(&key.path));
-    }
-
     pub(super) fn invalidate_one(
         &mut self,
         path: &Path,
@@ -355,148 +338,29 @@ fn build_analysis_file(
     context: AnalysisBuildContext<'_>,
     parsed: Result<Arc<ParsedSource>, Vec<Diagnostic>>,
 ) -> AnalysisFile {
-    let (semantics, semantic_diagnostics) = match &parsed {
-        Ok(parsed) => {
-            let busted_test_source =
-                is_busted_test_source(path, context.config, context.source_roots);
-            let hir = {
-                let _profile = profile::span_for_path("analysis.lower.hir", path);
-
-                lower_parsed_source(parsed)
-            };
-            let scope = {
-                let _profile = profile::span_for_path("analysis.lower.scope", path);
-
-                if busted_test_source {
-                    scope_map_parsed_source_with_globals(
-                        parsed,
-                        crate::busted::GLOBAL_NAMES.iter().copied(),
-                    )
-                } else {
-                    scope_map_parsed_source(parsed)
-                }
-            };
-            let (environment, mut diagnostics) = {
-                let _profile = profile::span_for_path("analysis.types.environment", path);
-                let _trace =
-                    profile::diagnostics_span(profile::DiagnosticsTraceCategory::TypeEnvironment);
-
-                build_analysis_type_environment_with_busted_globals(
-                    parsed,
-                    context.config,
-                    busted_test_source,
-                )
-            };
-            diagnostics.extend(type_import_collision_diagnostics(parsed, &scope));
-
-            (
-                Some(AnalysisFileSemantics {
-                    hir,
-                    scope,
-                    environment,
-                    environment_diagnostics: diagnostics.clone(),
-                }),
-                diagnostics,
+    let busted = is_busted_test_source(path, context.config, context.source_roots);
+    let semantics = parsed.as_ref().ok().map(|parsed| {
+        let hir = lower_parsed_source(parsed);
+        let scope = if busted {
+            scope_map_parsed_source_with_globals(
+                parsed,
+                crate::busted::GLOBAL_NAMES.iter().copied(),
             )
+        } else {
+            scope_map_parsed_source(parsed)
+        };
+        let (environment, _) =
+            build_analysis_type_environment_with_busted_globals(parsed, context.config, busted);
+        AnalysisFileSemantics {
+            hir,
+            scope,
+            environment,
         }
-        Err(_) => (None, Vec::new()),
-    };
+    });
     let degraded_semantics = parsed
         .is_err()
-        .then(|| {
-            build_degraded_file_semantics(
-                path,
-                &source,
-                kind,
-                context.config,
-                is_busted_test_source(path, context.config, context.source_roots),
-            )
-        })
+        .then(|| build_degraded_file_semantics(path, &source, kind, context.config, busted))
         .flatten();
-    // Full checking belongs to diagnostic queries, not snapshot construction.
-    let mut diagnostics = semantic_diagnostics;
-    if let Err(parse_diagnostics) = &parsed {
-        diagnostics.extend(parse_diagnostics.iter().cloned());
-        if let Some(degraded) = &degraded_semantics {
-            diagnostics.extend(degraded.environment_diagnostics.iter().cloned());
-        }
-    }
-    let dialogue_model = OnceLock::new();
-    if kind == AnalysisSourceKind::Dialogue {
-        let model = match crate::dialogue_asset::parse_dialogue_source(path, &source) {
-            Ok(model) => {
-                diagnostics.extend(model.reachability_diagnostics(path));
-                Some(Arc::new(model))
-            }
-            Err(errors) => {
-                diagnostics.extend(errors);
-                None
-            }
-        };
-        let _ = dialogue_model.set(model);
-    }
-    let assets = {
-        let _profile = profile::span_for_path("analysis.assets.metadata", path);
-
-        parsed
-            .as_ref()
-            .ok()
-            .map(|parsed| {
-                let asset_roots = analysis_asset_roots(context.source_roots, context.asset_roots);
-
-                let scope = &semantics
-                    .as_ref()
-                    .expect("parsed files have semantics")
-                    .scope;
-                asset::collect_asset_metadata_with_scope(
-                    parsed,
-                    asset_roots,
-                    context.asset_index,
-                    scope,
-                )
-            })
-            .unwrap_or_default()
-    };
-    if let Ok(parsed) = &parsed {
-        let _profile = profile::span_for_path("analysis.sprite.diagnostics", path);
-
-        diagnostics.extend(crate::sprite::diagnostics(
-            path,
-            &parsed.sprite_declarations,
-            &assets,
-        ));
-    }
-    if context.config.ecs.enabled {
-        let _profile = profile::span_for_path("analysis.ecs.diagnostics", path);
-
-        if let (Ok(parsed), Some(semantics)) = (&parsed, &semantics) {
-            diagnostics.extend(crate::ecs::diagnostics(parsed, &semantics.environment));
-        }
-    }
-    let object_pool_index = {
-        let _profile = profile::span_for_path("analysis.index.object_pool.file", path);
-
-        parsed
-            .as_ref()
-            .ok()
-            .map(|parsed| {
-                crate::object_pool::object_pool_file_index(
-                    parsed,
-                    &semantics
-                        .as_ref()
-                        .expect("parsed file must have semantic facts")
-                        .environment,
-                )
-            })
-            .unwrap_or_default()
-    };
-    if parsed.is_ok() {
-        let _profile = profile::span_for_path("analysis.object_pool.diagnostics", path);
-        let graph = crate::object_pool::object_pool_graph([&object_pool_index]);
-
-        diagnostics.extend(crate::object_pool::diagnostics_for_graph(&graph, path));
-    }
-    let diagnostics = deduplicate_diagnostics(diagnostics);
     let exports = {
         let _profile = profile::span_for_path("analysis.index.exports", path);
         let _trace = profile::diagnostics_span(profile::DiagnosticsTraceCategory::ModuleGraph);
@@ -521,134 +385,15 @@ fn build_analysis_file(
 
         module_links_tua_source(path, source.clone())
     };
-    let symbols = {
-        let _profile = profile::span_for_path("analysis.index.symbols", path);
-
-        parsed
-            .as_ref()
-            .ok()
-            .map(|parsed| {
-                symbol_entries_for_parsed(
-                    parsed,
-                    semantics.as_ref().map(|semantics| &semantics.hir),
-                    context.source_roots,
-                )
-            })
-            .unwrap_or_default()
-    };
-    let usage_index = {
-        let _profile = profile::span_for_path("analysis.index.usage.file", path);
-        Arc::new(FileUsageIndex::build(
-            &source,
-            parsed
-                .as_ref()
-                .ok()
-                .map(Arc::as_ref)
-                .or_else(|| degraded_semantics.as_ref().map(|facts| &facts.parsed)),
-            semantics
-                .as_ref()
-                .map(|semantics| &semantics.environment)
-                .or_else(|| degraded_semantics.as_ref().map(|facts| &facts.environment)),
-            semantics
-                .as_ref()
-                .map(|semantics| &semantics.scope)
-                .or_else(|| degraded_semantics.as_ref().map(|facts| &facts.scope)),
-        ))
-    };
-    #[cfg(test)]
-    let ecs_index = {
-        let _profile = profile::span_for_path("analysis.index.ecs.file", path);
-
-        Arc::new(if context.config.ecs.enabled {
-            parsed
-                .as_ref()
-                .ok()
-                .map(|parsed| {
-                    crate::ecs::ecs_file_index(
-                        parsed,
-                        &semantics
-                            .as_ref()
-                            .expect("parsed file must have semantic facts")
-                            .environment,
-                    )
-                })
-                .unwrap_or_default()
-        } else {
-            crate::ecs::EcsFileIndex::default()
-        })
-    };
-
-    // Build GLSL metadata during analysis, never on the interactive request path.
-    let inline_shaders = parsed
-        .as_ref()
-        .ok()
-        .map(Arc::as_ref)
-        .or_else(|| degraded_semantics.as_ref().map(|facts| &facts.parsed))
-        .map(|parsed| {
-            let scope = semantics
-                .as_ref()
-                .map(|facts| &facts.scope)
-                .or_else(|| degraded_semantics.as_ref().map(|facts| &facts.scope))
-                .expect("parsed or recovered files have scopes");
-            asset::inline_shaders(parsed, scope)
-        })
-        .unwrap_or_default();
     AnalysisFile(Arc::new(AnalysisFileData {
-        dialogue_model,
         source,
         kind,
         parsed,
         semantics,
         degraded_semantics,
-        diagnostics,
-        checker_diagnostics: OnceLock::new(),
         exports,
         require_edges,
-        assets,
-        inline_shaders,
-        usage_index,
-        #[cfg(test)]
-        ecs_index,
-        #[cfg(test)]
-        object_pool_index: Arc::new(object_pool_index),
-        i18n_key_uses: OnceLock::new(),
-        i18n_wrapper_key_uses: OnceLock::new(),
-        i18n_locale_uses: OnceLock::new(),
-        symbols,
     }))
-}
-
-fn type_import_collision_diagnostics(parsed: &ParsedSource, scope: &ScopeMap) -> Vec<Diagnostic> {
-    let runtime_names = scope
-        .declarations()
-        .iter()
-        .map(|declaration| declaration.name.as_str())
-        .collect::<BTreeSet<_>>();
-    parsed
-        .type_imports
-        .iter()
-        .filter(|import| !import.reexport)
-        .flat_map(|import| {
-            let namespace = (!import.namespace.is_empty())
-                .then_some((import.namespace.as_str(), import.namespace_span));
-            namespace.into_iter().chain(
-                import
-                    .bindings
-                    .iter()
-                    .map(|binding| (binding.local.as_str(), binding.local_span)),
-            )
-        })
-        .filter(|(name, _)| runtime_names.contains(name))
-        .map(|(name, span)| {
-            Diagnostic::error(
-                &parsed.path,
-                span.start.line,
-                span.start.column,
-                format!("type import name `{name}` conflicts with a runtime declaration"),
-            )
-            .with_code(DiagnosticCode::TYPE_IMPORT_COLLISION)
-        })
-        .collect()
 }
 
 pub(super) fn referenced_type_names(parsed: &ParsedSource) -> BTreeSet<String> {
@@ -1049,79 +794,4 @@ pub(super) fn analysis_source_kind(kind: VfsSourceKind) -> AnalysisSourceKind {
         VfsSourceKind::Dialogue => AnalysisSourceKind::Dialogue,
         VfsSourceKind::Tua => AnalysisSourceKind::Tua,
     }
-}
-
-/// Resolve annotation imports once through the project database, without depending
-/// on callback/event facts that are still being indexed.
-pub(super) fn project_imported_alias_types(
-    parsed: &ParsedSource,
-    module_graph: &ModuleGraph,
-    type_database: &ProjectTypeDatabase,
-) -> Vec<(String, Type)> {
-    referenced_type_names(parsed)
-        .into_iter()
-        .filter_map(|name| {
-            type_database
-                .resolve_type_name(module_graph, &parsed.path, &name)
-                .map(|binding| (name, binding.ty))
-        })
-        .collect()
-}
-
-pub(super) fn project_imported_protocol_names(
-    parsed: &ParsedSource,
-    module_graph: &ModuleGraph,
-    type_database: &ProjectTypeDatabase,
-) -> BTreeSet<String> {
-    referenced_type_names(parsed)
-        .into_iter()
-        .filter(|name| type_database.is_protocol_type(module_graph, &parsed.path, name))
-        .collect()
-}
-
-pub(super) fn project_imported_protocol_identities(
-    parsed: &ParsedSource,
-    module_graph: &ModuleGraph,
-    type_database: &ProjectTypeDatabase,
-) -> Vec<(String, PathBuf, String)> {
-    referenced_type_names(parsed)
-        .into_iter()
-        .filter_map(|name| {
-            let (module_path, protocol_name) =
-                type_database.protocol_identity(module_graph, &parsed.path, &name)?;
-            Some((name, module_path, protocol_name))
-        })
-        .collect()
-}
-
-pub(super) fn project_imported_protocol_method_definitions(
-    parsed: &ParsedSource,
-    module_graph: &ModuleGraph,
-    type_database: &ProjectTypeDatabase,
-) -> Vec<(String, String, crate::Definition)> {
-    let mut definitions = Vec::new();
-    for class in &parsed.class_declarations {
-        for (protocol_name, _) in &class.implemented_protocols {
-            if parsed
-                .protocol_declarations
-                .iter()
-                .any(|protocol| protocol.name == *protocol_name)
-            {
-                continue;
-            }
-            let Some(methods) = type_database.protocol_method_definitions(
-                module_graph,
-                &parsed.path,
-                protocol_name,
-            ) else {
-                continue;
-            };
-            definitions.extend(
-                methods
-                    .into_iter()
-                    .map(|(method, definition)| (protocol_name.clone(), method, definition)),
-            );
-        }
-    }
-    definitions
 }

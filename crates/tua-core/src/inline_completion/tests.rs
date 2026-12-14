@@ -712,11 +712,6 @@ fn statistical_project_completion_uses_cached_scope_and_rejects_stale_evidence()
         "warming should copy only the Arc-backed map before mutation"
     );
     assert!(host.adopt_warmed_file(&warmed, "active/main.tua"));
-    assert_eq!(
-        host.retained_last_good_files(),
-        0,
-        "statistical warm adoption must not populate semantic recovery state"
-    );
     assert!(host.retained_statistical_scope_files() >= 1);
     host.set_file("active/main.tua", "local point = 0\npoint =");
     let warmed_invalid = host.clone();
@@ -1004,7 +999,6 @@ fn statistical_scope_lookup_abstains_above_the_validation_parse_cap() {
 
     // Facts larger than the request parse cap have no consumer and are not
     // retained at all.
-    let _ = host.snapshot();
     assert_eq!(host.cache_stats().inline_statistical_scope_files, 0);
     assert!(host
         .prepare_local_inline_completion_with_sources("active.tua", false, true)

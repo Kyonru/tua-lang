@@ -1,7 +1,7 @@
 mod inline_shaders;
 pub(crate) mod shader_includes;
 mod shader_uniforms;
-pub(crate) use inline_shaders::{inline_shader_call, inline_shaders, map_position, InlineShader};
+pub(crate) use inline_shaders::{inline_shader_call, map_position, InlineShader};
 #[cfg(test)]
 use shader_uniforms::shader_uniforms;
 pub(crate) use shader_uniforms::{ShaderSource, ShaderUniform, ShaderUniformSet};

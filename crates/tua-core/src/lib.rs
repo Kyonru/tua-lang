@@ -92,8 +92,7 @@ pub mod vfs;
 pub mod workspace_symbol;
 
 pub use analysis::{
-    AnalysisCacheStats, AnalysisHost, AnalysisSemanticFile, AnalysisSnapshot, AnalysisSourceKind,
-    AnalysisWarmPriority, BuiltinCatalogs,
+    AnalysisCacheStats, AnalysisHost, AnalysisSourceKind, AnalysisWarmPriority, BuiltinCatalogs,
 };
 pub use asset::{
     AssetCategory, AssetInventory, AssetLoaderKind, AssetMetadata, AssetReference,

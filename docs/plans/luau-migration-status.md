@@ -9842,3 +9842,26 @@ qualification, and M8 requires a replay using its final HEAD.
   `a4655a7fc625d923f48299502e5b5cb39b22db22bd80d3f366fa039c862ad7a2`.
   `transports/report.json` SHA
   `0940273afe9a37a7b62668d96fc5ceeb5106831ea2c4be0398e60af0cd9060de`.
+
+### Remove legacy Core snapshots and project queries
+
+- All typed editor, CLI and model transports now use retained native
+  project sessions. Removed the unused `AnalysisSnapshot` entry point and its
+  legacy project-wide query implementations. The remaining stock Lua editor
+  structures, native domain queries and project model have their existing
+  entry points. Three Dialogue rich-text selection controls move to their
+  source-owned editor module.
+- Retired fixtures exercise the former snapshot, including its independent
+  require/type index, per-file solver cache and synthesized diagnostics. The
+  pre-removal baseline and its named fixture inventory live under
+  `retirement/core-cutover-tests.log` and `retirement/snapshot-draft`.
+  The linked suites passed 1,954 Core tests with one ignored and all 643
+  editor tests. The 11 Dialogue integration tests passed, including the
+  emitted Lua comparisons. `cargo fmt` and `git diff --check` passed.
+- Evidence under `retirement/snapshot-draft`:
+  `linked.log` SHA
+  `1f2b81d3c1a5666b1839e0586e19223ca716c92df6712349b53141dfcf248336`.
+  `dialogue-runtime.log` SHA
+  `b7d011d45805b882cbe04b39b91968dddc51fb83dd2ee156213c928bac10aa5d`.
+  The remaining per-file legacy cache and solver still emit dead-code warnings
+  and are the next retirement slice.

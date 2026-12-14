@@ -1537,7 +1537,6 @@ mod tests {
             panic!("expected a project corpus table")
         };
         assert!(build.statistical.is_none());
-        let _ = host.snapshot();
         assert_eq!(host.cache_stats().inline_statistical_scope_files, 0);
 
         host.set_inline_statistical_enabled(true);
@@ -1549,12 +1548,7 @@ mod tests {
             panic!("expected a project corpus table")
         };
         assert!(build.statistical.is_some());
-        let _ = host.snapshot();
-        assert_eq!(
-            host.cache_stats().inline_statistical_scope_files,
-            0,
-            "ordinary snapshots must not extract optional inline scope facts"
-        );
+        assert_eq!(host.cache_stats().inline_statistical_scope_files, 0);
         let warmed = host.clone();
         assert!(warmed.warm_file("main.tua", crate::AnalysisWarmPriority::High));
         assert!(host.adopt_warmed_file(&warmed, "main.tua"));

@@ -589,12 +589,23 @@ fn workspace_asset_inventory(
     let diagnostics = assets
         .iter()
         .filter(|asset| complete && asset.references.is_empty())
-        .map(|asset| {
-            super::asset_queries::unused_asset_diagnostic(&asset.path, &asset.relative_path)
-        })
+        .map(|asset| unused_asset_diagnostic(&asset.path, &asset.relative_path))
         .collect();
     crate::AssetInventory {
         assets,
         diagnostics,
     }
+}
+
+fn unused_asset_diagnostic(path: &Path, relative_path: &str) -> Diagnostic {
+    Diagnostic::new(
+        path.to_path_buf(),
+        1,
+        1,
+        crate::DiagnosticSeverity::Hint,
+        format!(
+            "asset `{relative_path}` has no static Tua or Lua references; dynamically loaded assets may still be used"
+        ),
+    )
+    .with_code(crate::DiagnosticCode::ASSET_UNUSED)
 }

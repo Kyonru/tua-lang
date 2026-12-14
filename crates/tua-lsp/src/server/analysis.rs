@@ -2844,8 +2844,6 @@ impl AnalysisHost {
         self.core
             .set_completion_sequence_ranking(settings.completion_sequence_ranking_config());
         self.core
-            .set_completion_multi_token(settings.completion_multi_token_config());
-        self.core
             .set_inline_statistical_enabled(settings.inline_statistical_enabled());
         self.core
             .set_inline_project_enabled(settings.inline_project_enabled());

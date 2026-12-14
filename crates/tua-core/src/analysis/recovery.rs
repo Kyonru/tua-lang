@@ -1,115 +1,5 @@
 use super::*;
 
-impl AnalysisSnapshot {
-    pub(super) fn semantic_query_environment(
-        &self,
-        parsed: &ParsedSource,
-        degraded_facts: Option<&DegradedSemanticFacts>,
-    ) -> TypeEnvironment {
-        if let Some(facts) = degraded_facts {
-            return facts.environment.clone();
-        }
-
-        self.semantic_facts_for_parsed(parsed).environment.clone()
-    }
-
-    pub(super) fn degraded_semantic_facts(
-        &self,
-        path: &Path,
-        file: &AnalysisFile,
-    ) -> Option<Arc<DegradedSemanticFacts>> {
-        let path = normalize_path(path);
-
-        if let Some(facts) = self
-            .degraded_facts
-            .lock()
-            .expect("degraded semantic facts lock poisoned")
-            .get(&path)
-            .cloned()
-        {
-            return Some(facts);
-        }
-
-        let facts = self
-            .degraded_current_semantic_facts(file)
-            .map(Arc::new)
-            .or_else(|| self.last_good_semantic_facts(&path))?;
-        self.degraded_facts
-            .lock()
-            .expect("degraded semantic facts lock poisoned")
-            .insert(path, Arc::clone(&facts));
-
-        Some(facts)
-    }
-
-    pub(super) fn degraded_current_semantic_facts(
-        &self,
-        file: &AnalysisFile,
-    ) -> Option<DegradedSemanticFacts> {
-        let degraded = file.degraded_semantics.as_ref()?;
-        let parsed = degraded.parsed.clone();
-        let hir = degraded.hir.clone();
-        let project_inference = self.project_local_inference(&parsed);
-        let environment = self.project_type_environment_for_parsed(
-            &parsed,
-            degraded.environment.clone(),
-            &project_inference,
-        );
-        let semantic_index = SemanticIndex::build(&parsed, Some(&hir), &environment);
-
-        Some(DegradedSemanticFacts {
-            parsed,
-            hir,
-            environment,
-            semantic_index,
-            project_inference,
-        })
-    }
-
-    pub(super) fn last_good_semantic_facts(
-        &self,
-        path: &Path,
-    ) -> Option<Arc<DegradedSemanticFacts>> {
-        let path = normalize_path(path);
-        if let Some(cached) = self
-            .last_good_facts
-            .lock()
-            .expect("last-good semantic facts lock poisoned")
-            .get(&path)
-            .cloned()
-        {
-            return Some(cached);
-        }
-
-        let last_good = self.last_good_files.get(&path)?.clone();
-        let parsed = last_good.parsed.as_ref().ok()?;
-        let semantics = last_good.semantics()?;
-        let hir = last_good.hir()?;
-        let project_inference = self.project_local_inference(parsed);
-        let environment = self.project_type_environment_for_parsed(
-            parsed,
-            semantics.environment.clone(),
-            &project_inference,
-        );
-        let semantic_index = SemanticIndex::build(parsed, Some(hir), &environment);
-
-        let facts = Arc::new(DegradedSemanticFacts {
-            parsed: parsed.as_ref().clone(),
-            hir: hir.clone(),
-            environment,
-            semantic_index,
-            project_inference,
-        });
-        let mut cache = self
-            .last_good_facts
-            .lock()
-            .expect("last-good semantic facts lock poisoned");
-        Some(Arc::clone(
-            cache.entry(path).or_insert_with(|| Arc::clone(&facts)),
-        ))
-    }
-}
-
 pub(super) fn build_degraded_file_semantics(
     path: &Path,
     source: &str,
@@ -121,54 +11,12 @@ pub(super) fn build_degraded_file_semantics(
         return None;
     }
     let parsed = parse_degraded_analysis_source(path, source, kind).ok()?;
-    let hir = lower_parsed_source(&parsed);
-    let (environment, environment_diagnostics) =
+    let (environment, _) =
         build_analysis_type_environment_with_busted_globals(&parsed, config, busted_test_source);
-
-    let scope = if busted_test_source {
-        crate::scope_map_parsed_source_with_globals(
-            &parsed,
-            crate::busted::GLOBAL_NAMES.iter().copied(),
-        )
-    } else {
-        scope_map_parsed_source(&parsed)
-    };
-
     Some(DegradedFileSemantics {
-        environment_diagnostics,
-        scope,
         parsed,
-        hir,
         environment,
     })
-}
-
-pub(super) fn degraded_completion_fallback(
-    path: &Path,
-    source: &str,
-    position: SourcePosition,
-) -> Vec<Completion> {
-    complete_tua_source(path, source.to_owned(), position).unwrap_or_default()
-}
-
-pub(super) fn degraded_signature_help_fallback(
-    path: &Path,
-    source: &str,
-    position: SourcePosition,
-) -> Option<SignatureHelp> {
-    signature_help_tua_source(path, source.to_owned(), position)
-        .ok()
-        .flatten()
-}
-
-#[cfg(test)]
-pub(super) fn degraded_semantic_tokens(path: &Path, file: &AnalysisFile) -> Vec<SemanticToken> {
-    file.degraded_semantics
-        .as_ref()
-        .and_then(|degraded| semantic_tokens_parsed_source(&degraded.parsed).ok())
-        .unwrap_or_else(|| {
-            semantic_tokens_tua_source(path, file.source.clone()).unwrap_or_default()
-        })
 }
 
 pub(super) fn parse_degraded_analysis_source(
