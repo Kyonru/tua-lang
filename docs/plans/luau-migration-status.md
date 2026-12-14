@@ -8069,3 +8069,24 @@ qualification, and M8 requires a replay using its final HEAD.
   `2c74688e7329b86f17adf773a24caa458271e4548f512568a9232e8dbc92cc2c`.
   `native-callback-diagnostic-parity/stdio-qualified.json` SHA
   `4cf6ae784647eea87b9e886587109bd458aa6e3c30821e7bacc3852fab37f313`.
+- Deterministic inline completion now prepares its ordinary source-only
+  query from the retained standalone Luau buffer. The previous stdio
+  request returned no candidate there. The linked fixture verifies both
+  protocol methods, current-file recall after an unsaved edit, and stale
+  version rejection with an adjacent file outside the analysis. All 21
+  inline and model completion cases passed, including the existing
+  workspace corpus and statistical refresh checks. The superseded debug
+  executable for the earlier standalone model fix was removed to reclaim
+  about 157 MiB. Its reports and source remain available.
+  `native-standalone-deterministic-inline/baseline.json` SHA
+  `9c54b1d744373113df4e733ee4d4e11823505ab2aab90a680092a6be0e890341`.
+  `native-standalone-deterministic-inline/linked.log` SHA
+  `be9e0178e04486dc94da679fd4d16926eec7a3b9a4cd834e12d69c9ca0dee9c9`.
+- A plain Lua buffer uses the retained project frontend when the server's
+  current directory supplies its workspace. The same unconfigured file
+  outside both an explicit workspace and the server's current directory
+  still scheduled a legacy file and snapshot. Its LuaCATS hover, authored
+  definition and type change after an unsaved edit establish the behavior
+  to replay after moving that remaining route.
+  `native-loose-stock-lua/outside-cwd-baseline.json` SHA
+  `58bff53d97ae75083af6c9310a96c24043e718731bb6a5fbc72a5caf8a63affa`.

@@ -248,6 +248,10 @@ impl AnalysisHost {
         include_project: bool,
         include_statistical: bool,
     ) -> Option<PreparedInlineCompletion> {
+        #[cfg(feature = "luau-migration-spike")]
+        if let Some(document) = self.standalone_luau.get(path) {
+            return document.as_ref().ok()?.prepare_local_inline_completion();
+        }
         self.core.prepare_local_inline_completion_with_sources(
             path,
             include_project,

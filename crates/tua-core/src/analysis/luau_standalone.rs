@@ -10,8 +10,8 @@ use super::luau_spike::{LuauCancellation, LuauError, LuauQuery};
 use crate::{
     AnalysisHost, AnalysisSourceKind, Diagnostic, DiagnosticCode, LoadedConfig,
     ModelCompletionContext, ModelCompletionRejectionReason, ModelCompletionValidation,
-    ModelCompletionValidationRequest, ProjectConfig, ProjectLanguage, ProjectWorkspace,
-    SourcePosition, SourceSpan,
+    ModelCompletionValidationRequest, PreparedInlineCompletion, ProjectConfig, ProjectLanguage,
+    ProjectWorkspace, SourcePosition, SourceSpan,
 };
 
 /// The usual project query path with an immutable scope containing one
@@ -88,6 +88,11 @@ impl StandaloneLuauDocument {
 
     pub fn source(&self) -> Option<&str> {
         self.host.source_text(&self.path)
+    }
+
+    pub fn prepare_local_inline_completion(&self) -> Option<PreparedInlineCompletion> {
+        self.host
+            .prepare_local_inline_completion_with_sources(&self.path, false, false)
     }
 
     pub fn config_source(&self, path: &Path) -> Option<&str> {

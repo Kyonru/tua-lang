@@ -63,6 +63,40 @@ fn local_inline_completion_returns_current_file_recall() {
 
 #[test]
 #[cfg(feature = "luau-migration-spike")]
+fn standalone_inline_completion_reuses_current_buffer_without_project_patterns() {
+    let temp = TempProject::new("standalone-local-inline");
+    let uri = &temp.uri_for("main.luau");
+    let source = "draw(player, score)\ndraw(player, ";
+    temp.write("adjacent.luau", "draw(player, unrelated)\n");
+    let mut server = TestServer::new();
+    server.send(did_open(uri, source));
+    enable_local_inline_completion(&mut server);
+    server.send(local_inline_request(1, uri, source, "draw(player, ", 1));
+    server.send(standard_inline_request(2, uri, source, "draw(player, "));
+
+    let local = &response_with_id(server.output(), 1)["result"];
+    assert_eq!(local["documentVersion"], 1);
+    assert_eq!(local["items"][0]["insertText"], "score");
+    assert_eq!(local["items"][0]["source"], "currentFile");
+    let standard = &response_with_id(server.output(), 2)["result"];
+    assert_eq!(standard[0]["insertText"], "score");
+
+    let edited = source.replace("score", "lives");
+    server.send(did_change(uri, &edited, 2));
+    server.send(local_inline_request(3, uri, &edited, "draw(player, ", 1));
+    server.send(standard_inline_request(4, uri, &edited, "draw(player, "));
+    assert_eq!(
+        response_with_id(server.output(), 3)["result"]["items"],
+        json!([])
+    );
+    assert_eq!(
+        response_with_id(server.output(), 4)["result"][0]["insertText"],
+        "lives"
+    );
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
 fn standard_inline_completion_reuses_the_production_query() {
     let project = TempProject::new("standard-inline-luau");
     project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
