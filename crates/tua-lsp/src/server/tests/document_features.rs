@@ -87,14 +87,23 @@ fn document_symbol_unknown_document_returns_empty_array() {
 
 #[test]
 fn stock_luajit_document_structure_only_uses_current_parse() {
-    assert_stock_luajit_document_structure("source = 'src'\n");
+    assert_stock_luajit_document_structure(Some("source = 'src'\n"));
     #[cfg(feature = "luau-migration-spike")]
-    assert_stock_luajit_document_structure("language = 'luau'\nsource = 'src'\n");
+    {
+        assert_stock_luajit_document_structure(Some("language = 'luau'\nsource = 'src'\n"));
+        assert_stock_luajit_document_structure(None);
+    }
 }
 
-fn assert_stock_luajit_document_structure(config: &str) {
+fn assert_stock_luajit_document_structure(config: Option<&str>) {
     let project = TempProject::new("stock-luajit-document-structure");
-    project.write("tua.toml", config);
+    let file = if let Some(config) = config {
+        project.write("workspace/tua.toml", config);
+        "workspace/src/records.lua"
+    } else {
+        project.write("workspace/tua.toml", "language = 'luau'\n");
+        "records.lua"
+    };
     let source = r#"-- Authored Lua module.
 -- LuaJIT integer literal.
 local serial = 1ULL
@@ -103,10 +112,14 @@ local function read(record)
 end
 return { read = read }
 "#;
-    project.write("src/records.lua", source);
-    let uri = project.uri_for("src/records.lua");
+    project.write(file, source);
+    let uri = project.uri_for(file);
     let mut server = TestServer::new();
-    server.send_without_drain(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send_without_drain(initialize_with_pull_diagnostics(
+        1,
+        project.uri_for("workspace"),
+        false,
+    ));
     server.send_without_drain(did_open(&uri, source));
     server.send_without_drain(cache_stats_request(2));
     server.send_without_drain(document_symbol_request(3, &uri));
@@ -144,8 +157,12 @@ return { read = read }
     let hits = after["parse"]["hits"].as_u64().unwrap() - before["parse"]["hits"].as_u64().unwrap();
     let misses =
         after["parse"]["misses"].as_u64().unwrap() - before["parse"]["misses"].as_u64().unwrap();
-    assert_eq!(hits + misses, 3);
-    assert!(hits >= 2);
+    if config.is_some() {
+        assert_eq!(hits + misses, 3);
+        assert!(hits >= 2);
+    } else {
+        assert_eq!(hits + misses, 0);
+    }
 
     let edited = source.replace("read", "readRecord");
     server.send_without_drain(did_change(&uri, &edited, 2));
@@ -209,6 +226,31 @@ return { ready = true }
         server.send_without_drain(document_link_request(4, &uri));
         assert_eq!(response_with_id(server.output(), 4)["result"], json!([]));
     }
+}
+
+#[test]
+#[cfg(feature = "luau-migration-spike")]
+fn standalone_luajit_document_links_respect_the_single_buffer_scope() {
+    let project = TempProject::new("standalone-luajit-links");
+    project.write("workspace/tua.toml", "language = 'luau'\n");
+    project.write("neighbor.lua", "return 7\n");
+    let source =
+        "local serial = 1ULL\nlocal neighbor = require('./neighbor')\nreturn serial, neighbor\n";
+    let uri = project.uri_for("main.lua");
+    let mut server = TestServer::new();
+    server.send_without_drain(initialize_with_pull_diagnostics(
+        1,
+        project.uri_for("workspace"),
+        false,
+    ));
+    server.send_without_drain(did_open(&uri, source));
+    server.send_without_drain(document_link_request(2, &uri));
+    assert_eq!(response_with_id(server.output(), 2)["result"], json!([]));
+
+    let sibling = project.uri_for("neighbor.lua");
+    server.send_without_drain(did_open(&sibling, "return 7\n"));
+    server.send_without_drain(document_link_request(3, &uri));
+    assert_eq!(response_with_id(server.output(), 3)["result"], json!([]));
 }
 
 #[test]

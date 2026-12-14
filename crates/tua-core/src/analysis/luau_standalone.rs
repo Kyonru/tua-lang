@@ -13,10 +13,11 @@ use super::luau_spike::{
 };
 use super::StockLuaLiteralBinding;
 use crate::{
-    AnalysisHost, AnalysisSourceKind, Completion, Diagnostic, DiagnosticCode, Hover, LoadedConfig,
-    ModelCompletionContext, ModelCompletionRejectionReason, ModelCompletionValidation,
-    ModelCompletionValidationRequest, PreparedInlineCompletion, ProjectConfig, ProjectLanguage,
-    ProjectWorkspace, SourcePosition, SourceSpan,
+    AnalysisHost, AnalysisSourceKind, Completion, Diagnostic, DiagnosticCode, DocumentSymbol,
+    FoldingRange, Hover, LoadedConfig, ModelCompletionContext, ModelCompletionRejectionReason,
+    ModelCompletionValidation, ModelCompletionValidationRequest, ModuleLink,
+    PreparedInlineCompletion, ProjectConfig, ProjectLanguage, ProjectWorkspace, SelectionRange,
+    SourcePosition, SourceSpan,
 };
 
 /// The usual project query path with an immutable scope containing one
@@ -114,6 +115,38 @@ impl StandaloneLuauDocument {
 
     pub fn config_source(&self, path: &Path) -> Option<&str> {
         self.config_sources.get(path).map(String::as_str)
+    }
+
+    pub fn is_stock_lua(&self) -> bool {
+        self.kind == AnalysisSourceKind::Lua
+    }
+
+    pub fn stock_lua_document_links(
+        &self,
+        cancellation: &LuauCancellation,
+    ) -> Result<Vec<ModuleLink>, LuauError> {
+        self.validate_config()?;
+        self.host.stock_lua_document_links(
+            &self.workspace,
+            &self.path,
+            &self.effective,
+            cancellation,
+        )
+    }
+
+    pub fn stock_lua_document_symbols(&self) -> Vec<DocumentSymbol> {
+        self.host.document_symbols(&self.path)
+    }
+
+    pub fn stock_lua_folding_ranges(&self) -> Vec<FoldingRange> {
+        self.host.folding_ranges(&self.path)
+    }
+
+    pub fn stock_lua_selection_ranges(
+        &self,
+        positions: &[SourcePosition],
+    ) -> Vec<Option<SelectionRange>> {
+        self.host.selection_ranges(&self.path, positions)
     }
 
     pub fn documentation_annotation_hover(&self, position: SourcePosition) -> Option<Hover> {

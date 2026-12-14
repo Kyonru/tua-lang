@@ -1721,7 +1721,7 @@ impl LspServer {
         {
             return self.adopted_dialogue_structure(id, &document, request, &positions);
         }
-        if self.analysis.stock_lua_workspace(&document.path).is_some() {
+        if self.analysis.is_stock_lua_document(&document.path) {
             let result = match request {
                 RequestKind::DocumentSymbol => Some(self.document_symbol_response(message)),
                 RequestKind::FoldingRange => Some(self.folding_range_response(message)),

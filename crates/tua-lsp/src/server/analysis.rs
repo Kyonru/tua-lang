@@ -1981,12 +1981,29 @@ impl AnalysisHost {
     }
 
     #[cfg(feature = "luau-migration-spike")]
+    fn standalone_stock_lua(&self, path: &Path) -> Option<&StandaloneLuauDocument> {
+        self.standalone_luau
+            .get(path)?
+            .as_ref()
+            .ok()
+            .filter(|document| document.is_stock_lua())
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn is_stock_lua_document(&self, path: &Path) -> bool {
+        self.standalone_stock_lua(path).is_some() || self.stock_lua_workspace(path).is_some()
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
     pub(super) fn stock_document_links(
         &self,
         path: &Path,
         cancellation: &tua_core::analysis::luau_spike::LuauCancellation,
     ) -> Option<Result<Vec<ModuleLink>, tua_core::analysis::luau_spike::LuauError>> {
         use tua_core::analysis::luau_spike::LuauError;
+        if let Some(document) = self.standalone_stock_lua(path) {
+            return Some(document.stock_lua_document_links(cancellation));
+        }
         let workspace = self.stock_lua_workspace(path)?;
         let Some(inputs) = self.luau_inputs.get(workspace.root()) else {
             return Some(Err(LuauError::InvalidInput(
@@ -2110,6 +2127,10 @@ impl AnalysisHost {
     }
 
     pub(super) fn document_symbols(&self, path: &Path) -> Vec<DocumentSymbol> {
+        #[cfg(feature = "luau-migration-spike")]
+        if let Some(document) = self.standalone_stock_lua(path) {
+            return document.stock_lua_document_symbols();
+        }
         self.core.document_symbols(path)
     }
 
@@ -2118,10 +2139,18 @@ impl AnalysisHost {
         path: &Path,
         positions: &[SourcePosition],
     ) -> Vec<Option<SelectionRange>> {
+        #[cfg(feature = "luau-migration-spike")]
+        if let Some(document) = self.standalone_stock_lua(path) {
+            return document.stock_lua_selection_ranges(positions);
+        }
         self.core.selection_ranges(path, positions)
     }
 
     pub(super) fn folding_ranges(&self, path: &Path) -> Vec<FoldingRange> {
+        #[cfg(feature = "luau-migration-spike")]
+        if let Some(document) = self.standalone_stock_lua(path) {
+            return document.stock_lua_folding_ranges();
+        }
         self.core.folding_ranges(path)
     }
 

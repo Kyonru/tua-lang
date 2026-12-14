@@ -8329,3 +8329,23 @@ qualification, and M8 requires a replay using its final HEAD.
   `f617ee8e8dff0c05f0b85d22c802b529fa692b9dd2b8eb6f95e32e9e1535134e`.
   `native-checked-navigation-fixtures/runtime.json` SHA
   `f78440790403f6aac8ee1c0e828a9367f973113ead2de36eda6859cc14f24c4d`.
+- Standalone stock Lua now uses the shared structural parser for document
+  symbols, folding and selection ranges, and the captured module graph for
+  links. All 104 selected editor tests passed. The rebuilt stdio server
+  returned the exact UTF-16 word and field-chain selections after an emoji,
+  recognized the comment fold and renamed function in its unsaved overlay,
+  and kept an existing sibling out of the single-buffer link scope. The
+  authored file was unchanged. The plain Lua files passed explicit
+  formatting checks and the build preserved both files byte for byte.
+  LuaJIT confirmed the record result, `1ULL` and runtime sibling require.
+  The first debug relink exhausted local disk space. The retry succeeded
+  after reclaiming superseded qualification binaries and retaining their
+  digests. Evidence under `native-loose-stock-structure`:
+  `linked.log` SHA
+  `61e6d3479fc2f8c11e124bc4419e691c014c96175e767d262171bfe5d369a032`.
+  `retained.json` SHA
+  `e28a941918d5308d6e6c64c063b29bc3ff4a3d4ce7c7697b74cc39600e8a2d35`.
+  `runtime.log` SHA
+  `76ae6edaf8265ba16962d8367df7d4c961847dfdb874d140d54a94a8885536d8`.
+  `reclaimed-debug-artifacts.sha256` SHA
+  `bc07405aae6b5741d715fe2bebf037ea30fd9371077a97494c3a7030661e106a`.
