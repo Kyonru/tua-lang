@@ -10,20 +10,19 @@ legacy deletion is authorized by a partial spike.
 
 ## Latest checkpoint
 
-- Continue on `migration/luau` from the [post-retirement host and timing
-  checkpoint](#post-retirement-host-and-timing-checkpoint). Clean `8728067d`
-  passed the Apple silicon, native Linux x64, and native Windows x64
-  package, installed editor and stock-runtime gates. Windows needed
-  the viewport-only test correction now committed as `4599f196`.
-- Intel qualification stays local. The exact x64 archives, stock LÖVE,
-  fused launch and watch/dev passed under Rosetta. The Intel compiler
-  also passed real installed editor checks using the Apple silicon editor
-  host. Full x64 VS Code qualification remains open.
-- Real-game and visible editor timing passed in the isolated repeat.
-  `65a55332` restores the warm inlay budget by admitting ordinary lints
-  to the checked response cache. The 100-module diagnostic p95 remains
-  open. Resume the cancellation investigation before freezing the next
-  clean source revision and repeating the affected package and host gates.
+- M0–M8 are complete on `migration/luau` within the accepted host coverage.
+  See [final 0.13.0 qualification](#final-0130-qualification). Clean
+  `fa0bbe8f` is the qualified shipping source. It passed the Apple silicon,
+  native Linux x64 and native Windows x64 gates, the final quiet timing
+  comparisons, stock runtimes, converted examples and independent rollback.
+- The Intel x64 packages, stock LÖVE, fused launch and watch/dev passed
+  under Rosetta. The exact Intel compiler passed the adopted installed
+  suite in the Apple silicon VS Code host. The user accepted the Rosetta
+  evidence and directed skipping the remaining Intel editor gate.
+- The 100-module diagnostic p95 fell from 24.057 to 14.070 ms against
+  the frozen baseline. Checked inlay caching and retaining the session
+  during cancellation of read-only presentation work restored the
+  latency gates while preserving source and dependency freshness.
 
 ### Earlier checkpoints
 
@@ -157,9 +156,9 @@ legacy deletion is authorized by a partial spike.
   private qualification repository and the reviewed source snapshot on the
   separate public Windows test branch. No migration-branch push, tags or
   release publication.
-  Intel macOS qualification stays local at the user's direction. The
-  Rosetta CLI and stock LÖVE replays passed and two installed VS Code
-  checks timed out. Native Intel editor qualification remains open.
+  Intel macOS qualification stayed local. The Rosetta CLI and stock
+  LÖVE replays passed and translated VS Code timed out. The user accepted
+  the Rosetta results and directed skipping the remaining native editor gate.
   Final audit found one earlier local migration commit (`8a1b94ff`) with
   an extra `o` in both Git email fields. It is unsigned; preserve the
   history rather than silently rewriting it. Later commits use the exact
@@ -484,11 +483,11 @@ milestones or switch branches.
 | M1 | M0 | conditional go (bounded feasibility) | [Decision](luau-migration-architecture.md); retain source-backed lowering and qualified formatter, one upstream engine with trusted domain extensions |
 | M2 | M1 conditional go | passed after retirement | The shared project model, source classifications, marker, resolver, generated host declarations and upstream facts serve the adopted CLI, editor, API and MCP. |
 | M3 | M1, M2 | passed after retirement | Source-backed emission, target controls, provenance, output ownership and the shared formatter pass. The canonical replay covered 53 buildable projects and the diagnostic-only lint project. |
-| M4 | M1, M2 | editor surface qualified on three native hosts | Retained upstream queries and installed editor regressions passed on Apple silicon, Linux x64 and Windows x64. Finish the diagnostic timing repair and local Intel qualification. |
-| M5 | M3, M4 | verified game-domain slices and stock runtime | The parity matrix, contextual game authoring, and installed editor assertions are supported by the recorded slices and platform replays. Recheck the bounded diagnostic and inlay changes after timing repair. |
-| M6 | M2–M5 | replayed after retirement | The canonical projects, tutorials, stock replays, offline model contract, independent conversion and rollback passed on `8728067d`. |
-| M7 | M3–M6 | qualified transition baseline | Fresh `tua init` marks Luau, with explicit legacy adoption and converter rollback. The synchronized 0.13.0 candidate and migration notes are prepared locally. Replay the complete native matrix on the retirement HEAD. |
-| M8 | M7 | in progress | Remove the M1 experiment from installed commands, qualify the migration-required fence, then retire the old parser, solver, queries and lowering by ownership. Replay the complete matrix on final HEAD. |
+| M4 | M1, M2 | qualified | The retained editor passed its native query, installed and timing gates. HOST.02 records the accepted Intel exception. |
+| M5 | M3, M4 | qualified | The domain parity matrix, contextual authoring, installed editor and stock game replays preserve the checked game contracts. The final timing and edit soak passed after the diagnostic and inlay repairs. |
+| M6 | M2–M5 | qualified | Canonical projects, tutorials, runtime replays, offline model checks and the independent converter and rollback passed on `fa0bbe8f`. |
+| M7 | M3–M6 | qualified | Fresh `tua init` marks Luau. Existing projects have an adoption and rollback workflow. 0.13.0 metadata, notices, archives and editor packages passed the accepted host matrix. |
+| M8 | M7 | qualified with the accepted HOST.02 exception | The retired engine and obsolete query routes are absent. [Final qualification](#final-0130-qualification) covers the post-retirement build, installed editor, stock runtime, CLI/API/MCP, timing, fuzz and resource evidence. |
 
 ## M0 baseline evidence and qualification
 
@@ -534,20 +533,20 @@ threshold to pass a later candidate.
 ### Platforms (M0.09 / M7 / M8)
 
 Source: `.github/workflows/release.yml`, `docs/installation.md`,
-`docs/packaging.md`. No remote dispatch; stage and exercise locally or via
-explicitly authorized non-publishing native test facilities.
+`docs/packaging.md`. Stage and exercise locally or via explicitly authorized
+non-publishing native test facilities.
 
 | ID | Target | Baseline | Final candidate / open qualification |
 | --- | --- | --- | --- |
-| HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | Local release17 preview verified | Exact local link/archive/installed VSIX, stock LÖVE, quiet protocol and real games, and isolated visible editor gates passed. |
-| HOST.02 | `x86_64-apple-darwin`, darwin-x64 | Focused native runner passed full Rust, archives, installed VSIX and stock/fused LÖVE | Job `150514527952`. Repeat on M8 final HEAD. |
-| HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | Focused native runner passed Rust, archives, installed VSIX, canonical corpus, stock LÖVE, debugger and watch-dev | Repeat on M8 final HEAD. |
-| HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | Native Rust, archive, installed VSIX and stock standalone and fused LÖVE passed | [Public preview replay](#public-windows-preview-qualification) passed offline packaging, installed Run/Restart/Stop, and 3,307 Rust tests. Repeat on final HEAD. |
-| GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | Release17 stock launch passed on Apple silicon and Linux amd64 Docker/Rosetta. Replay on M8 final HEAD. |
-| GAME.02 | Windows desktop fused | Native stock packaged launch passed | [Public preview replay](#public-windows-preview-qualification) passed stock standalone and fused launch with 16 frames and 45 mapped samples. Repeat on final HEAD. |
-| GAME.03 | macOS desktop fused | Native Intel and Apple silicon fused launches passed | Repeat on M8 final HEAD. |
-| GAME.04 | web standalone player | assembly and playback passed | The mixed-suffix ECS game ran in Firefox with the pinned 2dengine LÖVE 11.5 player, most recently in the [offline web preview replay](#offline-web-playback-replay). Replay on M8 final HEAD. |
-| GAME.05 | custom configured pipeline | passed on the staged Apple silicon release and CLI regression | Both language routes verify explicit invocation, archive contents and failure, empty output and timeout preservation. Repeat on M8 final HEAD. |
+| HOST.01 | `aarch64-apple-darwin`, darwin-arm64 | Local release17 preview verified | `fa0bbe8f` passed local link/archive/installed VSIX, stock LÖVE, all 1,708 workspace tests, quiet protocol and real games, and visible editor gates. |
+| HOST.02 | `x86_64-apple-darwin`, darwin-x64 | Focused native job `150514527952` passed Rust, archives, installed VSIX and stock/fused LÖVE | `fa0bbe8f` x64 archives, bundled compiler, stock runtime and watch/dev passed under Rosetta. The identical extension bundle passed with the Intel compiler in Apple silicon VS Code. The user accepted this evidence and skipped the native Intel editor rerun. |
+| HOST.03 | `x86_64-unknown-linux-gnu`, linux-x64 | Native preview verified | Final native job `151932804232` passed the offline build, archives, installed editor, canonical projects, stock LÖVE, debugger, watch/dev and 1,708 Rust tests. |
+| HOST.04 | `x86_64-pc-windows-msvc`, win32-x64 | Native preview verified | Final native job `151932801732` passed the offline build, archives, all three installed editor suites, stock standalone and fused LÖVE and 1,669 Rust tests. |
+| GAME.01 | `.love`, LÖVE 11.5 / LuaJIT | baseline helper-free and optional-helper archive launch passed; 4 deterministic/integrity-tested archives, no source/maps/extras, `m0/projects/package-results.json` SHA `7feb85229f6fe931e94e464454e2ef4dcd4139aaf2b666a02f75debc9c7712f8` | Final stock standalone archives launched on macOS, Linux and Windows. Native macOS replay passed all three seeded games. |
+| GAME.02 | Windows desktop fused | Native stock packaged launch passed | Final native Windows job launched the fused artifact in stock LÖVE. |
+| GAME.03 | macOS desktop fused | Native Intel and Apple silicon fused launches passed | Final Apple silicon and Rosetta x64 runs launched the fused artifacts in stock LÖVE. |
+| GAME.04 | web standalone player | assembly and playback passed | The final mixed-suffix ECS package reproduced every file of the independently Firefox-tested site byte for byte with the pinned LÖVE 11.5 player. |
+| GAME.05 | custom configured pipeline | passed on the staged Apple silicon release and CLI regression | Final CLI regressions qualified explicit custom invocation, archive contents, and output preservation after failure, empty output and timeout. |
 
 ## M1 candidate evidence (not approved production dependencies)
 
@@ -1916,7 +1915,7 @@ evidence linked. Final artifacts need their own results after retirement.
 | MIG.04 | M6 | Default args nil vs false, evaluation timing, runtime is checks |
 | MIG.05 | M1, M6 | All 52 adopted projects build. Checked declaration records and re-exports support source-linked erased `typeof(require())` imports. Actual editor quick fixes preserve runtime absence and stock trace under both interpreters. Repeat after cutover. |
 | MIG.06 | M6 | Custom annotations/LuaDoc, domain comments, typed tests and dialogue expression source spans |
-| MIG.07 | M6, M7 | Mechanical planner and source/config/legacy CLI rollback passed on the conversion fixture, with both stock runtimes and malformed/comment/class/manual and confinement controls. Final release replay remains required. |
+| MIG.07 | M6, M7 | The mechanical planner and source/config/legacy CLI rollback passed on `fa0bbe8f`, including both stock interpreters and malformed, comment, manual replacement and confinement controls. |
 | MIG.08 | M6 | Every tracked project manifest incl all tutorial checkpoints, benchmarks, generated producers; check/build/fmt/runtime per project |
 | MIG.09 | M6 | Native and headless replay of all games, preserve seeds/art/licenses; Windward cards/course/Challenge slots, Relay and Salvage checks/replay |
 | DOC.01 | M6 | Language/type/class/module/Lua/config/format/CLI/LSP/debug/package/install/troubleshooting docs, examples/tutorials/README and schema |
@@ -1927,8 +1926,8 @@ evidence linked. Final artifacts need their own results after retirement.
 | TEST.03 | M3–M8 | Formatter, LuaCATS, plain Lua/typed/dialogue behavior and range/idempotence |
 | TEST.04 | M4–M8 | Shared CLI/LSP/API/MCP semantic regression, freshness, cancellation, bounded inputs, no execution/privacy |
 | TEST.05 | M5–M8 | Game runtime/native replay, packaging native launch, actual editor/debugger/profiler/inspector/shader tests |
-| TEST.06 | M4–M8 | Frozen representative/real-game performance, memory/long session and actual visible editor latency |
-| TEST.07 | M6–M8 | Fuzz bounded campaigns, retained test intent, all Rust tests, fmt/clippy/diff, docs/JSON/drift/model/extension checks |
+| TEST.06 | M4–M8 | Final matched representative and real-game timing, resource soak, visible editor latency and stock frame submission passed. See [final qualification](#final-0130-qualification). |
+| TEST.07 | M6–M8 | Final bounded fuzz, Rust, formatter, Clippy, docs, JSON, generation drift, offline model and extension checks passed. See [final qualification](#final-0130-qualification). |
 | TEST.08 | M7, M8 | `make verify`, `make ci-check`, staged VSIX/archive integrity and installed real-server tests, every platform in HOST/GAME table |
 | REL.01 | M7 | Exact dependency revision/license/features/digests/acquisition, lock/offline build, notices/SBOM and reproducible bundles |
 | REL.02 | M7 | Local opt-in preview, final default marker for templates, explicit migration/adoption and recovery, breaking changes |
@@ -2266,7 +2265,7 @@ They are potential risks, not observed failures.
 - M2 generated ordinary game catalogs and resolved native Tween hook `374488f9` (unsigned).
 - M4 adopted API/MCP shared native first route `b3623ad1` (unsigned).
 
-- M4 actual standard per-project LSP opt-in route `8a1b94ff` (unsigned, requested identity).
+- M4 actual standard per-project LSP opt-in route `8a1b94ff` (unsigned, early email spelling recorded above).
 - M3 shared pinned standard Luau formatter `d2382aa2`, target aliases `40ed4697`, raw-string CR `8fab78ba` (unsigned).
 - M2 measured native module definitions and native recovery `c956cca4` (unsigned, requested identity).
 
@@ -10505,3 +10504,126 @@ Subsequent changes to editor caching require their own exact requalification.
   candidate output. These are software timestamps.
   `frame-presentation/report.json` SHA
   `8a60400b019e2f41d43bcf7d030e57c83593d5f81fcbf004244f69fd4ce84d75`.
+
+### Final 0.13.0 qualification
+
+The shipping source is clean `fa0bbe8f55bbfcc51629b53d880c71b9ca127412`
+on `migration/luau`. The recorded 0.13.0 compiler provenance identifies
+this revision. This ledger records the release engineering evidence locally.
+The evidence root is
+`internal/luau-migration-evidence/m7/github-qualification/native-build-cutover/retirement/final-fa0bbe8f/`.
+
+- **Architecture and retirement.** Both `.tua` and `.luau` use the
+  retained upstream Luau Frontend pinned at `54a2ea00831df4c791e6cfc896a98da75d1ae126`.
+  Generated LÖVE and library definitions and the bounded contextual domain
+  extensions share original project sources with CLI, LSP, API and MCP.
+  The final installed editor covered annotation-free ordered ECS callbacks,
+  Signal payloads, Store watchers, Save selectors, generated-data fields,
+  shader uniform types, and checked edits across modules. The retired
+  parser, semantic resolver, emitter and editor routes no longer ship.
+  The build targets stock Lua 5.1 and LuaJIT. The mapped debugger, profiler,
+  watch/dev, previews and installed editor all exercised the emitted
+  sources and native stock LÖVE. The independent review converter and
+  rollback passed on both stock interpreters.
+- **Apple silicon.** `make -k verify ci-check` passed with locked offline
+  Rust inputs and the preserved RustSec advisory snapshot. The workspace
+  reported 1,708 passes, zero failures and three ignored. The remaining
+  targets passed Clippy, extension and language-contract tests, clean
+  examples, tutorial checks and offline model reference and negative
+  controls. The exact archive and VSIX smoke passed, as did all twelve
+  installed editor, runtime and transport gates. The canonical
+  replay covered 53 buildable projects and the expected diagnostic-only
+  lint project. `verify-ci-check.log` SHA
+  `d4f49c8f1ea1334e50516fe47a4e08ca31d05598429d07fc6ab75e604d028b72`.
+  `apple-silicon/canonical/report.json` SHA
+  `5e00067202a9d705cc40bb17126e40bea5a37ac982391855a486a96060181641`.
+- **Native Linux and Windows.** The approved existing test branches
+  advanced to snapshots `857b474d3842d19570b0aaa0024704a7f03a7f45`
+  and `cbd7bfed34d253388d98e4f5c5877a2f03e29eb6`. Each snapshot
+  shares 4,091 tracked blobs with the local revision. The previous
+  workflow and documentation exclusions appear in each `source-audit.json`.
+  Both passed the offline native build, archives, three installed
+  VS Code suites, and stock standalone and fused LÖVE.
+  [Linux](https://github.com/Kyonru/tua-lang/actions/runs/49367985071/job/151932804232)
+  passed 1,708 Rust tests with three ignored and zero failures.
+  [Windows](https://github.com/Kyonru/tua-lang/actions/runs/49367983843/job/151932801732)
+  passed 1,669 with one ignored and zero failures. The native runs cover
+  installed Run, Restart, Stop and the mapped console. The Windows
+  sidebar assertions cover external file changes and unsaved module edits.
+  `linux-native/linux-job-151932804232.log` SHA
+  `985f2c5b3b8d06118e2168c7b1f480e33b5dd61c2d7893e3fada8e09c28ab5ef`.
+  `windows-native/windows-job-151932801732.log` SHA
+  `d1717f0dbdf18cca966c25f9f33246e829c434b3f543775460b427d2aa6d8a5a`.
+- **Intel evidence and accepted exception.** The clean x86_64 archive
+  and bundled VSIX compiler passed package smoke under Rosetta.
+  Stock x64 LÖVE ran the standalone and fused archives, and watch/dev
+  preserved the last good runtime and live game state. The exact
+  x64 compiler ran the entire adopted editor suite with the identical
+  JavaScript bundle in Apple silicon VS Code. This covered mixed-suffix
+  projects, source links, previews, the generated-data overlay, and x64
+  stock Run/Restart/Stop and mapped console. Fully translated VS Code
+  timed out at the generated-data update and, on the isolated retry, at
+  Dialogue webview startup. The direct Intel compiler replay produced
+  the exact generated-data `TL1100` at the authored numeric value and
+  cleared it on restoration. The user confirmed there is no local Intel
+  Mac, accepted the Rosetta evidence and directed skipping the remaining
+  Intel editor gate. HOST.02 records that exception. Intel work stayed
+  local. `intel/installed-arm-editor-with-intel-server.log` SHA
+  `4ba195052d5adae401ecfde5a1f70172518f0aa40168ae333805b86b54347b47`.
+- **Gameplay, recovery and bounded resource use.** Stock LÖVE replayed
+  520 Salvage Yard, 2,400 Relay Room and 5,700 Windward frames using
+  the frozen seed and actual scenario files. The final web package
+  matched the complete previously Firefox-tested site byte for byte.
+  The game archive SHA is
+  `766930a63f23505c2ece3934cfbd9d062f8be624e69ddf557c560d809853cc61`.
+  The retained editor passed 120 edit cycles in 600.073 seconds.
+  The AddressSanitizer campaigns each ran 61 seconds, covering 6,626
+  source, 63,240 config and 4,711 protocol/path inputs.
+  `editor-resource-soak.json` SHA
+  `de5a80b6a644ad7c04be25a437443f5c500b182e864b88a8c1eb8f80eb8631dc`.
+  `fuzz/tested-binaries.tar.zst` SHA
+  `f4bf2d032907dcf9e6d52bf0af3c66392640b8ff50a57aef514edb79c7e5bf1b`.
+  `independent-converter/report.json` SHA
+  `bfb841ecd8d2f46a8ee1d9a4e00937e3fd223a84d7db67ac72badbcd45fc085e`.
+- **Quiet performance.** All three matched real-game CLI and protocol
+  workloads and both representative sizes passed the frozen budgets.
+  The 100-module diagnostic p95 fell from 24.057 to 14.070 ms. The
+  1,000-module p95 fell from 5,802.371 to 178.433 ms. Warm inlay p95
+  fell from 1.297 to 0.258 ms and from 27.686 to 17.201 ms. Peak sampled
+  RSS fell from 248.875 to 97.906 MiB and from 900.656 to 298.516 MiB.
+  Both runs returned zero stale results. Visible editor p95 completion
+  was 123.984 ms (+1.87%) and hover was 13.874 ms (−5.91%), within the
+  unchanged +5% threshold.
+  `quiet/representative-comparison.json` SHA
+  `2756e23857292140dca2f232af79b4a6979f1cbddd6a37d0bd6c749e2b397a09`.
+  `quiet/real-games/report.json` SHA
+  `d2be088bcdb2eed88f4eab720a59bd32dbfbfe14e4a2dc627893420d67f628d3`.
+  `quiet/visible/report.json` SHA
+  `afc48d2a13f371222c398b30f3c38d20ce388765c3c58be5811b253c5c2a187e`.
+- **Stock frame submission.** The fixed-input Salvage Yard replay took
+  three measured rounds per engine after discovery warm-up. The 1,434
+  inter-present intervals per engine gave p95 values of 9.353 ms for the
+  frozen output and 9.547 ms for the candidate (+2.07%). The 1,437 CPU
+  present calls per engine gave p95 values of 7.840 and 8.058 ms (+2.78%).
+  These are software timestamps measured around stock `graphics.present`.
+  The approved C++ tooling process resumed when the timing script exited.
+  `frame-presentation/report.json` SHA
+  `ac6507cd601d2836e5a8fe051d0b816488392494773f8df979ded92a4746acdb`.
+- **Performance regression proof.** The earlier frontend reset occurred
+  when an edit cancelled a request that was reading an already checked
+  entry. The new native regression first exercises actual in-flight
+  inlay cancellation. The previous adapter rebuilt the frontend and
+  checked the two modules again. The qualified adapter discards the
+  cancelled reply and reuses both checked modules. Cancellations that
+  interrupt a dirty check or Signal contract work keep their existing
+  invalidation behavior.
+  Ordinary lint findings still publish when they accompany a qualified
+  cached inlay result, and the dependency-edit regression checks that
+  imported hint types refresh.
+- **Delivery record.** `migration-commits.txt` records the commits from
+  the frozen baseline. The audit confirmed unsigned commits and zero
+  attribution trailers. The one early email spelling issue is recorded
+  under the baseline and resume point. The approved Windows and Linux
+  qualification snapshots were the only final remote updates. The
+  migration branch, tags, release and compiled artifacts stayed local.
+  No additional deploy key was needed for these reruns.
