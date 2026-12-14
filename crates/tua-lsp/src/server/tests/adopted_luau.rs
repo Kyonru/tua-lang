@@ -1367,6 +1367,78 @@ print(pressed, #message, ready)
 }
 
 #[test]
+fn adopted_luau_generic_record_fields_keep_their_declaration_module() {
+    let project = TempProject::new("adopted-generic-record-origins");
+    let schema = "export type Node<T> = { value: T, next: Node<T>? }\nreturn {}\n";
+    let source = r#"local Schema = require("./schema")
+
+local function read(node: Schema.Node<number>)
+    return node.value
+end
+
+local unrelated = { value = false }
+print(unrelated.value)
+return read
+"#;
+    let sibling = r#"local Schema = require("./schema")
+
+local function read(node: Schema.Node<string>)
+    return node.value
+end
+
+return read
+"#;
+    project.write("tua.toml", CONFIG);
+    project.write("src/schema.luau", schema);
+    project.write("src/main.tua", source);
+    project.write("src/sibling.luau", sibling);
+    let uri = project.uri_for("src/main.tua");
+    let schema_uri = project.uri_for("src/schema.luau");
+    let sibling_uri = project.uri_for("src/sibling.luau");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&uri, source));
+    server.send(did_open(&sibling_uri, sibling));
+    server.send(hover_after(2, &uri, source, "node.va"));
+    server.send(hover_after(3, &sibling_uri, sibling, "node.va"));
+    assert_native_hover(server.output(), 2, "value: number");
+    assert_native_hover(server.output(), 3, "value: string");
+
+    let offset = "node.".len();
+    server.send(definition_request(4, &uri, source, "node.value", offset));
+    server.send(definition_request(
+        5,
+        &sibling_uri,
+        sibling,
+        "node.value",
+        offset,
+    ));
+    assert_definition_text(server.output(), 4, &schema_uri, schema, "value");
+    assert_definition_text(server.output(), 5, &schema_uri, schema, "value");
+
+    server.send(references_request(
+        6,
+        &uri,
+        source,
+        "node.value",
+        offset,
+        true,
+    ));
+    let references = response_with_id(server.output(), 6)["result"]
+        .as_array()
+        .unwrap();
+    let locations = references
+        .iter()
+        .map(|reference| reference["uri"].as_str().unwrap())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(references.len(), 3, "{references:?}");
+    assert_eq!(
+        locations,
+        BTreeSet::from([uri.as_str(), sibling_uri.as_str(), schema_uri.as_str()])
+    );
+}
+
+#[test]
 fn stock_lua_assert_preserves_argument_packs_and_truthy_types() {
     let source = r#"--!strict
 local function findPlayer(available)

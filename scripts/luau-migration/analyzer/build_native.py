@@ -28,7 +28,7 @@ from prepare_table_type_recovery import prepare_table_type_recovery  # noqa: E40
 
 
 
-def prepare_native_context(luau, work):
+def prepare_native_context(luau, work, *, preserve_alias_origins=False):
     # Retain the independently qualified M1 contextual source as an input.
     # Separate final materialization is stable across repeated invocations.
     base = prepare(luau, work / "context-base")
@@ -36,7 +36,9 @@ def prepare_native_context(luau, work):
     required = prepare_required_operands(ordered, work / "context-required")
     retained = prepare_retained_context(required, work / "context-retained")
     assignment = prepare_contextual_assignment(retained, work / "context-assignment")
-    context = prepare_contextual_declaration(assignment, work / "context")
+    context = prepare_contextual_declaration(
+        assignment, work / "context", preserve_alias_origins=preserve_alias_origins,
+    )
     return prepare_late_generic_bounds(luau, context)
 
 
@@ -85,7 +87,7 @@ def main():
         output = args.native_out.resolve()
         work = args.native_work.resolve() if args.native_work else deps / "native-build"
         output.mkdir(parents=True, exist_ok=True)
-        context = prepare_native_context(luau, work)
+        context = prepare_native_context(luau, work, preserve_alias_origins=True)
         prepare_sequence_literal_context(luau, context)
         prepare_single_binding_iteration(luau, context)
         prepare_table_type_recovery(luau, context)

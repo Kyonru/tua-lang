@@ -251,6 +251,12 @@ generic return pack when concrete calls supply a fixed prefix and a
 heterogeneous tail. The adopted editor tests cover that result across
 module boundaries and through stock Lua's `assert`.
 
+The production build applies `upstream-54a2ea0-generic-alias-definition-origin.patch`
+to the verified contextual solver. Instantiating an imported generic
+table preserves the declaration module that owns its property ranges.
+Local instantiation and type substitution retain their existing behavior.
+Definition and reference queries use the resulting upstream metadata.
+
 For a local non-publishing preview, `scripts/package_release.py archive
 --native-deps PATH ...` includes the pinned notices, target-filtered compiled
 CycloneDX SBOM, lockfile, and native patch digests. Stage the same notices

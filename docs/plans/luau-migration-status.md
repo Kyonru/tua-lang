@@ -7913,3 +7913,23 @@ qualification, and M8 requires a replay using its final HEAD.
   origin in the existing upstream solver before closing this editor gate.
   `native-generic-alias-origins/baseline.json` SHA
   `89cec216f8587c47507d585f9720a6b5fb9782a88e13189ad0460b5b6e90feb8`.
+- The production `upstream-54a2ea0-generic-alias-definition-origin.patch`
+  preserves the foreign table's upstream declaration module and range
+  during generic instantiation. Its verified input is the qualified
+  contextual solver. Existing local instantiation and type substitution
+  are unchanged. Native replay now resolves the exact `value` key in
+  `src/schema.luau` and verifies its `number` type. Repeating the request
+  checked and validated zero modules. Two separate editor consumers see
+  `number` and `string`, navigate to the same declaration and produce
+  precisely three reference locations, excluding an unrelated same-named
+  field. Four focused and 85 adopted editor tests passed. A second native
+  build did no work. The docs build passed and the local notice stage
+  includes the verified patch digest.
+  `native-generic-alias-origins/native-qualified.json` SHA
+  `bd03cf79b3e787b5423e2384e9a546fc2396cd7ef267c8aa6757481b6a07c549`.
+  `native-generic-alias-origins/linked.log` SHA
+  `c2dcf6aac51dd1769655dec87bd6e1ce226e2994d902e056735251a8a2b2938a`.
+  `native-generic-alias-origins/adopted-editor.log` SHA
+  `c15972994d67e4c11b140918d79f1f4369679dd8252fecebc57c9b1c20e3cc8c`.
+  `native-generic-alias-origins/notices/third-party/luau/components.json` SHA
+  `bceb69109ef4930e2ffe82d0488dd10f5015c96fb88fcd9954e97f80ce3e055b`.
