@@ -49,8 +49,8 @@ LuaJIT syntax such as `goto`, labels and number suffixes. When Luau
 cannot parse that syntax, a statically known export or a LuaCATS
 contract supplies the module's types. With a LuaJIT target, a statically
 known long-long or imaginary literal keeps its cdata type in the checked
-module interface. In LuaJIT source using this syntax, hover can also show
-the type of a scalar literal assigned to a local with no later assignment.
+module interface. In LuaJIT source using this syntax, hover and inlay hints
+can show the type of a scalar literal assigned to a local with no later assignment.
 See the [migration guide](luau-migration.md) for adopting existing typed
 projects and target restrictions.
 

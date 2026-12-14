@@ -4160,6 +4160,49 @@ return { score = score }
 }
 
 #[test]
+fn adopted_stock_luajit_interfaces_keep_exact_literal_hints() {
+    let top_level = "goto ready\r\n::ready::\r\n";
+    let function = concat!(
+        "local function step()\r\n",
+        "  goto ready\r\n",
+        "  ::ready::\r\n",
+        "end\r\n",
+        "step()\r\n",
+    );
+    for (control_flow, declaration) in [
+        (top_level, Some("return { health = 5 }\n")),
+        (top_level, None),
+        (function, None),
+    ] {
+        let project = TempProject::new("adopted-luajit-inlay");
+        project.write("tua.toml", CONFIG);
+        let runtime = format!(
+            "local mark = \"🧪\"; local health = 5\r\nlocal changed = 10\r\n{control_flow}changed = mark\r\nreturn {{ health = health }}\r\n"
+        );
+        project.write("src/helper.lua", &runtime);
+        if let Some(source) = declaration {
+            project.write("src/helper.d.luau", source);
+        }
+        let uri = project.uri_for("src/helper.lua");
+        let end = runtime.lines().count();
+        let hints = run_messages(vec![
+            initialize_with_root(1, project.uri()),
+            did_open(&uri, &runtime),
+            inlay_hint_request(2, &uri, 0, 0, end, 0),
+            inlay_hint_request(3, &uri, 1, 0, end, 0),
+        ]);
+        assert_eq!(
+            response_with_id(&hints, 2)["result"],
+            json!([
+                {"position": lsp_position_after(&runtime, "local mark"), "label": ": string", "kind": 1},
+                {"position": lsp_position_after(&runtime, "local health"), "label": ": number", "kind": 1},
+            ])
+        );
+        assert_eq!(response_with_id(&hints, 3)["result"], json!([]));
+    }
+}
+
+#[test]
 fn adopted_luau_inlay_memo_is_range_specific_and_refreshes_imported_types() {
     let project = TempProject::new("adopted-inlay-memo");
     project.write("tua.toml", CONFIG);

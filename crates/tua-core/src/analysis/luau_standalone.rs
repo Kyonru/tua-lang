@@ -157,6 +157,13 @@ impl StandaloneLuauDocument {
         self.host.stock_lua_semantic_tokens(&self.path)
     }
 
+    pub fn stock_lua_literal_inlay_hints(
+        &self,
+        range: crate::SourceSpan,
+    ) -> Option<Vec<super::luau_spike::LuauInlayHint>> {
+        self.host.stock_lua_literal_inlay_hints(&self.path, range)
+    }
+
     pub fn stock_lua_selection_ranges(
         &self,
         positions: &[SourcePosition],

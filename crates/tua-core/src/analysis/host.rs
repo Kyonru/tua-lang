@@ -2466,6 +2466,7 @@ impl AnalysisHost {
             .map(|facts| facts.as_ref().clone())
     }
 
+    #[cfg(any(test, not(feature = "luau-migration-spike")))]
     pub fn current_file_inlay_hints(
         &self,
         path: impl AsRef<Path>,
@@ -2577,6 +2578,19 @@ impl AnalysisHost {
         Some(super::stock_lua_navigation::semantic_tokens(
             parsed?.as_ref(),
         ))
+    }
+
+    /// Literal local hints for an authored Lua body outside Luau's grammar.
+    #[cfg(feature = "luau-migration-spike")]
+    pub fn stock_lua_literal_inlay_hints(
+        &self,
+        path: &Path,
+        range: SourceSpan,
+    ) -> Option<Vec<super::luau_spike::LuauInlayHint>> {
+        let (_, parsed) = self.stock_lua_document(path)?;
+        Some(parsed.map_or_else(Vec::new, |parsed| {
+            super::stock_lua_navigation::literal_inlay_hints(&parsed, range)
+        }))
     }
 
     /// Authored lexical names in stock LuaJIT syntax outside Luau's grammar.

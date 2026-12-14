@@ -219,6 +219,11 @@ impl<'a> AuthoredLines<'a> {
         })
     }
 
+    pub(crate) fn byte_position(&self, position: SourcePosition) -> Option<LuauBytePosition> {
+        let line = self.0.get(position.line.checked_sub(1)?)?;
+        LuauBytePosition::from_source_line(line, position)
+    }
+
     pub(crate) fn span(&self, span: LuauSpan) -> Option<SourceSpan> {
         if span.end < span.start {
             return None;
@@ -2082,11 +2087,15 @@ fn validate_query_admission(
     if projected_entry
         && !input.queries.is_empty()
         && input.queries.iter().all(|query| {
-            !query.complete && query.operation == Some(LuauEditorOperation::SemanticTokens)
+            !query.complete
+                && matches!(
+                    query.operation,
+                    Some(LuauEditorOperation::SemanticTokens | LuauEditorOperation::InlayHints)
+                )
         })
     {
-        // The interface has its own generated coordinates. Semantic
-        // highlighting belongs to the authored Lua body.
+        // The interface has its own generated coordinates. Highlighting
+        // and inlay positions belong to the authored Lua body.
         return Err(LuauError::LuaRuntime {
             diagnostics: Vec::new(),
             paired_declaration: true,

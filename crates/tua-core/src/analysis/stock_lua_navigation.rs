@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
 use super::luau_spike::{
-    LuauBytePosition, LuauDocumentHighlight, LuauEditorLocation, LuauEditorOperation,
-    LuauEditorOptions, LuauEditorTextEdit, LuauHighlightKind, LuauQueryDetails,
-    LuauReferenceCategory, LuauSpan,
+    AuthoredLines, LuauBytePosition, LuauDocumentHighlight, LuauEditorLocation,
+    LuauEditorOperation, LuauEditorOptions, LuauEditorTextEdit, LuauHighlightKind, LuauInlayHint,
+    LuauInlayKind, LuauQueryDetails, LuauReferenceCategory, LuauSpan,
 };
 use crate::source_text::{
     byte_for_column, column_for_byte, dotted_chain_at_position, line_at, source_identifiers,
@@ -187,6 +187,31 @@ pub(super) fn literal_binding(
         selection: source_backed_span(parsed, selection)?,
         declaration: source_backed_span(parsed, declaration.name_span)?,
     })
+}
+
+pub(super) fn literal_inlay_hints(parsed: &ParsedSource, range: SourceSpan) -> Vec<LuauInlayHint> {
+    use crate::definition::source_backed_span;
+    let scope = crate::scope::stock_lua_scope_map_with_literals(parsed);
+    let lines = AuthoredLines::new(&parsed.source);
+    let mut hints = scope
+        .declarations()
+        .iter()
+        .filter_map(|declaration| {
+            let ty = scope.stock_local_literal(declaration.id)?;
+            let end = source_backed_span(parsed, declaration.name_span)?.end;
+            if !super::span_contains_position(range, end) {
+                return None;
+            }
+            Some(LuauInlayHint {
+                position: lines.byte_position(end)?,
+                label: format!(": {ty}"),
+                kind: LuauInlayKind::Type,
+            })
+        })
+        .take(4096)
+        .collect::<Vec<_>>();
+    hints.sort_by_key(|hint| hint.position);
+    hints
 }
 
 pub(super) fn lexical_query(

@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  641 cases with 554 passes, 87 failures and zero timeouts. It
+  642 cases with 555 passes, 87 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -8999,3 +8999,50 @@ qualification, and M8 requires a replay using its final HEAD.
   `d47d55d33dab308c8df613d14dea8872eee2af7633cdef47acba5916cef2c26f`.
   `opaque-stock-runtime.json` SHA
   `838b740fb83dc71382c40d9ae5b0ce2849a03e2bffd96814f236743c93aafd82`.
+- LuaJIT bodies outside Luau's grammar now use the cached stock syntax
+  tree to display hints for proven scalar literal locals. The scope map
+  excludes later writes, and the hint converter uses the exact authored
+  CRLF and Unicode positions. The paired declaration and the generated
+  interface both recovered frozen hint labels and ranges. A LuaJIT body
+  with opaque top-level control flow still reports `TL1013` to its
+  typed importer. The runtime qualification uses a paired fixture and
+  a generated-interface fixture with the `goto` inside a function,
+  where the returned shape remains statically qualified. Both builds
+  copied the authored Lua, parsed their emitted entry with Lua 5.1
+  and printed `5` under stock LuaJIT.
+- Shipping Core and LSP now exclude the legacy inlay engine and its
+  inferred-annotation edit. The retained Luau route supplies inferred
+  annotation edits in typed files. The stock-only route supplies only
+  source-backed literal hints. The shipped debug executable no longer
+  contains the legacy snapshot or current-file inlay markers. Its size
+  changed from 153,430,984 to 153,557,480 bytes in this local debug build.
+  All ten portable and unsupported-document protocol cases matched the
+  preceding native responses after retirement. The stock-only protocol
+  and both runtime replays also matched their pre-retirement output.
+  The 116 selected LSP tests, 25 historical Core inlay controls, historical
+  LSP build, shipping Clippy and docs build passed. The inferred-annotation
+  quick fix passed using the retained Luau facts.
+  Evidence under `native-stock-luajit-inlay`:
+  `stock-inlay-result.json` SHA
+  `81fbae9496522297d6528c0add9822e8bc516f2e669ee690ceebee91ae22a075`.
+  `retired-routes.json` SHA
+  `7fb9d1bde93ff77b141c0abf5be7a9be61bbc4687d424092f5a1444976508be5`.
+  `inventory-comparison.json` SHA
+  `01b23b3603c00cb69877242413eff6560805911c9b41b919525ae7904e91bc9d`.
+  `final-linked-tests.log` SHA
+  `229b5413a25859b438a2468ce997ad41331679aa050c3cfa761ea017100e8af2`.
+  `core-compatibility-tests.log` SHA
+  `8a9c00b4730a5affd2283a0d764b841c35ac99d3f93ee869736bc7002b03500f`.
+- The ordinary diagnostic replay found native leaf ranges for nested
+  record errors and prototype method assignments. It also found a missing
+  checked multi-return assignment error. The pinned `TypeChecker2`
+  visits only as many destinations as there are written expressions, so
+  it misses the later checked values from a final function call. The typed
+  destination repro returned no diagnostic. A proposed minimal correction
+  uses the checker's resolved result pack and checks each extra destination
+  at its own range. Qualification remains open. Evidence under
+  `native-standard-diagnostics`:
+  `before.json` SHA
+  `3f05d28d5672a7bc5b61cae6c553a4c51ed169b07d9d0860af162253db19d5af`.
+  `typed-slots.json` SHA
+  `5bd22632cea298045f33a0610b042a5569053a02e4f71861cde0bf74acf5b625`.

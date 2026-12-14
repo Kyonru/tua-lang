@@ -37,6 +37,7 @@ mod i18n;
 mod save;
 pub use i18n::{LocalizationCell, LocalizationPage, LocalizationRow};
 pub mod ide_db;
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 pub mod inlay_hint;
 pub mod inline_completion;
 mod inline_ignore;
@@ -187,6 +188,7 @@ pub use hover::{hover_parsed_source, hover_tua_source, Hover};
 pub use ide_db::{
     SymbolIndex, SymbolIndexEntry, SymbolIndexExport, SymbolIndexId, SymbolIndexKind,
 };
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 pub use inlay_hint::{inlay_hints_parsed_source, inlay_hints_tua_source, InlayHint, InlayHintKind};
 pub use inline_completion::{
     CorpusAdoptionResult, CorpusEntryAdoption, CorpusEntryAdoptionStatus, CorpusFileId,

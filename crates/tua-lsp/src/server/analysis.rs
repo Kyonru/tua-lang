@@ -12,19 +12,19 @@ use tua_core::{
     require_bindings_for_parsed_source, AnalysisWarmPriority,
     CallHierarchyIncomingCall as CoreCallHierarchyIncomingCall,
     CallHierarchyOutgoingCall as CoreCallHierarchyOutgoingCall, CallHierarchySymbol,
-    CallHierarchySymbolKind, CodeAction, CodeActionRange, CodeLens, DocumentHighlight,
+    CallHierarchySymbolKind, CodeAction, CodeActionRange, CodeLens, DocumentHighlight, InlayHint,
     ModuleDependencyGraph, ModuleSpecifierKind, ParsedSource, Reference, RenameEdit, RenameTarget,
     SignatureHelp,
 };
 use tua_core::{
     AnalysisCacheStats, AnalysisHost as CoreAnalysisHost, AnalysisSnapshot as CoreAnalysisSnapshot,
     AnalysisSourceKind, AssetInventory, AssetLoaderKind, Completion, CompletionAdaptiveStats,
-    Diagnostic, DocumentSymbol, FoldingRange, FormatOptions, InlayHint, InspectorItem,
-    ModelCompletionContext, ModelCompletionValidation, ModelCompletionValidationRequest,
-    ModuleLink, PatternCorpusBatchEntry, PatternCorpusBuildInput, PatternCorpusStats,
-    PreparedInlineCompletion, ProjectModel, ProjectModelOptions, ProjectWorkspace, RetrievalLimits,
-    SelectionRange, SemanticToken, SourcePosition, SourceSpan, TextEdit, TypeExplanation,
-    VfsSourceKind, WorkspaceSymbol,
+    Diagnostic, DocumentSymbol, FoldingRange, FormatOptions, InspectorItem, ModelCompletionContext,
+    ModelCompletionValidation, ModelCompletionValidationRequest, ModuleLink,
+    PatternCorpusBatchEntry, PatternCorpusBuildInput, PatternCorpusStats, PreparedInlineCompletion,
+    ProjectModel, ProjectModelOptions, ProjectWorkspace, RetrievalLimits, SelectionRange,
+    SemanticToken, SourcePosition, SourceSpan, TextEdit, TypeExplanation, VfsSourceKind,
+    WorkspaceSymbol,
 };
 
 use tua_core::project_model::output_ownership::{
@@ -1929,18 +1929,16 @@ impl AnalysisHost {
         }
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn cached_snapshot(
         &self,
-        _workspace_folders: &[PathBuf],
-        _settings: &WorkspaceSettings,
+        workspace_folders: &[PathBuf],
+        settings: &WorkspaceSettings,
     ) -> Option<AnalysisSnapshot> {
         Some(AnalysisSnapshot {
             core: self.core.cached_snapshot()?,
-            #[cfg(not(feature = "luau-migration-spike"))]
-            workspace_folders: self.effective_workspace_folders(_workspace_folders),
-            #[cfg(not(feature = "luau-migration-spike"))]
-            settings: _settings.clone(),
-            #[cfg(not(feature = "luau-migration-spike"))]
+            workspace_folders: self.effective_workspace_folders(workspace_folders),
+            settings: settings.clone(),
             project_model: self.project_model.clone(),
         })
     }
@@ -2035,6 +2033,7 @@ impl AnalysisHost {
         self.core.current_file_hover(&document.path, position)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn fast_inlay_hints_for_uri(
         &self,
         uri: &str,
@@ -2089,6 +2088,18 @@ impl AnalysisHost {
             return document.stock_lua_semantic_tokens();
         }
         self.core.stock_lua_semantic_tokens(path)
+    }
+
+    #[cfg(feature = "luau-migration-spike")]
+    pub(super) fn stock_lua_literal_inlay_hints(
+        &self,
+        path: &Path,
+        range: SourceSpan,
+    ) -> Option<Vec<tua_core::analysis::luau_spike::LuauInlayHint>> {
+        if let Some(document) = self.standalone_stock_lua(path) {
+            return document.stock_lua_literal_inlay_hints(range);
+        }
+        self.core.stock_lua_literal_inlay_hints(path, range)
     }
 
     #[cfg(feature = "luau-migration-spike")]
@@ -4173,10 +4184,12 @@ impl AnalysisSnapshot {
         self.core.rename(path, position, new_name)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn inlay_hints(&self, path: &Path) -> Vec<InlayHint> {
         self.core.inlay_hints(path)
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn inlay_hints_in_range(&self, path: &Path, range: SourceSpan) -> Vec<InlayHint> {
         self.core.inlay_hints_in_range(path, range)
     }

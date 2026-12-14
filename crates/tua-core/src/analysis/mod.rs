@@ -33,6 +33,7 @@ use crate::folding_range::folding_ranges_source;
 use crate::hir::{HirExportValue, HirModule, HirRequireBinding, HirSymbol, HirSymbolKind};
 use crate::hover::hover_parsed_source_with_environment;
 use crate::ide_db::{SymbolIndexEntry, SymbolIndexKind};
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 use crate::inlay_hint::{
     inlay_hints_parsed_source_with_environment, inlay_hints_parsed_source_with_environment_in_range,
 };
@@ -67,6 +68,8 @@ use crate::vfs::{
     VfsSnapshot, VfsSourceKind, VirtualFileSystem,
 };
 #[cfg(any(test, not(feature = "luau-migration-spike")))]
+use crate::InlayHint;
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 use crate::{
     call_hierarchy_calls_parsed_source, call_hierarchy_prepare_parsed_source,
     call_hierarchy_symbols_parsed_source, CallHierarchyCallSite, CallHierarchyCallTarget,
@@ -88,7 +91,7 @@ use crate::{
     rename_target_for_definition, require_bindings_for_parsed_source, signature_help_tua_source,
     type_alias_definition_count, Assist, AssistKind, AssistRange, CodeLens, CodeLensReferenceKind,
     CodeLensReferenceTarget, CodeLensTarget, Completion, CompletionKind, Definition,
-    DefinitionKind, Diagnostic, DocumentHighlight, DocumentSymbol, FoldingRange, Hover, InlayHint,
+    DefinitionKind, Diagnostic, DocumentHighlight, DocumentSymbol, FoldingRange, Hover,
     ModuleDependencyEdge, ModuleDependencyExport, ModuleDependencyGraph, ModuleDependencyModule,
     ModuleExportField, ModuleExports, ModuleGraph, ModuleGraphInput, ModuleGraphOptions,
     ModuleInclusionPath, ModuleInclusionStep, ModuleLink, ParsedSource, ProjectConfig,

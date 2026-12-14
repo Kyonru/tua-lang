@@ -1188,6 +1188,7 @@ impl AnalysisSnapshot {
         candidates
     }
 
+    #[cfg(any(test, not(feature = "luau-migration-spike")))]
     pub fn inlay_hints(&self, path: impl AsRef<Path>) -> Vec<InlayHint> {
         let _profile = profile::span("analysis.query.inlay_hints");
         let path = path.as_ref();
@@ -1213,6 +1214,7 @@ impl AnalysisSnapshot {
         inlay_hints_parsed_source_with_environment(parsed, &facts.environment)
     }
 
+    #[cfg(any(test, not(feature = "luau-migration-spike")))]
     pub fn inlay_hints_in_range(
         &self,
         path: impl AsRef<Path>,

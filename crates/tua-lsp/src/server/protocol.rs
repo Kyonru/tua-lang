@@ -9,19 +9,19 @@ use tua_core::DiagnosticCode;
 use tua_core::{
     AssetInventory, CodeAction, CodeActionKind, Completion, CompletionKind, Diagnostic,
     DiagnosticSeverity, DocumentSymbol, DocumentSymbolKind, EcsAccessKind, EcsComponentUse,
-    EcsGraph, EcsInsightKind, EcsQueryKind, FoldingRange, FoldingRangeKind, Hover, InlayHint,
-    InlayHintKind, InlineCompletionCandidate, InspectorItem, ModuleLink, ObjectPoolGraph,
-    ObjectPoolInsightKind, ObjectPoolOperationKind, RenameTarget, SelectionRange, SemanticToken,
-    SemanticTokenKind, SemanticTokenModifier, SignalGraph, SignalGraphCallRole,
-    SignalGraphParameter, SourcePosition, SourceSpan, TextEdit, TypeExplanation,
-    TypeExplanationStepKind, WorkspaceSymbol, WorkspaceSymbolKind,
+    EcsGraph, EcsInsightKind, EcsQueryKind, FoldingRange, FoldingRangeKind, Hover,
+    InlineCompletionCandidate, InspectorItem, ModuleLink, ObjectPoolGraph, ObjectPoolInsightKind,
+    ObjectPoolOperationKind, RenameTarget, SelectionRange, SemanticToken, SemanticTokenKind,
+    SemanticTokenModifier, SignalGraph, SignalGraphCallRole, SignalGraphParameter, SourcePosition,
+    SourceSpan, TextEdit, TypeExplanation, TypeExplanationStepKind, WorkspaceSymbol,
+    WorkspaceSymbolKind,
 };
 #[cfg(not(feature = "luau-migration-spike"))]
 use tua_core::{
     CodeActionEdit, CodeLens, CodeLensReferenceKind, CodeLensReferenceTarget, CodeLensTarget,
-    Definition, DocumentHighlight, DocumentHighlightKind, ModuleDependencyGraph,
-    ModuleExportOrigin, ModuleSpecifierKind, Reference, RenameEdit, RequireResolution,
-    SignatureHelp, SignatureInformation,
+    Definition, DocumentHighlight, DocumentHighlightKind, InlayHint, InlayHintKind,
+    ModuleDependencyGraph, ModuleExportOrigin, ModuleSpecifierKind, Reference, RenameEdit,
+    RequireResolution, SignatureHelp, SignatureInformation,
 };
 
 use super::analysis::AnalysisSnapshot;
@@ -1800,6 +1800,7 @@ fn semantic_token_modifier_bit(modifier: SemanticTokenModifier) -> usize {
     }
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_inlay_hint_from_core(hint: InlayHint, source: &str) -> Value {
     let mut item = json!({
         "position": lsp_position_for_source(source, hint.position),
@@ -1814,6 +1815,7 @@ pub(super) fn lsp_inlay_hint_from_core(hint: InlayHint, source: &str) -> Value {
     item
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn lsp_inlay_hint_kind(kind: InlayHintKind) -> u8 {
     match kind {
         InlayHintKind::Type => 1,
@@ -2016,6 +2018,7 @@ pub(super) struct SourceRange {
     pub(super) end: SourcePosition,
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 impl SourceRange {
     pub(super) fn contains(self, position: SourcePosition) -> bool {
         position_key(self.start) <= position_key(position)
@@ -2042,6 +2045,7 @@ pub(super) fn source_position_from_lsp(position: &Value) -> Option<SourcePositio
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 fn position_key(position: SourcePosition) -> (usize, usize) {
     (position.line, position.column)
 }

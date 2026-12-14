@@ -19,20 +19,20 @@ use super::protocol::{
     core_diagnostic_from_lsp_with_snapshot, lsp_asset_inventory_from_core,
     lsp_call_hierarchy_incoming_call, lsp_call_hierarchy_item, lsp_call_hierarchy_outgoing_call,
     lsp_code_action_from_core, lsp_code_lens_from_core, lsp_document_highlight_from_core,
-    lsp_ecs_graph_from_core, lsp_location_from_core, lsp_module_dependency_graph_from_core,
-    lsp_object_pool_graph_from_core, lsp_reference_location, lsp_resolved_reference_code_lens,
-    lsp_semantic_tokens_from_core, lsp_signal_graph_from_core, lsp_signature_help_from_core,
-    lsp_workspace_edit, lsp_workspace_symbol_from_core,
+    lsp_ecs_graph_from_core, lsp_inlay_hint_from_core, lsp_location_from_core,
+    lsp_module_dependency_graph_from_core, lsp_object_pool_graph_from_core, lsp_reference_location,
+    lsp_resolved_reference_code_lens, lsp_semantic_tokens_from_core, lsp_signal_graph_from_core,
+    lsp_signature_help_from_core, lsp_workspace_edit, lsp_workspace_symbol_from_core,
 };
 use super::protocol::{
     completion_for_client, error_response, lsp_completion_from_core, lsp_diagnostic_from_core,
     lsp_document_link_from_core, lsp_document_symbol_from_core, lsp_folding_range_from_core,
-    lsp_full_document_text_edit, lsp_hover_from_core, lsp_inlay_hint_from_core,
-    lsp_inline_completion_from_core, lsp_inspector_items_from_core, lsp_position_for_source,
-    lsp_prepare_rename_from_core, lsp_range_for_source, lsp_resolved_completion_item,
-    lsp_selection_range_from_core, lsp_semantic_token_data_from_core, lsp_semantic_token_delta,
-    lsp_semantic_tokens, lsp_text_edit, lsp_type_explanation_from_core, publish_diagnostics,
-    response, source_position_for_source, source_position_from_lsp, source_range_for_source,
+    lsp_full_document_text_edit, lsp_hover_from_core, lsp_inline_completion_from_core,
+    lsp_inspector_items_from_core, lsp_position_for_source, lsp_prepare_rename_from_core,
+    lsp_range_for_source, lsp_resolved_completion_item, lsp_selection_range_from_core,
+    lsp_semantic_token_data_from_core, lsp_semantic_token_delta, lsp_semantic_tokens,
+    lsp_text_edit, lsp_type_explanation_from_core, publish_diagnostics, response,
+    source_position_for_source, source_position_from_lsp, source_range_for_source,
     workspace_diagnostic_refresh_request, SourceRange,
 };
 use super::request_registry::{NotificationKind, RequestKind};
@@ -793,6 +793,9 @@ impl LspServer {
             RequestKind::Rename => {
                 response(id, self.rename_response(&message).unwrap_or(Value::Null))
             }
+            #[cfg(feature = "luau-migration-spike")]
+            RequestKind::InlayHint => response(id, json!([])),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::InlayHint => response(id, self.inlay_hint_response(&message)),
             #[cfg(feature = "luau-migration-spike")]
             RequestKind::SemanticTokensFull
@@ -1893,6 +1896,21 @@ impl LspServer {
                         }
                         return self
                             .authored_semantic_token_response(id, &document, request, tokens);
+                    }
+                }
+                if operation == LuauEditorOperation::InlayHints && runtime_source {
+                    if let Some(hints) = options.as_ref().and_then(|options| {
+                        self.analysis
+                            .stock_lua_literal_inlay_hints(&document.path, options.range?)
+                    }) {
+                        if cancellation.is_cancelled() {
+                            return adopted_error(id, LuauError::Cancelled);
+                        }
+                        return self.adopted_details_response(
+                            id,
+                            &LuauQueryDetails::InlayHints { hints },
+                            document.source,
+                        );
                     }
                 }
                 return adopted_error(id, error);
@@ -6399,6 +6417,7 @@ impl LspServer {
         Some(lsp_workspace_edit(edit, &snapshot))
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn inlay_hint_response(&self, message: &Value) -> Value {
         let Some(request) = self.document_request(message) else {
             return json!([]);
