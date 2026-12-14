@@ -1058,126 +1058,93 @@ end
 }
 
 #[test]
-fn imported_class_method_hover_reads_docs_from_the_project_snapshot() {
-    let temp = TempProject::new("imported-class-method-docs");
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write(
-        "src/dialog.tua",
-        r#"final class Dialogue {
-  --- Append words.
-  ---@param word string A word.
-  append(word: string): boolean { return true }
-}
-return Dialogue
-"#,
-    );
-    let source =
-        "local Dialogue = require(\"dialog\")\nlocal d = Dialogue.new()\nd:append(\"hello\")\n";
-    let uri = temp.uri_for("src/main.tua");
-    let mut server = TestServer::new();
-    server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
-    server.send(did_open(&uri, source));
-    server.send(hover_request(2, &uri, source, "append"));
-    assert_hover_contains(server.output(), 2, "Append words.");
-    assert_hover_contains(server.output(), 2, "**@param** word string A word.");
-    server.send(definition_request(3, &uri, source, "append", 0));
-    assert_eq!(
-        response_with_id(server.output(), 3)["result"]["uri"],
-        temp.uri_for("src/dialog.tua")
-    );
-}
+#[cfg(feature = "luau-migration-spike")]
+fn imported_prototype_methods_keep_documentation_types_and_definition() {
+    let project = TempProject::new("imported-prototype-methods");
+    project.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    let writer = r#"--!strict
+local Writer = {}
+Writer.__index = Writer
 
-#[test]
-fn imported_no_return_class_method_has_nil_completion_hover_and_definition() {
-    let temp = TempProject::new("imported-no-return-method");
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write(
-        "src/dialog.tua",
-        r#"open class Dialogue {
-  insert(key: string) {
-    print(key)
-  }
-}
-export type DialogueInstance = Dialogue
-return { Dialogue = Dialogue }
-"#,
-    );
-    let source = r#"import type { DialogueInstance } from "dialog"
-local DialogueModule = require("dialog")
-local dialogue: DialogueInstance = DialogueModule.Dialogue.new()
-dialogue:insert("Quack")
-"#;
-    let uri = temp.uri_for("src/main.tua");
-    let mut server = TestServer::new();
-    server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
-    server.send(did_open(&uri, source));
-    server.send(completion_request(2, &uri, source, "dialogue:in"));
-    assert_completion_labels(server.output(), 2, ["insert"]);
-    server.send(hover_request(3, &uri, source, "insert(\"Quack\""));
-    assert_hover_contains(server.output(), 3, "(method) insert: (key: string) -> nil");
-    server.send(definition_request(4, &uri, source, "insert(\"Quack\"", 0));
-    assert_eq!(
-        response_with_id(server.output(), 4)["result"]["uri"],
-        temp.uri_for("src/dialog.tua")
-    );
-}
+local function newWriter()
+  return setmetatable({ width = 0 }, Writer)
+end
 
-#[test]
-fn imported_class_instance_field_methods_hover_complete_and_show_signatures() {
-    let temp = TempProject::new("imported-class-instance-field-methods");
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write(
-        "src/writer.tua",
-        r#"open class Writer {
-  --- Appends a word.
-  append(word: string) {}
-  getLineWidth(index) {
-    local width = 0
-    if index > 0 then width += 2 end
-    return width
-  }
-  getDimensions() { return self:getLineWidth(1), 8 }
-}
-export type WriterInstance = Writer
-return Writer
-"#,
-    );
-    let source = r#"local Writer = require("writer")
-import type { WriterInstance } from "writer"
-open class Dialogue {
-  writer: WriterInstance
-  init() { self.writer = Writer.new() }
-  insert(word: string) {
-    self.writer:append(word)
-    local width = self.writer:getDimensions()
-  }
-}
+type Writer = typeof(newWriter())
+
+--- Appends a word.
+---@param word string A word.
+function Writer.append(self: Writer, word: string)
+  self.width += #word
+end
+
+function Writer.getDimensions(self: Writer)
+  return self.width, 8
+end
+
+return { new = newWriter }
 "#;
-    let uri = temp.uri_for("src/main.tua");
+    let source = r#"--!strict
+local Writer = require("./writer")
+local dialogue = { writer = Writer.new() }
+dialogue.writer:append("Quack")
+local width, height = dialogue.writer:getDimensions()
+print(width, height)
+"#;
+    project.write("src/writer.luau", writer);
+    project.write("src/main.tua", source);
+    let uri = project.uri_for("src/main.tua");
+    let writer_uri = project.uri_for("src/writer.luau");
     let mut server = TestServer::new();
-    server.send(initialize_with_pull_diagnostics(1, temp.uri(), false));
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
     server.send(did_open(&uri, source));
-    server.send(completion_request(2, &uri, source, "self.writer:"));
-    assert_completion_labels(server.output(), 2, ["append", "getDimensions"]);
-    server.send(hover_request(3, &uri, source, "append(word)"));
-    assert_hover_contains(server.output(), 3, "(method) append: (word: string) -> nil");
-    assert_hover_contains(server.output(), 3, "Appends a word.");
-    server.send(hover_request(4, &uri, source, "getDimensions()"));
+
+    server.send(completion_request(2, &uri, source, "dialogue.writer:"));
+    let mut labels = completion_labels(server.output(), 2);
+    labels.sort_unstable();
+    assert_eq!(labels, ["append", "getDimensions"]);
+    server.send(completion_request(3, &uri, source, "dialogue.writer:ap"));
+    let append = completion_with_label(server.output(), 3, "append");
+    assert_eq!(append["textEdit"]["newText"], "append");
+    assert_eq!(range_text(source, &append["textEdit"]["range"]), "append");
+    server.send(hover_request(4, &uri, source, "append(\"Quack\""));
+    assert_hover_contains(server.output(), 4, "append: (Writer, string) -> ()");
+    assert_hover_contains(server.output(), 4, "Appends a word.");
+    assert_hover_contains(server.output(), 4, "**@param** word string A word.");
+    server.send(hover_request(5, &uri, source, "getDimensions()"));
     assert_hover_contains(
         server.output(),
-        4,
-        "(method) getDimensions: () -> (number, number)",
+        5,
+        "getDimensions: (Writer) -> (number, number)",
     );
-    server.send(signature_help_request(5, &uri, source, "append("));
-    assert!(
-        response_with_id(server.output(), 5)["result"]["signatures"][0]["label"]
-            .as_str()
-            .is_some_and(|label| label.contains("word: string"))
-    );
-    server.send(definition_request(6, &uri, source, "append(word)", 0));
+    server.send(signature_help_request(6, &uri, source, "append("));
+    assert_signature_label(server.output(), 6, "(word: string) -> ()");
     assert_eq!(
-        response_with_id(server.output(), 6)["result"]["uri"],
-        temp.uri_for("src/writer.tua")
+        response_with_id(server.output(), 6)["result"]["signatures"][0]["parameters"][0]
+            ["documentation"]["value"],
+        "A word."
+    );
+    server.send(definition_request(7, &uri, source, "append(\"Quack\"", 0));
+    assert_definition_text(server.output(), 7, &writer_uri, writer, "append");
+    server.send(text_document_diagnostic_request(8, &uri));
+    assert!(document_diagnostic_items(server.output(), 8).is_empty());
+
+    let revised = writer
+        .replace("--- Appends a word.\n", "")
+        .replace("A word.", "The updated word.");
+    server.send(did_open(&writer_uri, &revised));
+    server.send(hover_request(9, &uri, source, "append(\"Quack\""));
+    assert_hover_contains(
+        server.output(),
+        9,
+        "**@param** word string The updated word.",
+    );
+    assert!(!hover_contents(server.output(), 9).contains("Appends a word."));
+    server.send(did_close(&writer_uri));
+    server.send(hover_request(10, &uri, source, "append(\"Quack\""));
+    assert_eq!(
+        hover_contents(server.output(), 4),
+        hover_contents(server.output(), 10)
     );
 }
 

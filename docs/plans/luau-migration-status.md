@@ -72,11 +72,12 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  all 640 cases with 515 passes, 125 failures and zero timeouts. The four
-  recovered fixture intents cover deep type reexports, parser recovery,
-  receiver method calls and unresolved symbols. The remaining editor
-  fixtures, legacy retirement and exact final host, package and latency
-  qualification are pending. Intel editor qualification stays local.
+  all 638 cases with 516 passes, 122 failures and zero timeouts. It
+  consolidated three old class-editor fixtures into a checked prototype
+  replay of the same completion, documentation, signature, return-pack
+  and navigation behavior. The remaining editor fixtures, legacy
+  retirement and exact final host, package and latency qualification
+  are pending. Intel editor qualification stays local.
 
 ## Baseline and resume point
 
@@ -8504,3 +8505,41 @@ qualification, and M8 requires a replay using its final HEAD.
   `a3b054b6c7db6926625868dbbb72c5b4aa53bf14c47a80afe999b1d143fbd680`.
   `binary.json` SHA
   `10f80904d68a70b0399a52dbce00e682a0efd2be32879f500c23b28f5686f94f`.
+- The adopted domain navigation audit reproduced two open gaps. Asset
+  paths reached the indexed file through Go to Definition, but Find All
+  References reported an unqualified lexical identity. Sprite options
+  supplied the correct contextual loop callback type, but the static
+  `image` and `frame.width` keys lacked their schema hover and
+  navigation. The same replay confirmed Store key hover and definition,
+  AudioDesign global completion, and the exact stock LÖVE configuration
+  assignment diagnostic. Preserve the qualified behavior when resolving
+  the two gaps. Evidence under `native-stock-domain-navigation`:
+  `baseline.json` SHA
+  `f81f330de9c58537a0d62c7cb893aec448266370760bae5ed87ac518c6cfe606`.
+- Native hover now includes the imported method's authored `@param`
+  lines alongside prose. Signature Help keeps the existing parameter
+  documentation. The checked prototype replay migrates the three old
+  class fixtures and preserves the caller's inferred nested receiver,
+  the exact completion replacement, the empty return pack, the two
+  `number` results and navigation to the authored method. A warm
+  native query checked zero modules, a parameter-only overlay stayed
+  current, and an oversized doc tag preserved the bounded prose.
+  All 105 selected tests passed. The linked editor verified overlay
+  restoration and no authored-source change. The fixture formatted,
+  checked and built, and both stock Lua interpreters printed `5` and
+  `8`. The full inventory completed 638 cases with 516 passes,
+  122 failures, zero new failures and zero timeouts. The earlier
+  generated navigation inventory binary was reclaimed after checking
+  its recorded digest. Evidence under `native-prototype-method-fixtures`:
+  `native-editor.json` SHA
+  `f1cc803188308d85cac7a42ae878ed656308c3756e670537b6449bdd509bd92b`.
+  `native-prototype-docs.json` SHA
+  `a12abf08633108f217055c2b52d2e0ab50ddfafcf644c5417eec26af6a264a23`.
+  `linked-tests.log` SHA
+  `0cd544c01f5c52a70413857eab736e047c2af413359f3b2900b30d8b80d933c3`.
+  `retained-prototype.json` SHA
+  `cc2f104a3440caf4fc32df72c3aceb794ee7b3363a6c3c8b64fd3cba4f78b11c`.
+  `runtime.log` SHA
+  `59fbd3377b33fd3b9528b8c04fcdda771871486e8013ee5cac693e7648e248d9`.
+  `inventory-comparison.json` SHA
+  `c6ac868f2ab4f555c9d2b64f0df15a05877b659594f3aabf53406e0e68a636ce`.

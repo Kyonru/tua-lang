@@ -66,6 +66,25 @@ inline Lines capture(const SourceModule& source, const std::string& text)
             .find_first_not_of(" \t\r\n") == std::string_view::npos;
     };
     const auto flush = [&] {
+        constexpr std::string_view parameterLabel = "**@param** ";
+        for (const auto& parameter : block.parameterTags)
+        {
+            std::string_view detail(parameter);
+            const auto first = detail.find_first_not_of(" \t", std::string_view("---@param").size());
+            if (first == std::string_view::npos)
+                continue;
+            detail.remove_prefix(first);
+            if (std::any_of(detail.begin(), detail.end(), [](unsigned char character) {
+                    return (character < 32 && character != '\t') || character == 127;
+                }))
+                continue;
+            const std::string_view separator = block.prose.empty() ? "" : "\n\n";
+            if (block.prose.size() + separator.size() + parameterLabel.size() + detail.size() > 4096)
+                break;
+            block.prose += separator;
+            block.prose += parameterLabel;
+            block.prose += detail;
+        }
         if (block.hasGuidance() || !block.prose.empty() || !block.parameterTags.empty())
         {
             auto declaration = next;
