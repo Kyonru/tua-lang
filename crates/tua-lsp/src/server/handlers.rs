@@ -17,25 +17,23 @@ use super::protocol::{
     call_hierarchy_identity_from_lsp, completion_for_client, error_response,
     lsp_call_hierarchy_incoming_call, lsp_call_hierarchy_item, lsp_call_hierarchy_outgoing_call,
     lsp_completion_from_core, lsp_diagnostic_from_core, lsp_document_link_from_core,
-    lsp_document_symbol_from_core, lsp_ecs_graph_from_core, lsp_folding_range_from_core,
-    lsp_full_document_text_edit, lsp_hover_from_core, lsp_inlay_hint_from_core,
-    lsp_inline_completion_from_core, lsp_inspector_items_from_core,
-    lsp_object_pool_graph_from_core, lsp_position_for_source, lsp_prepare_rename_from_core,
+    lsp_document_symbol_from_core, lsp_folding_range_from_core, lsp_full_document_text_edit,
+    lsp_hover_from_core, lsp_inlay_hint_from_core, lsp_inline_completion_from_core,
+    lsp_inspector_items_from_core, lsp_position_for_source, lsp_prepare_rename_from_core,
     lsp_range_for_source, lsp_resolved_completion_item, lsp_selection_range_from_core,
     lsp_semantic_token_data_from_core, lsp_semantic_token_delta, lsp_semantic_tokens,
-    lsp_semantic_tokens_from_core, lsp_signal_graph_from_core, lsp_text_edit,
-    lsp_type_explanation_from_core, publish_diagnostics, response, source_position_for_source,
-    source_position_from_lsp, source_range_for_source, workspace_diagnostic_refresh_request,
-    SourceRange,
+    lsp_semantic_tokens_from_core, lsp_text_edit, lsp_type_explanation_from_core,
+    publish_diagnostics, response, source_position_for_source, source_position_from_lsp,
+    source_range_for_source, workspace_diagnostic_refresh_request, SourceRange,
 };
 #[cfg(not(feature = "luau-migration-spike"))]
 use super::protocol::{
     code_lens_resolve_data, completion_resolve_data, core_diagnostic_from_lsp_with_snapshot,
     lsp_asset_inventory_from_core, lsp_code_action_from_core, lsp_code_lens_from_core,
-    lsp_document_highlight_from_core, lsp_location_from_core,
-    lsp_module_dependency_graph_from_core, lsp_reference_location,
-    lsp_resolved_reference_code_lens, lsp_signature_help_from_core, lsp_workspace_edit,
-    lsp_workspace_symbol_from_core,
+    lsp_document_highlight_from_core, lsp_ecs_graph_from_core, lsp_location_from_core,
+    lsp_module_dependency_graph_from_core, lsp_object_pool_graph_from_core, lsp_reference_location,
+    lsp_resolved_reference_code_lens, lsp_signal_graph_from_core, lsp_signature_help_from_core,
+    lsp_workspace_edit, lsp_workspace_symbol_from_core,
 };
 use super::request_registry::{NotificationKind, RequestKind};
 use super::uri::{
@@ -358,13 +356,15 @@ impl LspServer {
         cfg!(feature = "luau-migration-spike")
             && matches!(
                 method,
-                "tua/moduleGraph" | "workspace/symbol" | "workspace/willRenameFiles"
+                "tua/moduleGraph"
+                    | "workspace/symbol"
+                    | "workspace/willRenameFiles"
+                    | "tua/signalGraph"
+                    | "tua/audioGraph"
+                    | "tua/objectPoolGraph"
+                    | "tua/ecsGraph"
             )
             || uri.is_some_and(|uri| self.analysis.is_luau_path(&path_from_uri(uri)))
-            || (matches!(
-                method,
-                "tua/signalGraph" | "tua/audioGraph" | "tua/objectPoolGraph" | "tua/ecsGraph"
-            ) && self.analysis.has_luau_game_graph_workspaces())
             || (matches!(method, "tua/assetInventory" | "tua/localizationCatalog")
                 && self.analysis.has_luau_projects())
     }
@@ -495,38 +495,15 @@ impl LspServer {
                 "This server was built without upstream Luau support".into(),
             );
         }
+        #[cfg(not(feature = "luau-migration-spike"))]
         if matches!(
             request,
-            RequestKind::ObjectPoolGraph | RequestKind::EcsGraph
-        ) && self.analysis.has_luau_game_graph_workspaces()
+            RequestKind::ObjectPoolGraph
+                | RequestKind::EcsGraph
+                | RequestKind::AudioGraph
+                | RequestKind::SignalGraph
+        ) && self.analysis.has_luau_projects()
         {
-            #[cfg(feature = "luau-migration-spike")]
-            return self.retained_game_graph_response(
-                id,
-                request == RequestKind::ObjectPoolGraph,
-                tokens,
-            );
-            #[cfg(not(feature = "luau-migration-spike"))]
-            return error_response(
-                id,
-                -32603,
-                "This server was built without upstream Luau support".into(),
-            );
-        }
-        if request == RequestKind::AudioGraph && self.analysis.has_luau_game_graph_workspaces() {
-            #[cfg(feature = "luau-migration-spike")]
-            return self.retained_audio_graph_response(id, tokens);
-            #[cfg(not(feature = "luau-migration-spike"))]
-            return error_response(
-                id,
-                -32603,
-                "This server was built without upstream Luau support".into(),
-            );
-        }
-        if request == RequestKind::SignalGraph && self.analysis.has_luau_game_graph_workspaces() {
-            #[cfg(feature = "luau-migration-spike")]
-            return self.retained_signal_graph_response(id, tokens);
-            #[cfg(not(feature = "luau-migration-spike"))]
             return error_response(
                 id,
                 -32603,
@@ -562,6 +539,10 @@ impl LspServer {
                     | RequestKind::BuiltinDocument
                     | RequestKind::AssetInventory
                     | RequestKind::ModuleGraph
+                    | RequestKind::EcsGraph
+                    | RequestKind::ObjectPoolGraph
+                    | RequestKind::AudioGraph
+                    | RequestKind::SignalGraph
                     | RequestKind::WorkspaceSymbol
                     | RequestKind::WillRenameFiles
                     | RequestKind::ResetCompletionStats
@@ -718,9 +699,20 @@ impl LspServer {
             RequestKind::ModuleGraph => self.retained_module_graph_response(id, tokens),
             #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::ModuleGraph => response(id, self.module_dependency_graph_response()),
+            #[cfg(feature = "luau-migration-spike")]
+            RequestKind::EcsGraph | RequestKind::ObjectPoolGraph => self
+                .retained_game_graph_response(id, request == RequestKind::ObjectPoolGraph, tokens),
+            #[cfg(feature = "luau-migration-spike")]
+            RequestKind::AudioGraph => self.retained_audio_graph_response(id, tokens),
+            #[cfg(feature = "luau-migration-spike")]
+            RequestKind::SignalGraph => self.retained_signal_graph_response(id, tokens),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::EcsGraph => response(id, self.ecs_graph_response()),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::ObjectPoolGraph => response(id, self.object_pool_graph_response()),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::AudioGraph => response(id, self.audio_graph_response()),
+            #[cfg(not(feature = "luau-migration-spike"))]
             RequestKind::SignalGraph => response(id, self.signal_graph_response()),
             RequestKind::PrepareCallHierarchy => {
                 response(id, self.prepare_call_hierarchy_response(&message))
@@ -4964,6 +4956,7 @@ impl LspServer {
         )
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn signal_graph_response(&self) -> Value {
         let snapshot = self
             .analysis
@@ -5080,6 +5073,7 @@ impl LspServer {
         )
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn ecs_graph_response(&self) -> Value {
         let snapshot = self
             .analysis
@@ -5091,6 +5085,7 @@ impl LspServer {
         })
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn object_pool_graph_response(&self) -> Value {
         let snapshot = self
             .analysis
@@ -5236,6 +5231,7 @@ impl LspServer {
         )
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     fn audio_graph_response(&self) -> Value {
         let snapshot = self
             .analysis

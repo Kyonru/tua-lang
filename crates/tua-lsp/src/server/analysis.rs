@@ -23,8 +23,8 @@ use tua_core::{
     ModelCompletionValidation, ModelCompletionValidationRequest, ModuleLink,
     PatternCorpusBatchEntry, PatternCorpusBuildInput, PatternCorpusStats, PreparedInlineCompletion,
     ProjectModel, ProjectModelOptions, ProjectWorkspace, RetrievalLimits, SelectionRange,
-    SemanticToken, SignalGraph, SourcePosition, SourceSpan, TextEdit, TypeExplanation,
-    VfsSourceKind, WorkspaceSymbol,
+    SemanticToken, SourcePosition, SourceSpan, TextEdit, TypeExplanation, VfsSourceKind,
+    WorkspaceSymbol,
 };
 
 use tua_core::project_model::output_ownership::{
@@ -425,14 +425,6 @@ impl AnalysisHost {
                 .iter()
                 .any(|workspace| workspace.config().language == tua_core::ProjectLanguage::Luau)
         })
-    }
-
-    pub(super) fn has_luau_game_graph_workspaces(&self) -> bool {
-        #[cfg(feature = "luau-migration-spike")]
-        if !self.luau_inputs.is_empty() {
-            return true;
-        }
-        self.has_luau_projects()
     }
 
     pub(super) fn luau_workspace_for_path(&self, path: &Path) -> Option<&ProjectWorkspace> {
@@ -3555,14 +3547,17 @@ impl AnalysisSnapshot {
         self.core.module_dependency_graph()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn ecs_graph(&self) -> tua_core::EcsGraph {
         self.core.ecs_graph()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn object_pool_graph(&self) -> tua_core::ObjectPoolGraph {
         self.core.object_pool_graph()
     }
 
+    #[cfg(not(feature = "luau-migration-spike"))]
     pub(super) fn audio_graph(&self) -> tua_core::AudioGraph {
         self.core.audio_graph()
     }
@@ -4099,7 +4094,8 @@ impl AnalysisSnapshot {
             .collect()
     }
 
-    pub(super) fn signal_graph(&self) -> SignalGraph {
+    #[cfg(not(feature = "luau-migration-spike"))]
+    pub(super) fn signal_graph(&self) -> tua_core::SignalGraph {
         self.core.signal_graph()
     }
 }

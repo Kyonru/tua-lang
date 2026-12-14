@@ -8448,3 +8448,18 @@ qualification, and M8 requires a replay using its final HEAD.
   `906a7175be0e899484f5b92c931027a16bd5ca40b505a4a4ceaa452d5ee11bf3`.
   `stdio-retained.json` SHA
   `78162bed8a825b24cdbafaf4d5726d50033ea85e073cca42c34ccb44f1967c68`.
+- Signal, ECS, Object Pool and Audio project explorers now use the retained
+  graph owners for every shipping request. The historical build still
+  supports its original graph handlers. All 101 selected tests passed,
+  including graph refresh from current stock Lua source. The stdio reports
+  matched byte for byte for the canonical feature project, an unmarked
+  stock Lua project and a rootless session. The unmarked project kept both
+  traced Signal construction forms and the rootless session returned the
+  existing empty graph shapes. The historical profile type-checked.
+  Evidence under `native-project-graph-retirement`:
+  `baseline.json` and `retained.json` SHA
+  `48054e85c56e2d1d2b80bb94ca4464ccf5b1c63082a359be3bca3b099a3a0009`.
+  `linked-tests.log` SHA
+  `deff9aee1f8515376a746372018379d0f6fb18d5d45fdb036d18c13d370f6800`.
+  `historical-check.log` SHA
+  `dd614b49fb60065d0e3c582421afb91e63deba927fe7e5fc90c66a6805db1d5c`.

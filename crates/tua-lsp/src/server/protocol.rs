@@ -317,6 +317,7 @@ pub(super) fn lsp_hover_from_core(hover: Hover, source: &str) -> Value {
     result
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_signal_graph_from_core(graph: SignalGraph, snapshot: &AnalysisSnapshot) -> Value {
     lsp_signal_graph_from_sources(graph, |path| snapshot.source(path))
 }
@@ -522,6 +523,7 @@ pub(super) fn lsp_module_dependency_graph_from_core(
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_ecs_graph_from_core(graph: EcsGraph, snapshot: &AnalysisSnapshot) -> Value {
     lsp_ecs_graph_from_sources(graph, |path| snapshot.source(path))
 }
@@ -593,6 +595,7 @@ pub(super) fn lsp_ecs_graph_from_sources<'a>(
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_object_pool_graph_from_core(
     graph: ObjectPoolGraph,
     snapshot: &AnalysisSnapshot,
@@ -650,6 +653,7 @@ pub(super) fn lsp_object_pool_graph_from_sources<'a>(
     })
 }
 
+#[cfg(not(feature = "luau-migration-spike"))]
 pub(super) fn lsp_audio_graph_from_core(
     graph: tua_core::AudioGraph,
     snapshot: &AnalysisSnapshot,
