@@ -241,7 +241,7 @@ end
 }
 #[test]
 fn semantic_features_use_current_types_during_unrecoverable_edits() {
-    let uri = "file:///tmp/current-recovered-semantics.luau";
+    let uri = test_file_uri!("current-recovered-semantics.luau");
     let valid = r#"type Player = {
   hp: number,
 }

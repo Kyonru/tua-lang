@@ -10,6 +10,19 @@ use tua_core::{
     SourcePosition,
 };
 
+macro_rules! test_file_uri {
+    ($name:literal) => {{
+        #[cfg(windows)]
+        {
+            concat!("file:///C:/tmp/", $name)
+        }
+        #[cfg(not(windows))]
+        {
+            concat!("file:///tmp/", $name)
+        }
+    }};
+}
+
 mod adopted_file_rename;
 mod adopted_luau;
 mod adopted_member_ranking;

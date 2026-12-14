@@ -29,7 +29,7 @@ end)
 
 #[test]
 fn inlay_hint_returns_local_type_and_parameter_hints() {
-    let uri = "file:///tmp/inlay-hints.luau";
+    let uri = test_file_uri!("inlay-hints.luau");
     let source = r#"type Player = { hp: number }
 
 local function makePlayer(): Player
@@ -68,7 +68,7 @@ damage(player, 10)
 
 #[test]
 fn inlay_hints_survive_an_incomplete_edit_without_waiting_for_a_snapshot() {
-    let uri = "file:///tmp/inlay-hints-incomplete-edit.luau";
+    let uri = test_file_uri!("inlay-hints-incomplete-edit.luau");
     let before = r#"type Player = { hp: number }
 
 local function makePlayer(): Player
@@ -289,7 +289,7 @@ return {
 }
 #[test]
 fn inlay_hint_filters_to_requested_range() {
-    let uri = "file:///tmp/ranged-inlay-hints.luau";
+    let uri = test_file_uri!("ranged-inlay-hints.luau");
     let source = r#"type Player = { hp: number }
 
 local function makePlayer(): Player
@@ -318,7 +318,7 @@ damage(player, 10)
 }
 #[test]
 fn inlay_hint_unknown_document_returns_empty_array() {
-    let uri = "file:///tmp/missing-inlay-hints.tua";
+    let uri = test_file_uri!("missing-inlay-hints.tua");
     let output = run_messages(vec![inlay_hint_request(2, uri, 0, 0, 20, 0)]);
     let response = response_with_id(&output, 2);
 

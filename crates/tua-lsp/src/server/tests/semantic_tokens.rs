@@ -203,7 +203,7 @@ return { makePlayer = makePlayer, systems, old, x, misleading }
 
 #[test]
 fn semantic_tokens_classify_structural_types_and_colon_methods() {
-    let uri = "file:///tmp/semantic-structural-contract.luau";
+    let uri = test_file_uri!("semantic-structural-contract.luau");
     let source = r#"type Updatable = {
   update: (Updatable, number) -> (),
 }
@@ -233,7 +233,7 @@ tick(Particle)
 
 #[test]
 fn semantic_tokens_range_filters_to_requested_span() {
-    let uri = "file:///tmp/semantic-token-range.luau";
+    let uri = test_file_uri!("semantic-token-range.luau");
     let source = r#"type Player = {
   hp: number,
 }
@@ -270,7 +270,7 @@ local MAX_HP = 10
 }
 #[test]
 fn semantic_tokens_delta_returns_edits_matching_next_full_result() {
-    let uri = "file:///tmp/semantic-token-delta.luau";
+    let uri = test_file_uri!("semantic-token-delta.luau");
     let before = r#"type Player = { hp: number }
 
 local player: Player = { hp = 10 }
@@ -304,7 +304,7 @@ player.hp = player.hp - damage
 }
 #[test]
 fn semantic_tokens_delta_falls_back_to_full_for_unknown_result_id() {
-    let uri = "file:///tmp/semantic-token-delta-fallback.luau";
+    let uri = test_file_uri!("semantic-token-delta-fallback.luau");
     let source = r#"type Player = { hp: number }
 
 local player: Player = { hp = 10 }
@@ -323,7 +323,7 @@ local player: Player = { hp = 10 }
 }
 #[test]
 fn semantic_tokens_keep_checked_names_during_parser_recovery() {
-    let uri = "file:///tmp/semantic-invalid.luau";
+    let uri = test_file_uri!("semantic-invalid.luau");
     let source = r#"type Player = {
   hp: number,
 }
@@ -359,13 +359,13 @@ damage(player, 1)
 }
 #[test]
 fn semantic_tokens_unknown_document_returns_empty_data() {
-    let uri = "file:///tmp/missing-semantic-tokens.tua";
+    let uri = test_file_uri!("missing-semantic-tokens.tua");
     let mut server = TestServer::new();
     server.send(semantic_tokens_request(2, uri));
     let response = response_with_id(server.output(), 2);
     assert_eq!(response["result"], json!({ "data": [] }));
 
-    let uri = "file:///tmp/unrelated-semantic-tokens.txt";
+    let uri = test_file_uri!("unrelated-semantic-tokens.txt");
     let source = "local value = 7\n";
     let mut open = did_open(uri, source);
     open["params"]["textDocument"]["languageId"] = json!("plaintext");
@@ -393,7 +393,7 @@ fn semantic_tokens_unknown_document_returns_empty_data() {
 
 #[test]
 fn property_chain_modifiers_are_encoded_in_full_and_range_results() {
-    let uri = "file:///tmp/property-chain-colors.luau";
+    let uri = test_file_uri!("property-chain-colors.luau");
     let source = "local x = target.width.a.a.c.b\n";
     let output = run_messages(vec![
         did_open(uri, source),

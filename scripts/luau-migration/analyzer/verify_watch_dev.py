@@ -92,6 +92,7 @@ def watch(tua, root):
     try:
         output = root / "build/counter.lua"
         wait_until(output.is_file, process, "initial output", log)
+        wait_until(lambda: "initial build:" in log.read_text(), process, "initial watch snapshot", log)
         original = output.read_bytes()
         source.write_text(INVALID)
         wait_until(lambda: "TL1100" in log.read_text(), process, "native invalid edit", log)

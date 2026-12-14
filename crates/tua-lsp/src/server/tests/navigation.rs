@@ -1,7 +1,7 @@
 use super::*;
 
 fn standalone_navigation_uri(name: &str) -> String {
-    format!("file:///tmp/{name}.luau")
+    format!("{}{name}.luau", test_file_uri!(""))
 }
 use std::fmt::Write as _;
 
@@ -207,7 +207,7 @@ local result = map(box(3).value, function(n) return n + 1 end)
 
 #[test]
 fn inner_only_local_does_not_navigate_or_rename_from_outer_scope() {
-    let uri = "file:///tmp/inner-only-local-navigation.tua";
+    let uri = test_file_uri!("inner-only-local-navigation.tua");
     let source = "local function inner()\n  local ghost = 3\n  return ghost\nend\nprint(ghost)\n";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -311,7 +311,7 @@ print(account:deposit(25))
 
 #[test]
 fn record_symbols_support_definition_references_and_rename() {
-    let uri = "file:///tmp/record-navigation.luau";
+    let uri = test_file_uri!("record-navigation.luau");
     let source = r#"type Entity = {
   health: number,
   damage: (Entity, number) -> (),
@@ -711,7 +711,7 @@ end
 
 #[test]
 fn lua_doc_generic_function_binders_support_navigation_references_and_rename() {
-    let uri = "file:///tmp/lua-doc-generic-binder-navigation.lua";
+    let uri = test_file_uri!("lua-doc-generic-binder-navigation.lua");
     let source = r#"---@generic T
 ---@param value T
 ---@return T
@@ -2404,7 +2404,7 @@ end
 }
 #[test]
 fn call_hierarchy_resolves_known_receiver_methods_and_ignores_any() {
-    let uri = "file:///tmp/call-hierarchy-method.luau";
+    let uri = test_file_uri!("call-hierarchy-method.luau");
     let source = r#"--!strict
 local Player = {}
 
@@ -2461,7 +2461,7 @@ end
 }
 #[test]
 fn call_hierarchy_unknown_symbol_returns_empty_array() {
-    let uri = "file:///tmp/missing-call-hierarchy.luau";
+    let uri = test_file_uri!("missing-call-hierarchy.luau");
     let source = "missing()\n";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -2782,7 +2782,7 @@ player.hp = player.hp - 1
 }
 #[test]
 fn document_highlight_unknown_document_returns_empty_array() {
-    let uri = "file:///tmp/missing-document-highlight.tua";
+    let uri = test_file_uri!("missing-document-highlight.tua");
     let output = run_messages(vec![document_highlight_request(2, uri, "", "", 0)]);
     let response = response_with_id(&output, 2);
 
@@ -3078,7 +3078,7 @@ local value = greet()
 }
 #[test]
 fn references_unknown_document_returns_empty_array() {
-    let uri = "file:///tmp/missing-references.tua";
+    let uri = test_file_uri!("missing-references.tua");
     let output = run_messages(vec![references_request(
         2,
         uri,
@@ -3348,7 +3348,7 @@ end
 }
 #[test]
 fn rename_unknown_document_returns_null() {
-    let uri = "file:///tmp/missing-rename.tua";
+    let uri = test_file_uri!("missing-rename.tua");
     let output = run_messages(vec![rename_request(
         2,
         uri,

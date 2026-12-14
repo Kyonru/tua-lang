@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn a_type_alias_applied_to_a_generic_keeps_its_own_identity() {
-    let uri = "file:///tmp/applied-generic-alias.luau";
+    let uri = test_file_uri!("applied-generic-alias.luau");
     let source = r#"type Identity<Value> = Value
 
 local function keep<T>(value: Identity<T>): T

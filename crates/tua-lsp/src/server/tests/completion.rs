@@ -53,7 +53,7 @@ local _value = thing.value
 
 #[test]
 fn completion_returns_inferred_receiver_members_inside_methods() {
-    let uri = "file:///tmp/receiver-completion.luau";
+    let uri = test_file_uri!("receiver-completion.luau");
     let source = r#"
 local function counter()
   local self = { value = 0 }
@@ -190,7 +190,7 @@ fn asset_completion_replaces_existing_path_and_omits_generated_roots() {
 
 #[test]
 fn completion_replaces_typed_identifier_and_input_source_prefixes() {
-    let uri = "file:///tmp/completion-replacement.luau";
+    let uri = test_file_uri!("completion-replacement.luau");
     let source = r#"local playerName = 1
 local copy = playSuffix
 local controls = input({
@@ -325,7 +325,7 @@ fn did_change_configuration_can_enable_multi_token_completion() {
 }
 #[test]
 fn completion_returns_type_aliases_and_table_fields() {
-    let uri = "file:///tmp/completion.luau";
+    let uri = test_file_uri!("completion.luau");
     let source = r#"type Position = { x: number, y: number }
 type Player = { pos: Position, hp: number, alive: boolean? }
 
@@ -744,7 +744,7 @@ fn triggered_field_completion_checks_only_the_open_document() {
     let metrics = &after.as_object().unwrap().values().next().unwrap()["metrics"];
     assert_eq!(
         metrics["checkedModules"],
-        json!([temp.path.join("src/main.tua")])
+        json!([tua_core::path_from_file_uri(&uri)])
     );
 }
 
@@ -887,7 +887,7 @@ local function inspect<T>(value: T & Readable)
 
 #[test]
 fn completion_survives_incomplete_colon_after_valid_open() {
-    let uri = "file:///tmp/recovered-completion.luau";
+    let uri = test_file_uri!("recovered-completion.luau");
     let valid = r#"local Account = {}
 Account.__index = Account
 
@@ -911,7 +911,7 @@ local account = setmetatable({ balance = 50 }, Account)
 
 #[test]
 fn fast_completion_uses_last_valid_facts_while_an_unrelated_edit_is_incomplete() {
-    let uri = "file:///tmp/recovered-fast-completion.luau";
+    let uri = test_file_uri!("recovered-fast-completion.luau");
     let valid = r#"type Player = {
   hp: number,
   name: string,
@@ -935,7 +935,7 @@ local player: Player = { hp = 100, name = "Ada" }
 
 #[test]
 fn type_errors_do_not_suppress_completion() {
-    let uri = "file:///tmp/type-error-completion.luau";
+    let uri = test_file_uri!("type-error-completion.luau");
     let source = r#"type Player = { hp: number }
 local player: Player = { hp = "wrong" }
 player.
@@ -951,7 +951,7 @@ player.
 }
 #[test]
 fn completion_returns_lua_doc_tags_types_and_snippets() {
-    let uri = "file:///tmp/doc-completion.luau";
+    let uri = test_file_uri!("doc-completion.luau");
     let source = r#"type Player = { hp: number }
 ---
 local function damage(player: Player, amount: number): Player
@@ -991,7 +991,7 @@ end
 }
 #[test]
 fn lua_doc_annotation_completion_works_for_lua_documents() {
-    let uri = "file:///tmp/doc-completion.lua";
+    let uri = test_file_uri!("doc-completion.lua");
     let source = r#"---@alias Player { hp: number }
 ---@return Pl
 local function makePlayer()
@@ -1089,7 +1089,7 @@ local unknown_field = missing.value
 }
 #[test]
 fn completion_returns_lua_and_love_items() {
-    let uri = "file:///tmp/lua-completion.luau";
+    let uri = test_file_uri!("lua-completion.luau");
     let source = r#"local player = image "assets/player.png"
 local value = math.si
 local draw = love.graphics.pr
@@ -1244,7 +1244,7 @@ events:emit("pla")
 }
 #[test]
 fn completion_returns_generated_love_api_enum_and_type_items() {
-    let uri = "file:///tmp/generated-love-api-completion.luau";
+    let uri = test_file_uri!("generated-love-api-completion.luau");
     let source = r#"local file = love.filesystem.newFile("save.txt")
 local method = file.op
 love.graphics.setBlendMode("scr")
@@ -1267,7 +1267,7 @@ love.graphics.setBlendMode("scr")
 }
 #[test]
 fn completion_sort_text_preserves_server_ranking() {
-    let uri = "file:///tmp/ranked-completion.luau";
+    let uri = test_file_uri!("ranked-completion.luau");
     let source = r#"local rankFar = 1
 local rankNear = 2
 local value = ra
@@ -1421,7 +1421,7 @@ fn adopted_stock_member_prefix_preserves_diagnostics_and_resolves_completion() {
 
 #[test]
 fn completion_items_can_be_resolved_for_documentation() {
-    let uri = "file:///tmp/resolve-completion.luau";
+    let uri = test_file_uri!("resolve-completion.luau");
     let source = "local value = math.si\n";
     let mut server = TestServer::new();
 
@@ -1453,7 +1453,7 @@ fn completion_items_can_be_resolved_for_documentation() {
 }
 #[test]
 fn completion_resolve_uses_latest_snapshot_after_edits() {
-    let uri = "file:///tmp/resolve-after-edit.luau";
+    let uri = test_file_uri!("resolve-after-edit.luau");
     let source = "--- First description.\nlocal function damage(amount: number)\n  return amount\nend\nlocal call = dam\n";
     let edited = source.replace("First description.", "Updated description.");
     let mut server = TestServer::new();
@@ -1476,7 +1476,7 @@ fn completion_resolve_uses_latest_snapshot_after_edits() {
 }
 #[test]
 fn completion_resolve_enriches_project_symbols_and_snippets() {
-    let uri = "file:///tmp/resolve-project-symbols.luau";
+    let uri = test_file_uri!("resolve-project-symbols.luau");
     let source = r#"type Player = { hp: number }
 local score = 1
 
@@ -2594,7 +2594,7 @@ end)
 
 #[test]
 fn structural_parameter_completion_survives_unsaved_partial_access() {
-    let uri = "file:///tmp/structural-parameter.luau";
+    let uri = test_file_uri!("structural-parameter.luau");
     let source = r#"type Item = { dead: boolean }
 
 local function inspect(item: Item)

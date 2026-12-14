@@ -10345,3 +10345,59 @@ qualification, and M8 requires a replay using its final HEAD.
   semantic and preview cases through the untitled UTF-16 editor. It timed
   out waiting for the stock LÖVE Run marker. The installed runtime gate
   remains open for local Intel qualification.
+
+### Exact 0.13.0 replays and Windows path corrections
+
+- Clean `82554595f1acc595f51a46bae842d68ddfa6a824` passed the extracted
+  Apple silicon and Rosetta x64 macOS package checks. Apple silicon passed
+  all three installed editor suites, both stock Lua runtime suites, the
+  mapped debugger, native profiler, API/MCP and Dialogue protocol. The
+  53 buildable projects and diagnostic-only lint example passed again.
+  Under `retirement/final-82554595`, `apple-silicon/canonical/report.json`
+  SHA `2156c2d1dec60503b73c83d8fac5659d6ff9ef27502987f41a238a6859cf5f3a`.
+- Stock LÖVE passed 520 Salvage Yard, 2,400 Relay Room, and 5,700
+  Windward frames with the frozen settings. Relay and Windward also need
+  their game-specific seed variables set to 71. The generic replay seed
+  does not override the game's time-derived session seed. Watch and
+  hot reload passed after waiting for the initial snapshot before editing.
+  The invalid edit preserved emitted bytes and the live game; the repair
+  advanced the reload signal and preserved the mutable counter.
+- The exact web compiler reproduced the earlier mixed-suffix ECS archive
+  SHA `766930a63f23505c2ece3934cfbd9d062f8be624e69ddf557c560d809853cc61`.
+  Offline Firefox displayed the 480 × 320 game canvas and observed the
+  verified background under cross-origin isolation.
+  `stock-web/guest/report/browser-report.json` SHA
+  `2c9553ca0b2d34757250d5786fc64a71aee8991fd6b856ab73e6d07e15c7ded8`.
+- Source, config and protocol/path AddressSanitizer campaigns completed
+  13,335, 61,713 and 7,279 runs respectively, with the exact binaries
+  archived under `fuzz`. The 600-second resource-only editor replay
+  passed. `editor-resource-soak/report.json` SHA
+  `1f3a8b9259abe40c1c23490984bc6de6a87a979ce1f1f74013c2ea928284f630`.
+  Quiet comparative timings remain separate. Five release screenshots
+  were recaptured with 0.13.0 and inspected in the ignored review gallery.
+- Linux x64 rebuilt the exact pinned native libraries offline. Its
+  archives, canonical projects, stock LÖVE, watch and installed VSIX
+  passed. The full host retry recovered from a retired webview context
+  and passed all three suites. `linux-x64/installed-retry.log` SHA
+  `1e0df109d9d73a39d4cd620853b395e8acd4c224a1f0623e09a882f062580874`.
+  The separate Rust container retry needs its offline cached
+  `serde_json` crate and index copied into the fresh container first.
+- The approved [Windows run](https://github.com/Kyonru/tua-lang/actions/runs/49351309739)
+  used public snapshot `6fcfee45`. It passed the native build, both
+  extracted packages, installed adopted editor and stock LÖVE including
+  standalone, fused, Run, Restart, Stop and console mapping. The broader
+  editor suite compared differently capitalized drive letters. Rust found
+  84 LSP, four CLI and one Core failure. The LSP failures used
+  drive-less fixture URIs or compared rendered separator spelling. The
+  Core failure showed equivalent Rust paths serialized as different
+  native source identifiers for `.luaurc` strictness. The temporary
+  deploy key `173214421` was revoked and its absence verified.
+  `windows-preview/windows-job-151873062289.log` SHA
+  `ad05e201dff0425ed5061ec29a9c7854003413cd380dda1309217761d8e9a7a3`.
+- The retained session uses the admitted source spelling when serializing
+  entry IDs, per-module strictness and diagnostic policies. The regression
+  supplies an equal path with an extra dot segment and checks real
+  analysis with the strictness setting. Windows fixture updates preserve
+  the same diagnostics, source spans and semantic assertions. Rebuild
+  the exact corrected commit, finish the Windows and local Intel replays,
+  and repeat the full verification and quiet performance gates.

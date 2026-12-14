@@ -211,7 +211,7 @@ return before, after
 
 #[test]
 fn hover_returns_known_alias_local_function_and_table_field_types() {
-    let uri = "file:///tmp/hover.luau";
+    let uri = test_file_uri!("hover.luau");
     let source = r#"type Vec2 = { x: number, y: number }
 type Player = { pos: Vec2, hp: number }
 
@@ -246,7 +246,7 @@ player.hp = player.hp - 1
 
 #[test]
 fn hover_displays_generic_function_binders() {
-    let uri = "file:///tmp/hover-generic-function.luau";
+    let uri = test_file_uri!("hover-generic-function.luau");
     let source = r#"local function identity<T>(value: T): T
   return value
 end
@@ -263,7 +263,7 @@ identity("text")
 
 #[test]
 fn hover_preserves_pretty_printed_multiline_types_in_markdown() {
-    let uri = "file:///tmp/pretty-hover.luau";
+    let uri = test_file_uri!("pretty-hover.luau");
     let source = r#"type Feedback = {
   animation: string,
   callback: (event: string, previous: number, state: boolean) -> boolean,
@@ -288,7 +288,7 @@ fn hover_preserves_pretty_printed_multiline_types_in_markdown() {
 
 #[test]
 fn hover_returns_inferred_function_return_type() {
-    let uri = "file:///tmp/inferred-return-hover.luau";
+    let uri = test_file_uri!("inferred-return-hover.luau");
     let source = r#"function test(a: boolean)
   return ""
 end
@@ -307,7 +307,7 @@ test(false)
 
 #[test]
 fn hover_resolves_indexed_assignment_parts_without_comparison_fallbacks() {
-    let uri = "file:///tmp/indexed-assignment-hover.luau";
+    let uri = test_file_uri!("indexed-assignment-hover.luau");
     let source = r#"local actors: {number} = {}
 
 actors[1] = 'a'
@@ -328,7 +328,7 @@ actors[1] = 'a'
 
 #[test]
 fn hover_renders_checked_types_and_current_authored_markdown() {
-    let uri = "file:///tmp/documented-hover.luau";
+    let uri = test_file_uri!("documented-hover.luau");
     let source = r#"type Player = { hp: number }
 
 --- Applies damage.
@@ -367,7 +367,7 @@ end
 }
 #[test]
 fn hover_unknown_symbol_returns_null_result() {
-    let uri = "file:///tmp/unknown-hover.luau";
+    let uri = test_file_uri!("unknown-hover.luau");
     let source = "local result = missing\n";
     let output = run_messages(vec![
         did_open(uri, source),
@@ -574,10 +574,14 @@ return {
         "Player: { defaultHp: number, makePlayer: (string) -> Player }",
     );
     assert_hover_contains(&output, 4, "makePlayer: (string) -> Player");
-    assert_hover_contains(&output, 4, "src/player.luau");
+    assert!(hover_contents(&output, 4)
+        .replace('\\', "/")
+        .contains("src/player.luau"));
     assert_hover_contains(&output, 5, "defaultHp: number");
     assert_hover_contains(&output, 6, "describe: <a>(a, unknown) -> a");
-    assert_hover_contains(&output, 6, "src/legacy.lua");
+    assert!(hover_contents(&output, 6)
+        .replace('\\', "/")
+        .contains("src/legacy.lua"));
     assert_hover_contains(&output, 7, "label: string");
 }
 
@@ -838,7 +842,9 @@ return {
     let contents = hover_contents(server.output(), 2);
     assert!(contents.contains("```luau\nplay: (string) -> boolean\n```"));
     assert!(contents.contains("Plays a source.\naudio source\nsuccess flag"));
-    assert!(contents.contains("Module ` src/audio.lua `"));
+    assert!(contents
+        .replace('\\', "/")
+        .contains("Module ` src/audio.lua `"));
 
     let shadow = hover_contents(server.output(), 3);
     assert!(shadow.contains("play: (string) -> number"));

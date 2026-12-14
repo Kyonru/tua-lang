@@ -1404,10 +1404,8 @@ return { read = read }
                 json!({"start":{"line":0,"character":start},"end":{"line":0,"character":end}}),
                 "{hover}"
             );
-            assert!(hover["definitions"][0]["path"]
-                .as_str()
-                .unwrap()
-                .ends_with(path));
+            let definition_path = hover["definitions"][0]["path"].as_str().unwrap();
+            assert!(Path::new(definition_path).ends_with(path), "{hover}");
 
             session
                 .dispatch_api(
