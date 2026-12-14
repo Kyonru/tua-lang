@@ -52,6 +52,10 @@ errors) and their upstream descriptions. The table also records legacy codes
 for existing projects and suppression migration. Legacy general-language or
 class rules are not a second solver in an adopted project.
 
+In checked Luau source, reading an unknown global reports `TL1100`. With
+`--!nocheck` and `undefined_variables = true`, the upstream lint still reports
+the same identifier as `TL4004`.
+
 | Rule | Tua diagnostic |
 | --- | --- |
 | `UnknownGlobal` | `TL4004` |

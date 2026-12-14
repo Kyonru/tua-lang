@@ -8052,3 +8052,20 @@ qualification, and M8 requires a replay using its final HEAD.
   `17e41633525fb2f8b22f5e9d3c94e4a81ee4059b7bf28f60c723a049f33bb59e`.
   `native-love-diagnostic-navigation/stock-image-runtime.log` SHA
   `44a25b933703928a4f83278ad268d6a4c591c6ab5678e05d3f48f7bb03d3dba0`.
+- Stdio LSP confirmed the exact virtual LÖVE declaration ranges and
+  showed the asset diagnostics disappear after correcting the overlay.
+  API and MCP returned the same checked object-method documentation.
+  Four more diagnostic editor fixtures passed with adopted source. The
+  explicit lint policy selects `TL4001` and `TL4004` in the existing
+  `--!nocheck` mode. Checked LÖVE input callbacks report the misspelled
+  receiver as an upstream `TL1100` at the authored identifier. Editing the
+  callback republishes the diagnostic, restoring it clears the report,
+  and push and pull clients see the same diagnostic payload. Stdio LSP,
+  API and MCP agreed on the callback finding. The valid source formatted,
+  checked and built. The linter doc now specifies the two upstream modes.
+  `native-love-diagnostic-navigation/stdio-catalog-and-assets.json` SHA
+  `f1b8002651eee2b484061b03a51092c331135254f3dd8972e824064966ae0c1b`.
+  `native-callback-diagnostic-parity/linked.log` SHA
+  `2c74688e7329b86f17adf773a24caa458271e4548f512568a9232e8dbc92cc2c`.
+  `native-callback-diagnostic-parity/stdio-qualified.json` SHA
+  `4cf6ae784647eea87b9e886587109bd458aa6e3c30821e7bacc3852fab37f313`.

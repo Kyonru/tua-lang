@@ -2306,27 +2306,27 @@ recursive("value")
         .contains("comparison is always false: string and number do not overlap"));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_uses_project_diagnostics_config() {
     let temp = TempProject::new("diagnostics-config");
 
     temp.write(
         "tua.toml",
-        r#"
+        r#"language = "luau"
 source = "src"
 
 [diagnostics]
+rules = false
 duplicate_keys = true
 undefined_variables = true
 "#,
     );
 
+    let source = "--!nocheck\nlocal config = { hp = 10, hp = 20 }\nmissing()\nreturn config\n";
     let uri = temp.uri_for("src/main.tua");
     let output = run_messages(vec![
         initialize_with_root(1, temp.uri()),
-        did_open(
-            &uri,
-            "local config = { hp = 10, hp = 20 }\nmissing()\nreturn config\n",
-        ),
+        did_open(&uri, source),
     ]);
     let diagnostics = last_published_diagnostics(&output, &uri);
 
@@ -2334,29 +2334,42 @@ undefined_variables = true
     assert!(diagnostics.iter().any(|diagnostic| {
         diagnostic["severity"] == 2
             && diagnostic["code"] == "TL4001"
+            && range_text(source, &diagnostic["range"]) == "hp"
             && diagnostic["message"]
                 .as_str()
-                .expect("diagnostic message should be a string")
-                == "table key `hp` is a duplicate; previously defined at column 18"
+                .is_some_and(|message| message.contains("duplicate"))
     }));
     assert!(diagnostics.iter().any(|diagnostic| {
-        diagnostic["severity"] == 1
+        diagnostic["severity"] == 2
             && diagnostic["code"] == "TL4004"
+            && range_text(source, &diagnostic["range"]) == "missing"
             && diagnostic["message"]
                 .as_str()
                 .expect("diagnostic message should be a string")
-                .contains("undefined variable `missing`")
+                .contains("Unknown global 'missing'")
     }));
 }
 
+#[cfg(feature = "luau-migration-spike")]
+const INPUT_UPDATE_SOURCE: &str = r#"local controller = input({ controls = { confirm = { "key:space" } } })
+
+function love.update(dt)
+  controller:update()
+  local pressed = controller:get("confirm")
+  print(pressed * dt)
+end
+"#;
+
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_standard_rules_report_and_preserve_undefined_callback_variables() {
     let temp = TempProject::new("standard-rules-undefined-callback-variable");
 
     temp.write(
         "tua.toml",
-        r#"
+        r#"language = "luau"
 source = "src"
+target = "love11-luajit"
 
 [diagnostics]
 rules = true
@@ -2364,16 +2377,10 @@ rules = true
     );
 
     let uri = temp.uri_for("src/main.tua");
-    let source = r#"local controller = input({ controls = {} })
-
-function love.update(dt)
-  controller:update()
-  local moveX, moveY = controls:get("move")
-end
-"#;
+    let source = INPUT_UPDATE_SOURCE.replace("controller:get", "controls:get");
     let output = run_messages(vec![
         initialize_with_root(1, temp.uri()),
-        did_open(&uri, source),
+        did_open(&uri, &source),
     ]);
     let publications = diagnostics_publications(&output, &uri);
     assert!(!publications.is_empty());
@@ -2384,20 +2391,25 @@ end
 
         assert!(diagnostics.iter().any(|diagnostic| {
             diagnostic["severity"] == 1
-                && diagnostic["code"] == "TL4004"
-                && diagnostic["message"] == "undefined variable `controls`"
+                && diagnostic["code"] == "TL1100"
+                && range_text(&source, &diagnostic["range"]) == "controls"
+                && diagnostic["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("Unknown global 'controls'"))
         }));
     }
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_standard_rules_report_and_preserve_undefined_callback_variables() {
     let temp = TempProject::new("standard-rules-edited-undefined-callback-variable");
 
     temp.write(
         "tua.toml",
-        r#"
+        r#"language = "luau"
 source = "src"
+target = "love11-luajit"
 
 [diagnostics]
 rules = true
@@ -2405,33 +2417,23 @@ rules = true
     );
 
     let uri = temp.uri_for("src/main.tua");
-    let original = r#"local controller = input({ controls = {} })
+    let edited = INPUT_UPDATE_SOURCE.replace("controller:get", "controls:get");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, temp.uri()));
+    server.send(did_open(&uri, INPUT_UPDATE_SOURCE));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
 
-function love.update(dt)
-  controller:update()
-  local moveX, moveY = controller:get("move")
-end
-"#;
-    let edited = original.replace("controller:get", "controls:get");
-    let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&uri, original),
-        did_change(&uri, &edited, 2),
-    ]);
-    let publications = diagnostics_publications(&output, &uri);
+    server.send(did_change(&uri, &edited, 2));
+    let diagnostics = last_published_diagnostics(server.output(), &uri);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    assert_eq!(diagnostics[0]["severity"], 1);
+    assert_eq!(range_text(&edited, &diagnostics[0]["range"]), "controls");
+    assert!(diagnostics[0]["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("Unknown global 'controls'")));
 
-    assert!(publications.len() >= 3);
-    for publication in &publications[publications.len() - 2..] {
-        let diagnostics = publication["params"]["diagnostics"]
-            .as_array()
-            .expect("diagnostics should be an array");
-
-        assert!(diagnostics.iter().any(|diagnostic| {
-            diagnostic["severity"] == 1
-                && diagnostic["code"] == "TL4004"
-                && diagnostic["message"] == "undefined variable `controls`"
-        }));
-    }
+    server.send(did_change(&uri, INPUT_UPDATE_SOURCE, 3));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
 }
 
 #[test]
@@ -2459,13 +2461,16 @@ fn did_change_republishes_empty_diagnostics_for_clean_document() {
     );
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn text_document_diagnostic_returns_same_codes_as_push_diagnostics() {
-    let temp = TempProject::new("pull-diagnostics-parity");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let uri = temp.uri_for("src/main.tua");
     let source = "local hp: number = \"full\"\n";
-    let push_output = run_messages(vec![did_open(&uri, source)]);
-    let push_codes = diagnostic_codes(&last_published_diagnostics(&push_output, &uri));
+    let (temp, uri) = adopted_diagnostic_project("pull-diagnostics-parity", source);
+    let push_output = run_messages(vec![
+        initialize_with_root(1, temp.uri()),
+        did_open(&uri, source),
+    ]);
+    let push = last_published_diagnostics(&push_output, &uri);
+    assert_eq!(diagnostic_codes(&push), ["TL1100"]);
     let mut server = TestServer::new();
 
     server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
@@ -2478,10 +2483,7 @@ fn text_document_diagnostic_returns_same_codes_as_push_diagnostics() {
 
     server.send(text_document_diagnostic_request(2, &uri));
 
-    assert_eq!(
-        diagnostic_codes(&document_diagnostic_items(server.output(), 2)),
-        push_codes
-    );
+    assert_eq!(document_diagnostic_items(server.output(), 2), push);
 }
 #[test]
 fn pull_diagnostics_use_fast_current_file_results_during_edit_window() {
