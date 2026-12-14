@@ -3979,8 +3979,8 @@ fn project_model_for_roots(
         ..ProjectModelOptions::default()
     })
     .map(|model| {
-        model.with_diagnostic_preferences(|diagnostics| {
-            settings.diagnostics_config(diagnostics.clone())
+        model.with_analysis_preferences(|diagnostics, ecs| {
+            settings.apply_analysis_preferences(diagnostics, ecs);
         })
     })
 }

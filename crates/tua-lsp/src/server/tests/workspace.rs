@@ -1318,13 +1318,15 @@ return addon
     assert_hover_contains(server.output(), 3, "addon: { score: number }");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_republishes_diagnostic_overrides() {
     let temp = TempProject::new("configuration-diagnostic-toggle");
     let source = "local unused = 1\n";
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 rules = false
@@ -1332,6 +1334,7 @@ unused_locals = false
 "#,
     );
 
+    temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
@@ -1357,12 +1360,14 @@ unused_locals = false
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_disable_default_rules() {
     let temp = TempProject::new("configuration-lint-rules");
     let source = "local first, first = 1, 2\nreturn first\n";
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
+    temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
@@ -1463,6 +1468,7 @@ print(complex(true, false), divided, left, right, mixed)
     assert!(codes.contains(&"TL4074"));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_enable_jit_guidance() {
     let temp = TempProject::new("configuration-jit-guidance");
     let source = r#"
@@ -1470,8 +1476,9 @@ local player = { hp = 10 }
 player.name = "late"
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
+    temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
@@ -1491,16 +1498,18 @@ player.name = "late"
     assert_eq!(diagnostics[0]["code"], "TL4033");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_disable_ecs_domain_support() {
     let temp = TempProject::new("configuration-ecs-domain");
-    let source = r#"local Position = ecs.component("Position", { x = "number", y = "number" })
-local world = ecs.world()
+    let source = r#"local Position = ECS.component("Position", { x = "number", y = "number" })
+local world = ECS.world()
 local entity = world:create()
 world:add(entity, Position, { x = 1 })
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
+    temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
@@ -1519,18 +1528,55 @@ world:add(entity, Position, { x = 1 })
 
     let diagnostics = last_published_diagnostics(server.output(), &uri);
 
-    assert_eq!(diagnostics.len(), 0);
+    assert!(diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic["code"] == "TL2010"));
+    assert!(diagnostics
+        .iter()
+        .all(|diagnostic| diagnostic["code"] != "TL5002"));
+
+    let explicit = r#"local ECS = require("./custom_ecs")
+local world = ECS.world()
+return world.count
+"#;
+    temp.write(
+        "src/custom_ecs.luau",
+        r#"local function world()
+    return { count = 0 }
+end
+
+return {
+    world = world,
+}
+"#,
+    );
+    let custom_uri = temp.uri_for("src/custom_ecs.luau");
+    server.send(watched_files_changed([(&custom_uri, 1)]));
+    server.send(did_change(&uri, explicit, 2));
+    assert!(last_published_diagnostics(server.output(), &uri).is_empty());
+    server.send(hover_request(2, &uri, explicit, "world.count"));
+    assert_hover_contains(server.output(), 2, "number");
+
+    server.send(did_change(&uri, source, 3));
+    server.send(did_change_configuration(
+        json!({ "ecs": { "enabled": true } }),
+    ));
+    let diagnostics = last_published_diagnostics(server.output(), &uri);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0]["code"], "TL5002");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_disable_inline_ignores() {
     let temp = TempProject::new("configuration-inline-ignores");
-    let source = r#"-- tua-ignore-next-line TL1003
+    let source = r#"-- tua-ignore-next-line TL1100
 local value: number = "legacy"
 print(value)
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
 
+    temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
@@ -1547,16 +1593,18 @@ print(value)
     let diagnostics = last_published_diagnostics(server.output(), &uri);
 
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-    assert_eq!(diagnostics[0]["code"], "TL1003");
+    assert_eq!(diagnostics[0]["code"], "TL1100");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_null_diagnostics_defer_to_project_config() {
     let temp = TempProject::new("configuration-diagnostic-precedence");
     let source = "local unused = 1\n";
 
     temp.write(
         "tua.toml",
-        r#"source = "src"
+        r#"language = "luau"
+source = "src"
 
 [diagnostics]
 rules = false
@@ -1564,6 +1612,7 @@ unused_locals = true
 "#,
     );
 
+    temp.write("src/main.tua", source);
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 

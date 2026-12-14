@@ -160,13 +160,13 @@ impl ProjectModel {
         &self.workspaces
     }
 
-    /// Apply diagnostic preferences after resolving the project layout.
-    pub fn with_diagnostic_preferences(
+    /// Apply editor analysis preferences after resolving the project layout.
+    pub fn with_analysis_preferences(
         mut self,
-        apply: impl Fn(&crate::DiagnosticsConfig) -> crate::DiagnosticsConfig,
+        apply: impl Fn(&mut crate::DiagnosticsConfig, &mut crate::EcsConfig),
     ) -> Self {
         for workspace in &mut self.workspaces {
-            workspace.config.diagnostics = apply(&workspace.config.diagnostics);
+            apply(&mut workspace.config.diagnostics, &mut workspace.config.ecs);
         }
         self
     }

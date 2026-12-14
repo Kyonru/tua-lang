@@ -7637,3 +7637,24 @@ qualification, and M8 requires a replay using its final HEAD.
   before generating host definitions and selecting domain extensions.
   `native-workspace-configuration/probe.json` SHA
   `41ea728413ef1d1f5e8067a6629413cc0d6cac9002a2599ba6336af1c15dc9ae`.
+- The adopted project model now applies the editor's ECS setting before
+  preparing the upstream environment. The same open file reports the
+  component schema mismatch with ECS enabled, loses the built-in and
+  its schema diagnostic when disabled, and recovers the original check
+  when enabled again. The explicit project ECS replacement still has
+  checked member types. The eight linked workspace and regression
+  fixtures passed, as did the stdio configuration replay. The explicit
+  replacement project passed format, format check, check and build.
+  It bundled no ECS runtime and printed `42` under Lua 5.1 and LuaJIT.
+  `native-workspace-configuration/linked-final.log` SHA
+  `9954eb92723ae61706ebf779a4d0285ed68edec11a0faa0021590677e9fc985c`.
+  `native-workspace-configuration/report.json` SHA
+  `ccedbb76e6efe7186b26ee54a350f024a062edf38ddf97dced432d849529f0fe`.
+- The optional-lint stdio baseline retained upstream arithmetic and
+  record-write errors and reported two assignment warnings after an
+  editor override. Local declaration and assignment warnings both
+  used `TL4027`. Opted-in complexity, literal-zero division, failed
+  swap and mixed-table diagnostics were absent. Qualify the source-only
+  rules on the cached upstream AST and keep the existing upstream types.
+  `native-optional-lint-parity/probe.json` SHA
+  `f4716415b886c19017b81a519591067efcdb972624df320661b5cf6bf4000b8c`.
