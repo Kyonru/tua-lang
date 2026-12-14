@@ -411,13 +411,19 @@ impl LspServer {
                 _ => {}
             }
         }
-        if let Some(uri) =
-            request_uri.filter(|uri| request == RequestKind::Diagnostic && is_config_uri(uri))
-        {
-            return response(
-                id,
-                super::protocol::document_diagnostic_report(self.configuration_diagnostics(uri)),
-            );
+        if let Some(uri) = request_uri.filter(|uri| is_config_uri(uri)) {
+            match request {
+                RequestKind::Diagnostic => {
+                    return response(
+                        id,
+                        super::protocol::document_diagnostic_report(
+                            self.configuration_diagnostics(uri),
+                        ),
+                    );
+                }
+                RequestKind::InlayHint => return response(id, json!([])),
+                _ => {}
+            }
         }
         if let Some(diagnostics) = request_uri.and_then(|uri| self.migration_diagnostics(uri)) {
             let result = if request == RequestKind::Diagnostic {

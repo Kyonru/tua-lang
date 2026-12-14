@@ -67,6 +67,10 @@ return a module value. Hover and diagnostics use the original Lua locations.
 Importers see checked contracts for exported functions. The build copies
 the original Lua file unchanged.
 
+When a Lua module has a paired declaration, importers use the declaration's
+types. Opening the Lua runtime in the editor gives you inlay hints from its
+current code when Luau accepts its syntax, including unsaved edits.
+
 A LuaCATS contract can also use a type exported by a project module. For
 example, with `local Types = require("types")`, a parameter can use
 `---@param input Types.Payload`. A generated interface for LuaJIT-only

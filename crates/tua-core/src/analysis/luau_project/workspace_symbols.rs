@@ -120,6 +120,9 @@ pub(super) fn workspace_symbol_facts(
     };
     for (module, scan) in scans {
         search.cancelled()?;
+        if plan.paired_lua.contains(module) {
+            continue;
+        }
         if let Some(projection) = plan.dialogues.get(module) {
             let container = workspace.module_name_for_path(module);
             for section in &projection.document.sections {

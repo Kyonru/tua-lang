@@ -447,14 +447,21 @@ impl SourceCatalog {
                         "Cannot resolve Lua analysis identity {key:?}: {error:?}"
                     ))
                 })?;
-            if module.analysis_path != path {
-                // A paired declaration supplies the actual analyzer
-                // interface. Never feed unrelated LuaJIT-only runtime text
-                // to the typed parser merely to recreate its interface.
+            let paired_runtime = module.analysis_path != path;
+            if paired_runtime {
                 if role == ProjectSourceKind::Lua && library.is_none() {
                     paired_lua.insert(path.to_path_buf());
                 }
-                continue;
+                // A declaration owns the import contract. An open runtime
+                // can contribute separate editor facts for its own code.
+                if role != ProjectSourceKind::Lua
+                    || library.is_some()
+                    || module.runtime_path.as_deref() != Some(path)
+                    || !file.is_open()
+                    || !self.paired_runtime_diagnostics(snapshot, path).is_empty()
+                {
+                    continue;
+                }
             }
             let version = file.version();
             let output_only =
@@ -488,6 +495,7 @@ impl SourceCatalog {
                         (None, Arc::new(insertions))
                     }
                     Err(LuaCatsIssue::NoContract) => (None, Arc::default()),
+                    Err(_) if paired_runtime => (None, Arc::default()),
                     Err(LuaCatsIssue::Parse(errors)) if library.is_none() => {
                         self.remember_rejected_lua(path, version, errors.clone());
                         rejected_lua.insert(path.to_path_buf(), errors);
@@ -519,6 +527,7 @@ impl SourceCatalog {
                 };
                 let source_override = projection
                     .as_ref()
+                    .filter(|_| !paired_runtime)
                     .map(|projection| luacats_override(path, version, projection));
                 self.interfaces.insert(
                     path.to_path_buf(),
@@ -539,7 +548,7 @@ impl SourceCatalog {
             } else if let Some(source_override) = &cached.source_override {
                 overrides.push(source_override.clone());
             }
-            if let Some(projection) = &cached.projection {
+            if let Some(projection) = cached.projection.as_ref().filter(|_| !paired_runtime) {
                 projections.insert(path.to_path_buf(), Arc::clone(projection));
             }
         }

@@ -29,10 +29,11 @@ use super::luau_shader::{
 use super::luau_sources::SourceCatalog;
 use super::luau_spike::{
     LuauAnalysis, LuauAnalysisSourceOverride, LuauAnalysisSourceRole, LuauBustedEnvironment,
-    LuauCancellation, LuauDiagnostic, LuauDiagnosticOrigin, LuauDiagnosticSeverity, LuauError,
-    LuauHostEnvironment, LuauHostModuleSource, LuauJitHints, LuauMetrics, LuauModuleEdge,
-    LuauProjectInput, LuauProjectionDiagnostic, LuauQuery, LuauRequireIssue, LuauRequireIssueKind,
-    LuauRequireScanStatus, LuauSession, LuauSettings, LuauSpan, LuauStatus,
+    LuauCancellation, LuauDiagnostic, LuauDiagnosticOrigin, LuauDiagnosticSeverity,
+    LuauEditorOperation, LuauError, LuauHostEnvironment, LuauHostModuleSource, LuauJitHints,
+    LuauMetrics, LuauModuleEdge, LuauProjectInput, LuauProjectionDiagnostic, LuauQuery,
+    LuauRequireIssue, LuauRequireIssueKind, LuauRequireScanStatus, LuauSession, LuauSettings,
+    LuauSpan, LuauStatus,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -739,6 +740,7 @@ impl ProjectSession {
             cancellation,
         )?;
         let mut projected_static_lua = false;
+        let mut unparsed_runtime_bodies = BTreeSet::new();
         let interface_only_runtimes = if plan.generated_data.is_empty() {
             BTreeSet::new()
         } else {
@@ -756,6 +758,12 @@ impl ProjectSession {
             runtimes
         };
         for (path, scan) in &scans {
+            if plan.paired_lua.contains(path) {
+                if scan.status == LuauRequireScanStatus::SyntaxRejected {
+                    unparsed_runtime_bodies.insert(path.clone());
+                }
+                continue;
+            }
             if workspace.source_classification(path) != ProjectSourceKind::Lua
                 || plan.overrides.iter().any(|source| source.module == *path)
             {
@@ -860,10 +868,14 @@ impl ProjectSession {
                 }
             }
         }
-        if !plan.rejected_lua.is_empty() {
-            plan.paths
-                .retain(|path| !plan.rejected_lua.contains_key(path));
-            scans.retain(|path, _| !plan.rejected_lua.contains_key(path));
+        if !plan.rejected_lua.is_empty() || !unparsed_runtime_bodies.is_empty() {
+            let admitted = |path: &Path| {
+                !plan.rejected_lua.contains_key(path) && !unparsed_runtime_bodies.contains(path)
+            };
+            plan.paths.retain(|path| admitted(path));
+            scans.retain(|path, _| admitted(path));
+            plan.generated_data
+                .retain(|path, _| !unparsed_runtime_bodies.contains(path));
         }
         if projected_static_lua {
             plan.overrides
@@ -898,12 +910,14 @@ impl ProjectSession {
             .filter(|resolved| resolved.revision == revision)
         {
             let mut paths = resolved.sources.clone();
+            paths.retain(|path| !resolved.paired_lua.contains(path));
             paths.extend(resolved.rejected_dialogues.keys().cloned());
             paths.extend(resolved.rejected_lua.keys().cloned());
             return Ok(paths);
         }
         let (plan, _) = self.prepare_source_scans(snapshot, workspace, modules, cancellation)?;
         let mut paths = plan.paths;
+        paths.retain(|path| !plan.paired_lua.contains(path));
         paths.extend(plan.rejected_dialogues.into_keys());
         paths.extend(plan.rejected_lua.into_keys());
         Ok(paths)
@@ -1336,11 +1350,13 @@ impl ProjectSession {
                         }
                     }));
                 }
-                requires.extend(cached.requires.iter().cloned());
                 issues.extend(cached.issues.iter().cloned());
-                scan_diagnostics.extend(cached.diagnostics.iter().cloned());
-                projection_diagnostics.extend(cached.projection_diagnostics.iter().cloned());
-                require_write |= cached.require_write;
+                if !plan.paired_lua.contains(&importer) {
+                    requires.extend(cached.requires.iter().cloned());
+                    scan_diagnostics.extend(cached.diagnostics.iter().cloned());
+                    projection_diagnostics.extend(cached.projection_diagnostics.iter().cloned());
+                    require_write |= cached.require_write;
+                }
             }
             self.resolution = Some(ResolvedRevision {
                 revision: request.revision,
@@ -1420,16 +1436,26 @@ impl ProjectSession {
             return Err(LuauError::DomainRejected(errors.clone()));
         }
         if resolved.paired_lua.contains(request.entry) {
-            let diagnostics = if request.queries.is_empty() {
-                self.source_catalog
-                    .paired_runtime_diagnostics(request.snapshot, request.entry)
-            } else {
-                Vec::new()
-            };
-            return Err(LuauError::LuaRuntime {
-                diagnostics,
-                paired_declaration: true,
-            });
+            let runtime_body_hints = !request.queries.is_empty()
+                && request.queries.iter().all(|query| {
+                    !query.complete && query.operation == Some(LuauEditorOperation::InlayHints)
+                })
+                && resolved
+                    .sources
+                    .binary_search_by(|path| path.as_path().cmp(request.entry))
+                    .is_ok();
+            if !runtime_body_hints {
+                let diagnostics = if request.queries.is_empty() {
+                    self.source_catalog
+                        .paired_runtime_diagnostics(request.snapshot, request.entry)
+                } else {
+                    Vec::new()
+                };
+                return Err(LuauError::LuaRuntime {
+                    diagnostics,
+                    paired_declaration: true,
+                });
+            }
         }
         if request.allow_incomplete
             && request.queries.is_empty()

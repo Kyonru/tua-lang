@@ -1205,8 +1205,9 @@ fn typing_and_completion_preempt_a_running_background_request() {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn editor_regression_fresh_inlay_hints_preempt_background_after_typing() {
-    let uri = "file:///tmp/preemptible-inlay-hints.tua";
+    let uri = "file:///tmp/preemptible-inlay-hints.luau";
     let before = r#"type Player = { hp: number }
 
 local function makePlayer(): Player
@@ -1234,7 +1235,7 @@ local player = makePlayer()
             Duration::from_millis(50),
             vec![
                 did_change(uri, after, 2),
-                inlay_hint_request(3, uri, 0, 0, 10, 0),
+                inlay_hint_request(3, uri, 0, 0, after.lines().count(), 0),
             ],
         ),
     ]);
@@ -1894,9 +1895,10 @@ fn active_typing_backlog_uses_fast_background_responses() {
     }));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn active_typing_backlog_keeps_inlay_hint_responses() {
     let mut server = TestServer::new();
-    let uri = "file:///tmp/background-inlay-hints.tua";
+    let uri = "file:///tmp/background-inlay-hints.luau";
     let before = r#"type Player = { hp: number }
 
 local function makePlayer(): Player
@@ -1925,7 +1927,7 @@ local player = makePlayer()
     server.send(did_change(uri, after, 2));
 
     server.server.input_backlog_active = true;
-    server.send_without_drain(inlay_hint_request(3, uri, 0, 0, 10, 0));
+    server.send_without_drain(inlay_hint_request(3, uri, 0, 0, after.lines().count(), 0));
     server.server.input_backlog_active = false;
 
     let hints = response_with_id(server.output(), 3)["result"]

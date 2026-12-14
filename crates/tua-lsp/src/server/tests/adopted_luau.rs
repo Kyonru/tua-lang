@@ -4100,6 +4100,66 @@ fn adopted_luau_inlay_coordinates_preserve_unicode_and_crlf_in_dense_document() 
 }
 
 #[test]
+fn adopted_stock_paired_runtime_has_authored_inlay_hints() {
+    let project = TempProject::new("adopted-paired-runtime-inlay");
+    project.write("tua.toml", CONFIG);
+    let runtime = r#"---@param score number
+---@return number
+local function boost(score)
+  return score + 2
+end
+
+local score = boost(4)
+return { score = score }
+"#;
+    project.write("src/helper.lua", runtime);
+    project.write(
+        "src/helper.d.luau",
+        "local score: number = 0\nreturn { score = score }\n",
+    );
+    let source = "local helper = require(\"./helper\")\nlocal score = helper.score\n";
+    project.write("src/main.luau", source);
+    let lua = project.uri_for("src/helper.lua");
+    let main = project.uri_for("src/main.luau");
+    let config = project.uri_for("tua.toml");
+    let edited = runtime.replace("boost(4)", "\"overlay\"");
+    let mut server = TestServer::new();
+    server.send(initialize_with_root(1, project.uri()));
+    server.send(did_open(&lua, runtime));
+    server.send(did_open(&main, source));
+    server.send(did_open(&config, CONFIG));
+    server.send(inlay_hint_request(2, &lua, 6, 0, 7, 0));
+    server.send(inlay_hint_request(3, &lua, 0, 0, 4, 0));
+    server.send(inlay_hint_request(4, &config, 0, 0, 1, 0));
+    server.send(hover_request(5, &main, source, "helper.score"));
+    server.send(did_change(&lua, &edited, 2));
+    server.send(inlay_hint_request(6, &lua, 6, 0, 7, 0));
+    server.send(hover_request(7, &main, source, "helper.score"));
+
+    assert_eq!(
+        response_with_id(server.output(), 2)["result"],
+        json!([
+            {"position":{"line":6,"character":11},"label":": number","kind":1},
+            {"position":{"line":6,"character":20},"label":"score:","kind":2,"paddingRight":true},
+        ])
+    );
+    assert_eq!(response_with_id(server.output(), 3)["result"], json!([]));
+    assert_eq!(response_with_id(server.output(), 4)["result"], json!([]));
+    assert_eq!(
+        response_with_id(server.output(), 6)["result"],
+        json!([
+            {"position":{"line":6,"character":11},"label":": string","kind":1},
+        ])
+    );
+    assert_hover_contains(server.output(), 5, "number");
+    assert_hover_contains(server.output(), 7, "number");
+    assert_eq!(
+        std::fs::read_to_string(project.path.join("src/helper.lua")).unwrap(),
+        runtime
+    );
+}
+
+#[test]
 fn adopted_luau_inlay_memo_is_range_specific_and_refreshes_imported_types() {
     let project = TempProject::new("adopted-inlay-memo");
     project.write("tua.toml", CONFIG);

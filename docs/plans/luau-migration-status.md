@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  all 640 cases with 551 passes, 89 failures and zero timeouts. It
+  641 cases with 554 passes, 87 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -8964,3 +8964,38 @@ qualification, and M8 requires a replay using its final HEAD.
   `7d5ce93e90e1bf0f2c0de8c876d2bfddf093c8f0b821dffc56bdceeeef1791db`.
   `frozen.json` SHA
   `bccb23c677072e2c3e141a540c1e54828c6138a4580af2f47984f63bb0a594b4`.
+- A portable Lua runtime opened next to its paired declaration can now
+  request inlay hints through the same retained Frontend as its importers.
+  The open body has its own source identity and follows its current
+  overlay. Importers resolve to the declaration. Paired runtime syntax
+  diagnostics still use the stock parser, and workspace module and symbol
+  listings preserve their declaration-owned shape. TOML inlay requests
+  return an empty list. Two scheduling fixtures now exercise standard
+  Luau through typing backlog and background preemption, and a new
+  regression checks the paired runtime's authored hint coordinates and
+  the importer's unchanged contract after an unsaved edit. The stdio
+  replay saw one Frontend session. It checked zero modules for a warm
+  range request and only the paired runtime after its edit. Opening the
+  body advanced the revision with identical module and symbol listings.
+  The paired-body and TOML responses matched the frozen server, and
+  the other eight document cases matched the previous native artifact.
+  The runtime copied byte-for-byte and printed `6` in stock Lua 5.1 and
+  LuaJIT. All 115 selected LSP tests, 22 API tests, Clippy and the docs
+  build passed. The isolated inventory recovered both scheduling cases
+  and passed the new case, with zero new failures or timeouts. A second
+  frozen fixture with LuaJIT `goto` exposed a remaining stock-only gap
+  for literal local hints. Hold retirement of the legacy inlay path until
+  that case has been qualified.
+  Evidence under `native-inlay-route-retirement`:
+  `linked-tests.log` SHA
+  `d8d577d49d60bb27fb12cbda6a21d534064819a06ef5d55722e1e982391db1b4`.
+  `paired-inventory-comparison.json` SHA
+  `aeb79e6872d27b0bf0754c3f86292e9e9b13edf893c5a5dd37711d45ff333679`.
+  `paired-runtime-result.json` SHA
+  `3a1e5e740bd4178f735169f759d1ba594651785350017310485325eb59862675`.
+  `qualified-routes-comparison.json` SHA
+  `d0bd68e861cdfb559bf0262d3ac34e5ac8450e9eec2e8797d14a199c848c6bd9`.
+  `paired-listing-result.json` SHA
+  `d47d55d33dab308c8df613d14dea8872eee2af7633cdef47acba5916cef2c26f`.
+  `opaque-stock-runtime.json` SHA
+  `838b740fb83dc71382c40d9ae5b0ce2849a03e2bffd96814f236743c93aafd82`.
