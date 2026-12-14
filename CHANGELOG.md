@@ -16,6 +16,9 @@ language or editor behavior, and migration notes call out those changes.
 - Add a read-only legacy conversion report, reviewable standard Luau patches,
   canonical module paths, exact source-backed lowering and shared editor
   analysis. See the migration plan for adoption and compatibility details.
+- Retire the former grammar, type solver, lowering and editor engine. The
+  compiler, CLI, language server, API, and MCP share the retained Luau
+  frontend and Tua's game-domain extensions.
 - Existing projects using Tua's former class, enum, array or default-argument
   syntax need source migration. Keep a checkpoint of the original source and
   configuration with the 0.12.0 CLI and extension for rollback. The

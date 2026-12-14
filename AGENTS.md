@@ -13,10 +13,9 @@ LÖVE workflows available; do not treat a Tua helper as a required framework.
   work, not implemented behavior.
 - Adopted `language = "luau"` projects use the same upstream Luau grammar
   and type checker for `.tua` and `.luau`. Use generated host definitions and
-  trusted bounded Tua domain extensions for game-specific precision. Never
-  run the legacy general-purpose resolver on an adopted project or recreate
-  general language intelligence in adapters. Preserve the legacy path only
-  until the recorded migration acceptance gates permit retirement.
+  trusted bounded Tua domain extensions for game-specific precision. Keep
+  general language intelligence in the shared frontend. The migration guide
+  records the independent converter and 0.12 rollback toolchain.
 - `docs/architecture.md` describes ownership. `tua-core` owns syntax, types,
   project facts, diagnostics, emitted Lua, and IDE queries; `tua-lsp` adapts
   those facts to LSP; `tua-cli` owns commands and filesystem output; the VS Code

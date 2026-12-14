@@ -24,6 +24,9 @@ The CLI, LSP, API and MCP share the pinned upstream Luau Frontend, a
 versioned VFS, and project-aware module resolution in `tua-core`. The
 workspace retains a native session across related requests and edits.
 Plain Lua projects can continue without adopting a typed source format.
+Tua 0.12 is the rollback toolchain for projects that still use the former
+typed syntax. The current compiler directs unmarked typed projects to the
+[conversion workflow](luau-migration.md).
 
 Four layers share the same project inputs.
 

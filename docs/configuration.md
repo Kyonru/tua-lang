@@ -207,11 +207,11 @@ path, so `main = "love/boot.tua"` emits both `build/love/boot.lua` and
 : Runtime target label. The default is `love11-luajit`.
 
 `language`
-: During migration, explicitly set `"luau"` to select the standard syntax
-  and upstream semantic engine. Existing unmarked projects keep the legacy
-  path until the default-switch gate is qualified. An adopted project uses
-  exactly the same grammar for `.tua` and `.luau`; the additional configured
-  suffix does not change the grammar.
+: Fresh projects get `"luau"` from `tua init`. Existing projects must explicitly
+  adopt Luau before checking or building typed sources. Plain Lua and Dialogue
+  projects can keep the marker absent. Both typed suffixes use the same
+  standard grammar and upstream type checker. See [the migration guide](luau-migration.md)
+  for converting sources from Tua 0.12.
 
 `extension`
 : Preferred typed source extension. The default is `tua`. In adopted
@@ -491,7 +491,6 @@ const_assignments = true
 assignment_arity = true
 local_declaration_arity = true
 unused_assignments = true
-binary_operator_type_mismatches = true
 uncalled_local_functions = false
 max_cyclomatic_complexity = 0
 divide_by_zero = false
@@ -523,7 +522,7 @@ the standard rules for its run. See [Linter](linter.md) for the rule map and
 target-specific exclusions.
 
 `missing_requires`
-: Reports literal `require("module")` and static `import(...)` bindings that Tua
+: Reports literal `require("module")` calls that Tua
   cannot resolve from the current project layout. This high-confidence runtime
   failure is enabled by default. In an adopted project, set this to `false`
   for unresolved named modules supplied by the stock Lua runtime. The checker
@@ -558,9 +557,8 @@ rule.
 
 `bad_requires`
 : Enables broader module-graph guidance such as ambiguous candidates and
-  require cycles. Malformed static import specifiers, including
-  `import("../...")` parent traversal, are correctness diagnostics and do not
-  depend on this optional setting.
+  require cycles. Invalid or escaping static paths receive correctness
+  diagnostics regardless of this setting.
 
 `impossible_boolean_expressions`
 : Reports boolean/equality expressions that Tua can prove are impossible.
@@ -598,9 +596,8 @@ intentional.
   branches, loop exits, and captured locals.
 
 `binary_operator_type_mismatches`
-: Controls the legacy warning for incompatible operands. In adopted projects,
-  Luau reports errors for incompatible operands such as `1 + "hp"` during
-  type checking.
+: Accepted for compatibility with older configuration files. Luau checks
+  incompatible operands such as `1 + "hp"` under the active type-checking mode.
 
 `uncalled_local_functions`
 : Reports local functions that are referenced as values but never directly
@@ -765,8 +762,8 @@ Supported editor settings:
   bodies.
 - `tua.ignoredPaths`: excludes matching paths from indexing and diagnostics.
 - `tua.requirePathSeparator`: controls suggested require paths, either `.` or
-  `/`. Static `import(...)` lowering uses the same separator when mapping a
-  source path back to the emitted Lua `require("...")` module name.
+  `/`. Resolved static Luau requirements use the same separator in their
+  canonical emitted Lua module names.
 - `tua.preview.enabled`: enables explicit experimental editor previews such as
   `Tua: Preview Sprite Animations` and `Tua: Preview State Machine`. Preview
   metadata comes from the local Tua language server through `tua/inspect`; no

@@ -17,7 +17,9 @@ engine or granting it implicit access to source and execution.
 - The contract guides both model prompts and `tua.api/languageContract`/
   `tua_language_contract`. Prefer concrete, concise syntax and negative
   boundaries: Lua 5.1 output, gradual `any`, erased types, supported generics,
-  and opt-in game helpers. Use standard Luau syntax for adopted projects; do not suggest TypeScript, Roblox runtime APIs, retired Tua grammar, or invented APIs. Keep the archived legacy prompt scoped only to unmigrated projects until retirement.
+  and opt-in game helpers. Use standard Luau syntax for typed source and
+  documented stock runtime APIs. Direct projects using Tua 0.12 grammar to
+  the migration guide.
 - `benchmarks/llm-language/cards/` contains the compact offline evaluation
   prompts, while `tasks.js` contains reference answers and negative controls.
   Keep these aligned with the documented language; a benchmark must not reward

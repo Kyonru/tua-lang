@@ -442,7 +442,7 @@
             "null"
           ],
           "default": null,
-          "description": "Report binary operators with statically incompatible operand types."
+          "description": "Compatibility setting for older projects. Luau checks operands according to the active type-checking mode."
         },
         "tua.diagnostics.uncalledLocalFunctions": {
           "type": [
