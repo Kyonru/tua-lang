@@ -11,11 +11,9 @@ use tua_core::{
     InlineCompletionCandidate, InspectorItem, ModuleLink, ObjectPoolGraph, ObjectPoolInsightKind,
     ObjectPoolOperationKind, RenameTarget, SelectionRange, SemanticToken, SemanticTokenKind,
     SemanticTokenModifier, SignalGraph, SignalGraphCallRole, SignalGraphParameter, SourcePosition,
-    SourceSpan, TextEdit, TypeExplanation, TypeExplanationStepKind, WorkspaceSymbol,
-    WorkspaceSymbolKind,
+    SourceSpan, TextEdit, WorkspaceSymbol, WorkspaceSymbolKind,
 };
 
-use super::analysis::AnalysisSnapshot;
 #[cfg(test)]
 use super::uri::path_from_uri;
 use super::uri::uri_from_path;
@@ -67,15 +65,7 @@ pub(super) fn workspace_diagnostic_refresh_request(id: u64) -> Value {
 }
 
 pub(super) fn lsp_diagnostic_from_core(diagnostic: Diagnostic, source: &str) -> Value {
-    lsp_diagnostic_from_core_with_snapshot(diagnostic, source, None)
-}
-
-pub(super) fn lsp_diagnostic_from_core_with_snapshot(
-    diagnostic: Diagnostic,
-    source: &str,
-    snapshot: Option<&AnalysisSnapshot>,
-) -> Value {
-    lsp_diagnostic_from_core_with_sources(diagnostic, source, |path| snapshot?.source(path))
+    lsp_diagnostic_from_core_with_sources(diagnostic, source, |_| None)
 }
 
 pub(super) fn lsp_diagnostic_from_core_with_sources<'a>(
@@ -144,16 +134,6 @@ pub(super) fn core_diagnostic_from_lsp(
     diagnostic: &Value,
     source: &str,
 ) -> Option<Diagnostic> {
-    core_diagnostic_from_lsp_with_snapshot(path, diagnostic, source, None)
-}
-
-#[cfg(test)]
-pub(super) fn core_diagnostic_from_lsp_with_snapshot(
-    path: &std::path::Path,
-    diagnostic: &Value,
-    source: &str,
-    snapshot: Option<&AnalysisSnapshot>,
-) -> Option<Diagnostic> {
     let start = diagnostic.get("range")?.get("start")?;
     let position = source_position_for_source(source, start)?;
     let end = diagnostic
@@ -193,14 +173,10 @@ pub(super) fn core_diagnostic_from_lsp_with_snapshot(
                 continue;
             };
             let related_path = path_from_uri(uri);
-            let related_source = if related_path == path {
-                Some(source)
-            } else {
-                snapshot.and_then(|snapshot| snapshot.source(&related_path))
-            };
-            let Some(related_source) = related_source else {
+            if related_path != path {
                 continue;
-            };
+            }
+            let related_source = source;
             let Some(related_range) = location.get("range") else {
                 continue;
             };
@@ -721,38 +697,6 @@ fn lsp_behavior_tree_node(node: tua_core::BehaviorTreeNodeInspection, source: &s
         "children": node.children.into_iter()
             .map(|child| lsp_behavior_tree_node(child, source))
             .collect::<Vec<_>>()
-    })
-}
-
-pub(super) fn lsp_type_explanation_from_core(
-    explanation: TypeExplanation,
-    source: &str,
-    snapshot: &AnalysisSnapshot,
-) -> Value {
-    json!({
-        "expression": explanation.expression,
-        "type": explanation.ty.to_string(),
-        "isAny": matches!(explanation.ty, tua_core::Type::Any),
-        "range": lsp_range_for_source(source, explanation.span),
-        "steps": explanation.steps.into_iter().map(|step| {
-            json!({
-                "kind": match step.kind {
-                    TypeExplanationStepKind::Annotation => "annotation",
-                    TypeExplanationStepKind::Inference => "inference",
-                    TypeExplanationStepKind::Widening => "widening",
-                    TypeExplanationStepKind::Narrowing => "narrowing",
-                    TypeExplanationStepKind::Module => "module",
-                    TypeExplanationStepKind::Field => "field",
-                    TypeExplanationStepKind::Dynamic => "dynamic",
-                    TypeExplanationStepKind::Unresolved => "unresolved",
-                },
-                "title": step.title,
-                "detail": step.detail,
-                "type": step.ty.map(|ty| ty.to_string()),
-                "uri": step.path.as_deref().map(uri_from_path),
-                "range": step.span.map(|span| lsp_range_for_source(step.path.as_deref().map(|path| snapshot.source(path).unwrap_or("")).unwrap_or(source), span)),
-            })
-        }).collect::<Vec<_>>()
     })
 }
 

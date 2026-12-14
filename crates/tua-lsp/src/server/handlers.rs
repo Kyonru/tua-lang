@@ -18,9 +18,9 @@ use super::protocol::{
     lsp_inspector_items_from_core, lsp_position_for_source, lsp_prepare_rename_from_core,
     lsp_range_for_source, lsp_resolved_completion_item, lsp_selection_range_from_core,
     lsp_semantic_token_data_from_core, lsp_semantic_token_delta, lsp_semantic_tokens,
-    lsp_text_edit, lsp_type_explanation_from_core, publish_diagnostics, response,
-    source_position_for_source, source_position_from_lsp, source_range_for_source,
-    workspace_diagnostic_refresh_request, SourceRange,
+    lsp_text_edit, publish_diagnostics, response, source_position_for_source,
+    source_position_from_lsp, source_range_for_source, workspace_diagnostic_refresh_request,
+    SourceRange,
 };
 use super::request_registry::{NotificationKind, RequestKind};
 use super::uri::{
@@ -587,9 +587,18 @@ impl LspServer {
                 id,
                 self.validate_inline_completion_response(&message, tokens),
             ),
-            RequestKind::Inspect => response(id, self.inspector_response(&message)),
-            RequestKind::DialoguePreview => response(id, self.dialogue_preview_response(&message)),
-            RequestKind::ExplainType => response(id, self.type_explanation_response(&message)),
+            RequestKind::Inspect => response(
+                id,
+                json!({"analysisRevision": null, "documentVersion": null, "items": []}),
+            ),
+            RequestKind::DialoguePreview => response(
+                id,
+                json!({"analysisRevision": null, "documentVersion": null, "preview": null}),
+            ),
+            RequestKind::ExplainType => response(
+                id,
+                json!({"analysisRevision": null, "documentVersion": null, "explanation": null}),
+            ),
             RequestKind::AssetInventory => self.retained_asset_inventory_response(&message, tokens),
             RequestKind::LocalizationCatalog => self.localization_catalog_response(id, &message),
             RequestKind::ModuleGraph => self.retained_module_graph_response(id, tokens),
@@ -3705,23 +3714,7 @@ impl LspServer {
             return Vec::new();
         }
 
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-
-        snapshot
-            .diagnostics_for_uri(uri)
-            .into_iter()
-            .map(|diagnostic| {
-                let source = self.analysis.document_text(uri).unwrap_or("");
-                super::protocol::lsp_diagnostic_from_core_with_snapshot(
-                    diagnostic,
-                    source,
-                    Some(&snapshot),
-                )
-            })
-            .chain(self.shader_diagnostics(uri))
-            .collect()
+        self.shader_diagnostics(uri).collect()
     }
 
     pub(super) fn fast_diagnostics_for(&self, uri: &str) -> Vec<Value> {
@@ -3731,15 +3724,7 @@ impl LspServer {
         if is_config_uri(uri) {
             return self.configuration_diagnostics(uri);
         }
-        self.analysis
-            .fast_diagnostics_for_uri(uri)
-            .into_iter()
-            .map(|diagnostic| {
-                let source = self.analysis.document_text(uri).unwrap_or("");
-                lsp_diagnostic_from_core(diagnostic, source)
-            })
-            .chain(self.shader_diagnostics(uri))
-            .collect()
+        self.shader_diagnostics(uri).collect()
     }
 
     fn configuration_diagnostics(&self, uri: &str) -> Vec<Value> {
@@ -4149,23 +4134,7 @@ impl LspServer {
         if let Some(diagnostics) = self.migration_diagnostics(uri) {
             return diagnostics;
         }
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-
-        snapshot
-            .diagnostics_for_uri(uri)
-            .into_iter()
-            .map(|diagnostic| {
-                let source = snapshot.source(&path_from_uri(uri)).unwrap_or("");
-                super::protocol::lsp_diagnostic_from_core_with_snapshot(
-                    diagnostic,
-                    source,
-                    Some(&snapshot),
-                )
-            })
-            .chain(self.shader_diagnostics(uri))
-            .collect()
+        self.shader_diagnostics(uri).collect()
     }
 
     fn document_diagnostic_response(&self, message: &Value) -> Value {
@@ -4833,39 +4802,6 @@ impl LspServer {
         )
     }
 
-    fn dialogue_preview_response(&self, message: &Value) -> Value {
-        let Some(request) = self.document_request(message) else {
-            return json!({"analysisRevision": null, "documentVersion": null, "preview": null});
-        };
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-        let mock = request.params.get("mockContext").map(|value| {
-            value
-                .as_str()
-                .ok_or_else(|| "mockContext must be JSON text".to_owned())
-                .and_then(tua_core::dialogue_asset::mock::DialogueMockContext::parse)
-        });
-        let mock_error = mock.as_ref().and_then(|result| result.as_ref().err());
-        let facts = mock.as_ref().and_then(|result| result.as_ref().ok());
-        json!({
-            "analysisRevision": snapshot.revision(),
-            "documentVersion": self.document_versions.get(request.uri).copied(),
-            "mockError": mock_error,
-            "preview": snapshot.dialogue_preview(&request.path).map(|preview| {
-                let evaluated = facts.map(|facts| preview.evaluate_conditions(facts));
-                let text = facts.map(|facts| preview.format_texts(facts));
-                let mut output = super::protocol::lsp_dialogue_preview_from_core(preview, request.source);
-                output["mock"] = evaluated.map(|mock| {
-                    let mut result = super::protocol::lsp_dialogue_mock_from_core(mock, request.source);
-                    result["text"] = text.map(|text| super::protocol::lsp_dialogue_mock_text_from_core(text, request.source)).unwrap_or(Value::Null);
-                    result
-                }).unwrap_or(Value::Null);
-                output
-            })
-        })
-    }
-
     fn adopted_inspector_response(
         &self,
         message: &Value,
@@ -4939,49 +4875,6 @@ impl LspServer {
                 "items": lsp_inspector_items_from_core(items, request.source),
             }),
         )
-    }
-
-    fn inspector_response(&self, message: &Value) -> Value {
-        let Some(request) = self.document_request(message) else {
-            return json!({
-                "analysisRevision": Value::Null,
-                "documentVersion": Value::Null,
-                "items": []
-            });
-        };
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-        let kind = request.params.get("kind").and_then(Value::as_str);
-        let inspect = |position| {
-            let mut items = snapshot.inspect(&request.path, position);
-            if let Some(kind) = kind {
-                items.retain(|item| {
-                    matches!(
-                        (kind, item),
-                        ("spriteSheet", InspectorItem::SpriteSheet(_))
-                            | ("stateMachine", InspectorItem::StateMachine(_))
-                            | ("behaviorTree", InspectorItem::BehaviorTree(_))
-                    )
-                });
-            }
-            items
-        };
-        let position = request.position();
-        let mut items = inspect(position);
-        let fallback_applied = position.is_some()
-            && items.is_empty()
-            && request.params.get("fallbackToAll").and_then(Value::as_bool) == Some(true);
-        if fallback_applied {
-            items = inspect(None);
-        }
-
-        json!({
-            "analysisRevision": snapshot.revision(),
-            "documentVersion": self.document_versions.get(request.uri).copied(),
-            "fallbackApplied": fallback_applied,
-            "items": lsp_inspector_items_from_core(items, request.source)
-        })
     }
 
     fn adopted_type_explanation_response(
@@ -5062,34 +4955,6 @@ impl LspServer {
             json!({"analysisRevision":result.analysis.revision(),
             "documentVersion":self.document_versions.get(document.uri).copied(),"explanation":explanation}),
         )
-    }
-
-    fn type_explanation_response(&self, message: &Value) -> Value {
-        let Some(request) = self.document_request(message) else {
-            return json!({
-                "analysisRevision": Value::Null,
-                "documentVersion": Value::Null,
-                "explanation": Value::Null
-            });
-        };
-        let Some(position) = request.position() else {
-            return json!({
-                "analysisRevision": Value::Null,
-                "documentVersion": self.document_versions.get(request.uri).copied(),
-                "explanation": Value::Null
-            });
-        };
-        let snapshot = self
-            .analysis
-            .snapshot(&self.workspace_folders, &self.settings);
-
-        json!({
-            "analysisRevision": snapshot.revision(),
-            "documentVersion": self.document_versions.get(request.uri).copied(),
-            "explanation": snapshot
-                .explain_type(&request.path, position)
-                .map(|explanation| lsp_type_explanation_from_core(explanation, request.source, &snapshot))
-        })
     }
 
     fn inline_completion_context_response(
@@ -5299,23 +5164,18 @@ impl LspServer {
             position,
             candidate,
         };
-        let validation = if self.analysis.is_luau_path(&request.path) {
-            match self.analysis.adopted_validate_model(
-                &request.path,
-                validation_request,
-                tokens.luau.as_ref(),
-            ) {
-                Ok(validation) => validation,
-                Err(_) => {
-                    return rejected_inline_completion(
-                        ModelCompletionRejectionReason::NewError,
-                        None,
-                    )
-                }
+        if !self.analysis.is_luau_path(&request.path) {
+            return rejected_inline_completion(ModelCompletionRejectionReason::Stale, None);
+        }
+        let validation = match self.analysis.adopted_validate_model(
+            &request.path,
+            validation_request,
+            tokens.luau.as_ref(),
+        ) {
+            Ok(validation) => validation,
+            Err(_) => {
+                return rejected_inline_completion(ModelCompletionRejectionReason::NewError, None)
             }
-        } else {
-            self.analysis
-                .validate_model_completion(&request.path, validation_request)
         };
         json!({
             "status": validation.status.as_str(),

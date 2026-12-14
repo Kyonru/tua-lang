@@ -9696,3 +9696,19 @@ qualification, and M8 requires a replay using its final HEAD.
   remaining workspace suites are running in `retirement/core-cutover-tests.log`.
   The legacy Core query, parser and emitter internals still require separate
   retirement slices.
+
+### Remove the editor snapshot fallback
+
+- Editor diagnostics, model validation, type explanation, static inspection
+  and Dialogue preview now use their retained native routes. Removed the
+  alternate Core snapshot from the editor. TOML configuration, shader
+  diagnostics and explicitly stock Lua structural navigation remain available.
+  All 643 editor tests and shipping Clippy passed. The exact native Core
+  library and 52 canonical projects were qualified in the preceding slices.
+  Evidence under `retirement`:
+  `lsp-final-route-test.log` SHA
+  `0034f9969e6587d5318ab359045245efc20e5a812696170c6c9731629466e9a6`.
+  `lsp-final-route-clippy.log` SHA
+  `f40d0c866dae004bb49082340e3b33b6fc32370b3af7c1fb858c2097e32d7408`.
+  The offline inline evaluator still has legacy parse, warm-up and menu
+  calls and a memory measurement built around the former snapshot.

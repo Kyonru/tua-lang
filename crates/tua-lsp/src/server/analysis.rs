@@ -5,14 +5,13 @@ use std::sync::Arc;
 
 use tua_core::ProjectConfig;
 use tua_core::{
-    AnalysisCacheStats, AnalysisHost as CoreAnalysisHost, AnalysisSnapshot as CoreAnalysisSnapshot,
-    AnalysisSourceKind, AssetInventory, AssetLoaderKind, Completion, CompletionAdaptiveStats,
-    Diagnostic, DocumentSymbol, FoldingRange, FormatOptions, InspectorItem, ModelCompletionContext,
-    ModelCompletionValidation, ModelCompletionValidationRequest, ModuleLink,
-    PatternCorpusBatchEntry, PatternCorpusBuildInput, PatternCorpusStats, PreparedInlineCompletion,
-    ProjectModel, ProjectModelOptions, ProjectWorkspace, RetrievalLimits, SelectionRange,
-    SemanticToken, SourcePosition, SourceSpan, TextEdit, TypeExplanation, VfsSourceKind,
-    WorkspaceSymbol,
+    AnalysisCacheStats, AnalysisHost as CoreAnalysisHost, AnalysisSourceKind, AssetInventory,
+    AssetLoaderKind, Completion, CompletionAdaptiveStats, Diagnostic, DocumentSymbol, FoldingRange,
+    FormatOptions, ModelCompletionContext, ModelCompletionValidation,
+    ModelCompletionValidationRequest, ModuleLink, PatternCorpusBatchEntry, PatternCorpusBuildInput,
+    PatternCorpusStats, PreparedInlineCompletion, ProjectModel, ProjectModelOptions,
+    ProjectWorkspace, RetrievalLimits, SelectionRange, SemanticToken, SourcePosition, SourceSpan,
+    TextEdit, VfsSourceKind, WorkspaceSymbol,
 };
 
 use tua_core::project_model::output_ownership::{
@@ -143,11 +142,6 @@ impl ShaderBatch {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct AnalysisSnapshot {
-    core: CoreAnalysisSnapshot,
-}
-
-#[derive(Clone, Debug)]
 struct OpenDocument {
     path: PathBuf,
     source: String,
@@ -202,24 +196,6 @@ impl AnalysisHost {
             include_project,
             include_statistical,
         )
-    }
-
-    pub(super) fn snapshot(
-        &self,
-        _workspace_folders: &[PathBuf],
-        _settings: &WorkspaceSettings,
-    ) -> AnalysisSnapshot {
-        AnalysisSnapshot {
-            core: self.core.snapshot(),
-        }
-    }
-
-    pub(super) fn validate_model_completion(
-        &self,
-        path: &Path,
-        request: ModelCompletionValidationRequest<'_>,
-    ) -> ModelCompletionValidation {
-        self.core.validate_model_completion(path, request)
     }
 
     pub(super) fn adopted_model_context(
@@ -1781,14 +1757,6 @@ impl AnalysisHost {
             .count()
     }
 
-    pub(super) fn fast_diagnostics_for_uri(&self, uri: &str) -> Vec<Diagnostic> {
-        if !self.contains_document(uri) || self.is_luau_path(&path_from_uri(uri)) {
-            return Vec::new();
-        }
-
-        self.core.fast_diagnostics(path_from_uri(uri))
-    }
-
     pub(super) fn stock_lua_workspace(&self, path: &Path) -> Option<&ProjectWorkspace> {
         if source_kind_for_path(path, self.project_model.as_ref()) != Some(SourceKind::Lua) {
             return None;
@@ -1948,7 +1916,10 @@ impl AnalysisHost {
         if let Some(document) = self.standalone_stock_lua(path) {
             return document.stock_lua_document_symbols();
         }
-        self.core.document_symbols(path)
+        if self.is_stock_lua_document(path) {
+            return self.core.document_symbols(path);
+        }
+        Vec::new()
     }
 
     pub(super) fn selection_ranges(
@@ -1959,14 +1930,20 @@ impl AnalysisHost {
         if let Some(document) = self.standalone_stock_lua(path) {
             return document.stock_lua_selection_ranges(positions);
         }
-        self.core.selection_ranges(path, positions)
+        if self.is_stock_lua_document(path) {
+            return self.core.selection_ranges(path, positions);
+        }
+        vec![None; positions.len()]
     }
 
     pub(super) fn folding_ranges(&self, path: &Path) -> Vec<FoldingRange> {
         if let Some(document) = self.standalone_stock_lua(path) {
             return document.stock_lua_folding_ranges();
         }
-        self.core.folding_ranges(path)
+        if self.is_stock_lua_document(path) {
+            return self.core.folding_ranges(path);
+        }
+        Vec::new()
     }
 
     pub(super) fn open_document(
@@ -3068,49 +3045,6 @@ impl AnalysisHost {
 
     pub(super) fn revision(&self) -> u64 {
         self.core.revision()
-    }
-}
-
-impl AnalysisSnapshot {
-    pub(super) fn source(&self, path: &Path) -> Option<&str> {
-        self.core.source(path)
-    }
-
-    pub(super) fn revision(&self) -> u64 {
-        self.core.revision()
-    }
-
-    pub(super) fn diagnostics_for_uri(&self, uri: &str) -> Vec<Diagnostic> {
-        let path = path_from_uri(uri);
-
-        if self.core.source(&path).is_some() {
-            return self.core.fresh_diagnostics(&path);
-        }
-
-        Vec::new()
-    }
-
-    pub(super) fn dialogue_preview(
-        &self,
-        path: &Path,
-    ) -> Option<tua_core::dialogue_asset::preview::DialoguePreview> {
-        self.core.dialogue_preview(path)
-    }
-
-    pub(super) fn inspect(
-        &self,
-        path: &Path,
-        position: Option<SourcePosition>,
-    ) -> Vec<InspectorItem> {
-        self.core.inspect(path, position)
-    }
-
-    pub(super) fn explain_type(
-        &self,
-        path: &Path,
-        position: SourcePosition,
-    ) -> Option<TypeExplanation> {
-        self.core.explain_type(path, position)
     }
 }
 
