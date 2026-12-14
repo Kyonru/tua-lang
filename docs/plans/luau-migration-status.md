@@ -8704,3 +8704,22 @@ qualification, and M8 requires a replay using its final HEAD.
   `4ea1e1bdb47fc2552333bffb02a0c44f5ff86e7b68455563ec47becf05880122`.
   `inventory-comparison.json` SHA
   `c59c10e024881189fea0f036a39813b4ecd007bcdc087de15fce6fcc4fc539d3`.
+- The shipping Core now omits the historical Signal, ECS, Object Pool and
+  Audio editor graph queries. The shared graph records remain available to
+  the retained analyzer. Historical graph tests and per-file Object Pool
+  diagnostics retain their original coverage. Actual stdio output matched
+  byte for byte across the canonical adopted, unmarked stock and rootless
+  controls, including both stock Signal construction forms. The ECS graph
+  index profile marker is absent from the rebuilt CLI. Its debug executable
+  decreased from 154,198,232 to 153,642,312 bytes. All 110 selected linked
+  LSP tests and 35 Core graph tests passed. The featureless build also
+  checked with its existing unused-item warnings. Evidence under
+  `native-core-game-graph-retirement`:
+  `retained.json` SHA
+  `48054e85c56e2d1d2b80bb94ca4464ccf5b1c63082a359be3bca3b099a3a0009`.
+  `linked-tests.log` SHA
+  `9c3ae8b7c8bef9a699076e49efc3626692619e4aeada670c1cac4db1a87386d3`.
+  `core-tests.log` SHA
+  `1a6f6f163906a5e53062a2374d3b51b8a760e45f606867bb3639247439af33f3`.
+  `historical-check.log` SHA
+  `06e063aa6b7d14db0e16c536fdf8c237463db59ae9fec54717fdaec318fa7423`.

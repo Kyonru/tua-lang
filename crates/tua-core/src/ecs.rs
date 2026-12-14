@@ -17,13 +17,16 @@ use crate::{
     TypedFunction, TypedParameter,
 };
 
+mod graph;
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 mod inspection;
 
-pub(crate) use inspection::{ecs_file_index, ecs_graph, EcsFileIndex};
-pub use inspection::{
+pub use graph::{
     EcsAccessKind, EcsComponent, EcsComponentField, EcsComponentUse, EcsGraph, EcsInsight,
     EcsInsightKind, EcsQuery, EcsQueryKind, EcsSystem,
 };
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
+pub(crate) use inspection::{ecs_file_index, ecs_graph, EcsFileIndex};
 
 pub(crate) const MODULE_NAME: &str = "ecs";
 pub(crate) const PREFERRED_MODULE_NAME: &str = "ECS";

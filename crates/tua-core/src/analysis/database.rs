@@ -476,25 +476,23 @@ fn build_analysis_file(
     let object_pool_index = {
         let _profile = profile::span_for_path("analysis.index.object_pool.file", path);
 
-        Arc::new(
-            parsed
-                .as_ref()
-                .ok()
-                .map(|parsed| {
-                    crate::object_pool::object_pool_file_index(
-                        parsed,
-                        &semantics
-                            .as_ref()
-                            .expect("parsed file must have semantic facts")
-                            .environment,
-                    )
-                })
-                .unwrap_or_default(),
-        )
+        parsed
+            .as_ref()
+            .ok()
+            .map(|parsed| {
+                crate::object_pool::object_pool_file_index(
+                    parsed,
+                    &semantics
+                        .as_ref()
+                        .expect("parsed file must have semantic facts")
+                        .environment,
+                )
+            })
+            .unwrap_or_default()
     };
     if parsed.is_ok() {
         let _profile = profile::span_for_path("analysis.object_pool.diagnostics", path);
-        let graph = crate::object_pool::object_pool_graph([object_pool_index.as_ref()]);
+        let graph = crate::object_pool::object_pool_graph([&object_pool_index]);
 
         diagnostics.extend(crate::object_pool::diagnostics_for_graph(&graph, path));
     }
@@ -557,6 +555,7 @@ fn build_analysis_file(
                 .or_else(|| degraded_semantics.as_ref().map(|facts| &facts.scope)),
         ))
     };
+    #[cfg(any(test, not(feature = "luau-migration-spike")))]
     let ecs_index = {
         let _profile = profile::span_for_path("analysis.index.ecs.file", path);
 
@@ -608,8 +607,10 @@ fn build_analysis_file(
         assets,
         inline_shaders,
         usage_index,
+        #[cfg(any(test, not(feature = "luau-migration-spike")))]
         ecs_index,
-        object_pool_index,
+        #[cfg(any(test, not(feature = "luau-migration-spike")))]
+        object_pool_index: Arc::new(object_pool_index),
         i18n_key_uses: OnceLock::new(),
         i18n_wrapper_key_uses: OnceLock::new(),
         i18n_locale_uses: OnceLock::new(),

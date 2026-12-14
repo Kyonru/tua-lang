@@ -47,9 +47,11 @@ use crate::profile;
 use crate::scope::{ScopeDeclarationKind, ScopeGlobalKind, ScopeResolution};
 use crate::selection_range::selection_ranges_source;
 use crate::semantic::{resolve_aliases, SemanticModel};
+use crate::signal::SignalEventIndex;
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 use crate::signal::{
-    bus_label, graph_call_from_mention, graph_event_id, graph_schema_summary, SignalEventIndex,
-    SignalGraph, SignalGraphEvent,
+    bus_label, graph_call_from_mention, graph_event_id, graph_schema_summary, SignalGraph,
+    SignalGraphEvent,
 };
 use crate::source_text::{
     byte_for_column, dotted_chain_at_position, function_name_table_field, line_at,
@@ -100,6 +102,7 @@ use crate::{
 use crate::{scope_map_parsed_source, scope_map_parsed_source_with_globals};
 
 mod asset_queries;
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 mod audio_queries;
 mod database;
 mod dialogue_conditions;
@@ -109,6 +112,7 @@ mod dialogue_preview;
 mod dialogue_queries;
 mod dialogue_rich;
 mod dialogue_voice;
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 mod ecs_queries;
 mod editor_queries;
 mod host;
@@ -156,6 +160,7 @@ pub mod luau_standalone;
 pub mod luau_test_discovery;
 mod module_queries;
 mod navigation_queries;
+#[cfg(any(test, not(feature = "luau-migration-spike")))]
 mod object_pool_queries;
 mod project_queries;
 mod recovery;
@@ -344,7 +349,9 @@ struct AnalysisFileData {
     assets: Vec<AssetMetadata>,
     inline_shaders: Vec<asset::InlineShader>,
     usage_index: Arc<FileUsageIndex>,
+    #[cfg(any(test, not(feature = "luau-migration-spike")))]
     ecs_index: Arc<crate::ecs::EcsFileIndex>,
+    #[cfg(any(test, not(feature = "luau-migration-spike")))]
     object_pool_index: Arc<crate::object_pool::ObjectPoolFileIndex>,
     i18n_key_uses: OnceLock<Vec<crate::i18n::KeyUse>>,
     i18n_wrapper_key_uses: OnceLock<Vec<crate::i18n::WrapperKeyUse>>,
