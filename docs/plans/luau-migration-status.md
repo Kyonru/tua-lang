@@ -8031,3 +8031,24 @@ qualification, and M8 requires a replay using its final HEAD.
   `e17b975b1448a15feb7931b9de9468907456ea0e9786322cbfea6d2cf38f4311`.
   `native-module-completion-metadata/linked-retry.log` SHA
   `1e7ac1a66184a473ce775cd0554673342ed170bcd7c66dcfd28213e9d4962764`.
+- The linked LÖVE diagnostics fixtures preserve `TL2004` for a missing
+  image and `TL2008` for incorrect casing, with exact authored literal
+  ranges. A numeric image-filter argument produces upstream `TL1100` on
+  the offending token. Valid emitted Lua loaded the real image and checked
+  its `nearest` filter in stock LÖVE 11.5.
+- Go to Definition for the qualified LÖVE constructor and object method
+  opens the corresponding virtual builtin declaration. Native class method
+  identities carry catalog metadata from the same declarations used for
+  checking. The editor keeps an authored same-named method in its own
+  file. The C ABI control checked and validated zero modules on the warm
+  repeat. Five focused and all 85 adopted editor tests passed. An older
+  debug CLI from the generic pack replay was removed to reclaim about
+  157 MiB while preserving its source commits, native archives and reports.
+  `native-love-diagnostic-navigation/native-catalog-targets.json` SHA
+  `c5030a9c5021077ac8fd9f11a47bc5223c2ade6076a87bc83566f8ba285daa1c`.
+  `native-love-diagnostic-navigation/linked-retry.log` SHA
+  `814d04461e4542f9b2506960c2e8c1dfb5327bef50768e5a63e724c27dfe56bc`.
+  `native-love-diagnostic-navigation/adopted-editor.log` SHA
+  `17e41633525fb2f8b22f5e9d3c94e4a81ee4059b7bf28f60c723a049f33bb59e`.
+  `native-love-diagnostic-navigation/stock-image-runtime.log` SHA
+  `44a25b933703928a4f83278ad268d6a4c591c6ab5678e05d3f48f7bb03d3dba0`.

@@ -131,11 +131,10 @@ impl LuauCompletionFact {
             .documentation_symbol
             .as_deref()?
             .strip_prefix("@tua/love/")?;
-        let parts = target.split('.').map(str::to_owned).collect::<Vec<_>>();
-        if !matches!(parts.as_slice(), [root, _, _] if root == "love") {
+        if !super::query_details::valid_love_target(target) {
             return None;
         }
-        crate::lua::hover_item(&parts)
+        crate::lua::love_documentation_item(target)
     }
 
     fn attach_love_snippet(&mut self, label: &str) {

@@ -52,6 +52,16 @@ inline void registerSignatureDocumentation(TypeId love)
                         attachSignatureDocumentation(*entry.readTy, "love." + name + "." + member);
 }
 
+inline void registerObjectDocumentation(const Scope& global)
+{
+    for (const auto& [name, type] : global.exportedTypeBindings)
+        if (const auto object = get<ExternType>(follow(type.type));
+            object && object->definitionModuleName == "@host" && object->name == name)
+            for (const auto& [method, property] : object->props)
+                if (property.readTy)
+                    attachSignatureDocumentation(*property.readTy, name + ":" + method);
+}
+
 inline std::optional<std::pair<std::string_view, size_t>> signatureDocumentation(TypeId type)
 {
     const auto function = get<FunctionType>(follow(type));
@@ -405,6 +415,7 @@ inline bool registerHooks(GlobalTypes& globals, NotNull<BuiltinTypes> builtins)
     {
         registerCallbackAssignments(*love);
         registerSignatureDocumentation(*love);
+        registerObjectDocumentation(*globals.globalScope);
     }
     const auto graphics = love ? member(*love, "graphics") : std::nullopt;
     const auto clear = graphics ? member(*graphics, "clear") : std::nullopt;

@@ -2133,15 +2133,18 @@ end
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_love_method_argument_diagnostics() {
     let temp = TempProject::new("love-method-argument-diagnostics");
-    let source = r#"
-local player: Image = love.graphics.newImage("assets/player.png")
+    let source = r#"local player = love.graphics.newImage("assets/player.png")
 
-player:setFilter(123)
+player:setFilter(123, "nearest")
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
     temp.write("src/assets.tua", source);
     temp.write("assets/player.png", "");
 
@@ -2154,11 +2157,11 @@ player:setFilter(123)
 
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0]["severity"], 1);
-    assert_eq!(diagnostics[0]["code"], "TL1003");
+    assert_eq!(diagnostics[0]["code"], "TL1100");
+    assert_eq!(range_text(source, &diagnostics[0]["range"]), "123");
     assert!(diagnostics[0]["message"]
         .as_str()
-        .expect("diagnostic message should be a string")
-        .contains("type mismatch at min: expected FilterMode, found number"));
+        .is_some_and(|message| message.contains("number") && message.contains("\"nearest\"")));
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]
@@ -2211,6 +2214,7 @@ end
         .contains("type mismatch at t.window.msaa: expected number | nil, found string"));
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_love_asset_path_diagnostics() {
     let temp = TempProject::new("missing-asset-diagnostics");
     let source = r#"
@@ -2218,7 +2222,10 @@ local player = image "assets/missing.png"
 return player
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\nout = \"game\"\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\nout = 'game'\ntarget = 'love11-luajit'\n",
+    );
     temp.write("src/assets.tua", source);
 
     let uri = temp.uri_for("src/assets.tua");
@@ -2231,6 +2238,10 @@ return player
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0]["severity"], 1);
     assert_eq!(diagnostics[0]["code"], "TL2004");
+    assert_eq!(
+        range_text(source, &diagnostics[0]["range"]),
+        r#""assets/missing.png""#
+    );
     assert!(diagnostics[0]["message"]
         .as_str()
         .expect("diagnostic message should be a string")
@@ -2238,13 +2249,17 @@ return player
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_open_publishes_asset_path_casing_diagnostics() {
     let temp = TempProject::new("asset-case-diagnostics");
     let source = r#"local player = image "assets/player.png"
 return player
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\nout = \"game\"\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\nout = 'game'\ntarget = 'love11-luajit'\n",
+    );
     temp.write("src/assets.tua", source);
     temp.write("src/assets/Player.png", "");
 
@@ -2258,6 +2273,10 @@ return player
     assert_eq!(diagnostics.len(), 1);
     assert_eq!(diagnostics[0]["severity"], 2);
     assert_eq!(diagnostics[0]["code"], "TL2008");
+    assert_eq!(
+        range_text(source, &diagnostics[0]["range"]),
+        r#""assets/player.png""#
+    );
     assert!(diagnostics[0]["message"]
         .as_str()
         .expect("diagnostic message should be a string")

@@ -1037,13 +1037,23 @@ account:deposit(25)
     assert_definition_text(&output, 2, uri, source, "Account:deposit");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn definition_returns_virtual_love_builtin_locations() {
-    let uri = "file:///tmp/love-builtin-definition.tua";
+    let temp = TempProject::new("love-builtin-definition");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'love11-luajit'\n",
+    );
+    let uri = &temp.uri_for("src/main.tua");
     let source = r#"local player = love.graphics.newImage("assets/player.png")
-player:setFilter()
+player:setFilter("nearest")
+
+local fake = { setFilter = function(_mode: string) end }
+fake.setFilter("nearest")
 "#;
     let mut server = TestServer::new();
 
+    server.send(initialize_with_root(1, temp.uri()));
     server.send(did_open(uri, source));
     server.send(definition_request(2, uri, source, "newImage", 0));
     server.send(definition_request(3, uri, source, "setFilter", 0));
@@ -1070,6 +1080,22 @@ player:setFilter()
     assert!(document.contains("Sets the filter mode used when scaling the Image"));
     assert!(document.contains("LOVE wiki: https://love2d.org/wiki/Image:setFilter"));
     assert_eq!(range_text(document, &method["range"]), "setFilter");
+    let declaration_line = method["range"]["start"]["line"].as_u64().unwrap() as usize;
+    assert!(document
+        .lines()
+        .nth(declaration_line)
+        .is_some_and(|line| line.starts_with("function Image:setFilter")));
+
+    server.send(definition_request(
+        5,
+        uri,
+        source,
+        "fake.setFilter",
+        "fake.".len(),
+    ));
+    assert_definition_text(server.output(), 5, uri, source, "setFilter");
+    server.send(hover_request(6, uri, source, "setFilter(\"nearest\")"));
+    assert_hover_contains(server.output(), 6, "filter mode");
 }
 
 #[test]

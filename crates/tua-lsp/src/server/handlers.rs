@@ -1202,6 +1202,22 @@ impl LspServer {
                         }
                     }
                     if let Some(details) = query.details.as_ref() {
+                        if request == RequestKind::Definition
+                            && matches!(details,
+                                tua_core::analysis::luau_spike::LuauQueryDetails::Definition {
+                                    locations, ..
+                                } if locations.is_empty())
+                        {
+                            if let Some((uri, source, span)) = query.love_catalog_definition() {
+                                return response(
+                                    id,
+                                    json!({
+                                        "uri": uri,
+                                        "range": lsp_range_for_source(&source, span),
+                                    }),
+                                );
+                            }
+                        }
                         if request == RequestKind::Implementation {
                             use tua_core::analysis::luau_spike::{
                                 LuauEditorLocation, LuauQueryDetails,

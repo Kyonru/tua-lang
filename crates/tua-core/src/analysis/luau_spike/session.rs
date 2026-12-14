@@ -423,6 +423,10 @@ impl LuauQueryResult {
             .or(self.love_catalog_documentation.as_deref())
     }
 
+    pub fn love_catalog_definition(&self) -> Option<(String, String, SourceSpan)> {
+        crate::lua::love_catalog_definition(self.love_documentation_target.as_deref()?)
+    }
+
     /// The source spelling and span are presentation provenance attached to
     /// the actual upstream type, never a reconstructed binding identity.
     pub fn authored_hover_label<'a>(&self, source: &'a str) -> Option<(&'a str, SourceSpan)> {

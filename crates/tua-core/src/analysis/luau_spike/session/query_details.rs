@@ -192,6 +192,28 @@ struct LuauLoveSignatureDocumentation {
     variant: usize,
 }
 
+pub(super) fn valid_love_target(target: &str) -> bool {
+    let identifier = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    };
+    if target.len() > 192 {
+        return false;
+    }
+    if let Some((owner, method)) = target.split_once(':') {
+        return identifier(owner) && identifier(method);
+    }
+    if let Some((module, name)) = target
+        .strip_prefix("love.")
+        .and_then(|path| path.split_once('.'))
+    {
+        return identifier(module) && identifier(name);
+    }
+    false
+}
+
 impl LuauSignature {
     fn love_signature(&self) -> Option<&'static crate::lua::LuaSignature> {
         let reference = self.love_documentation.as_ref()?;
@@ -531,13 +553,7 @@ fn validate_signatures(
                 .love_documentation
                 .as_ref()
                 .is_some_and(|reference| {
-                    reference.target.len() > 256
-                        || !reference.target.starts_with("love.")
-                        || !reference
-                            .target
-                            .bytes()
-                            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.'))
-                        || reference.variant >= MAX_SIGNATURES
+                    !valid_love_target(&reference.target) || reference.variant >= MAX_SIGNATURES
                 })
         {
             return Err(transport("invalid native signature information"));
@@ -941,24 +957,20 @@ pub(super) fn validate_and_remap(
         {
             return Err(transport("invalid built-in documentation for editor query"));
         }
-        if let Some(target) = query.love_documentation_target.take() {
+        if let Some(target) = query.love_documentation_target.as_deref() {
             if expected.complete
                 || !matches!(
                     expected.operation,
                     None | Some(LuauEditorOperation::Definition)
                 )
                 || query.ty.is_none()
-                || target.len() > 192
+                || !valid_love_target(target)
             {
                 return Err(transport(
                     "invalid LÖVE documentation identity for editor query",
                 ));
             }
-            let parts = target.split('.').map(str::to_owned).collect::<Vec<_>>();
-            if !matches!(parts.as_slice(), [root, _, _] if root == "love") {
-                return Err(transport("invalid LÖVE documentation target"));
-            }
-            query.love_catalog_documentation = crate::lua::hover_item(&parts)
+            query.love_catalog_documentation = crate::lua::love_documentation_item(target)
                 .map(crate::lua::documentation_with_love_wiki_link)
                 .filter(|documentation| !documentation.is_empty());
         }

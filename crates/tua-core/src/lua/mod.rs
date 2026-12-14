@@ -512,6 +512,29 @@ pub(crate) fn hover_item(parts: &[String]) -> Option<LuaItem> {
         .and_then(|items| items.iter().find(|item| item.label == name).copied())
 }
 
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) fn love_documentation_item(target: &str) -> Option<LuaItem> {
+    if let Some((owner, method)) = target.split_once(':') {
+        return love_api_extra::type_field_items(owner, method)
+            .into_iter()
+            .find(|item| item.label == method);
+    }
+    let parts = target.split('.').map(str::to_owned).collect::<Vec<_>>();
+    hover_item(&parts)
+}
+
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) fn love_catalog_definition(target: &str) -> Option<(String, String, crate::SourceSpan)> {
+    let item = love_documentation_item(target)?;
+    let uri = format!(
+        "{BUILTIN_DEFINITION_URI_PREFIX}{}.tua",
+        builtin_definition_id(item)
+    );
+    let source = builtin_definition_document(&uri)?;
+    let span = span_for_label(&source, item.label)?;
+    Some((uri, source, span))
+}
+
 fn love_wiki_url(item: LuaItem) -> Option<String> {
     let page = love_wiki_page(item)?;
 
@@ -740,6 +763,9 @@ type {type_name} = {{\n  {field_name}{optional}: {},\n}}\n",
 
 fn span_for_label(source: &str, label: &str) -> Option<crate::SourceSpan> {
     for (line_index, line) in source.lines().enumerate() {
+        if line.trim_start().starts_with("--") {
+            continue;
+        }
         if let Some(byte_index) = line.find(label) {
             let column = line[..byte_index].chars().count() + 1;
             let end_column = column + label.chars().count();
