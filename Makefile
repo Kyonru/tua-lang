@@ -128,8 +128,6 @@ clippy: ## Run clippy with warnings denied.
 
 .PHONY: formatter-fork-check
 formatter-fork-check: ## Check the pinned formatter builds for stock Lua and standard Luau.
-	$(CARGO) check --manifest-path vendor/tua-full-moon/Cargo.toml --no-default-features
-	$(CARGO) test --manifest-path vendor/tua-full-moon/Cargo.toml --features luau --test node
 	$(CARGO) test --manifest-path vendor/tua-stylua/Cargo.toml --lib
 	$(CARGO) test --manifest-path vendor/tua-stylua/Cargo.toml --lib --features luau,luajit
 

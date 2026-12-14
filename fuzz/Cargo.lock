@@ -467,19 +467,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tua-full-moon"
-version = "3.0.0"
-dependencies = [
- "bytecount",
- "cfg-if",
- "derive_more",
- "full_moon_derive",
- "paste",
- "serde",
- "smol_str",
-]
-
-[[package]]
 name = "tua-fuzz"
 version = "0.0.0"
 dependencies = [
@@ -502,12 +489,12 @@ name = "tua-stylua"
 version = "2.6.0"
 dependencies = [
  "cfg-if",
+ "full_moon",
  "lazy_static",
  "log",
  "regex",
  "serde",
  "thiserror",
- "tua-full-moon",
 ]
 
 [[package]]

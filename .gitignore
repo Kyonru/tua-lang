@@ -90,8 +90,6 @@ tmbootpicker.efi
 # Generated formatter source notices bundled with the extension.
 /editors/vscode/third-party/
 
-# Standalone library-fork checks create local locks and build output.
-/vendor/tua-full-moon/Cargo.lock
-/vendor/tua-full-moon/target/
+# Standalone formatter checks create local locks and build output.
 /vendor/tua-stylua/Cargo.lock
 /vendor/tua-stylua/target/

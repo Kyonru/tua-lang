@@ -10,11 +10,10 @@ from package_release import changelog_notes, create_server_archive, sha256, writ
 def formatter_fixture(root: Path) -> None:
     (root / "vendor").mkdir()
     (root / "vendor/FORMATTER.md").write_text("Formatter notices")
-    for package in ("tua-full-moon", "tua-stylua"):
-        folder = root / "vendor" / package
-        (folder / "src").mkdir(parents=True)
-        for name in ("Cargo.toml", "LICENSE.md", "src/lib.rs"):
-            (folder / name).write_text(f"{package}: {name}")
+    folder = root / "vendor" / "tua-stylua"
+    (folder / "src").mkdir(parents=True)
+    for name in ("Cargo.toml", "LICENSE.md", "src/lib.rs"):
+        (folder / name).write_text(f"tua-stylua: {name}")
 
 
 class PackageReleaseTests(unittest.TestCase):
@@ -67,7 +66,7 @@ class PackageReleaseTests(unittest.TestCase):
                 formatter_source_entries(root)
             formatter_fixture(root)
             entries = formatter_source_entries(root)
-            self.assertEqual(len(entries), 7)
+            self.assertEqual(len(entries), 4)
             self.assertIn(("third-party/formatter/tua-stylua/src/lib.rs", b"tua-stylua: src/lib.rs", 0o644), entries)
 
     def test_tar_archives_are_deterministic_and_executable(self) -> None:

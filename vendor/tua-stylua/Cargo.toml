@@ -91,9 +91,7 @@ optional = true
 
 
 [dependencies.full_moon]
-package = "tua-full-moon"
-path = "../tua-full-moon"
-version = "3.0.0"
+version = "=3.0.0"
 
 
 
@@ -142,5 +140,5 @@ version = "1.0.49"
 version = "0.2.108"
 optional = true
 
-[profile.dev.package.tua-full-moon]
+[profile.dev.package.full_moon]
 opt-level = 3

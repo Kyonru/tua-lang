@@ -98,14 +98,16 @@ fn handle_field_key_equals_comments<T: Node>(
     equal: &TokenReference,
     shape: Shape,
 ) -> (Vec<Token>, TokenReference) {
-    // Get the current leading and trailing trivia around the key
-    let (key_leading_trivia, key_trailing_trivia) = key.surrounding_trivia();
+    // A named key's single token carries both sides of its trivia.
+    let mut key_tokens = key.tokens();
+    let first = key_tokens.next();
+    let last = key_tokens.next_back().or(first);
 
     // Keep comments after the key. Moving them before it changes their order
     // relative to string keys and can detach annotation-like comments.
-    let comments = trivia_util::comments(key_trailing_trivia.iter().copied()).chain(
-        trivia_util::comments(equal.leading_trivia().chain(equal.trailing_trivia())),
-    );
+    let key_trailing = last.into_iter().flat_map(TokenReference::trailing_trivia);
+    let equal_trivia = equal.leading_trivia().chain(equal.trailing_trivia());
+    let comments = trivia_util::comments(key_trailing).chain(trivia_util::comments(equal_trivia));
     let mut equal_leading = vec![Token::new(TokenType::spaces(1))];
     for comment in comments {
         equal_leading.push(comment);
@@ -115,7 +117,11 @@ fn handle_field_key_equals_comments<T: Node>(
             shape.increment_additional_indent(),
         ));
     }
-    let key_leading_comments = key_leading_trivia.into_iter().cloned().collect();
+    let key_leading_comments = first
+        .into_iter()
+        .flat_map(TokenReference::leading_trivia)
+        .cloned()
+        .collect();
     let equal = TokenReference::symbol("=")
         .unwrap()
         .update_leading_trivia(FormatTriviaType::Replace(equal_leading))
