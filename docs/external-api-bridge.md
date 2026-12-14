@@ -68,6 +68,12 @@ columns). These semantic queries do not return source excerpts. Format preview
 still requires `sourceContext`, and uses the same adopted formatter as the CLI
 and editor.
 
+At a bare documentation comment above a supported function declaration,
+`tua.api/completion` and `tua_completion` can return a
+`documentation-snippet` item. Its `range` identifies the comment marker.
+`insertText` contains the documentation tags and `snippet` adds description
+placeholders.
+
 In a workspace without a project manifest, `tua.api/formatPreview` and
 `tua_format_preview` accept an explicit `.luau` path, or a standalone `.tua`
 path with `"language": "luau"`. The preview uses the current overlay if present

@@ -133,8 +133,9 @@ tag list and type forms. [Typing In Tua](typing.md) explains native annotations.
   for example after `---@param player Pl`.
 - On a line containing only `---` immediately above a simple function declaration,
   invoke completion and select **document function**. It inserts parameter and
-  explicit return annotations with description placeholders. Review and fill
-  those descriptions; the generator does not infer behavioral prose.
+  explicit return annotations with description placeholders. It can use
+  inferred `number`, `string`, and `boolean` parameter types from Luau.
+  Fill in each placeholder with the meaning of the parameter or return value.
 - Hover a documented usage, use signature help while entering arguments, or go
   to definition to read its source documentation. Resolved imported functions
   and methods can carry documentation across files.
@@ -149,11 +150,9 @@ The matching VS Code setting is `tua.diagnostics.docAnnotations`. This option
 is off by default. It validates supported annotation syntax; it does not
 promise typo detection for arbitrary tags or synchronization with every rename.
 
-The documentation generator is currently limited: native class methods,
-multiline signatures, complex nested parameter types, and updating an existing
-comment block need more work. It is a completion item, not a dedicated
-"generate/update documentation" command. Existing descriptions are not
-continuously synchronized with parameter or return changes.
+The generator supports simple type names, literal types, unions, and fixed
+return lists. Invoke it on a bare comment to create a block. Edit existing
+descriptions directly when the signature changes.
 
 To include type comments in generated Lua, set `[emit].annotation_mode =
 "luacats"`. This separate output option does not control whether the editor

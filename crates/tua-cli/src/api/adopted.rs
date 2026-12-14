@@ -11,7 +11,8 @@ use tua_core::analysis::luau_definitions::{generate_project_definitions, project
 use tua_core::analysis::luau_project::LuauProjectAnalysis;
 use tua_core::analysis::luau_project_config::{effective_luau_config, EffectiveLuauConfig};
 use tua_core::analysis::luau_spike::{
-    LuauBytePosition, LuauEditorOperation, LuauQuery, LuauQueryDetails, LuauSettings, LuauStatus,
+    LuauBytePosition, LuauCompletionEntryKind, LuauEditorOperation, LuauQuery, LuauQueryDetails,
+    LuauSettings, LuauStatus,
 };
 use tua_core::{
     path_security::reject_symlink_path, AnalysisHost, AnalysisSourceKind, Diagnostic,
@@ -570,12 +571,16 @@ impl AdoptedInputs {
                     let documentation = fact.documentation_symbol.as_ref()
                         .filter(|_| fact.documentation.is_none())
                         .and_then(|_| fact.documentation());
-                    Ok(json!({"label":label,"type":ty,"kind":fact.kind,
+                    let mut item = json!({"label":label,"type":ty,"kind":fact.kind,
                         "callable":fact.callable,"deprecated":fact.deprecated,
                         "wrongIndexType":fact.wrong_index_type,"typeCorrect":fact.type_correct,
                         "parentheses":fact.parentheses,"indexedWithSelf":fact.indexed_with_self,
                         "insertText":fact.insert_text,"range":fact.replacement.and_then(|span| span.to_source_span(source)).map(span_json),
-                        "documentation":documentation}))
+                        "documentation":documentation});
+                    if fact.kind == LuauCompletionEntryKind::DocumentationSnippet {
+                        item["snippet"] = json!(fact.snippet);
+                    }
+                    Ok(item)
                 })
                 .collect::<Result<Vec<_>, ApiError>>()?;
             Ok(json!({

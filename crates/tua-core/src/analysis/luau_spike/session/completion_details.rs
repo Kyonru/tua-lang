@@ -18,6 +18,7 @@ pub enum LuauCompletionEntryKind {
     Type,
     Module,
     GeneratedFunction,
+    DocumentationSnippet,
     RequirePath,
     HotComment,
 }
@@ -250,6 +251,13 @@ pub(super) fn validate_completion_metadata(
             && !text.starts_with("__TuaM1Domain")
     };
     for (label, item) in metadata {
+        let valid_filter_kind = |filter: &str| {
+            item.kind == LuauCompletionEntryKind::String
+                || (item.kind == LuauCompletionEntryKind::DocumentationSnippet
+                    && label == "document function"
+                    && filter == "---"
+                    && item.snippet.is_some())
+        };
         if !valid_text(label)
             || item
                 .insert_text
@@ -261,7 +269,7 @@ pub(super) fn validate_completion_metadata(
                 .is_some_and(|text| !valid_text(text) || text.contains("__TuaM1Domain"))
             || item.filter_text.as_deref().is_some_and(|filter| {
                 !valid_text(filter)
-                    || item.kind != LuauCompletionEntryKind::String
+                    || !valid_filter_kind(filter)
                     || item.replacement.is_none_or(|span| {
                         span.start.0 != span.end.0
                             || source

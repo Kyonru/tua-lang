@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  all 640 cases with 549 passes, 91 failures and zero timeouts. It
+  all 640 cases with 550 passes, 90 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -8905,3 +8905,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `c539552565833012997821d17fd9012be4a4349200cadee23ac0d14d6b6759dd`.
   `inventory-comparison.json` SHA
   `738b77905d26fe7be41c52c8d5f35f27edc1970d23429395bbdd96c08a264f2e`.
+- The Document Function completion now derives parameters and explicit
+  return lists from the retained Luau function. It supports simple
+  authored types, declared varargs, and inferred scalar parameters with
+  checked types. The generic parameter control and the marker inside a
+  long string produced no snippet. The native replay preserved CRLF and
+  indentation and repeated with zero checked modules. Actual LSP, API
+  and MCP agreed on the replacement and placeholders. The LSP client
+  without snippet support received no template. Applying the plan in a
+  copy with annotation diagnostics enabled passed formatting, check and
+  build. Stock Lua 5.1 and LuaJIT both returned `6` and `damage` before
+  and after applying the comment edit. All 104 selected LSP tests,
+  Clippy, docs build and AI tooling passed, and the 640-case replay
+  recovered one fixture with zero new failures or timeouts. Completion
+  inside typed LuaDoc type expressions is still an open parity case.
+  Evidence under `native-documentation-completion`:
+  `native-documentation-result.json` SHA
+  `15b30e050ec588cfb484f9de37bb7b70bfd389b89a60387c08993b8e1b5dcd72`.
+  `native-documentation-variant-result.json` SHA
+  `250c01e004cec655ce8ff8f4532e4d78a2171240c153b704bd3d81e944c9f02f`.
+  `documentation-stdio-result.json` SHA
+  `47ca58312d108374a5447ed13a54b1a0a171f1712f9a05591de23047aa4ecb59`.
+  `linked-tests.log` SHA
+  `711fc26c91ef64b144a9fb1ef766a773d680d1d1274b89b6c76fc5292664c5fc`.
+  `inventory-comparison.json` SHA
+  `1bda07fb3d66f0c2990d5899f2490b0df97e2bd0477fee500423d959673ed0c8`.

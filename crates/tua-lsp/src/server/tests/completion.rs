@@ -1388,11 +1388,13 @@ fn completion_resolve_uses_latest_snapshot_after_edits() {
     assert_eq!(resolved["documentation"]["value"], "Updated description.");
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_resolve_enriches_project_symbols_and_snippets() {
-    let uri = "file:///tmp/resolve-project-symbols.tua";
+    let uri = "file:///tmp/resolve-project-symbols.luau";
     let source = r#"type Player = { hp: number }
 local score = 1
 
+--- Apply damage to the player.
 local function damage(player: Player): Player
   return player
 end
@@ -1401,8 +1403,8 @@ local typed: Pl = nil
 local value = sco
 local call = dam
 ---
-local function heal(player: Player): Player
-  return player
+local function heal(player: Player, amount: number): (Player, number)
+  return player, amount
 end
 "#;
     let mut server = TestServer::new();
@@ -1412,24 +1414,31 @@ end
     server.send(completion_request(2, uri, source, "typed: Pl"));
     server.send(completion_request(3, uri, source, "value = sco"));
     server.send(completion_request(4, uri, source, "call = dam"));
-    server.send(completion_request(5, uri, source, "---"));
+    let mut document_function = completion_request(5, uri, source, "---\nlocal function heal");
+    document_function["params"]["position"] =
+        lsp_position_with_offset(source, "---\nlocal function heal", 3);
+    server.send(document_function);
 
-    let alias = response_with_id(server.output(), 2)["result"][0].clone();
+    let alias = completion_with_label(server.output(), 2, "Player");
     let local = completion_with_label(server.output(), 3, "score");
     let function = completion_with_label(server.output(), 4, "damage");
     let snippet = completion_with_label(server.output(), 5, "document function");
 
-    assert_eq!(alias["labelDetails"]["description"], "type alias");
-    assert_eq!(local["labelDetails"]["description"], "local");
-    assert_eq!(function["labelDetails"]["description"], "local function");
+    assert_eq!(alias["kind"], 8);
+    assert_eq!(local["kind"], 6);
+    assert_eq!(function["kind"], 3);
+    assert_eq!(snippet["kind"], 15);
+    assert_eq!(range_text(source, &snippet["textEdit"]["range"]), "---");
     assert_eq!(
-        snippet["labelDetails"]["description"],
-        "LuaDoc function documentation"
+        snippet["textEdit"]["newText"],
+        concat!(
+            "---@param player Player ${1:description}\n",
+            "---@param amount number ${2:description}\n",
+            "---@return Player, number ${3:description}",
+        )
     );
-    assert!(alias.get("detail").is_none());
-    assert!(local.get("detail").is_none());
-    assert!(function.get("detail").is_none());
-    assert!(snippet.get("detail").is_none());
+    assert!(function.get("documentation").is_none());
+    assert!(snippet.get("documentation").is_none());
 
     server.send(completion_resolve_request(6, alias));
     server.send(completion_resolve_request(7, local));
@@ -1441,19 +1450,19 @@ end
     let function = response_with_id(server.output(), 8);
     let snippet = response_with_id(server.output(), 9);
 
-    assert_eq!(alias["result"]["detail"], "type alias");
-    assert_eq!(alias["result"]["data"]["symbolKind"], "typeAlias");
-    assert_eq!(local["result"]["detail"], "local");
-    assert_eq!(local["result"]["data"]["symbolKind"], "variable");
-    assert_eq!(function["result"]["detail"], "local function");
-    assert_eq!(function["result"]["data"]["symbolKind"], "function");
+    assert_eq!(alias["result"]["detail"], "Player");
+    assert_eq!(local["result"]["detail"], "number");
+    assert_eq!(function["result"]["detail"], "(Player) -> Player");
+    assert_eq!(
+        function["result"]["documentation"]["value"],
+        "Apply damage to the player."
+    );
     assert_eq!(snippet["result"]["detail"], "LuaDoc function documentation");
-    assert_eq!(snippet["result"]["data"]["symbolKind"], "snippet");
     assert_eq!(snippet["result"]["insertTextFormat"], 2);
-    assert!(snippet["result"]["insertText"]
+    assert!(snippet["result"]["documentation"]["value"]
         .as_str()
-        .expect("snippet insert text should be a string")
-        .contains("@param player Player"));
+        .expect("snippet documentation should be a string")
+        .contains("description placeholders"));
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]

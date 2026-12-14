@@ -2180,6 +2180,10 @@ pub(super) fn lsp_native_completion_item(
     use tua_core::analysis::luau_spike::{
         LuauCompletionEntryKind as Kind, LuauCompletionParentheses as Parens,
     };
+    let documentation_snippet = facts.kind == Kind::DocumentationSnippet;
+    if documentation_snippet && !snippets {
+        return None;
+    }
     let kind = if facts.callable {
         if facts.indexed_with_self {
             2
@@ -2195,13 +2199,14 @@ pub(super) fn lsp_native_completion_item(
             Kind::Type => 8,
             Kind::Module | Kind::RequirePath => 9,
             Kind::GeneratedFunction => 3,
-            Kind::HotComment => 15,
+            Kind::HotComment | Kind::DocumentationSnippet => 15,
         }
     };
     let rank = facts.ranking_group();
     let usage = u32::MAX - facts.usage_score;
     let mut item =
         json!({"label":label,"kind":kind,"sortText":format!("{rank}{usage:010}{label}")});
+    let detail = detail.or(documentation_snippet.then_some("LuaDoc function documentation"));
     if let Some(detail) = detail {
         item["detail"] = json!(detail);
     }
