@@ -843,82 +843,158 @@ fn display_path(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
+struct McpTool {
+    name: &'static str,
+    method: &'static str,
+    description: &'static str,
+    schema: fn() -> Value,
+}
+
+const MCP_TOOLS: &[McpTool] = &[
+    McpTool {
+        name: "tua_project_summary",
+        method: "projectSummary",
+        description: "Summarize the loaded Tua project.",
+        schema: empty_tool_schema,
+    },
+    McpTool {
+        name: "tua_language_contract",
+        method: "languageContract",
+        description: "Return the compact Tua language contract.",
+        schema: empty_tool_schema,
+    },
+    McpTool {
+        name: "tua_refresh",
+        method: "refresh",
+        description: "Explicitly rescan the workspace from disk.",
+        schema: empty_tool_schema,
+    },
+    McpTool {
+        name: "tua_diagnostics",
+        method: "diagnostics",
+        description: "Return compiler diagnostics.",
+        schema: || path_schema(false),
+    },
+    McpTool {
+        name: "tua_semantic_facts",
+        method: "semanticFacts",
+        description: "Return symbols and typed bindings for a file.",
+        schema: || path_schema(true),
+    },
+    McpTool {
+        name: "tua_module_graph",
+        method: "moduleGraph",
+        description: "Return project modules, imports, and exports.",
+        schema: empty_tool_schema,
+    },
+    McpTool {
+        name: "tua_references",
+        method: "references",
+        description: "Find references at a zero-based source position.",
+        schema: positioned_schema,
+    },
+    McpTool {
+        name: "tua_asset_metadata",
+        method: "assetMetadata",
+        description: "Return LOVE asset metadata and references.",
+        schema: empty_tool_schema,
+    },
+    McpTool {
+        name: "tua_completion_context",
+        method: "completionContext",
+        description: "Build bounded model-ready FIM context.",
+        schema: positioned_schema,
+    },
+    McpTool {
+        name: "tua_validate_completion",
+        method: "validateCompletion",
+        description: "Validate a model completion without mutating the project.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "position": position_schema(),
+                    "contextId": {"type": "string"},
+                    "analysisRevision": {"type": "integer"},
+                    "contextBytes": {"type": "integer"},
+                    "sourceFingerprint": {"type": "string"},
+                    "candidate": {"type": "string"}
+                },
+                "required": ["path", "position", "contextId", "analysisRevision", "contextBytes", "sourceFingerprint", "candidate"],
+                "additionalProperties": false
+            })
+        },
+    },
+    McpTool {
+        name: "tua_format_preview",
+        method: "formatPreview",
+        description: "Preview formatting without writing files.",
+        schema: || {
+            json!({
+                "type": "object", "properties": {"path": {"type": "string"}, "language": {"const": "luau"}},
+                "required": ["path"], "additionalProperties": false
+            })
+        },
+    },
+    McpTool {
+        name: "tua_code_actions",
+        method: "codeActions",
+        description: "Return read-only code action previews for a file or selected range.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "range": {
+                        "type": "object",
+                        "properties": {"start": position_schema(), "end": position_schema()},
+                        "required": ["start", "end"],
+                        "additionalProperties": false
+                    }
+                },
+                "required": ["path"],
+                "additionalProperties": false
+            })
+        },
+    },
+    McpTool {
+        name: "tua_hover",
+        method: "hover",
+        description: "Return the actual upstream Luau type at a zero-based source position.",
+        schema: positioned_schema,
+    },
+    McpTool {
+        name: "tua_completion",
+        method: "completion",
+        description:
+            "Return actual upstream Luau completion candidates at a zero-based source position.",
+        schema: positioned_schema,
+    },
+];
+
 fn mcp_method(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "tua_project_summary" => "projectSummary",
-        "tua_language_contract" => "languageContract",
-        "tua_refresh" => "refresh",
-        "tua_diagnostics" => "diagnostics",
-        "tua_semantic_facts" => "semanticFacts",
-        "tua_module_graph" => "moduleGraph",
-        "tua_references" => "references",
-        "tua_asset_metadata" => "assetMetadata",
-        "tua_completion_context" => "completionContext",
-        "tua_validate_completion" => "validateCompletion",
-        "tua_format_preview" => "formatPreview",
-        "tua_code_actions" => "codeActions",
-        "tua_hover" => "hover",
-        "tua_completion" => "completion",
-        _ => return None,
-    })
+    MCP_TOOLS
+        .iter()
+        .find(|tool| tool.name == name)
+        .map(|tool| tool.method)
 }
 
 fn mcp_tools() -> Vec<Value> {
-    [
-        ("tua_project_summary", "Summarize the loaded Tua project.", json!({})),
-        ("tua_language_contract", "Return the compact Tua language contract.", json!({})),
-        ("tua_refresh", "Explicitly rescan the workspace from disk.", json!({})),
-        ("tua_diagnostics", "Return compiler diagnostics.", path_schema(false)),
-        ("tua_semantic_facts", "Return symbols and typed bindings for a file.", path_schema(true)),
-        ("tua_module_graph", "Return project modules, imports, and exports.", json!({})),
-        ("tua_references", "Find references at a zero-based source position.", positioned_schema()),
-        ("tua_asset_metadata", "Return LOVE asset metadata and references.", json!({})),
-        ("tua_completion_context", "Build bounded model-ready FIM context.", positioned_schema()),
-        ("tua_validate_completion", "Validate a model completion without mutating the project.", json!({
-            "type": "object",
-            "properties": {
-                "path": {"type": "string"},
-                "position": position_schema(),
-                "contextId": {"type": "string"},
-                "analysisRevision": {"type": "integer"},
-                "contextBytes": {"type": "integer"},
-                "sourceFingerprint": {"type": "string"},
-                "candidate": {"type": "string"}
-            },
-            "required": ["path", "position", "contextId", "analysisRevision", "contextBytes", "sourceFingerprint", "candidate"],
-            "additionalProperties": false
-        })),
-        ("tua_format_preview", "Preview formatting without writing files.", json!({
-            "type": "object", "properties": {"path": {"type": "string"}, "language": {"const": "luau"}},
-            "required": ["path"], "additionalProperties": false
-        })),
-        ("tua_code_actions", "Return read-only code action previews for a file or selected range.", json!({
-            "type": "object",
-            "properties": {
-                "path": {"type": "string"},
-                "range": {
-                    "type": "object",
-                    "properties": {"start": position_schema(), "end": position_schema()},
-                    "required": ["start", "end"],
-                    "additionalProperties": false
-                }
-            },
-            "required": ["path"],
-            "additionalProperties": false
-        })),
-        ("tua_hover", "Return the actual upstream Luau type at a zero-based source position.", positioned_schema()),
-        ("tua_completion", "Return actual upstream Luau completion candidates at a zero-based source position.", positioned_schema()),
-    ]
-    .into_iter()
-    .map(|(name, description, schema)| {
-        let input_schema = if schema.as_object().is_some_and(|object| object.is_empty()) {
-            json!({"type": "object", "properties": {}, "additionalProperties": false})
-        } else {
-            schema
-        };
-        json!({"name": name, "description": description, "inputSchema": input_schema})
-    })
-    .collect()
+    MCP_TOOLS
+        .iter()
+        .map(|tool| {
+            json!({
+                "name": tool.name,
+                "description": tool.description,
+                "inputSchema": (tool.schema)(),
+            })
+        })
+        .collect()
+}
+
+fn empty_tool_schema() -> Value {
+    json!({"type": "object", "properties": {}, "additionalProperties": false})
 }
 
 fn path_schema(required: bool) -> Value {
