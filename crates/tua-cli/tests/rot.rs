@@ -211,6 +211,58 @@ assert(#rng:shuffle(empty) == 0)
 }
 
 #[test]
+fn rng_collection_contract_rejects_records_through_checked_method_identity() {
+    let project = Project::new();
+    fs::write(
+        project.path().join("src/random.luau"),
+        "return Rot.Rng.new(42)\n",
+    )
+    .unwrap();
+    let source = r#"--!strict
+local rng = require("./random")
+local items = { { id = "rifle" } }
+local selected: string = rng:choice(items).id
+local shuffled: { { id: string } } = rng.shuffle(rng, items)
+local flag: boolean = rng:choice({ false })
+local empty = rng:shuffle({})
+local function choice(values: { flag: boolean }): boolean
+  return values.flag
+end
+return selected, shuffled, flag, empty, choice({ flag = false })
+"#;
+    let path = project.path().join("src/main.tua");
+    fs::write(&path, source).unwrap();
+    let check = project.run("check");
+    assert!(check.status.success(), "{check:?}");
+
+    let source = r#"--!strict
+local rng = require("./random")
+local record = { flag = false }
+local shuffle = rng.shuffle
+rng:choice({ flag = false })
+shuffle(rng, record)
+rng:shuffle(({ ["flag"] = false }))
+"#;
+    fs::write(&path, source).unwrap();
+    let check = project.run("check");
+    assert!(!check.status.success(), "{check:?}");
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    let errors = stderr
+        .lines()
+        .filter(|line| line.contains(" error "))
+        .collect::<Vec<_>>();
+    let locations = ["main.tua:5:12", "main.tua:6:14", "main.tua:7:13"];
+    assert_eq!(errors.len(), locations.len(), "{stderr}");
+    for (error, location) in errors.iter().zip(locations) {
+        assert!(error.contains(location), "{error}");
+        assert!(
+            error.contains("Rot RNG expects an array of values"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn named_rng_streams_keep_legacy_sequences_and_run_on_emitted_lua() {
     let project = Project::new();
     let source = include_str!("fixtures/rot_stream.tua");

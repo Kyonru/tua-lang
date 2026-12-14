@@ -9893,3 +9893,32 @@ qualification, and M8 requires a replay using its final HEAD.
   `0ec0a02df19722c6ee5b23ae2e694c65ec63342222dcded00e492e2eef342148`.
   `docs.log` SHA
   `5feb17b9c9dad04d88bb38e7479c644428dd301eceecd490b94ccf78ab2015f6`.
+
+### Qualify Rot RNG array argument parity
+
+- GP.LIB.04. The archived checker rejects a named-field record passed to
+  `rng:shuffle` with TL1015. The native baseline accepted that record
+  because contextual table solving can supply a numeric indexer with an
+  `unknown` value to a record literal. An explicit initialization of an
+  array keeps its original element type across module imports.
+- The trusted `RotRng.choice` and `RotRng.shuffle` functions now check the
+  argument in the native inference callback before ordinary constraint
+  solving completes. The hook recognizes named-only literals and checked
+  record shapes, including grouped keys, methods stored in locals, and
+  imports. Upstream Luau still infers the generic result and checks
+  arity and subtype compatibility. The CLI control preserves boolean
+  and record elements, an empty shuffle, and a separate local `choice`.
+- The compared native probe checked zero modules on repeat and only the
+  consumer on its overlay edit. It placed each record diagnostic on the
+  authored operand. All five Rot CLI tests also passed with the emitted
+  Lua on PUC Lua 5.1.5 and LuaJIT 2.1.1700008891. The native dependency
+  pin, ABI and runtime contracts are the existing ones.
+- Evidence under `retirement/rot-arrays`:
+  `native-qualified.log` SHA
+  `caa657c7e0ebe7f02c88a0b709a56beb02450a4d8c382bab73d21a02e59954fe`.
+  `native-probe.json` SHA
+  `e9b04e1222b170ba7cde2aab53b268424009453b0f6b4468d23fea580a4b61e7`.
+  `linked-final.log` SHA
+  `5885ccc0198442968fc68f53e25bc5642b1b825f4044cc037d9a213ebadb9f92`.
+  `stock-lua51.log` and `stock-luajit.log` SHA
+  `4eabd190694031ce5477c26b9f5dab02beeea5abb0c4872bf743fd6157ddb510`.

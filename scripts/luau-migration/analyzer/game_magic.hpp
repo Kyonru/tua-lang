@@ -4,6 +4,7 @@
 // No second checker or inference from arbitrary source expressions.
 #include <Luau/GlobalTypes.h>
 #include <Luau/MagicFunctionContextualAssignment.h>
+#include "authored_expression.hpp"
 #include "ecs_magic.hpp"
 
 #include <Luau/Normalize.h>
@@ -21,6 +22,58 @@ struct TweenValues final : tua_ecs_spike::NewSolverMagic
 {
     bool infer(const MagicFunctionCallContext&) override
     {
+        return false;
+    }
+};
+
+// Luau accepts record-only tables as structurally compatible with arrays.
+// Rot consumes the sequence part of its operand and requires array input.
+struct RotArray final : tua_ecs_spike::NewSolverMagic
+{
+    bool infer(const MagicFunctionCallContext& context) override
+    {
+        const size_t index = context.callSite->self ? 0 : 1;
+        if (context.callSite->args.size != index + 1)
+            return false;
+        const auto [args, tail] = flatten(context.arguments);
+        if (tail || args.size() != 2)
+            return false;
+        const auto operand = context.callSite->args.data[index];
+        size_t budget = 4096;
+        if (recordLiteral(operand) || hasRecordOnlyAlternative(args[1], budget))
+            context.solver->reportError(GenericError{"Rot RNG expects an array of values"}, operand->location);
+        return false;
+    }
+
+    static bool recordLiteral(const AstExpr* operand)
+    {
+        const auto literal = tua_source::ungroup(operand)->as<AstExprTable>();
+        if (!literal || literal->items.size == 0 || literal->items.size > 4096)
+            return false;
+        return std::all_of(literal->items.begin(), literal->items.end(), [](const AstExprTable::Item& item) {
+            return item.kind == AstExprTable::Item::Record ||
+                (item.kind == AstExprTable::Item::General && item.key && tua_source::ungroup(item.key)->is<AstExprConstantString>());
+        });
+    }
+
+    static bool hasRecordOnlyAlternative(TypeId type, size_t& budget, size_t depth = 0)
+    {
+        if (!budget || depth >= 32)
+            return false;
+        --budget;
+        type = follow(type);
+        if (const auto table = get<TableType>(type))
+            return !table->indexer && !table->props.empty();
+        if (const auto metatable = get<MetatableType>(type))
+            return hasRecordOnlyAlternative(metatable->table, budget, depth + 1);
+        if (const auto alternatives = get<UnionType>(type))
+            for (auto alternative : alternatives->options)
+            {
+                if (!budget)
+                    break;
+                if (hasRecordOnlyAlternative(alternative, budget, depth + 1))
+                    return true;
+            }
         return false;
     }
 };
@@ -182,6 +235,14 @@ inline void registerHooks(GlobalTypes& globals)
             throw std::runtime_error("Missing trusted Tween instance/group contracts");
         attachTween(requiredCallableMember(item->type, "after"));
         attachTween(requiredCallableMember(group->type, "to"));
+    }
+    if (lookupHostBinding(globals, "Rot"))
+    {
+        const auto rng = globals.globalScope->lookupType("RotRng");
+        if (!rng)
+            throw std::runtime_error("Missing trusted Rot RNG contract");
+        for (const auto method : {"choice", "shuffle"})
+            attachMagicFunction(requiredCallableMember(rng->type, method), std::make_shared<RotArray>());
     }
     if (const auto shader = lookupHostBinding(globals, "ShaderScan"))
     {
