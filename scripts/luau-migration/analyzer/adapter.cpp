@@ -3546,9 +3546,12 @@ Json analyze(Session& session, Json& request, const std::shared_ptr<FrontendCanc
                 if (productionRequest(request))
                 {
                     std::optional<Json> memberContext;
+                    std::optional<std::string_view> luaDocTypePrefix;
+                    if (const auto prefix = query.find("luaDocTypePrefix"); prefix != query.end())
+                        luaDocTypePrefix = prefix->get_ref<const std::string&>();
                     result["completionMetadata"] = tua_editor::ownedCompletionMetadata(frontend, *module, *source, items, entry,
                         position, request, projection, cancellation, session.documentAnnotations,
-                        nativeLove && roles.value(entry, "authored") == "authored", completionTypes, &memberContext);
+                        nativeLove && roles.value(entry, "authored") == "authored", completionTypes, luaDocTypePrefix, &memberContext);
                     if (memberContext)
                         result["memberContext"] = std::move(*memberContext);
                     if (auto context = tua_editor::ownedRequireCompletionContext(*module, items, entry, position,

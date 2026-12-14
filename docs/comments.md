@@ -130,7 +130,8 @@ tag list and type forms. [Typing In Tua](typing.md) explains native annotations.
 - Type `---@` and invoke completion to see supported tags. Hover a tag to
   read its syntax and purpose, even while the function body is incomplete.
 - In supported annotation type positions, complete builtins and project aliases,
-  for example after `---@param player Pl`.
+  for example after `---@param player Pl`. In typed files, the suggestions
+  also follow imported namespaces, as in `---@param player Types.Pl`.
 - On a line containing only `---` immediately above a simple function declaration,
   invoke completion and select **document function**. It inserts parameter and
   explicit return annotations with description placeholders. It can use

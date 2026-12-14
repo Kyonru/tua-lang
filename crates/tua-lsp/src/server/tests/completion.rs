@@ -857,34 +857,44 @@ player.
     assert_completion_labels(server.output(), 2, ["hp"]);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_returns_lua_doc_tags_types_and_snippets() {
-    let uri = "file:///tmp/doc-completion.tua";
+    let uri = "file:///tmp/doc-completion.luau";
     let source = r#"type Player = { hp: number }
 ---
 local function damage(player: Player, amount: number): Player
+  return { hp = player.hp - amount }
 end
 ---@p
----@param player Pl
+---@param player PlSuffix
 "#;
+    let mut document_function = completion_request(4, uri, source, "---\nlocal function damage");
+    document_function["params"]["position"] =
+        lsp_position_with_offset(source, "---\nlocal function damage", 3);
     let output = run_messages(vec![
         initialize_with_completion_label_details(100),
         did_open(uri, source),
         completion_request(2, uri, source, "---@p"),
         completion_request(3, uri, source, "---@param player Pl"),
-        completion_request(4, uri, source, "---"),
+        document_function,
     ]);
 
-    assert_completion_labels(&output, 2, ["param", "type", "deprecated"]);
-    assert_completion_labels(&output, 3, ["Player", "SpritePlayer"]);
-    assert_completion_labels(&output, 4, ["document function"]);
-
-    let snippet = response_with_id(&output, 4)["result"][0].clone();
+    for tag in ["param", "type", "deprecated"] {
+        completion_with_label(&output, 2, tag);
+    }
+    for name in ["Player", "SpritePlayer"] {
+        let alias = completion_with_label(&output, 3, name);
+        assert_eq!(alias["kind"], 8);
+        assert_eq!(alias["textEdit"]["newText"], name);
+        assert_eq!(range_text(source, &alias["textEdit"]["range"]), "PlSuffix");
+    }
+    let snippet = completion_with_label(&output, 4, "document function");
 
     assert_eq!(snippet["kind"], 15);
     assert_eq!(snippet["insertTextFormat"], 2);
     assert_eq!(
-        snippet["insertText"],
-        "@param player Player ${1:description}\n---@param amount number ${2:description}\n---@return Player ${3:description}"
+        snippet["textEdit"]["newText"],
+        "---@param player Player ${1:description}\n---@param amount number ${2:description}\n---@return Player ${3:description}"
     );
 }
 #[test]

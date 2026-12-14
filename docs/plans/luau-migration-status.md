@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  all 640 cases with 550 passes, 90 failures and zero timeouts. It
+  all 640 cases with 551 passes, 89 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -8930,3 +8930,37 @@ qualification, and M8 requires a replay using its final HEAD.
   `711fc26c91ef64b144a9fb1ef766a773d680d1d1274b89b6c76fc5292664c5fc`.
   `inventory-comparison.json` SHA
   `1bda07fb3d66f0c2990d5899f2490b0df97e2bd0477fee500423d959673ed0c8`.
+- Typed LuaDoc type completions reuse the existing annotation context
+  reader, a Luau comment token and the checked lexical scope. Ordinary
+  type names use the pinned static Analysis archive's existing
+  `autocompleteTypeNames` function through a local declaration. Qualified
+  names read the checked imported bindings. No upstream source patch was
+  needed. The local and imported type edits preserved the authored CRLF
+  coordinates, replaced the complete selected token, and ignored the
+  matching spelling inside a long string. The warm request checked zero
+  modules. Actual LSP, API and MCP agreed on both edits, and the applied
+  fixture formatted, checked, built and ran under stock Lua 5.1 and LuaJIT.
+  All 105 selected LSP tests, Clippy, the docs build and AI tooling passed.
+  The 640-case inventory recovered the LuaDoc fixture with zero new
+  failures or timeouts. Evidence under `native-luadoc-type-completion`:
+  `native-comment-type-result.json` SHA
+  `e610b6bdd1928409eac1fa503aa6043641e4d3b93b8752ae8454234fcac5c050`.
+  `annotation-stdio-result.json` SHA
+  `748a9899e878c93d622e9b32fd72b3bbd48b3ca6125afe6404f5e5854d172e9c`.
+  `linked-tests.log` SHA
+  `04d743921534e3a19c62039c702d5cd868ba5c72529498362acf13c6b9157139`.
+  `inventory-comparison.json` SHA
+  `d87f5d1d4a2f3b23ba21ea3096987236b1f877c7037a37855892e338b9b15e47`.
+- The inlay route replay qualified range and unsaved-edit behavior for
+  loose, adopted and marker-free Lua, as well as adopted typed source.
+  In the paired runtime fixture, the frozen server returned a local
+  result type and call parameter hint from the authored Lua body. The
+  current server rejected hints on that body because its paired declaration
+  owns the module contract. TOML also returned an unclassified-entry
+  error in place of the frozen empty list. Keep these cases open and retain
+  the legacy inlay infrastructure pending a qualified replacement.
+  Evidence under `native-inlay-route-retirement`:
+  `before.json` SHA
+  `7d5ce93e90e1bf0f2c0de8c876d2bfddf093c8f0b821dffc56bdceeeef1791db`.
+  `frozen.json` SHA
+  `bccb23c677072e2c3e141a540c1e54828c6138a4580af2f47984f63bb0a594b4`.

@@ -182,6 +182,10 @@ impl LuauBytePosition {
 
     pub fn from_source_position(source: &str, position: SourcePosition) -> Option<Self> {
         let line = line_at(source, position.line)?;
+        Self::from_source_line(line, position)
+    }
+
+    fn from_source_line(line: &str, position: SourcePosition) -> Option<Self> {
         if position.column == 0 || position.column > line.chars().count() + 1 {
             return None;
         }
@@ -1253,6 +1257,8 @@ struct WireQuery<'a> {
     line: u32,
     column: u32,
     complete: bool,
+    #[serde(rename = "luaDocTypePrefix", skip_serializing_if = "Option::is_none")]
+    lua_doc_type_prefix: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     operation: Option<LuauEditorOperation>,
     #[serde(rename = "includeDeclaration", skip_serializing_if = "Option::is_none")]
@@ -2525,14 +2531,23 @@ fn make_delta<'a>(
         if !ids.insert(query.id.as_str()) {
             return Err(invalid("duplicate query ID"));
         }
+        let source_line = line_at(source, query.position.line)
+            .ok_or_else(|| invalid("query position outside authored source"))?;
         let LuauBytePosition(line, column) =
-            LuauBytePosition::from_source_position(source, query.position)
+            LuauBytePosition::from_source_line(source_line, query.position)
                 .ok_or_else(|| invalid("query position outside authored source"))?;
+        let lua_doc_type_prefix = query
+            .complete
+            .then(|| {
+                crate::completion::context::lua_doc_type_prefix(&source_line[..column as usize])
+            })
+            .flatten();
         queries.push(WireQuery {
             id: &query.id,
             line,
             column,
             complete: query.complete,
+            lua_doc_type_prefix,
             operation: query.operation,
             include_declaration: query
                 .options

@@ -298,15 +298,14 @@ fn lua_doc_type_annotation_context(
     position: SourcePosition,
 ) -> Option<CompletionContext> {
     let cursor = cursor.min(line.len());
-    let prefix = &line[..cursor];
-    let leading = prefix.len() - prefix.trim_start().len();
-    let trimmed = &prefix[leading..];
+    Some(CompletionContext::TypeAnnotation {
+        prefix: lua_doc_type_prefix(&line[..cursor])?.to_owned(),
+        position,
+    })
+}
 
-    if !trimmed.starts_with("---@") {
-        return None;
-    }
-
-    let after_marker = &trimmed[4..];
+pub(crate) fn lua_doc_type_prefix(before_cursor: &str) -> Option<&str> {
+    let after_marker = before_cursor.trim_start().strip_prefix("---@")?;
     let mut parts = after_marker.split_whitespace();
     let tag = parts.next()?;
     let rest_start = after_marker.find(tag)? + tag.len();
@@ -330,10 +329,7 @@ fn lua_doc_type_annotation_context(
         return None;
     }
 
-    Some(CompletionContext::TypeAnnotation {
-        prefix: prefix.to_owned(),
-        position,
-    })
+    Some(prefix)
 }
 
 fn current_type_prefix(type_text: &str) -> &str {

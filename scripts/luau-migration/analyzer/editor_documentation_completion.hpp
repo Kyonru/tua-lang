@@ -1,6 +1,14 @@
 #pragma once
 
 #include "editor_source_index.hpp"
+#include <Luau/AutocompleteTypes.h>
+
+namespace Luau
+{
+// This function is exported by the pinned static Analysis archive but has
+// no public declaration. Use the same type names as ordinary autocomplete.
+AutocompleteEntryMap autocompleteTypeNames(const Module&, const ScopePtr&, Position&, const std::vector<AstNode*>&);
+}
 
 namespace tua_editor
 {
@@ -10,6 +18,68 @@ struct DocumentationCompletion
     std::string text;
     std::string snippet;
 };
+
+inline const Comment* documentationLineComment(const SourceModule& source, Position cursor)
+{
+    const auto comment = std::lower_bound(source.commentLocations.begin(), source.commentLocations.end(), Position(cursor.line, 0),
+        [](const Comment& comment, Position point) { return comment.location.begin < point; });
+    return comment != source.commentLocations.end() && comment->type == Lexeme::Comment &&
+        comment->location.begin.line == cursor.line && comment->location.containsClosed(cursor) ? &*comment : nullptr;
+}
+
+struct DocumentationTypeNames
+{
+    AutocompleteEntryMap entries;
+    std::optional<Location> replacement;
+};
+
+inline std::optional<DocumentationTypeNames> documentationTypeNames(const SourceModule& source, const Module& module,
+    const IndexedEditorSource& view, Position cursor, std::string_view prefix)
+{
+    if (prefix.size() > cursor.column)
+        return std::nullopt;
+    const auto comment = documentationLineComment(source, cursor);
+    if (!comment || view.spelling(comment->location).substr(0, 4) != "---@")
+        return std::nullopt;
+    const Position begin(cursor.line, cursor.column - unsigned(prefix.size()));
+    if (!prefix.empty() && view.spelling(Location(begin, cursor)) != prefix)
+        return std::nullopt;
+    const auto tail = view.spelling(Location(cursor, comment->location.end));
+    const auto identifier = [](unsigned char ch) {
+        return ch == '_' || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+    };
+    const auto end = std::find_if_not(tail.begin(), tail.end(), identifier);
+    const Position finish(cursor.line, cursor.column + unsigned(end - tail.begin()));
+    DocumentationTypeNames result;
+    if (begin < finish)
+    {
+        result.replacement = view.exact(Location(begin, finish));
+        if (!result.replacement)
+            return std::nullopt;
+    }
+    auto scope = findScopeAtPosition(module, cursor);
+    if (!scope)
+        scope = module.getModuleScope();
+    const auto before = view.spelling(Location(comment->location.begin, begin));
+    if (!before.empty() && before.back() == '.')
+    {
+        auto last = before.end() - 1;
+        auto first = last;
+        while (first != before.begin() && identifier(first[-1]))
+            --first;
+        const std::string receiver(first, last);
+        for (; scope; scope = scope->parent)
+            if (const auto types = scope->importedTypeBindings.find(receiver); types != scope->importedTypeBindings.end())
+            {
+                for (const auto& [name, type] : types->second)
+                    result.entries.emplace(name, AutocompleteEntry{AutocompleteEntryKind::Type, type.type});
+                break;
+            }
+    }
+    else
+        result.entries = Luau::autocompleteTypeNames(module, scope, cursor, {});
+    return result;
+}
 
 inline bool simpleAnnotationType(const AstType* type, size_t depth = 0)
 {
@@ -37,10 +107,8 @@ inline std::optional<DocumentationCompletion> documentFunctionCompletion(const S
     const auto indent = view.spelling(Location(Position(cursor.line, 0), first));
     if (indent.find_first_not_of(" \t") != std::string_view::npos)
         return std::nullopt;
-    const auto comment = std::lower_bound(source.commentLocations.begin(), source.commentLocations.end(), first,
-        [](const Comment& comment, Position point) { return comment.location.begin < point; });
-    if (comment == source.commentLocations.end() || comment->type != Lexeme::Comment ||
-        comment->location.begin != first || !comment->location.containsClosed(cursor))
+    const auto comment = documentationLineComment(source, cursor);
+    if (!comment || comment->location.begin != first)
         return std::nullopt;
     const auto end = view.analysis.starts[cursor.line + 1];
     const auto offset = view.analysis.offset(cursor);

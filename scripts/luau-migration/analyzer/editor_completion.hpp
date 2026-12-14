@@ -618,18 +618,26 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
     Position cursor, const Json& request, const tua_domain_spike::ProjectionMapping& projection,
     const std::shared_ptr<FrontendCancellationToken>& cancellation,
     const tua_doc::Index& annotations, bool nativeLove, std::optional<TypeArena>& displayTypes,
-    std::optional<Json>* memberContext = nullptr)
+    std::optional<std::string_view> luaDocTypePrefix, std::optional<Json>* memberContext = nullptr)
 {
-    if (result.entryMap.size() > maxCompletionItems)
-        throw std::runtime_error("Native completion candidates exceed editor bound");
     Json metadata = Json::object();
     const auto text = request.at("sources").at(entry).get<std::string>();
     const auto mapped = projection.modules.find(entry);
     const auto mapping = projection.applied && mapped != projection.modules.end() ? &mapped->second : nullptr;
     IndexedEditorSource view{text, mapping};
-    if (result.entryMap.empty() && !cancellation->requested() &&
-        request.value("sourceRoles", Json::object()).value(entry, "authored") == "authored")
-        if (const auto doc = documentFunctionCompletion(source, module, view, cursor))
+    const bool authored = request.value("sourceRoles", Json::object()).value(entry, "authored") == "authored";
+    std::optional<Location> docTypeReplacement;
+    if (result.entryMap.empty() && authored && !cancellation->requested())
+    {
+        if (luaDocTypePrefix)
+        {
+            if (auto docTypes = documentationTypeNames(source, module, view, cursor, *luaDocTypePrefix))
+            {
+                docTypeReplacement = docTypes->replacement;
+                result.entryMap = std::move(docTypes->entries);
+            }
+        }
+        else if (const auto doc = documentFunctionCompletion(source, module, view, cursor))
         {
             constexpr const char* label = "document function";
             const AutocompleteEntry completion{AutocompleteEntryKind::GeneratedFunction};
@@ -645,13 +653,16 @@ inline Json ownedCompletionMetadata(Frontend& frontend, const Module& module, co
             (*facts)["documentation"] = "Generate LuaDoc parameter and return annotations with description placeholders.";
             return {{label, std::move(*facts)}};
         }
+    }
+    if (result.entryMap.size() > maxCompletionItems)
+        throw std::runtime_error("Native completion candidates exceed editor bound");
     const auto loveCallbackReplacement = nativeLove && !cancellation->requested()
         ? completeLoveCallbackDeclaration(frontend, module, source, result, view, cursor) : std::nullopt;
     const auto tableKey = completeConstructorKeys(module, result, view, cursor, displayTypes, *cancellation);
-    if (memberContext && request.value("sourceRoles", Json::object()).value(entry, "authored") == "authored")
+    if (memberContext && authored)
         *memberContext = memberUsageContext(result, view, cursor);
     CompletionDocumentation documentation{frontend, request, projection, cancellation};
-    const auto identifierToken = identifierCompletionToken(result, view, cursor);
+    const auto identifierToken = docTypeReplacement ? docTypeReplacement : identifierCompletionToken(result, view, cursor);
     auto last = result.ancestry.empty() ? nullptr : result.ancestry.back();
     std::optional<std::string_view> loveStringFilter;
     if (result.context == AutocompleteContext::String && result.ancestry.size() >= 2)
