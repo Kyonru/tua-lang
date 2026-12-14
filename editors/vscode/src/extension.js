@@ -347,7 +347,7 @@ async function startLanguageServer() {
     synchronize: {
       configurationSection: "tua",
       fileEvents: [
-        vscode.workspace.createFileSystemWatcher("**/*.{tua,lua,tdialogue}"),
+        vscode.workspace.createFileSystemWatcher("**/*.{tua,luau,lua,tdialogue}"),
         vscode.workspace.createFileSystemWatcher("**/tua.toml"),
       ],
     },

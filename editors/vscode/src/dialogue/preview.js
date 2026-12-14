@@ -86,7 +86,7 @@ function registerDialoguePreview({ configurationTarget, getClient }) {
     refresh.cancel();
     if (!panel) {
       panel = vscode.window.createWebviewPanel("tuaDialoguePreview", "Tua Dialogue Preview", vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] });
-      watcher = vscode.workspace.createFileSystemWatcher("**/*.{tdialogue,tua,lua,png,jpg,jpeg,webp}");
+      watcher = vscode.workspace.createFileSystemWatcher("**/*.{tdialogue,tua,luau,lua,png,jpg,jpeg,webp}");
       const onDiskChange = (uri, deleted) => {
         if (uri.toString() !== document?.uri.toString()) {
           if (!/\.(tua|luau|lua|png|jpe?g|webp)$/i.test(uri.toString())) return;

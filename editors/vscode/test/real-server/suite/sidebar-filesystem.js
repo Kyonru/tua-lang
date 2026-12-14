@@ -14,7 +14,7 @@ async function run() {
   const source = path.join(folder.uri.fsPath, "src");
   const mainPath = path.join(source, "main.tua");
   const helperPath = path.join(source, "helper.lua");
-  const extraPath = path.join(source, "extra.tua");
+  const extraPath = path.join(source, "extra.luau");
   const addedPath = path.join(source, "added.lua");
   const evidence = { vscode: vscode.version, steps: [] };
   const record = (step, rows) => evidence.steps.push({ step, rows });
@@ -101,9 +101,10 @@ async function run() {
     }
     record("changed-lua-export", await rows());
 
+    const extraModule = row => row.includes("extra.luau") && row.includes("dependencies");
+    await waitFor(() => rowExists(extraModule), "indexed Luau module before deletion", 10000);
     fs.unlinkSync(extraPath);
-    await waitFor(async () => !(await rowExists(row => row.includes("extra.tua") && row.includes("dependencies"))),
-      "deleted Tua module removed from Modules", 10000);
+    await waitFor(async () => !(await rowExists(extraModule)), "external Luau module deletion", 10000);
     record("deleted-module", await rows());
     assert.equal(browser.errors.length, 0, "workbench renderer exceptions");
     console.log("REAL_SERVER_SIDEBAR", JSON.stringify(evidence.steps.map(step => step.step)));

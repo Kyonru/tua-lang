@@ -18,10 +18,10 @@ async function main() {
   const project = path.join(temp, "project");
   const source = path.join(project, "src");
   fs.mkdirSync(source, { recursive: true });
-  fs.writeFileSync(path.join(project, "tua.toml"), 'source = "src"\nout = "build"\nmain = "main.tua"\n');
+  fs.writeFileSync(path.join(project, "tua.toml"), 'language = "luau"\nsource = "src"\nout = "build"\nmain = "main.tua"\n');
   fs.writeFileSync(path.join(source, "main.tua"), 'local helper = require "helper"\nreturn helper\n');
   fs.writeFileSync(path.join(source, "helper.lua"), "return { old = 1 }\n");
-  fs.writeFileSync(path.join(source, "extra.tua"), "return { extra = 2 }\n");
+  fs.writeFileSync(path.join(source, "extra.luau"), "return { extra = 2 }\n");
   const listener = net.createServer();
   await new Promise(resolve => listener.listen(0, "127.0.0.1", resolve));
   const port = listener.address().port;

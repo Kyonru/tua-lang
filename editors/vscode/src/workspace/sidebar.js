@@ -26,7 +26,7 @@ function registerWorkspaceSidebar({ getClient }) {
     provider.noteFileEvent();
     scheduleRefresh();
   };
-  const watcher = vscode.workspace.createFileSystemWatcher("**/*.{tua,lua,toml}");
+  const watcher = vscode.workspace.createFileSystemWatcher("**/*.{tua,luau,lua,toml}");
   return vscode.Disposable.from(provider, view, watcher,
     { dispose: () => clearTimeout(refreshTimer) },
     watcher.onDidCreate(scheduleFileRefresh),

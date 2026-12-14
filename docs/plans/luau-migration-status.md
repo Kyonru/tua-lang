@@ -10301,3 +10301,13 @@ qualification, and M8 requires a replay using its final HEAD.
   `36361fd9724cb2081533d2c8c055c4e00ad3b3a879a575a027abdaf32741c73c`,
   and `linked-hover.log` SHA
   `08811e7dc129f2b06e2009cf7af71f2f394d557af7c4a843d0e1bc35e2036d60`.
+
+### Watch both adopted source suffixes in installed editors
+
+- The LSP client, workspace sidebar, and Dialogue preview now watch
+  `.luau` alongside `.tua` and the applicable stock Lua files. The installed
+  VSIX sidebar replay confirmed a closed `.luau` module appeared in the
+  project graph and then disappeared after an external deletion. It also
+  passed the existing stock Lua and unsaved module update cases. Under
+  `retirement/installed-hover-qualification`, `sidebar-luau-final-fixture.log`
+  SHA `d091be2a03b29143b3a6a25d40f2731cdce3727b3443dffe5aa1db0af77d8cf4`.
