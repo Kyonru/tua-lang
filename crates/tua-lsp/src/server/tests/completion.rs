@@ -223,16 +223,18 @@ local controls = input({
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn did_change_configuration_can_enable_completion_sequence_ranking() {
     let temp = TempProject::new("configuration-completion-sequence-ranking");
-    let source = r#"type Sprite = { pause: number, play: number, stop: number }
+    let source = r#"type Playback = { pause: number, play: number, stop: number }
 local stop = 1
-local stopAgain = stop
-local sprite: Sprite = {}
+print(stop)
+local sprite: Playback = { pause = 0, play = 0, stop = 0 }
 local current = sprite.
 "#;
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write("tua.toml", "language = 'luau'\nsource = 'src'\n");
+    temp.write("src/main.tua", source);
 
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -255,6 +257,17 @@ local current = sprite.
     server.send(completion_request(3, &uri, source, "sprite."));
 
     assert_completion_labels(server.output(), 3, ["stop", "pause", "play"]);
+    let stop = completion_with_label(server.output(), 3, "stop");
+    let pause = completion_with_label(server.output(), 3, "pause");
+    assert_eq!(stop["detail"], "number");
+    assert_eq!(pause["detail"], "number");
+    assert!(stop["sortText"].as_str().unwrap() < pause["sortText"].as_str().unwrap());
+
+    server.send(did_change_configuration(json!({
+        "completion": { "sequenceRanking": { "enabled": false } }
+    })));
+    server.send(completion_request(4, &uri, source, "sprite."));
+    assert_completion_labels(server.output(), 4, ["pause", "play", "stop"]);
 }
 #[test]
 fn did_change_configuration_can_enable_multi_token_completion() {

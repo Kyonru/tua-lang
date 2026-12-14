@@ -1273,6 +1273,7 @@ impl AnalysisHost {
                     definitions,
                     config,
                     jit: &self.config_for_path(path).jit,
+                    completion_sequence_ranking: &self.completion_sequence_ranking,
                     allow_incomplete,
                     include_usage_facts,
                 },

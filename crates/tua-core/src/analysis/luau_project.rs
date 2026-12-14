@@ -600,6 +600,7 @@ pub(super) struct ProjectRequest<'a> {
     pub definitions: &'a str,
     pub config: &'a EffectiveLuauConfig,
     pub jit: &'a crate::JitConfig,
+    pub completion_sequence_ranking: &'a crate::completion::CompletionSequenceRankingConfig,
     pub allow_incomplete: bool,
     pub include_usage_facts: bool,
 }
@@ -1807,6 +1808,17 @@ impl ProjectSession {
                 {
                     self.member_usage
                         .rank(query, request.entry, expected.position);
+                    if request.completion_sequence_ranking.enabled && !query.completions.is_empty()
+                    {
+                        if let Some(source) = request.snapshot.source(request.entry) {
+                            crate::completion::sequence::rank_checked_completion_sequence(
+                                query,
+                                source,
+                                expected.position,
+                                request.completion_sequence_ranking,
+                            );
+                        }
+                    }
                 }
             }
         }

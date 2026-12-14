@@ -72,7 +72,7 @@ legacy deletion is authorized by a partial spike.
   isolation. Standalone typed and stock Lua buffers now use the retained
   frontend for editor queries outside a project, including source-only
   inline completion and LuaCATS. The latest isolated editor inventory ran
-  642 cases with 563 passes, 79 failures and zero timeouts. It
+  642 cases with 564 passes, 78 failures and zero timeouts. It
   consolidated three old class-editor fixtures into a checked prototype
   replay of the same completion, documentation, signature, return-pack
   and navigation behavior, and recovered asset navigation, Sprite
@@ -83,7 +83,8 @@ legacy deletion is authorized by a partial spike.
   expression extraction and inlining, exact identifier completion edits,
   source documentation refresh and standard completion during incomplete
   typing. Assignment result-pack checks and authored parser recovery
-  diagnostics passed their focused replays.
+  diagnostics passed their focused replays. The optional sequence
+  ranker now reorders checked Luau completions in the retained session.
   The remaining editor fixtures, legacy
   retirement and exact final host, package and latency qualification
   are pending. Intel editor qualification stays local.
@@ -9113,3 +9114,29 @@ qualification, and M8 requires a replay using its final HEAD.
   `c7723a41e0460fd66bc5e0f6c322c534f035e824e2204f7b803f2301fd037264`.
   `inventory-comparison.json` SHA
   `b59e144054e0658e847509eac06a2c47362d82b180f93f83b95f43cb5a8ddb1f`.
+  The all-target CLI and LSP Clippy pass completed after that commit.
+  `clippy.log` SHA
+  `652123d0374a040d6cdd787452622a82db55bc9e9c25b72f92c911238e895653`.
+- The existing optional local sequence ranker runs over Luau's real
+  binding and property candidates in the shared Core query. It preserves
+  checked types and the upstream expected-type groups. The scorer uses
+  the configured candidate and time limits and bounds its Unicode
+  context at a UTF-8 boundary. The stdio replay switched ranking on
+  and off in the same open buffer, kept exact candidate details and
+  matched the default ordering with a zero candidate budget. This
+  happened in one retained Frontend with no rebuilds, checked modules
+  or recomputed module resolutions on the four queries. The medium
+  fixture ranking smoke, targeted configuration regression, 105
+  selected LSP tests and shipping Clippy passed. The 642-case inventory
+  recovered the sequence-ranking case with zero other changes or
+  timeouts. Evidence under `native-completion-preferences`:
+  `baseline.json` SHA
+  `c573a628bf20e0ee670e33ecad3a389fadabee183f9605b18acf8b819cd0aee4`.
+  `candidate.json` SHA
+  `195579d023bba5c9100ca2a92c9fdd44b2dde0a8c2e883c7862b19d689d6e05c`.
+  `candidate-health.json` SHA
+  `3d85f296b9c430b64b1176401d55532481bf09e48aa0b20557444aed6354f93e`.
+  `sequence-related.log` SHA
+  `93df44ef6551cfcafacf805bc1b03510d40e234670222db19c211423090310e4`.
+  `inventory-comparison.json` SHA
+  `c3009c6b7c61e38610c63bc019e5d4784d03b77362f8a083334a0620b67764a0`.

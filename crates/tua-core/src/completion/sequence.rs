@@ -60,9 +60,9 @@ impl CompletionSequenceContextSnapshot {
             })
             .unwrap_or_default();
         let before_cursor = source_before_position(source, position);
-        let before_cursor = before_cursor
-            .get(before_cursor.len().saturating_sub(MAX_CONTEXT_CHARS)..)
-            .unwrap_or(before_cursor);
+        let start =
+            before_cursor.ceil_char_boundary(before_cursor.len().saturating_sub(MAX_CONTEXT_CHARS));
+        let before_cursor = &before_cursor[start..];
 
         Self {
             prefix: prefix.to_owned(),
@@ -195,6 +195,78 @@ pub(crate) fn score_completion_sequence(
     };
 
     result.unwrap_or_default()
+}
+
+#[cfg(feature = "luau-migration-spike")]
+pub(crate) fn rank_checked_completion_sequence(
+    query: &mut crate::analysis::luau_spike::LuauQueryResult,
+    source: &str,
+    position: SourcePosition,
+    config: &CompletionSequenceRankingConfig,
+) {
+    use crate::analysis::luau_spike::LuauCompletionEntryKind;
+
+    if !config.enabled || config.timeout_ms == 0 || config.max_candidates == 0 {
+        return;
+    }
+
+    let candidates = query
+        .ordered_completions()
+        .into_iter()
+        .filter_map(|(label, detail)| {
+            let fact = query.completion_metadata.get(label)?;
+            let kind = match fact.kind {
+                LuauCompletionEntryKind::Binding => "binding",
+                LuauCompletionEntryKind::Property => "property",
+                _ => return None,
+            };
+            let has_documentation =
+                fact.documentation.is_some() || fact.documentation_symbol.is_some();
+            Some((label, detail, kind, has_documentation))
+        })
+        .take(config.max_candidates)
+        .enumerate()
+        .map(
+            |(index, (label, detail, kind, has_documentation))| CompletionSequenceCandidate {
+                index,
+                label: label.clone(),
+                kind: kind.to_owned(),
+                detail: detail.clone(),
+                has_documentation,
+            },
+        )
+        .collect::<Vec<_>>();
+    if candidates.is_empty() {
+        return;
+    }
+
+    let receiver = query
+        .member_context
+        .as_ref()
+        .and_then(|context| context.receiver.as_ref())
+        .map(|receiver| std::slice::from_ref(&receiver.name))
+        .unwrap_or_default();
+    let context = CompletionSequenceContextSnapshot::from_source(source, position, "", receiver);
+    let labels = candidates
+        .iter()
+        .map(|candidate| candidate.label.clone())
+        .collect::<Vec<_>>();
+    for evidence in score_completion_sequence(
+        config,
+        CompletionSequenceRankingInput {
+            context,
+            candidates,
+        },
+    ) {
+        let Some(label) = labels.get(evidence.candidate_index) else {
+            continue;
+        };
+        if let Some(fact) = query.completion_metadata.get_mut(label) {
+            fact.usage_score = fact
+                .usage_score
+                .saturating_add(u32::try_from(evidence.score).unwrap_or_default());
+        }
+    }
 }
 
 fn source_before_position(source: &str, position: SourcePosition) -> &str {
