@@ -1461,18 +1461,28 @@ return {
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_auto_imports_exported_types_in_type_positions() {
     let temp = TempProject::new("type-auto-import-completion");
-    let main = "local player: Pla = nil\n";
+    let main = "local player: Pla = { name = \"Ada\", health = 100 }\nreturn player\n";
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    temp.write("src/main.tua", main);
     temp.write(
         "src/types.d.tua",
-        "export type Player = { name: string, health: number }\n",
+        r#"export type Player = { name: string, health: number }
+local function interface(): { Player: Player }
+  error("analysis-only")
+end
+return interface()
+"#,
     );
     temp.write(
         "src/player.tua",
-        "local function PlayerFactory() return {} end\nreturn { PlayerFactory = PlayerFactory }\n",
+        "local function PlayerFactory()\n  return {}\nend\nreturn { PlayerFactory = PlayerFactory }\n",
     );
 
     let main_uri = temp.uri_for("src/main.tua");
@@ -1485,24 +1495,21 @@ fn completion_auto_imports_exported_types_in_type_positions() {
     server.send(completion_request(2, &main_uri, main, "Pla"));
 
     let completion = completion_with_label(server.output(), 2, "Player");
-    let labels = response_with_id(server.output(), 2)["result"]
-        .as_array()
-        .expect("completion result should be an array")
-        .iter()
-        .filter_map(|item| item["label"].as_str())
-        .collect::<Vec<_>>();
+    let labels = completion_labels(server.output(), 2);
     assert!(!labels.contains(&"PlayerFactory"));
-    assert_eq!(completion["insertText"], "Player");
-    assert_eq!(completion["data"]["sourceModule"], "types");
-    assert!(completion["labelDetails"]["description"]
-        .as_str()
-        .is_some_and(|detail| detail.starts_with("auto import type from types:")));
+    assert_eq!(completion["textEdit"]["newText"], "Player");
+    assert_eq!(range_text(main, &completion["textEdit"]["range"]), "Pla");
+    assert_eq!(completion["data"]["sourceModule"], "./types");
+    assert_eq!(
+        completion["labelDetails"]["description"],
+        "Import type from ./types"
+    );
 
     server.send(completion_resolve_request(3, completion));
     let resolved = &response_with_id(server.output(), 3)["result"];
     assert_eq!(
         resolved["additionalTextEdits"][0]["newText"],
-        "import type { Player } from \"./types\"\n"
+        "type Player = index<typeof(require(\"./types\")), \"Player\">\n"
     );
     assert_eq!(
         resolved["additionalTextEdits"][0]["range"],
@@ -1582,18 +1589,33 @@ return Shared.version, player
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn completion_auto_imports_reexported_type_aliases() {
     let temp = TempProject::new("type-auto-import-reexport");
-    let main = "local player: Her = nil\n";
+    let main = "local player: Her = { name = \"Ada\" }\nreturn player\n";
 
-    temp.write("tua.toml", "source = \"src\"\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    temp.write("src/main.tua", main);
     temp.write(
         "src/models.d.tua",
-        "export type Player = { name: string }\n",
+        r#"export type Player = { name: string }
+local function interface(): { Player: Player }
+  error("analysis-only")
+end
+return interface()
+"#,
     );
     temp.write(
         "src/api.d.tua",
-        "export type { Player as Hero } from \"./models\"\n",
+        r#"export type Hero = index<typeof(require("./models")), "Player">
+local function interface(): { Hero: Hero }
+  error("analysis-only")
+end
+return interface()
+"#,
     );
 
     let main_uri = temp.uri_for("src/main.tua");
@@ -1603,13 +1625,14 @@ fn completion_auto_imports_reexported_type_aliases() {
     server.send(completion_request(2, &main_uri, main, "Her"));
 
     let completion = completion_with_label(server.output(), 2, "Hero");
-    assert_eq!(completion["data"]["sourceModule"], "api");
+    assert_eq!(completion["data"]["sourceModule"], "./api");
     server.send(completion_resolve_request(3, completion));
     let resolved = &response_with_id(server.output(), 3)["result"];
-    assert_eq!(resolved["insertText"], "Hero");
+    assert_eq!(resolved["textEdit"]["newText"], "Hero");
+    assert_eq!(range_text(main, &resolved["textEdit"]["range"]), "Her");
     assert_eq!(
         resolved["additionalTextEdits"][0]["newText"],
-        "import type { Hero } from \"./api\"\n"
+        "type Hero = index<typeof(require(\"./api\")), \"Hero\">\n"
     );
 }
 #[test]

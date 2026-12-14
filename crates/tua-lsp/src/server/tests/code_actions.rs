@@ -243,12 +243,25 @@ fn code_action_does_not_create_a_module_through_a_directory_outside_the_workspac
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn code_action_imports_unknown_exported_type() {
     let temp = TempProject::new("code-action-import-type");
-    let source = "local player: Player = nil\n";
+    let source = "local player: Player = { name = \"Ada\" }\nreturn player\n";
 
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/types.d.tua", "export type Player = { name: string }\n");
+    temp.write(
+        "tua.toml",
+        "language = 'luau'\nsource = 'src'\ntarget = 'lua51'\n",
+    );
+    temp.write("src/main.tua", source);
+    temp.write(
+        "src/types.d.tua",
+        r#"export type Player = { name: string }
+local function interface(): { Player: Player }
+  error("analysis-only")
+end
+return interface()
+"#,
+    );
 
     let uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
@@ -256,7 +269,9 @@ fn code_action_imports_unknown_exported_type() {
     server.send(did_open(&uri, source));
     let diagnostic = last_published_diagnostics(server.output(), &uri)
         .into_iter()
-        .find(|diagnostic| diagnostic["code"] == "TL1001")
+        .find(|diagnostic| {
+            diagnostic["code"] == "TL1100" && range_text(source, &diagnostic["range"]) == "Player"
+        })
         .expect("unknown type diagnostic should be published");
 
     server.send(code_action_request(
@@ -265,7 +280,7 @@ fn code_action_imports_unknown_exported_type() {
         0,
         0,
         0,
-        source.trim_end().len(),
+        source.lines().next().unwrap().len(),
         vec![diagnostic],
     ));
 
@@ -273,12 +288,12 @@ fn code_action_imports_unknown_exported_type() {
         .as_array()
         .expect("code actions should be an array")
         .iter()
-        .find(|action| action["title"] == "Import type `Player` from `types`")
+        .find(|action| action["title"] == "Import type 'Player' from ./types")
         .expect("type import quick fix should be present");
     assert_eq!(action["kind"], "quickfix");
     assert_eq!(
         action["edit"]["changes"][&uri][0]["newText"],
-        "import type { Player } from \"./types\"\n"
+        "type Player = index<typeof(require(\"./types\")), \"Player\">\n"
     );
 }
 

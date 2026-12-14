@@ -7471,3 +7471,28 @@ qualification, and M8 requires a replay using its final HEAD.
   `a9a8b76e6f7106c77fba0178640b9dbda5dd9ba72a66e943c590c89bef927e34`.
   `native-rejected-runtime-edge/report.json` SHA
   `a619d8bbe975c4c528f97b01dd83394037c02d57f0114e522a85170662d01380`.
+- The current compiler passed all 43 offline model reference tasks and
+  their 43 mutation controls. These use the embedded language contract
+  and no model service.
+  `native-existing-type-namespace/llm-reference.json` SHA
+  `b25b60570c3e6517a49b35a0b167c1f8bba4d3643ee9f132ebd83e4ecf92146f`.
+  `native-existing-type-namespace/llm-mutants.json` SHA
+  `5c8acb1940cfa125ea756514dba1f286eaa17b6585870f07cf6d99748d96392b`.
+- The adopted value-completion baseline omits `makePlayer` when the
+  author types an unqualified `make` prefix, including a document that
+  already requires the provider. `Factory.make` returned the checked
+  export through ordinary native completion. Runtime value auto-import
+  and reuse of an existing value namespace still need parity evidence
+  before retiring the old value-import adapter. Candidate discovery must
+  stay bounded, and emitted imports must use the shared runtime resolver.
+  `native-value-import-baseline/report.json` SHA
+  `e00a25112e8b9152897238b2185c849fdafc06544e543d0f17add2f244a4fb10`.
+- Three original exported-type completion and quick-fix fixtures now
+  exercise standard Luau declaration contracts. The linked run passed
+  exact edits, completion labels, re-exports and resolve with the current
+  adopted route. All eight fixture source copies already matched Tua's
+  formatter and passed the second format check.
+  `native-adopted-type-import-fixtures/linked.log` SHA
+  `2d5d7ce3ddbcb361e3e40d04ea5a08cdc1447f376848aa0e546341a855de3f16`.
+  `native-adopted-type-import-fixtures/format.json` SHA
+  `3561e0bea25ab4ead0000941e2f61c6a0b011e47017ea718cb87ae74920a90b1`.
