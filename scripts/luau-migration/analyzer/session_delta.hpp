@@ -427,10 +427,14 @@ inline void applyChanges(DeltaSession& next, const Json& request, bool initial)
     {
         if (!next.sources.count(key.first) || !next.sources.count(target))
             throw std::runtime_error("Resolution edge references removed or missing source");
-        if (next.sources.at(key.first).role != "authored" && next.sources.at(key.first).role != "dialogue-interface")
+        const auto& role = next.sources.at(key.first).role;
+        const bool executesRuntime = next.runtimeRequireEdges.count(key);
+        // The host verifies each LuaCATS dependency against the exact
+        // authored literal. Generated interfaces never execute that import.
+        if (role != "authored" && role != "dialogue-interface" && (role != "luacats-interface" || executesRuntime))
             throw std::runtime_error("Generated interface has unqualified require edge");
         bytes += key.first.size() + key.second.size() + target.size();
-        if (next.runtimeRequireEdges.count(key) && next.sources.at(target).role == "host-interface")
+        if (executesRuntime && next.sources.at(target).role == "host-interface")
             throw std::runtime_error("Authored runtime require names a virtual host module");
         if (bytes > maxSnapshotBytes)
             throw std::runtime_error("Authored snapshot exceeds bound");

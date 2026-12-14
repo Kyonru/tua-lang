@@ -873,6 +873,71 @@ return { advance = advance }
 }
 
 #[test]
+fn adopted_luajit_luacats_interface_checks_imported_exported_types() {
+    let project = TempProject::new("adopted-luajit-luacats-import");
+    project.write("tua.toml", CONFIG);
+    let types = "export type Payload<T> = { hp: T }\nreturn {}\n";
+    project.write("src/types.luau", types);
+    let provider = r#"local Types = require("types")
+local _serial = 1ULL
+
+--- Keeps the supplied payload.
+---@param input Types.Payload<number>
+---@return Types.Payload<number>
+local function preserve(input)
+  return input
+end
+
+return { preserve = preserve }
+"#;
+    project.write("src/provider.lua", provider);
+    let source = r#"local Provider = require("provider")
+local result = Provider.preserve({ hp = 7 })
+return result.hp
+"#;
+    project.write("src/main.tua", source);
+    let provider_uri = project.uri_for("src/provider.lua");
+    let types_uri = project.uri_for("src/types.luau");
+    let uri = project.uri_for("src/main.tua");
+    let mut server = TestServer::new();
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+    server.send(did_open(&provider_uri, provider));
+    server.send(did_open(&types_uri, types));
+    server.send(did_open(&uri, source));
+    server.send(pull(2, &provider_uri));
+    server.send(pull(3, &uri));
+    server.send(hover_after(4, &uri, source, "return result.h"));
+    assert!(document_diagnostic_items(server.output(), 2).is_empty());
+    assert!(document_diagnostic_items(server.output(), 3).is_empty());
+    assert_native_hover(server.output(), 4, "hp: number");
+
+    let changed = types.replace("hp: T", "hp: T, active: boolean");
+    server.send(did_change(&types_uri, &changed, 2));
+    server.send(pull(5, &uri));
+    let diagnostics = document_diagnostic_items(server.output(), 5);
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic["code"] == "TL1100"
+                && diagnostic["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("active"))
+        }),
+        "{diagnostics:?}"
+    );
+
+    let missing = provider.replace("\"types\"", "\"missing_types\"");
+    server.send(did_change(&provider_uri, &missing, 2));
+    server.send(pull(6, &provider_uri));
+    let diagnostics = document_diagnostic_items(server.output(), 6);
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            range_text(&missing, &diagnostic["range"]) == r#""missing_types""#
+        }),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
 fn adopted_dynamic_requires_keep_unknown_results_and_exact_static_contracts() {
     let project = TempProject::new("adopted-dynamic-require");
     project.write("tua.toml", CONFIG);

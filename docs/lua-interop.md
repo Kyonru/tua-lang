@@ -67,6 +67,11 @@ return a module value. Hover and diagnostics use the original Lua locations.
 Importers see checked contracts for exported functions. The build copies
 the original Lua file unchanged.
 
+A LuaCATS contract can also use a type exported by a project module. For
+example, with `local Types = require("types")`, a parameter can use
+`---@param input Types.Payload`. A generated interface for LuaJIT-only
+source keeps that checked type dependency and its original source location.
+
 Lua-only projects also validate authored Lua syntax in `tua check` and
 `tua build`. A LuaJIT script with no static export can receive syntax
 diagnostics in the editor. Importing it from checked Luau still requires a

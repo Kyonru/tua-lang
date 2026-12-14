@@ -90,6 +90,7 @@ pub struct LuaCatsProjection {
     pub origins: Vec<LuaCatsOrigin>,
     pub annotations: Vec<LuaDocAnnotation>,
     pub annotation_diagnostics: Vec<Diagnostic>,
+    pub(crate) requires: Vec<super::luau_spike::LuauProjectedRequire>,
     pub(crate) body_insertions: Arc<Vec<LuauGeneratedDataInsertion>>,
 }
 
@@ -357,6 +358,91 @@ struct Alias {
     name: String,
     name_source: Range<usize>,
     ty: TypeContract,
+}
+
+struct ImportedNamespace {
+    literal: String,
+    source: Range<usize>,
+    visible: usize,
+    generated_name: String,
+}
+
+fn imported_namespaces(extractor: &Extractor<'_>) -> BTreeMap<String, ImportedNamespace> {
+    let block = extractor.parsed.ast.nodes();
+    let candidates = block
+        .stmts()
+        .filter_map(|statement| {
+            let Stmt::LocalAssignment(assignment) = statement else {
+                return None;
+            };
+            let Expression::FunctionCall(call) = assignment.expressions().iter().next()? else {
+                return None;
+            };
+            let ast::Prefix::Name(callee) = call.prefix() else {
+                return None;
+            };
+            if token_text(callee) != "require"
+                || assignment.names().iter().count() != 1
+                || assignment.expressions().iter().count() != 1
+                || call.suffixes().count() != 1
+            {
+                return None;
+            }
+            let arguments = crate::ast_utils::anonymous_suffix_arguments(call.suffixes().next()?)?;
+            let token = match arguments {
+                ast::FunctionArgs::String(token) => token,
+                ast::FunctionArgs::Parentheses { arguments, .. } if arguments.len() == 1 => {
+                    let Expression::String(token) = arguments.iter().next()? else {
+                        return None;
+                    };
+                    token
+                }
+                _ => return None,
+            };
+            Some((assignment, call, token))
+        })
+        .collect::<Vec<_>>();
+    if candidates.is_empty() {
+        return BTreeMap::new();
+    }
+    let scope = crate::scope::stock_lua_scope_map(extractor.parsed);
+    if scope.has_global_write("require") || scope.has_global_write("_G") {
+        return BTreeMap::new();
+    }
+    let assigned = block
+        .stmts()
+        .flat_map(assigned_roots)
+        .collect::<BTreeSet<_>>();
+    let mut declarations = BTreeMap::<&str, usize>::new();
+    for declaration in scope.declarations() {
+        if declaration.kind != crate::scope::ScopeDeclarationKind::TableField {
+            *declarations.entry(&declaration.name).or_default() += 1;
+        }
+    }
+    candidates
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, (assignment, call, token))| {
+            let name = token_text(assignment.names().iter().next()?);
+            if declarations.get(name.as_str()) != Some(&1)
+                || assigned.contains(&name)
+                || !crate::asset::loader_binding_is_builtin(&scope, call)
+            {
+                return None;
+            }
+            let literal = crate::asset::string_literal_value(token)?;
+            super::luau_spike::validate_require_literal(&literal).ok()?;
+            Some((
+                name,
+                ImportedNamespace {
+                    literal,
+                    source: extractor.coordinates.node(token)?,
+                    visible: extractor.coordinates.node(assignment)?.end,
+                    generated_name: format!("{GENERATED_PREFIX}Import{index}"),
+                },
+            ))
+        })
+        .collect()
 }
 
 struct Extractor<'a> {
@@ -1590,7 +1676,7 @@ pub(crate) fn render_type(
     receiver: Option<&str>,
     depth: usize,
 ) -> Result<String, String> {
-    render_type_with_views(ty, receiver, depth, &BTreeSet::new(), false)
+    render_type_with_views(ty, receiver, depth, &BTreeSet::new(), false, &mut |_| None)
 }
 
 // A qualified host input record is read by the runtime, not written
@@ -1603,28 +1689,30 @@ fn render_type_with_views(
     depth: usize,
     views: &BTreeSet<String>,
     input: bool,
+    qualified: &mut dyn FnMut(&str) -> Option<String>,
 ) -> Result<String, String> {
     if depth > MAX_DEPTH {
         return Err("LuaCATS type nesting exceeds bound".into());
     }
-    let recurse = |ty: &TuaType| render_type_with_views(ty, receiver, depth + 1, views, input);
-    let named = |name: &str| {
+    let named = |name: &str, qualified: &mut dyn FnMut(&str) -> Option<String>| {
         if input && views.contains(name) {
             Ok(format!("{name}Input"))
+        } else if let Some(mapped) = qualified(name) {
+            Ok(mapped)
         } else {
             named_type(name, receiver)
         }
     };
     Ok(match ty {
-        TuaType::Named(name) | TuaType::Parameter { name, .. } => named(name)?,
+        TuaType::Named(name) | TuaType::Parameter { name, .. } => named(name, qualified)?,
         TuaType::Applied {
             name, arguments, ..
         } => {
             let args = arguments
                 .iter()
-                .map(recurse)
+                .map(|ty| render_type_with_views(ty, receiver, depth + 1, views, input, qualified))
                 .collect::<Result<Vec<_>, _>>()?;
-            format!("{}<{}>", named(name)?, args.join(", "))
+            format!("{}<{}>", named(name, qualified)?, args.join(", "))
         }
         TuaType::StringLiteral(value) => {
             if value.contains('\\') {
@@ -1636,7 +1724,7 @@ fn render_type_with_views(
             "({})",
             types
                 .iter()
-                .map(recurse)
+                .map(|ty| render_type_with_views(ty, receiver, depth + 1, views, input, qualified))
                 .collect::<Result<Vec<_>, _>>()?
                 .join(" | ")
         ),
@@ -1644,7 +1732,7 @@ fn render_type_with_views(
         // collection contracts into views of their element types.
         TuaType::Array(item) => format!(
             "{{ {} }}",
-            render_type_with_views(item, receiver, depth + 1, views, false)?
+            render_type_with_views(item, receiver, depth + 1, views, false, qualified)?
         ),
         TuaType::Tuple(_) => return Err(
             "heterogeneous positional LuaCATS tuple has no qualified Luau record representation"
@@ -1653,8 +1741,8 @@ fn render_type_with_views(
         TuaType::Dictionary { key, value } => {
             format!(
                 "{{ [{}]: {} }}",
-                render_type_with_views(key, receiver, depth + 1, views, false)?,
-                render_type_with_views(value, receiver, depth + 1, views, false)?
+                render_type_with_views(key, receiver, depth + 1, views, false, qualified)?,
+                render_type_with_views(value, receiver, depth + 1, views, false, qualified)?
             )
         }
         TuaType::Table(fields) => {
@@ -1664,7 +1752,17 @@ fn render_type_with_views(
                     Ok(format!(
                         "{}: {}",
                         type_key(&field.name, depth + 1)?,
-                        optional_type(recurse(&field.ty)?, field.optional),
+                        optional_type(
+                            render_type_with_views(
+                                &field.ty,
+                                receiver,
+                                depth + 1,
+                                views,
+                                input,
+                                qualified
+                            )?,
+                            field.optional,
+                        ),
                     ))
                 })
                 .collect::<Result<Vec<_>, String>>()?;
@@ -1678,7 +1776,14 @@ fn render_type_with_views(
                 .iter()
                 .map(|parameter| {
                     let ty = optional_type(
-                        render_type_with_views(&parameter.ty, receiver, depth + 1, views, !input)?,
+                        render_type_with_views(
+                            &parameter.ty,
+                            receiver,
+                            depth + 1,
+                            views,
+                            !input,
+                            qualified,
+                        )?,
                         parameter.optional,
                     );
                     if parameter.variadic {
@@ -1693,7 +1798,14 @@ fn render_type_with_views(
                     }
                 })
                 .collect::<Result<Vec<_>, String>>()?;
-            let returns = returns_type(returns.iter().map(recurse).collect::<Result<Vec<_>, _>>()?);
+            let returns = returns_type(
+                returns
+                    .iter()
+                    .map(|ty| {
+                        render_type_with_views(ty, receiver, depth + 1, views, input, qualified)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
+            );
             format!("({}) -> {returns}", parameters.join(", "))
         }
     })
@@ -1704,6 +1816,8 @@ struct Writer {
     source: String,
     origins: Vec<LuaCatsOrigin>,
     input_views: BTreeSet<String>,
+    imported_namespaces: BTreeMap<String, ImportedNamespace>,
+    used_imports: BTreeSet<String>,
 }
 
 impl Writer {
@@ -1754,6 +1868,18 @@ impl Writer {
         name: &str,
         optional: bool,
     ) -> Result<(), String> {
+        let mut qualified = |name: &str| {
+            let (prefix, member) = name.split_once('.')?;
+            if !identifier(member) {
+                return None;
+            }
+            let import = self.imported_namespaces.get(prefix)?;
+            if import.visible > contract.source.start {
+                return None;
+            }
+            self.used_imports.insert(prefix.into());
+            Some(format!("{}.{member}", import.generated_name))
+        };
         let ty = optional_type(
             render_type_with_views(
                 &contract.ty,
@@ -1761,6 +1887,7 @@ impl Writer {
                 0,
                 &self.input_views,
                 kind == LuaCatsOriginKind::Parameter,
+                &mut qualified,
             )?,
             optional,
         );
@@ -2028,6 +2155,7 @@ impl Writer {
                 0,
                 &self.input_views,
                 true,
+                &mut |_| None,
             )
             .map_err(|reason| extractor.unsupported(Some(contract.source.clone()), reason))?;
             self.text(&format!(
@@ -2226,8 +2354,10 @@ fn project_parsed_interface(
     } else {
         Vec::new()
     };
-    let mut writer = Writer::default();
-    writer.text("--!strict\n-- Generated LuaCATS interface, analysis only.\n\n");
+    let mut writer = Writer {
+        imported_namespaces: imported_namespaces(&extractor),
+        ..Writer::default()
+    };
     for alias in &extractor.aliases {
         writer.alias(&extractor, alias)?;
     }
@@ -2241,14 +2371,39 @@ fn project_parsed_interface(
     writer.text("\n  error(\"analysis-only LuaCATS interface\")\nend\n\nreturn ");
     writer.text(GENERATED_PREFIX);
     writer.text("Module()\n");
+    let mut source = String::from("--!strict\n-- Generated LuaCATS interface, analysis only.\n\n");
+    let mut requires = Vec::new();
+    for prefix in &writer.used_imports {
+        let import = &writer.imported_namespaces[prefix];
+        use std::fmt::Write as _;
+        write!(source, "local {} = require(", import.generated_name).expect("write to string");
+        let start = source.len();
+        source.push_str(&string_literal(&import.literal));
+        requires.push(super::luau_spike::LuauProjectedRequire {
+            literal: import.literal.clone(),
+            authored: import.source.clone(),
+            generated: start..source.len(),
+            runtime_in_authored_source: input.library.is_none(),
+        });
+        source.push_str(")\n");
+    }
+    if !requires.is_empty() {
+        source.push('\n');
+    }
+    for origin in &mut writer.origins {
+        origin.projected.start += source.len();
+        origin.projected.end += source.len();
+    }
+    source.push_str(&writer.source);
     Ok(LuaCatsProjection {
         module: input.module.clone(),
         declaration_path: input.declaration_path.into(),
         mapping,
-        analysis_source: writer.source,
+        analysis_source: source,
         origins: writer.origins,
         annotations: parsed.lua_doc_annotations.clone(),
         annotation_diagnostics: parsed.lua_doc_diagnostics.clone(),
+        requires,
         body_insertions: Arc::new(body_insertions),
     })
 }

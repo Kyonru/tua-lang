@@ -1255,6 +1255,7 @@ mod tests {
                 generated: generated_start..generated_start + "projected".len(),
                 documentation: None,
             }]),
+            requires: Arc::default(),
         };
         let paths = [entry.clone(), dependency.clone()];
         let overrides = [projection];

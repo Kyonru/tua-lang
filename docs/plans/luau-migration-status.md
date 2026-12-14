@@ -4160,7 +4160,10 @@ qualification, and M8 requires a replay using its final HEAD.
 - GitHub rejected the existing OAuth credential for workflow changes.
   A temporary repository-scoped deploy key created the approved branch.
   GitHub confirmed the branch SHA and the key's removal immediately after the
-  push. The branch has a read-only Windows job with no artifact upload.
+  push. The named key was `Temporary Windows Qualification snapshot upload`,
+  ID `173027252`. A subsequent authenticated GitHub listing filtered by both
+  that title and ID returned no matches. The branch has a read-only Windows
+  job with no artifact upload.
 - The [public Windows job](https://github.com/Kyonru/tua-lang/actions/runs/49025236670/job/150796103545)
   passed pinned native input preparation, offline MSVC build and linkage
   inspection, and extracted Windows archive and VSIX smoke. It passed the
@@ -7249,9 +7252,20 @@ qualification, and M8 requires a replay using its final HEAD.
   generic type, reported an unsaved dependency's missing required field,
   checked zero modules for the unchanged cursor, and rejected an attempted
   runtime edge from the interface while retaining the accepted revision.
-  The Rust-linked editor, CLI, API, MCP and LuaJIT replays are pending.
   `native-luacats-qualified-interface-proof/native.json` SHA
   `c6a165453ff1459a0b69f7d880a7ac4d610dee373bf24bf070f690c4164841fc`.
+- The Rust-linked replay passed all 24 focused Core tests and the editor
+  checks for checked imported and exported LuaCATS types. Stdio LSP, API
+  and MCP returned the same authored contract. An API provider overlay
+  invalidated the importer. The CLI passed format, format check, check
+  and build. The emitted stock module remained byte-identical and ran
+  under LuaJIT with its authored `1ULL` literal. A separate check rejected
+  a declaration-only file as the target of an authored runtime require.
+  The documentation build passed.
+  `native-luacats-qualified-interface-proof/linked.log` SHA
+  `d5c630aef71f5071036b2b4667b856994946530c0ed1cb43582a0e97cc0c2059`.
+  `native-luacats-qualified-interface-proof/report.json` SHA
+  `c8fadd6aef3ad98e3e39fb9b8c0a89209b7f23fa7c9b8a46860e5c8822ee6d67`.
 - The marker-free stock Lua ObjectPool graph timed out in the retained
   inventory candidate with both 30- and 180-second stdio request limits.
   The workspace graph route still used a legacy snapshot for that project.

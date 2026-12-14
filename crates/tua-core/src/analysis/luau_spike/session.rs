@@ -36,6 +36,7 @@ mod sprite_details;
 mod stock_global_details;
 mod stock_string_details;
 pub use document_details::*;
+pub(crate) use projection::LuauProjectedRequire;
 use projection::{checked_overrides, remap_diagnostics};
 pub use projection::{
     LuauAnalysisSourceOverride, LuauAnalysisSourceRole, LuauProjectionDiagnostic,
@@ -1420,14 +1421,9 @@ impl LuauSession {
                     // Interface glue is not authored usage evidence.
                     scan.member_uses = Arc::new(Vec::new());
                     scan.member_usage_limited = false;
-                    // M2's qualified LuaCATS projection is a module interface,
-                    // never an implicit dependency or synthesized runtime load.
-                    if projection.role == LuauAnalysisSourceRole::LuaCatsInterface
-                        && !scan.requires.is_empty()
-                    {
-                        return Err(invalid(
-                            "generated LuaCATS interface has an unqualified require dependency",
-                        ));
+                    if projection.role == LuauAnalysisSourceRole::LuaCatsInterface {
+                        projection.map_interface_requires(snapshot, &mut scan.requires)?;
+                        scan.recovered_requires.clear();
                     }
                     if projection.role == LuauAnalysisSourceRole::DialogueInterface {
                         for site in scan.requires.iter_mut().chain(&mut scan.recovered_requires) {
@@ -1696,14 +1692,6 @@ impl LuauSession {
         // M2 qualifies imported interfaces; editor queries inside generated
         // bodies require source-backed query mapping and native navigation.
         if entry_role != LuauAnalysisSourceRole::Authored {
-            if entry_role == LuauAnalysisSourceRole::LuaCatsInterface
-                && (!result.imports.is_empty() || !result.import_bindings.is_empty())
-            {
-                self.reset();
-                return Err(transport(
-                    "generated LuaCATS interface returned unqualified imports",
-                ));
-            }
             result.imports.clear();
             result.import_bindings.clear();
             result.value_uses.clear();
@@ -1945,6 +1933,10 @@ fn validate_id(value: &str) -> Result<(), LuauError> {
         return Err(invalid("invalid module ID, require literal, or query ID"));
     }
     Ok(())
+}
+
+pub(crate) fn validate_require_literal(value: &str) -> Result<(), LuauError> {
+    validate_id(value)
 }
 
 fn validate_path(path: &Path) -> Result<&str, LuauError> {
@@ -2311,6 +2303,25 @@ fn prepare_inputs(
         bytes = bytes.saturating_add(validate_path(path)?.len() + 8);
     }
     let mut edges = BTreeMap::new();
+    let interface_requires = projections
+        .iter()
+        .filter(|(_, projection)| !projection.requires.is_empty())
+        .map(|(path, projection)| {
+            (
+                path.as_path(),
+                projection
+                    .requires
+                    .iter()
+                    .map(|site| site.literal.as_str())
+                    .collect::<BTreeSet<_>>(),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+    let interface_import = |path: &Path, literal: &str| {
+        interface_requires
+            .get(path)
+            .is_some_and(|requires| requires.contains(literal))
+    };
     for edge in input.edges {
         let importer = validate_path(&edge.importer)?;
         let target = validate_path(&edge.target)?;
@@ -2318,10 +2329,17 @@ fn prepare_inputs(
         if !modules.contains_key(&edge.importer) || !modules.contains_key(&edge.target) {
             return Err(invalid("resolution edge has unclassified endpoint"));
         }
-        if !matches!(
+        let authored_require = matches!(
             modules[&edge.importer].role(),
             LuauAnalysisSourceRole::Authored | LuauAnalysisSourceRole::DialogueInterface
-        ) {
+        );
+        let runtime_require = input
+            .settings
+            .runtime_require_edges
+            .contains(&(edge.importer.clone(), edge.literal.clone()));
+        if !(authored_require
+            || !runtime_require && interface_import(&edge.importer, &edge.literal))
+        {
             return Err(invalid(
                 "generated interfaces cannot introduce unqualified require edges",
             ));
@@ -2354,7 +2372,8 @@ fn prepare_inputs(
                 module.role(),
                 LuauAnalysisSourceRole::Authored | LuauAnalysisSourceRole::DialogueInterface
             )
-        }) {
+        }) && !interface_import(&issue.importer, &issue.literal)
+        {
             return Err(invalid("unresolved require in unclassified source"));
         }
         if edges.contains_key(&(issue.importer.clone(), issue.literal.clone())) {
@@ -3518,6 +3537,7 @@ mod tests {
                     documentation: None,
                 },
             ]),
+            requires: Arc::default(),
         }
     }
 

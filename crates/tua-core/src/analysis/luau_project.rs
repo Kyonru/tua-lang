@@ -28,10 +28,10 @@ use super::luau_shader::{
 };
 use super::luau_sources::SourceCatalog;
 use super::luau_spike::{
-    LuauAnalysis, LuauAnalysisSourceOverride, LuauBustedEnvironment, LuauCancellation,
-    LuauDiagnostic, LuauDiagnosticOrigin, LuauDiagnosticSeverity, LuauError, LuauHostEnvironment,
-    LuauHostModuleSource, LuauJitHints, LuauMetrics, LuauModuleEdge, LuauProjectInput,
-    LuauProjectionDiagnostic, LuauQuery, LuauRequireIssue, LuauRequireIssueKind,
+    LuauAnalysis, LuauAnalysisSourceOverride, LuauAnalysisSourceRole, LuauBustedEnvironment,
+    LuauCancellation, LuauDiagnostic, LuauDiagnosticOrigin, LuauDiagnosticSeverity, LuauError,
+    LuauHostEnvironment, LuauHostModuleSource, LuauJitHints, LuauMetrics, LuauModuleEdge,
+    LuauProjectInput, LuauProjectionDiagnostic, LuauQuery, LuauRequireIssue, LuauRequireIssueKind,
     LuauRequireScanStatus, LuauSession, LuauSettings, LuauSpan, LuauStatus,
 };
 
@@ -1132,6 +1132,8 @@ impl ProjectSession {
                     .overrides
                     .iter()
                     .find(|source| source.module == importer);
+                let luacats_interface = projection
+                    .is_some_and(|source| source.role == LuauAnalysisSourceRole::LuaCatsInterface);
                 let reused = self.source_requires.get(&importer).is_some_and(|cached| {
                     cached.version == version
                         && cached.module_path_revision == request.module_path_revision
@@ -1232,6 +1234,7 @@ impl ProjectSession {
                             }
                             Err(LuauModuleResolutionError::Missing)
                                 if external_runtime_interface.is_some()
+                                    && !luacats_interface
                                     && !site.type_only
                                     && !site.literal.starts_with(['.', '@']) =>
                             {
@@ -1303,7 +1306,11 @@ impl ProjectSession {
                     .get(&importer)
                     .expect("cached require scan");
                 for require in &cached.requires {
-                    if !require.type_only
+                    // LuaCATS imports link the generated interface in the
+                    // checker. Authored runtime requirements stay in the
+                    // shared project facts and the unchanged stock Lua.
+                    if !luacats_interface
+                        && !require.type_only
                         && require.origin == LuauRequireOrigin::Authored
                         && require.module.runtime_path.is_some()
                     {

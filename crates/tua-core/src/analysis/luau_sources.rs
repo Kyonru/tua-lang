@@ -120,6 +120,32 @@ fn canonical_key(key: &str, separator: ModulePathSeparator) -> String {
     }
 }
 
+fn luacats_override(
+    path: &Path,
+    version: VfsSourceVersion,
+    projection: &LuaCatsProjection,
+) -> LuauAnalysisSourceOverride {
+    LuauAnalysisSourceOverride {
+        role: LuauAnalysisSourceRole::LuaCatsInterface,
+        module: path.to_path_buf(),
+        authored_path: projection.declaration_path.clone(),
+        authored_version: version,
+        analysis_source: Arc::from(projection.analysis_source.as_str()),
+        origins: Arc::new(
+            projection
+                .origins
+                .iter()
+                .map(|origin| LuauProjectionOrigin {
+                    authored: origin.source.clone(),
+                    generated: origin.projected.clone(),
+                    documentation: origin.documentation.as_deref().map(Arc::from),
+                })
+                .collect(),
+        ),
+        requires: Arc::new(projection.requires.clone()),
+    }
+}
+
 impl SourceCatalog {
     pub(super) fn paired_runtime_diagnostics(
         &mut self,
@@ -196,24 +222,7 @@ impl SourceCatalog {
             issue => issue_error(path, issue),
         })?;
         let projection = Arc::new(projection);
-        let override_source = LuauAnalysisSourceOverride {
-            role: LuauAnalysisSourceRole::LuaCatsInterface,
-            module: path.to_path_buf(),
-            authored_path: projection.declaration_path.clone(),
-            authored_version: cached.version,
-            analysis_source: Arc::from(projection.analysis_source.as_str()),
-            origins: Arc::new(
-                projection
-                    .origins
-                    .iter()
-                    .map(|origin| LuauProjectionOrigin {
-                        authored: origin.source.clone(),
-                        generated: origin.projected.clone(),
-                        documentation: origin.documentation.as_deref().map(Arc::from),
-                    })
-                    .collect(),
-            ),
-        };
+        let override_source = luacats_override(path, cached.version, &projection);
         cached.source_override = Some(override_source.clone());
         cached.projection = Some(projection);
         Ok(Some(override_source))
@@ -393,6 +402,7 @@ impl SourceCatalog {
                             authored_version: version,
                             analysis_source: projection.analysis_source.clone(),
                             origins: projection.origins.clone(),
+                            requires: Arc::default(),
                         });
                         dialogues.insert(path.to_path_buf(), projection.clone());
                     }
@@ -507,30 +517,9 @@ impl SourceCatalog {
                     }
                     Err(issue) => return Err(issue_error(path, issue)),
                 };
-                let source_override =
-                    projection
-                        .as_ref()
-                        .map(|projection| LuauAnalysisSourceOverride {
-                            role: LuauAnalysisSourceRole::LuaCatsInterface,
-                            module: path.to_path_buf(),
-                            authored_path: projection.declaration_path.clone(),
-                            authored_version: version,
-                            analysis_source: Arc::from(projection.analysis_source.as_str()),
-                            origins: Arc::new(
-                                projection
-                                    .origins
-                                    .iter()
-                                    .map(|origin| LuauProjectionOrigin {
-                                        authored: origin.source.clone(),
-                                        generated: origin.projected.clone(),
-                                        documentation: origin
-                                            .documentation
-                                            .as_deref()
-                                            .map(Arc::from),
-                                    })
-                                    .collect(),
-                            ),
-                        });
+                let source_override = projection
+                    .as_ref()
+                    .map(|projection| luacats_override(path, version, projection));
                 self.interfaces.insert(
                     path.to_path_buf(),
                     CachedInterface {

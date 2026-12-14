@@ -23,6 +23,14 @@ pub struct LuauProjectionOrigin {
     pub documentation: Option<Arc<str>>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct LuauProjectedRequire {
+    pub(crate) literal: String,
+    pub(crate) authored: Range<usize>,
+    pub(crate) generated: Range<usize>,
+    pub(crate) runtime_in_authored_source: bool,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub enum LuauAnalysisSourceRole {
     #[serde(rename = "authored")]
@@ -46,9 +54,44 @@ pub struct LuauAnalysisSourceOverride {
     pub authored_version: VfsSourceVersion,
     pub analysis_source: Arc<str>,
     pub origins: Arc<Vec<LuauProjectionOrigin>>,
+    pub(crate) requires: Arc<Vec<LuauProjectedRequire>>,
 }
 
 impl LuauAnalysisSourceOverride {
+    pub(super) fn map_interface_requires(
+        &self,
+        snapshot: &VfsSnapshot,
+        sites: &mut [super::LuauRequireSite],
+    ) -> Result<(), LuauError> {
+        let invalid_require =
+            || invalid("generated LuaCATS interface has an unqualified require dependency");
+        if sites.len() != self.requires.len() {
+            return Err(invalid_require());
+        }
+        if sites.is_empty() {
+            return Ok(());
+        }
+        let authored = LineOffsets::new(
+            snapshot
+                .source(&self.authored_path)
+                .ok_or_else(invalid_require)?,
+        );
+        let generated = LineOffsets::new(&self.analysis_source);
+        for (site, expected) in sites.iter_mut().zip(self.requires.iter()) {
+            if site.type_only
+                || site.literal != expected.literal
+                || generated.range(site.span).as_ref() != Some(&expected.generated)
+            {
+                return Err(invalid_require());
+            }
+            site.span = authored
+                .span(&expected.authored)
+                .ok_or_else(invalid_require)?;
+            site.type_only = !expected.runtime_in_authored_source;
+        }
+        Ok(())
+    }
+
     /// Map a generated span only when one unambiguous smallest enclosing
     /// authored origin exists. Generated type strings need not have the
     /// same length as their LuaCATS spelling: map the whole authored origin,
@@ -185,6 +228,23 @@ pub(super) fn checked_overrides<'a>(
                     "analysis override contains invalid UTF-8 byte ranges",
                 ));
             }
+        }
+        if (!projection.requires.is_empty()
+            && (projection.role != LuauAnalysisSourceRole::LuaCatsInterface
+                || projection.authored_path != projection.module))
+            || projection.requires.len() > super::MAX_EDGES
+            || projection.requires.iter().any(|site| {
+                super::validate_require_literal(&site.literal).is_err()
+                    || projection
+                        .analysis_source
+                        .get(site.generated.clone())
+                        .is_none()
+                    || authored.source().get(site.authored.clone()).is_none()
+            })
+        {
+            return Err(invalid(
+                "analysis override contains invalid require provenance",
+            ));
         }
         if result
             .insert(projection.module.clone(), projection)
