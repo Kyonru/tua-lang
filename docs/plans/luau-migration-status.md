@@ -7861,3 +7861,27 @@ qualification, and M8 requires a replay using its final HEAD.
   projects. `authored-level` and `scene3d-relay-room` failed `tua check` in
   functions that returned the full assertion pack where a single result
   is expected. A corrected corpus replay remains pending.
+- The corrected build keeps `level:path` and Relay Room's fallback at a
+  single result and preserves their error behavior. The same Authored
+  Level project regenerated a previously cached path facade using the
+  existing generator source key. The focused path test passed with both
+  Lua 5.1 and LuaJIT and checks result arity, unknown-name failure and
+  path sampling. The examples formatted, checked with warnings denied,
+  built and ran their behavioral checks on both interpreters. Stock
+  macOS LÖVE 11.5 passed all 2,400 frames of the Relay Room replay, with
+  camera orbit, alarm/reset, stealth/extraction and the next dungeon.
+- All 52 tracked canonical projects passed the corrected corpus replay
+  with 971 emitted Lua files and stock target syntax validation. Stdio
+  LSP, API and MCP each returned the five exact generic pack types. The
+  emitted mixed-suffix control ran unchanged on both stock interpreters.
+  This is a debug build of the in-progress migration with the tested
+  generator and example changes present before their commit. The exact
+  post-retirement release matrix remains open.
+  `native-upstream-pack-inference/canonical/report.json` SHA
+  `b5fbbcc5c331db0206cf851d3059706022aa127f01ede0a10641309b49e2905b`.
+  `native-upstream-pack-inference/authored-level-cache.json` SHA
+  `fdd76a768c9359ebab5b0bcb6014805cee705849a2a0972b21f98d03cf9f8ebc`.
+  `native-upstream-pack-inference/relay-love-replay/provenance.json` SHA
+  `f10ce3e47ac03511c79ba97674497cf53a3e8a3bc529a46a8def37521849e26f`.
+  `native-upstream-pack-inference/lsp-pack.json` SHA
+  `7df8d6f10a473af7322fa1cdc89569564416eacacdec8fd04d0e1fe672abe842`.

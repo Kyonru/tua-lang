@@ -10628,8 +10628,9 @@ output = "src/generated/routes"
     .unwrap();
     fs::write(
         root.join("src/main.tua"),
-        r#"local level = require("generated.routes.level")
+        r##"local level = require("generated.routes.level")
 local path = level:path("road")
+assert(select("#", level:path("road")) == 1)
 assert(path.length == 10)
 local function check(d, x, z, dx, dz)
   local p, t = path:sampleDistance(d)
@@ -10641,7 +10642,7 @@ check(6, 3, 8, 0, 1)
 check(9, 3, 11, 0, 1)
 check(12, 3, 12, 0, 1)
 assert(not pcall(level.path, level, "missing"))
-"#,
+"##,
     )
     .unwrap();
     let result = tua().arg("build").current_dir(root).output().unwrap();

@@ -223,7 +223,15 @@ fn bake(
             .unwrap();
             module.push_str("  }),\n");
         }
-        module.push_str("}\nlocal function path(_, name: string)\n  return assert(paths[name], \"unknown level path: \" .. name)\nend\n");
+        module.push_str(
+            "}\nlocal function path(_, name: string)
+  local result = paths[name]
+  if result == nil then
+    error(\"unknown level path: \" .. name)
+  end
+  return result
+end\n",
+        );
     } else {
         module.push_str("local function path(_, name: string)\n  error(\"unknown level path: \" .. name)\nend\n");
     }

@@ -166,7 +166,8 @@ local function create(seed: number): Maze
     end
     nextSeed = (nextSeed * 48271 + 1) % 2147483647
   end
-  return assert(candidate(71), "Relay Room reference dungeon failed validation")
+  local reference = assert(candidate(71), "Relay Room reference dungeon failed validation")
+  return reference
 end
 
 return {
