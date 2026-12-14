@@ -7,9 +7,13 @@ use super::luau_definitions::{generate_project_definitions, project_luau_setting
 use super::luau_dialogue_contracts::LuauDialogueEditorFacts;
 use super::luau_project::LuauProjectAnalysis;
 use super::luau_project_config::{effective_luau_config, EffectiveLuauConfig};
-use super::luau_spike::{LuauCancellation, LuauError, LuauQuery};
+use super::luau_spike::{
+    LuauCancellation, LuauEditorOperation, LuauEditorOptions, LuauError, LuauQuery,
+    LuauQueryDetails,
+};
+use super::StockLuaLiteralBinding;
 use crate::{
-    AnalysisHost, AnalysisSourceKind, Diagnostic, DiagnosticCode, LoadedConfig,
+    AnalysisHost, AnalysisSourceKind, Completion, Diagnostic, DiagnosticCode, Hover, LoadedConfig,
     ModelCompletionContext, ModelCompletionRejectionReason, ModelCompletionValidation,
     ModelCompletionValidationRequest, PreparedInlineCompletion, ProjectConfig, ProjectLanguage,
     ProjectWorkspace, SourcePosition, SourceSpan,
@@ -110,6 +114,59 @@ impl StandaloneLuauDocument {
 
     pub fn config_source(&self, path: &Path) -> Option<&str> {
         self.config_sources.get(path).map(String::as_str)
+    }
+
+    pub fn documentation_annotation_hover(&self, position: SourcePosition) -> Option<Hover> {
+        self.host
+            .documentation_annotation_hover(&self.path, position)
+    }
+
+    pub fn documentation_annotation_completions(
+        &self,
+        position: SourcePosition,
+    ) -> Option<Vec<Completion>> {
+        self.host
+            .documentation_annotation_completions(&self.path, position, true)
+    }
+
+    pub fn stock_lua_annotation_query(
+        &self,
+        position: SourcePosition,
+        operation: LuauEditorOperation,
+        options: Option<&LuauEditorOptions>,
+    ) -> Option<LuauQueryDetails> {
+        self.host
+            .stock_lua_annotation_query(&self.path, position, operation, options)
+    }
+
+    pub fn stock_luajit_lexical_query(
+        &self,
+        position: SourcePosition,
+        operation: LuauEditorOperation,
+        options: Option<&LuauEditorOptions>,
+        cancellation: &LuauCancellation,
+    ) -> Result<Option<LuauQueryDetails>, LuauError> {
+        self.host.stock_luajit_lexical_query(
+            &self.workspace,
+            &self.path,
+            position,
+            operation,
+            options,
+            Some(cancellation),
+        )
+    }
+
+    pub fn stock_luajit_literal_binding(
+        &self,
+        position: SourcePosition,
+        cancellation: &LuauCancellation,
+    ) -> Result<Option<StockLuaLiteralBinding>, LuauError> {
+        self.host.stock_luajit_literal_binding(
+            &self.workspace,
+            &self.path,
+            position,
+            Some(cancellation),
+        )
     }
 
     pub fn dialogue_editor_facts(

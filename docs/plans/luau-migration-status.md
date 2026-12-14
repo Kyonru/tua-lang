@@ -8290,3 +8290,42 @@ qualification, and M8 requires a replay using its final HEAD.
   `014b6c56931b86275c61d04e72c0aa236be132c110b2a30a92cfcf9720a42cd2`.
   `reclaimed-debug-artifacts.sha256` SHA
   `9ab5c2194b534a62a8df3a5556607a5097d216a253087f1c5eea5f2e65ca26cf`.
+- Standalone LuaCATS and LuaJIT cursor operations now read the same
+  source-owned facts as configured stock Lua. The single-buffer host
+  serves annotation hover and completion, scoped binder references and
+  rename, and LuaJIT lexical definitions and `TuaLuaJitCdata` hover.
+  Valid and malformed LuaJIT buffers now return diagnostic reports. The
+  stdio replay changed from request errors to exact original LuaCATS
+  ranges, three rename edits, current overlay positions, no diagnostic for
+  valid `1ULL`, and `TL0001` for an incomplete call. The runtime fixtures
+  formatted and built, and stock Lua 5.1 and LuaJIT ran their respective
+  sources with byte-identical output files.
+- Four navigation fixtures now cover native inferred table references,
+  metatable method and state-field declarations, recovery through an
+  unrelated incomplete edit, and cross-module references after watched
+  file changes. Their runtime controls passed both stock interpreters.
+  Stdio returned the same navigation ranges and callers before and after
+  the standalone fix. The incomplete member edit also exposes upstream's
+  `%error-id%` operand in a secondary diagnostic. The navigation range is
+  stable, and the diagnostic display still needs reconciliation.
+- The updated full LSP inventory completed all 638 cases. It recorded 509
+  passes, 129 failures and no timeouts, following the earlier 497 passes.
+  All 106 selected editor tests passed. Remaining production gaps include
+  untitled buffers in the installed editor and structural requests on a
+  standalone LuaJIT document. Resume these before retiring legacy
+  navigation. The complete final host and package matrix is still open.
+  Evidence under `native-loose-luacats-navigation`:
+  `linked-final.log` SHA
+  `05a2d2eb932e8fcdc9a40431765d33d0d224bc49c0dff6fc9f5cc301f352754f`.
+  `retained.json` SHA
+  `67806ce03edf44468ccb2816d7e3c47f6d830783fbc5bb04e1543409cd7ea8bd`.
+  `runtime.json` SHA
+  `3c8866290866b71a2516e2ca24f39d72b5ad6942503e1cf6758dbc50d04772b3`.
+  `inventory-summary.json` SHA
+  `4befa316fd23badc0d1e7529ed05bdbf764c9759a252c21861bf1d33d8855156`.
+  `inventory.jsonl` SHA
+  `484d8945e1b34de14d9d18d1e807aaedd3456f183eea413f723b7f70867f2758`.
+  `native-checked-navigation-fixtures/retained.json` SHA
+  `f617ee8e8dff0c05f0b85d22c802b529fa692b9dd2b8eb6f95e32e9e1535134e`.
+  `native-checked-navigation-fixtures/runtime.json` SHA
+  `f78440790403f6aac8ee1c0e828a9367f973113ead2de36eda6859cc14f24c4d`.

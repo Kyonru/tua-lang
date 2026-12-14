@@ -230,51 +230,41 @@ end
 }
 
 #[test]
-fn definition_resolves_metatable_method_and_self_field_through_semantic_index() {
-    let uri = "file:///tmp/metatable-definition.tua";
-    let source = r#"type Account = {
-  name: string,
-  balance: number,
-}
-
-local Account = {}
+#[cfg(feature = "luau-migration-spike")]
+fn definition_resolves_metatable_method_and_self_field() {
+    let uri = &standalone_navigation_uri("metatable-definition");
+    let source = r#"local Account = {}
 Account.__index = Account
 
-function Account:new(name, balance)
-  local instance = {
-    name = name,
-    balance = balance,
-  }
-
-  return setmetatable(instance, self)
+local function newAccount(name: string, balance: number)
+  return setmetatable({ name = name, balance = balance }, Account)
 end
 
-function Account:deposit(amount: number): number
-  self.balance = self.balance + amount
+type Account = typeof(newAccount("", 0))
 
+function Account.deposit(self: Account, amount: number): number
+  self.balance += amount
   return self.balance
 end
 
-local account = setmetatable({ name = "checking", balance = 50 }, Account)
-account:deposit(25)
+local account = newAccount("checking", 50)
+print(account:deposit(25))
 "#;
     let output = run_messages(vec![
         did_open(uri, source),
         definition_request(2, uri, source, "deposit(25)", 0),
         definition_request(3, uri, source, "self.balance", "self.".len()),
-        definition_request(4, uri, source, "self.balance", "self.".len()),
+        references_request(4, uri, source, "deposit(25)", 0, true),
     ]);
 
-    assert_definition_text(&output, 2, uri, source, "Account:deposit");
+    assert!(last_published_diagnostics(&output, uri).is_empty());
+    assert_definition_text(&output, 2, uri, source, "deposit");
     assert_definition_text(&output, 3, uri, source, "balance");
     assert_eq!(
         response_with_id(&output, 3)["result"]["range"]["start"]["line"],
-        json!(2)
+        4
     );
-    assert_eq!(
-        response_with_id(&output, 3)["result"],
-        response_with_id(&output, 4)["result"]
-    );
+    assert_reference_texts(&output, 4, source, ["deposit", "deposit"]);
 }
 
 #[test]
@@ -791,15 +781,26 @@ end
 return { first = first, second = second, serial = serial }
 "#;
     for (mode, config) in [
-        ("stock", "source = \"src\"\n"),
-        ("adopted", "language = \"luau\"\nsource = \"src\"\n"),
+        ("stock", Some("source = \"src\"\n")),
+        ("adopted", Some("language = \"luau\"\nsource = \"src\"\n")),
+        ("standalone", None),
     ] {
         let project = TempProject::new(&format!("{mode}-generic-navigation"));
-        project.write("tua.toml", config);
-        project.write("src/main.lua", source);
-        let uri = project.uri_for("src/main.lua");
+        let path = if let Some(config) = config {
+            project.write("workspace/tua.toml", config);
+            "workspace/src/main.lua"
+        } else {
+            project.write("workspace/tua.toml", "language = \"luau\"\n");
+            "main.lua"
+        };
+        project.write(path, source);
+        let uri = project.uri_for(path);
         let mut server = TestServer::new();
-        server.send(initialize_with_pull_diagnostics(1, project.uri(), false));
+        server.send(initialize_with_pull_diagnostics(
+            1,
+            project.uri_for("workspace"),
+            false,
+        ));
         server.send(did_open(&uri, source));
         server.send(cache_stats_request(2));
         server.send(definition_request(3, &uri, source, "item:T", "item:".len()));
@@ -889,6 +890,20 @@ return { first = first, second = second, serial = serial }
         );
         assert_eq!(before["requireEdges"], after["requireEdges"], "{mode}");
 
+        server.send(hover_request(12, &uri, source, "generic T, Other"));
+        server.send(hover_request(13, &uri, source, "serial }"));
+        server.send(definition_request(14, &uri, source, "serial }", 0));
+        server.send(completion_request(16, &uri, source, "---@gen"));
+        assert_hover_contains(server.output(), 12, "---@generic");
+        assert_hover_contains(server.output(), 13, "serial: TuaLuaJitCdata");
+        assert_definition_text(server.output(), 14, &uri, source, "serial");
+        assert_completion_labels(server.output(), 16, ["generic"]);
+        assert_eq!(
+            response_with_id(server.output(), 14)["result"]["range"]["start"]["line"],
+            0,
+            "{mode}"
+        );
+
         let edited = format!("-- unsaved overlay\n{source}");
         server.send(did_change(&uri, &edited, 2));
         server.send(definition_request(
@@ -925,44 +940,36 @@ return { score = 1 }
         let reply = response_with_id(server.output(), 11);
         assert!(reply.get("error").is_none(), "{mode}: {reply}");
         assert!(reply["result"].is_null(), "{mode}: {reply}");
+
+        server.send(did_change(&uri, "local serial = 1ULL\nprint(serial)\n", 4));
+        server.send(text_document_diagnostic_request(15, &uri));
+        let report = response_with_id(server.output(), 15);
+        assert_eq!(report["result"]["items"], json!([]), "{mode}: {report}");
     }
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn definition_and_references_resolve_inferred_local_table_fields() {
-    let uri = "file:///tmp/inferred-table-field.tua";
-    let source = r#"local lookupObject = {
-  count = 0,
-  y = function(self: any, amount: number): number
-    self.count = self.count + amount
+    let uri = &standalone_navigation_uri("inferred-table-field");
+    let source = r#"local counts = { count = 0 }
+local function add(amount: number)
+  counts.count += amount
+  return counts.count
+end
 
-    return self.count
-  end,
-}
-
-lookupObject.count = 1
+counts.count = 1
+print(add(2))
 "#;
     let output = run_messages(vec![
         did_open(uri, source),
-        definition_request(
-            2,
-            uri,
-            source,
-            "lookupObject.count = 1",
-            "lookupObject.".len(),
-        ),
-        references_request(
-            3,
-            uri,
-            source,
-            "lookupObject.count = 1",
-            "lookupObject.".len(),
-            true,
-        ),
+        definition_request(2, uri, source, "counts.count = 1", "counts.".len()),
+        references_request(3, uri, source, "counts.count = 1", "counts.".len(), true),
     ]);
 
+    assert!(last_published_diagnostics(&output, uri).is_empty());
     assert_definition_text(&output, 2, uri, source, "count");
-    assert_reference_texts(&output, 3, source, ["count", "count"]);
+    assert_reference_texts(&output, 3, source, ["count", "count", "count", "count"]);
 }
 
 #[test]
@@ -1153,24 +1160,39 @@ local Player = spriteSheet({
 }
 
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn definition_recovers_when_an_unrelated_line_is_incomplete() {
-    let uri = "file:///tmp/recovered-definition.tua";
+    let uri = &standalone_navigation_uri("recovered-definition");
     let source = r#"type Player = { hp: number }
 local player: Player = { hp = 10 }
-player.
+local hp = player.hp
 
-function test(a: boolean)
-  return ""
+local function inspect(alive: boolean)
+  return alive
 end
 
-test(false)
+print(inspect(false), hp)
 "#;
-    let output = run_messages(vec![
-        did_open(uri, source),
-        definition_request(2, uri, source, "test(false", 0),
-    ]);
+    let incomplete = source.replace(
+        "\n\nlocal function inspect",
+        "\nlocal _unfinished = player.\nlocal function inspect",
+    );
+    let mut server = TestServer::new();
+    server.send(did_open(uri, source));
+    server.send(definition_request(2, uri, source, "inspect(false)", 0));
+    server.send(did_change(uri, &incomplete, 2));
+    server.send(definition_request(3, uri, &incomplete, "inspect(false)", 0));
+    let output = server.output();
 
-    assert_definition_text(&output, 2, uri, source, "test");
+    assert!(diagnostic_codes(&last_published_diagnostics(output, uri))
+        .iter()
+        .any(|code| code == "TL0001"));
+    assert_definition_text(output, 2, uri, source, "inspect");
+    assert_definition_text(output, 3, uri, &incomplete, "inspect");
+    assert_eq!(
+        response_with_id(output, 2)["result"],
+        response_with_id(output, 3)["result"]
+    );
 }
 #[test]
 #[cfg(feature = "luau-migration-spike")]
@@ -2652,6 +2674,7 @@ local skipped = Player.makePlayer("Outside")
     assert_reference_texts_for_uri(&output, 3, &enemy_uri, enemy, ["makePlayer"]);
 }
 #[test]
+#[cfg(feature = "luau-migration-spike")]
 fn references_project_wide_update_after_watched_file_changes() {
     let temp = TempProject::new("project-references-watch");
     let player = r#"type Player = { name: string }
@@ -2664,21 +2687,17 @@ return {
   makePlayer = makePlayer,
 }
 "#;
-    let main_before = r#"local Player = require("player")
+    let main_before = r#"local Player = require("./player")
 
 local made = Player.makePlayer("Ada")
 "#;
-    let main_after = r#"local Player = require("player")
+    let main_after = format!("{main_before}local other = Player.makePlayer(\"Bea\")\n");
 
-local made = Player.makePlayer("Ada")
-local other = Player.makePlayer("Bea")
-"#;
-
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write("src/player.tua", player);
+    temp.write("tua.toml", "language = \"luau\"\nsource = \"src\"\n");
+    temp.write("src/player.luau", player);
     temp.write("src/main.tua", main_before);
 
-    let player_uri = temp.uri_for("src/player.tua");
+    let player_uri = temp.uri_for("src/player.luau");
     let main_uri = temp.uri_for("src/main.tua");
     let mut server = TestServer::new();
 
@@ -2694,7 +2713,7 @@ local other = Player.makePlayer("Bea")
     ));
     assert_reference_texts_for_uri(server.output(), 2, &main_uri, main_before, ["makePlayer"]);
 
-    temp.write("src/main.tua", main_after);
+    temp.write("src/main.tua", &main_after);
     server.send(watched_files_changed([(&main_uri, 2)]));
     server.send(references_request(
         3,
@@ -2709,7 +2728,7 @@ local other = Player.makePlayer("Bea")
         server.output(),
         3,
         &main_uri,
-        main_after,
+        &main_after,
         ["makePlayer", "makePlayer"],
     );
 }

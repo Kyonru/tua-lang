@@ -1641,7 +1641,10 @@ impl AnalysisHost {
         if self.is_standalone_luau(path) {
             return match self.luau_analysis(path, &[], cancellation) {
                 Ok(analysis) => Ok(self.adopted_diagnostics_for_analysis(&analysis)),
-                Err(LuauError::DomainRejected(diagnostics)) => Ok(diagnostics),
+                Err(
+                    LuauError::DomainRejected(diagnostics)
+                    | LuauError::LuaRuntime { diagnostics, .. },
+                ) => Ok(diagnostics),
                 Err(error) => Err(error),
             };
         }
@@ -2011,6 +2014,9 @@ impl AnalysisHost {
         path: &Path,
         position: SourcePosition,
     ) -> Option<tua_core::Hover> {
+        if let Some(Ok(document)) = self.standalone_luau.get(path) {
+            return document.documentation_annotation_hover(position);
+        }
         self.core.documentation_annotation_hover(path, position)
     }
 
@@ -2020,6 +2026,9 @@ impl AnalysisHost {
         path: &Path,
         position: SourcePosition,
     ) -> Option<Vec<Completion>> {
+        if let Some(Ok(document)) = self.standalone_luau.get(path) {
+            return document.documentation_annotation_completions(position);
+        }
         self.core
             .documentation_annotation_completions(path, position, self.is_luau_path(path))
     }
@@ -2032,6 +2041,9 @@ impl AnalysisHost {
         operation: tua_core::analysis::luau_spike::LuauEditorOperation,
         options: Option<&tua_core::analysis::luau_spike::LuauEditorOptions>,
     ) -> Option<tua_core::analysis::luau_spike::LuauQueryDetails> {
+        if let Some(Ok(document)) = self.standalone_luau.get(path) {
+            return document.stock_lua_annotation_query(position, operation, options);
+        }
         self.core
             .stock_lua_annotation_query(path, position, operation, options)
     }
@@ -2050,6 +2062,14 @@ impl AnalysisHost {
             tua_core::analysis::luau_spike::LuauError,
         >,
     > {
+        if let Some(Ok(document)) = self.standalone_luau.get(path) {
+            return Some(document.stock_luajit_lexical_query(
+                position,
+                operation,
+                options,
+                cancellation,
+            ));
+        }
         let workspace = self.stock_lua_workspace(path)?;
         Some(self.core.stock_luajit_lexical_query(
             workspace,
@@ -2071,6 +2091,9 @@ impl AnalysisHost {
         Option<tua_core::analysis::StockLuaLiteralBinding>,
         tua_core::analysis::luau_spike::LuauError,
     > {
+        if let Some(Ok(document)) = self.standalone_luau.get(path) {
+            return document.stock_luajit_literal_binding(position, cancellation);
+        }
         let Some(workspace) = self.stock_lua_workspace(path) else {
             return Ok(None);
         };
