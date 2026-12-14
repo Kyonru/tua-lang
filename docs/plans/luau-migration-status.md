@@ -9596,3 +9596,26 @@ qualification, and M8 requires a replay using its final HEAD.
   `adb922e617f2634abf8037ae0246dcb757b2734239ab9b6fbc439b3947b60250`.
   `comparison.json` SHA
   `d9eab09ac7ce54b5a4ed430218af9b7b7f171ef6e24a5b2d9526ef3ee17043b6`.
+- Adopted checks now cover single-document invalidation, lexical visibility
+  of nested structural aliases, isolated invalid callable type declarations,
+  declaration-only required fields and generic structural conformance across
+  mixed-suffix imports and a re-export. A no-op overlay preserved the
+  analysis revision. Editing one file checked and validated one module,
+  with zero work on the untouched sibling. Generic invocation inferred the
+  accepted receiver's numeric `hp` and rejected the inferred string callback
+  at the exact caller argument. The diagnostic ranges were verified over
+  actual stdio and the positive declaration-only and generic controls ran
+  on Lua 5.1 and LuaJIT after formatting, strict checking and emission. The
+  declaration-only control emitted neither the interface nor a runtime
+  import. The full inventory moved to 633 passes and ten failures, with zero
+  other changes or timeouts. Seven related diagnostic cases and three
+  structural implementation quick fixes remain open.
+  Evidence under `adopted-structural-diagnostics`:
+  `linked-final.log` SHA
+  `2dc5119ce0cf10a6a1e599beb2c836483029525468f15b524880daf75afa6`.
+  `qualified-diagnostics.json` SHA
+  `617118a988750ce10e7b812857a60a4f558b0914a6fd2d9fb6b2fa594bc5e659`.
+  `qualified-generic.json` SHA
+  `061fb9864aa4d600ba2a5c948ca1949e0af8823ed7dcbda3080d8bbac361213d`.
+  `comparison.json` SHA
+  `915935aede04b808611cc20f6106a40110669e9840588b37f64779217fb3b065`.

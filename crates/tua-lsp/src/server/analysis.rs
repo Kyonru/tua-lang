@@ -4694,48 +4694,65 @@ mod tests {
     use super::*;
 
     #[test]
-    fn updating_one_open_document_invalidates_only_that_cached_file() {
+    #[cfg(feature = "luau-migration-spike")]
+    fn changing_one_open_document_checks_only_its_native_module() {
+        use tua_core::analysis::luau_spike::{LuauCancellation, LuauStatus};
+        use tua_core::fixture::Fixture;
+
+        let fixture = Fixture::parse(
+            r#"-- file: tua.toml
+language = 'luau'
+source = 'src'
+-- file: src/player.tua
+local hp = 1
+return hp
+-- file: src/enemy.luau
+local hp = 2
+return hp
+"#,
+        );
+        let project = fixture.write_to_temp("adopted-vfs-invalidation").unwrap();
+        let roots = [project.path().to_path_buf()];
+        let player = project.join("src/player.tua");
+        let enemy = project.join("src/enemy.luau");
+        let player_uri = super::super::uri::uri_from_path(&player);
+        let enemy_uri = super::super::uri::uri_from_path(&enemy);
+        let player_initial = fixture.source("src/player.tua");
+        let enemy_initial = fixture.source("src/enemy.luau");
+        let player_changed = "local hp = 3\nreturn hp\n";
         let mut host = AnalysisHost::default();
-        let roots = Vec::new();
         let settings = WorkspaceSettings::default();
-        let player_uri = "file:///tmp/analysis-player.tua";
-        let enemy_uri = "file:///tmp/analysis-enemy.tua";
-        let player_initial = "local hp: number = 1\n";
-        let player_changed = "local hp: number = 3\n";
-
-        host.open_document(player_uri, player_initial, false, &roots, &settings);
-        host.open_document(
-            enemy_uri,
-            "local hp: number = 2\n",
-            false,
-            &roots,
-            &settings,
-        );
-
+        let cancellation = LuauCancellation::new().unwrap();
+        host.reindex_workspace(&roots, &settings);
+        host.open_document(&player_uri, player_initial, false, &roots, &settings);
+        host.open_document(&enemy_uri, enemy_initial, false, &roots, &settings);
         let before = host.revision();
-        let snapshot = host.snapshot(&roots, &settings);
-
-        assert!(snapshot.core.source(path_from_uri(player_uri)).is_some());
-        assert!(snapshot.core.source(path_from_uri(enemy_uri)).is_some());
-        assert_eq!(host.cache_stats().parse_misses, 2);
-        assert_eq!(host.cache_stats().parse_hits, 0);
-
-        host.update_document(player_uri, "local hp: number = 1\n", &roots, &settings);
+        let analyze = |host: &AnalysisHost, path: &Path| {
+            let analysis = host
+                .luau_analysis(path, &[], &cancellation)
+                .unwrap()
+                .analysis;
+            assert_eq!(analysis.status, LuauStatus::Checked);
+            assert!(analysis.diagnostics.is_empty());
+            analysis.metrics.expect("native check metrics")
+        };
+        for path in [&player, &enemy] {
+            assert_eq!(analyze(&host, path).checked_modules, [path.clone()]);
+        }
+        host.update_document(&player_uri, player_initial, &roots, &settings);
         assert_eq!(host.revision(), before);
+        assert!(analyze(&host, &player).checked_modules.is_empty());
 
-        host.update_document(player_uri, player_changed, &roots, &settings);
-
-        let after = host.revision();
-        let snapshot = host.snapshot(&roots, &settings);
-
-        assert_eq!(after, before + 1);
-        assert_eq!(
-            snapshot.core.source(path_from_uri(player_uri)),
-            Some(player_changed)
-        );
-        assert!(snapshot.core.source(path_from_uri(player_uri)).is_some());
-        assert!(snapshot.core.source(path_from_uri(enemy_uri)).is_some());
-        assert_eq!(host.cache_stats().parse_misses, 3);
-        assert_eq!(host.cache_stats().parse_hits, 1);
+        host.update_document(&player_uri, player_changed, &roots, &settings);
+        assert_eq!(host.revision(), before + 1);
+        assert_eq!(host.luau_source_text(&player), Some(player_changed));
+        assert_eq!(host.luau_source_text(&enemy), Some(enemy_initial));
+        let changed = analyze(&host, &player);
+        assert_eq!(changed.dirty_modules, [player.clone()]);
+        assert_eq!(changed.checked_modules, [player]);
+        assert_eq!(changed.validated_modules, 1);
+        let untouched = analyze(&host, &enemy);
+        assert!(untouched.checked_modules.is_empty());
+        assert_eq!(untouched.validated_modules, 0);
     }
 }

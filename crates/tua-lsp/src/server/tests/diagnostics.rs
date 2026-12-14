@@ -267,69 +267,64 @@ fn did_open_publishes_matching_core_diagnostics() {
 }
 
 #[test]
-fn did_open_publishes_actionable_module_scope_diagnostic_for_nested_protocol() {
-    let uri = "file:///tmp/nested-protocol.tua";
+#[cfg(feature = "luau-migration-spike")]
+fn did_open_reports_a_structural_type_used_outside_its_scope() {
+    let project = structural_contract_project("nested-structural-type-scope");
+    let uri = project.uri_for("src/main.tua");
+    let source = r#"local function build()
+  type Hidden = { run: () -> number }
+  local actor: Hidden = { run = function() return 1 end }
+  return actor
+end
+
+local actor: Hidden = build()
+return actor
+"#;
+    project.write("src/main.tua", source);
     let output = run_messages(vec![
-        json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {}
-        }),
-        did_open(
-            uri,
-            "local function build()\n  protocol Hidden {\n    run(): nil\n  }\nend\n",
-        ),
+        initialize_with_root(1, project.uri()),
+        did_open(&uri, source),
     ]);
 
-    let diagnostics = published_diagnostics(&output, uri);
-    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
-    assert_eq!(diagnostics[0]["code"], "TL0001");
-    assert_eq!(diagnostics[0]["range"]["start"]["line"], 1);
-    assert_eq!(diagnostics[0]["range"]["start"]["character"], 2);
-    assert_eq!(
-        diagnostics[0]["message"],
-        "protocol `Hidden` must be declared at module scope"
-    );
+    let diagnostics = last_published_diagnostics(&output, &uri);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    assert_eq!(diagnostics[0]["range"]["start"]["line"], 6);
+    assert_eq!(range_text(source, &diagnostics[0]["range"]), "Hidden");
+    assert_eq!(diagnostics[0]["message"], "Unknown type 'Hidden'");
 }
 
 #[test]
-fn did_open_reports_missing_protocol_parameter_annotations_without_cascade() {
-    let uri = "file:///tmp/protocol-parameter-annotations.tua";
+#[cfg(feature = "luau-migration-spike")]
+fn did_open_reports_invalid_structural_parameter_types_without_cascade() {
+    let project = structural_contract_project("invalid-structural-parameter-type");
+    let unknown = r#"export type Missing = { decode: (input) -> () }
+local valid: { decode: (number) -> () } = {
+  decode = function(input)
+    print(math.sin(input))
+  end,
+}
+return valid
+"#;
+    let empty = "export type Missing = { decode: (input:) -> () }\nreturn true\n";
+    project.write("src/unknown.tua", unknown);
+    project.write("src/empty.luau", empty);
+    let unknown_uri = project.uri_for("src/unknown.tua");
+    let empty_uri = project.uri_for("src/empty.luau");
     let output = run_messages(vec![
-        json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {}
-        }),
-        did_open(
-            uri,
-            "protocol MissingType {\n  decode(input): nil\n}\nprotocol EmptyType {\n  decode(input:): nil\n}\n",
-        ),
+        initialize_with_root(1, project.uri()),
+        did_open(&unknown_uri, unknown),
+        did_open(&empty_uri, empty),
     ]);
 
-    let diagnostics = published_diagnostics(&output, uri);
-    assert_eq!(diagnostics.len(), 2, "{diagnostics:#?}");
-    assert!(diagnostics
-        .iter()
-        .all(|diagnostic| diagnostic["code"] == "TL0001"));
-    assert!(diagnostics.iter().any(|diagnostic| {
-        diagnostic["message"].as_str().is_some_and(|message| {
-            message.contains("parameter `input` must declare an explicit type")
-        })
-    }));
-    assert!(diagnostics.iter().any(|diagnostic| {
-        diagnostic["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("parameter `input` must have a non-empty type"))
-    }));
-    assert!(diagnostics.iter().all(|diagnostic| {
-        diagnostic["code"] != "TL1008"
-            && !diagnostic["message"]
-                .as_str()
-                .is_some_and(|message| message.contains("does not satisfy protocol"))
-    }));
+    let unresolved = last_published_diagnostics(&output, &unknown_uri);
+    assert_eq!(diagnostic_codes(&unresolved), ["TL1100"]);
+    assert_eq!(range_text(unknown, &unresolved[0]["range"]), "input");
+    assert_eq!(unresolved[0]["message"], "Unknown type 'input'");
+
+    let malformed = last_published_diagnostics(&output, &empty_uri);
+    assert_eq!(diagnostic_codes(&malformed), ["TL0001"]);
+    assert_eq!(range_text(empty, &malformed[0]["range"]), ")");
+    assert_eq!(malformed[0]["message"], "Expected type, got ')'");
 }
 
 #[test]
@@ -403,59 +398,60 @@ final class Bad implements Updatable {
 }
 
 #[test]
-fn imported_generic_protocol_bound_diagnostics_use_project_conformance() {
-    let temp = TempProject::new("imported-generic-protocol-bound");
-    temp.write("tua.toml", "source = \"src\"\n");
-    let contracts = "export protocol Updatable {\n  update(dt: number): nil\n}\n";
-    let relay = "export type { Updatable } from \"./contracts\"\n";
-    let api = "import type { Updatable } from \"./relay\"\nlocal function tick<T: Updatable>(value: T): T\n  value:update(1)\n  return value\nend\nreturn { tick = tick }\n";
-    let actors = "import type { Updatable } from \"./contracts\"\nfinal class Actor implements Updatable {\n  update(dt: number): nil { return nil }\n}\nreturn { Actor = Actor }\n";
-    let lookalikes = "final class Lookalike {\n  update(dt: number): nil { return nil }\n}\nreturn { Lookalike = Lookalike }\n";
-    temp.write("src/contracts.d.tua", contracts);
-    temp.write("src/relay.tua", relay);
-    temp.write("src/api.tua", api);
-    temp.write("src/actors.tua", actors);
-    temp.write("src/lookalike.tua", lookalikes);
-    let main = "local api = require(\"api\")\nlocal actors = require(\"actors\")\nlocal lookalikes = require(\"lookalike\")\nlocal actor = actors.Actor.new()\nlocal _valid = api.tick(actor)\nlocal _invalid = api.tick(lookalikes.Lookalike.new())\n";
-    temp.write("src/main.tua", main);
+#[cfg(feature = "luau-migration-spike")]
+fn imported_generic_structural_constraint_preserves_the_receiver_type() {
+    let project = structural_contract_project("imported-generic-structural-constraint");
+    let relay = r#"local contracts = require("./contracts")
+export type Updatable = contracts.Updatable
+return {}
+"#;
+    let api = r#"local relay = require("./relay")
+local function tick<T>(value: T & relay.Updatable): T & relay.Updatable
+  value.update(1)
+  return value
+end
+return { tick = tick }
+"#;
+    let actors = r#"local function update(dt)
+  print(math.sin(dt))
+end
+return { hp = 99, update = update }
+"#;
+    let lookalike = r#"local function update(dt)
+  print(string.upper(dt))
+end
+return { hp = 99, update = update }
+"#;
+    let main = r#"local api = require("./api")
+local actor = require("./actors")
+local lookalike = require("./lookalike")
+local valid = api.tick(actor)
+local invalid = api.tick(lookalike)
+local hp = valid.hp
+return hp, invalid
+"#;
+    project.write("src/contracts.luau", NUMBER_UPDATE_CONTRACT);
+    project.write("src/relay.tua", relay);
+    project.write("src/api.luau", api);
+    project.write("src/actors.tua", actors);
+    project.write("src/lookalike.luau", lookalike);
+    project.write("src/main.tua", main);
 
-    let contracts_uri = temp.uri_for("src/contracts.d.tua");
-    let relay_uri = temp.uri_for("src/relay.tua");
-    let api_uri = temp.uri_for("src/api.tua");
-    let actors_uri = temp.uri_for("src/actors.tua");
-    let lookalikes_uri = temp.uri_for("src/lookalike.tua");
-    let main_uri = temp.uri_for("src/main.tua");
+    let main_uri = project.uri_for("src/main.tua");
     let output = run_messages(vec![
-        initialize_with_root(1, temp.uri()),
-        did_open(&contracts_uri, contracts),
-        did_open(&relay_uri, relay),
-        did_open(&api_uri, api),
-        did_open(&actors_uri, actors),
-        did_open(&lookalikes_uri, lookalikes),
+        initialize_with_pull_diagnostics(1, project.uri(), true),
         did_open(&main_uri, main),
         text_document_diagnostic_request(2, &main_uri),
+        hover_request(3, &main_uri, main, "hp\n"),
     ]);
-    let diagnostics = response_with_id(&output, 2)["result"]["items"]
-        .as_array()
-        .expect("pull diagnostics should return items");
-    assert!(
-        diagnostics.iter().any(|diagnostic| {
-            diagnostic["code"] == "TL1015"
-                && diagnostic["message"].as_str().is_some_and(|message| {
-                    message.contains("Lookalike") && message.contains("Updatable")
-                })
-        }),
-        "the project-aware pass should retain the nonconforming class diagnostic: {diagnostics:#?}"
+    let diagnostics = document_diagnostic_items(&output, 2);
+    assert_eq!(diagnostic_codes(&diagnostics), ["TL1100"]);
+    assert_eq!(range_text(main, &diagnostics[0]["range"]), "lookalike");
+    assert_eq!(
+        diagnostics[0]["message"],
+        "Type 'string' could not be converted into 'number' in an invariant context"
     );
-    assert!(
-        !diagnostics.iter().any(|diagnostic| {
-            diagnostic["code"] == "TL1015"
-                && diagnostic["message"].as_str().is_some_and(|message| {
-                    message.contains("Actor") && message.contains("Updatable")
-                })
-        }),
-        "the fast file-only diagnostic should not reject the imported explicit conformer: {diagnostics:#?}"
-    );
+    assert_hover_contains(&output, 3, "hp: number");
 }
 
 #[test]
@@ -1667,43 +1663,36 @@ return particle, broken
 }
 
 #[test]
-fn namespace_imported_protocol_conformance_diagnostics_resolve_from_declarations() {
-    let temp = TempProject::new("namespace-imported-protocol-diagnostic");
-    temp.write("tua.toml", "source = \"src\"\n");
-    temp.write(
-        "src/contracts.d.tua",
-        "export protocol Updatable {\n  update(dt: number): nil\n}\n",
-    );
-    let actors = r#"import type Contracts from "./contracts"
-final class Valid implements Contracts.Updatable {
-  update(dt: number): nil {}
-}
-final class Missing implements Contracts.Updatable {}
+#[cfg(feature = "luau-migration-spike")]
+fn imported_structural_conformance_diagnostics_resolve_from_declarations() {
+    let project = structural_contract_project("declaration-structural-diagnostics");
+    let declaration = r#"export type Updatable = { update: (number) -> () }
+
+local function interface(): { Updatable: Updatable }
+  error("analysis-only type interface")
+end
+
+return interface()
 "#;
-    let actors_uri = temp.uri_for("src/actors.tua");
+    project.write("src/contracts.d.luau", declaration);
+    let actors = r#"type Updatable = index<typeof(require("./contracts")), "Updatable">
+local valid: Updatable = {
+  update = function(dt)
+    print(math.sin(dt))
+  end,
+}
+local missing: Updatable = {}
+return valid, missing
+"#;
+    let actors_uri = project.uri_for("src/actors.tua");
     let mut server = TestServer::new();
 
-    server.send(initialize_with_pull_diagnostics(1, temp.uri(), true));
+    server.send(initialize_with_pull_diagnostics(1, project.uri(), true));
     server.send(did_open(&actors_uri, actors));
     server.send(text_document_diagnostic_request(2, &actors_uri));
     let diagnostics = document_diagnostic_items(server.output(), 2);
-
-    assert!(
-        diagnostics.iter().any(|diagnostic| {
-            diagnostic["message"].as_str().is_some_and(|message| {
-                message.contains("Missing") && message.contains("missing method `update`")
-            })
-        }),
-        "a namespace-imported declaration protocol should diagnose missing methods: {diagnostics:#?}"
-    );
-    assert!(
-        !diagnostics.iter().any(|diagnostic| {
-            diagnostic["message"].as_str().is_some_and(|message| {
-                message.contains("Valid") && message.contains("does not satisfy protocol")
-            })
-        }),
-        "valid namespace-imported conformance should remain accepted: {diagnostics:#?}"
-    );
+    assert_missing_update_method(&diagnostics, actors);
+    assert_eq!(diagnostics[0]["range"]["start"]["line"], 6);
 }
 
 #[test]
